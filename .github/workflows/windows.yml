@@ -29,6 +29,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           submodules: true
+          # The private Kazarov submodule needs a token with read access to it.
+          token: ${{ secrets.KAZAROV_TOKEN || github.token }}
           persist-credentials: false
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
       - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
@@ -126,6 +128,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           submodules: true
+          # The private Kazarov submodule needs a token with read access to it.
+          token: ${{ secrets.KAZAROV_TOKEN || github.token }}
           persist-credentials: false
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:

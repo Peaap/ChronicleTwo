@@ -29,6 +29,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           submodules: true
+          # The private Kazarov submodule needs a token with read access to it.
+          token: ${{ secrets.KAZAROV_TOKEN || github.token }}
           fetch-depth: ${{ inputs.tests && '0' || '1' }}
       - name: Check dependency stage ordering
         run: python3 tools/ci/test_dockerfile.py
@@ -131,6 +133,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           submodules: true
+          # The private Kazarov submodule needs a token with read access to it.
+          token: ${{ secrets.KAZAROV_TOKEN || github.token }}
 
       - name: Check that the vendored crates match Kazarov's Cargo.lock
         run: |

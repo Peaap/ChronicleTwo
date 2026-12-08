@@ -1,0 +1,21 @@
+# CI for the private repos: Linux and Windows builds with their tests on pc-port.
+# The other workflows are disabled in the private repo's Actions settings.
+# Checkouts need the KAZAROV_TOKEN secret to fetch the private Kazarov submodule.
+name: Private CI
+on:
+  push:
+    branches: [pc-port]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  linux:
+    uses: ./.github/workflows/linux.yml
+    with:
+      tests: true
+    secrets: inherit
+  windows:
+    uses: ./.github/workflows/windows.yml
+    with:
+      tests: true
+    secrets: inherit
