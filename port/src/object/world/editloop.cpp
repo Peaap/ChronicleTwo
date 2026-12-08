@@ -1,6 +1,7 @@
 #include "common.h"
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 
@@ -39,6 +40,8 @@
 #include "nowload.hpp"
 #include "object/world/data_packets.hpp"
 #include "padcontrol.hpp"
+#include "platform/ray_gi_areas.hpp"
+#include "render/renderer.hpp"
 #include "savedata.hpp"
 #include "scene.hpp"
 #include "sceneevent.hpp"
@@ -2751,13 +2754,23 @@ int EditDrawCore() {
     MainScene->GetCamera(MainScene->active_camera);
     camera = MainScene->GetCamera(MainScene->active_camera);
 
+    gfx::SceneCamera scene_camera{};
+
     if (camera != nullptr) {
+        if (DebugFlag != 0 && MapNo == 10 && !InInterior() && std::getenv("DC2_RTGI_REPLAY_LAMP")) {
+            // Face the authored exterior lamp on Palm Brinks part p01_e01h08-3.
+            float eye[4]{104.0f, 46.0f, 44.0f, 1.0f};
+            float target[4]{108.0f, 38.0f, 139.0f, 1.0f};
+            camera->SetPos(eye);
+            camera->SetRef(target);
+        }
         sceVu0FVECTOR camera_pos = {0.0f, 0.0f, 100.0f, 0.0f};
         sceVu0FVECTOR camera_dir;
         camera->GetCameraMatrix(view_matrix);
         camera->GetPos(camera_pos);
         camera->GetDir(camera_dir);
         mgSetViewMatrix(view_matrix, camera_pos);
+        scene_camera = mgPortSceneCamera();
         sndSetMicPos(camera_pos, camera_dir);
         MainScene->FixCameraPartsOnOff(camera_pos);
     }
@@ -3016,6 +3029,16 @@ int EditDrawCore() {
 
     if (InInterior() == 0) {
         MainScene->DrawLensFlare(0x9D, "f_work", "f_work2");
+    }
+
+    if (camera != nullptr && map_draw != 0 && !NowTakePhoto() && !SubGameRunning()) {
+        scene_camera.allow_ray_gi = ControlMode != EDIT_CONTROL_EVENT && ControlMode != EDIT_CONTROL_EVENT_EDIT &&
+                                    EventScreenEffect.raster.state == RASTER_OFF && EventScreenEffect.sepia == 0 &&
+                                    EventScreenEffect.mono_flash == 0;
+        if (scene_camera.allow_ray_gi && dc2::render::RayGiAreasEnabled()) {
+            scene_camera.ray_gi_area = dc2::render::TownRayGiArea(MainScene->GetMapName(MainScene->active_map), InInterior() != 0);
+        }
+        gfx::MarkSceneBeforeHud(gfx::WorldScene::Town, scene_camera);
     }
 
     sgDrawSubGameSystem();

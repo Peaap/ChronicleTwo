@@ -1439,6 +1439,17 @@ void mgPortWorldToClip(float out[16]) {
     MultiplyColumnMajor(eye_to_clip, view, out);
 }
 
+gfx::SceneCamera mgPortSceneCamera() {
+    const auto projection = mgPortCurrentProjection();
+    gfx::SceneCamera camera{};
+    mgPortEyeToClip(projection, mgPortCurrentTarget(), camera.view_to_clip.data());
+    std::memcpy(camera.world_to_view.data(), mgRenderInfo.view, sizeof(mgRenderInfo.view));
+    MultiplyColumnMajor(camera.view_to_clip.data(), camera.world_to_view.data(), camera.world_to_clip.data());
+    camera.near_plane = projection.near_z;
+    camera.far_plane = projection.far_z;
+    return camera;
+}
+
 gfx::MeshTransform mgPortMeshTransform(const float model[16]) {
     gfx::MeshTransform transform = gfx::IdentityMeshTransform();
     mgPortEyeToClip(mgPortCurrentProjection(), mgPortCurrentTarget(), transform.projection);

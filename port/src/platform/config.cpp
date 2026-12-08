@@ -314,6 +314,9 @@ bool Apply(Config &config, std::string_view name, const Json &value) {
         }
         return ReadEnum(value, kRayGiQualityNames, config.ray_traced_gi);
     }
+    if (name == "video.ray_gi_auto_quality") {
+        return ReadBool(value, config.ray_gi_auto_quality);
+    }
     auto &gi_style = config.ray_gi_style;
     constexpr auto kGiMultiplier = [](float n) { return n >= 0.0f && n <= 2.0f; };
     if (name == "video.ray_gi_strength") {
@@ -623,6 +626,7 @@ std::string ConfigSerialize(const Config &config) {
     root["video"]["dlss"] = kDlssModeNames[static_cast<std::size_t>(config.dlss)];
     root["video"]["ray_traced_shadows"] = config.ray_traced_shadows;
     root["video"]["ray_traced_gi"] = kRayGiQualityNames[static_cast<std::size_t>(config.ray_traced_gi)];
+    root["video"]["ray_gi_auto_quality"] = config.ray_gi_auto_quality;
     const auto &gi_style = config.ray_gi_style;
     root["video"]["ray_gi_strength"] = Shortest(gi_style.strength);
     root["video"]["ray_gi_saturation"] = Shortest(gi_style.saturation);

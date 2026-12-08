@@ -635,3 +635,5 @@ public:
 };
 
 STATIC_ASSERT(sizeof(CMapTreasureBox) == 0x680);
+
+void RecordMapPartRayGiLights(CMapParts &part, CFuncPointCheck check, float animation_time);

@@ -1,5 +1,6 @@
 #include <SDL3/SDL_platform.h>
 
+#include <algorithm>
 #include <charconv>
 #include <cstdint>
 #include <cstdio>
@@ -45,6 +46,7 @@
 #endif
 #include "audio/sound_runtime.hpp"
 #include "platform/paths.hpp"
+#include "platform/ray_gi_areas.hpp"
 #include "platform/settings.hpp"
 #include "platform/window.hpp"
 #include "present.hpp"
@@ -265,13 +267,17 @@ gfx::RayGiOptions ResolveRayGi(const Config &config) {
         }
     }
     constexpr float distances[] = {0.0f, 32.0f, 48.0f, 64.0f};
-    constexpr uint32_t samples[] = {0, 1, 1, 2};
+    constexpr uint32_t phase4_samples[] = {0, 1, 1, 2};
+    constexpr uint32_t phase5_samples[] = {0, 1, 2, 3};
     const auto tier = static_cast<size_t>(options.quality);
     options.enabled = options.quality != gfx::RayGiQuality::Off;
+    const char *phase5 = SettingsEnv("RTGI_PHASE5");
+    options.phase5 = options.enabled && (!phase5 || std::string_view(phase5) != "0");
+    options.auto_quality = options.phase5 && config.ray_gi_auto_quality;
     const char *dynamic = SettingsEnv("RTGI_DYNAMIC");
     options.dynamic_scene = options.enabled && (!dynamic || std::string_view(dynamic) != "0");
     options.distance = distances[tier];
-    options.samples = samples[tier];
+    options.samples = options.phase5 ? phase5_samples[tier] : phase4_samples[tier];
     const auto &style = config.ray_gi_style;
     options.strength = style.strength;
     options.saturation = style.saturation;
@@ -289,6 +295,8 @@ gfx::RayGiOptions ResolveRayGi(const Config &config) {
             {"denoised", gfx::RayGiView::Denoised}, {"reprojected", gfx::RayGiView::Reprojected},
             {"stylization", gfx::RayGiView::Stylization}, {"outline-mask", gfx::RayGiView::OutlineMask},
             {"caster-class", gfx::RayGiView::CasterClass}, {"skin-pose", gfx::RayGiView::SkinPose},
+            {"light-sources", gfx::RayGiView::LightSources},
+            {"second-bounce", gfx::RayGiView::SecondBounce},
         };
         for (const auto &[name, view] : views) {
             if (name == value) {
@@ -301,7 +309,7 @@ gfx::RayGiOptions ResolveRayGi(const Config &config) {
         char *end = nullptr;
         const float distance = std::strtof(value, &end);
         if (end != value && *end == '\0' && distance >= 1.0f && distance <= 256.0f) {
-            options.distance = distance;
+            options.distance = options.phase5 ? std::min(distance, options.distance) : distance;
         }
     }
     if (const char *value = SettingsEnv("RTGI_STRENGTH")) {
@@ -527,6 +535,7 @@ int Run(int argc, const char **argv) {
     ConfigLoad();
     CT_PROFILE_REFRESH();
     LogAttachFile(PathsSaveRoot(), ConfigGet().log);
+    dc2::render::InitRayGiAreas(startup_ray_gi);
     CrashSetBundleRoot(PathsSaveRoot());
     if (crash_test) {
         CrashTestArm(*crash_test, CrashTestWhen::Early);
@@ -581,8 +590,9 @@ int Run(int argc, const char **argv) {
     renderer.dlss = startup_dlss;
     renderer.ray_traced_shadows = startup_ray_shadows;
     renderer.ray_gi = startup_ray_gi;
-    renderer.scene_motion_inputs = renderer.dlss != gfx::DlssMode::Off || GraphicsFlag("DLSS_INPUTS") ||
-                                   renderer.ray_gi.quality != gfx::RayGiQuality::Off;
+    const bool streamline_inputs = renderer.dlss != gfx::DlssMode::Off || GraphicsFlag("DLSS_INPUTS");
+    renderer.scene_motion_inputs = streamline_inputs || renderer.ray_gi.enabled;
+    renderer.scene_motion_only_for_ray_gi = renderer.ray_gi.enabled && !streamline_inputs;
     renderer.prog0_meshes = true;
 #ifdef __SWITCH__
     renderer.presented_feedback = true;

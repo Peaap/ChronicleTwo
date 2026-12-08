@@ -324,7 +324,8 @@ struct _EFF_SCRIPT {
     int           state{};                    /**< EffSptState that the effect is paused in. */
     _EFF_SCRIPT  *prev{};                     /**< Previous effect in the manager's list, which is ordered by texture block. */
     _EFF_SCRIPT  *next{};                     /**< Next effect in the manager's list. */
-    u_char        unk_148[0x8]{};
+    u_char        unk_148[0x4]{};
+    int           base_no = -1; /**< Definition that created this running effect. */
 };
 
 STATIC_ASSERT(sizeof(_EFF_SCRIPT) == 0x150);

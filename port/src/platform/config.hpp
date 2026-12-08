@@ -67,6 +67,7 @@ struct Config : HostSettings {
     gfx::DlssMode      dlss = gfx::DlssMode::Off;
     bool               ray_traced_shadows = false;
     gfx::RayGiQuality  ray_traced_gi{};
+    bool               ray_gi_auto_quality = false;
     ConfigRayGiStyle   ray_gi_style;
     bool               interpolation = kConfigInterpolationDefault;
     ConfigRenderThread render_thread = ConfigRenderThread::Async;

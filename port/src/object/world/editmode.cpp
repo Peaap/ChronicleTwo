@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <limits>
 #include <string>
@@ -30,6 +31,7 @@
 #include "mglib.hpp"
 #include "nd_meswin.hpp"
 #include "padcontrol.hpp"
+#include "render/renderer.hpp"
 #include "savedata.hpp"
 #include "scene.hpp"
 #include "scenesnd.hpp"
@@ -1051,6 +1053,15 @@ int PlaceEditParts(CEditMap *map, float *pos, float *rot, EP_PLACE_INFO *place_i
         StackUndoData(&undo);
         RemainPartsNum -= 1;
         GetSaveData()->AddBuildPartsNum(PartsInfoID, -1);
+
+        if (placed != nullptr && DebugFlag != 0) {
+            if (const char *capture = std::getenv("DC2_RTGI_GEORAMA_CAPTURE"); capture && *capture) {
+                const int frame = mgPortFrameCount() + 1;
+                dc2::log::PrintGame("GI placement committed on frame %d: part=%d slot=%d stock=%d\n",
+                                    frame, PartsInfoID, build_no, GetSaveData()->GetBuildPartsNum(PartsInfoID));
+                mgPortExitAfterFrames(frame, capture);
+            }
+        }
 
         if (RemainPartsNum <= 0) {
             RemainPartsNum = 0;

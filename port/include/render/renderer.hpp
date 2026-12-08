@@ -56,6 +56,7 @@ mgPortProjection mgPortCurrentProjection();
 void mgPortEyeToClip(const mgPortProjection &projection, gfx::TextureHandle target, float out[16]);
 // World to clip on the current target with mgRenderInfo.view.
 void               mgPortWorldToClip(float out[16]);
+gfx::SceneCamera    mgPortSceneCamera();
 gfx::MeshTransform mgPortMeshTransform(const float model[16]);
 float              mgPortDepth(uint32_t gs_z);
 uint32_t           mgPortGsDepth(float depth);

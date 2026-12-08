@@ -1299,7 +1299,8 @@ std::unordered_set<const void *> &RayMorphFrames() {
 
 void mgVisualPortCollectRayFrame(mgCFrame &frame, bool record_instances, const void *map_owner,
                                 std::span<const PieceMaterial> materials, bool point_alpha_nonnegative,
-                                bool point_alpha_zero) {
+                                bool point_alpha_zero, std::span<const mgPOINT_LIGHT> authored_points,
+                                bool moon_crystal) {
     const auto *attr = frame.attr;
     if (attr && (attr->draw & MG_FRAME_DRAW_VISIBLE) && !attr->billboard &&
         frame.visual && frame.visual->Iam() == MG_VISUAL_KIND_FIX_MDT) {
@@ -1314,6 +1315,7 @@ void mgVisualPortCollectRayFrame(mgCFrame &frame, bool record_instances, const v
         const bool test_mask = state.alpha_test && state.alpha_func != gfx::AlphaFunc::Always &&
                                !(state.alpha_func == gfx::AlphaFunc::GEqual && state.alpha_ref == 0);
         const bool record_material = record_instances && opaque_candidate && gfx::RayGiMaterialEnabled();
+        const bool phase5 = record_material && gfx::RayGiLightsEnabled();
         const bool cutouts = record_material && test_mask && gfx::RayGiDynamicEnabled();
         gfx::Prog0Constants fallback{};
         if (record_material) {
@@ -1334,10 +1336,12 @@ void mgVisualPortCollectRayFrame(mgCFrame &frame, bool record_instances, const v
             }
         }
         sceVu0FMATRIX world;
+        std::array<float, 16> ray_world{};
         if (record_instances && opaque_candidate) {
             // Ray collection may visit a mesh under structural frames that raster traversal
             // did not visit. Resolve the full hierarchy instead of using cached parent matrices.
             frame.GetLWMatrix(world);
+            std::memcpy(ray_world.data(), world, sizeof(world));
         }
         const bool dynamic_morph = record_instances && gfx::RayGiDynamicEnabled() &&
                                    model_assets::HasLiveMorphStreams(visual);
@@ -1378,7 +1382,7 @@ void mgVisualPortCollectRayFrame(mgCFrame &frame, bool record_instances, const v
                         bool cutout = false;
                         if (record_material && geometry->mesh != gfx::kNullMesh) {
                             hit_material = gfx::detail::MakeRayGiMaterial(
-                                fallback, binding, run.face_flags, reinterpret_cast<uintptr_t>(&frame));
+                                fallback, binding, run.face_flags, reinterpret_cast<uintptr_t>(&frame), ray_world);
                             gfx::detail::SetRayGiHitOpacity(*hit_material, fallback, state, run.minimum_alpha,
                                                           attr->point_light && !point_alpha_nonnegative);
                             cutout = cutouts && texture->opacity_proof != gfx::kNullTexture &&
@@ -1388,6 +1392,23 @@ void mgVisualPortCollectRayFrame(mgCFrame &frame, bool record_instances, const v
                                 hit_material->caster_class = gfx::RayGiCasterClass::Cutout;
                                 if (legacy_alpha) {
                                     hit_material->alpha_ref_flags |= gfx::detail::kRayGiLegacyAlphaProof;
+                                }
+                            }
+                            if (phase5 && moon_crystal) {
+                                hit_material->emission = {{0.10f, 0.43f, 0.36f}, gfx::RayGiLightSource::MoonCrystal};
+                            }
+                            if (phase5 && attr->point_light && !authored_points.empty()) {
+                                hit_material->lighting_flags |= gfx::kProg0PointLights;
+                                for (size_t slot = 0; slot < std::min(authored_points.size(), std::size(hit_material->points)); ++slot) {
+                                    const auto &light = authored_points[slot];
+                                    if (std::isfinite(light.power) &&
+                                        std::ranges::all_of(light.pos, [](float value) { return std::isfinite(value); }) &&
+                                        std::ranges::all_of(light.color, [](float value) { return std::isfinite(value); })) {
+                                        auto &point = hit_material->points[slot];
+                                        std::copy_n(light.pos, 3, point.position_power);
+                                        point.position_power[3] = light.power;
+                                        std::ranges::copy(light.color, point.color);
+                                    }
                                 }
                             }
                         }
@@ -1414,7 +1435,7 @@ void mgVisualPortCollectRayFrame(mgCFrame &frame, bool record_instances, const v
     for (auto *child = frame.child; child != nullptr; child = child->brother) {
         if (child->attr == nullptr || !(child->attr->draw & MG_FRAME_DRAW_SKIP_BY_PARENT)) {
             mgVisualPortCollectRayFrame(*child, record_instances, map_owner, materials, point_alpha_nonnegative,
-                                        point_alpha_zero);
+                                        point_alpha_zero, authored_points, moon_crystal);
         }
     }
 }

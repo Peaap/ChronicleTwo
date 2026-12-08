@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "default": {},
+  "areas": {
+    "town:m01": { "max_distance": 56 },
+    "interior:i01h05": { "max_distance": 28 },
+    "dungeon:1": { "max_distance": 44 }
+  }
+}

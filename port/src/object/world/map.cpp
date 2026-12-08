@@ -1049,9 +1049,100 @@ static bool IsMovingDungeonPot(const CMapParts *part) {
     return part == BTsubo.parts && (BTsubo.state == POT_STATE_HOLD || BTsubo.state == POT_STATE_FLY);
 }
 
+namespace {
+
+bool IsPalmBrinksLamp(std::string_view placement, const CFuncPoint &point) {
+    if (!point.name || point.start != 20.0f || point.end != 5.0f || point.fire.effect_off) {
+        return false;
+    }
+    const std::string_view name = point.name;
+    const auto at = [&](float x, float y, float z) {
+        return std::abs(point.position[0] - x) < 0.01f && std::abs(point.position[1] - y) < 0.01f &&
+               std::abs(point.position[2] - z) < 0.01f;
+    };
+    const size_t separator = placement.find('-');
+    const auto definition = placement.substr(0, separator);
+    return (definition == "p01_e01a21" && ((name == "func" && at(17.0f, 85.0f, 0.0f)) ||
+                                          (name == "func0" && at(-17.0f, 85.0f, 0.0f)))) ||
+           (definition == "p01_e01h08" && name == "func" && at(2.1f, 42.16f, 152.93f)) ||
+           (definition == "p01_e01h04" && name == "func" && at(61.77f, 44.88f, 104.08f));
+}
+
+std::array<float, 3> EmitterRadiance(const float *color, float weight) {
+    std::array<float, 3> result{};
+    const float scale = std::max({128.0f, color[0], color[1], color[2]});
+    for (size_t channel = 0; channel < result.size(); ++channel) {
+        const float authored = std::clamp(color[channel] / scale, 0.0f, 1.0f);
+        result[channel] = weight * (authored <= 0.04045f
+            ? authored / 12.92f : std::pow((authored + 0.055f) / 1.055f, 2.4f));
+    }
+    return result;
+}
+
+void RecordMapPointEmitters(CFuncPointMngr &points, CFuncPointCheck &check, float (*world)[4],
+                            std::string_view placement, float animation_time) {
+    for (const auto type : {FUNC_POINT_FIRE, FUNC_POINT_FLARE, FUNC_POINT_PLIGHT}) {
+        for (auto *node = points.list[type]; node != nullptr; node = node->next) {
+            auto &point = node->data;
+            // Raster updates the active cache only for on-screen parts. Use
+            // the same authored check here so off-screen emitters stay valid.
+            if (!point.Check(&check)) {
+                continue;
+            }
+            gfx::RayGiLightSource source;
+            const float *color;
+            float radius;
+            float weight = GetLightAnimeWeight(&point, animation_time);
+            if (type == FUNC_POINT_PLIGHT) {
+                if (point.plight.light_type != FUNC_PLIGHT_POINT || point.plight.power == 0.0f ||
+                    (point.plight.no_map_light && !point.plight.light_chara)) {
+                    continue;
+                }
+                source = gfx::RayGiLightSource::Placed;
+                color = point.plight.color;
+                radius = std::clamp(0.04f * std::abs(point.plight.power), 1.0f, 8.0f);
+                weight *= 0.55f;
+            } else {
+                const bool palm = type == FUNC_POINT_FLARE && IsPalmBrinksLamp(placement, point);
+                if (!point.fire.cast_light && !palm) {
+                    continue;
+                }
+                source = palm ? gfx::RayGiLightSource::PalmLamp :
+                    type == FUNC_POINT_FIRE ? gfx::RayGiLightSource::Fire : gfx::RayGiLightSource::Flare;
+                color = point.fire.color;
+                radius = 3.5f * std::max(std::abs(point.scale[0]), std::abs(point.scale[1]));
+                weight *= palm ? 1.35f : 1.15f;
+            }
+            sceVu0FVECTOR local{point.position[0], point.position[1], point.position[2], 1.0f};
+            sceVu0FVECTOR position;
+            sceVu0ApplyMatrix(position, world, local);
+            gfx::RecordRayGiEmitter(source, position, radius, EmitterRadiance(color, weight));
+        }
+    }
+}
+
+} // namespace
+
+void RecordMapPartRayGiLights(CMapParts &part, CFuncPointCheck check, float animation_time) {
+    if (part.fixed_time >= 0.0f) {
+        check.time = part.fixed_time;
+    }
+    sceVu0FMATRIX world;
+    part.GetLWMatrix(world);
+    RecordMapPointEmitters(part.func_point_mngr, check, world, dc2::text::View(part.name), animation_time);
+}
+
 void CMap::CollectRayGeometry(bool record_instances) {
     if (record_instances) {
         gfx::BeginRaySceneSnapshot(this);
+    }
+    const bool capture_lights = record_instances && gfx::RayGiLightsEnabled();
+    CFuncPointCheck light_check{};
+    if (capture_lights) {
+        CreateFuncCheck(&light_check);
+        sceVu0FMATRIX identity;
+        mgUnitMatrix(identity);
+        RecordMapPointEmitters(func_point, light_check, identity, {}, anime_time);
     }
     const auto parts = PlacedParts();
     const auto count = std::min(parts.size(), static_cast<std::size_t>(std::max(place_parts_num, 0)));
@@ -1089,6 +1180,27 @@ void CMap::CollectRayGeometry(bool record_instances) {
         if (record_instances) {
             part.UpDatePosition();
         }
+        std::array<mgPOINT_LIGHT, 4> point_slots{};
+        std::span<const mgPOINT_LIGHT> authored_points;
+        if (capture_lights) {
+            RecordMapPartRayGiLights(part, light_check, anime_time);
+            if (!part.no_light && !part.no_plight) {
+                std::ranges::copy(mgRenderInfo.GetpLightInfo()->point_light, point_slots.begin());
+                sceVu0FVECTOR sphere;
+                if ((func_point.flag & FUNC_POINT_MNGR_LIGHT) && part.GetBoundSphere(sphere)) {
+                    CFuncPoint points[3];
+                    const int found = func_point.GetLight(sphere, points, std::size(points), &light_check, 0);
+                    for (int index = 0; index < found; ++index) {
+                        auto &point = points[index];
+                        auto &slot = point_slots[3 - index];
+                        std::ranges::copy(point.position, slot.pos);
+                        sceVu0ScaleVector(slot.color, point.plight.color, GetLightAnimeWeight(&point, anime_time));
+                        slot.power = point.plight.power;
+                    }
+                }
+                authored_points = point_slots;
+            }
+        }
         const auto part_alpha = GetPointAlphaProof(part.func_point_mngr);
         for (auto *node = part.piece_list; node != nullptr; node = node->next) {
             auto &piece = node->data;
@@ -1096,10 +1208,24 @@ void CMap::CollectRayGeometry(bool record_instances) {
             if (dynamic_gi && &part == BTsubo2.parts && &piece == BTsubo2.piece) {
                 continue;
             }
-            if (!piece.frame || piece.frame->parent || !piece.draw_enable || piece.type != MDS_TYPE_MODEL ||
+            if (!piece.frame || piece.frame->parent || !piece.draw_enable ||
                 !piece.show || piece.fade || (piece.draw_off & ~1) || piece.material_num < 0 ||
                 (piece.material_num > 0 && piece.material == nullptr) ||
                 (record_instances && !CheckTime(time, piece.time_start, piece.time_end))) {
+                continue;
+            }
+            const bool moon_crystal = capture_lights && dc2::text::View(part.name) == "moon_crystal" &&
+                piece.name && std::string_view(piece.name) == "moon_crystal_m";
+            if (moon_crystal && piece.type == MDS_TYPE_CHARA) {
+                // This asset is a character piece and typically does not join the TLAS.
+                sceVu0FVECTOR position;
+                sceVu0FVECTOR local;
+                piece.GetPosition(local);
+                local[3] = 1.0f;
+                part.frame.GetWorldPosition(position, local);
+                gfx::RecordRayGiEmitter(gfx::RayGiLightSource::MoonCrystal, position, 16.0f, {0.15f, 0.85f, 0.70f});
+            }
+            if (piece.type != MDS_TYPE_MODEL) {
                 continue;
             }
             if (record_instances) {
@@ -1108,7 +1234,8 @@ void CMap::CollectRayGeometry(bool record_instances) {
             }
             const auto materials = std::span(piece.material, static_cast<std::size_t>(piece.material_num));
             mgVisualPortCollectRayFrame(*piece.frame, record_instances, this, materials,
-                                        scene_alpha.nonnegative && part_alpha.nonnegative, scene_alpha.zero && part_alpha.zero);
+                                        scene_alpha.nonnegative && part_alpha.nonnegative,
+                                        scene_alpha.zero && part_alpha.zero, authored_points, moon_crystal);
             if (record_instances) {
                 piece.frame->DeleteReference();
             }

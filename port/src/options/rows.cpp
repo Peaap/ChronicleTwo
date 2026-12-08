@@ -338,9 +338,10 @@ std::vector<Page> MakePages() {
                                 Choice<&Config::font_sharp>("video.text_font", "Text font", "Sharp draws the letters as outlines, clear at any\n"
                                                                                             "resolution, each spaced by its own width.",
                                                             {"Original", "Sharp"}),
-                                Choice<&Config::dlss>("video.dlss", "NVIDIA DLSS", "Requires a supported RTX GPU and a game restart.\nDLAA uses the full output resolution.", {"Off", "Quality", "Balanced", "Performance", "DLAA"}),
+                                Choice<&Config::dlss>("video.dlss", "NVIDIA DLSS", "RTX and restart required. DLAA uses full resolution.\nQuality/Balanced/Performance skip GI on outlined actors.", {"Off", "Quality", "Balanced", "Performance", "DLAA"}),
                                 Choice<&Config::ray_traced_shadows>("video.ray_traced_shadows", "Ray-traced ambient occlusion", "Adds contact darkening in towns and dungeons.\nRequires Vulkan ray queries and a game restart.", {"Off", "On"}),
                                 Choice<&Config::ray_traced_gi>("video.ray_traced_gi", "Ray-traced GI", "Denoised diffuse bounce lighting.\nRequires Vulkan ray queries and a game restart.", {"Off", "Low", "Medium", "High"}),
+                                Choice<&Config::ray_gi_auto_quality>("video.ray_gi_auto_quality", "Automatic GI quality", "Adapts GI quality up to the selected preset.\nRequires a game restart.", {"Off", "On"}),
                                 Number<&ConfigRayGiStyle::strength, &Config::ray_gi_style>("video.ray_gi_strength", "GI strength", "Scales indirect lighting.", {0, 0.16, 0.25, 0.32, 0.5, 0.75, 1, 1.5, 2}, 100, "%"),
                                 Number<&ConfigRayGiStyle::saturation, &Config::ray_gi_style>("video.ray_gi_saturation", "GI saturation", "Controls the color intensity of bounced light.", {0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2}, 100, "%"),
                                 Number<&ConfigRayGiStyle::tint_red, &Config::ray_gi_style>("video.ray_gi_tint_red", "GI red tint", "Adjusts the red channel of bounced light.", {0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2}, 100, "%"),

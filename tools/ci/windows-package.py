@@ -49,7 +49,7 @@ def package(mode):
             if dependency.startswith(("api-ms-", "ext-ms-")) or dependency in system or dependency in bundled:
                 continue
             raise RuntimeError(f"{name} imports unbundled dependency {dependency}")
-    for name in ("assets/data.zip", "Luau-LICENSE.txt", "fonts/ChronicleTwoMessage-Regular.ttf"):
+    for name in ("assets/data.zip", "Luau-LICENSE.txt", "fonts/ChronicleTwoMessage-Regular.ttf", "rtgi/areas.json"):
         files.add(BUILD / name)
     for directory in ("scripts", "fonts", "glyphs"):
         files.update(path for path in (BUILD / directory).rglob("*") if path.is_file())
