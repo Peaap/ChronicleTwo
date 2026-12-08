@@ -101,10 +101,10 @@ float Noise() {
 
 // A quake is felt while its frame counter moves; a paused game freezes the counter and the rumble.
 struct QuakeWatch {
-    int last = -1;
+    float last = -1.0f;
     int still = 0;
 
-    bool Moving(int counter) {
+    bool Moving(float counter) {
         still = counter == last ? still + 1 : 0;
         last = counter;
         return still < 2;

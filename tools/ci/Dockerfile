@@ -156,12 +156,12 @@ COPY --from=sources /opt/deps/ffmpeg.tar.xz /deps/ffmpeg.tar.xz
 
 FROM fetch AS windows-target-deps
 RUN mkdir -p /opt/deps
-RUN fetch https://github.com/libsdl-org/SDL/releases/download/release-3.4.18/SDL3-devel-3.4.18-mingw.zip \
-    cd98158c8d025a816f430a600b4e9526524e6219ee884ec72bd498b80fd3bf58 /tmp/sdl.zip \
-    && unzip -q /tmp/sdl.zip -d /opt/deps/sdl && rm -f /tmp/*.zip
-RUN fetch https://github.com/KhronosGroup/Vulkan-Headers/archive/refs/tags/vulkan-sdk-1.4.363.0.zip \
-    f4be95220ff0ee0b1c620301ff4fe9ae48592d71f4c30f2d5c571351a153ae81 /tmp/vulkan.zip \
-    && unzip -q /tmp/vulkan.zip -d /opt/deps/vulkan && rm -f /tmp/*.zip
+RUN fetch https://github.com/libsdl-org/SDL/releases/download/release-3.4.22/SDL3-devel-3.4.22-mingw.zip \
+    18ae5d4d6fd5ee3d2f1b1333d317f849a3e0ac4dc1c607e2d8adc20a652ad24f /tmp/SDL3-devel-3.4.22-mingw.zip \
+    && unzip -q /tmp/SDL3-devel-3.4.22-mingw.zip -d /opt/deps/sdl && rm -f /tmp/*.zip
+RUN fetch https://codeload.github.com/KhronosGroup/Vulkan-Headers/zip/refs/tags/v1.4.370 \
+    6c94056623d516a0efc8db53787ecb757aaa42993c745236d855c882f63e0c8a /tmp/vulkan-headers-v1.4.370.zip \
+    && unzip -q /tmp/vulkan-headers-v1.4.370.zip -d /opt/deps/vulkan && rm -f /tmp/*.zip
 FROM linux-tools AS windows-compiler
 RUN fetch https://github.com/mstorsjo/llvm-mingw/releases/download/20260922/llvm-mingw-20260922-ucrt-ubuntu-22.04-x86_64.tar.xz \
     bb7bb7654b33d5aa8712acb837c963b2e0c56352560c76105270a3268c665c21 /tmp/llvm.tar.xz \
@@ -196,9 +196,9 @@ RUN fetch https://github.com/mstorsjo/llvm-mingw/releases/download/20260922/llvm
 RUN fetch https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-win.zip \
     07fc8261b42b20e71d1720b39068c2e14ffcee6396b76fb7a795fb460b78dc65 /tmp/ninja.zip \
     && unzip -q /tmp/ninja.zip -d /opt/deps/ninja && rm -f /tmp/*.zip
-RUN fetch https://github.com/KhronosGroup/glslang/releases/download/16.6.0/glslang-16.6.0-windows-x86_64-release.zip \
-    82bf434e69b9bb4829de7e2b4bc2c5e7a7861e53d66cf75e5cc70f5f694a8d9b /tmp/glslang.zip \
-    && unzip -q /tmp/glslang.zip -d /opt/deps/glslang && rm -f /tmp/*.zip
+RUN fetch https://github.com/KhronosGroup/glslang/releases/download/16.7.0/glslang-16.7.0-windows-x86_64-release.zip \
+    33ac52645145fe2f31f4d7bd451d9b5b8843a38d43efb8945aab49cc9fe28ae1 /tmp/glslang-16.7.0-windows-x86_64-release.zip \
+    && unzip -q /tmp/glslang-16.7.0-windows-x86_64-release.zip -d /opt/deps/glslang-16.7.0 && rm -f /tmp/*.zip
 RUN fetch https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.9.2609/dxc_2026_09_29.zip \
     ad31b1fc8443175d204f77a611fdb3ef2ec42759bdc2f1167368de24a4a7e7f1 /tmp/dxc.zip \
     && unzip -q /tmp/dxc.zip -d /opt/deps/dxc && rm /tmp/dxc.zip
@@ -207,21 +207,22 @@ COPY --from=windows-cxxbridge /opt/bridge/bin/cxxbridge.exe /opt/deps/rust/1.99.
 # Build the official loader sources; LunarG's binary download endpoint rejects some CI clients.
 FROM windows-compiler AS windows-vulkan
 COPY --from=windows-target-deps /opt/deps/vulkan/ /opt/headers/
-RUN cmake -S /opt/headers/Vulkan-Headers-vulkan-sdk-1.4.363.0 -B /tmp/headers-build \
+RUN cmake -S /opt/headers/Vulkan-Headers-1.4.370 -B /tmp/headers-build \
        -DCMAKE_INSTALL_PREFIX=/opt/vulkan-headers -DVULKAN_HEADERS_ENABLE_TESTS=OFF \
     && cmake --install /tmp/headers-build
-RUN fetch https://codeload.github.com/KhronosGroup/Vulkan-Loader/tar.gz/refs/tags/vulkan-sdk-1.4.363.0 \
-    941eff558fc74f248745fb7df367640cf89a8457f216dae498a74ae14b6ba6f7 /tmp/loader.tar.gz \
-    && mkdir /tmp/loader && tar xf /tmp/loader.tar.gz -C /tmp/loader --strip-components=1 \
+RUN fetch https://codeload.github.com/KhronosGroup/Vulkan-Loader/tar.gz/refs/tags/v1.4.370 \
+    10450ebbc1a06dca207be7db6dae0e5a8b1c499a21bb0e26407b48e01ce550c5 /tmp/vulkan-loader-v1.4.370.tar.gz \
+    && mkdir /tmp/loader && tar xf /tmp/vulkan-loader-v1.4.370.tar.gz -C /tmp/loader --strip-components=1 \
     && cmake -S /tmp/loader -B /tmp/loader-build -G Ninja \
-       -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_BUILD_TYPE=Release \
+       -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_SYSTEM_PROCESSOR=x86_64 -DCMAKE_BUILD_TYPE=Release \
        -DCMAKE_C_COMPILER=x86_64-w64-mingw32-clang -DCMAKE_CXX_COMPILER=x86_64-w64-mingw32-clang++ \
        -DCMAKE_RC_COMPILER=x86_64-w64-mingw32-windres \
+       -DCMAKE_ASM_COMPILER=x86_64-w64-mingw32-clang -DUSE_GAS=ON \
        -DCMAKE_PREFIX_PATH=/opt/vulkan-headers \
        -DBUILD_TESTS=OFF -DBUILD_WERROR=OFF \
     && cmake --build /tmp/loader-build --parallel \
-    && mkdir -p /opt/vulkan-runtime/VulkanRT-X64-1.4.363.0-Components/x64 \
-    && cp /tmp/loader-build/loader/vulkan-1.dll /opt/vulkan-runtime/VulkanRT-X64-1.4.363.0-Components/x64/
+    && mkdir -p /opt/vulkan-runtime/x64 \
+    && cp /tmp/loader-build/loader/vulkan-1.dll /opt/vulkan-runtime/x64/
 
 FROM windows-compiler AS windows-ffmpeg
 # Build the pinned LGPL source rather than depending on expiring BtbN autobuild assets.
@@ -265,6 +266,11 @@ RUN fetch https://static.rust-lang.org/dist/2026-10-01/rust-1.99.0-x86_64-pc-win
        > /opt/deps/rust/1.99.0-gnullvm/bin/libunwind.dll \
     && rm /tmp/rust.tar.xz
 
+FROM fetch AS windows-cross-glslang
+RUN fetch https://github.com/KhronosGroup/glslang/releases/download/16.7.0/glslang-16.7.0-linux-x86_64-release.zip \
+    ee144a7353953a92ab4f80847d352697fb5124b0b103a912ea6b005083f7d1ef /tmp/glslang-16.7.0-linux-x86_64-release.zip \
+    && unzip -q /tmp/glslang-16.7.0-linux-x86_64-release.zip -d /opt/deps/glslang-16.7.0 && rm -f /tmp/*.zip
+
 FROM fetch AS windows-cross-dxc
 RUN fetch https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.9.2609/linux_dxc_2026_09_28.x86_x64.tar.gz \
     96faadc7f5c282d2ffda49804beb4c3ee38127bc252b723234e3c5cdf7aa39a1 /tmp/dxc.tar.gz \
@@ -273,6 +279,7 @@ RUN fetch https://github.com/microsoft/DirectXShaderCompiler/releases/download/v
 FROM scratch AS windows-cross-deps
 COPY --from=windows-target-deps /opt/deps/ /deps/
 COPY --from=windows-rust-runtime /opt/deps/rust/ /deps/rust/
+COPY --from=windows-cross-glslang /opt/deps/glslang-16.7.0/ /deps/glslang-16.7.0/
 COPY --from=windows-cross-dxc /opt/deps/dxc/ /deps/dxc/
 COPY --from=windows-vulkan /opt/vulkan-runtime/ /deps/vulkan-runtime/
 COPY --from=sources /opt/deps/sources/ /deps/sources/

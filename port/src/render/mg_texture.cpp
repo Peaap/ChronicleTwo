@@ -5,6 +5,7 @@
 #include <libpkt.h>
 
 #include <algorithm>
+#include <bit>
 #include <climits>
 #include <cmath>
 #include <cstddef>
@@ -33,6 +34,7 @@
 #include "mglib.hpp"
 #include "photo_hd.hpp"
 #include "platform/datapacks.hpp"
+#include "platform/native_60.hpp"
 #include "platform/texture_catalog.hpp"
 #include "profile.hpp"
 #include "render/renderer.hpp"
@@ -730,6 +732,69 @@ bool RendererUp() {
     return gfx::PipelineCount() != 0;
 }
 
+// Follow diagonal edges with four subpixels per axis and antialias the resulting corners. Each sample
+// stays inside its icon cell, including transparent corners. Higher-resolution replacement packs are untouched.
+void UpscaleMenuAtlas(const texture_catalog::Entry &record, datapacks::DecodedTexture &image) {
+    const bool item_icons = record.name == "itemicon" || record.name == "wepicon";
+    if ((!item_icons && record.name != "gaiji" && record.name != "dtname" && record.name != "dtname_dn") ||
+        image.levels.size() != 1 ||
+        image.width != std::bit_ceil(static_cast<unsigned>(record.width)) ||
+        image.height != std::bit_ceil(static_cast<unsigned>(record.height))) {
+        return;
+    }
+    const unsigned cell = item_icons ? 32 : std::max(image.width, image.height);
+    constexpr unsigned scale = 4;
+    const unsigned width = image.width;
+    const unsigned height = image.height;
+    const auto &source = image.levels.front();
+    const size_t stride = static_cast<size_t>(width) * scale * 4;
+    std::vector<uint8_t> scaled(stride * height * scale);
+    const auto pixel = [&](unsigned x, unsigned y) {
+        return source.data() + (static_cast<size_t>(y) * width + x) * 4;
+    };
+    const auto same = [](const uint8_t *a, const uint8_t *b) {
+        return (a[3] == 0 && b[3] == 0) || std::memcmp(a, b, 4) == 0;
+    };
+    const auto write = [](uint8_t *out, const uint8_t *center, const uint8_t *corner, unsigned coverage) {
+        if (coverage == 0) {
+            std::memcpy(out, center, 4);
+            return;
+        }
+        // Blend in premultiplied color to avoid picking up RGB from transparent texels.
+        const unsigned a = center[3] * (scale - coverage);
+        const unsigned b = corner[3] * coverage;
+        const unsigned alpha = a + b;
+        for (unsigned channel = 0; channel < 3; ++channel) {
+            out[channel] = alpha == 0 ? 0 : (a * center[channel] + b * corner[channel] + alpha / 2) / alpha;
+        }
+        out[3] = (alpha + scale / 2) / scale;
+    };
+    for (unsigned y = 0; y < height; ++y) {
+        for (unsigned x = 0; x < width; ++x) {
+            const auto *center = pixel(x, y);
+            const auto *top = pixel(x, y % cell != 0 ? y - 1 : y);
+            const auto *left = pixel(x % cell != 0 ? x - 1 : x, y);
+            const auto *right = pixel(x + 1 < width && (x + 1) % cell != 0 ? x + 1 : x, y);
+            const auto *bottom = pixel(x, y + 1 < height && (y + 1) % cell != 0 ? y + 1 : y);
+            const bool edge = !same(top, bottom) && !same(left, right);
+            auto *out = scaled.data() + static_cast<size_t>(y) * scale * stride + x * scale * 4;
+            for (unsigned sub_y = 0; sub_y < scale; ++sub_y) {
+                const auto *vertical = sub_y < scale / 2 ? top : bottom;
+                const unsigned dy = std::min(sub_y, scale - 1 - sub_y);
+                for (unsigned sub_x = 0; sub_x < scale; ++sub_x) {
+                    const auto *horizontal = sub_x < scale / 2 ? left : right;
+                    const unsigned dx = std::min(sub_x, scale - 1 - sub_x);
+                    const unsigned coverage = edge && same(vertical, horizontal) ? scale - 2 * (dx + dy) : 0;
+                    write(out + sub_y * stride + sub_x * 4, center, horizontal, coverage);
+                }
+            }
+        }
+    }
+    image.levels.front() = std::move(scaled);
+    image.width *= scale;
+    image.height *= scale;
+}
+
 /**
  * Samples the physical canvases into tightly packed retail-sized CPU mip images.
  */
@@ -1350,6 +1415,7 @@ mgCTexture *EnterCatalog(mgCTextureManager *manager, int block, const texture_ca
     } else {
         decoded = original->variants.front();
     }
+    UpscaleMenuAtlas(record, decoded);
     ButtonGlyphsApply(record.name, record.width, record.height, decoded);
     CatalogPixels pixels{.levels = std::move(decoded.levels), .record = std::make_shared<const texture_catalog::Entry>(record), .record_source = std::string(record_source), .selector = record.name, .decoder = std::move(decoder), .width = decoded.width, .height = decoded.height};
     pixels.original = std::move(original);
@@ -1860,6 +1926,7 @@ bool MgTextureSelectVariant(mgCTexture *texture, std::string_view selector) {
     if (!DecodeVariant(pixels, static_cast<size_t>(variant - variants.begin()), decoded)) {
         return false;
     }
+    UpscaleMenuAtlas(*pixels.record, decoded);
     ButtonGlyphsApply(pixels.record->name, pixels.record->width, pixels.record->height, decoded);
     pixels.levels = std::move(decoded.levels);
     pixels.width = decoded.width;
@@ -1896,6 +1963,7 @@ void MgTextureRefreshButtonGlyphs() {
         if (!DecodeVariant(pixels, index, decoded)) {
             continue;
         }
+        UpscaleMenuAtlas(*pixels.record, decoded);
         ButtonGlyphsApply(pixels.record->name, pixels.record->width, pixels.record->height, decoded);
         pixels.levels = std::move(decoded.levels);
         pixels.width = decoded.width;
@@ -2524,9 +2592,16 @@ void mgCTextureManager::ReloadTexture(int index, sceVif1Packet *packet) {
     LiveAnimationBlock(blocks[index]);
     ResolveBlock(blocks[index]);
 
-    if (last_block != index && blocks[index].anime != nullptr) {
+    auto *anime = blocks[index].anime;
+    const int field = mgPortFrameCount();
+    // A block can stay selected across frames. Its animations still need the new field's sample.
+    const bool new_field = anime != nullptr && native60::Enabled() && mgPortFrameOpen() && anime->last_draw_field != field;
+    if (anime != nullptr && (last_block != index || new_field)) {
         RestoreAnimatedTextures(blocks[index], index);
-        blocks[index].anime->TexAnime(index, packet != nullptr ? packet : mgVif1Packet);
+        anime->TexAnime(index, packet != nullptr ? packet : mgVif1Packet, field);
+        if (new_field) {
+            anime->last_draw_field = field;
+        }
     }
 
     last_block = index;

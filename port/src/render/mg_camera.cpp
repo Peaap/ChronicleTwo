@@ -13,6 +13,7 @@
 #include "mg_memory.hpp"
 #include "mg_texture.hpp"
 #include "mglib.hpp"
+#include "platform/event_clock.hpp"
 
 int mgCCamera::StopCamera;
 
@@ -65,6 +66,10 @@ void mgCCamera::Step(int frames) {
                         }
 
                         float ref_step = (self->next_ref[i] - self->ref[i]) / ref_rate;
+                        if (event_clock::camera_step != 1.0f) {
+                            pos_step = (self->next_pos[i] - self->pos[i]) * event_clock::CameraStepRate(1.0f / self->pos_speed);
+                            ref_step = (self->next_ref[i] - self->ref[i]) * event_clock::CameraStepRate(1.0f / ref_rate);
+                        }
                         self->pos[i] += pos_step;
                         self->ref[i] += ref_step;
                         float pos_error = self->pos[i] - self->next_pos[i];
@@ -285,6 +290,9 @@ void mgCCameraFollow::Step(int frames) {
                         rate = 1.0f;
                     }
 
+                    if (event_clock::camera_step != 1.0f) {
+                        rate = 1.0f / event_clock::CameraStepRate(1.0f / rate);
+                    }
                     angle = mgAngleInterpolate(angle, next_angle, rate, 1);
 
                     if (pos_speed < 1.1f) {

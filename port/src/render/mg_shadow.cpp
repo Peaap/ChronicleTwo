@@ -24,6 +24,7 @@
 #include "profile.hpp"
 #include "render/renderer.hpp"
 #include "render/shadow_mesh.hpp"
+#include "render/visual_mesh.hpp"
 #include "vu1/sdw_geom.hpp"
 
 /**
@@ -231,6 +232,7 @@ struct Topology {
  * Selects the game-thread evaluator while retaining the original reference expressions.
  */
 thread_local dc2::render::ShadowTransformMode shadow_transform_mode = dc2::render::ShadowTransformMode::Memoized;
+thread_local bool model_shadow_active = false;
 /**
  * Accumulates bounded game-thread shadow construction counters.
  */
@@ -534,27 +536,19 @@ uptr mgCShadowMDT::CreatePacket(mgCDrawManager * /*draw_manager*/) {
     return 0;
 }
 
-int mgCShadowMDT::CreateRenderInfoPacket(u_int * /*packet*/, float (*matrix)[4], mgRENDER_INFO *info) {
-    if (!mgPortRendererReady() || !mgPortFrameOpen() || !mgPortInShadow()) {
-        return 0;
-    }
+namespace {
 
-    static thread_local std::vector<gfx::Vertex3D> vertices;
-    static thread_local std::vector<uint32_t>      indices;
-    const mgPortProjection                         projection = mgPortCurrentProjection();
-    {
-        CT_PROFILE_ZONE("Build native shadow mesh");
-        mgShadowPortBuildMesh(*this, matrix, *info, projection, vertices, indices);
-    }
+void DrawVolume(const void *caster, std::span<const gfx::Vertex3D> vertices, std::span<const uint32_t> indices,
+                const mgPortProjection &projection, const mgCDrawEnv &env) {
     if (indices.empty()) {
-        return 0;
+        return;
     }
 
     // Vertices are in eye space; the local transform carries them back to world so the display list's
     // interpolated camera can be applied on top.
     gfx::MeshTransform transform = mgPortMeshTransform(kIdentity);
     if (!gfx::InvertAffineTransform(transform.view, transform.local)) {
-        return 0;
+        return;
     }
 
     gfx::MeshConstants constants{};
@@ -564,8 +558,6 @@ int mgCShadowMDT::CreateRenderInfoPacket(u_int * /*packet*/, float (*matrix)[4],
     constants.diffuse[1] = kShadowDiffuse;
     constants.diffuse[2] = kShadowDiffuse;
     constants.diffuse[3] = kShadowAlpha;
-
-    const mgCDrawEnv &env = draw_env != nullptr ? *draw_env : info->draw_env[0];
 
     // Z-fail: a pixel's count is the number of volumes its surface lies inside. Colour is not written.
     gfx::DrawState volume = mgPortDrawState();
@@ -582,11 +574,24 @@ int mgCShadowMDT::CreateRenderInfoPacket(u_int * /*packet*/, float (*matrix)[4],
 
     // Shadow volumes are rebuilt from this tick's matrices, so the previous tick's must not be
     // interpolated into them.
-    {
-        mgPortInterpScope scope(this, kMgPortFrameTeleportDistance, false, true);
-        mgPortDrawMeshImmediate(vertices, indices, constants, gfx::TextureBinding{}, volume, &transform);
-    }
+    mgPortInterpScope scope(caster, kMgPortFrameTeleportDistance, false, true);
+    mgPortDrawMeshImmediate(vertices, indices, constants, gfx::TextureBinding{}, volume, &transform);
+}
 
+} // namespace
+
+int mgCShadowMDT::CreateRenderInfoPacket(u_int * /*packet*/, float (*matrix)[4], mgRENDER_INFO *info) {
+    if (!mgPortRendererReady() || !mgPortFrameOpen() || !mgPortInShadow()) {
+        return 0;
+    }
+    static thread_local std::vector<gfx::Vertex3D> vertices;
+    static thread_local std::vector<uint32_t> indices;
+    const auto projection = mgPortCurrentProjection();
+    {
+        CT_PROFILE_ZONE("Build native shadow mesh");
+        mgShadowPortBuildMesh(*this, matrix, *info, projection, vertices, indices);
+    }
+    DrawVolume(this, vertices, indices, projection, draw_env != nullptr ? *draw_env : info->draw_env[0]);
     return 0;
 }
 
@@ -597,6 +602,117 @@ ShadowTransformMode SetShadowTransformMode(ShadowTransformMode mode) {
 }
 
 ShadowMeshStats GetShadowMeshStats() { return shadow_mesh_stats; }
+
+ScopedModelShadow::ScopedModelShadow() : previous(std::exchange(model_shadow_active, true)) {}
+ScopedModelShadow::~ScopedModelShadow() { model_shadow_active = previous; }
+bool ModelShadowActive() { return model_shadow_active; }
+
+void AppendModelShadowFace(const mgVisualFaceMesh &face, const gfx::Prog0Palette *palette,
+                           const vu::Mat4 &to_eye, const vu::Mat4 &drop_eye, const vu::Vec4 &bias_dir,
+                           const mgPortProjection &projection, std::vector<gfx::Vertex3D> &vertices,
+                           std::vector<uint32_t> &indices) {
+    if (face.skinned && palette == nullptr) {
+        return;
+    }
+    struct Corner {
+        vu::Vec4 top;
+        vu::Vec4 drop;
+        bool visible;
+    };
+    static thread_local std::vector<Corner> corners;
+    const size_t stride = face.skinned ? 2 : 1;
+    corners.clear();
+    corners.reserve(face.vertices.size() / stride);
+    for (size_t i = 0; i + stride <= face.vertices.size(); i += stride) {
+        const auto &source = face.vertices[i];
+        vu::Vec4 position{source.position[0], source.position[1], source.position[2], 1.0f};
+        if (face.skinned) {
+            gfx::Prog0Skin skin{};
+            std::memcpy(&skin, &face.vertices[i + 1], sizeof skin);
+            // Match mesh_prog0.vert: blend the weighted point including each bone's translation.
+            vu::Vec4 posed{0, 0, 0, 1};
+            for (size_t j = 0; j < 4; ++j) {
+                const auto &bone = palette->bones[std::min<size_t>(skin.bone[j], gfx::kProg0Bones - 1)];
+                const auto p = position * skin.weight[j];
+                posed.x += bone[0][0] * p.x + bone[0][1] * p.y + bone[0][2] * p.z + bone[0][3] * p.w;
+                posed.y += bone[1][0] * p.x + bone[1][1] * p.y + bone[1][2] * p.z + bone[1][3] * p.w;
+                posed.z += bone[2][0] * p.x + bone[2][1] * p.y + bone[2][2] * p.z + bone[2][3] * p.w;
+            }
+            position = posed;
+        }
+        const auto top = vu::Mul(to_eye, position);
+        const auto drop = vu::Mul(drop_eye, position);
+        corners.push_back({top, drop, InClipVolume(top, projection) && InClipVolume(drop, projection)});
+    }
+
+    for (size_t i = 0; i + 2 < face.indices.size(); i += 3) {
+        const auto a = face.indices[i];
+        const auto b = face.indices[i + 1];
+        const auto c = face.indices[i + 2];
+        if (a >= corners.size() || b >= corners.size() || c >= corners.size() ||
+            !corners[a].visible || !corners[b].visible || !corners[c].visible) {
+            continue;
+        }
+        const Triangle top{corners[a].top, corners[b].top, corners[c].top};
+        const auto bias = bias_dir * (kShadowDropBias * std::fabs(corners[a].drop.z));
+        const Triangle drop{corners[a].drop + bias, corners[b].drop + bias, corners[c].drop + bias};
+        bool down = false;
+        if (!vu::SdwPrismOrientation(top.data(), drop.data(), down)) {
+            continue;
+        }
+        const auto first = static_cast<uint32_t>(vertices.size());
+        for (const auto *ring : {&top, &drop}) {
+            for (const auto &p : *ring) {
+                gfx::Vertex3D vertex{};
+                vertex.position[0] = p.x;
+                vertex.position[1] = p.y;
+                vertex.position[2] = p.z;
+                vertices.push_back(vertex);
+            }
+        }
+        Emit(indices, first, first + 1, first + 2, down);
+        Emit(indices, first + 3, first + 4, first + 5, !down);
+        for (uint32_t edge = 0; edge < 3; ++edge) {
+            const auto next = (edge + 1) % 3;
+            Emit(indices, first + edge, first + 3 + edge, first + 3 + next, down);
+            Emit(indices, first + edge, first + 3 + next, first + next, down);
+        }
+    }
+}
+
+void DrawModelShadow(const mgCVisualMDT &visual, float (*matrix)[4], mgRENDER_INFO &info,
+                     const gfx::Prog0Palette *palette) {
+    if (!mgPortRendererReady() || !mgPortFrameOpen() || !mgPortInShadow()) {
+        return;
+    }
+    CT_PROFILE_ZONE("Build posed model shadow");
+    static thread_local std::vector<gfx::Vertex3D> vertices;
+    static thread_local std::vector<uint32_t> indices;
+    vertices.clear();
+    indices.clear();
+
+    sceVu0FMATRIX model_eye, drop_eye, model_drop;
+    mgMulMatrix(model_eye, info.view, matrix);
+    mgMulMatrix(model_drop, info.shadow, matrix);
+    mgMulMatrix(drop_eye, info.view, model_drop);
+    const auto light = vu::Mul(ToMat(info.view), {info.shadow_light_dir[0], info.shadow_light_dir[1], info.shadow_light_dir[2], 0});
+    const float length = std::sqrt(vu::Dot3(light, light));
+    if (!(length > 0.0f)) {
+        return;
+    }
+    const auto projection = mgPortCurrentProjection();
+    const auto to_eye = ToMat(model_eye);
+    const auto to_drop = ToMat(drop_eye);
+    const auto bias = light * (1.0f / length);
+    for (const auto *group = visual.face_group; group != nullptr; group = group->next) {
+        for (const auto *face = group->face; face != nullptr; face = face->next) {
+            if (const auto *mesh = mgVisualPortFaceMesh(face)) {
+                AppendModelShadowFace(*mesh, palette, to_eye, to_drop, bias, projection, vertices, indices);
+            }
+        }
+    }
+    DrawVolume(&visual, vertices, indices, projection, visual.draw_env != nullptr ? *visual.draw_env : info.draw_env[0]);
+}
 
 } // namespace dc2::render
 

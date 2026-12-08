@@ -1,3 +1,4 @@
+#include "platform/event_clock.hpp"
 #include "common.h"
 #include "mw_runtime.h"
 
@@ -21,6 +22,7 @@
 #include "event_func.hpp"
 #include "gamepad.hpp"
 #include "log/game_output.hpp"
+#include "luau_runtime.hpp"
 #include "mainloop.hpp"
 #include "maintex.hpp"
 #include "map.hpp"
@@ -1259,7 +1261,7 @@ int _GET_TIMER(dc2::script::RunArguments stack, int argc) {
         return 0;
     }
 
-    SetStack(stack, block->timer);
+    SetStack(stack, static_cast<int>(block->timer));
     return 1;
 }
 
@@ -4191,7 +4193,7 @@ int _GET_STS_ATTR(dc2::script::RunArguments stack, int argument_count) {
  */
 int _SET_PIYORI_MARK(dc2::script::RunArguments stack, int argument_count) {
     nowMonster->piyori_mark = nowMonster->piyori_time;
-    nowMonster->piyori.Set(nowMonster, nowMonster->piyori_mark);
+    nowMonster->piyori.Set(nowMonster, nowMonster->piyori_time);
     return 1;
 }
 
@@ -4205,7 +4207,7 @@ int _CHECK_PIYORI(dc2::script::RunArguments stack, int argument_count) {
         return 0;
     }
 
-    SetStack(stack, nowMonster->piyori_mark);
+    SetStack(stack, static_cast<int>(std::ceil(nowMonster->piyori_mark)));
     return 1;
 }
 
@@ -4817,7 +4819,7 @@ void CMonsterMan::RunScript(int index) {
         } else if (script == MONSTER_PROG_PIYORI) {
             // Monsters without a stun program hold their suspended behavior until the stun expires.
             nowMonster->piyori_mark = nowMonster->piyori_time;
-            nowMonster->piyori.Set(nowMonster, nowMonster->piyori_mark);
+            nowMonster->piyori.Set(nowMonster, nowMonster->piyori_time);
             nowMonster->req_prog = MONSTER_PROG_RUNNING;
         }
         return;
@@ -4826,7 +4828,14 @@ void CMonsterMan::RunScript(int index) {
     if (nowMonster->piyori_mark > 0 && nowMonster->mons_script.check_program(MONSTER_PROG_PIYORI) == 0) {
         return;
     }
-    nowMonster->mons_script.resume();
+    auto &program = nowMonster->mons_script;
+    // Keep one-shot script waits aligned with combat's authored cue tick.
+    // Elapsed movement and polling can resume on intervening fields.
+    if (event_clock::IntegerStepDue()) {
+        program.resume();
+    } else if (!luau_runtime::ResumeField(&program)) {
+        return;
+    }
     nowMonster = bound_scene.Get() == scene ? dynamic_cast<CActiveMonster *>(bound_monster.Get()) : nullptr;
     if (nowMonster != monster) {
         nowMonster = nullptr;

@@ -23,7 +23,9 @@
 #include "event_func.hpp"
 #include "gfx/gfx.hpp"
 #include "log/game_output.hpp"
+#include "luau_runtime.hpp"
 #include "mainloop.hpp"
+#include "platform/event_clock.hpp"
 #include "map.hpp"
 #include "mg_drawenv.hpp"
 #include "mg_drawprim.hpp"
@@ -512,7 +514,80 @@ void CEffectScriptMan::AllClearEffSpt() {
     }
 }
 
+namespace {
+
+struct SpriteStep {
+    float target;
+    float velocity;
+    float acceleration;
+};
+
+SpriteStep SpriteStepCoefficients(float divisor, float elapsed) {
+    const float acceleration = elapsed * (elapsed - 1.0f) * 0.5f;
+    if (!(divisor > 0.0f)) {
+        return {0.0f, elapsed, acceleration};
+    }
+
+    if (elapsed == 1.0f) {
+        return {1.0f / divisor, 1.0f - 1.0f / divisor, 0.0f};
+    }
+
+    const double rate = 1.0 / divisor;
+    if (rate >= 1.0) {
+        return {1.0f, 0.0f, 0.0f};
+    }
+    if (rate < 0.00000001) {
+        return {static_cast<float>(rate * elapsed), elapsed, acceleration};
+    }
+
+    // Split the authored affine update: first add velocity, then ease toward the target.
+    const double target = -std::expm1(std::log1p(-rate) * elapsed);
+    const double retained = 1.0 - rate;
+    const double velocity = retained * target / rate;
+    return {static_cast<float>(target), static_cast<float>(velocity),
+            static_cast<float>((retained * elapsed - velocity) / rate)};
+}
+
+void StepSpriteComponent(float &value, float &velocity, float acceleration,
+                         float target, const SpriteStep &step, float elapsed) {
+    value += step.target * (target - value) + step.velocity * velocity + step.acceleration * acceleration;
+    velocity += acceleration * elapsed;
+}
+
+void StepEffectSprite(_ES_SPRITE &sprite, float elapsed) {
+    const float acceleration = elapsed * (elapsed - 1.0f) * 0.5f;
+    for (int i = 0; i < 4; ++i) {
+        sprite.pos[i] += sprite.velo_pos[i] * elapsed + sprite.acc_pos[i] * acceleration;
+        sprite.velo_pos[i] += sprite.acc_pos[i] * elapsed;
+    }
+
+    sprite.rotz = mgAngleLimit(sprite.rotz + sprite.velo_rotz * elapsed + sprite.acc_rotz * acceleration);
+    sprite.velo_rotz += sprite.acc_rotz * elapsed;
+    if (!(sprite.velo_rotz <= TWO_PI)) {
+        sprite.velo_rotz = TWO_PI;
+    }
+
+    const SpriteStep color = SpriteStepCoefficients(sprite.color_conv_div, elapsed);
+    for (int i = 0; i < 4; ++i) {
+        StepSpriteComponent(sprite.color[i], sprite.velo_col[i], sprite.acc_col[i], sprite.color_target[i], color, elapsed);
+    }
+
+    const SpriteStep scale = SpriteStepCoefficients(sprite.scale_conv_div, elapsed);
+    for (int i = 0; i < 2; ++i) {
+        StepSpriteComponent(sprite.scale[i], sprite.velo_scl[i], sprite.acc_scl[i], sprite.scale_target[i], scale, elapsed);
+    }
+
+    if (sprite.draw_flag != 0 && sprite.blink_speed != 0.0f) {
+        sprite.blink_sample = sprite.blink_phase;
+        sprite.blink_phase = mgAngleLimit(sprite.blink_phase + sprite.blink_speed * elapsed);
+    }
+}
+
+}
+
 void CEffectScriptMan::Step() {
+    const float elapsed = event_clock::StepFraction();
+    const bool authored_tick = event_clock::IntegerStepDue();
     _EFF_SCRIPT *script = head;
     EffScriptMan = this;
 
@@ -541,9 +616,15 @@ void CEffectScriptMan::Step() {
                         }
 
                         script->prog_no = -1;
+                        script->script_elapsed = 0.0f;
                     }
-                } else {
-                    script->run.resume();
+                } else if (!luau_runtime::ResumeOnField(&script->run, elapsed, authored_tick)) {
+                    // Unconverted bytecode still measures its waits in authored frames.
+                    script->script_elapsed += elapsed;
+                    if (script->script_elapsed >= 1.0f) {
+                        script->script_elapsed -= 1.0f;
+                        script->run.resume();
+                    }
                 }
             }
 
@@ -559,36 +640,7 @@ void CEffectScriptMan::Step() {
 
             if (script->sprite != nullptr) {
                 for (int sprite_index = 0; sprite_index < script->sprite_num; sprite_index++) {
-                    _ES_SPRITE *sprite = &script->sprite[sprite_index];
-                    sceVu0AddVector(sprite->pos, sprite->pos, sprite->velo_pos);
-                    sceVu0AddVector(sprite->velo_pos, sprite->velo_pos, sprite->acc_pos);
-                    sprite->rotz += sprite->velo_rotz;
-                    sprite->rotz = mgAngleLimit(sprite->rotz);
-                    sprite->velo_rotz += sprite->acc_rotz;
-
-                    if (!(sprite->velo_rotz <= TWO_PI)) {
-                        sprite->velo_rotz = TWO_PI;
-                    }
-
-                    sceVu0AddVector(sprite->color, sprite->color, sprite->velo_col);
-                    sceVu0AddVector(sprite->velo_col, sprite->velo_col, sprite->acc_col);
-
-                    if (sprite->color_conv_div > 0.0) {
-                        sprite->color[0] += (sprite->color_target[0] - sprite->color[0]) / sprite->color_conv_div;
-                        sprite->color[1] += (sprite->color_target[1] - sprite->color[1]) / sprite->color_conv_div;
-                        sprite->color[2] += (sprite->color_target[2] - sprite->color[2]) / sprite->color_conv_div;
-                        sprite->color[3] += (sprite->color_target[3] - sprite->color[3]) / sprite->color_conv_div;
-                    }
-
-                    sprite->scale[0] += sprite->velo_scl[0];
-                    sprite->scale[1] += sprite->velo_scl[1];
-                    sprite->velo_scl[0] += sprite->acc_scl[0];
-                    sprite->velo_scl[1] += sprite->acc_scl[1];
-
-                    if (sprite->scale_conv_div > 0.0) {
-                        sprite->scale[0] += (sprite->scale_target[0] - sprite->scale[0]) / sprite->scale_conv_div;
-                        sprite->scale[1] += (sprite->scale_target[1] - sprite->scale[1]) / sprite->scale_conv_div;
-                    }
+                    StepEffectSprite(script->sprite[sprite_index], elapsed);
                 }
             }
 
@@ -1168,7 +1220,7 @@ static void DrawEffSptSprite(_EFF_SCRIPT *script, mgCTexture *texture, sceVu0FVE
 
             if (0.0f != sprite->blink_speed) {
                 for (component = 0; component < 4; component++) {
-                    color[component] += sinf(sprite->blink_phase) * sprite->blink_amp[component];
+                    color[component] += sinf(sprite->blink_sample) * sprite->blink_amp[component];
 
                     if (color[component] < 0.0f) {
                         color[component] = 0.0f;
@@ -1179,8 +1231,6 @@ static void DrawEffSptSprite(_EFF_SCRIPT *script, mgCTexture *texture, sceVu0FVE
                     }
                 }
 
-                sprite->blink_phase += sprite->blink_speed;
-                sprite->blink_phase = mgAngleLimit(sprite->blink_phase);
             } else {
                 for (int component = 0; component < 4; component++) {
                     if (color[component] < 0.0f) {
@@ -3804,6 +3854,7 @@ int _SPT_SET_BLINKING(dc2::script::RunArguments stack, int argc) {
         CopyEffectVector(sprite->blink_amp, color);
         sprite->blink_speed = speed;
         sprite->blink_phase = 0;
+        sprite->blink_sample = 0;
     }
 
     return 1;
@@ -4801,25 +4852,14 @@ int _COLPRIM_SET_COORD(dc2::script::RunArguments args) {
  *
  */
 int _COLPRIM_DELETE(dc2::script::RunArguments stack, int argc) {
-    if (now_script == nullptr) {
+    if (now_script == nullptr || argc != 1) {
         return 0;
     }
-    ValidateEffectOutputs(stack);
-    CColPrim *colprim = {};
-
-    if (now_script == nullptr) {
-        return 0;
-    }
-
     GetStackInt(stack);
-    colprim = now_script->colprim;
-
-    if (colprim == nullptr) {
-        return 0;
+    if (now_script->colprim != nullptr) {
+        now_script->colprim->Delete(-1);
+        now_script->colprim = nullptr;
     }
-
-    colprim->Delete(-1);
-    now_script->colprim = nullptr;
     return 1;
 }
 
@@ -5568,6 +5608,7 @@ int InitSpriteCore(dc2::script::RunArguments stack, int argument_count) {
         sprite->blink_amp[3] = 0;
         sprite->blink_speed = 0;
         sprite->blink_phase = 0;
+        sprite->blink_sample = 0;
     }
 
     return 1;
@@ -6266,12 +6307,10 @@ void PortDrawEffectSprites(_EFF_SCRIPT *script, mgCTexture *texture, float *offs
 
         if (0.0f != sprite->blink_speed) {
             for (int component = 0; component < 4; component++) {
-                color[component] += sinf(sprite->blink_phase) * sprite->blink_amp[component];
+                color[component] += sinf(sprite->blink_sample) * sprite->blink_amp[component];
                 color[component] = std::clamp(color[component], 0.0f, 255.0f);
             }
 
-            sprite->blink_phase += sprite->blink_speed;
-            sprite->blink_phase = mgAngleLimit(sprite->blink_phase);
         } else {
             for (float &component : color) {
                 component = std::clamp(component, 0.0f, 255.0f);

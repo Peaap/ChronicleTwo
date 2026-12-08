@@ -20,6 +20,7 @@
 #include "mg_tanime.hpp"
 #include "mg_texture.hpp"
 #include "mglib.hpp"
+#include "platform/native_60.hpp"
 #include "render/renderer.hpp"
 #include "render/texture_runtime.hpp"
 #include "scriptinterpreter.hpp"
@@ -280,6 +281,7 @@ void mgCTexAnimeData::Initialize() {
 
 void mgCTextureAnime::Initialize() {
     group_num = MG_TEX_ANIME_GROUP_MAX;
+    last_draw_field = -1;
 
     for (int i = 0; i < MG_TEX_ANIME_GROUP_MAX; i++) {
         list[i] = nullptr;
@@ -426,6 +428,7 @@ void mgCTextureAnime::Disable(int group) {
     enable[group] = 0;
     now[group] = list[group];
     frame[group] = 0;
+    group_clock[group] = {};
 }
 
 CList<mgCTexAnimeData> *mgCTextureAnime::GetAnimeList(int group) {
@@ -823,7 +826,115 @@ void mgRect<int>::Set(int new_left, int new_top, int new_right, int new_bottom) 
     bottom = new_bottom;
 }
 
-void mgCTextureAnime::TexAnime(int texb, sceVif1Packet * /*unused*/) {
+static int TexturePhaseValue(short phase) {
+    // A reverse period of -32768 stores its wrap point in the same 16 bits as -32768.
+    return phase == std::numeric_limits<short>::min() ? -static_cast<int>(phase) : phase;
+}
+
+static void AdvanceTexturePhase(short &phase, short period, int ticks = 1) {
+    if (period > 0) {
+        phase = (phase + ticks % period) % period;
+    } else if (period < 0) {
+        const int length = -static_cast<int>(period);
+        const int previous = TexturePhaseValue(phase);
+        const int offset = previous > 0 ? length - previous : length - 1;
+        const int position = length - (offset + ticks % length) % length;
+        phase = position > std::numeric_limits<short>::max() ? std::numeric_limits<short>::min() : static_cast<short>(position);
+    }
+}
+
+static float TexturePhasePosition(short phase, short period, float elapsed) {
+    const int length = std::abs(static_cast<int>(period));
+    // Periods of one have no movement between authored samples. A reverse cycle also holds its initial zero before its first wrap.
+    const float substep = length > 1 && (period > 0 || phase != 0) ? elapsed : 0.0f;
+    return TexturePhaseValue(phase) + (period < 0 ? -substep : substep);
+}
+
+static float TexturePhaseRatio(short phase, short period, float elapsed) {
+    if (period == 0) {
+        return 0.0f;
+    }
+    return TexturePhasePosition(phase, period, elapsed) / std::abs(static_cast<int>(period));
+}
+
+static bool TextureRecordInBlock(const mgCTexAnimeData &record, int texb) {
+    return record.src_tex != nullptr && record.dest_tex != nullptr && record.src_tex->block == texb && record.dest_tex->block == texb;
+}
+
+void mgCTextureAnime::AdvanceGroupTicks(int group, int texb, int ticks) {
+    while (ticks > 0 && now[group] != nullptr && TextureRecordInBlock(now[group]->data, texb)) {
+        auto *last = now[group];
+        // Zero-wait records share an authored tick with the following record.
+        while (last->data.wait == 0 && last->next != nullptr) {
+            last = last->next;
+        }
+
+        const auto &record = last->data;
+        const int   duration = record.wait < 0 ? 0 : std::max(1, record.wait + (record.bug_patch == 0 ? 1 : 0));
+        auto       *next = last->next != nullptr ? last->next : list[group];
+        const bool  repeats = next == now[group];
+        const int   steps = duration == 0 || repeats ? ticks : std::min(ticks, std::max(1, duration - frame[group]));
+        for (auto *node = now[group];; node = node->next) {
+            auto &data = node->data;
+            if ((data.type == MG_TEX_ANIME_TYPE_SCROLL || data.type == MG_TEX_ANIME_TYPE_WAVE) && TextureRecordInBlock(data, texb)) {
+                AdvanceTexturePhase(data.phase_x, data.period_x, steps);
+                AdvanceTexturePhase(data.phase_y, data.period_y, steps);
+            }
+            if (node == last) {
+                break;
+            }
+        }
+        ticks -= steps;
+
+        if (duration == 0) {
+            frame[group] = 0;
+        } else if (repeats) {
+            frame[group] = (frame[group] + steps % duration) % duration;
+        } else if ((frame[group] += steps) >= duration) {
+            frame[group] = 0;
+            now[group] = next;
+            // A record passed between draws still starts its linked group.
+            if (now[group] != nullptr && now[group]->data.link_group >= 0) {
+                Enable(now[group]->data.link_group);
+            }
+        }
+    }
+}
+
+void mgCTextureAnime::SampleGroupField(int group, int texb, int simulation_field, int fields_per_frame) {
+    if (enable[group] == 0 || now[group] == nullptr || !TextureRecordInBlock(now[group]->data, texb)) {
+        return;
+    }
+
+    auto       &clock = group_clock[group];
+    const bool  paused = stop_anime != 0;
+    if (!paused && clock.last_field >= 0 && simulation_field > clock.last_field) {
+        // Resume with the current field, even if the texture block wasn't drawn during the pause.
+        const int fields = clock.paused ? 1 : simulation_field - clock.last_field;
+        const auto elapsed = static_cast<int64_t>(clock.substep_fields) + fields;
+        clock.substep_fields = static_cast<int>(elapsed % fields_per_frame);
+        AdvanceGroupTicks(group, texb, static_cast<int>(elapsed / fields_per_frame));
+    }
+    clock.last_field = simulation_field;
+    clock.paused = paused;
+}
+
+float mgCTextureAnime::SampleVerticalPhase(int group, int texb, int simulation_field) {
+    const auto *head = GetAnimeList(group);
+    if (head == nullptr) {
+        return 0.0f;
+    }
+    if (simulation_field < 0 || !native60::Enabled()) {
+        return head->data.phase_y;
+    }
+
+    const int fields_per_frame = std::max(1, native60::authored_fields);
+    SampleGroupField(group, texb, simulation_field, fields_per_frame);
+    const float substep = now[group] == head ? static_cast<float>(group_clock[group].substep_fields) / fields_per_frame : 0.0f;
+    return TexturePhasePosition(head->data.phase_y, head->data.period_y, substep);
+}
+
+void mgCTextureAnime::TexAnime(int texb, sceVif1Packet * /*unused*/, int simulation_field) {
     int                     i = 0;
     int                     group = 0;
     CList<mgCTexAnimeData> *node = nullptr;
@@ -832,6 +943,9 @@ void mgCTextureAnime::TexAnime(int texb, sceVif1Packet * /*unused*/) {
     // TEXFLUSH has no PC counterpart: the renderer keeps no texture cache to invalidate.
     // TA0 = TA1 = 0x80: alpha of 24-bit and 16-bit texels.
     mgPortGs().texa = 0x80 | (static_cast<uint64_t>(0x80) << 32);
+
+    const bool timed = simulation_field >= 0 && native60::Enabled();
+    const int fields_per_frame = std::max(1, native60::authored_fields);
 
     for (i = 0; i < group_num; i++) {
         if (enable[i] != 0) {
@@ -844,6 +958,12 @@ void mgCTextureAnime::TexAnime(int texb, sceVif1Packet * /*unused*/) {
                     Enable(linked_data->link_group);
                 }
             }
+        }
+    }
+
+    if (timed) {
+        for (int index = 0; index < group_num; ++index) {
+            SampleGroupField(index, texb, simulation_field, fields_per_frame);
         }
     }
 
@@ -866,16 +986,23 @@ void mgCTextureAnime::TexAnime(int texb, sceVif1Packet * /*unused*/) {
         node = now[group];
         data = node->pGetData();
 
-        if (data == nullptr || data->src_tex == nullptr || data->dest_tex == nullptr) {
+        if (!TextureRecordInBlock(*data, texb)) {
             continue;
         }
 
-        if (data->src_tex->block != texb || data->dest_tex->block != texb) {
-            continue;
+        if (timed && group_clock[group].last_field < 0) {
+            // A linked group may have been enabled after its slot was sampled this field.
+            SampleGroupField(group, texb, simulation_field, fields_per_frame);
         }
+        const float substep = timed ? static_cast<float>(group_clock[group].substep_fields) / fields_per_frame : 0.0f;
 
         // Records that wait no frames play together with the record after them.
-        for (;;) {
+        for (auto *record = node; record != nullptr; record = record->data.wait == 0 ? record->next : nullptr) {
+            node = record;
+            data = record->pGetData();
+            if (!TextureRecordInBlock(*data, texb)) {
+                continue;
+            }
             MgTexturePrepareAnimationDestination(data->src_tex, data->dest_tex);
             if (MgTextureAnimationMode(data->dest_tex) == texture_catalog::AnimationMode::Draw) {
                 prim.Bilinear(data->bilinear != 0 ? 1 : 0);
@@ -929,6 +1056,8 @@ void mgCTextureAnime::TexAnime(int texb, sceVif1Packet * /*unused*/) {
             if (data->type == MG_TEX_ANIME_TYPE_SCROLL || data->type == MG_TEX_ANIME_TYPE_WAVE) {
                 // The source is split where the scroll or sway has reached and its four
                 // quarters are placed crosswise so that the image wraps round.
+                const float ratio_x = TexturePhaseRatio(data->phase_x, data->period_x, substep);
+                const float ratio_y = TexturePhaseRatio(data->phase_y, data->period_y, substep);
                 int src_split_x = 0;
                 int src_split_y = 0;
                 int dest_split_x = 0;
@@ -952,15 +1081,8 @@ void mgCTextureAnime::TexAnime(int texb, sceVif1Packet * /*unused*/) {
 
                     // Retail bug, kept: paletted waves get zero offsets.
                     if (data->type == MG_TEX_ANIME_TYPE_SCROLL) {
-                        float period_x = data->period_x;
-                        period_x = period_x < 0.0f ? -period_x : period_x;
-                        offset_x = static_cast<float>((dest_width - 1) * data->phase_x) / period_x;
-                        float numerator_y = NAN;
-                        float period_y = NAN;
-                        period_y = data->period_y;
-                        numerator_y = (dest_height - 1) * data->phase_y;
-                        period_y = period_y < 0.0f ? -period_y : period_y;
-                        offset_y = numerator_y / period_y;
+                        offset_x = (dest_width - 1) * ratio_x;
+                        offset_y = (dest_height - 1) * ratio_y;
                     } else {
                         offset_y = 0;
                         offset_x = 0;
@@ -1005,23 +1127,16 @@ void mgCTextureAnime::TexAnime(int texb, sceVif1Packet * /*unused*/) {
                     int offset_y = 0;
 
                     if (data->type == MG_TEX_ANIME_TYPE_SCROLL) {
-                        float period_x = data->period_x;
-                        period_x = period_x < 0.0f ? -period_x : period_x;
-                        offset_x = static_cast<float>(data->dest_w * data->phase_x) / period_x;
-                        float numerator_y = NAN;
-                        float period_y = NAN;
-                        period_y = data->period_y;
-                        numerator_y = data->dest_h * data->phase_y;
-                        period_y = period_y < 0.0f ? -period_y : period_y;
-                        offset_y = numerator_y / period_y;
+                        offset_x = data->dest_w * ratio_x;
+                        offset_y = data->dest_h * ratio_y;
                     } else {
                         offset_x = static_cast<float>(data->dest_w) *
                                    (static_cast<float>(data->amplitude_x) *
-                                    ((1.0f + sinf(TWO_PI * static_cast<float>(data->phase_x) / static_cast<float>(data->period_x))) / 2.0f) /
+                                    ((1.0f + sinf((data->period_x < 0 ? -TWO_PI : TWO_PI) * ratio_x)) / 2.0f) /
                                     static_cast<float>(MG_TEX_ANIME_AMPLITUDE_FULL));
                         offset_y = static_cast<float>(data->dest_h) *
                                    (static_cast<float>(data->amplitude_y) *
-                                    ((1.0f + sinf(TWO_PI * static_cast<float>(data->phase_y) / static_cast<float>(data->period_y))) / 2.0f) /
+                                    ((1.0f + sinf((data->period_y < 0 ? -TWO_PI : TWO_PI) * ratio_y)) / 2.0f) /
                                     static_cast<float>(MG_TEX_ANIME_AMPLITUDE_FULL));
                     }
 
@@ -1100,50 +1215,16 @@ void mgCTextureAnime::TexAnime(int texb, sceVif1Packet * /*unused*/) {
                     mgSetPkFrameBuffer(-1, -1, -1, -1);
                 }
 
-                if (stop_anime == 0) {
-                    // A negative period runs the phase backwards, from -period down to 1.
-                    if (data->period_x != 0) {
-                        if (data->period_x > 0) {
-                            data->phase_x++;
-
-                            if (data->phase_x >= data->period_x) {
-                                data->phase_x = 0;
-                            }
-                        } else {
-                            data->phase_x--;
-
-                            if (data->phase_x <= 0) {
-                                data->phase_x = -data->period_x;
-                            }
-                        }
-                    }
-
-                    if (data->period_y != 0) {
-                        if (data->period_y > 0) {
-                            data->phase_y++;
-
-                            if (data->phase_y >= data->period_y) {
-                                data->phase_y = 0;
-                            }
-                        } else {
-                            data->phase_y--;
-
-                            if (data->phase_y <= 0) {
-                                data->phase_y = -data->period_y;
-                            }
-                        }
-                    }
+                if (!timed && stop_anime == 0) {
+                    AdvanceTexturePhase(data->phase_x, data->period_x);
+                    AdvanceTexturePhase(data->phase_y, data->period_y);
                 }
             }
-
-            if (data->wait != 0 || node->next == nullptr) {
-                break;
-            }
-
-            node = node->next;
-            data = node->pGetData();
         }
 
+        if (timed) {
+            continue;
+        }
         if (stop_anime == 0) {
             frame[group]++;
         }

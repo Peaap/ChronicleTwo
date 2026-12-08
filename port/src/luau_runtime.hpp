@@ -106,6 +106,12 @@ int Run(CRunScript *script, int no);
  */
 void Resume(CRunScript *script);
 
+/** Resumes a coroutine that requested the next simulation field, returning whether it had such a request. */
+bool ResumeField(CRunScript *script);
+
+/** Updates a Luau script on a field. Plain waits still take one authored frame from suspension. */
+bool ResumeOnField(CRunScript *script, float elapsed, bool authored_tick);
+
 /**
  *
  * Enters skip mode and resumes a suspended program, which runs through its waits to the next skip end.

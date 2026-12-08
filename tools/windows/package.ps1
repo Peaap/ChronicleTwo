@@ -12,7 +12,7 @@ if ('darkchronicle.exe' -notin $names -or 'dc2data.exe' -notin $names -or 'vulka
     throw 'The runtime manifest is incomplete. Reconfigure and build first.'
 }
 $paths = foreach ($name in $names) {
-    if ($name -ne [IO.Path]::GetFileName($name) -or $name -notmatch '\.(exe|dll)$') {
+    if ($name -ne [IO.Path]::GetFileName($name) -or $name -notmatch '\.(exe|dll|txt)$') {
         throw "Unexpected runtime manifest entry: $name"
     }
     $path = Join-Path $build $name

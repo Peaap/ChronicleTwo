@@ -5,7 +5,7 @@ import sys
 
 root = pathlib.Path(sys.argv[1])
 output = pathlib.Path(sys.argv[2])
-menus = (root / "port/src/object/menu/menusys.cpp").read_text()
+menus = (root / "port/src/object/menu/menusys.cpp").read_text(encoding="utf-8")
 menu = menus.split("int CBaseMenuClass::MenuItemCommandSelectCore(", 1)[1]
 target = next((line.strip() for line in menu.splitlines()
                if line.strip().startswith("CItemUseTarget ") and line.strip().endswith("target{};")), None)
@@ -13,4 +13,4 @@ if target is None:
     raise SystemExit("The item command target must retain its declared native object type")
 output.write_text(chr(10).join([
     '#pragma once', '#include "gamedata.hpp"', 'namespace LocalLayoutProbe {',
-    "inline auto TargetSize() { " + target + " return sizeof(target); }", "}", ""]))
+    "inline auto TargetSize() { " + target + " return sizeof(target); }", "}", ""]), encoding="utf-8")

@@ -43,6 +43,8 @@ def package(mode):
     system = set(re.findall(r"'([^']+)'", system_block))
     bundled = {name.lower() for name in names}
     for name in names:
+        if pathlib.PurePosixPath(name).suffix.lower() == ".txt":
+            continue
         imports = subprocess.check_output(["llvm-readobj", "--coff-imports", str(BUILD / name)], text=True)
         for dependency in re.findall(r"^\s*Name: (.+\.(?:dll|drv))$", imports, re.MULTILINE | re.IGNORECASE):
             dependency = dependency.lower()

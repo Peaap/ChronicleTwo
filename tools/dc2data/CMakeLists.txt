@@ -21,6 +21,14 @@ if(WIN32 AND CMAKE_GENERATOR STREQUAL "Ninja" AND NOT ct_cargo_profile)
     endif()
     set_property(TARGET kazarov_core PROPERTY ARCHIVE_OUTPUT_DIRECTORY
         "${CMAKE_BINARY_DIR}/cargo/${ct_workspace}_${ct_workspace_hash}/${Rust_CARGO_TARGET}/${ct_cargo_profile}")
+    if(MINGW AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+        # Corrosion invokes Cargo on every build. Gate the locked library invocation
+        # with Cargo's dependency file and keep passing through other Cargo commands.
+        find_package(Python3 REQUIRED COMPONENTS Interpreter)
+        configure_file(cargo-freshness.cmd.in cargo-freshness.cmd @ONLY)
+        set_property(TARGET kazarov_core PROPERTY INTERFACE_CORROSION_CARGO
+            "${CMAKE_CURRENT_BINARY_DIR}/cargo-freshness.cmd")
+    endif()
 endif()
 
 add_executable(dc2data ${CMAKE_CURRENT_SOURCE_DIR}/main.cpp)

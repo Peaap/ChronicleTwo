@@ -18,6 +18,7 @@
 #include "mg_sprite.hpp"
 #include "mg_texture.hpp"
 #include "mglib.hpp"
+#include "platform/event_clock.hpp"
 #include "scriptinterpreter.hpp"
 #include "text/bounded.hpp"
 
@@ -197,6 +198,7 @@ void CEffect::Initialize() {
 
 void CEffect::SetEffect(EFFECT_PARAM *param) {
     active = 1;
+    frame = 0.0f;
     pos[0] = 0;
     pos[1] = 0;
     pos[2] = 0;
@@ -235,6 +237,56 @@ static inline void GravityPull(float *pos, float *target, float *step) {
     }
 }
 
+namespace {
+
+/** A discrete update of position, velocity and acceleration on one axis. */
+struct ParticleMotionStep {
+    float velocity_retained;
+    float acceleration_retained;
+    float velocity_from_acceleration;
+    float position_from_velocity;
+    float position_from_acceleration;
+
+    ParticleMotionStep Half() const {
+        const float velocity_half = std::sqrt(velocity_retained);
+        const float acceleration_half = std::sqrt(acceleration_retained);
+        const float retention = velocity_half + acceleration_half;
+        const float velocity_acceleration_half = retention > 0.0f ? velocity_from_acceleration / retention : 0.0f;
+        const float position_velocity_half = position_from_velocity / (1.0f + velocity_half);
+        return {velocity_half, acceleration_half, velocity_acceleration_half, position_velocity_half,
+                (position_from_acceleration - position_velocity_half * velocity_acceleration_half) / (1.0f + acceleration_half)};
+    }
+};
+
+void AdvanceParticleMotion(EFFECT_PARAM &particle, float elapsed, bool authored_boundary) {
+    if (elapsed == 1.0f) {
+        sceVu0AddVector(particle.pos, particle.pos, particle.velo);
+        sceVu0AddVector(particle.velo, particle.velo, particle.acc);
+        sceVu0MulVector(particle.velo, particle.velo, particle.velo_mul);
+        sceVu0MulVector(particle.acc, particle.acc, particle.acc_mul);
+        return;
+    }
+
+    for (int axis = 0; axis < 4; ++axis) {
+        const float velocity_retained = particle.velo_mul[axis];
+        const float acceleration_retained = particle.acc_mul[axis];
+        ParticleMotionStep step{velocity_retained, acceleration_retained, velocity_retained, 1.0f, 0.0f};
+        // Signed multipliers reverse direction on the specified authored boundary.
+        if (velocity_retained < 0.0f || acceleration_retained < 0.0f) {
+            if (!authored_boundary) continue;
+        } else {
+            // Compose two half-steps, or four quarter-steps in a menu preview, to recover the authored update.
+            step = step.Half();
+            if (elapsed == 0.25f) step = step.Half();
+        }
+        particle.pos[axis] += step.position_from_velocity * particle.velo[axis] + step.position_from_acceleration * particle.acc[axis];
+        particle.velo[axis] = step.velocity_retained * particle.velo[axis] + step.velocity_from_acceleration * particle.acc[axis];
+        particle.acc[axis] *= step.acceleration_retained;
+    }
+}
+
+} // namespace
+
 void CEffect::Step(int steps) {
     int                channel = {};
     sceVu0FVECTOR      gravity_step;
@@ -252,29 +304,24 @@ void CEffect::Step(int steps) {
         return;
     }
 
-    frame++;
-
-    if (param.life < frame) {
+    const float elapsed = event_clock::StepFraction();
+    const float before = frame;
+    frame += elapsed;
+    if (param.life <= 0 || frame >= static_cast<float>(param.life) + 1.0f || param.texture == nullptr) {
         active = 0;
-        frame = 0;
+        frame = 0.0f;
+        return;
     }
 
-    if (param.texture == nullptr) {
-        active = 0;
-        frame = 0;
-    }
-
-    sceVu0AddVector(param.pos, param.pos, param.velo);
-    sceVu0AddVector(param.velo, param.velo, param.acc);
-    sceVu0MulVector(param.velo, param.velo, param.velo_mul);
-    sceVu0MulVector(param.acc, param.acc, param.acc_mul);
+    const bool authored_boundary = std::floor(frame) != std::floor(before);
+    AdvanceParticleMotion(param, elapsed, authored_boundary);
 
     if (param.gravity != 0) {
         sceVu0SubVector(gravity_step, param.gravity_pos, param.pos);
         distance = mgDistVector(gravity_step);
 
         if (distance != 0.0f) {
-            sceVu0ScaleVector(gravity_step, gravity_step, (param.gravity_accel * param.gravity_mass) / (distance * distance));
+            sceVu0ScaleVector(gravity_step, gravity_step, (param.gravity_accel * param.gravity_mass * elapsed) / (distance * distance));
             GravityAbs(&gravity_step[0]);
             GravityAbs(&gravity_step[1]);
             GravityAbs(&gravity_step[2]);
@@ -286,7 +333,9 @@ void CEffect::Step(int steps) {
 
     sceVu0CopyVector(pos, param.pos);
     pos[3] = 1.0f;
-    sceVu0AddVector(param.scale, param.scale, param.svelo);
+    for (int axis = 0; axis < 4; ++axis) {
+        param.scale[axis] += param.svelo[axis] * elapsed;
+    }
     sceVu0CopyVector(scale, param.scale);
     scale[3] = 1.0f;
     alpha = param.alpha;
@@ -431,11 +480,11 @@ void CEffect::Step(int steps) {
         tex_rect[2] = param.tex_rect[0][2];
         tex_rect[3] = param.tex_rect[0][3];
     } else {
-        tex_count++;
-
-        if (tex_count > param.tex_frame) {
-            tex_index++;
-            tex_count = 0;
+        tex_count += elapsed;
+        const float duration = std::max(1.0f, static_cast<float>(param.tex_frame) + 1.0f);
+        if (tex_count >= duration) {
+            tex_index = std::min(tex_index + 1, static_cast<int>(std::size(param.tex_rect)) - 1);
+            tex_count -= duration;
         }
 
         tex_rect[0] = param.tex_rect[tex_index][0];
@@ -507,9 +556,10 @@ void CEffectCtrl::Ctrl(CEffect *effects, int effect_num) {
     const int rectangle_count = std::max(1, tex_rect_num);
 
     if (repeat == 1) {
-        repeat_timer += 1;
+        repeat_timer += event_clock::StepFraction();
 
-        if (repeat_timer < repeat_wait_now) {
+        const float interval = static_cast<float>(std::max(1, repeat_wait_now));
+        if (repeat_timer < interval) {
             return;
         }
 
@@ -525,7 +575,7 @@ void CEffectCtrl::Ctrl(CEffect *effects, int effect_num) {
                 break;
         }
 
-        repeat_timer = 0;
+        repeat_timer -= interval;
         repeat_cnt += 1;
 
         if (repeat_num != -1 && repeat_cnt >= repeat_num) {
@@ -1723,11 +1773,11 @@ void CEffectManager::Ctrl() {
     }
 
     if (ctrl_index == -1) {
-        if (wait_count != 0x7FFFFFFF) {
-            wait_count++;
+        if (next_ctrl < ctrl_num) {
+            wait_count += event_clock::StepFraction();
         }
 
-        if (next_ctrl < ctrl_num && wait_frame[next_ctrl] < wait_count) {
+        if (next_ctrl < ctrl_num && wait_count >= std::max(1.0f, static_cast<float>(wait_frame[next_ctrl]) + 1.0f)) {
             ctrl = ctrls + next_ctrl;
 
             if (ctrl->entry != 0) {

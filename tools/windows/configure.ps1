@@ -7,7 +7,7 @@ $build = (Resolve-WindowsBuild $root $BuildDirectory).Replace('\', '/')
 $source = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..')).Replace('\', '/')
 $llvm = "$root/deps/llvm/llvm-mingw-20260922-ucrt-x86_64/bin"
 $rust = "$root/deps/rust/1.99.0-gnullvm/bin"
-$vulkanRuntime = "$root/deps/vulkan-runtime/VulkanRT-X64-1.4.363.0-Components/x64"
+$vulkanRuntime = "$root/deps/vulkan-runtime/x64"
 if (!$VulkanLibrary) { $VulkanLibrary = "$vulkanRuntime/vulkan-1.dll" }
 $corrosion = "$root/deps/sources/corrosion"
 if (!(Test-Path -LiteralPath "$rust/rustc.exe") -or !(Test-Path -LiteralPath "$rust/cxxbridge.exe") -or
@@ -29,12 +29,12 @@ $ccache = (Get-ChildItem -LiteralPath "$root/deps/ccache" -Filter ccache.exe -Re
     "-DCT_WINDOWS_CARGO_HOME=$root/deps/rust/cargo-home" `
     "-DCMAKE_CXX_COMPILER=$llvm/clang++.exe" "-DCMAKE_RC_COMPILER=$llvm/windres.exe" `
     "-DCMAKE_MAKE_PROGRAM=$root/deps/ninja/ninja.exe" "-DPython3_EXECUTABLE=$python" `
-    "-DSDL3_DIR=$root/deps/sdl/SDL3-3.4.18/x86_64-w64-mingw32/lib/cmake/SDL3" `
+    "-DSDL3_DIR=$root/deps/sdl/SDL3-3.4.22/x86_64-w64-mingw32/lib/cmake/SDL3" `
     "-DKZ_FFMPEG_DIR=$root/deps/ffmpeg" `
-    "-DVulkan_INCLUDE_DIR=$root/deps/vulkan/Vulkan-Headers-vulkan-sdk-1.4.363.0/include" `
+    "-DVulkan_INCLUDE_DIR=$root/deps/vulkan/Vulkan-Headers-1.4.370/include" `
     "-DVulkan_LIBRARY=$VulkanLibrary" `
     "-DKZ_VULKAN_RUNTIME_DIR=$vulkanRuntime" `
-    "-DGLSLANG_VALIDATOR=$root/deps/glslang/bin/glslang.exe" `
+    "-DGLSLANG_VALIDATOR=$root/deps/glslang-16.7.0/bin/glslang.exe" `
     '-DKZ_PORT_NRD=ON' "-DKZ_PORT_NRD_DXC=$root/deps/dxc/bin/x64/dxc.exe" `
     "-DRust_COMPILER=$rust/rustc.exe" "-DRust_CARGO=$rust/cargo.exe" `
     "-DRust_CARGO_TARGET=x86_64-pc-windows-gnullvm" "-DINSTALLED_CXXBRIDGE=$rust/cxxbridge.exe" `

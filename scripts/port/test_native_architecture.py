@@ -211,6 +211,16 @@ TEST(Character, Case) { switch (value) { case'{': break; } RendererInit(); }
                 issues = native_architecture.audit(self.root, database)
                 self.assertTrue(any("warnings are disabled" in issue or "warning exclusion" in issue for issue in issues))
 
+    def test_native_warning_policy_allows_only_declared_extra_exclusions(self):
+        database = self.write("build/compile_commands.json", json.dumps([
+            {"directory": str(self.root), "file": "port/src/game.cpp",
+             "arguments": ["clang++", "-Weverything", "-Wno-unsafe-buffer-usage", "-Wno-uninitialized",
+                           "-c", "port/src/game.cpp"]},
+        ]))
+        issues = native_architecture.audit(self.root, database, frozenset({"-Wno-unsafe-buffer-usage"}))
+        self.assertEqual(len(issues), 1)
+        self.assertIn("-Wno-uninitialized", issues[0])
+
     def test_native_clang_command_requires_all_warnings(self):
         database = self.write("build/compile_commands.json", json.dumps([
             {"directory": str(self.root), "file": "port/src/game.cpp",

@@ -16,6 +16,7 @@
 #include "mg_texture.hpp"
 #include "mglib.hpp"
 #include "padcontrol.hpp"
+#include "platform/event_clock.hpp"
 
 void CameraCtrlParam::SetFixHeight(float height) {
     max_height = height;
@@ -716,14 +717,14 @@ void CCameraControl::MoveCamera(Control *control, float *player_rot, CCPoly *pol
             effective = distance;
         }
 
-        turn = (control->rot * min_dist) / effective;
+        turn = (control->rot * min_dist) / effective * event_clock::camera_step;
     }
 
     if (turn != 0.0f) {
         Rotate(turn);
     }
 
-    rise = control->height;
+    rise = control->height * event_clock::camera_step;
     active->height += rise;
 
     active->height = std::max(active->height, active->min_height);
@@ -732,11 +733,11 @@ void CCameraControl::MoveCamera(Control *control, float *player_rot, CCPoly *pol
 
     if (rise == 0.0f) {
         if (active->rest_min_height > active->height) {
-            active->height += (active->rest_min_height - active->height) / 20.0f;
+            active->height += (active->rest_min_height - active->height) * event_clock::CameraStepRate(1.0f / 20.0f);
         }
 
         if (active->rest_max_height < active->height) {
-            active->height += (active->rest_max_height - active->height) / 20.0f;
+            active->height += (active->rest_max_height - active->height) * event_clock::CameraStepRate(1.0f / 20.0f);
         }
     }
 
@@ -759,7 +760,7 @@ void CCameraControl::MoveCamera(Control *control, float *player_rot, CCPoly *pol
     }
 
     if (rot_back) {
-        float angle = mgAngleInterpolate(GetAngle(), rot_back_angle, 1.0f, 0);
+        float angle = mgAngleInterpolate(GetAngle(), rot_back_angle, event_clock::camera_step, 0);
         SetRotate(angle);
 
         if (mgAngleCmp(angle, rot_back_angle, 0.1f) == 0) {

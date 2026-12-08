@@ -10,6 +10,7 @@
 #include <libvu0.h>
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <climits>
 #include <cstdio>
@@ -31,6 +32,7 @@
 #include "mg_math.hpp"
 #include "mg_memory.hpp"
 #include "mglib.hpp"
+#include "platform/arena.hpp"
 #include "platform/native_config.hpp"
 #include "snd_mngr.hpp"
 #include "snd_seseq.hpp"
@@ -120,6 +122,9 @@ static float fstpMasterVol[2];
  */
 sndPortInfo PortInfo[SND_PORT_NUM];
 
+// A character bank stays loaded while the inventory replaces or retires equipment arenas.
+static std::array<mgCMemory, MIDI_PORT_BANK_MAX> character_sound_banks;
+
 /**
  *
  * Playback state of the sound-effect sequence slots.
@@ -166,7 +171,7 @@ std::optional<sndCSeSeqData> sndBankInfo::GetSeSeqData(int index) const {
 
 static void StopSeSeq(int seq_id);
 static int  GetCSndPortNo(int port_no, int *port, int *sq_port, int *vol);
-static void FadeMasterVol();
+static void FadeMasterVol(float elapsed_steps);
 static void SetMasterVol(int core, float vol);
 static void SeAllStop_Sub(int port_no);
 
@@ -296,16 +301,19 @@ int CLoopSeMngr::SeLoopPlayStop(unsigned int snd_id, int se_no, int keep_time, f
     entry->pan = pan;
 
     if (found != 0) {
-        entry->count = 1;
+        entry->count = 1.0f;
     } else {
-        entry->count = 0;
+        entry->count = 0.0f;
     }
 
     entry->voice = static_cast<s16>(voice);
     return 1;
 }
 
-void CLoopSeMngr::Step() {
+void CLoopSeMngr::Step(float elapsed_steps) {
+    if (!(elapsed_steps > 0.0f) || !std::isfinite(elapsed_steps)) {
+        return;
+    }
     const auto       entries = Entries();
     auto            *loop_se = entries.data();
     const auto       live_count = entries.size();
@@ -320,7 +328,7 @@ void CLoopSeMngr::Step() {
             if ((int) entry->se_id >= 0) {
                 se_no = sndGetSeNo(entry->se_id);
 
-                if (entry->count == 0) {
+                if (entry->count == 0.0f) {
                     if (entry->vol >= 0.0f) {
                         sndSePlayVPf(entry->se_id, se_no, entry->vol, entry->pan, entry->voice);
                     } else {
@@ -338,9 +346,7 @@ void CLoopSeMngr::Step() {
                     entry->pan = 0.0f;
                 }
 
-                if (entry->count < SHRT_MAX) {
-                    ++entry->count;
-                }
+                entry->count = std::min(static_cast<float>(SHRT_MAX), entry->count + elapsed_steps);
             }
         }
     }
@@ -578,12 +584,12 @@ static void SetMasterVol(int core, float vol) {
  * Advances active master-volume fades toward their target values.
  *
  */
-static void FadeMasterVol() {
+static void FadeMasterVol(float elapsed_steps) {
     int core = {};
 
     for (core = 0; core < 2; core++) {
         if (MasterVolFade[core] != 0) {
-            fnowMasterVol[core] += fstpMasterVol[core];
+            fnowMasterVol[core] += fstpMasterVol[core] * elapsed_steps;
 
             if (fstpMasterVol[core] > 0.0f) {
                 if (fnowMasterVol[core] > feMasterVol[core]) {
@@ -747,7 +753,9 @@ void sndStep(float frames) {
         }
     }
 
-    FadeMasterVol();
+    // Pause fades are authored in two-field updates. The sequence player
+    // above already consumes native 60 Hz fields directly.
+    FadeMasterVol(frames * 0.5f);
     sndFlush();
 }
 
@@ -2110,7 +2118,9 @@ unsigned SoundLoadBundleData(int port_no, std::span<const std::byte> bytes, mgCM
             volume.size() > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
             return -1;
         }
-        const auto  available = dc2::memory::RemainingBytes(*memory).size() / sizeof(u_long128);
+        const bool   owns_character_memory = port_no == SND_PORT_CHARA;
+        const auto   available = owns_character_memory ? static_cast<std::size_t>(INT_MAX)
+                                                        : dc2::memory::RemainingBytes(*memory).size() / sizeof(u_long128);
         std::size_t required = 0;
         const auto  add = [&](std::optional<int> quadwords) {
             if (!quadwords || static_cast<std::size_t>(*quadwords) >= available - required) {
@@ -2138,6 +2148,20 @@ unsigned SoundLoadBundleData(int port_no, std::span<const std::byte> bytes, mgCM
             return -1;
         }
         const int bank_no = info->bank_num;
+        if (owns_character_memory) {
+            auto &bank_memory = character_sound_banks[bank_no];
+            // The native allocator leaves one quadword at the end of the arena.
+            const int size = static_cast<int>(required + 1);
+            auto *buffer = reinterpret_cast<u_long128 *>(ArenaBlock(&bank_memory, static_cast<std::size_t>(size) * sizeof(u_long128)));
+            if (buffer == nullptr) {
+                return -1;
+            }
+            // This slot has no published bank. Retire its previous binding
+            // before reusing a mapping that may already have a larger capacity.
+            bank_memory.stSetBuffer(nullptr, 0);
+            bank_memory.stSetBuffer(buffer, size);
+            memory = &bank_memory;
+        }
         if (!root.at("bank").is_null()) {
             bool loaded = false;
             for (const auto &text : AudioDocuments(root.at("bank").get<std::string>())) {

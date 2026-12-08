@@ -2458,6 +2458,11 @@ int CMemoryCardManager::LoadFromMc(int row) {
     const auto &image = document->image;
     auto       *save = GetSaveData();
     std::memcpy(static_cast<void *>(save), &image.save_data, sizeof(*save));
+    auto *battle = GetBattleCharaInfo();
+    std::memset(battle->status_fraction, 0, sizeof(battle->status_fraction));
+    std::memset(battle->monster_power_fraction, 0, sizeof(battle->monster_power_fraction));
+    battle->poison_count = 0.0f;
+    battle->regen_count = 0.0f;
     for (std::size_t i = 0; i < document->towns.size(); ++i) {
         PortTownLayout(save->edit_data[i]) = std::move(document->towns[i]);
     }

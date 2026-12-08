@@ -1,4 +1,6 @@
 #include "common.h"
+#include "platform/native_60.hpp"
+#include "platform/event_clock.hpp"
 #include "mw_runtime.h"
 
 #include <array>
@@ -251,7 +253,7 @@ int CFadeInOut::FadeStep() {
     }
 
     if (mode > FADE_MODE_NONE) {
-        alpha -= speed;
+        alpha -= speed * event_clock::StepFraction();
 
         if (alpha <= 0.0f) {
             alpha = 0.0f;
@@ -259,7 +261,7 @@ int CFadeInOut::FadeStep() {
             end = 1;
         }
     } else {
-        alpha += speed;
+        alpha += speed * event_clock::StepFraction();
 
         if (!(alpha < 128.0f)) {
             alpha = 128.0f;

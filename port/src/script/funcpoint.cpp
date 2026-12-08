@@ -1,7 +1,11 @@
+#include "platform/event_clock.hpp"
 #include "common.h"
 #include "mw_runtime.h"
 
+#include <algorithm>
+#include <bit>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <limits>
@@ -114,7 +118,6 @@ int CheckOver(float *current, float *speed, float *end) {
 void CObjAnime::Step(CObjAnimeEnv *env) {
     CFuncPoint::AnimeData *settings = &func_point->anime;
     float                  speed[4];
-    float                  delta[4];
     float                  target[4];
     float                  matrix[4][4];
     float                  inverse[4][4];
@@ -123,7 +126,8 @@ void CObjAnime::Step(CObjAnimeEnv *env) {
         return;
     }
 
-    std::memmove(speed, settings->speed, sizeof(float) * 4);
+    const float elapsed = event_clock::StepFraction();
+    sceVu0ScaleVectorXYZ(speed, settings->speed, elapsed);
 
     if (back != 0) {
         sceVu0ScaleVector(speed, speed, -1.0f);
@@ -159,13 +163,34 @@ void CObjAnime::Step(CObjAnimeEnv *env) {
             }
 
             break;
-        case OBJ_ANIME_MODE_RANDOM:
-            sceVu0SubVector(delta, settings->end, settings->param);
-            delta[0] *= static_cast<float>(rand()) / 2147483648.0f;
-            delta[1] *= static_cast<float>(rand()) / 2147483648.0f;
-            delta[2] *= static_cast<float>(rand()) / 2147483648.0f;
-            sceVu0AddVector(param, settings->param, delta);
+        case OBJ_ANIME_MODE_RANDOM: {
+            // Keep the global random sequence stable for gameplay code running after this update.
+            float sample[3];
+            for (float &axis : sample) {
+                axis = static_cast<float>(rand()) / 2147483648.0f;
+            }
+            // Pick one new target per authored interval and evaluate the motion on every simulation update.
+            float remaining = elapsed;
+            while (remaining > 0.0f) {
+                if (random_phase == 0.0f) {
+                    for (int axis = 0; axis < 3; ++axis) {
+                        random_start[axis] = param[axis];
+                        random_target[axis] = settings->param[axis] + sample[axis] * (settings->end[axis] - settings->param[axis]);
+                    }
+                }
+                const float advance = std::min(remaining, 1.0f - random_phase);
+                random_phase += advance;
+                remaining -= advance;
+                for (int axis = 0; axis < 3; ++axis) {
+                    param[axis] = std::lerp(random_start[axis], random_target[axis], random_phase);
+                }
+                if (random_phase >= 1.0f) {
+                    random_phase = 0.0f;
+                }
+            }
+            param[3] = settings->end[3];
             break;
+        }
         case OBJ_ANIME_MODE_REPEAT:
             mgAddVector(param, speed);
 
@@ -447,6 +472,7 @@ int CObjAnime::AssignFuncAnime(CFuncPoint *point, CMapParts *map_parts) {
     func_point = nullptr;
     back = 0;
     stop = 0;
+    random_phase = 0.0f;
     func_point = point;
     char      *piece_name = point->anime.piece_name;
     char      *frame_name = point->anime.frame_name;
@@ -1013,6 +1039,21 @@ void CFuncPointMngr::Initialize() {
     }
 }
 
+static float FlickerAt(float time, std::uint32_t seed) {
+    if (native60::StepFraction() == 1.0f) {
+        return static_cast<float>(rand()) / 2147483648.0f;
+    }
+    const float wrapped = std::fmod(time, 65536.0f);
+    const auto tick = static_cast<std::uint32_t>(wrapped);
+    const auto noise = [seed](std::uint32_t sample) {
+        std::uint32_t hash = (sample & 0xffffu) + seed + 0x9e3779b9u;
+        hash = (hash ^ (hash >> 16)) * 0x7feb352du;
+        hash = (hash ^ (hash >> 15)) * 0x846ca68bu;
+        return static_cast<float>((hash ^ (hash >> 16)) >> 8) / 16777216.0f;
+    };
+    return std::lerp(noise(tick), noise(tick + 1), wrapped - tick);
+}
+
 void DrawFireEffect(float (*lw_matrix)[4], CFuncPointMngr *mngr, CFuncPointCheck *check, float rate, mgCTexture *fire_tex, mgCTexture *light_tex) {
     float       camera[4];
     float       to_camera[4];
@@ -1090,8 +1131,9 @@ void DrawFireEffect(float (*lw_matrix)[4], CFuncPointMngr *mngr, CFuncPointCheck
                 mgZeroVector(uv1);
                 uv1[1] = 64.0f;
                 uv1[0] = 64.0f;
-                float fire_size = 30.0f * (1.0f + 0.05f * (static_cast<float>(rand()) / 2147483648.0f - 0.5f));
-                float flare_size = 20.0f * (1.0f + 0.05f * (static_cast<float>(rand()) / 2147483648.0f - 0.5f));
+                const float time = check ? check->anime_time : 0.0f;
+                float fire_size = 30.0f * (1.0f + 0.05f * (FlickerAt(time, 0) - 0.5f));
+                float flare_size = 20.0f * (1.0f + 0.05f * (FlickerAt(time, 1) - 0.5f));
                 color[3] = 128.0f;
                 mngr->GetStart(FUNC_POINT_FIRE);
                 first = mngr->Get();
@@ -1297,11 +1339,13 @@ int GetSeSrcVolPan(
     return n;
 }
 
-float GetLightAnimeWeight(CFuncPoint *point, int frame) {
+float GetLightAnimeWeight(CFuncPoint *point, float time) {
     float depth = point->plight.flicker_depth;
     int   period = fptosi(point->plight.flicker_period);
     float weight = 1.0f;
-    int   phase = {};
+    float phase = {};
+    const auto seed = std::bit_cast<std::uint32_t>(point->position[0]) ^
+        std::rotl(std::bit_cast<std::uint32_t>(point->position[2]), 13);
 
     switch (point->type) {
         case FUNC_POINT_PLIGHT:
@@ -1309,17 +1353,17 @@ float GetLightAnimeWeight(CFuncPoint *point, int frame) {
                 case FUNC_PLIGHT_FLICKER_NONE:
                     return weight;
                 case FUNC_PLIGHT_FLICKER_RANDOM:
-                    return weight * (1.0f - depth + depth * static_cast<float>(rand()) / 2147483648.0f);
+                    return weight * (1.0f - depth + depth * FlickerAt(time, seed));
                 case FUNC_PLIGHT_FLICKER_SINE:
                     if (period > 0) {
-                        phase = frame % period;
+                        phase = std::fmod(time, static_cast<float>(period));
                         return weight * (1.0f - 0.5f * depth * (1.0f + sinf(TWO_PI * static_cast<float>(phase) / static_cast<float>(period))));
                     }
 
                     return weight;
                 case FUNC_PLIGHT_FLICKER_SAW:
                     if (period > 0) {
-                        phase = frame % period;
+                        phase = std::fmod(time, static_cast<float>(period));
                         return weight * (1.0f - depth * static_cast<float>(phase) / static_cast<float>(period));
                     }
 
@@ -1329,7 +1373,7 @@ float GetLightAnimeWeight(CFuncPoint *point, int frame) {
             break;
         case FUNC_POINT_FIRE:
         case FUNC_POINT_FLARE:
-            return 0.7f + 0.3f * static_cast<float>(rand()) / 2147483648.0f;
+            return 0.7f + 0.3f * FlickerAt(time, seed);
     }
 
     return weight;

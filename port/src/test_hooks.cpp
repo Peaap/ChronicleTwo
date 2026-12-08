@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <functional>
 #include <limits>
 #include <optional>
@@ -44,6 +45,7 @@
 #include "platform/game_loop_state.hpp"
 #include "platform/input.hpp"
 #include "platform/paths.hpp"
+#include "platform/replay_timing.hpp"
 #include "platform/vfs.hpp"
 #include "present.hpp"
 #include "profile.hpp"
@@ -51,6 +53,7 @@
 #include "render/shadow_mesh.hpp"
 #include "runscript.hpp"
 #include "savedata.hpp"
+#include "sphida.hpp"
 #include "title.hpp"
 #include "userdata.hpp"
 
@@ -2112,12 +2115,18 @@ void GamePerfStep(int mode) {
                         std::hash<std::thread::id>{}(std::this_thread::get_id()));
             if (mode == LOOP_DUNGEON && ActiveMonster != nullptr && TreasureBoxMan != nullptr) {
                 int monsters = 0;
+                int key_carriers = 0;
                 for (int i = 0; i < MONSTER_ACTIVE_MAX; i++) {
                     CActiveMonster *monster = ActiveMonster->GetActiveMonster(i);
                     monsters += monster != nullptr && monster->IsDraw(1) != 0 ? 1 : 0;
+                    key_carriers += monster != nullptr && monster->state == ACTIVE_MONSTER_LIVE && monster->gate_key > 0 ? 1 : 0;
                 }
                 const auto chests = std::ranges::count_if(TreasureBoxMan->box, [](const CTreasureBox &box) { return box.state != TREASURE_BOX_STATE_NONE; });
+                const auto mimics = std::ranges::count_if(TreasureBoxMan->box, [](const CTreasureBox &box) {
+                    return box.state == TREASURE_BOX_STATE_UNOPENED && (box.flags & TREASURE_BOX_FLAG_MIMIC) != 0;
+                });
                 CT_LOG_INFO(Main, "perf floor: monsters {} chests {}", monsters, chests);
+                CT_LOG_INFO(Main, "perf floor encounters: key_carriers {} mimic_chests {}", key_carriers, mimics);
             }
         }
         return;
@@ -2186,13 +2195,52 @@ void GamePerfStep(int mode) {
     std::exit(kExitOk);
 }
 
+static void StepSphedaReplay() {
+    if (!replay_timing::Scenario().starts_with("spheda")) {
+        return;
+    }
+    auto *sphida = GetSphidaPtr();
+    if (sphida == nullptr || sphida->omake_mode != 1 || sphida->play_flag == 0) {
+        return;
+    }
+    if (DngStatus.mode == DNG_STATUS_EVENT_MENU) {
+        replay_timing::Ready();
+    }
+    static bool at_tee = false;
+    if (!at_tee && PortDungeonFieldControl() && MainChara__2 != nullptr) {
+        at_tee = true;
+        MainChara__2->SetPosition(sphida->ball_pos[0], sphida->ball_pos[1] - 3.0f, sphida->ball_pos[2]);
+        std::fprintf(stderr, "timing spheda-tee %d %.6f %.6f %.6f\n", replay_timing::Elapsed(),
+                     sphida->pin_pos[0], sphida->pin_pos[1], sphida->pin_pos[2]);
+    }
+    if (DngStatus.mode != DNG_STATUS_EVENT || MainChara__2 == nullptr) {
+        return;
+    }
+
+    const auto &gauge = sphida->pow_gage;
+    static int previous_gauge_state = POWGAGE_STATE_IDLE;
+    if (gauge.state != POWGAGE_STATE_IDLE || gauge.state != previous_gauge_state) {
+        std::fprintf(stderr, "timing spheda-gauge %d %d %.6f %.6f %d\n", replay_timing::Elapsed(),
+                     gauge.state, gauge.count, gauge.power, gauge.code);
+    }
+    previous_gauge_state = gauge.state;
+
+    const char *motion = MainChara__2->GetNowMotionName();
+    // The three authored swing clips share the Shift-JIS suffix for ショット.
+    if (motion && std::strlen(motion) == 10 && std::strcmp(motion + 2, "\x83\x56\x83\x87\x83\x62\x83\x67") == 0) {
+        std::fprintf(stderr, "timing spheda-swing %d %.6f\n", replay_timing::Elapsed(),
+                     MainChara__2->CCharacter2::GetNowFrame());
+    }
+}
+
 void GameDebugFrame(int mode) {
     if (mode != LOOP_DUNGEON) {
         return;
     }
+    StepSphedaReplay();
     if (invincible && MainChara__2 != nullptr) {
         // Keeps the hit check's invulnerability window open, so no hit lands or knocks the character back.
-        MainChara__2->muteki_time = std::max(MainChara__2->muteki_time, 2);
+        MainChara__2->muteki_time = std::max(MainChara__2->muteki_time, 2.0f);
     }
     if (skip_events && DngStatus.mode == DNG_STATUS_EVENT && EdEventInfo.skip_state == EVENT_SKIP_ENABLED) {
         SkipEventStart();
@@ -2235,6 +2283,7 @@ void GamePrepareJump(int &mode, INIT_LOOP_ARG &arg) {
     PortGameBootInit = 1;
     char town_config[] = "dbg/pb.cfg.json";
     char dungeon_config[] = "dbg/cap1.cfg.json";
+    char timing_combat_config[] = "dbg/cap4.cfg.json";
     switch (jump.mode) {
         case JumpMode::Menu:
             mode = LOOP_MENU;
@@ -2255,7 +2304,7 @@ void GamePrepareJump(int &mode, INIT_LOOP_ARG &arg) {
             }
             mode = LOOP_EDIT;
             arg.map_no = jump.map;
-            arg.event_no = 100;
+            arg.event_no = replay_timing::Scenario() == "fish-race" && jump.map == 96 ? 500 : 100;
             break;
         case JumpMode::Georama: {
             char georama_config[] = "dbg/geo.cfg.json";
@@ -2265,7 +2314,43 @@ void GamePrepareJump(int &mode, INIT_LOOP_ARG &arg) {
             break;
         }
         case JumpMode::Dungeon:
-            LoadGameConfig(dungeon_config);
+            if (jump.map == 0 && jump.floor == 1 && replay_timing::Scenario().starts_with("spheda")) {
+                InitOmakeEnv(OMAKE_TYPE_DUNGEON, &arg, &mode);
+                // Skip the name-entry menu and let the last-hole event load the actual bonus course.
+                arg.event_no = 6001;
+                DebugFlag = 0;
+                break;
+            }
+            LoadGameConfig((replay_timing::Scenario() == "combat" || replay_timing::Scenario() == "weapon-combat") && jump.map == 3
+                               ? timing_combat_config : dungeon_config);
+            if (replay_timing::Scenario() == "weapon-combat") {
+                auto &user = GetSaveData()->user_data;
+                constexpr int battle_wrench = 1;
+                user.SetActiveChrNo(USER_CHARA_MAX);
+                // Use a ready upgrade in the first bag slot. The menu still performs the upgrade and equip.
+                auto *stock = std::ranges::find(user.used_data, battle_wrench, &CGameDataUsed::item_no);
+                if (stock == std::end(user.used_data)) {
+                    BadTarget();
+                }
+                auto &weapon = user.used_data[0];
+                std::swap(weapon, *stock);
+                weapon.data.weapon.status[0] = 150;
+                std::ranges::fill(weapon.data.weapon.attribute, 100);
+                auto &max = *user.GetCharaDataPtr(USER_CHARA_MAX);
+                max.hp.now = max.hp.max = 300;
+            }
+            if (replay_timing::Scenario() == "opening" && jump.map == 0 && jump.floor == 1) {
+                GetSaveData()->SetBitFlag(100, 0);
+            }
+            if (replay_timing::Scenario() == "ridepod") {
+                auto &user = GetSaveData()->user_data;
+                for (int part : {ITEM_ID_DRUM_CAN_BODY, ITEM_ID_CANNONBALL_ARM, ITEM_ID_IRON_LEG, ITEM_ID_ENERGY_PACK}) {
+                    user.GetItemNotOver(part, 1);
+                }
+                user.GetItemNotOver(ITEM_ID_CORE, 1);
+                user.EnableCharaChange(USER_CHARA_ROBO);
+                user.SetActiveChrNo(USER_CHARA_ROBO);
+            }
             if (stress.enabled) {
                 // The native floor-three loader requires this prerequisite in its disposable debug save.
                 GetSaveData()->SetBitFlag(102, 1);
@@ -2320,6 +2405,11 @@ void GameGiveOnArrival(int mode) {
         return;
     }
     auto &user = GetSaveData()->user_data;
+    if (mode == LOOP_EDIT && target && target->mode == JumpMode::Town && target->map == 10 &&
+        replay_timing::Scenario() == "fishing-bite") {
+        // Equip known bait in the disposable replay inventory. Casting and hooking still use game input.
+        user.GetActiveEsa(ITEM_ID_FISHING_ROD)->CopyDataItem(ITEM_ID_HEART_THROB_CHERRY);
+    }
     for (int item : gifts) {
         RequireKnownItem(item);
         if (user.SearchAllHaveItem(item) == nullptr) {

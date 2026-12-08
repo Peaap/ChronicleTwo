@@ -1,4 +1,6 @@
 #define MGLIB_IMPLICIT_TEX0_ASSIGNMENT
+#include "platform/native_60.hpp"
+#include "platform/replay_timing.hpp"
 #include "common.h"
 #include "mw_runtime.h"
 
@@ -33,7 +35,6 @@
 #include "log/log.hpp"
 #include "mainloop.hpp"
 #include "menu_mouse.hpp"
-#include "menu_world.hpp"
 #include "mg_drawenv.hpp"
 #include "mg_drawprim.hpp"
 #include "mg_frame.hpp"
@@ -1363,7 +1364,8 @@ void mgPortSetFrameLayout(const gfx::FrameLayout &layout) {
     } else {
         letterbox_clears = -1;
     }
-    if (applied.aspect != current.aspect || applied.ui_scale != current.ui_scale) {
+    if (applied.aspect != current.aspect || applied.ui_scale != current.ui_scale ||
+        applied.hud_scale != current.hud_scale) {
         gfx::SetFrameLayout(applied);
     }
 }
@@ -2077,7 +2079,7 @@ void mgInit(int screen_mode, int /*video_mode*/) {
 
     mgAntialiasing = 1;
     mgClearBackFlag = 1;
-    mgFrameRate = 2;
+    mgFrameRate = native60::FieldsPerFrame(2);
     mgBackColor[0] = 0.0f;
     mgBackColor[1] = 0.0f;
     mgBackColor[2] = 0.0f;
@@ -2288,20 +2290,16 @@ void mgEndFrame(mgCDrawManager *manager) {
             }
             gfx::DisplayListRef list = gfx::EndRecording();
             recording = false;
-            // An async render thread renders the canonical list while this thread starts its next tick. A pause
-            // picture, letterbox clear, colour capture or exit screenshot needs the render before the tick ends.
+            // A letterbox clear, colour capture or exit screenshot needs the render before the tick ends.
             const bool queue_render = list && gfx::ActiveRenderThreadMode() == gfx::RenderThreadMode::Async && !clear_bars &&
-                                      color_marks.empty() && !menuworld::PauseFrameWanted() &&
+                                      color_marks.empty() &&
                                       (exit_frames <= 0 || frame_count + 1 != exit_frames);
 
             if (list && !queue_render) {
                 CT_PROFILE_ZONE("Canonical scene render");
                 dc2::presentation::BeforeCanonical();
-                const bool pause_frame = menuworld::RenderPauseFrame(*list);
-                canonical_endpoint_allowed = !clear_bars && !pause_frame;
-                if (!pause_frame) {
-                    gfx::RenderList(*list, 1.0f, gfx::RenderOptions{.canonical = true});
-                }
+                canonical_endpoint_allowed = !clear_bars;
+                gfx::RenderList(*list, 1.0f, gfx::RenderOptions{.canonical = true});
             }
 
             previous_list = std::move(last_list);
@@ -2356,6 +2354,7 @@ void mgEndFrame(mgCDrawManager *manager) {
 
     depth_next = kFirstAllocatedDepthSlot;
     frame_open = false;
+    replay_timing::Advance(std::max(1, mgFrameRate));
     ++frame_count;
     CT_PROFILE_FRAME("Game");
     CT_PROFILE_MAIN_FRAME();
@@ -2383,6 +2382,21 @@ void mgEndFrame(mgCDrawManager *manager) {
 
             if (written && screenshot_options.display_frames > 0 && !WriteScreenshotDisplayFrames()) {
                 status = kExitScreenshotFailed;
+            }
+            gfx::SceneMotionReadback scene;
+            if (gfx::ReadbackSceneMotion(scene)) {
+                auto scene_path = screenshot_path.parent_path() / screenshot_path.stem();
+                scene_path += "-scene.png";
+                if (gfx::WritePng(scene_path, scene.color.data(), scene.width, scene.height)) {
+                    const auto moving = std::ranges::count_if(scene.motion, [](const auto &motion) {
+                        return std::abs(motion[0]) > 0.01f || std::abs(motion[1]) > 0.01f;
+                    });
+                    CT_LOG_INFO(Gfx, "mglib: scene {}x{} written to {} (motion pixels {}, history reset {})",
+                                scene.width, scene.height, PathsDisplay(scene_path), moving, scene.reset_history);
+                } else {
+                    CT_LOG_ERROR(Gfx, "mglib: scene could not be written to {}", PathsDisplay(scene_path));
+                    status = kExitScreenshotFailed;
+                }
             }
         }
 

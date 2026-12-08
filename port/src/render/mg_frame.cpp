@@ -19,6 +19,7 @@
 #include "mglib.hpp"
 #include "platform/model_assets.hpp"
 #include "render/renderer.hpp"
+#include "render/shadow_mesh.hpp"
 #include "render/visual_mesh.hpp"
 #include "stubs/mg_frame.hpp"
 #include "vu0_lanes.hpp"
@@ -874,22 +875,23 @@ int mgCFrame::Draw(unsigned int *packet) {
     mgRENDER_INFO *info = &mgRenderInfo;
     int            words = 0;
     sceVu0FMATRIX  world;
+    const bool     model_shadow = dc2::render::ModelShadowActive();
 
     if (attr == nullptr) {
         GetLWMatrixTopBottom(world);
     } else {
-        if (attr->billboard != 0) {
+        if (attr->billboard != 0 && !model_shadow) {
             GetBBoardMatrix(attr->billboard, world, info);
         } else {
             GetLWMatrixTopBottom(world);
         }
 
-        while (attr != nullptr && (attr->draw & MG_FRAME_DRAW_VISIBLE)) {
+        while (attr != nullptr && (attr->draw & MG_FRAME_DRAW_VISIBLE) && (!model_shadow || !attr->billboard)) {
             if (visual == nullptr) {
                 break;
             }
 
-            if (!attr->no_cull && bound != nullptr) {
+            if (!model_shadow && !attr->no_cull && bound != nullptr) {
                 sceVu0FVECTOR box_max;
                 sceVu0FVECTOR box_min;
                 test1(bound->corner, info->world_screen_rel, world, box_max, box_min);
@@ -978,7 +980,7 @@ int mgCFrame::Draw(unsigned int *packet) {
     }
 
     for (mgCFrame *node = child; node != nullptr; node = node->brother) {
-        if (node->attr == nullptr || !(node->attr->draw & MG_FRAME_DRAW_SKIP_BY_PARENT)) {
+        if (model_shadow || node->attr == nullptr || !(node->attr->draw & MG_FRAME_DRAW_SKIP_BY_PARENT)) {
             words += node->Draw(packet != nullptr ? packet + words * 4 : nullptr);
         }
     }

@@ -38,9 +38,15 @@
 
 #include "log/game_output.hpp"
 #include "log/log.hpp"
+#include "event_sprite_label.hpp"
+#include "event.hpp"
 #include "luau_bindings.hpp"
 #include "luau_bytecode.hpp"
 #include "luau_runtime.hpp"
+#include "nd_meswin.hpp"
+#include "platform/config.hpp"
+#include "platform/event_clock.hpp"
+#include "platform/native_60.hpp"
 #include "platform/legacy_encoding.hpp"
 #include "platform/paths.hpp"
 #include "platform/vfs.hpp"
@@ -54,6 +60,8 @@ constexpr std::size_t      kHandleAlignment = 16;
 constexpr std::int32_t     kUnwritten = 0x7FC0DEAD;
 constexpr std::int64_t     kDefaultBudget = 10000000;
 constexpr std::size_t      kMaxArguments = 32;
+
+thread_local std::optional<bool> authored_tick_override;
 
 // The slot a deferred output's handler keeps: the use item menu writes the chosen item there when it exits, after the
 // call has returned, and vmhost.used_item reads it.
@@ -247,6 +255,8 @@ struct Instance {
     int                                     thread_ref = LUA_NOREF; /**< Registry ref to the coroutine of the running program. */
     int                                     running_no = 0;         /**< Program number the coroutine of the running program was started for. */
     bool                                    broken = false;         /**< Whether the module failed to load and has no handlers. */
+    bool                                    waiting_for_field = false;
+    float                                   wait_elapsed = 0.0f;     /**< Elapsed authored-frame units since the current suspension. */
 
     ~Instance() {
         ReleaseRef(env_ref);
@@ -1101,6 +1111,14 @@ void RegisterNamespaces(lua_State *lua) {
         }
         lua_pushcclosure(lua, CallExt, "call_command", 0);
         lua_setfield(lua, -2, "call_command");
+        if (kind.space == "event") {
+            lua_pushcfunction(lua, [](lua_State *vm) {
+                lua_pushboolean(vm, SetEventSpriteLabel(luaL_checkinteger(vm, 1), luaL_checkstring(vm, 2),
+                                                        luaL_optinteger(vm, 3, -1)));
+                return 1;
+            }, "set_event_sprite_label");
+            lua_setfield(lua, -2, "set_event_sprite_label");
+        }
         lua_setreadonly(lua, -1, 1);
         const std::string space(kind.space);
         lua_setfield(lua, LUA_GLOBALSINDEX, space.c_str());
@@ -1173,13 +1191,43 @@ int VmHostUsedItem(lua_State *lua) {
  *
  */
 void RegisterVmHost(lua_State *lua) {
-    lua_createtable(lua, 0, 3);
+    lua_createtable(lua, 0, 6);
     lua_pushcfunction(lua, VmHostSkipping, "skipping");
     lua_setfield(lua, -2, "skipping");
     lua_pushcfunction(lua, VmHostSkipEnd, "skip_end");
     lua_setfield(lua, -2, "skip_end");
     lua_pushcfunction(lua, VmHostUsedItem, "used_item");
     lua_setfield(lua, -2, "used_item");
+    lua_pushcfunction(lua, [](lua_State *vm) {
+        lua_pushnumber(vm, native60::StepFraction());
+        return 1;
+    }, "step_fraction");
+    lua_setfield(lua, -2, "step_fraction");
+    lua_pushcfunction(lua, [](lua_State *vm) {
+        const int window = luaL_checkinteger(vm, 1);
+        if (!ConfigGet().dialogue_auto_advance || window < 0) {
+            return 0;
+        }
+        auto *message = GetEventMessage(window);
+        if (message == nullptr || message->select >= 0) {
+            return 0;
+        }
+        const int state = message->State();
+        if (state != CLSMES_SHOWN && state != CLSMES_PAGE_WAIT) {
+            return 0;
+        }
+        const int characters = std::max(0, message->reveal_num - message->page_top);
+        const bool finished_voice = lua_toboolean(vm, 2) != 0 && state == CLSMES_SHOWN;
+        const float seconds = finished_voice ? 0.35f : std::clamp(0.75f + characters * 0.045f, 1.5f, 7.0f);
+        lua_pushnumber(vm, seconds / native60::AuthoredStepSeconds());
+        return 1;
+    }, "dialogue_auto_delay");
+    lua_setfield(lua, -2, "dialogue_auto_delay");
+    lua_pushcfunction(lua, [](lua_State *vm) {
+        lua_pushboolean(vm, authored_tick_override ? *authored_tick_override : event_clock::IntegerStepDue());
+        return 1;
+    }, "authored_tick");
+    lua_setfield(lua, -2, "authored_tick");
     lua_setreadonly(lua, -1, 1);
     lua_setglobal(lua, "vmhost");
 }
@@ -1329,6 +1377,8 @@ bool PushProgram(lua_State *lua, const Instance &instance, int no) {
 void Step(CRunScript *script, Instance &instance, lua_State *co, int nargs) {
     const CurrentGuard guard(script);
     remaining = budget;
+    instance.waiting_for_field = false;
+    instance.wait_elapsed = 0.0f;
     const int status = lua_resume(co, nullptr, nargs);
     if (!dc2::script::ExecutionValid(script)) {
         instance.broken = true;
@@ -1336,6 +1386,8 @@ void Step(CRunScript *script, Instance &instance, lua_State *co, int nargs) {
         return;
     }
     if (status == LUA_YIELD) {
+        instance.waiting_for_field = lua_gettop(co) == 1 && lua_type(co, 1) == LUA_TSTRING &&
+            std::string_view(lua_tostring(co, 1)) == "dc2-next-simulation-field";
         lua_settop(co, 0);
         return;
     }
@@ -1752,6 +1804,40 @@ void Resume(CRunScript *script) {
         return;
     }
     Step(script, *instance, co, 0);
+}
+
+bool ResumeField(CRunScript *script) {
+    const auto instance = OwnedInstance(script);
+    if (!instance || !instance->waiting_for_field) {
+        return false;
+    }
+
+    Resume(script);
+    return true;
+}
+
+bool ResumeOnField(CRunScript *script, float elapsed, bool authored_tick) {
+    const auto instance = OwnedInstance(script);
+    if (!instance) {
+        return false;
+    }
+    if (CurrentGuard::Contains(script) || !dc2::script::ExecutionValid(script) || script->end != 0 ||
+        instance->broken || !HasRef(instance->thread_ref)) {
+        return true;
+    }
+    if (!instance->waiting_for_field) {
+        instance->wait_elapsed += elapsed;
+        if (instance->wait_elapsed < 1.0f) {
+            return true;
+        }
+    }
+
+    struct RestoreTick {
+        std::optional<bool> previous;
+        ~RestoreTick() { authored_tick_override = previous; }
+    } restore{std::exchange(authored_tick_override, authored_tick)};
+    Resume(script);
+    return true;
 }
 
 void Skip(CRunScript *script) {
