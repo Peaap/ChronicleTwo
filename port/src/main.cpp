@@ -249,14 +249,34 @@ gfx::DlssMode startup_dlss = gfx::DlssMode::Off;
 bool startup_ray_shadows = false;
 gfx::RayGiOptions startup_ray_gi;
 
-gfx::RayGiOptions ResolveRayGi(bool saved) {
+gfx::RayGiOptions ResolveRayGi(const Config &config) {
     gfx::RayGiOptions options;
-    options.enabled = saved;
+    options.quality = config.ray_traced_gi;
     if (const char *value = SettingsEnv("RTGI")) {
-        if (std::string_view(value) == "1" || std::string_view(value) == "0") {
-            options.enabled = *value == '1';
+        const std::string_view tier(value);
+        if (tier == "off" || tier == "0") {
+            options.quality = gfx::RayGiQuality::Off;
+        } else if (tier == "low") {
+            options.quality = gfx::RayGiQuality::Low;
+        } else if (tier == "medium" || tier == "1") {
+            options.quality = gfx::RayGiQuality::Medium;
+        } else if (tier == "high") {
+            options.quality = gfx::RayGiQuality::High;
         }
     }
+    constexpr float distances[] = {0.0f, 32.0f, 48.0f, 64.0f};
+    constexpr uint32_t samples[] = {0, 1, 1, 2};
+    const auto tier = static_cast<size_t>(options.quality);
+    options.enabled = options.quality != gfx::RayGiQuality::Off;
+    options.distance = distances[tier];
+    options.samples = samples[tier];
+    const auto &style = config.ray_gi_style;
+    options.strength = style.strength;
+    options.saturation = style.saturation;
+    options.tint = {style.tint_red, style.tint_green, style.tint_blue};
+    options.bands = static_cast<uint32_t>(style.bands);
+    options.softness = style.softness;
+    options.contribution_cap = style.contribution_cap;
     if (const char *value = SettingsEnv("RTGI_VIEW")) {
         constexpr std::pair<std::string_view, gfx::RayGiView> views[] = {
             {"composite", gfx::RayGiView::Composite}, {"indirect", gfx::RayGiView::Indirect},
@@ -264,6 +284,8 @@ gfx::RayGiOptions ResolveRayGi(bool saved) {
             {"instance", gfx::RayGiView::Instance}, {"distance", gfx::RayGiView::Distance},
             {"invalid", gfx::RayGiView::Invalid}, {"accumulated", gfx::RayGiView::Accumulated},
             {"hit", gfx::RayGiView::HitRadiance}, {"depth-match", gfx::RayGiView::DepthMatch},
+            {"denoised", gfx::RayGiView::Denoised}, {"reprojected", gfx::RayGiView::Reprojected},
+            {"stylization", gfx::RayGiView::Stylization}, {"outline-mask", gfx::RayGiView::OutlineMask},
         };
         for (const auto &[name, view] : views) {
             if (name == value) {
@@ -551,12 +573,13 @@ int Run(int argc, const char **argv) {
     renderer.offscreen = offscreen;
     startup_dlss = ResolveDlssMode(ConfigGet().dlss);
     startup_ray_shadows = ConfigGet().ray_traced_shadows;
-    startup_ray_gi = ResolveRayGi(ConfigGet().ray_traced_gi);
+    startup_ray_gi = ResolveRayGi(ConfigGet());
     renderer.layout = Layout(ConfigGet());
     renderer.dlss = startup_dlss;
     renderer.ray_traced_shadows = startup_ray_shadows;
     renderer.ray_gi = startup_ray_gi;
-    renderer.scene_motion_inputs = renderer.dlss != gfx::DlssMode::Off || GraphicsFlag("DLSS_INPUTS");
+    renderer.scene_motion_inputs = renderer.dlss != gfx::DlssMode::Off || GraphicsFlag("DLSS_INPUTS") ||
+                                   renderer.ray_gi.quality != gfx::RayGiQuality::Off;
     renderer.prog0_meshes = true;
 #ifdef __SWITCH__
     renderer.presented_feedback = true;

@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <format>
+#include <functional>
 #include <iterator>
 #include <ranges>
 #include <string_view>
@@ -39,12 +40,12 @@ Row Choice(const char *key, const char *label, const char *help, const std::vect
     return row;
 }
 
-template <auto Member>
+template <auto Member, auto Group = std::identity{}>
 Row Number(const char *key, const char *label, const char *help, const std::vector<double> &values,
            double display_scale = 1.0, const char *suffix = "") {
     Row row{.key = key, .label = label, .help = help};
     row.value = [display_scale, suffix](const Config &c) {
-        const double n = c.*Member;
+        const double n = std::invoke(Member, std::invoke(Group, c));
         if (n == 0 && std::string_view(suffix) == " FPS") {
             return std::string("Unlimited");
         }
@@ -53,18 +54,19 @@ Row Number(const char *key, const char *label, const char *help, const std::vect
     row.step = [values](Config &c, int direction) {
         // Preserve a hand-edited value until this row is changed. Move to the next preset,
         // rather than rounding first and skipping a value on either side of it.
-        const double current = c.*Member;
+        auto &setting = std::invoke(Member, std::invoke(Group, c));
+        const double current = setting;
         if (direction > 0) {
             for (double n : values) {
                 if (n > current + 0.00001) {
-                    c.*Member = n;
+                    setting = n;
                     return;
                 }
             }
         } else {
             for (double value : std::views::reverse(values)) {
                 if (value < current - 0.00001) {
-                    c.*Member = value;
+                    setting = value;
                     return;
                 }
             }
@@ -320,7 +322,7 @@ bool PcOnly(std::string_view key) {
         "input.mouse_zoom",
         "input.mouse_fixed_look",
     };
-    return std::ranges::find(keys, key) != std::end(keys);
+    return key.starts_with("video.ray_gi_") || std::ranges::find(keys, key) != std::end(keys);
 }
 
 std::vector<Page> MakePages() {
@@ -338,7 +340,15 @@ std::vector<Page> MakePages() {
                                                             {"Original", "Sharp"}),
                                 Choice<&Config::dlss>("video.dlss", "NVIDIA DLSS", "Requires a supported RTX GPU and a game restart.\nDLAA uses the full output resolution.", {"Off", "Quality", "Balanced", "Performance", "DLAA"}),
                                 Choice<&Config::ray_traced_shadows>("video.ray_traced_shadows", "Ray-traced ambient occlusion", "Adds contact darkening in towns and dungeons.\nRequires Vulkan ray queries and a game restart.", {"Off", "On"}),
-                                Choice<&Config::ray_traced_gi>("video.ray_traced_gi", "Ray-traced GI", "Experimental diffuse bounce lighting.\nRequires Vulkan ray queries and a game restart.", {"Off", "On"}),
+                                Choice<&Config::ray_traced_gi>("video.ray_traced_gi", "Ray-traced GI", "Denoised diffuse bounce lighting.\nRequires Vulkan ray queries and a game restart.", {"Off", "Low", "Medium", "High"}),
+                                Number<&ConfigRayGiStyle::strength, &Config::ray_gi_style>("video.ray_gi_strength", "GI strength", "Scales indirect lighting.", {0, 0.16, 0.25, 0.32, 0.5, 0.75, 1, 1.5, 2}, 100, "%"),
+                                Number<&ConfigRayGiStyle::saturation, &Config::ray_gi_style>("video.ray_gi_saturation", "GI saturation", "Controls the color intensity of bounced light.", {0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2}, 100, "%"),
+                                Number<&ConfigRayGiStyle::tint_red, &Config::ray_gi_style>("video.ray_gi_tint_red", "GI red tint", "Adjusts the red channel of bounced light.", {0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2}, 100, "%"),
+                                Number<&ConfigRayGiStyle::tint_green, &Config::ray_gi_style>("video.ray_gi_tint_green", "GI green tint", "Adjusts the green channel of bounced light.", {0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2}, 100, "%"),
+                                Number<&ConfigRayGiStyle::tint_blue, &Config::ray_gi_style>("video.ray_gi_tint_blue", "GI blue tint", "Adjusts the blue channel of bounced light.", {0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2}, 100, "%"),
+                                Number<&ConfigRayGiStyle::bands, &Config::ray_gi_style>("video.ray_gi_bands", "GI brightness bands", "Sets the number of brightness steps in bounced light.", {2, 3, 4, 5, 6}),
+                                Number<&ConfigRayGiStyle::softness, &Config::ray_gi_style>("video.ray_gi_softness", "GI band softness", "Softens the transitions between brightness bands.", {0, 0.07, 0.15, 0.25, 0.35, 0.49}, 100, "%"),
+                                Number<&ConfigRayGiStyle::contribution_cap, &Config::ray_gi_style>("video.ray_gi_contribution_cap", "GI brightness cap", "Limits how much bounced light can brighten the scene.", {0, 0.03, 0.06, 0.09, 0.12, 0.18, 0.25, 0.35, 0.5}, 100, "%"),
                                 Choice<&Config::show_fps>("video.show_fps", "Show FPS", "Shows the display and tick rates in a window.", {"Off", "On"}),
                             }  },
         {.name = "Audio",    .rows = {

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <string_view>
 
@@ -45,10 +46,28 @@ inline constexpr bool kConfigInterpolationDefault = true;
 /** Most extra shots game.spheda_handicap adds to a Spheda hole's par. */
 inline constexpr int kSphedaHandicapMax = 5;
 
+namespace gfx {
+enum class RayGiQuality : std::uint32_t;
+}
+
+struct ConfigRayGiStyle {
+    float strength = 0.32f;
+    float saturation = 1.0f;
+    float tint_red = 1.0f;
+    float tint_green = 1.0f;
+    float tint_blue = 1.0f;
+    int bands = 3;
+    float softness = 0.15f;
+    float contribution_cap = 0.12f;
+
+    bool operator==(const ConfigRayGiStyle &) const = default;
+};
+
 struct Config : HostSettings {
     gfx::DlssMode      dlss = gfx::DlssMode::Off;
     bool               ray_traced_shadows = false;
-    bool               ray_traced_gi = false;
+    gfx::RayGiQuality  ray_traced_gi{};
+    ConfigRayGiStyle   ray_gi_style;
     bool               interpolation = kConfigInterpolationDefault;
     ConfigRenderThread render_thread = ConfigRenderThread::Async;
     bool               debug_mode = false;

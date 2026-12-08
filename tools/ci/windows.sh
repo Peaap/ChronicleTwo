@@ -28,6 +28,7 @@ cmake -S . -B "$build" -G Ninja -C tools/ci/dependencies.cmake \
     -DVulkan_INCLUDE_DIR=/opt/deps/vulkan/Vulkan-Headers-vulkan-sdk-1.4.363.0/include \
     -DVulkan_LIBRARY="$runtime/vulkan-1.dll" -DKZ_VULKAN_RUNTIME_DIR="$runtime" \
     -DKZ_UNWIND_DLL=/opt/deps/rust/1.99.0-gnullvm/bin/libunwind.dll \
+    -DKZ_PORT_NRD=ON -DKZ_PORT_NRD_DXC=/opt/deps/dxc/bin/dxc \
     -DGLSLANG_VALIDATOR=/usr/bin/glslangValidator -DINSTALLED_CXXBRIDGE=/opt/rust/bin/cxxbridge
 cmake --build "$build" --parallel "$CMAKE_BUILD_PARALLEL_LEVEL"
 if [ "$tests" = ON ]; then

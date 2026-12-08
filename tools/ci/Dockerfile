@@ -42,6 +42,7 @@ SH
 
 FROM fetch AS declarations
 # Read the pins from the build declarations so the image cannot silently supply older dependencies.
+# This includes the optional NRD, ShaderMake and MathLib URL/SHA-256 pins in KazarovNrd.cmake.
 COPY port/CMakeLists.txt /declarations/port/CMakeLists.txt
 COPY port/cmake/ /declarations/port/cmake/
 COPY port/src/tests/CMakeLists.txt /declarations/port/tests/CMakeLists.txt
@@ -198,6 +199,9 @@ RUN fetch https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-w
 RUN fetch https://github.com/KhronosGroup/glslang/releases/download/16.6.0/glslang-16.6.0-windows-x86_64-release.zip \
     82bf434e69b9bb4829de7e2b4bc2c5e7a7861e53d66cf75e5cc70f5f694a8d9b /tmp/glslang.zip \
     && unzip -q /tmp/glslang.zip -d /opt/deps/glslang && rm -f /tmp/*.zip
+RUN fetch https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.9.2609/dxc_2026_09_29.zip \
+    ad31b1fc8443175d204f77a611fdb3ef2ec42759bdc2f1167368de24a4a7e7f1 /tmp/dxc.zip \
+    && unzip -q /tmp/dxc.zip -d /opt/deps/dxc && rm /tmp/dxc.zip
 COPY --from=windows-cxxbridge /opt/bridge/bin/cxxbridge.exe /opt/deps/rust/1.99.0-gnullvm/bin/cxxbridge.exe
 
 # Build the official loader sources; LunarG's binary download endpoint rejects some CI clients.
@@ -261,9 +265,15 @@ RUN fetch https://static.rust-lang.org/dist/2026-10-01/rust-1.99.0-x86_64-pc-win
        > /opt/deps/rust/1.99.0-gnullvm/bin/libunwind.dll \
     && rm /tmp/rust.tar.xz
 
+FROM fetch AS windows-cross-dxc
+RUN fetch https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.9.2609/linux_dxc_2026_09_28.x86_x64.tar.gz \
+    96faadc7f5c282d2ffda49804beb4c3ee38127bc252b723234e3c5cdf7aa39a1 /tmp/dxc.tar.gz \
+    && mkdir -p /opt/deps/dxc && tar -xzf /tmp/dxc.tar.gz -C /opt/deps/dxc && rm /tmp/dxc.tar.gz
+
 FROM scratch AS windows-cross-deps
 COPY --from=windows-target-deps /opt/deps/ /deps/
 COPY --from=windows-rust-runtime /opt/deps/rust/ /deps/rust/
+COPY --from=windows-cross-dxc /opt/deps/dxc/ /deps/dxc/
 COPY --from=windows-vulkan /opt/vulkan-runtime/ /deps/vulkan-runtime/
 COPY --from=sources /opt/deps/sources/ /deps/sources/
 COPY --from=sources /opt/deps/vendor/ /deps/vendor/
