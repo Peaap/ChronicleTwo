@@ -40,6 +40,10 @@ if(WIN32 AND CMAKE_GENERATOR STREQUAL "Ninja" AND NOT ct_cargo_profile)
         set_property(TARGET kazarov_core PROPERTY INTERFACE_CORROSION_CARGO
             "${CMAKE_CURRENT_BINARY_DIR}/cargo-freshness${CMAKE_EXECUTABLE_SUFFIX}")
         add_dependencies(_cargo-build_kazarov_core ct_cargo_freshness)
+        # Corrosion's clean target runs the same override.
+        if(TARGET cargo-clean_kazarov_core)
+            add_dependencies(cargo-clean_kazarov_core ct_cargo_freshness)
+        endif()
     endif()
 endif()
 
