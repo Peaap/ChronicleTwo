@@ -15,6 +15,7 @@ class mgCFrame;
 struct mgLoadData;
 struct tagMOTION_TYPE;
 class mgCMemory;
+class mgCVisualMDT;
 class mgCVisualMotionMDT;
 struct Mot_List;
 class CCharacter2;
@@ -142,6 +143,10 @@ bool LoadTextureSet(const std::filesystem::path &gltf, std::size_t index, mgCTex
  * Writes standard glTF skin matrices into the current native draw constants, for a visual in its loaded hierarchy.
  */
 bool ApplySkin(mgCVisualMotionMDT &visual, float (*matrix)[4]);
+/**
+ * Reports whether the visual's live native streams are the outputs of its glTF morph channel.
+ */
+bool HasLiveMorphStreams(const mgCVisualMDT &visual);
 /**
  * Applies a glTF channel at its exact time, including STEP and CUBICSPLINE interpolation.
  */

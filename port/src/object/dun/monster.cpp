@@ -25,6 +25,7 @@
 #include "dng_effect.hpp"
 #include "dng_event.hpp"
 #include "dng_main.hpp"
+#include "gfx/gfx.hpp"
 #include "dng_status.hpp"
 #include "dngfloor.hpp"
 #include "effscript.hpp"
@@ -1359,7 +1360,13 @@ void CMonsterMan::DrawActMonster() {
             !(monster->camera_alpha < 1.0f)) {
             tex->ReloadTexture(MonsterReferTexb(monster->refer_no), (sceVif1Packet *) nullptr);
             dc2::debug::DungeonStressBodyScope body(dc2::debug::DungeonStressEntityKind::Enemy, i);
-            active_monster->DrawDirect();
+            {
+                const auto kind = monster->state != ACTIVE_MONSTER_NONE
+                    ? gfx::RayGiCasterClass::Spawned
+                    : gfx::RayGiCasterClass::None;
+                const gfx::ScopedRayGiCaster caster(kind, active_monster);
+                active_monster->DrawDirect();
+            }
             for (CActionChara *part = active_monster; part != nullptr; part = part->next) {
                 dc2::debug::DungeonStressBodyBounds(part->CObjectFrame::frame);
             }

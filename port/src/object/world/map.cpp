@@ -12,6 +12,7 @@
 #include "asset_directory.hpp"
 #include "collision.hpp"
 #include "dataread.hpp"
+#include "dng_main.hpp"
 #include "funcpoint.hpp"
 #include "log/game_output.hpp"
 #include "map.hpp"
@@ -29,6 +30,7 @@
 #include "mg_texture.hpp"
 #include "mglib.hpp"
 #include "object.hpp"
+#include "pot.hpp"
 #include "render/visual_mesh.hpp"
 #include "text/bounded.hpp"
 #include "water.hpp"
@@ -1015,25 +1017,36 @@ void CMap::ReleaseRayGeometry() {
     }
 }
 
-static bool HasNonnegativePointAlpha(const CFuncPointMngr &points) {
+struct PointAlphaProof {
+    bool nonnegative = true;
+    bool zero = true;
+};
+
+static PointAlphaProof GetPointAlphaProof(const CFuncPointMngr &points) {
+    PointAlphaProof proof;
     for (auto *node = points.list[FUNC_POINT_PLIGHT]; node; node = node->next) {
         const auto &light = node->data.plight;
-        if (light.light_type == FUNC_PLIGHT_POINT &&
-            (!(light.color[3] >= 0.0f) || !std::isfinite(light.color[3]) ||
-             !(light.flicker_depth <= 1.0f) || !std::isfinite(light.flicker_depth))) {
-            return false;
+        if (light.light_type == FUNC_PLIGHT_POINT) {
+            proof.nonnegative &= light.color[3] >= 0.0f && std::isfinite(light.color[3]) &&
+                                 light.flicker_depth <= 1.0f && std::isfinite(light.flicker_depth);
+            proof.zero &= light.color[3] == 0.0f && std::isfinite(light.flicker_depth);
         }
     }
     // GetLight converts a burning point into a random point light with depth 0.2.
     for (const auto type : {FUNC_POINT_FIRE, FUNC_POINT_FLARE}) {
         for (auto *node = points.list[type]; node; node = node->next) {
             const auto &fire = node->data.fire;
-            if (fire.cast_light && (!(fire.color[3] >= 0.0f) || !std::isfinite(fire.color[3]))) {
-                return false;
+            if (fire.cast_light) {
+                proof.nonnegative &= fire.color[3] >= 0.0f && std::isfinite(fire.color[3]);
+                proof.zero &= fire.color[3] == 0.0f;
             }
         }
     }
-    return true;
+    return proof;
+}
+
+static bool IsMovingDungeonPot(const CMapParts *part) {
+    return part == BTsubo.parts && (BTsubo.state == POT_STATE_HOLD || BTsubo.state == POT_STATE_FLY);
 }
 
 void CMap::CollectRayGeometry(bool record_instances) {
@@ -1047,11 +1060,14 @@ void CMap::CollectRayGeometry(bool record_instances) {
     }
     owns_ray_geometry = true;
     const auto time = record_instances ? GetNowTime() : 0.0f;
-    const bool scene_point_alpha_nonnegative = !record_instances ||
-        (HasNonnegativePointAlpha(func_point) &&
-         std::ranges::all_of(mgRenderInfo.GetpLightInfo()->point_light, [](const mgPOINT_LIGHT &light) {
-             return light.color[3] >= 0.0f && std::isfinite(light.color[3]);
-         }));
+    PointAlphaProof scene_alpha;
+    if (record_instances) {
+        scene_alpha = GetPointAlphaProof(func_point);
+        for (const auto &light : mgRenderInfo.GetpLightInfo()->point_light) {
+            scene_alpha.nonnegative &= light.color[3] >= 0.0f && std::isfinite(light.color[3]);
+            scene_alpha.zero &= light.color[3] == 0.0f;
+        }
+    }
     // The placement table includes rooms culled from the raster draw list.
     std::vector<const CMapParts *> disabled;
     for (int group = 0; group < parts_group_max; ++group) {
@@ -1061,17 +1077,25 @@ void CMap::CollectRayGeometry(bool record_instances) {
             }
         }
     }
+    const bool dynamic_gi = gfx::RayGiDynamicEnabled();
     for (auto &part : parts.first(count)) {
         if (part.name[0] == 0 || part.show == 0 || part.draw_off != 0 ||
             std::ranges::find(disabled, &part) != disabled.end()) {
             continue;
         }
+        if (dynamic_gi && IsMovingDungeonPot(&part)) {
+            continue;
+        }
         if (record_instances) {
             part.UpDatePosition();
         }
-        const bool point_alpha_nonnegative = scene_point_alpha_nonnegative && HasNonnegativePointAlpha(part.func_point_mngr);
+        const auto part_alpha = GetPointAlphaProof(part.func_point_mngr);
         for (auto *node = part.piece_list; node != nullptr; node = node->next) {
             auto &piece = node->data;
+            // The fragment model is only eligible through the active, opaque dungeon breakage draw.
+            if (dynamic_gi && &part == BTsubo2.parts && &piece == BTsubo2.piece) {
+                continue;
+            }
             if (!piece.frame || piece.frame->parent || !piece.draw_enable || piece.type != MDS_TYPE_MODEL ||
                 !piece.show || piece.fade || (piece.draw_off & ~1) || piece.material_num < 0 ||
                 (piece.material_num > 0 && piece.material == nullptr) ||
@@ -1083,7 +1107,8 @@ void CMap::CollectRayGeometry(bool record_instances) {
                 piece.frame->SetReference(&part.frame);
             }
             const auto materials = std::span(piece.material, static_cast<std::size_t>(piece.material_num));
-            mgVisualPortCollectRayFrame(*piece.frame, record_instances, this, materials, point_alpha_nonnegative);
+            mgVisualPortCollectRayFrame(*piece.frame, record_instances, this, materials,
+                                        scene_alpha.nonnegative && part_alpha.nonnegative, scene_alpha.zero && part_alpha.zero);
             if (record_instances) {
                 piece.frame->DeleteReference();
             }
@@ -1127,10 +1152,11 @@ int CMap::DrawSub(int direct) {
             mgPlightEnable(1);
         }
 
-        if (direct != 0) {
-            drawn = parts->DrawDirect();
-        } else {
-            drawn = parts->Draw();
+        {
+            const bool spawn = gfx::RayGiDynamicEnabled() &&
+                (IsMovingDungeonPot(parts) || (parts == BTsubo2.parts && BTsubo2.HasOpaqueFragments()));
+            const gfx::ScopedRayGiCaster caster(spawn ? gfx::RayGiCasterClass::Spawned : gfx::RayGiCasterClass::None, parts);
+            drawn = direct != 0 ? parts->DrawDirect() : parts->Draw();
         }
 
         total += drawn;

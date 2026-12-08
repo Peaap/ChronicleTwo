@@ -14,6 +14,7 @@
 #include <optional>
 #include <span>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -31,6 +32,7 @@
 #include "mg_texture.hpp"
 #include "mg_visual.hpp"
 #include "mglib.hpp"
+#include "platform/model_assets.hpp"
 #include "profile.hpp"
 #include "render/primitive_submission.hpp"
 #include "render/renderer.hpp"
@@ -1283,8 +1285,21 @@ bool RayProg0AlphaPasses(const gfx::DrawState &state, const mgCFrameAttr &attr, 
 
 } // namespace
 
+namespace {
+std::unordered_set<const void *> &RayMorphFrames() {
+    static std::unordered_set<const void *> frames;
+    static std::uint64_t epoch = 0;
+    if (epoch != mgPortPacketDrawEpoch()) {
+        epoch = mgPortPacketDrawEpoch();
+        frames.clear();
+    }
+    return frames;
+}
+} // namespace
+
 void mgVisualPortCollectRayFrame(mgCFrame &frame, bool record_instances, const void *map_owner,
-                                std::span<const PieceMaterial> materials, bool point_alpha_nonnegative) {
+                                std::span<const PieceMaterial> materials, bool point_alpha_nonnegative,
+                                bool point_alpha_zero) {
     const auto *attr = frame.attr;
     if (attr && (attr->draw & MG_FRAME_DRAW_VISIBLE) && !attr->billboard &&
         frame.visual && frame.visual->Iam() == MG_VISUAL_KIND_FIX_MDT) {
@@ -1299,6 +1314,7 @@ void mgVisualPortCollectRayFrame(mgCFrame &frame, bool record_instances, const v
         const bool test_mask = state.alpha_test && state.alpha_func != gfx::AlphaFunc::Always &&
                                !(state.alpha_func == gfx::AlphaFunc::GEqual && state.alpha_ref == 0);
         const bool record_material = record_instances && opaque_candidate && gfx::RayGiMaterialEnabled();
+        const bool cutouts = record_material && test_mask && gfx::RayGiDynamicEnabled();
         gfx::Prog0Constants fallback{};
         if (record_material) {
             // Off-camera parts don't run the map's per-part raster lighting setup.
@@ -1323,7 +1339,12 @@ void mgVisualPortCollectRayFrame(mgCFrame &frame, bool record_instances, const v
             // did not visit. Resolve the full hierarchy instead of using cached parent matrices.
             frame.GetLWMatrix(world);
         }
-        for (auto *group = opaque_candidate ? visual.face_group : nullptr; group != nullptr;) {
+        const bool dynamic_morph = record_instances && gfx::RayGiDynamicEnabled() &&
+                                   model_assets::HasLiveMorphStreams(visual);
+        if (dynamic_morph && opaque_candidate) {
+            RayMorphFrames().insert(&frame);
+        }
+        for (auto *group = opaque_candidate && !dynamic_morph ? visual.face_group : nullptr; group != nullptr;) {
             auto *end = group->next;
             while (end && end->material == group->material && end->vu_program == group->vu_program) {
                 end = end->next;
@@ -1351,23 +1372,34 @@ void mgVisualPortCollectRayFrame(mgCFrame &frame, bool record_instances, const v
                         }
                         // Warm a candidate at load, before the active lighting has been installed.
                         // A snapshot must prove the current alpha comparison even for a resident batch.
-                        if (record_instances && test_mask &&
-                            !RayProg0AlphaPasses(state, *attr, run, diffuse[3], point_alpha_nonnegative, *texture)) {
+                        const bool legacy_alpha = !record_instances || !test_mask ||
+                            RayProg0AlphaPasses(state, *attr, run, diffuse[3], point_alpha_nonnegative, *texture);
+                        std::optional<gfx::RayGiMaterial> hit_material;
+                        bool cutout = false;
+                        if (record_material && geometry->mesh != gfx::kNullMesh) {
+                            hit_material = gfx::detail::MakeRayGiMaterial(
+                                fallback, binding, run.face_flags, reinterpret_cast<uintptr_t>(&frame));
+                            gfx::detail::SetRayGiHitOpacity(*hit_material, fallback, state, run.minimum_alpha,
+                                                          attr->point_light && !point_alpha_nonnegative);
+                            cutout = cutouts && texture->opacity_proof != gfx::kNullTexture &&
+                                gfx::detail::SetRayGiCutout(*hit_material, fallback, state,
+                                                            attr->point_light && !point_alpha_zero);
+                            if (cutout) {
+                                hit_material->caster_class = gfx::RayGiCasterClass::Cutout;
+                                if (legacy_alpha) {
+                                    hit_material->alpha_ref_flags |= gfx::detail::kRayGiLegacyAlphaProof;
+                                }
+                            }
+                        }
+                        if (!legacy_alpha && !cutout) {
                             continue;
                         }
                         if (!run.ray_alpha_texture || texture->opacity_proof == gfx::kNullTexture) {
                             run.ray_alpha_texture = texture->opacity_proof;
                         }
                         if (record_instances && geometry->mesh != gfx::kNullMesh) {
-                            std::optional<gfx::RayGiMaterial> hit_material;
-                            if (record_material) {
-                                hit_material = gfx::detail::MakeRayGiMaterial(
-                                    fallback, binding, run.face_flags, reinterpret_cast<uintptr_t>(&frame));
-                                gfx::detail::SetRayGiHitOpacity(*hit_material, fallback, state, run.minimum_alpha,
-                                                              attr->point_light && !point_alpha_nonnegative);
-                            }
                             gfx::RegisterRaySceneMesh(geometry->mesh, run.first_index, run.index_count,
-                                                      texture->opacity_proof, &world[0][0],
+                                                      cutout ? gfx::kNullTexture : texture->opacity_proof, &world[0][0],
                                                       hit_material ? &*hit_material : nullptr);
                         }
                     }
@@ -1381,7 +1413,8 @@ void mgVisualPortCollectRayFrame(mgCFrame &frame, bool record_instances, const v
     }
     for (auto *child = frame.child; child != nullptr; child = child->brother) {
         if (child->attr == nullptr || !(child->attr->draw & MG_FRAME_DRAW_SKIP_BY_PARENT)) {
-            mgVisualPortCollectRayFrame(*child, record_instances, map_owner, materials, point_alpha_nonnegative);
+            mgVisualPortCollectRayFrame(*child, record_instances, map_owner, materials, point_alpha_nonnegative,
+                                        point_alpha_zero);
         }
     }
 }
@@ -1784,6 +1817,8 @@ struct GroupDraw {
     gfx::MeshTransform               transform{};
     gfx::DrawState                   state;
     const void                      *object{};
+    gfx::RayGiCasterTag               caster{};
+    bool                             morph = false;
     dc2::debug::DungeonStressBodyTag body{};
     gfx::LogicalMapping              body_mapping{};
     gfx::LogicalRect                 body_extent{};
@@ -1967,12 +2002,16 @@ void SubmitRuns(const GroupDraw &group, const std::vector<RunDraw> &runs) {
 
     mgPortInterpScope scope(group.object, kMgPortFrameTeleportDistance);
     gfx::DrawState    state = group.state;
+    std::optional<gfx::ScopedRayGiCaster> caster;
+    if (group.caster.kind != gfx::RayGiCasterClass::None || gfx::CurrentRayGiCasterTag().kind != gfx::RayGiCasterClass::None) {
+        caster.emplace(group.caster.kind, reinterpret_cast<const void *>(group.caster.object), group.caster.actor_body);
+    }
 
     for (const RunDraw &draw : runs) {
         state.prog0_face = draw.run.face_flags;
 
         const gfx::Prog0Palette *palette = group.palette ? &*group.palette : nullptr;
-        if (draw.geometry->mesh != gfx::kNullMesh) {
+        if (draw.geometry->mesh != gfx::kNullMesh && !group.morph) {
             mgPortDrawMeshProg0(draw.geometry->mesh, draw.run.first_index, draw.run.index_count, group.mesh,
                                 group.prog0, draw.binding, state, &group.transform, palette);
         } else {
@@ -2273,6 +2312,13 @@ int mgCVisualMDT::Draw(u_int *tag, float (*matrix)[4], mgCDrawManager *draw_mana
         mgPortClearPacketDraw(common);
     }
 
+    auto caster = gfx::CurrentRayGiCasterTag();
+    const bool morph = gfx::RayGiDynamicEnabled() && model_assets::HasLiveMorphStreams(*this) &&
+                       (caster.kind != gfx::RayGiCasterClass::None || RayMorphFrames().erase(object) != 0);
+    if (morph && caster.kind == gfx::RayGiCasterClass::None) {
+        caster = {gfx::RayGiCasterClass::Morph, reinterpret_cast<uintptr_t>(object), false};
+    }
+
     for (mgFACE_GROUP *group = face_group, *end = nullptr; group != nullptr; group = end) {
         // Consecutive groups with one material and microprogram draw identically, so they batch together.
         end = group->next;
@@ -2303,6 +2349,8 @@ int mgCVisualMDT::Draw(u_int *tag, float (*matrix)[4], mgCDrawManager *draw_mana
         draw.state = record.state;
         draw.state.cull = gfx::Prog0CullMode(draw.prog0);
         draw.object = object;
+        draw.caster = caster;
+        draw.morph = morph;
         draw.body = dc2::debug::DungeonStressCurrentBody();
         if (draw.body.generation != 0) {
             CT_PROFILE_ZONE("Dungeon stress body snapshot");

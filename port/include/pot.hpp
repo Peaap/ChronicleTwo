@@ -152,6 +152,8 @@ public:
      */
     CBPot() { Init(); }
 
+    bool HasOpaqueFragments() const;
+
     /**
      *
      * Smashes the object at a position: shows the broken model there and

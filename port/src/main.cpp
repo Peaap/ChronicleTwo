@@ -268,6 +268,8 @@ gfx::RayGiOptions ResolveRayGi(const Config &config) {
     constexpr uint32_t samples[] = {0, 1, 1, 2};
     const auto tier = static_cast<size_t>(options.quality);
     options.enabled = options.quality != gfx::RayGiQuality::Off;
+    const char *dynamic = SettingsEnv("RTGI_DYNAMIC");
+    options.dynamic_scene = options.enabled && (!dynamic || std::string_view(dynamic) != "0");
     options.distance = distances[tier];
     options.samples = samples[tier];
     const auto &style = config.ray_gi_style;
@@ -286,6 +288,7 @@ gfx::RayGiOptions ResolveRayGi(const Config &config) {
             {"hit", gfx::RayGiView::HitRadiance}, {"depth-match", gfx::RayGiView::DepthMatch},
             {"denoised", gfx::RayGiView::Denoised}, {"reprojected", gfx::RayGiView::Reprojected},
             {"stylization", gfx::RayGiView::Stylization}, {"outline-mask", gfx::RayGiView::OutlineMask},
+            {"caster-class", gfx::RayGiView::CasterClass}, {"skin-pose", gfx::RayGiView::SkinPose},
         };
         for (const auto &[name, view] : views) {
             if (name == value) {

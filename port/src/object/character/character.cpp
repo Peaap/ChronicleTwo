@@ -25,6 +25,7 @@
 #include "effect.hpp"
 #include "effscript.hpp"
 #include "gameutil.hpp"
+#include "gfx/gfx.hpp"
 #include "log/game_output.hpp"
 #include "map.hpp"
 #include "mdslist.hpp"
@@ -524,6 +525,15 @@ void CCharacter2::CopyOutLine(CCharacter2 *other) {
     }
 }
 
+static gfx::RayGiCasterClass BodyCasterClass(float alpha) {
+    if (!(alpha >= 1.0f)) {
+        return gfx::RayGiCasterClass::None;
+    }
+    return gfx::CurrentRayGiCasterTag().kind == gfx::RayGiCasterClass::Spawned
+        ? gfx::RayGiCasterClass::Spawned
+        : gfx::RayGiCasterClass::Actor;
+}
+
 int CCharacter2::Draw() {
     sceVu0FVECTOR world_position;
     float         draw_alpha = {};
@@ -557,7 +567,12 @@ int CCharacter2::Draw() {
         CObjectFrame::frame->SetAttrParamObjAlpha(draw_alpha, 1);
     }
 
-    count += mgDraw(CObjectFrame::frame);
+    {
+        const auto kind = BodyCasterClass(draw_alpha);
+        const gfx::ScopedRayGiCaster caster(kind, this, kind != gfx::RayGiCasterClass::None);
+        count += mgDraw(CObjectFrame::frame);
+    }
+    const gfx::ScopedRayGiCaster effect_caster(gfx::RayGiCasterClass::None, nullptr);
 
     for (i = 0; i < dynamic_anime_num; i++) {
         count += dynamic_anime[i].DrawSub(0);
@@ -659,6 +674,8 @@ int CCharacter2::DrawDirect() {
 
     if (lod_frame != nullptr) {
         if (line == nullptr) {
+            const auto kind = BodyCasterClass(alpha);
+            const gfx::ScopedRayGiCaster caster(kind, this, kind != gfx::RayGiCasterClass::None);
             return mgDrawDirect(lod_frame);
         }
 
@@ -692,6 +709,7 @@ int CCharacter2::DrawDirect() {
         }
 
         if (alpha < 1.0f) {
+            const gfx::ScopedRayGiCaster caster(gfx::RayGiCasterClass::None, nullptr);
             COutLineDraw *walk = outline;
 
             while (walk != nullptr) {
@@ -723,6 +741,8 @@ int CCharacter2::DrawDirect() {
                 line = line->next;
             }
         } else {
+            const auto kind = BodyCasterClass(alpha);
+            const gfx::ScopedRayGiCaster caster(kind, this, kind != gfx::RayGiCasterClass::None);
             while (line != nullptr) {
                 if (line != nullptr) {
                     count += line->Draw(position, fade, alpha);
@@ -735,9 +755,12 @@ int CCharacter2::DrawDirect() {
             CObjectFrame::frame->SetAttrParamObjAlpha(alpha, 1);
         }
 
+        const auto kind = BodyCasterClass(alpha);
+        const gfx::ScopedRayGiCaster caster(kind, this, kind != gfx::RayGiCasterClass::None);
         count += mgDrawDirect(CObjectFrame::frame);
     }
 
+    const gfx::ScopedRayGiCaster effect_caster(gfx::RayGiCasterClass::None, nullptr);
     for (i = 0; i < dynamic_anime_num; i++) {
         count += dynamic_anime[i].DrawSub(1);
     }

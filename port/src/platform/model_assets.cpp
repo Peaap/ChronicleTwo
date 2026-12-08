@@ -274,6 +274,8 @@ struct MotionOwner {
  * Base streams and glTF morph deltas indexed by the native mesh's persistent positions.
  */
 struct NativeMorph {
+    dc2::memory::ArenaLifetime                    lifetime;        /**< Producer of the mutable native streams. */
+    const sceVu0FVECTOR                          *normal_stream;   /**< Normal stream paired with the position-stream key. */
     std::vector<std::array<float, 4>>              positions;       /**< Undeformed native positions. */
     std::vector<std::array<float, 4>>              normals;         /**< Undeformed native normals. */
     std::vector<std::vector<std::array<float, 4>>> position_deltas; /**< Position deltas for each morph target. */
@@ -1379,7 +1381,8 @@ void Mesh(Document &document, const fastgltf::Node &node, const Json &detail, mg
         }
     }
     if (!mesh.primitives.empty() && !mesh.primitives.front().targets.empty()) {
-        NativeMorph morph;
+        NativeMorph morph{.lifetime = dc2::memory::ArenaLifetime::Capture(memory, visual.vertex),
+                          .normal_stream = visual.normal};
         morph.positions.resize(visual.vertex_num);
         morph.normals.resize(visual.normal_num);
         if (visual.vertex_num != 0) {
@@ -1576,6 +1579,16 @@ void Clear() {
     character_images.clear();
     reserved_images.clear();
     FrameConventions().clear();
+}
+
+bool HasLiveMorphStreams(const mgCVisualMDT &visual) {
+    const auto found = native_morphs.find(visual.vertex);
+    if (found == native_morphs.end()) {
+        return false;
+    }
+    const auto &morph = found->second;
+    return morph.normal_stream == visual.normal && std::cmp_equal(visual.vertex_num, morph.positions.size()) &&
+           std::cmp_equal(visual.normal_num, morph.normals.size()) && morph.lifetime.IsLive();
 }
 
 bool UsesStandardScaleOrder(const mgCFrame *frame) {
