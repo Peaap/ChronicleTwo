@@ -9,6 +9,7 @@
 #include <limits>
 #include <vector>
 
+#include "asset_directory.hpp"
 #include "collision.hpp"
 #include "dataread.hpp"
 #include "funcpoint.hpp"
@@ -28,6 +29,7 @@
 #include "mg_texture.hpp"
 #include "mglib.hpp"
 #include "object.hpp"
+#include "render/visual_mesh.hpp"
 #include "text/bounded.hpp"
 #include "water.hpp"
 
@@ -223,6 +225,7 @@ int CMap::SerachEmptyPartsGroupNo() {
 }
 
 void CMap::Initialize() {
+    ReleaseRayGeometry();
     if (resource_dependencies != nullptr) {
         resource_dependencies->clear();
     }
@@ -617,9 +620,13 @@ void CMap::PlacePartsEnd() {
             }
         }
     }
+    if (gfx::RaySceneSupported()) {
+        CollectRayGeometry(false);
+    }
 }
 
 void CMap::ClearPlaceParts() {
+    ReleaseRayGeometry();
     int i = {};
     int j = {};
     place_parts_num = place_parts_max;
@@ -1001,6 +1008,89 @@ void CMap::ResetFuncPLight(int num) {
     }
 }
 
+void CMap::ReleaseRayGeometry() {
+    if (owns_ray_geometry) {
+        mgVisualPortReleaseRayMap(this);
+        owns_ray_geometry = false;
+    }
+}
+
+static bool HasNonnegativePointAlpha(const CFuncPointMngr &points) {
+    for (auto *node = points.list[FUNC_POINT_PLIGHT]; node; node = node->next) {
+        const auto &light = node->data.plight;
+        if (light.light_type == FUNC_PLIGHT_POINT &&
+            (!(light.color[3] >= 0.0f) || !std::isfinite(light.color[3]) ||
+             !(light.flicker_depth <= 1.0f) || !std::isfinite(light.flicker_depth))) {
+            return false;
+        }
+    }
+    // GetLight converts a burning point into a random point light with depth 0.2.
+    for (const auto type : {FUNC_POINT_FIRE, FUNC_POINT_FLARE}) {
+        for (auto *node = points.list[type]; node; node = node->next) {
+            const auto &fire = node->data.fire;
+            if (fire.cast_light && (!(fire.color[3] >= 0.0f) || !std::isfinite(fire.color[3]))) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+void CMap::CollectRayGeometry(bool record_instances) {
+    if (record_instances) {
+        gfx::BeginRaySceneSnapshot(this);
+    }
+    const auto parts = PlacedParts();
+    const auto count = std::min(parts.size(), static_cast<std::size_t>(std::max(place_parts_num, 0)));
+    if (count == 0) {
+        return;
+    }
+    owns_ray_geometry = true;
+    const auto time = record_instances ? GetNowTime() : 0.0f;
+    const bool scene_point_alpha_nonnegative = !record_instances ||
+        (HasNonnegativePointAlpha(func_point) &&
+         std::ranges::all_of(mgRenderInfo.GetpLightInfo()->point_light, [](const mgPOINT_LIGHT &light) {
+             return light.color[3] >= 0.0f && std::isfinite(light.color[3]);
+         }));
+    // The placement table includes rooms culled from the raster draw list.
+    std::vector<const CMapParts *> disabled;
+    for (int group = 0; group < parts_group_max; ++group) {
+        if (parts_group[group].name && parts_group[group].off) {
+            for (auto *entry = parts_group[group].list; entry != nullptr; entry = entry->next) {
+                disabled.push_back(entry->data.parts);
+            }
+        }
+    }
+    for (auto &part : parts.first(count)) {
+        if (part.name[0] == 0 || part.show == 0 || part.draw_off != 0 ||
+            std::ranges::find(disabled, &part) != disabled.end()) {
+            continue;
+        }
+        if (record_instances) {
+            part.UpDatePosition();
+        }
+        const bool point_alpha_nonnegative = scene_point_alpha_nonnegative && HasNonnegativePointAlpha(part.func_point_mngr);
+        for (auto *node = part.piece_list; node != nullptr; node = node->next) {
+            auto &piece = node->data;
+            if (!piece.frame || piece.frame->parent || !piece.draw_enable || piece.type != MDS_TYPE_MODEL ||
+                !piece.show || piece.fade || (piece.draw_off & ~1) || piece.material_num < 0 ||
+                (piece.material_num > 0 && piece.material == nullptr) ||
+                (record_instances && !CheckTime(time, piece.time_start, piece.time_end))) {
+                continue;
+            }
+            if (record_instances) {
+                piece.UpDatePosition();
+                piece.frame->SetReference(&part.frame);
+            }
+            const auto materials = std::span(piece.material, static_cast<std::size_t>(piece.material_num));
+            mgVisualPortCollectRayFrame(*piece.frame, record_instances, this, materials, point_alpha_nonnegative);
+            if (record_instances) {
+                piece.frame->DeleteReference();
+            }
+        }
+    }
+}
+
 int CMap::DrawSub(int direct) {
     int             plight_enable = mgGetPlightEnable();
     int             lighting = mgActiveLighting(2, 1);
@@ -1017,6 +1107,10 @@ int CMap::DrawSub(int direct) {
     total = 0;
     list = draw_parts;
     GetNowTime();
+
+    if (gfx::RaySceneEnabled()) {
+        CollectRayGeometry(true);
+    }
 
     for (i = 0; i < draw_parts_num; i++, list++) {
         parts = *list;

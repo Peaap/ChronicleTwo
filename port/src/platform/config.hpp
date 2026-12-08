@@ -7,6 +7,7 @@
 #include <TargetConditionals.h>
 #endif
 
+#include "gfx/dlss.hpp"
 #include "log/log_config.hpp"
 #include "platform/settings.hpp"
 
@@ -45,6 +46,9 @@ inline constexpr bool kConfigInterpolationDefault = true;
 inline constexpr int kSphedaHandicapMax = 5;
 
 struct Config : HostSettings {
+    gfx::DlssMode      dlss = gfx::DlssMode::Off;
+    bool               ray_traced_shadows = false;
+    bool               ray_traced_gi = false;
     bool               interpolation = kConfigInterpolationDefault;
     ConfigRenderThread render_thread = ConfigRenderThread::Async;
     bool               debug_mode = false;

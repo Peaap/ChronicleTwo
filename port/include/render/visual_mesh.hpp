@@ -12,6 +12,8 @@
 class mgCFace;
 struct mgFACE_GROUP;
 class mgCVisualMDT;
+class mgCFrame;
+class PieceMaterial;
 
 // One face's triangles, kept on the CPU; the face group's batch is built from them.
 struct mgVisualFaceMesh {
@@ -27,6 +29,9 @@ struct mgVisualGroupRun {
     uint32_t first_index = 0;
     uint32_t index_count = 0;
     uint32_t face_flags = 0; // the faces' MG_FACE_NO_TEXTURE, MG_FACE_COLOUR and MG_FACE_NO_NORMAL bits
+    uint8_t minimum_alpha = 255;
+    uint8_t maximum_alpha = 0;
+    mutable std::optional<gfx::TextureHandle> ray_alpha_texture;
 };
 
 // The faces of consecutive face groups that share a material and microprogram, concatenated in draw order, so
@@ -70,6 +75,9 @@ void                     mgVisualPortSweep();
 // Uploads the batches first drawn this tick. Called under the tick's render lease, where the uploads do not wait for
 // the render thread; until then the batches draw from their CPU copies.
 void mgVisualPortFlushUploads();
+void mgVisualPortCollectRayFrame(mgCFrame &frame, bool record_instances, const void *map_owner,
+                                std::span<const PieceMaterial> materials, bool point_alpha_nonnegative);
+void mgVisualPortReleaseRayMap(const void *map_owner);
 
 mgCDrawEnv mgVisualPortDrawEnv(const mgCVisualAttr &attr, const mgCDrawEnv &base);
 

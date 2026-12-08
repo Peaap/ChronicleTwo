@@ -63,6 +63,7 @@ constexpr auto kPositive = [](auto value) { return value > 0; };
 constexpr auto kNonNegative = [](auto value) { return value >= 0; };
 constexpr auto kUnit = [](auto value) { return value >= 0 && value <= 1; };
 
+constexpr const char *kDlssModeNames[] = {"off", "quality", "balanced", "performance", "dlaa"};
 constexpr const char *kPresentModeNames[] = {"fifo", "mailbox", "immediate"};
 constexpr const char *kRenderThreadNames[] = {"off", "lockstep", "async"};
 constexpr const char *kAspectNames[] = {"auto", "4:3"};
@@ -296,6 +297,15 @@ bool Apply(Config &config, std::string_view name, const Json &value) {
         }
         s.present_mode = mode == ConfigPresentMode::Fifo ? ConfigPresentMode::Fifo : ConfigPresentMode::Immediate;
         return true;
+    }
+    if (name == "video.dlss") {
+        return ReadEnum(value, kDlssModeNames, config.dlss);
+    }
+    if (name == "video.ray_traced_shadows") {
+        return ReadBool(value, config.ray_traced_shadows);
+    }
+    if (name == "video.ray_traced_gi") {
+        return ReadBool(value, config.ray_traced_gi);
     }
     if (name == "video.interpolation") {
         return ReadBool(value, config.interpolation);
@@ -572,6 +582,9 @@ std::string ConfigSerialize(const Config &config) {
     root["game"]["transformation_exp"] = config.transformation_exp;
     root["game"]["shared_badge_exp"] = config.shared_badge_exp;
     root["video"]["vsync"] = s.present_mode == ConfigPresentMode::Fifo;
+    root["video"]["dlss"] = kDlssModeNames[static_cast<std::size_t>(config.dlss)];
+    root["video"]["ray_traced_shadows"] = config.ray_traced_shadows;
+    root["video"]["ray_traced_gi"] = config.ray_traced_gi;
     root["video"]["interpolation"] = config.interpolation;
     root["video"]["render_thread"] = kRenderThreadNames[static_cast<std::size_t>(config.render_thread)];
     root["video"]["max_fps"] = s.max_fps;

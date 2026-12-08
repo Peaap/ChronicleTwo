@@ -305,6 +305,8 @@ bool PcOnly(std::string_view key) {
         "video.aspect",
         "video.max_fps",
 #endif
+        "video.ray_traced_shadows",
+        "video.ray_traced_gi",
         "video.fullscreen",
         "video.width",
         "video.vsync",
@@ -334,6 +336,9 @@ std::vector<Page> MakePages() {
                                 Choice<&Config::font_sharp>("video.text_font", "Text font", "Sharp draws the letters as outlines, clear at any\n"
                                                                                             "resolution, each spaced by its own width.",
                                                             {"Original", "Sharp"}),
+                                Choice<&Config::dlss>("video.dlss", "NVIDIA DLSS", "Requires a supported RTX GPU and a game restart.\nDLAA uses the full output resolution.", {"Off", "Quality", "Balanced", "Performance", "DLAA"}),
+                                Choice<&Config::ray_traced_shadows>("video.ray_traced_shadows", "Ray-traced ambient occlusion", "Adds contact darkening in towns and dungeons.\nRequires Vulkan ray queries and a game restart.", {"Off", "On"}),
+                                Choice<&Config::ray_traced_gi>("video.ray_traced_gi", "Ray-traced GI", "Experimental diffuse bounce lighting.\nRequires Vulkan ray queries and a game restart.", {"Off", "On"}),
                                 Choice<&Config::show_fps>("video.show_fps", "Show FPS", "Shows the display and tick rates in a window.", {"Off", "On"}),
                             }  },
         {.name = "Audio",    .rows = {

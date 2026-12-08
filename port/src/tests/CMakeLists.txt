@@ -109,7 +109,7 @@ endif()
 set(CT_CPU_TESTS
     GameplayTimingSites.*
     GameplayTimingChapter.*
-    MgVisual.FaceMeshListAndStrip
+    MgVisual.FaceMeshListStripAndFan
     MglibProjection.DepthRoundTrip
     ScreenEffect.DepthOfFieldLevelSizesFollowRetailCascade
     Vu1Prog0Shader.MirrorWordVectors
@@ -125,6 +125,8 @@ set(CT_GPU_SLOW_TESTS
     MgTanimeGpu.*
     NativeRenderState.*
     PersistentMesh.*
+    GfxDisplayList.RaySnapshotReplacesItsMapAndPinsMeshesUntilLastRecordingRetires
+    GfxDisplayList.RaySnapshotFreezesTextureEligibilityAndRejectsQueuedWrites
     GfxMisc.PipelineCache
     MovieGlue.ThirtyFramesOfL5LogoThroughTheMovieTexture
     MovieTextureGpu.*)

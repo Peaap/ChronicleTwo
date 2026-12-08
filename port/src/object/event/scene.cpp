@@ -938,6 +938,9 @@ void CSceneMap::Initialize() {
         map_view->owner = nullptr;
         map_view.reset();
     }
+    if (owned_map) {
+        owned_map->ReleaseRayGeometry();
+    }
     owned_map.reset();
     resource_dependencies.reset();
     map = nullptr;

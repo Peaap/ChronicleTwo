@@ -276,7 +276,10 @@ STATIC_ASSERT(sizeof(CMapWater) == 0xA0);
  */
 class CMap {
     friend class dc2::world::PlacedPartView;
+    friend class CSceneMap;
     dc2::memory::ArenaBuffer placed_parts_storage{}; /**< Exact producer allocation backing the placed-parts table. */
+    bool owns_ray_geometry{};
+    void ReleaseRayGeometry();
 
 public:
     std::vector<dc2::world::MapResourceDependency> *resource_dependencies = nullptr;    /**< Optional ledger owned by the scene slot retaining this map. */
@@ -328,6 +331,7 @@ public:
      * @size 0x180
      */
     virtual int DrawSub(int direct);
+    void CollectRayGeometry(bool record_instances);
 
     /**
      *

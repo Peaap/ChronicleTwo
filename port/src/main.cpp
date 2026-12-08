@@ -245,9 +245,80 @@ gfx::FrameLayout Layout(const Config &config) {
 #endif
 }
 
+gfx::DlssMode startup_dlss = gfx::DlssMode::Off;
+bool startup_ray_shadows = false;
+gfx::RayGiOptions startup_ray_gi;
+
+gfx::RayGiOptions ResolveRayGi(bool saved) {
+    gfx::RayGiOptions options;
+    options.enabled = saved;
+    if (const char *value = SettingsEnv("RTGI")) {
+        if (std::string_view(value) == "1" || std::string_view(value) == "0") {
+            options.enabled = *value == '1';
+        }
+    }
+    if (const char *value = SettingsEnv("RTGI_VIEW")) {
+        constexpr std::pair<std::string_view, gfx::RayGiView> views[] = {
+            {"composite", gfx::RayGiView::Composite}, {"indirect", gfx::RayGiView::Indirect},
+            {"normal", gfx::RayGiView::Normal}, {"albedo", gfx::RayGiView::Albedo},
+            {"instance", gfx::RayGiView::Instance}, {"distance", gfx::RayGiView::Distance},
+            {"invalid", gfx::RayGiView::Invalid}, {"accumulated", gfx::RayGiView::Accumulated},
+            {"hit", gfx::RayGiView::HitRadiance}, {"depth-match", gfx::RayGiView::DepthMatch},
+        };
+        for (const auto &[name, view] : views) {
+            if (name == value) {
+                options.view = view;
+                break;
+            }
+        }
+    }
+    if (const char *value = SettingsEnv("RTGI_DISTANCE")) {
+        char *end = nullptr;
+        const float distance = std::strtof(value, &end);
+        if (end != value && *end == '\0' && distance >= 1.0f && distance <= 256.0f) {
+            options.distance = distance;
+        }
+    }
+    if (const char *value = SettingsEnv("RTGI_STRENGTH")) {
+        char *end = nullptr;
+        const float strength = std::strtof(value, &end);
+        if (end != value && *end == '\0' && strength >= 0.0f && strength <= 2.0f) {
+            options.strength = strength;
+        }
+    }
+    return options;
+}
+
+bool GraphicsFlag([[maybe_unused]] std::string_view name) {
+#ifdef _WIN32
+    const char *setting = SettingsEnv(name);
+    return setting != nullptr && std::string_view(setting) == "1";
+#else
+    return false;
+#endif
+}
+
+gfx::DlssMode ResolveDlssMode([[maybe_unused]] gfx::DlssMode saved) {
+#ifdef _WIN32
+    if (const char *override = SettingsEnv("DLSS")) {
+        const std::string_view value(override);
+        if (value == "1") {
+            return gfx::DlssMode::Quality;
+        }
+        if (value == "0") {
+            return gfx::DlssMode::Off;
+        }
+    }
+    return saved;
+#else
+    return gfx::DlssMode::Off;
+#endif
+}
+
 PresentSettings PresentSettingsFor(const Config &config, const Options &options) {
     PresentSettings settings{
-        .interpolation = config.interpolation,
+        .interpolation = config.interpolation && !GraphicsFlag("DLSS_INPUTS") &&
+                         startup_dlss == gfx::DlssMode::Off && !startup_ray_shadows && !startup_ray_gi.enabled,
         .max_fps = config.max_fps,
         .display_per_tick = options.display_per_tick,
         .show_fps = options.show_fps || (config.show_fps && !options.headless),
@@ -478,7 +549,14 @@ int Run(int argc, const char **argv) {
     renderer.pipeline_cache = PathsSaveRoot() / "pipeline_cache.bin";
     renderer.progress = ReportPipelineProgress;
     renderer.offscreen = offscreen;
+    startup_dlss = ResolveDlssMode(ConfigGet().dlss);
+    startup_ray_shadows = ConfigGet().ray_traced_shadows;
+    startup_ray_gi = ResolveRayGi(ConfigGet().ray_traced_gi);
     renderer.layout = Layout(ConfigGet());
+    renderer.dlss = startup_dlss;
+    renderer.ray_traced_shadows = startup_ray_shadows;
+    renderer.ray_gi = startup_ray_gi;
+    renderer.scene_motion_inputs = renderer.dlss != gfx::DlssMode::Off || GraphicsFlag("DLSS_INPUTS");
     renderer.prog0_meshes = true;
 #ifdef __SWITCH__
     renderer.presented_feedback = true;

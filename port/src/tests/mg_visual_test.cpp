@@ -411,7 +411,7 @@ TEST(MgVisual, FixedFaceIndicesBelongToModelArena) {
     EXPECT_NE(mgVisualPortFaceMesh(face), nullptr);
 }
 
-TEST(MgVisual, FaceMeshListAndStrip) {
+TEST(MgVisual, FaceMeshListStripAndFan) {
     ModelSpec model;
     model.vertices = {
         {0, 0, 0},
@@ -426,7 +426,6 @@ TEST(MgVisual, FaceMeshListAndStrip) {
     model.faces.push_back({
         .type = kPrimStrip | kUntextured, .corners = {0, 1, 2, 3, 4}
     });
-
     MdtFile      file(model);
     MemoryPool   pool;
     mgCVisualMDT visual;
@@ -455,6 +454,13 @@ TEST(MgVisual, FaceMeshListAndStrip) {
     ASSERT_NE(strip, nullptr);
     EXPECT_EQ(strip->index_count, 9u);
     EXPECT_EQ(strip->indices, (std::vector<uint32_t>{0, 1, 2, 2, 1, 3, 2, 3, 4}));
+
+    // Native model loading supplies the fan topology directly to the builder.
+    auto fan_face = *faces[1];
+    fan_face.type = MG_PRIM_TRIANGLE_FAN | kUntextured;
+    const auto fan = mgVisualPortBuildFace(visual, fan_face, false);
+    EXPECT_EQ(fan.index_count, 9u);
+    EXPECT_EQ(fan.indices, (std::vector<uint32_t>{0, 1, 2, 0, 2, 3, 0, 3, 4}));
 }
 
 // prog0.md 10.1
