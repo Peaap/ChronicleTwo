@@ -1,6 +1,8 @@
 #include "common.h"
+#include "asset_directory.hpp"
 #include "mw_runtime.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -13,6 +15,7 @@
 #include "gameutil.hpp"
 #include "mainloop.hpp"
 #include "memory/tracked_copy.hpp"
+#include "platform/event_clock.hpp"
 #include "mg_drawprim.hpp"
 #include "mg_frame.hpp"
 #include "mg_math.hpp"
@@ -21,6 +24,7 @@
 #include "mglib.hpp"
 #include "nd_meswin.hpp"
 #include "padcontrol.hpp"
+#include "pal_timing.hpp"
 #include "pbuggy.hpp"
 #include "savedata.hpp"
 #include "scenesnd.hpp"
@@ -286,10 +290,10 @@ static float TrainHP;
 
 /**
  *
- * Frames remaining in the current buggy action.
+ * Time remaining in the current buggy action, in authored steps.
  *
  */
-static int BuggyActCount;
+static float BuggyActCount;
 
 /**
  *
@@ -307,17 +311,17 @@ static u32 BuggyDamageMotion;
 
 /**
  *
- * Frames remaining to draw the muzzle-flash character.
+ * Time remaining to draw the muzzle-flash character, in authored steps.
  *
  */
-static int GunFireEffDraw;
+static float GunFireEffDraw;
 
 /**
  *
- * Frames remaining to draw the impact-effect character.
+ * Time remaining to draw the impact-effect character, in authored steps.
  *
  */
-static int GunHitEffDraw;
+static float GunHitEffDraw;
 
 /**
  *
@@ -328,10 +332,10 @@ static u32 BombStatus;
 
 /**
  *
- * Countdown for the current bomb state.
+ * Time remaining in the current bomb state, in authored steps.
  *
  */
-static int BombCount;
+static float BombCount;
 
 /**
  *
@@ -342,10 +346,10 @@ static u32 BombHitObj;
 
 /**
  *
- * Frames remaining in the explosion damage window.
+ * Time remaining in the explosion damage window, in authored steps.
  *
  */
-static int BombImpact;
+static float BombImpact;
 
 /**
  *
@@ -631,6 +635,10 @@ int sgLoopBuggy(SubGameInfo *info) {
     CScene      *scene = info->scene;
     ClsMes      *message = {};
     CPadControl *pad = &PadCtrl;
+    const float step = event_clock::StepFraction();
+
+    GunFireEffDraw = std::max(0.0f, GunFireEffDraw - step);
+    GunHitEffDraw = std::max(0.0f, GunHitEffDraw - step);
 
     if (IntroHelpMesFlag != 0) {
         if (pad->Btn(PAD_BTN_CONFIRM) != 0) {
@@ -670,6 +678,13 @@ int sgLoopBuggy(SubGameInfo *info) {
     MucchoChara->Step();
     BombChara->Step();
     StarbullChara->Step();
+    if (GunFireEffDraw > 0.0f) {
+        GunFireEff->Step();
+    }
+    if (GunHitEffDraw > 0.0f) {
+        GunHitEff->Step();
+    }
+    BuggyHPf = std::max(static_cast<float>(BuggyHP), BuggyHPf - 0.05f * step);
 
     if (RunEventNo <= 0) {
         if (BuggyHP <= 0) {
@@ -706,15 +721,11 @@ int sgDrawBuggy(SubGameInfo *info) {
 int sgEffectDrawBuggy(SubGameInfo *info) {
     CScene *scene = info->scene;
 
-    if (GunFireEffDraw > 0) {
-        GunFireEffDraw--;
-        GunFireEff->Step();
+    if (GunFireEffDraw > 0.0f) {
         scene->DrawChara(BUGGY_CHARA_GUN_FIRE, 1);
     }
 
-    if (GunHitEffDraw > 0) {
-        GunHitEffDraw--;
-        GunHitEff->Step();
+    if (GunHitEffDraw > 0.0f) {
         scene->DrawChara(BUGGY_CHARA_GUN_HIT, 1);
     }
 
@@ -766,17 +777,7 @@ int sgSystemDrawBuggy(SubGameInfo *info) {
     prim.TextureCrd(0xE2, 0x28);
     prim.Vertex(0xF6, 0x3C, 0);
     prim.End();
-    float target_hp = static_cast<float>(BuggyHP);
     int   bar_y = mgScreenHeight - 0x3E;
-
-    if (!(BuggyHPf <= target_hp)) {
-        float eased = BuggyHPf - 0.05f;
-        BuggyHPf = eased;
-
-        if (eased < target_hp) {
-            BuggyHPf = target_hp;
-        }
-    }
 
     float ratio = BuggyHPf / 3.0f;
     float color_full[4] = {255.0f, 96.0f, 0.0f, 128.0f};
@@ -859,12 +860,26 @@ enum BUGGY_BOMB_STATE {
     BUGGY_BOMB_EXPLODING = 7,    /**< Displays the explosion before reloading. */
 };
 
+static bool BuggyMotionCrosses(CCharacter2 *character, float cue, float step) {
+    const float frame = PortBuggyRetailFrame(character);
+    return frame <= cue && frame + character->GetStep() * PAL_TIMING(1.2f, 1.0f) * step > cue;
+}
+
+static void ProjectBombPosition(float *position, float step) {
+    for (int axis = 0; axis < 3; ++axis) {
+        position[axis] += BombVelo[axis] * step;
+    }
+    // The authored step moves the bomb before applying gravity.
+    position[1] += 0.3f * step * (1.0f - step);
+}
+
 /**
  *
  * Moves the player character and handles bomb input during the buggy game.
  *
  */
 void CharaControl(CScene *scene, CPadControl *pad) {
+    const float step = event_clock::StepFraction();
     char             *walk_motion = {};
     char             *idle_motion = {};
     char             *run_motion = {};
@@ -890,8 +905,6 @@ void CharaControl(CScene *scene, CPadControl *pad) {
     float             stick_y = {};
     float             speed_x = {};
     float             speed_z = {};
-    float             frame_now = {};
-    float             frame_next = {};
     float             anim_scale = {};
     float             target_angle = {};
     float             next_angle = {};
@@ -942,17 +955,17 @@ void CharaControl(CScene *scene, CPadControl *pad) {
                 }
             }
 
-            velocity[0] = speed_x;
-            velocity[2] = speed_z;
-            velocity[1] -= 0.6f;
+            const float vertical_speed = velocity[1] - 0.6f * step;
+            velocity[0] = speed_x * step;
+            velocity[2] = speed_z * step;
+            // EditMoveChara takes displacement. Keep the persistent vertical speed in authored units.
+            velocity[1] = step * (vertical_speed - 0.3f * (1.0f - step));
             idle_motion = "\203\157\203\147\203\213\227\247\202\277";
             walk_motion = "\x83o\x83g\x83\x8b\x95\xe0\x82\xab";
             run_motion = "\x83o\x83g\x83\x8b\x91\x96\x82\xe8";
             carry_idle_motion = "\x8e\x9d\x82\xbf\x8f\xe3\x82\xb0\x92\xe2\x8e~";
             carry_walk_motion = "\x8e\x9d\x82\xbf\x8f\xe3\x82\xb0\x95\xe0\x82\xab";
             anim_scale = 1.0f;
-            frame_now = PortBuggyRetailFrame(player);
-            frame_next = frame_now + player->GetStep();
             *reinterpret_cast<BuggyQuad *>(direction) = at_1074__4;
             mgUnitMatrix(direction_matrix);
             sceVu0RotMatrixY(direction_matrix, direction_matrix, player_rotation[1]);
@@ -973,7 +986,7 @@ void CharaControl(CScene *scene, CPadControl *pad) {
                     CharaStatus = BUGGY_CHARA_PICKING_UP;
                     break;
                 case BUGGY_CHARA_PICKING_UP:
-                    if (frame_now <= 15.0f && !(frame_next <= 15.0f)) {
+                    if (BuggyMotionCrosses(player, 15.0f, step)) {
                         TakeBomb();
                         sndSePlay(BuggySndID, 0xA, 0);
                     }
@@ -997,7 +1010,7 @@ void CharaControl(CScene *scene, CPadControl *pad) {
                                                  PI));
                     break;
                 case BUGGY_CHARA_THROWING:
-                    if (frame_now <= 44.0f && !(frame_next <= 44.0f)) {
+                    if (BuggyMotionCrosses(player, 44.0f, step)) {
                         sceVu0Normalize(direction, direction);
                         sceVu0ScaleVector(throw_velocity, direction, 10.0f);
                         throw_velocity[1] = 6.0f;
@@ -1036,7 +1049,7 @@ void CharaControl(CScene *scene, CPadControl *pad) {
                 if (speed_x != 0.0f || speed_z != 0.0f) {
                     player->GetRotation(turn_rotation);
                     target_angle = atan2f(speed_x, speed_z);
-                    next_angle = mgAngleInterpolate(turn_rotation[1], target_angle, 0.3f, 0);
+                    next_angle = mgAngleInterpolate(turn_rotation[1], target_angle, 0.3f * step, MG_INTERPOLATE_STEP);
                     angle_error = target_angle - next_angle;
 
                     if (angle_error < 0.0f) {
@@ -1078,6 +1091,9 @@ void CharaControl(CScene *scene, CPadControl *pad) {
             }
 
             EditMoveChara(scene, velocity, &move);
+            if (!move.move_info.landed) {
+                player->velocity[1] = std::max(-10.0f, vertical_speed);
+            }
 
             if (camera != nullptr) {
                 camera->SetRotCameraCancel(CAMERA_ROT_CANCEL_BUTTON);
@@ -1186,6 +1202,7 @@ void PlayBuggyLoopSe(CScene *scene, int state) {
  *
  */
 void BuggyControl(CScene *scene) {
+    const float step = event_clock::StepFraction();
     float     position[4];
     CCPoly    polys[0x200];
     float     muzzle_start[4];
@@ -1212,7 +1229,7 @@ void BuggyControl(CScene *scene) {
     switch (BuggyStatus) {
         case BUGGY_STATE_DRIVE:
             BuggyChara->SetMotion("\x91\x96\x8ds", 0);
-            BuggyActCount--;
+            BuggyActCount -= step;
             PlayBuggyLoopSe(scene, 2);
             break;
         case BUGGY_STATE_ATTACK:
@@ -1246,7 +1263,7 @@ void BuggyControl(CScene *scene) {
 
                     GunFireEffDraw = 1;
 
-                    if (GunHitEffDraw <= 0 &&
+                    if (GunHitEffDraw <= 0 && muzzle != nullptr &&
                         CheckHit(polys, poly_count, muzzle_start, muzzle_end, hit_point, 1, 0) >= 0) {
                         GunHitEffDraw = 3;
                         GunHitEff->SetScale(2.0f, 2.0f, 2.0f);
@@ -1256,7 +1273,7 @@ void BuggyControl(CScene *scene) {
                         GunHitEff->SetRotation(0.0f, yaw, 0.0f);
                     }
 
-                    TrainHP -= 0.00125f;
+                    TrainHP -= 0.00125f * step;
                     break;
                 case 2:
                     BuggyChara->SetMotion("\x91\x96\x8ds", 4);
@@ -1301,7 +1318,7 @@ void BuggyControl(CScene *scene) {
                         BuggyStatusStep++;
                     }
 
-                    position[0] += BuggyVelo[0];
+                    position[0] += BuggyVelo[0] * step;
                     break;
                 case 3:
                     PlayBuggyLoopSe(scene, 4);
@@ -1400,8 +1417,10 @@ void BuggyControl(CScene *scene) {
     }
 
     if (BuggyStatus != BUGGY_STATE_JUMP) {
-        BuggyVelo[0] += 0.5f * (mgRnd() - 0.5f);
-        BuggyVelo[2] += 0.5f * (mgRnd() - 0.5f);
+        // Scale independent steering kicks to keep their variance per second.
+        const float steering = 0.5f * std::sqrt(step);
+        BuggyVelo[0] += steering * (mgRnd() - 0.5f);
+        BuggyVelo[2] += steering * (mgRnd() - 0.5f);
 
         if (!(BuggyVelo[0] <= 10.0f)) {
             BuggyVelo[0] = 10.0f;
@@ -1419,8 +1438,8 @@ void BuggyControl(CScene *scene) {
             BuggyVelo[2] = -10.0f;
         }
 
-        position[0] += BuggyVelo[0];
-        position[2] += BuggyVelo[2];
+        position[0] += BuggyVelo[0] * step;
+        position[2] += BuggyVelo[2] * step;
 
         if (BuggySidePos == 1) {
             if (!(position[0] <= 345.0f)) {
@@ -1550,8 +1569,7 @@ int NowPutBomb() {
  *
  */
 void BombControl(CScene *scene) {
-    // Frames since the bomb entered its reload state.
-    static int reload_cnt;
+    const float step = event_clock::StepFraction();
     float      matrix[4][4];
     float      rest_position[4];
     float      position[4];
@@ -1571,7 +1589,6 @@ void BombControl(CScene *scene) {
     int status = BombStatus;
 
     if (status == BUGGY_BOMB_RELOAD_START) {
-        reload_cnt = 0;
         BombImpact = 0;
         StarbullChara->SetMotion("\x94\x9a\x92"
                                  "e\x82\xf0\x8e\xe6\x82\xe9",
@@ -1582,7 +1599,6 @@ void BombControl(CScene *scene) {
         scene->ResetActive(SCENE_DATA_CHARA, BUGGY_CHARA_BOMB);
     } else if (status == BUGGY_BOMB_RELOADING) {
         float     frame_now = PortBuggyRetailFrame(StarbullChara);
-        float     frame_next = frame_now + StarbullChara->GetStep();
         mgCFrame *hand_frame = StarbullChara->CObjectFrame::frame;
         mgCFrame *bomb_frame = BombChara->CObjectFrame::frame;
 
@@ -1590,7 +1606,7 @@ void BombControl(CScene *scene) {
             hand_frame = hand_frame->SearchFrame("bomb");
         }
 
-        if (frame_now <= 18.0f && !(frame_next <= 18.0f) && bomb_frame != nullptr) {
+        if (BuggyMotionCrosses(StarbullChara, 18.0f, step) && bomb_frame != nullptr) {
             bomb_frame->SetReference(hand_frame);
         }
 
@@ -1598,15 +1614,13 @@ void BombControl(CScene *scene) {
             scene->SetActive(SCENE_DATA_CHARA, BUGGY_CHARA_BOMB);
         }
 
-        if (frame_now <= 30.9f && !(frame_next <= 30.9f)) {
+        if (BuggyMotionCrosses(StarbullChara, 30.9f, step) && bomb_frame != nullptr) {
             bomb_frame->GetLWMatrix(matrix);
             bomb_frame->DeleteReference();
             BombChara->SetPosition(matrix[3]);
             BombChara->SetRotation(0.0f, atan2f(matrix[2][0], matrix[2][2]), 0.0f);
             BombChara->UpdatePosition();
         }
-
-        reload_cnt++;
 
         if (StarbullChara->CheckMotionEnd() != 0) {
             StarbullChara->SetMotion("\x97\xa7\x82\xbf", 0);
@@ -1627,7 +1641,7 @@ void BombControl(CScene *scene) {
     } else if (status == BUGGY_BOMB_THROWN) {
         BombChara->GetPosition(previous);
         BombChara->GetPosition(position);
-        mgAddVector(position, BombVelo);
+        ProjectBombPosition(position, step);
 
         if (BombCount <= 0) {
             BombChara->GetPosition(effect_position);
@@ -1671,26 +1685,24 @@ void BombControl(CScene *scene) {
                 sndSePlay(BuggySndID, 0xC, 0);
             }
 
-            BombVelo[1] -= 0.6f;
+            BombVelo[1] -= 0.6f * step;
         }
 
         BombChara->SetPosition(position);
-        BombCount--;
+        BombCount -= step;
     } else if (status == BUGGY_BOMB_EXPLODING) {
         BombChara->GetPosition(explode_position);
 
         if (BombHitObj == 0) {
-            mgAddVector(explode_position, BombVelo);
+            for (int axis = 0; axis < 3; ++axis) {
+                explode_position[axis] += BombVelo[axis] * step;
+            }
         }
 
         BombChara->SetPosition(explode_position);
         EffectMan->SetOrigin(explode_position, 0x43, BombEffHandle);
-        BombCount--;
-        BombImpact--;
-
-        if (BombImpact < 0) {
-            BombImpact = 0;
-        }
+        BombCount -= step;
+        BombImpact = std::max(0.0f, BombImpact - step);
 
         if (BombCount <= 0) {
             BombStatus = BUGGY_BOMB_RELOAD_START;
@@ -1713,17 +1725,18 @@ void BombCheck(CScene *scene) {
     std::memmove(upper_position, buggy_position, sizeof(float) * 4);
     upper_position[1] += 40.0f;
     BombChara->GetPosition(bomb_position);
-    sceVu0AddVector(next_position, bomb_position, BombVelo);
-    float lower_distance = mgDistLinePoint(buggy_position, bomb_position, next_position, nearest);
-    float upper_distance = mgDistLinePoint(upper_position, bomb_position, next_position, nearest);
+    if (BombStatus == BUGGY_BOMB_THROWN) {
+        sceVu0CopyVector(next_position, bomb_position);
+        ProjectBombPosition(next_position, event_clock::StepFraction());
+        float lower_distance = mgDistLinePoint(buggy_position, bomb_position, next_position, nearest);
+        float upper_distance = mgDistLinePoint(upper_position, bomb_position, next_position, nearest);
 
-    if (lower_distance < 40.0f || upper_distance < 30.0f) {
-        BombBomb();
+        if (lower_distance < 40.0f || upper_distance < 30.0f) {
+            BombBomb();
+        }
     }
 
-    int impact = BombImpact;
-
-    if (impact > 0 && impact < 8) {
+    if (BombImpact > 0.0f && BombImpact <= 7.0f) {
         if (mgDistVector(bomb_position, buggy_position) < 150.0f) {
             int damage_motion = 0;
 

@@ -191,6 +191,12 @@ bool CheckEventSkip();
  */
 int EventLoop();
 
+// Input reads used by event opcodes. An edge reported on a native field
+// must not reappear as carried input on the next authored tick.
+int EventButtonsDown(int mask = 0xffff);
+int EventButtonsUp();
+int EventPadButtonState(int button);
+
 /**
  *
  * Returns a message window of the event scene, or null when there is no event scene.

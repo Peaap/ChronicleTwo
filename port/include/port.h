@@ -32,5 +32,3 @@
 // Records keep the disc's layout on PC too, so their size checks stay on.
 #undef PORT_RECORD_ASSERT
 #define PORT_RECORD_ASSERT(expr) static_assert(expr)
-
-#include "../src/asset_directory.hpp"

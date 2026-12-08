@@ -372,16 +372,17 @@ public:
     CList<mgCTexAnimeData> *now[MG_TEX_ANIME_GROUP_MAX]{};    /**< Record each group is playing. */
     char                   *name[MG_TEX_ANIME_GROUP_MAX]{};   /**< Name each group is looked up by, or NULL. */
     int                     frame[MG_TEX_ANIME_GROUP_MAX]{};  /**< Frames each group's current record has played. */
+    int                     last_draw_field = -1;           /**< Native field of the latest render-time block redraw. */
 
     /**
      *
-     * Draws the current record of every playing group whose textures lie in the given texture block, and advances the groups a frame.
+     * Draws playing groups in this block. Native play samples elapsed simulation fields, and a call without a field advances the original one-frame step.
      *
      * @mangled TexAnime__15mgCTextureAnimeFiP13sceVif1Packet
      * @address 0x13C400
      * @size 0x1458
      */
-    void TexAnime(int texb, sceVif1Packet *packet);
+    void TexAnime(int texb, sceVif1Packet *packet, int simulation_field = -1);
 
     /**
      *
@@ -512,6 +513,21 @@ public:
      * @size 0x40
      */
     CList<mgCTexAnimeData> *GetAnimeList(int group);
+
+    /** Samples the head record's vertical phase for map effects driven by the same animation. */
+    float SampleVerticalPhase(int group, int texb, int simulation_field);
+
+private:
+    struct GroupClock {
+        int  last_field = -1;
+        int  substep_fields = 0;
+        bool paused = false;
+    };
+
+    GroupClock group_clock[MG_TEX_ANIME_GROUP_MAX]{};
+
+    void AdvanceGroupTicks(int group, int texb, int ticks);
+    void SampleGroupField(int group, int texb, int simulation_field, int fields_per_frame);
 };
 
 STATIC_ASSERT(sizeof(mgCTextureAnime) == 0x1E4);

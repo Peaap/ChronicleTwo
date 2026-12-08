@@ -6,6 +6,10 @@
 #include "render/renderer.hpp"
 #include "vu1/sdw_geom.hpp"
 
+class mgCVisualMDT;
+class mgRENDER_INFO;
+struct mgVisualFaceMesh;
+
 namespace dc2::render {
 
 /**
@@ -39,6 +43,27 @@ ShadowTransformMode SetShadowTransformMode(ShadowTransformMode mode);
  */
 ShadowMeshStats GetShadowMeshStats();
 
+class ScopedModelShadow {
+public:
+    ScopedModelShadow();
+    ~ScopedModelShadow();
+    ScopedModelShadow(const ScopedModelShadow &) = delete;
+    ScopedModelShadow &operator=(const ScopedModelShadow &) = delete;
+
+private:
+    bool previous;
+};
+
+bool ModelShadowActive();
+void DrawModelShadow(const mgCVisualMDT &visual, float (*matrix)[4], mgRENDER_INFO &info,
+                     const gfx::Prog0Palette *palette);
+
+/** Appends the current render mesh's shadow volumes using the same skinning palette as its color draw. */
+void AppendModelShadowFace(const mgVisualFaceMesh &face, const gfx::Prog0Palette *palette,
+                           const dc::vu1::Mat4 &to_eye, const dc::vu1::Mat4 &drop_eye,
+                           const dc::vu1::Vec4 &bias_dir, const mgPortProjection &projection,
+                           std::vector<gfx::Vertex3D> &vertices, std::vector<uint32_t> &indices);
+
 } // namespace dc2::render
 
 // Appends the shadow prism of one caster triangle, or nothing when retail's clip rejects it: a corner
@@ -48,7 +73,6 @@ void AppendShadowPrism(const dc::vu1::Vec4 top[3], const dc::vu1::Vec4 drop[3], 
                        const mgPortProjection &projection, std::vector<dc::vu1::SdwPrismTriangle> &out);
 
 class mgCShadowMDT;
-class mgRENDER_INFO;
 
 /**
  * Builds indexed shadow prisms, omitting shared sides whose opposite windings cancel.

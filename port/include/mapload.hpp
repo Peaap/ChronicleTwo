@@ -133,7 +133,7 @@ STATIC_ASSERT(sizeof(CMapLightingInfo) == 0x1D0);
 class CFuncPointCheck {
 public:
     float time;          /**< Time of day, in hours, that a point's time range must contain. */
-    s32   anime_frame{}; /**< Frames counted by the map, that light animations are timed by. */
+    float anime_time{};  /**< Elapsed map time in authored frames. */
 
     /**
      *

@@ -194,7 +194,7 @@ struct BattleEffectPrim {
     float         size{};       /**< Drawn size of a death-effect fleck. */
     float         speed{};      /**< Distance a hit spark moves along its direction, or a power-line streak rises, per step. */
     float         rate{};       /**< Speed a hit spark loses per step, or the peak alpha of a death-effect fleck. */
-    s32           life{};       /**< Steps left; the particle is free at zero. */
+    float         life{};       /**< Authored steps left; the particle is free at zero. */
     s32           life_max{};   /**< Steps the death-effect fleck started with. */
     float         alpha{};      /**< Blend of a hit spark, from one down to nothing. */
     float         alpha_step{}; /**< Blend a hit spark loses per step. */
@@ -231,11 +231,11 @@ struct CHILL_AFTER_HIT_PIECE {
     float         angle;       /**< Screen angle the shard is drawn turned by. */
     float         spin;        /**< Angle added each step while the shard flies; shrinks each step. */
     s8            rect;        /**< Texture rectangle the shard is drawn with. */
-    s8            move_time;   /**< Steps left for which the shard still flies; once spent it falls and fades. */
-    s8            trail_num;   /**< Number of earlier positions drawn behind the shard. */
     s8            fade_speed;  /**< Alpha the shard loses per step once it stops flying. */
-    s16           alpha;       /**< Blend of the shard; the shard is gone at zero. */
-    float         trail[2][3]; /**< The shard's last two positions, newest first. */
+    float         move_time;   /**< Authored flight time left; once spent the shard falls and fades. */
+    float         alpha;       /**< Blend of the shard; the shard is gone at zero. */
+    float         trail_age;   /**< Authored steps since the shard was thrown. */
+    float         trail[3];    /**< Previous position drawn behind the shard. */
 };
 
 STATIC_ASSERT(sizeof(CHILL_AFTER_HIT_PIECE) == 0x50);
@@ -315,11 +315,11 @@ struct FIRE_AFTER_HIT_FLAME {
     sceVu0FVECTOR pos;         /**< Position of the flame. */
     float         velocity[3]; /**< Distance moved per step. */
     float         size;        /**< Drawn size of the flame. */
-    s16           alpha;       /**< Blend of the flame; it stops being drawn at zero. */
-    s16           age;         /**< Steps the flame has moved. */
-    s16           fade_speed;  /**< Alpha the flame loses per step. */
+    float         alpha;       /**< Blend of the flame; it stops being drawn at zero. */
+    float         age;         /**< Authored steps the flame has moved. */
+    float         delay;       /**< Authored steps before the flame starts moving. */
+    s8            fade_speed;  /**< Alpha the flame loses per step. */
     s8            trail_head;  /**< Trail puff that is written next. */
-    s8            delay;       /**< Steps left before the flame starts moving. */
 };
 
 STATIC_ASSERT(sizeof(FIRE_AFTER_HIT_FLAME) == 0x30);
@@ -332,7 +332,7 @@ STATIC_ASSERT(sizeof(FIRE_AFTER_HIT_FLAME) == 0x30);
 struct FIRE_AFTER_HIT_TRAIL {
     float pos[3]; /**< Position of the puff. */
     float size;   /**< Drawn size of the puff; grows each step. */
-    s16   alpha;  /**< Blend of the puff; it is not drawn at zero. */
+    float alpha;  /**< Blend of the puff; it is not drawn at zero. */
 };
 
 STATIC_ASSERT(sizeof(FIRE_AFTER_HIT_TRAIL) == 0x14);
@@ -346,7 +346,7 @@ class CFireAfterHit {
 public:
     s32                  active{};                                                    /**< Non-zero while any flame or puff is still drawn. */
     s32                  flame_num{};                                                 /**< Number of flames the burst throws. */
-    s32                  time{};                                                      /**< Steps since the burst started. */
+    s32                  unk_08{};
     float                rate{};                                                      /**< Strength of the hit, from nothing to one, which sets the count and size. */
     FIRE_AFTER_HIT_FLAME flame[FIRE_AFTER_HIT_FLAME_MAX]{};                           /**< The flames. */
     FIRE_AFTER_HIT_TRAIL trail[FIRE_AFTER_HIT_FLAME_MAX][FIRE_AFTER_HIT_TRAIL_MAX]{}; /**< Smoke puffs of each flame. */
@@ -415,7 +415,7 @@ struct TORNADO_PIECE {
     float         angle; /**< Turn of the ring about the vertical. */
     float         alpha; /**< Blend of the ring, from one down to nothing. */
     float         rise;  /**< Height the ring rises per step. */
-    s8            life;  /**< Steps left; the ring is gone at zero. */
+    float         life;  /**< Authored steps left; the ring is gone at zero. */
 };
 
 STATIC_ASSERT(sizeof(TORNADO_PIECE) == 0x30);
@@ -503,7 +503,8 @@ class CThunder {
 public:
     mgCFrame      frame; /**< Frame that places the sparks and draws them as one sprite visual. */
     mgCFrameAttr  attr;  /**< Drawing attributes of the frame. */
-    u8            unk_1a0[0x10]{};
+    float         atlas_elapsed{};
+    u8            unk_1a4[0xC]{};
     THUNDER_SPARK spark[THUNDER_SPARK_MAX]{}; /**< The sparks. */
     s8            active{};                   /**< Non-zero while any spark is still drawn. */
     s8            live_num{};                 /**< Number of sparks still alive. */
@@ -722,7 +723,7 @@ struct CPalletAnime {
     s16 green;     /**< Green the lighting pulses toward. */
     s16 blue;      /**< Blue the lighting pulses toward. */
     s16 pulse_num; /**< Number of pulses in one cycle. */
-    s16 elapsed;   /**< Frames elapsed in the current cycle. */
+    float elapsed; /**< Authored frames elapsed in the current cycle. */
     s16 duration;  /**< Frames in one cycle; the animation is off at zero. */
     s16 repeats;   /**< Cycles left after this one, or -1 to repeat indefinitely. */
 
@@ -767,7 +768,7 @@ struct CPalletAnime {
     void Initialize();
 };
 
-STATIC_ASSERT(sizeof(CPalletAnime) == 0xE);
+STATIC_ASSERT(sizeof(CPalletAnime) == 0x10);
 
 /**
  *
@@ -1150,7 +1151,7 @@ public:
     mgCFrame     *follow{};     /**< Frame whose position the flash follows, or null. */
     sceVu0FVECTOR pos{};        /**< Position of the flash. */
     float         fade_speed{}; /**< Alpha lost per step. */
-    s16           alpha{};      /**< Blend of the flash. */
+    float         alpha{};      /**< Blend of the flash. */
     float         size{};       /**< Drawn size. */
     float         grow{};       /**< Size added per step. */
     s16           active{};     /**< Non-zero while the flash is drawn. */
@@ -1194,7 +1195,7 @@ public:
     float             rise{};      /**< Height a new streak rises per step. */
     u8                unk_2c[8]{};
     s32               duration{};  /**< Steps left over which new streaks are started; off at zero. */
-    s32               elapsed{};   /**< Steps for which streaks have been started. */
+    float             elapsed{};   /**< Authored steps spent emitting streaks. */
     s32               prim_life{}; /**< Steps a new streak lives. */
     float             height{};    /**< Height range a new streak starts in, over five. */
     u8                unk_44[0xC]{};
@@ -1260,7 +1261,7 @@ public:
     float             radius{};   /**< Distance from the point a new fleck can start. */
     float             size{};     /**< Size range of a new fleck. */
     s32               duration{}; /**< Steps over which new flecks are started; off at zero. */
-    s32               elapsed{};  /**< Steps for which flecks have been started. */
+    float             elapsed{};  /**< Authored steps spent emitting flecks. */
     BattleEffectPrim *prim{};     /**< The flecks. */
     s32               prim_max{}; /**< Number of flecks the block holds. */
     s32               live_num{}; /**< Number of flecks still alive. */
@@ -1321,7 +1322,7 @@ public:
     sceVu0FVECTOR direction{};  /**< Direction toward the first target, which bends the drift. */
     float         bob_angle{};  /**< Phase of the up-and-down bob. */
     float         bob_height{}; /**< Height of the bob, over ten. */
-    s32           life{};       /**< Steps left; the ball is gone at zero. */
+    float         life{};       /**< Authored steps left; the ball is gone at zero. */
     s32           life_max{};   /**< Steps the ball started with. */
     float         speed{};      /**< Distance moved per step. */
     s32           type{};       /**< Look of the ball, a MAP_EFFECT_TYPE value. */
@@ -1366,7 +1367,7 @@ STATIC_ASSERT(sizeof(CMapEffect_Sprite) == 0x50);
  */
 class CMapEffectsManeger {
 public:
-    s32                spawn_wait{}; /**< Steps left before another ball may start. */
+    float              spawn_wait{}; /**< Authored steps before another ball may start. */
     s32                live_num{};   /**< Number of live balls, counted each step. */
     s32                sprite_num{}; /**< Number of balls the pool holds. */
     CMapEffect_Sprite *sprite{};     /**< The balls. */
@@ -1523,14 +1524,14 @@ public:
     float          spin[WEAPON_ELEMENT_SPARK_MAX];       /**< Angle each spark is turned about the vertical. */
     float          spin_speed[WEAPON_ELEMENT_SPARK_MAX]; /**< Angle the spin turns each step. */
     s16            spawn_delay_max;                      /**< Longest wait between two sparks being started again. */
-    s16            spawn_delay;                          /**< Steps left before the next spark is started again. */
-    s16            spawn_budget;                         /**< Number of sparks the charge can still start again. */
+    float          spawn_delay;                          /**< Authored steps before the next spark respawns. */
+    float          spawn_budget;                         /**< Remaining spark respawn budget. */
     s16            fading[WEAPON_ELEMENT_SPARK_MAX];     /**< 0 while a spark brightens, 1 once it is fading out. */
     s16            frame[WEAPON_ELEMENT_SPARK_MAX];      /**< Texture row offset each spark draws. */
-    s16            frame_timer;                          /**< Counts four steps down, and the sparks pick new rows on the fourth. */
+    float          frame_timer;                          /**< Authored steps left in the four-step texture cycle. */
     s16            bolt_head[WEAPON_ELEMENT_BOLT_MAX];   /**< Spark each bolt arcs from. */
     s16            bolt_tail[WEAPON_ELEMENT_BOLT_MAX];   /**< Spark each bolt arcs to. */
-    s16            bolt_timer[WEAPON_ELEMENT_BOLT_MAX];  /**< Steps left before a bolt picks new ends. */
+    float          bolt_timer[WEAPON_ELEMENT_BOLT_MAX];  /**< Authored steps left before a bolt picks new ends. */
     s16            bolt_frame[WEAPON_ELEMENT_BOLT_MAX];  /**< Part of the texture each bolt draws. */
     s16            bolt_count;                           /**< Number of bolts the charge arcs between its sparks. */
 

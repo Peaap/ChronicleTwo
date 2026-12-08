@@ -273,9 +273,10 @@ struct _ES_SPRITE {
     float         color_conv_div; /**< Divisor of the colour's remaining distance moved in each step; easing stops at zero or below. */
     u_char        unk_e4[0xC];
     sceVu0FVECTOR blink_amp;   /**< Amount that blinking adds to each colour component at the peak of its wave. */
-    float         blink_speed; /**< Change of the blink phase in each drawn frame; zero for no blinking. */
+    float         blink_speed; /**< Change of the blink phase per authored step; zero for no blinking. */
     float         blink_phase; /**< Angle, in radians, of the blink wave. */
-    u_char        unk_108[0x8];
+    float         blink_sample; /**< Blink phase at the last simulation update. */
+    u_char        unk_10c[0x4];
 };
 
 STATIC_ASSERT(sizeof(_ES_SPRITE) == 0x110);
@@ -324,7 +325,7 @@ struct _EFF_SCRIPT {
     int           state{};                    /**< EffSptState that the effect is paused in. */
     _EFF_SCRIPT  *prev{};                     /**< Previous effect in the manager's list, which is ordered by texture block. */
     _EFF_SCRIPT  *next{};                     /**< Next effect in the manager's list. */
-    u_char        unk_148[0x4]{};
+    float         script_elapsed{}; /**< Authored time accumulated for legacy bytecode waits. */
     int           base_no = -1; /**< Definition that created this running effect. */
 };
 

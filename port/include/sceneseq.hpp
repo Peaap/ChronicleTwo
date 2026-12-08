@@ -236,6 +236,7 @@ public:
      * @size 0x260
      */
     int StepS();
+    void SampleBetweenDistanceSteps(float *out) const;
 
     /**
      *
@@ -429,6 +430,7 @@ public:
     C3DSpline     spline;    /**< Spline through the points. */
     int           run{};     /**< Non-zero while the object walks along the path. */
     int           end{};     /**< Non-zero once the spline has reached its end, for the last step. */
+    float         displayed_frame{}; /**< Curve time published by the last authored update. */
 
     /**
      *
@@ -635,6 +637,7 @@ struct _SEN_OBJ_SEQ {
     union {
         float ease_rate; /**< Share of the frame count over which an eased command changes speed. */
         int   started;   /**< Non-zero once a motion command has started its motion. */
+        int   jump_duration; /**< Duration of a jump in authored frames. */
     };
 
     char          name[0x20]; /**< Name of a motion, a texture animation or a frame. */

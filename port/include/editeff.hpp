@@ -99,7 +99,7 @@ public:
     float             alpha{};        /**< Opacity of the stars, from 1 down to 0. */
     float             star_angle{};   /**< Angle each star is turned to on screen. */
     float             size{};         /**< Scale of each star's sprite, larger for larger parts. */
-    s32               frame{};        /**< Frames the effect has played. */
+    float             frame{};        /**< Authored frames the effect has played. */
     s32               particle_max{}; /**< Capacity of particle. */
     s32               particle_num{}; /**< Number of stars in use. */
     EditStarParticle *particle{};     /**< Stars of the effect. */
@@ -172,7 +172,7 @@ public:
     s32           unk_9c{};
     mgC3DSprite   sprite;  /**< Billboards the drops are drawn with. */
     float         alpha{}; /**< Opacity of the drops, from 1 down to 0. */
-    s32           wait{};  /**< Frames left before the drops start to fly. */
+    float         wait{};  /**< Authored frames left before the drops start to fly. */
     s32           unk_f8{};
     s32           unk_fc{};
     sceVu0FVECTOR drop[EDIT_PAINT_DROP_NUM]{};       /**< Offset of each drop from the effect, with its size in w. */
@@ -238,7 +238,7 @@ public:
     sceVu0FVECTOR base_rotation; /**< Rotation the part had before the frame's animation was applied. */
     sceVu0FVECTOR base_scale;    /**< Scale the part had before the frame's animation was applied. */
     sceVu0FVECTOR base_position; /**< Position the part had before the frame's animation was applied. */
-    s32           frame;         /**< Frames the animation has played. */
+    float         frame;         /**< Authored frames the animation has played. */
     s32           phase;         /**< Stage of a squash animation: 0 while hopping, 1 once landed. */
     float         power;         /**< Strength of the sway or squash, decaying each frame. */
     float         height;        /**< Height the part is raised above its position. */

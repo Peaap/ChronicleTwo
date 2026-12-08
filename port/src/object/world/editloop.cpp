@@ -1,5 +1,6 @@
 #include "common.h"
 
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -19,6 +20,8 @@
 #include "editexception.hpp"
 #include "editloop.hpp"
 #include "editmap.hpp"
+#include "platform/event_clock.hpp"
+#include "platform/config.hpp"
 #include "editmenu.hpp"
 #include "editmode.hpp"
 #include "event.hpp"
@@ -73,7 +76,7 @@ static int EditDrawCancelFlag;
  * Frame counter of the town loop.
  *
  */
-static int LoopCounter;
+static float LoopCounter;
 
 /**
  *
@@ -157,7 +160,7 @@ int LockChara;
  * Frames remaining before the Georama mode change.
  *
  */
-static int EditModeChgCnt;
+static float EditModeChgCnt;
 
 /**
  *
@@ -275,7 +278,7 @@ int PauseFlag;
  * Frames waited before opening the Georama menu.
  *
  */
-static int PreEditMenuCnt;
+static float PreEditMenuCnt;
 
 /**
  *
@@ -462,7 +465,7 @@ void EditModeChg(int event) {
  */
 void EditModeChgStep(CScene *scene) {
     if (EditModeChgFlag != 0) {
-        EditModeChgCnt--;
+        EditModeChgCnt -= event_clock::StepFraction();
 
         if (EditModeChgCnt <= 0) {
             EditModeChgFlag = 0;
@@ -908,7 +911,8 @@ void EditInit(INIT_LOOP_ARG arg) {
     Camera->SetFollow(position[0], position[1], position[2]);
     Camera->SetDistance(130.0f);
     Camera->SetHeight(20.0f);
-    Camera->SetSpeed(8.0f / static_cast<float>(mgFrameRate), -1.0f);
+    // Camera stepping already runs once per field. Keep the initialization damping tied to the authored cadence.
+    Camera->SetSpeed(8.0f / static_cast<float>(native60::authored_fields), -1.0f);
     Camera->Step(-1);
     dc2::log::PrintGame("Basic Data %dkbyte\n", TotalDataBuff.stack_used * 16 / 1024);
     dc2::log::PrintGame("Main Data %dkbyte\n", MainDataBuff.stack_used * 16 / 1024);
@@ -1053,7 +1057,8 @@ int EditLoop() {
     int              pause_result = {};
     finish = 0;
     mgSetAllScissorFlag(0);
-    LoopCounter++;
+    const float elapsed = event_clock::StepFraction();
+    LoopCounter += elapsed;
 
     if (LoopCounter > 10000) {
         LoopCounter = 10000;
@@ -1070,7 +1075,7 @@ int EditLoop() {
      * Frames remaining to display the time-progression toggle.
      *
      */
-    static int show_time_step = 0;
+    static float show_time_step = 0.0f;
 
     if (PauseFlag == 0 && IsLightingEditMode() == 0) {
         CMap *time_map = MainScene->GetMap(MainScene->active_map);
@@ -1275,13 +1280,14 @@ int EditLoop() {
             camera_param = camera->GetActiveParam();
             default_param = &camera->default_param;
 
+            const float camera_blend = 1.0f - std::pow(7.0f / 8.0f, event_clock::StepFraction());
             if (distance < 220.0f) {
                 CancelEyeViewMode();
-                camera_param->min_height += (100.0f - camera_param->min_height) / 8.0f;
+                camera_param->min_height += (100.0f - camera_param->min_height) * camera_blend;
                 camera_param->max_height = camera_param->min_height;
             } else {
-                camera_param->min_height += (default_param->min_height - camera_param->min_height) / 8.0f;
-                camera_param->max_height += (default_param->max_height - camera_param->max_height) / 8.0f;
+                camera_param->min_height += (default_param->min_height - camera_param->min_height) * camera_blend;
+                camera_param->max_height += (default_param->max_height - camera_param->max_height) * camera_blend;
             }
 
             std::memmove(CharaOldPos, position, sizeof(float) * 4);
@@ -1718,6 +1724,7 @@ int EditLoop() {
 
     mgFlushRenderInfo();
     EditEvent.Draw(MainScene);
+    EventTimeStep();
     EditDraw();
     debug_closed = 0;
 
@@ -1840,9 +1847,9 @@ int EditLoop() {
         }
 
         if (LoopMode == EDIT_LOOP_EDIT_PRE_MENU) {
-            PreEditMenuCnt++;
+            PreEditMenuCnt += elapsed;
 
-            if (MenuInfo->param[0] < 0 || PreEditMenuCnt > 24) {
+            if (MenuInfo->param[0] < 0 || PreEditMenuCnt >= 25.0f) {
                 menu_mode = EDIT_LOOP_EDIT_MENU;
                 MenuInfo->open_type = MENU_OPEN_GEORAMA;
                 open_menu = 1;
@@ -1929,7 +1936,7 @@ int EditLoop() {
          * Frames remaining to display the encounter toggle.
          *
          */
-        static int show_encount_cnt = 0;
+        static float show_encount_cnt = 0.0f;
         /**
          *
          * Selection of the next debug encounter, or -1 for none.
@@ -1973,8 +1980,8 @@ int EditLoop() {
             }
         }
 
-        show_time_step--;
-        show_encount_cnt--;
+        show_time_step -= elapsed;
+        show_encount_cnt -= elapsed;
 
         if (show_time_step < 0) {
             show_time_step = 0;
@@ -2153,10 +2160,11 @@ int EditStep() {
     }
 
     EditExceptionStep(MapNo, MainScene);
-    EventMes1.Step();
-    GetSystemMessage()->Step();
-    GetSystemMessage(1)->Step();
-    GetSystemMessage(2)->Step();
+    const float message_elapsed = event_clock::StepFraction();
+    EventMes1.Step(message_elapsed, true);
+    GetSystemMessage()->Step(message_elapsed, true);
+    GetSystemMessage(1)->Step(message_elapsed, true);
+    GetSystemMessage(2)->Step(message_elapsed, true);
     StepHelpMes();
     return 1;
 }
@@ -2220,6 +2228,11 @@ void editLoadSound(int map_no) {
     int bgm_no = {};
 
     sound_data_id = GetMapSndDataID(map_no);
+    const SND_FILE_INFO *const route = MainScene->SearchSndDataID(sound_data_id);
+    if (route != nullptr && route->se_base == SND_FILE_NO_KEEP && MainScene->se_base_id < 0 && !MainScene->skip_load_sound) {
+        // A direct load into a shop has no outdoor footstep bank to keep.
+        MainScene->LoadSeBase(0, ReadBufferBytes());
+    }
     MainScene->LoadSound(sound_data_id, ReadBufferBytes());
 
     if (MainScene->skip_load_bgm == 0) {
@@ -2755,7 +2768,6 @@ int EditDrawCore() {
     camera = MainScene->GetCamera(MainScene->active_camera);
 
     gfx::SceneCamera scene_camera{};
-
     if (camera != nullptr) {
         if (DebugFlag != 0 && MapNo == 10 && !InInterior() && std::getenv("DC2_RTGI_REPLAY_LAMP")) {
             // Face the authored exterior lamp on Palm Brinks part p01_e01h08-3.
@@ -2930,12 +2942,14 @@ int EditDrawCore() {
     }
 
     if (LoopMode == EDIT_LOOP_WALK) {
-        tex_manager->ReloadTexture(0x9F, (sceVif1Packet *) nullptr);
-        screen = tex_manager->GetTexture("shadow_work", 0x9F);
-        mgBeginDrawShadow(screen, nullptr);
-        EditDrawShadowChara(MainScene);
-        sgDrawSubGameCharaShadow();
-        mgEndDrawShadow(screen, nullptr);
+        if (ConfigGet().shadows) {
+            tex_manager->ReloadTexture(0x9F, (sceVif1Packet *) nullptr);
+            screen = tex_manager->GetTexture("shadow_work", 0x9F);
+            mgBeginDrawShadow(screen, nullptr);
+            EditDrawShadowChara(MainScene);
+            sgDrawSubGameCharaShadow();
+            mgEndDrawShadow(screen, nullptr);
+        }
         chara = MainScene->GetCharacter(MainScene->player_chara);
 
         if (chara != nullptr) {
@@ -3162,10 +3176,10 @@ int EditDrawCore() {
     }
 
     tex_manager->ReloadTexture(0x9A, (sceVif1Packet *) nullptr);
-    EventMes1.DrawMesWin();
-    GetSystemMessage()->DrawMesWin();
-    GetSystemMessage(1)->DrawMesWin();
-    GetSystemMessage(2)->DrawMesWin();
+    EventMes1.DrawMesWin(false);
+    GetSystemMessage()->DrawMesWin(false);
+    GetSystemMessage(1)->DrawMesWin(false);
+    GetSystemMessage(2)->DrawMesWin(false);
     DrawHelpMes();
     DrawEditHelpMes();
     EventTimeDraw();

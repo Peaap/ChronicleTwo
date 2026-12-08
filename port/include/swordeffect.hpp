@@ -67,7 +67,7 @@ public:
     int            head_index = -1;   /**< Ring slot written last. */
     int            active{};          /**< Non-zero while the trail is recorded and drawn. */
     int            length{};          /**< Smoothed points drawn while the trail is fully opaque. */
-    int            hold_time{};       /**< Steps left before the trail starts to fade. */
+    float          hold_time{};       /**< Authored steps left before the trail starts to fade. */
     float          alpha{};           /**< Fade of the trail, from 1 down to 0. */
     float          fade_speed{};      /**< Fade taken off the alpha each step once fading. */
     u_char         unk_9c[4]{};

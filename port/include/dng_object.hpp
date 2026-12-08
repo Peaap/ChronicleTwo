@@ -85,15 +85,15 @@ public:
     sceVu0FVECTOR target_pos;              /**< World position the rocket homes in on. */
     sceVu0FVECTOR dir;                     /**< Unit direction of flight. */
     sceVu0FVECTOR trail[ROCKET_TRAIL_NUM]; /**< Ring of past head positions the smoke trail is drawn through. */
-    int           trail_len;               /**< Number of trail sprites drawn. */
+    float         trail_len;               /**< Visible length of the trail, in sprites. */
     int           trail_index;             /**< Ring slot the next trail position is written to. */
-    int           trail_timer;             /**< Frames since a trail position was last recorded. */
+    float         trail_timer;             /**< Authored steps since a trail position was last recorded. */
     float         speed;                   /**< Distance flown each frame. */
     int           col_prim_id;             /**< Identifier of the collision primitive that deals the rocket's damage, or -1. */
     u32           draw_flags;              /**< Parts drawn, as SHOT_DRAW_FLAG bits. */
-    int           homing_delay;            /**< Frames left before the rocket starts homing. */
-    int           homing_time;             /**< Frames left during which the rocket homes. */
-    int           life;                    /**< Frames left before the rocket bursts by itself. */
+    float         homing_delay;            /**< Authored steps before the rocket starts homing. */
+    float         homing_time;             /**< Authored steps during which the rocket homes. */
+    float         life;                    /**< Authored steps before the rocket bursts by itself. */
     SHOT_STATE    state;                   /**< Life stage of the rocket. */
     mgCTexture   *trail_texture;           /**< Texture of the smoke trail sprites. */
     mgCFrame     *model;                   /**< Frame that draws the rocket's model. */
@@ -219,7 +219,7 @@ public:
     sceVu0FVECTOR pos[MACHINE_GUN_BULLET_NUM];         /**< Current world position of each bullet. */
     s16           active[MACHINE_GUN_BULLET_NUM];      /**< Non-zero while the bullet slot is in flight. */
     s16           col_prim_id[MACHINE_GUN_BULLET_NUM]; /**< Identifier of the collision primitive dealing each bullet's damage, or -1. */
-    int           life[MACHINE_GUN_BULLET_NUM];        /**< Frames left before each bullet vanishes. */
+    float         life[MACHINE_GUN_BULLET_NUM];         /**< Authored steps before each bullet vanishes. */
     s16           index;                               /**< Bullet slot last fired. */
     u8            unk_382[0xE];
 
@@ -262,17 +262,17 @@ public:
     sceVu0FVECTOR target_pos;             /**< World position the shot homes in on. */
     sceVu0FVECTOR dir;                    /**< Unit direction of flight. */
     sceVu0FVECTOR trail[LASER_TRAIL_NUM]; /**< Ring of past head positions the trail is drawn through. */
-    int           trail_len;              /**< Number of trail sprites drawn. */
+    float         trail_len;              /**< Visible length of the trail, in sprites. */
     int           trail_index;            /**< Ring slot the next trail position is written to. */
-    int           trail_timer;            /**< Frames since a trail position was last recorded. */
+    float         trail_timer;            /**< Authored steps since a trail position was last recorded. */
     float         speed;                  /**< Distance flown each frame. */
     float         speed_add;              /**< Amount the speed grows each frame. */
     float         speed_max;              /**< Speed the growth stops at. */
     int           col_prim_id;            /**< Identifier of the collision primitive that deals the shot's damage, or -1. */
     u32           draw_flags;             /**< Parts drawn, as SHOT_DRAW_FLAG bits. */
-    int           homing_delay;           /**< Frames left before the shot starts homing. */
-    int           homing_time;            /**< Frames left during which the shot homes. */
-    int           life;                   /**< Frames left before the shot bursts by itself. */
+    float         homing_delay;           /**< Authored steps before the shot starts homing. */
+    float         homing_time;            /**< Authored steps during which the shot homes. */
+    float         life;                   /**< Authored steps before the shot bursts by itself. */
     float         scale;                  /**< Scale of the model and the trail sprites. */
     float         scale_add;              /**< Amount the scale grows each frame. */
     float         scale_max;              /**< Scale the growth stops at. */
@@ -447,14 +447,11 @@ public:
     s16             tex_h;      /**< Height of the sprite in the texture. */
     float           width;      /**< Width the sprite is drawn at. */
     float           height;     /**< Height the sprite is drawn at. */
-    s16             fall_time;  /**< Frames left to fall before the pickup fades out. */
-    s16             wait_time;  /**< Frames left lying on the ground, then frames left fading out. */
-    s16             anim_frame; /**< Frame of the coin's spin animation, 0 to 15. */
-    s16             unk_46;
+    float           fall_time;  /**< Authored steps left to fall before the pickup fades out. */
+    float           wait_time;  /**< Authored steps left lying on the ground or fading out. */
     float           angle;      /**< Phase of the floating bob and of the collecting flight, in radians. */
     float           bob_height; /**< Height of the floating bob. */
-    s16             can_get;    /**< Non-zero once the pickup has settled and may be collected. */
-    s16             get_delay;  /**< Frames left before the pickup may be collected. */
+    float           get_delay;  /**< Authored steps left before the pickup may be collected. */
     float           pull_speed; /**< Speed the pickup flies to the player at. */
     float           pull_accel; /**< Amount the flying speed grows each frame. */
     float           get_range;  /**< Collection distance, in units of 20. */
@@ -465,10 +462,11 @@ public:
     s16             num;       /**< Number of items given. */
     s16             exp_param; /**< Weapon parameter the weapon exp pickup adds growth to. */
     s16             item_no;   /**< Item, badge or amount of money given. */
-    s16             unk_6e;
-    float           alpha;      /**< Alpha the pickup is drawn with, 0 to 128. */
+    s8              can_get;    /**< Non-zero once the pickup has settled and may be collected. */
     s8              wire_index; /**< Index of the after-image wire following the pickup, or -1. */
-    u8              unk_75[7];
+    float           alpha;      /**< Alpha the pickup is drawn with, 0 to 128. */
+    float           anim_frame; /**< Authored steps into the 16-step texture animation. */
+    float           glow_phase; /**< Authored steps into the pickup's glow pulse. */
     PULL_ITEM_STATE state; /**< Life stage of the pickup. */
 
     /**
@@ -603,9 +601,9 @@ public:
     u32 unk_08;
     int voice_no; /**< Voice to play next, or -1 to choose one. */
     s16 unk_10;
-    s16 wait_time;  /**< Frames left before the next voice is chosen. */
-    s16 play_time;  /**< Frames the voice system has run. */
-    s16 pause_time; /**< Frames left during which the voice system is held. */
+    float wait_time;  /**< Authored frames left before the next voice is chosen. */
+    float play_time;  /**< Authored frames since startup, up to the long-play threshold. */
+    float pause_time; /**< Authored frames left during which the voice system is held. */
 
     /**
      *
@@ -647,5 +645,3 @@ public:
      */
     void Step();
 };
-
-STATIC_ASSERT(sizeof(CRoboVoiceSystem) == 0x18);

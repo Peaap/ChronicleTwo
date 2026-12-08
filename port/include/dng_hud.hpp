@@ -152,8 +152,8 @@ public:
     float        circle_angle;  /**< Angle, in radians, of the first star around the circle. */
     float        height;        /**< Height of the circle above the character's position. */
     float        radius;        /**< Radius of the circle. */
-    s16          time;          /**< Frames left until the stars vanish; they shrink and fade over the last 16. */
-    s16          se_wait;       /**< Frames left until the sound of the stars plays again. */
+    float        time;          /**< Authored steps left until the stars vanish; they shrink and fade over the last 16. */
+    float        se_wait;       /**< Authored steps left until the sound of the stars plays again. */
 
     /**
      *
@@ -216,7 +216,6 @@ public:
     void Step();
 };
 
-STATIC_ASSERT(sizeof(CPiyori) == 0x20);
 
 /**
  *
@@ -229,7 +228,7 @@ public:
     float        height; /**< Height of the character, which places the mark above it. */
     float        angle;  /**< Angle, in radians, of the mark's bob. */
     s32          active; /**< Nonzero while the mark is shown. */
-    s16          time;   /**< Frames that the mark has been shown; it ends after 240. */
+    float        time;   /**< Authored steps that the mark has been shown; it ends after 240. */
 
     /**
      *
@@ -272,7 +271,6 @@ public:
     void Initialize();
 };
 
-STATIC_ASSERT(sizeof(CGiftMark) == 0x14);
 
 /**
  *
@@ -282,7 +280,7 @@ STATIC_ASSERT(sizeof(CGiftMark) == 0x14);
 class CEnemyGekirin {
 public:
     s8 state; /**< State of the mark, a ::GekirinState. */
-    s8 frame; /**< Frame of the break-away animation. */
+    float frame; /**< Position in the break-away animation, in authored steps. */
 
     /**
      *
@@ -302,10 +300,9 @@ public:
      * @address 0x1CB440
      * @size 0x50
      */
-    void Step();
+    void Step(float elapsed);
 };
 
-STATIC_ASSERT(sizeof(CEnemyGekirin) == 0x2);
 
 /**
  *
@@ -384,7 +381,6 @@ public:
     void Initialize(int gekirin_num);
 };
 
-STATIC_ASSERT(sizeof(CEnemyLifeGage) == 0x50);
 
 /**
  *
@@ -399,7 +395,7 @@ public:
     char          text[8]{};   /**< Digits of the number. */
     float         bounce[8]{}; /**< Angle, in radians, of the bounce of each digit, or of the sprite. */
     s16           color[3]{};  /**< Red, green and blue of the digits. */
-    s16           alpha{};     /**< Opacity of the number. */
+    float         alpha{};     /**< Opacity of the number. */
     s16           phase{};     /**< Current stage, a ::DamageScorePhase. */
     s16           length{};    /**< Number of digits in the text. */
     s32           unk_54{};
@@ -478,7 +474,6 @@ public:
     void Step();
 };
 
-STATIC_ASSERT(sizeof(CDamageScore) == 0x90);
 
 /**
  *
@@ -597,7 +592,7 @@ STATIC_ASSERT(sizeof(CLockOnModel) == 0xB0);
 class CWarningGage2 {
 public:
     s32   warning[3]; /**< Nonzero for each gauge that is low. */
-    s32   time;       /**< Frame of the flash cycle; the warnings show in the second half of it. */
+    float time;       /**< Position in the flash cycle; the warnings show in the second half of it. */
     float rate[3];    /**< How full each gauge is; an empty gauge shows a different warning. */
     s32   layout;     /**< Board that the warnings are placed over, a ::WarningGageLayout. */
 

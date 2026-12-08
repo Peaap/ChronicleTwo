@@ -1,4 +1,7 @@
 #include "common.h"
+#include "asset_directory.hpp"
+#include "platform/event_clock.hpp"
+#include "platform/replay_timing.hpp"
 #include "mw_runtime.h"
 
 #include <algorithm>
@@ -62,7 +65,7 @@ static int MagnetEnable;
  * Consecutive cursor movement frames used to accelerate movement.
  *
  */
-static int HighSpeedMoveCnt;
+static float HighSpeedMoveCnt;
 
 /**
  *
@@ -132,7 +135,7 @@ static int PaintItemNo;
  * Frames remaining before the cursor can move again.
  *
  */
-int CursorLockCnt;
+float CursorLockCnt;
 
 /**
  *
@@ -174,7 +177,7 @@ static int SelectWallGroup;
  * Current frame of the preview animation before opening the menu.
  *
  */
-static int PreMenuCount;
+static float PreMenuCount;
 
 /**
  *
@@ -1416,7 +1419,7 @@ void DrawEditCursorParts(CScene *scene) {
          * Frame counter for the placement preview's pulsing light.
          *
          */
-        static int cnt = 0;
+        static float cnt = 0.0f;
 
         CEditMap *map = static_cast<CEditMap *>(scene->GetMap(scene->active_map));
         float     rotation[4];
@@ -1426,7 +1429,10 @@ void DrawEditCursorParts(CScene *scene) {
         float ambient[4];
         mgGetAmbient(ambient);
         float pulse = 32.0f * sinf(TWO_PI * static_cast<float>(cnt) / 60.0f);
-        cnt++;
+        cnt += event_clock::StepFraction();
+        if (cnt >= 60.0f) {
+            cnt -= 60.0f;
+        }
 
         if (PlacePartsFlag != 0) {
             float base = 32.0f + pulse;
@@ -1454,7 +1460,7 @@ void DrawEditCursorParts(CScene *scene) {
 
                 if (PreMenuCount < PreMenuMaxCount) {
                     position[1] += 40.0f * static_cast<float>(PreMenuCount);
-                    float scale = 1.0f - static_cast<float>(PreMenuCount + 1) / static_cast<float>(PreMenuMaxCount);
+                    float scale = 1.0f - (PreMenuCount + event_clock::StepFraction()) / PreMenuMaxCount;
 
                     if (parts != nullptr) {
                         parts->SetScale(scale, 1.0f, scale);
@@ -1476,7 +1482,7 @@ void DrawEditCursorParts(CScene *scene) {
                         parts->SetScale(1.0f, 1.0f, 1.0f);
                     }
 
-                    PreMenuCount++;
+                    PreMenuCount += event_clock::StepFraction();
                 }
 
                 if (parts != nullptr) {
@@ -2370,7 +2376,7 @@ void EditModeCore(CScene *scene) {
             pad = nullptr;
         }
 
-        CursorLockCnt--;
+        CursorLockCnt -= event_clock::StepFraction();
 
         if (CursorLockCnt < 0) {
             CursorLockCnt = 0;
@@ -2382,6 +2388,7 @@ void EditModeCore(CScene *scene) {
         camera = static_cast<mgCCameraFollow *>(scene->GetCamera(scene->active_camera));
 
         if (camera != nullptr) {
+            const float elapsed = event_clock::StepFraction();
             float old_pos[4];
             std::memmove(old_pos, eCurPos, sizeof(float) * 4);
             float angle = camera->GetAngle();
@@ -2399,8 +2406,8 @@ void EditModeCore(CScene *scene) {
 
             float move_x = stick_x * cosf(angle) + stick_y * sinf(angle);
             float move_z = -stick_x * sinf(angle) + stick_y * cosf(angle);
-            move_x *= 10.0f;
-            move_z *= 10.0f;
+            move_x *= 10.0f * elapsed;
+            move_z *= 10.0f * elapsed;
 
             if (DebugFlag != 0) {
                 if (GamePad__2.On(PAD_L3) || (GamePad__2.On(PAD_SQUARE) && EditModeNo != EDIT_MODE_PLACE)) {
@@ -2415,9 +2422,9 @@ void EditModeCore(CScene *scene) {
             stick[1] = stick_y;
 
             if (!(mgDistVector(stick) <= 0.9f)) {
-                HighSpeedMoveCnt++;
+                HighSpeedMoveCnt += elapsed;
             } else {
-                HighSpeedMoveCnt--;
+                HighSpeedMoveCnt -= elapsed;
             }
 
             if (HighSpeedMoveCnt > 30) {
@@ -2560,8 +2567,8 @@ void EditModeCore(CScene *scene) {
                 }
 
                 if (PutSideMode == EDIT_PUT_SIDE_MOVE) {
-                    WallPutPos[0] += 2.0f * pad->Analog(PAD_ANALOG_LEFT_X);
-                    WallPutPos[1] -= 2.0f * pad->Analog(PAD_ANALOG_LEFT_Y);
+                    WallPutPos[0] += 2.0f * elapsed * pad->Analog(PAD_ANALOG_LEFT_X);
+                    WallPutPos[1] -= 2.0f * elapsed * pad->Analog(PAD_ANALOG_LEFT_Y);
 
                     if (WallPutPos[0] < WallInfo.box.min[0]) {
                         WallPutPos[0] = WallInfo.box.min[0];
@@ -2616,6 +2623,10 @@ void EditModeCore(CScene *scene) {
             MoveCheck(start_pos, move, new_pos, &move_info, polys, poly_count, 0);
             eCurPos[0] = new_pos[0];
             eCurPos[2] = new_pos[2];
+            if (replay_timing::Scenario() == "georama" && replay_timing::Elapsed() >= 0) {
+                std::fprintf(stderr, "timing cursor %d %.6f %.6f\n",
+                             replay_timing::Elapsed(), eCurPos[0], eCurPos[2]);
+            }
             mgSetProjection(400.0f);
 
             if (info != nullptr) {
@@ -2631,7 +2642,7 @@ void EditModeCore(CScene *scene) {
             }
 
             if (pad != nullptr) {
-                eCameraDist += 15.0f * pad->Analog(PAD_ANALOG_RIGHT_Y);
+                eCameraDist += 15.0f * elapsed * pad->Analog(PAD_ANALOG_RIGHT_Y);
 
                 if (eCameraDist < 400.0f) {
                     eCameraDist = 400.0f;
@@ -2645,14 +2656,14 @@ void EditModeCore(CScene *scene) {
                 camera->SetFollow(target[0], target[1], target[2]);
 
                 if (pad->Btn(PAD_BTN_R1_HELD)) {
-                    camera->AddAngle(-0.1f);
+                    camera->AddAngle(-0.1f * elapsed);
                 }
 
                 if (pad->Btn(PAD_BTN_L1_HELD)) {
-                    camera->AddAngle(0.1f);
+                    camera->AddAngle(0.1f * elapsed);
                 }
 
-                camera->AddAngle(0.1f * -pad->Analog(PAD_ANALOG_RIGHT_X));
+                camera->AddAngle(-0.1f * elapsed * pad->Analog(PAD_ANALOG_RIGHT_X));
                 float height = eCameraDist;
 
                 if (height < 500.0f) {
@@ -3126,12 +3137,13 @@ void EditModeCore(CScene *scene) {
             }
 
             float step[4];
+            const float preview_blend = 1.0f - powf(0.5f, elapsed);
             sceVu0SubVector(step, ePartsCurPos, ePartsCurNowPos);
-            sceVu0ScaleVector(step, step, 0.5f);
+            sceVu0ScaleVector(step, step, preview_blend);
             sceVu0AddVector(ePartsCurNowPos, ePartsCurNowPos, step);
-            ePartsCurNowRot[1] = mgAngleInterpolate(ePartsCurNowRot[1], ePartsCurRot[1], 2.0f, 1);
+            ePartsCurNowRot[1] = mgAngleInterpolate(ePartsCurNowRot[1], ePartsCurRot[1], 1.0f / preview_blend, MG_INTERPOLATE_FRACTION);
             eCurNowPos[0] = eCurPos[0];
-            eCurNowPos[1] += (eCurPos[1] - eCurNowPos[1]) / 2.0f;
+            eCurNowPos[1] += (eCurPos[1] - eCurNowPos[1]) * preview_blend;
             eCurNowPos[2] = eCurPos[2];
 
             if (PaintCurChr != nullptr) {

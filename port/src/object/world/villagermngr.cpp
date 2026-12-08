@@ -1,4 +1,5 @@
 #include "common.h"
+#include "platform/event_clock.hpp"
 
 #include <cmath>
 #include <cstring>
@@ -201,6 +202,8 @@ union VillagerVector {
 };
 
 void CVillagerMngr::Step() {
+    const float step = event_clock::StepFraction();
+    const float turn_fraction = 1.0f / (1.0f - std::pow(7.0f / 8.0f, step));
     float          camera_direction[4];
     VillagerVector target{};
     VillagerVector current{};
@@ -234,7 +237,7 @@ void CVillagerMngr::Step() {
                         case VLGR_EX_STEP_HOLD:
                             villager->req_motion = VLGR_MOTION_CAMERA;
 
-                            if (villager->ex_time > 3) {
+                            if (villager->ex_time >= 4.0f) {
                                 villager->ex_step = VLGR_EX_STEP_OUT;
                                 villager->parts_mode = VLGR_PARTS_MODE_NORMAL;
                                 villager->req_motion = VLGR_MOTION_CAMERA_OUT;
@@ -276,12 +279,12 @@ void CVillagerMngr::Step() {
                         villager->rot[1] = mgAngleInterpolate(villager->rot[1], mgAngleLimit(atan2f(camera_direction[0], camera_direction[2]) - PI), 4.0f, MG_INTERPOLATE_FRACTION);
                     }
 
-                    ++villager->ex_time;
+                    villager->ex_time += step;
                 } else if (villager->stay <= 0 && stop == 0) {
                     CVillagerPlaceInfo::Node *route = place->route;
 
                     if (route == nullptr) {
-                        villager->rot[1] = mgAngleInterpolate(villager->rot[1], place->pos[3], 8.0f, MG_INTERPOLATE_FRACTION);
+                        villager->rot[1] = mgAngleInterpolate(villager->rot[1], place->pos[3], turn_fraction, MG_INTERPOLATE_FRACTION);
 
                         if (mgAngleCmp(villager->rot[1], villager->place->pos[3], 0.1f) == 0) {
                             villager->req_motion = villager->place->motion;
@@ -303,9 +306,9 @@ void CVillagerMngr::Step() {
                                         villager->req_motion = node->wait.motion;
                                     }
 
-                                    ++villager->route_time;
+                                    villager->route_time += step;
                                     node = villager->route;
-                                    int done = villager->route_time > node->wait.time;
+                                    int done = villager->route_time >= node->wait.time + 1.0f;
 
                                     switch (node->wait.motion_end) {
                                         case 1:
@@ -338,14 +341,14 @@ void CVillagerMngr::Step() {
                                     }
 
                                     sceVu0Normalize(direction, direction);
-                                    float next_angle = mgAngleInterpolate(facing, mgAngleLimit(atan2f(direction[0], direction[2])), 8.0f, MG_INTERPOLATE_FRACTION);
+                                    float next_angle = mgAngleInterpolate(facing, mgAngleLimit(atan2f(direction[0], direction[2])), turn_fraction, MG_INTERPOLATE_FRACTION);
                                     float speed = villager->place->move_speed;
 
                                     if (speed <= 0.0f) {
                                         speed = 0.8f;
                                     }
 
-                                    sceVu0ScaleVector(direction, direction, speed);
+                                    sceVu0ScaleVector(direction, direction, speed * step);
                                     direction[3] = 0.0f;
                                     mgAddVector(current.v, direction);
                                     *reinterpret_cast<VillagerVector *>(villager->pos) = current;

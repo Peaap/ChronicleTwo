@@ -84,7 +84,8 @@ public:
     s32                 erupt_count{}; /**< Points the eruption has left to emit. */
     s32                 point_num;     /**< Number of points in point. */
     CGeyserEffectPoint *point;         /**< Points of the emitter. */
-    u8                  unk_18[0x8]{};
+    float               emission_time{1.0f}; /**< Authored time accumulated toward the next particle update. */
+    u8                  unk_1c[0x4]{};
     mgC3DSprite         sprite;    /**< Visual the points are built into and drawn with. */
     mgCTexture         *texture{}; /**< Texture the points are drawn with. */
     u8                  unk_74[0xC]{};

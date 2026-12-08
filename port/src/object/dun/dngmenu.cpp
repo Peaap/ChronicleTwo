@@ -1,6 +1,8 @@
 #include "common.h"
+#include "asset_directory.hpp"
 #include "mw_runtime.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -8,6 +10,7 @@
 #include <format>
 
 #include "text/bounded.hpp"
+#include "text/menu_label.hpp"
 
 #define MES_WINDOW_OUT_OF_LINE_INIT
 #include "dataread.hpp"
@@ -15,6 +18,7 @@
 #include "dngmenu.hpp"
 #include "gamedata.hpp"
 #include "mainloop.hpp"
+#include "platform/event_clock.hpp"
 #include "mapselect.hpp"
 #include "memcard.hpp"
 #include "menuaqua.hpp"
@@ -178,7 +182,7 @@ static float DngTreeMapActiveLightRate;
  * Animation counter of the player marker.
  *
  */
-static int dng_player_blink_cnt;
+static float dng_player_blink_cnt;
 
 /**
  *
@@ -279,6 +283,8 @@ void CDngFreeMap::Initialize() {
     blink_cnt = 0;
     koma_now = nullptr;
     koma_path = nullptr;
+    marker_position[0] = marker_position[1] = 0.0f;
+    marker_segment_time = 0.0f;
     koma_move = false;
     fade_mode = DNGMAP_FADE_NONE;
     fade_time = -1;
@@ -450,11 +456,6 @@ void CDngFreeMap::DrawBackPattern(int opacity) {
         mgRect<int> tile;
         tile.Set(0, 256, 128, 128);
         DrawMenuTilePattern(prim, map_tex, back_scroll, back_scroll, tile, 1, nullptr);
-        back_scroll += 0.5f;
-
-        if (!(back_scroll < 0.0f)) {
-            back_scroll -= static_cast<float>(tile.right);
-        }
     }
 }
 
@@ -467,9 +468,13 @@ void CDngFreeMap::DrawDngName(int opacity) {
         prim->Begin(MG_PRIM_SPRITE);
         prim->Texture(name_tex);
         prim->Color(10, 10, 10, static_cast<int>(0.25f * static_cast<float>(opacity)));
-        PrimQuad(prim, 4.0f, 4.0f, tex_rect);
+        if (!dc2::text::DrawMapTitle(*prim, {4.0f, 4.0f, 256.0f, 96.0f}, dng_no)) {
+            PrimQuad(prim, 4.0f, 4.0f, tex_rect);
+        }
         prim->Color(128, 128, 128, 128);
-        PrimQuad(prim, 0.0f, 0.0f, tex_rect);
+        if (!dc2::text::DrawMapTitle(*prim, {0.0f, 0.0f, 256.0f, 96.0f}, dng_no)) {
+            PrimQuad(prim, 0.0f, 0.0f, tex_rect);
+        }
         prim->End();
     }
 }
@@ -825,7 +830,11 @@ void DrawDngRoomInfo(DNGMAP_ROOM_INFO *room) {
         prim->Begin(MG_PRIM_SPRITE);
         prim->Texture(Floor_InfoTex);
         prim->Color(128, 128, 128, alpha);
-        PrimQuad(prim, static_cast<float>(center - (Floor_Info.right >> 1)) - 1.0f, top + 10.0f, Floor_Info);
+        const float info_x = static_cast<float>(center - (Floor_Info.right >> 1)) - 1.0f;
+        if (!dc2::text::DrawMapLabel(*prim, mgRect<float>(info_x, top + 10.0f, Floor_Info.right, Floor_Info.bottom),
+                                    Floor_Info, dc2::text::MapLabel::FloorInfo)) {
+            PrimQuad(prim, info_x, top + 10.0f, Floor_Info);
+        }
         prim->End();
 
         int   right_text = ix + width - 0x48;
@@ -885,7 +894,10 @@ void DrawDngRoomInfo(DNGMAP_ROOM_INFO *room) {
                 seal_x = left + width - 40.0f;
             }
 
-            PrimQuad(prim, seal_x, seal_y, *seal);
+            if (!dc2::text::DrawMapLabel(*prim, mgRect<float>(seal_x, seal_y, seal->right, seal->bottom),
+                                        *seal, dc2::text::MapLabel::Seal)) {
+                PrimQuad(prim, seal_x, seal_y, *seal);
+            }
             prim->Color(128, 128, 128, alpha);
         }
 
@@ -1030,8 +1042,12 @@ static void DrawGeoramaMateria(int top_y, char *title, int unused_count, int *it
     Menu3DivideTextureDraw(prim, mgRect<int>(left, top_y + 0x46, 0x1AE, 0xD2 - dngboardbrdtbl[3][3]),
                            dngboardbrdtbl[3], 1);
     Menu3DivideTextureDraw(prim, mgRect<int>(left, top_y + 0x118 - dngboardbrdtbl_2[0][3], 0x1AE, dngboardbrdtbl_2[0][3]), dngboardbrdtbl_2[0], 1);
-    PrimQuad(prim, static_cast<float>((mgScreenWidth >> 1) - (Floor_Info.right >> 1)) - 1.0f,
-             static_cast<float>(top_y) + 10.0f, Floor_Info);
+    const float info_x = static_cast<float>((mgScreenWidth >> 1) - (Floor_Info.right >> 1)) - 1.0f;
+    const float info_y = static_cast<float>(top_y) + 10.0f;
+    if (!dc2::text::DrawMapLabel(*prim, mgRect<float>(info_x, info_y, Floor_Info.right, Floor_Info.bottom),
+                                Floor_Info, dc2::text::MapLabel::FloorInfo)) {
+        PrimQuad(prim, info_x, info_y, Floor_Info);
+    }
     prim->End();
 
     mgTexManager.ReloadTexture(MenuArg.mes_tex_block, (sceVif1Packet *) nullptr);
@@ -1125,7 +1141,7 @@ void CDngFreeMap::DrawTreeMap(int opacity) {
         if (glid->type == GLID_TYPE_ROOM) {
             float brightness = 1.0f;
 
-            if (glid->blink && blink_cnt % PAL_TIMING(25, 30) < 14) {
+            if (glid->blink && std::fmod(blink_cnt, PAL_TIMING(25.0f, 30.0f)) < 14.0f) {
                 brightness = 0.5f;
             }
 
@@ -1136,14 +1152,6 @@ void CDngFreeMap::DrawTreeMap(int opacity) {
         }
     }
 }
-
-/**
- *
- * Last player-marker position during event movement.
- *
- */
-static float dng_player_pos[2] = {
-    0.0f, 0.0f};
 
 void CDngFreeMap::DrawPlayer(int opacity) {
     if (user_glid == nullptr || koma_tex == nullptr) {
@@ -1157,24 +1165,12 @@ void CDngFreeMap::DrawPlayer(int opacity) {
     float sprite_alpha = static_cast<float>(opacity);
 
     if (mode == DNGMAP_MODE_EVENT) {
-        if (koma_move && koma_now != nullptr) {
-            dng_player_pos[0] = koma_now->x;
-            dng_player_pos[1] = koma_now->y;
-            koma_now = koma_now->next;
-        }
-
-        board_x = dng_player_pos[0];
-        board_y = dng_player_pos[1];
+        board_x = marker_position[0];
+        board_y = marker_position[1];
     }
 
     if (mode == DNGMAP_MODE_MENU) {
         board_y -= 6.0f * sinf(PAL_TIMING(0.06283186f, 0.05235988f) * static_cast<float>(dng_player_blink_cnt));
-    }
-
-    dng_player_blink_cnt++;
-
-    if (dng_player_blink_cnt >= PAL_TIMING(50, 60)) {
-        dng_player_blink_cnt = 0;
     }
 
     float brightness = 16.0f + alpha + 16.0f * sinf(PAL_TIMING(0.06283186f, 0.05235988f) * static_cast<float>(dng_player_blink_cnt));
@@ -1200,22 +1196,15 @@ void CDngFreeMap::Step() {
         return;
     }
 
-    if (fade_mode == DNGMAP_FADE_IN) {
-        alpha += fade_step;
-
-        if (128.0f < alpha) {
-            alpha = 128.0f;
-        }
-    } else if (fade_mode == DNGMAP_FADE_OUT) {
-        alpha += fade_step;
-
-        if (alpha < 0.0f) {
-            alpha = 0.0f;
-        }
+    const float elapsed = event_clock::StepFraction();
+    if (fade_mode == DNGMAP_FADE_IN || fade_mode == DNGMAP_FADE_OUT) {
+        const float fade_elapsed = fade_time <= 0 ? 1.0f : elapsed;
+        alpha = std::clamp(alpha + fade_step * fade_elapsed, 0.0f, 128.0f);
     }
 
-    pos_x += (next_pos_x - pos_x) / 5.0f;
-    pos_y += (next_pos_y - pos_y) / 5.0f;
+    const float move_fraction = 1.0f - std::pow(0.8f, elapsed);
+    pos_x = std::lerp(pos_x, next_pos_x, move_fraction);
+    pos_y = std::lerp(pos_y, next_pos_y, move_fraction);
 
     if (static_cast<float>(abs(static_cast<int>(pos_x - next_pos_x))) < 1.0f) {
         pos_x = next_pos_x;
@@ -1225,16 +1214,32 @@ void CDngFreeMap::Step() {
         pos_y = next_pos_y;
     }
 
-    blink_cnt++;
-
-    if (blink_cnt >= PAL_TIMING(DNGMAP_BLINK_CYCLE, 120)) {
-        blink_cnt = 0;
+    blink_cnt = std::fmod(blink_cnt + elapsed, static_cast<float>(PAL_TIMING(DNGMAP_BLINK_CYCLE, 120)));
+    DngTreeMapActiveLightRate = std::min(1.0f, DngTreeMapActiveLightRate + 0.05f * elapsed);
+    if (alpha > 0.0f && mode == DNGMAP_MODE_MENU && map_tex != nullptr) {
+        back_scroll += 0.5f * elapsed;
+        if (back_scroll >= 0.0f) {
+            back_scroll -= 128.0f;
+        }
     }
-
-    DngTreeMapActiveLightRate += 0.05f;
-
-    if (!(DngTreeMapActiveLightRate < 1.0f)) {
-        DngTreeMapActiveLightRate = 1.0f;
+    if (alpha > 0.0f && user_glid != nullptr && koma_tex != nullptr) {
+        dng_player_blink_cnt = std::fmod(dng_player_blink_cnt + elapsed, PAL_TIMING(50.0f, 60.0f));
+    }
+    if (alpha > 0.0f && mode == DNGMAP_MODE_EVENT && koma_move) {
+        float remaining = elapsed;
+        while (koma_now != nullptr && remaining > 0.0f) {
+            const float time_to_waypoint = 1.0f - marker_segment_time;
+            const float advance = std::min(remaining, time_to_waypoint);
+            const float progress = advance / time_to_waypoint;
+            marker_position[0] = std::lerp(marker_position[0], koma_now->x, progress);
+            marker_position[1] = std::lerp(marker_position[1], koma_now->y, progress);
+            marker_segment_time += advance;
+            remaining -= advance;
+            if (marker_segment_time >= 1.0f) {
+                koma_now = koma_now->next;
+                marker_segment_time = 0.0f;
+            }
+        }
     }
 
     mark_num = 0;
@@ -1315,7 +1320,10 @@ void CDngFreeMap::Draw() {
             prim->Color(128, 128, 128, opacity);
 
             for (int i = 0; i < mark_num; i++) {
-                PrimQuad(prim, mark_rect[i], mgRect<int>(192, 210, 64, 46));
+                const mgRect<int> art(192, 210, 64, 46);
+                if (!dc2::text::DrawMapLabel(*prim, mark_rect[i], art, dc2::text::MapLabel::Next)) {
+                    PrimQuad(prim, mark_rect[i], art);
+                }
             }
 
             prim->End();
@@ -1459,6 +1467,7 @@ void CDngFreeMap::DeleteTexBlock() {
 void CDngFreeMap::SetKomaMove(int moving) {
     koma_move = moving;
     koma_now = koma_path;
+    marker_segment_time = 0.0f;
 
     if (koma_now != nullptr) {
         koma_now = koma_now->next;
@@ -1949,9 +1958,9 @@ int CDngFreeMap::LoadDngInfo(mgCMemory *stack, int block, int dungeon, int room,
     koma_now = nullptr;
     koma_path = nullptr;
     koma_move = false;
-    CalcGlidPutPos(user_glid, dng_player_pos[0], dng_player_pos[1], 0);
-    dng_player_pos[0] += 8.0f;
-    dng_player_pos[1] += -28.0f;
+    CalcGlidPutPos(user_glid, marker_position[0], marker_position[1], 0);
+    marker_position[0] += 8.0f;
+    marker_position[1] -= 28.0f;
 
     if (0 <= next_room_no) {
         int        direction = -1;
@@ -2342,8 +2351,8 @@ int CDngFreeMap::LoadDngInfo(mgCMemory *stack, int block, int dungeon, int room,
         DNGMAP_KOMA_POS *first = koma_now->next;
 
         if (first != nullptr) {
-            dng_player_pos[0] = first->x;
-            dng_player_pos[1] = first->y;
+            marker_position[0] = first->x;
+            marker_position[1] = first->y;
         }
     }
 
@@ -4255,8 +4264,14 @@ void CDngFreeMap::DrawRoomOne(mgRect<float> rect, DNGMAP_ROOM_INFO *room, unsign
             prim->Color(static_cast<int>(tint), static_cast<int>(tint), static_cast<int>(tint), opacity);
             mgRect<int> label_rect;
             label_rect.Set(label[0], label[1], label[2], label[3]);
-            PrimQuad(prim, picture.left + static_cast<float>(kRoomLabelOffset[i].x), picture.top + static_cast<float>(kRoomLabelOffset[i].y),
-                     label_rect);
+            const float label_x = picture.left + kRoomLabelOffset[i].x;
+            const float label_y = picture.top + kRoomLabelOffset[i].y;
+            constexpr dc2::text::MapLabel roles[] = {dc2::text::MapLabel::Entrance, dc2::text::MapLabel::Exit,
+                                                     dc2::text::MapLabel::Boss};
+            if (!dc2::text::DrawMapLabel(*prim, mgRect<float>(label_x, label_y, label_rect.right, label_rect.bottom),
+                                        label_rect, roles[i])) {
+                PrimQuad(prim, label_x, label_y, label_rect);
+            }
             prim->End();
         }
     }

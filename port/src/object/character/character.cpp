@@ -1,3 +1,4 @@
+#include "platform/native_60.hpp"
 #include "common.h"
 #include "mw_runtime.h"
 
@@ -16,6 +17,7 @@
 #include "actscript.hpp"
 #include "character.hpp"
 #include "character_metadata_bridge.hpp"
+#include "platform/first_floor_trial.hpp"
 #include "colprim.hpp"
 #include "dataread.hpp"
 #include "dng_event.hpp"
@@ -40,6 +42,7 @@
 #include "mglib.hpp"
 #include "object.hpp"
 #include "outline.hpp"
+#include "render/shadow_mesh.hpp"
 #include "pal_timing.hpp"
 #include "savedata.hpp"
 #include "scene.hpp"
@@ -777,20 +780,15 @@ int CCharacter2::DrawShadowDirect() {
         return 0;
     }
 
-    if (shadow_frame == nullptr) {
+    if (shadow_frame == nullptr || CObjectFrame::frame == nullptr) {
         return 0;
     }
 
-    CCharacter2::ShadowStep();
-    shadow_frame->SetPosition(position);
-    shadow_frame->SetRotation(rotation);
-    shadow_frame->SetScale(scale);
-
-    if (now_set >= 0 && now_set < CHARA_MOTION_SET_MAX) {
-        DeformMesh(shadow_frame, &shadow_motion[now_set], shadow_frame_info_view, false);
-    }
-
-    return mgDrawDirect(shadow_frame);
+    CObjectFrame::frame->SetPosition(position);
+    CObjectFrame::frame->SetRotation(rotation);
+    CObjectFrame::frame->SetScale(scale);
+    const dc2::render::ScopedModelShadow shadow;
+    return mgDrawDirect(CObjectFrame::frame);
 }
 
 void CCharacter2::UpdatePosition() {
@@ -960,7 +958,7 @@ CHRINFO_SE *CCharacter2::GetSoundInfoCopy(mgCMemory *memory) {
 }
 
 int CCharacter2::CheckFootEffect() {
-    if (sound_info.foot_effect_wait <= 0) {
+    if (!sound_info.foot_effect_pulse) {
         return -1;
     }
 
@@ -968,6 +966,7 @@ int CCharacter2::CheckFootEffect() {
 }
 
 void CCharacter2::SePlay() {
+    const float elapsed = PortFirstFloorHalfStep ? 0.5f : native60::StepFraction();
     CHRINFO_SE *key = {};
     float       pos[4];
     float       passed = {};
@@ -975,8 +974,16 @@ void CCharacter2::SePlay() {
     float       high = {};
     int         i = {};
 
-    if (sound_info.foot_effect_wait > 0) {
-        sound_info.foot_effect_wait--;
+    sound_info.foot_effect_pulse = false;
+    if (sound_info.foot_effect_wait > 0.0f) {
+        sound_info.foot_effect_phase += elapsed;
+        if (sound_info.foot_effect_phase >= 1.0f) {
+            sound_info.foot_effect_phase -= 1.0f;
+            sound_info.foot_effect_wait -= 1.0f;
+            sound_info.foot_effect_pulse = sound_info.foot_effect_wait > 0.0f;
+        }
+    } else {
+        sound_info.foot_effect_phase = 0.0f;
     }
 
     float now = frame;
@@ -1025,7 +1032,8 @@ void CCharacter2::SePlay() {
                     sndSePlayVPf(sound_info.foot_se_bank, key->kind + sound_info.foot_sound_id * 2, sound_info.se_volume, sound_info.se_pan, 0);
                 }
 
-                sound_info.foot_effect_wait = 1;
+                sound_info.foot_effect_wait = 0.0f;
+                sound_info.foot_effect_pulse = true;
                 key->wait = 6;
             }
 
@@ -1037,7 +1045,8 @@ void CCharacter2::SePlay() {
             if (key->kind == CHRINFO_SE_SOUND_FOOT) {
                 sndSePlayVPf(sound_info.se_bank, key->se_no, sound_info.se_volume, sound_info.se_pan, 0);
                 key->wait = 6;
-                sound_info.foot_effect_wait = 1;
+                sound_info.foot_effect_wait = 0.0f;
+                sound_info.foot_effect_pulse = true;
             }
 
             if (key->kind == CHRINFO_SE_SOUND_2) {
@@ -1047,7 +1056,7 @@ void CCharacter2::SePlay() {
         }
 
         if (key->wait > 0) {
-            key->wait--;
+            key->wait = std::max(0.0f, key->wait - elapsed);
         }
     }
 }
@@ -1296,7 +1305,8 @@ void CCharacter2::ResetFloor() {
 
 void CCharacter2::NormalDrive() {
     float frame_step = {};
-    float motion_speed = PAL_TIMING(1.2f, 1.0f);
+    const float frame_fraction = PortFirstFloorHalfStep ? 0.5f : native60::StepFraction();
+    const float motion_speed = PAL_TIMING(1.2f, 1.0f) * frame_fraction;
 
     if (next_key != now_key && next_key != nullptr) {
         posed_key = now_key;
@@ -1378,7 +1388,7 @@ void CCharacter2::NormalDrive() {
     frame_ratio = 0.0f;
     motion_status = CHARA_MOTION_STATUS_BLEND;
     ChangeMotion(CObjectFrame::frame, &motion[now_set], static_cast<int>(0.9f + frame), now_key->start_frame, blend, nullptr);
-    blend += blend_speed;
+    blend += blend_speed >= 1.0f ? blend_speed : blend_speed * frame_fraction;
 
     if (!(blend < 1.0f)) {
         posed_key = now_key;
@@ -1633,7 +1643,9 @@ void CCharacter2::Initialize() {
     sound_info.se_positional = CHARA_SE_POSITIONAL_HEAD;
     sound_info.se_volume = 1.0f;
     sound_info.se_pan = 0.0f;
-    sound_info.foot_effect_wait = -1;
+    sound_info.foot_effect_wait = 0.0f;
+    sound_info.foot_effect_phase = 0.0f;
+    sound_info.foot_effect_pulse = false;
     sound_info.loop_se = nullptr;
 
     for (i = 0; i < CHARA_MOTION_SET_MAX; i++) {

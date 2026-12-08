@@ -1775,9 +1775,9 @@ public:
     float        pitch{};           /**< Angle, in radians, between one screen line and the next. */
     float        pitch_step{};      /**< Change of the pitch each frame. */
     float        phase{};           /**< Angle, in radians, of the wave at the top line. */
-    s32          unk_20{};
+    float        draw_phase{};      /**< Wave phase used by the current simulation frame. */
     int          frames{}; /**< Number of frames the current change lasts, or -1. */
-    int          frame{};  /**< Frames passed in the current change. */
+    float        frame{};  /**< Authored steps elapsed in the current change. */
 
     /**
      *
@@ -1834,7 +1834,7 @@ public:
      * @address 0x263730
      * @size 0x150
      */
-    void StepRaster();
+    void StepRaster(float elapsed);
 
     /**
      *
@@ -1865,8 +1865,9 @@ public:
     std::array<dc2::memory::ArenaBuffer, 2> mono_flash_image;        /**< Live storage for the two monochrome captures. */
     int                                     mono_flash{};            /**< Non-zero while the monochrome pictures are drawn. */
     int                                     mono_flash_interval{};   /**< Number of frames each monochrome picture is shown. */
-    int                                     mono_flash_frame{};      /**< Frames the current monochrome picture has been shown. */
+    float                                   mono_flash_frame{};      /**< Authored steps the current monochrome picture has been shown. */
     int                                     mono_flash_no{};         /**< Monochrome picture shown now, 0 or 1. */
+    int                                     mono_flash_draw_no{};    /**< Monochrome picture sampled by the current simulation frame. */
 
     /**
      *
@@ -1893,7 +1894,7 @@ public:
      * @address 0x263B70
      * @size 0x10
      */
-    void Step();
+    void Step(float elapsed);
 
     /**
      *
@@ -2375,6 +2376,9 @@ void EdEventInit();
  */
 void EventTimeDraw();
 
+/** Advances the event countdown by one simulation update in 60 Hz clock units. */
+void EventTimeStep();
+
 /**
  *
  * Draws the event's rain, hit effects, sword and effect scripts, event map, sprites and screen effects.
@@ -2414,6 +2418,7 @@ int EdEventFinish();
  * @size 0xF0
  */
 int EdEventStep();
+void EdEventStepVisuals();
 
 /**
  *

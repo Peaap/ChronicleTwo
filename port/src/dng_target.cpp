@@ -119,6 +119,7 @@ void CEnemyLifeGage::Draw(int hide_gekirin) {
         return;
     }
     if (screen != 0) {
+        const gfx::UiAnchorScope hud(gfx::UiAnchor::Hud(-1, 1, true));
         CPreSprite prim;
         prim.Initialize(nullptr, nullptr);
         prim.Preset2D();

@@ -17,6 +17,7 @@
 #include "mg_memory.hpp"
 #include "mg_texture.hpp"
 #include "mglib.hpp"
+#include "platform/event_clock.hpp"
 #include "swordeffect.hpp"
 
 namespace {
@@ -361,12 +362,10 @@ void CSWordAfterEffect::Step() {
     frame1->GetWorldPosition0(edge_b);
     AddPoint(edge_a, edge_b);
 
-    if (hold_time > 0) {
-        hold_time--;
-        return;
-    }
-
-    alpha -= fade_speed;
+    const float elapsed = event_clock::StepFraction();
+    const float held = std::min(elapsed, hold_time);
+    hold_time -= held;
+    alpha -= fade_speed * (elapsed - held);
 
     if (alpha <= 0.0f) {
         active = 0;

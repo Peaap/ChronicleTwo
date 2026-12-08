@@ -1,3 +1,4 @@
+#include "platform/event_clock.hpp"
 // clang-format off
 #include "platform/native_config.hpp"
 #include "log/game_output.hpp"
@@ -411,15 +412,20 @@ std::span<CAutoMapParts> LiveGridCells(const dc2::memory::ArenaBuffer &storage, 
 }
 
 /**
- * Converts a projected pixel only when its integer representation is valid.
+ * Rejects offscreen outliers before the sprite builder converts to fixed point.
  */
-std::optional<int> PixelCoordinate(double value) {
-    value = std::trunc(value);
-    if (!std::isfinite(value) || value < static_cast<double>(std::numeric_limits<int>::min()) ||
-        value > static_cast<double>(std::numeric_limits<int>::max())) {
+std::optional<float> MinimapCoordinate(double value) {
+    if (!std::isfinite(value) || value < -32768.0 || value > 32768.0) {
         return std::nullopt;
     }
-    return static_cast<int>(value);
+    return static_cast<float>(value);
+}
+
+void DrawMinimapRect(CPreSprite &sprite, float x, float y, int w, int h, int u, int v, int tw, int th) {
+    sprite.TextureCrd(u, v);
+    sprite.Vertex(x, y, 0.0f);
+    sprite.TextureCrd(u + tw, v + th);
+    sprite.Vertex(x + w, y + h, 0.0f);
 }
 
 /**
@@ -487,13 +493,13 @@ void CMiniMapSymbol::DrawSymbol(float *pos, int symbol) {
     for (MINIMAP_SYMBOL_INFO *symbol_info = symbol_table; symbol_info->symbol != MINIMAP_SYMBOL_END; symbol_info++) {
         if (symbol_info->symbol == symbol) {
             if ((!symbol_info->need_visible || revealed) && (!symbol_info->blink || blink_cnt < 16)) {
-                const auto left = PixelCoordinate(screen_x - symbol_info->w / 2 + 8);
-                const auto top = PixelCoordinate(screen_y - symbol_info->h / 2 + 8);
+                const auto left = MinimapCoordinate(screen_x - symbol_info->w / 2);
+                const auto top = MinimapCoordinate(screen_y - symbol_info->h / 2);
                 if (!left || !top) {
                     return;
                 }
                 prim.Color(symbol_info->r, symbol_info->g, symbol_info->b, 0x80);
-                prim.SetIStretch(*left, *top, symbol_info->w, symbol_info->w, 0xBA, 0xF6, 10, 10);
+                DrawMinimapRect(prim, *left, *top, symbol_info->w, symbol_info->h, 0xBA, 0xF6, 10, 10);
             }
 
             break;
@@ -516,13 +522,9 @@ int CHealingPoint::CheckHealingTime() {
 }
 
 void CHealingPoint::Step() {
-    int remaining = {};
-
     if (enable) {
-        remaining = timer;
-
-        if (remaining > 0) {
-            timer = remaining - 1;
+        if (timer > 0.0f) {
+            timer = std::max(0.0f, timer - event_clock::StepFraction());
         }
 
         if (timer <= 0) {
@@ -2308,6 +2310,10 @@ void CAutoMapGen::ClearRandomStone() {
 
 void CAutoMapGen::Step() {
     healing_point.Step();
+    mini_map.blink_cnt += event_clock::StepFraction();
+    if (mini_map.blink_cnt >= 31.0f) {
+        mini_map.blink_cnt -= 31.0f;
+    }
 }
 
 int CAutoMapGen::GetAttrStatus(float *pos) {
@@ -2548,7 +2554,9 @@ std::span<const AUTOMAP_ROOM_INFO> CAutoMapGen::RoomInfoView() const {
 
 namespace {
 
-constexpr gfx::UiAnchor kMiniMapAnchor = gfx::UiAnchor::Side(1, -1, true);
+constexpr gfx::UiAnchor MiniMapAnchor(bool expanded) {
+    return expanded ? gfx::UiAnchor::Hud() : gfx::UiAnchor::Hud(1, -1, true);
+}
 
 /**
  * Part index and attribute of one cell of a room preset.
@@ -2715,23 +2723,17 @@ void CMiniMapSymbol::DrawSymbolOpen() {
     prim.Texture(TEX_SystenFrame);
     prim.SetScirror(x - w / 2, y - h / 2, w, h);
     // Symbols other objects draw between Open and Close are part of the map, so they stay anchored with it.
-    gfx::SetUiAnchor(kMiniMapAnchor);
+    gfx::SetUiAnchor(MiniMapAnchor(large != 0));
 }
 
 void CMiniMapSymbol::DrawSymbolClose() {
     prim.SetScirror(0, 0, mgScreenWidth - 1, mgScreenHeight - 1);
     prim.End();
-    blink_cnt++;
-
-    if (blink_cnt > 30) {
-        blink_cnt = 0;
-    }
-
     gfx::SetUiAnchor({});
 }
 
 void CMiniMapSymbol::DrawSymbol_Chara(CCharacter2 *chara) {
-    gfx::UiAnchorScope anchor(kMiniMapAnchor);
+    gfx::UiAnchorScope anchor(MiniMapAnchor(large != 0));
 
     float pos[4];
     float rot[4];
@@ -2747,8 +2749,11 @@ void CMiniMapSymbol::DrawSymbol_Chara(CCharacter2 *chara) {
     chara->GetPosition(pos);
     chara->GetRotation(rot);
     sceVu0SubVector(pos, pos, center);
-    int        screen_x = x + static_cast<int>(16.0f * (pos[0] / cell_w)) + 8;
-    int        screen_y = y + static_cast<int>(16.0f * (pos[2] / cell_d)) + 8;
+    const auto screen_x = MinimapCoordinate(x + 16.0 * pos[0] / cell_w);
+    const auto screen_y = MinimapCoordinate(y + 16.0 * pos[2] / cell_d);
+    if (!screen_x || !screen_y) {
+        return;
+    }
     float      angle = rot[1];
     CPreSprite sprite;
     sprite.Initialize(nullptr, nullptr);
@@ -2757,22 +2762,22 @@ void CMiniMapSymbol::DrawSymbol_Chara(CCharacter2 *chara) {
     sprite.Color(0x80, 0x80, 0x80, 0x60);
     sprite.Texture(TEX_SystenFrame);
     sprite.SetScirror(x - w / 2, y - h / 2, w, h);
-    int off_x = static_cast<int>(-7.0f * sinf(angle) - -6.0f * cosf(angle));
-    int off_y = static_cast<int>(-6.0f * sinf(angle) + -7.0f * cosf(angle));
+    float off_x = -7.0f * sinf(angle) + 6.0f * cosf(angle);
+    float off_y = -6.0f * sinf(angle) - 7.0f * cosf(angle);
     sprite.TextureCrd(0xC4, 0xF2);
-    sprite.Vertex(screen_x + off_x, screen_y + off_y, 0);
-    off_x = static_cast<int>(-7.0f * sinf(angle) - 6.0f * cosf(angle));
-    off_y = static_cast<int>(6.0f * sinf(angle) + -7.0f * cosf(angle));
+    sprite.Vertex(*screen_x + off_x, *screen_y + off_y, 0.0f);
+    off_x = -7.0f * sinf(angle) - 6.0f * cosf(angle);
+    off_y = 6.0f * sinf(angle) - 7.0f * cosf(angle);
     sprite.TextureCrd(0xD0, 0xF2);
-    sprite.Vertex(screen_x + off_x, screen_y + off_y, 0);
-    off_x = static_cast<int>(7.0f * sinf(angle) - -6.0f * cosf(angle));
-    off_y = static_cast<int>(-6.0f * sinf(angle) + 7.0f * cosf(angle));
+    sprite.Vertex(*screen_x + off_x, *screen_y + off_y, 0.0f);
+    off_x = 7.0f * sinf(angle) + 6.0f * cosf(angle);
+    off_y = -6.0f * sinf(angle) + 7.0f * cosf(angle);
     sprite.TextureCrd(0xC4, 0x100);
-    sprite.Vertex(screen_x + off_x, screen_y + off_y, 0);
-    off_x = static_cast<int>(7.0f * sinf(angle) - 6.0f * cosf(angle));
-    off_y = static_cast<int>(6.0f * sinf(angle) + 7.0f * cosf(angle));
+    sprite.Vertex(*screen_x + off_x, *screen_y + off_y, 0.0f);
+    off_x = 7.0f * sinf(angle) - 6.0f * cosf(angle);
+    off_y = 6.0f * sinf(angle) + 7.0f * cosf(angle);
     sprite.TextureCrd(0xD0, 0x100);
-    sprite.Vertex(screen_x + off_x, screen_y + off_y, 0);
+    sprite.Vertex(*screen_x + off_x, *screen_y + off_y, 0.0f);
     sprite.SetScirror(0, 0, mgScreenWidth - 1, mgScreenHeight - 1);
     sprite.End();
 }
@@ -2783,7 +2788,7 @@ void CMiniMapSymbol::Draw(float *pos) {
         return;
     }
 
-    gfx::UiAnchorScope anchor(kMiniMapAnchor);
+    gfx::UiAnchorScope anchor(MiniMapAnchor(large != 0));
 
     if (pos == nullptr || BattleAreaScene == nullptr ||
         !std::isfinite(cell_w) || !std::isfinite(cell_d) || cell_w <= 0.0f || cell_d <= 0.0f) {
@@ -2805,7 +2810,6 @@ void CMiniMapSymbol::Draw(float *pos) {
     const bool dimmed = (BattleAreaScene->minimap_reveal & MINIMAP_REVEAL_ROOMS) != 0;
 
     CPreSprite sprite;
-    CPreSprite spare;
     float      part_pos[4];
     float      delta[4];
     sprite.Initialize(nullptr, nullptr);
@@ -2856,13 +2860,13 @@ void CMiniMapSymbol::Draw(float *pos) {
                 }
             }
 
-            const auto rect_x = PixelCoordinate(screen_x);
-            const auto rect_y = PixelCoordinate(screen_y);
+            const auto rect_x = MinimapCoordinate(screen_x - 8.0f);
+            const auto rect_y = MinimapCoordinate(screen_y - 8.0f);
             if (!rect_x || !rect_y) {
                 parts++;
                 continue;
             }
-            sprite.SetIRect(*rect_x, *rect_y, 16, 16, tile_u, tile_v);
+            DrawMinimapRect(sprite, *rect_x, *rect_y, 16, 16, tile_u, tile_v, 16, 16);
         }
 
         parts++;

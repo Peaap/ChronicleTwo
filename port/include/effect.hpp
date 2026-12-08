@@ -142,13 +142,13 @@ void InitEffectParam(EFFECT_PARAM *param);
 class CEffect {
 public:
     int           active{}; /**< Non-zero while the slot holds a live particle. */
-    int           frame{};  /**< Frames the particle has lived. */
+    float         frame{};  /**< Time the particle has lived, in authored frames. */
     float         alpha{};  /**< Alpha the particle is drawn with, 0 to 1. */
     u_int         unk_0c{};
     sceVu0FVECTOR pos{};         /**< World position the particle is drawn at. */
     sceVu0FVECTOR scale{};       /**< Width and height scale the particle is drawn with. */
     int           tex_rect[4]{}; /**< Texture rectangle (x, y, width, height) the particle is drawn with. */
-    int           tex_count{};   /**< Frames the current texture rectangle has been shown. */
+    float         tex_count{};   /**< Time the current texture rectangle has been shown, in authored frames. */
     int           tex_index{};   /**< Index of the texture rectangle being shown. */
     u_int         unk_48{};
     u_int         unk_4c{};
@@ -231,7 +231,7 @@ public:
     int                repeat{};              /**< 1 to spawn further batches after the first. */
     int                repeat_wait{};         /**< Base number of frames between batches. */
     int                repeat_wait_now{};     /**< Frames between batches, as last randomised. */
-    int                repeat_timer{};        /**< Frames since the last batch. */
+    float              repeat_timer{};        /**< Time since the last batch, in authored frames. */
     EFFECT_RAND_TYPE   rep_rand_type{};       /**< How the frames between batches are randomised. */
     float              rep_rand{};            /**< Range the frames between batches are randomised over. */
     int                rep_rand_count{};      /**< Samples averaged when the frames between batches are randomised by regularity. */
@@ -390,7 +390,7 @@ public:
     int          load{};             /**< Non-zero once the effect script has been read. */
     int          ctrl_index{};       /**< Single emitter to start, or -1 to start the emitters one after another. */
     int          run{};              /**< Non-zero while the effect is playing. */
-    int          wait_count{};       /**< Frames since the last emitter was started. */
+    float        wait_count{};       /**< Time since the last emitter was started, in authored frames. */
     int          next_ctrl{};        /**< Next emitter to start. */
     int          wait_frame[8]{};    /**< Frames to wait before starting each emitter, from the WAIT_FRAME tag. */
     char         ctrl_name[8][32]{}; /**< Name of each emitter, from its EFFECT_START tag. */

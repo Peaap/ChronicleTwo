@@ -1,3 +1,4 @@
+#include "platform/event_clock.hpp"
 #include "common.h"
 #include "mw_runtime.h"
 
@@ -381,6 +382,7 @@ void CRocketLauncher::SetPos(float *start, float *target, float *direction) {
 }
 
 void CRocketLauncher::Step() {
+    const float step = event_clock::StepFraction();
     sceVu0FVECTOR    movement;
     sceVu0FVECTOR    old_pos;
     sceVu0FVECTOR    to_target;
@@ -406,14 +408,14 @@ void CRocketLauncher::Step() {
         prim = ColPrimMan.GetID2Prim(col_prim_id);
 
         if (homing_delay > 0) {
-            homing_delay--;
+            homing_delay -= step;
         }
 
         if (homing_time > 0) {
-            homing_time--;
+            homing_time -= step;
         }
 
-        life--;
+        life -= step;
 
         if (homing_delay <= 0 && homing_time > 0) {
             if (target_chara != -1) {
@@ -426,11 +428,11 @@ void CRocketLauncher::Step() {
 
             sceVu0SubVector(to_target, target_pos, pos);
             sceVu0Normalize(to_target, to_target);
-            mgVectorInterpolate(dir, dir, to_target, PI / 60.0f, 0);
+            mgVectorInterpolate(dir, dir, to_target, step * PI / 60.0f, 0);
         }
 
         sceVu0CopyVector(old_pos, pos);
-        sceVu0ScaleVector(movement, dir, speed);
+        sceVu0ScaleVector(movement, dir, speed * step);
         sceVu0AddVector(pos, pos, movement);
 
         if (prim != nullptr) {
@@ -494,7 +496,7 @@ void CRocketLauncher::Step() {
             }
         }
 
-        trail_timer++;
+        trail_timer += step;
 
         if (trail_timer >= 3) {
             sceVu0CopyVector(trail[trail_index], pos);
@@ -504,13 +506,13 @@ void CRocketLauncher::Step() {
                 trail_index = 0;
             }
 
-            trail_timer = 0;
+            trail_timer -= 3.0f;
             trail_len += 5;
         }
     }
 
     if (state == SHOT_STATE_BURST) {
-        trail_len--;
+        trail_len -= step;
 
         if (trail_len < 3) {
             state = SHOT_STATE_FREE;
@@ -667,6 +669,7 @@ void CMachineGun::Set(float *position, float *direction) {
 }
 
 void CMachineGun::Step() {
+    const float step = event_clock::StepFraction();
     int bullet = {};
 
     for (bullet = 0; bullet < MACHINE_GUN_BULLET_NUM; bullet++) {
@@ -680,7 +683,9 @@ void CMachineGun::Step() {
             float     hit[4];
 
             sceVu0CopyVector(previous_pos, pos[bullet]);
-            sceVu0AddVector(pos[bullet], pos[bullet], velocity[bullet]);
+            for (int axis = 0; axis < 3; axis++) {
+                pos[bullet][axis] += velocity[bullet][axis] * step;
+            }
 
             if (col_prim != nullptr) {
                 col_prim->SetCoord(previous_pos, pos[bullet], 5.0f);
@@ -722,7 +727,7 @@ void CMachineGun::Step() {
                 active[bullet] = false;
                 col_prim->Delete(-1);
             } else {
-                life[bullet]--;
+                life[bullet] -= step;
 
                 if (life[bullet] <= 0) {
                     active[bullet] = false;
@@ -834,7 +839,7 @@ void CLaserGun::SetVisualCode(int code) {
 }
 
 void CLaserGun::Step() {
-
+    const float step = event_clock::StepFraction();
     CLaserGun *gun = this;
     float      gravity = 0.1f;
     float      speed2 = 30.0f;
@@ -861,14 +866,14 @@ void CLaserGun::Step() {
             CColPrim *col_prim = ColPrimMan.GetID2Prim(col_prim_id);
 
             if (homing_delay > 0) {
-                homing_delay--;
+                homing_delay -= step;
             }
 
             if (homing_time > 0) {
-                homing_time--;
+                homing_time -= step;
             }
 
-            life--;
+            life -= step;
 
             if (homing_delay <= 0) {
                 if (homing_time > 0) {
@@ -882,12 +887,14 @@ void CLaserGun::Step() {
 
                     sceVu0SubVector(to_target, target_pos, pos);
                     sceVu0Normalize(to_target, to_target);
-                    mgVectorInterpolate(dir, dir, to_target, PI / 60.0f, 0);
+                    mgVectorInterpolate(dir, dir, to_target, step * PI / 60.0f, 0);
                 }
             }
 
             sceVu0CopyVector(previous, pos);
-            sceVu0ScaleVector(move, dir, gun->speed);
+            const float new_speed = std::min(gun->speed_max, gun->speed + gun->speed_add * step);
+            const float travel = gun->speed * step + (new_speed - gun->speed) * (step - 1.0f) * 0.5f;
+            sceVu0ScaleVector(move, dir, travel);
             sceVu0AddVector(pos, pos, move);
 
             if (col_prim != nullptr) {
@@ -955,13 +962,9 @@ void CLaserGun::Step() {
                 sndSePlay(DngMainScene->se_battle_id, 0x20, 0);
             }
 
-            gun->speed += gun->speed_add;
+            gun->speed = new_speed;
 
-            if (!(gun->speed <= gun->speed_max)) {
-                gun->speed = gun->speed_max;
-            }
-
-            gun->scale += gun->scale_add;
+            gun->scale += gun->scale_add * step;
 
             if (!(gun->scale <= gun->scale_max)) {
                 gun->scale = gun->scale_max;
@@ -991,7 +994,7 @@ void CLaserGun::Step() {
                 }
             }
 
-            trail_timer += 1;
+            trail_timer += step;
 
             if (trail_timer >= 3) {
                 sceVu0CopyVector(trail[trail_index], pos);
@@ -1001,13 +1004,13 @@ void CLaserGun::Step() {
                     trail_index = 0;
                 }
 
-                trail_timer = 0;
+                trail_timer -= 3.0f;
                 trail_len += 5;
             }
         }
 
         if (state == SHOT_STATE_BURST) {
-            trail_len -= 1;
+            trail_len -= step;
 
             if (trail_len < 3) {
                 state = SHOT_STATE_FREE;
@@ -1238,6 +1241,13 @@ void CPullItem::Step() {
         return;
     }
 
+    const float dt = event_clock::StepFraction();
+    if (glow) {
+        glow_phase += dt;
+        if (glow_phase >= 15.0f) {
+            glow_phase -= 15.0f;
+        }
+    }
     player = DngMainScene->GetCharacter(0);
 
     if (player == nullptr) {
@@ -1249,15 +1259,15 @@ void CPullItem::Step() {
     collect_pos[1] += player->body_height;
 
     if (type == PULL_ITEM_MONEY || type == PULL_ITEM_WEAPON_EXP) {
-        anim_frame++;
+        anim_frame += dt;
 
         if (anim_frame >= 16) {
-            anim_frame = 0;
+            anim_frame -= 16.0f;
         }
     }
 
     if (can_get != 0 && get_delay > 0) {
-        get_delay--;
+        get_delay -= dt;
     }
 
     if (state == PULL_ITEM_STATE_FALL) {
@@ -1274,7 +1284,9 @@ void CPullItem::Step() {
         polys = reinterpret_cast<CCPoly *>(BuffWorkData__2.stAlloc64(641));
         poly_count = DngMainScene->GetColPoly(polys, bounds, 128);
         sceVu0CopyVector(from, pos);
-        sceVu0AddVector(to, pos, velocity);
+        sceVu0FVECTOR advance;
+        sceVu0ScaleVectorXYZ(advance, velocity, dt);
+        sceVu0AddVector(to, pos, advance);
 
         if (CheckHit(polys, poly_count, from, to, hit_pos, 1, 0x4) > 0) {
             pos[0] = hit_pos[0];
@@ -1283,10 +1295,11 @@ void CPullItem::Step() {
             velocity[2] *= -0.6f;
         }
 
-        sceVu0AddVector(pos, pos, velocity);
+        sceVu0ScaleVectorXYZ(advance, velocity, dt);
+        sceVu0AddVector(pos, pos, advance);
 
         if (velocity[1] > -3.0f) {
-            velocity[1] -= 0.3f;
+            velocity[1] -= 0.3f * dt;
         }
 
         sceVu0CopyVector(from, pos);
@@ -1311,7 +1324,7 @@ void CPullItem::Step() {
             }
         }
 
-        fall_time--;
+        fall_time -= dt;
 
         if (fall_time <= 0) {
             state = PULL_ITEM_STATE_FADE;
@@ -1321,18 +1334,18 @@ void CPullItem::Step() {
 
     if (state == PULL_ITEM_STATE_LAND) {
         if (wait_time > 0) {
-            wait_time--;
+            wait_time -= dt;
         }
 
-        if (wait_time == 0) {
+        if (wait_time <= 0.0f) {
             wait_time = 30;
             state = PULL_ITEM_STATE_FADE;
         }
     }
 
     if (state == PULL_ITEM_STATE_FADE) {
-        wait_time--;
-        alpha -= 128.0f / 30.0f;
+        wait_time -= dt;
+        alpha -= (128.0f / 30.0f) * dt;
 
         if (wait_time <= 0) {
             state = PULL_ITEM_STATE_FREE;
@@ -1346,21 +1359,21 @@ void CPullItem::Step() {
 
     if (state == PULL_ITEM_STATE_GOT) {
         sceVu0CopyVector(pos, collect_pos);
-        get_delay--;
+        get_delay -= dt;
 
         if (get_delay <= 0) {
             state = PULL_ITEM_STATE_FREE;
         }
 
         if (angle < 3.0f * QUARTER_PI) {
-            angle += PI / 24.0f;
+            angle += (PI / 24.0f) * dt;
         }
     }
 
     if (state == PULL_ITEM_STATE_FLOAT) {
         if (get_delay > 0) {
-            get_delay--;
-            angle += PI / 15.0f;
+            get_delay -= dt;
+            angle += (PI / 15.0f) * dt;
 
             if (angle >= PI) {
                 angle -= TWO_PI;
@@ -1373,10 +1386,10 @@ void CPullItem::Step() {
 
     if (state == PULL_ITEM_STATE_COLLECT) {
         if (type == PULL_ITEM_MONEY || type == PULL_ITEM_MONEY_LARGE) {
-            angle += PI / 20.0f;
+            angle += (PI / 20.0f) * dt;
             sceVu0SubVector(money_direction, player_pos, pos);
             sceVu0Normalize(money_direction, money_direction);
-            sceVu0ScaleVectorXYZ(money_direction, money_direction, 2.5f);
+            sceVu0ScaleVectorXYZ(money_direction, money_direction,  2.5f * dt);
             sceVu0AddVector(pos, pos, money_direction);
             distance = mgDistVector(player_pos, pos);
 
@@ -1398,7 +1411,7 @@ void CPullItem::Step() {
                 MsgTaskMan.Print(badge_message, 90, 8, 0);
                 state = PULL_ITEM_STATE_FREE;
             } else {
-                angle += PI / 20.0f;
+                angle += (PI / 20.0f) * dt;
 
                 if (angle >= PI) {
                     std::snprintf(badge_message, sizeof(badge_message), dung_progtxt_badge_get[LanguageCode], badge_name);
@@ -1417,10 +1430,10 @@ void CPullItem::Step() {
 
         if (type == PULL_ITEM_ITEM || type == PULL_ITEM_ITEM2) {
             if (mgDistVector(collect_pos, pos) > 5.0f) {
-                angle += PI / 20.0f;
+                angle += (PI / 20.0f) * dt;
                 sceVu0SubVector(item_direction, player_pos, pos);
                 sceVu0Normalize(item_direction, item_direction);
-                sceVu0ScaleVectorXYZ(item_direction, item_direction, 2.5f);
+                sceVu0ScaleVectorXYZ(item_direction, item_direction,  2.5f * dt);
                 sceVu0AddVector(pos, pos, item_direction);
             }
 
@@ -1470,12 +1483,12 @@ void CPullItem::Step() {
 
         if (type == PULL_ITEM_GATE_KEY) {
             if (mgDistVector(collect_pos, pos) > 5.0f + pull_speed) {
-                pull_speed += pull_accel;
-                pull_speed += 0.2f;
+                pull_speed += pull_accel * dt;
+                pull_speed += 0.2f * dt;
                 sceVu0SubVector(key_direction, collect_pos, pos);
                 sceVu0Normalize(key_direction, key_direction);
-                sceVu0ScaleVectorXYZ(key_direction, key_direction, pull_speed);
-                key_direction[1] += 2.5f;
+                sceVu0ScaleVectorXYZ(key_direction, key_direction,  pull_speed * dt);
+                key_direction[1] +=  2.5f * dt;
                 sceVu0AddVector(pos, pos, key_direction);
             } else {
                 std::snprintf(key_message, sizeof(key_message), dung_progtxt_gkey_get[LanguageCode], GetItemMessage(item_no));
@@ -1489,12 +1502,12 @@ void CPullItem::Step() {
 
         if (type == PULL_ITEM_STOLEN) {
             if (mgDistVector(collect_pos, pos) > 5.0f + pull_speed) {
-                pull_speed += pull_accel;
-                pull_speed += 0.2f;
+                pull_speed += pull_accel * dt;
+                pull_speed += 0.2f * dt;
                 sceVu0SubVector(stolen_direction, collect_pos, pos);
                 sceVu0Normalize(stolen_direction, stolen_direction);
-                sceVu0ScaleVectorXYZ(stolen_direction, stolen_direction, pull_speed);
-                stolen_direction[1] += 2.5f;
+                sceVu0ScaleVectorXYZ(stolen_direction, stolen_direction,  pull_speed * dt);
+                stolen_direction[1] +=  2.5f * dt;
                 sceVu0AddVector(pos, pos, stolen_direction);
             } else {
                 std::snprintf(stolen_message, sizeof(stolen_message), dung_progtxt_steal[LanguageCode], GetItemMessage(item_no));
@@ -1508,12 +1521,12 @@ void CPullItem::Step() {
 
         if (type == PULL_ITEM_WEAPON_EXP) {
             if (mgDistVector(collect_pos, pos) > 5.0f + pull_speed) {
-                pull_speed += pull_accel;
-                pull_speed += 0.2f;
+                pull_speed += pull_accel * dt;
+                pull_speed += 0.2f * dt;
                 sceVu0SubVector(exp_direction, collect_pos, pos);
                 sceVu0Normalize(exp_direction, exp_direction);
-                sceVu0ScaleVectorXYZ(exp_direction, exp_direction, pull_speed);
-                exp_direction[1] += 2.5f;
+                sceVu0ScaleVectorXYZ(exp_direction, exp_direction,  pull_speed * dt);
+                exp_direction[1] +=  2.5f * dt;
                 sceVu0AddVector(pos, pos, exp_direction);
             } else {
                 AddExpWeaponParam(exp, exp_param, item_no);
@@ -1623,27 +1636,19 @@ void CRoboVoiceSystem::StopVoice(int frames) {
 }
 
 void CRoboVoiceSystem::Step() {
-    CBattleCharaInfo *battle_info = {};
-    int               max_hp = {};
-    int               now_hp = {};
-    int               now_whp[2];
-    float             hp_ratio = {};
+    constexpr float long_play_threshold = 3600.0f;
     int               monster_count = {};
 
     if (status == ROBO_VOICE_OFF) {
         return;
     }
 
+    const float elapsed = event_clock::StepFraction();
     if (pause_time > 0) {
-        pause_time--;
+        pause_time = std::max(0.0f, pause_time - elapsed);
         return;
     }
 
-    battle_info = GetBattleCharaInfo();
-    max_hp = battle_info->GetMaxHp_i();
-    now_hp = battle_info->GetNowHp_i();
-    battle_info->GetNowWhp(0, now_whp);
-    hp_ratio = static_cast<float>(now_hp) / static_cast<float>(max_hp);
     int  healthy_voices[4] = {30, 40, 60, 160};
     int  injured_voices[3] = {80, 90, 190};
     int  low_hp_voices[5] = {100, 110, 120, 170, 220};
@@ -1652,16 +1657,20 @@ void CRoboVoiceSystem::Step() {
     int  crowded_voices[2] = {130, 200};
     int  critical_voices[4] = {120, 120, 220, 170};
     char voice_file[64];
-    play_time++;
+    play_time = std::min(long_play_threshold, play_time + elapsed);
 
     switch (status) {
         case ROBO_VOICE_WAIT:
-            wait_time--;
+            wait_time -= elapsed;
 
-            if (wait_time < 0) {
+            if (wait_time <= -1.0f) {
                 wait_time = 0;
 
                 if (voice_no == -1) {
+                    auto *battle_info = GetBattleCharaInfo();
+                    const int max_hp = battle_info->GetMaxHp_i();
+                    const int now_hp = battle_info->GetNowHp_i();
+                    const float hp_ratio = static_cast<float>(now_hp) / std::max(1, max_hp);
                     if (hp_ratio > 0.8f) {
                         SetStatus(healthy_voices[iRand(4)], 0);
                     }
@@ -1674,7 +1683,7 @@ void CRoboVoiceSystem::Step() {
                         SetStatus(low_hp_voices[iRand(5)], 0);
                     }
 
-                    if (iRand(100) % 4 == 0 && play_time >= 3600) {
+                    if (iRand(100) % 4 == 0 && play_time >= long_play_threshold) {
                         SetStatus(long_play_voices[iRand(3)], 0);
                     }
 

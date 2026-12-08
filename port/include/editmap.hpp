@@ -100,7 +100,7 @@ public:
     s32                                 grid_max{};                              /**< Number of slots in grid. */
     CEditGrid                          *grid[EDIT_MAP_GRID_MAX]{};               /**< River grids laid on the ground parts, or NULL. */
     s32                                 focus_parts{};                           /**< Slot number of the placed part drawn flashing, or -1. */
-    s32                                 frame{};                                 /**< Steps counted for the flashing of focus_parts. */
+    float                               frame{};                                 /**< Authored frames into the focused-part highlight pulse. */
     mgCObjectStack<CList<EMAP_MESSAGE>> message;                                 /**< Messages of the edit map. */
     s32                                 area_no{};                               /**< Georama area being built, copied from the scene, or -1. */
     s32                                 balance_weight[EDIT_MAP_BALANCE_MAX]{};  /**< Weight resting on each balance ground piece. */

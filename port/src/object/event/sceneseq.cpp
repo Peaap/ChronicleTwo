@@ -1,5 +1,9 @@
+#include "platform/native_60.hpp"
+#include "platform/replay_timing.hpp"
 #include "common.h"
 
+#include <algorithm>
+#include <climits>
 #include <cmath>
 #include <cstring>
 
@@ -18,6 +22,17 @@
 #include "scenesnd.hpp"
 #include "sound.hpp"
 #include "text/bounded.hpp"
+
+namespace {
+bool AdvanceSpline(C3DSpline &spline, float increment);
+
+int MotionDuration(int frames) {
+    if (frames > 0 && native60::StepFraction() < 1.0f) {
+        return frames <= INT_MAX / 2 ? frames * 2 : INT_MAX;
+    }
+    return frames;
+}
+} // namespace
 
 #define CONVERT_TO_PAL_FRAMES(frames)                    \
     if ((frames) > 0) {                                  \
@@ -457,6 +472,7 @@ void CCharaPas::Step(float *pos, float *angle) {
     }
 
     spline.GetNowXYZ(pos);
+    displayed_frame = spline.now_frame;
 
     if (spline.StepS() != 0) {
         end = 1;
@@ -592,6 +608,9 @@ static int scsPRDelay(_SEN_CMR_SEQ *node, CSceneCmrSeq *owner) {
  *
  */
 static int scsSetPos(_SEN_CMR_SEQ *node, CSceneCmrSeq *owner) {
+    if (replay_timing::TracesEventCamera() && replay_timing::Elapsed() >= 0) {
+        std::fprintf(stderr, "timing cut %d eye\n", replay_timing::Elapsed());
+    }
     float delta[4];
     float direction[4];
     float eye_flat[4];
@@ -619,6 +638,9 @@ static int scsSetPos(_SEN_CMR_SEQ *node, CSceneCmrSeq *owner) {
  *
  */
 static int scsSetRef(_SEN_CMR_SEQ *node, CSceneCmrSeq *owner) {
+    if (replay_timing::TracesEventCamera() && replay_timing::Elapsed() >= 0) {
+        std::fprintf(stderr, "timing cut %d target\n", replay_timing::Elapsed());
+    }
     float delta[4];
     float direction[4];
     float eye_flat[4];
@@ -761,6 +783,17 @@ static int scsMove2(_SEN_CMR_SEQ *node, CSceneCmrSeq *owner) {
     float ref_delta[4];
     int   ended = {};
     int   moved = {};
+    const bool native = native60::StepFraction() < 1.0f;
+    const bool between = native && owner->pr_cnt % 2 != 0;
+    const int count = native ? (owner->pr_cnt + 1) / 2 : owner->pr_cnt;
+    const float fraction = native ? 0.5f : 1.0f;
+    const auto move = [&](const float *eye_speed, const float *target_speed) {
+        for (int axis = 0; axis < 3; ++axis) {
+            owner->pos[axis] += eye_speed[axis] * fraction;
+            owner->ref[axis] += target_speed[axis] * fraction;
+        }
+        owner->pos[3] = owner->ref[3] = 1.0f;
+    };
 
     if (node->mode == SCENE_SEQ_EASE_IN_OUT) {
         ended = owner->ease_frame;
@@ -768,7 +801,11 @@ static int scsMove2(_SEN_CMR_SEQ *node, CSceneCmrSeq *owner) {
         ended = owner->ease_frame / 2;
     }
 
-    if (owner->pr_cnt >= node->frame + ended) {
+    if (count >= node->frame + ended) {
+        if (between) {
+            ++owner->pr_cnt;
+            return SCENE_SEQ_WAIT;
+        }
         owner->pr_cnt = 0;
         return 0;
     }
@@ -796,33 +833,28 @@ static int scsMove2(_SEN_CMR_SEQ *node, CSceneCmrSeq *owner) {
     } else {
         moved = 0;
 
-        if (owner->pr_cnt < owner->ease_frame &&
+        if (count < owner->ease_frame &&
             (node->mode == SCENE_SEQ_EASE_IN_OUT || node->mode == SCENE_SEQ_EASE_IN)) {
-            sceVu0AddVector(owner->pos_ease_spd, owner->pos_ease_spd, owner->pos_ease_acc);
-            sceVu0AddVector(owner->ref_ease_spd, owner->ref_ease_spd, owner->ref_ease_acc);
-            sceVu0AddVector(owner->pos, owner->pos, owner->pos_ease_spd);
-            owner->pos[3] = 1.0f;
-            sceVu0AddVector(owner->ref, owner->ref, owner->ref_ease_spd);
+            if (!native || between) {
+                sceVu0AddVector(owner->pos_ease_spd, owner->pos_ease_spd, owner->pos_ease_acc);
+                sceVu0AddVector(owner->ref_ease_spd, owner->ref_ease_spd, owner->ref_ease_acc);
+            }
+            move(owner->pos_ease_spd, owner->ref_ease_spd);
             moved = 1;
-            owner->ref[3] = 1.0f;
         }
 
-        if ((node->mode == SCENE_SEQ_EASE_OUT && owner->pr_cnt >= node->frame - owner->ease_frame / 2) ||
-            (node->mode == SCENE_SEQ_EASE_IN_OUT && owner->pr_cnt >= node->frame)) {
-            sceVu0SubVector(owner->pos_ease_spd, owner->pos_ease_spd, owner->pos_ease_acc);
-            sceVu0SubVector(owner->ref_ease_spd, owner->ref_ease_spd, owner->ref_ease_acc);
-            sceVu0AddVector(owner->pos, owner->pos, owner->pos_ease_spd);
-            owner->pos[3] = 1.0f;
-            sceVu0AddVector(owner->ref, owner->ref, owner->ref_ease_spd);
+        if ((node->mode == SCENE_SEQ_EASE_OUT && count >= node->frame - owner->ease_frame / 2) ||
+            (node->mode == SCENE_SEQ_EASE_IN_OUT && count >= node->frame)) {
+            if (!native || between) {
+                sceVu0SubVector(owner->pos_ease_spd, owner->pos_ease_spd, owner->pos_ease_acc);
+                sceVu0SubVector(owner->ref_ease_spd, owner->ref_ease_spd, owner->ref_ease_acc);
+            }
+            move(owner->pos_ease_spd, owner->ref_ease_spd);
             moved = 1;
-            owner->ref[3] = 1.0f;
         }
 
         if (moved == 0) {
-            sceVu0AddVector(owner->pos, owner->pos, owner->pos_spd);
-            owner->pos[3] = 1.0f;
-            sceVu0AddVector(owner->ref, owner->ref, owner->ref_spd);
-            owner->ref[3] = 1.0f;
+            move(owner->pos_spd, owner->ref_spd);
         }
     }
 
@@ -1263,9 +1295,15 @@ static int scsStartPas(_SEN_CMR_SEQ *seq, CSceneCmrSeq *owner) {
     if (owner->pr_cnt <= 0) {
         owner->pas.Setup();
         owner->pas.Run();
-        owner->pr_cnt = 1;
     }
 
+    const bool midpoint = native60::StepFraction() < 1.0f && owner->pr_cnt == 1;
+    owner->pr_cnt = midpoint ? 2 : 1;
+    if (midpoint) {
+        owner->pas.pos_spline.SampleBetweenDistanceSteps(owner->pos);
+        owner->pas.ref_spline.SampleBetweenDistanceSteps(owner->ref);
+        return SCENE_SEQ_WAIT;
+    }
     owner->pas.Step(eye_point, look_point);
     sceVu0SubVector(owner->pos_vel, eye_point, owner->pos);
     sceVu0SubVector(owner->ref_vel, look_point, owner->ref);
@@ -1416,12 +1454,47 @@ static int scsQuakeDelay(_SEN_CMR_SEQ *seq, CSceneCmrSeq *owner) {
     return 1;
 }
 
+static int StepNativeCameraShake(const _SEN_CMR_SEQ *seq, CSceneCmrSeq *owner, bool focus_only) {
+    const int duration = MotionDuration(seq->frame);
+    if (duration >= 0 && owner->quake_cnt >= duration) {
+        owner->quake = 0;
+        owner->quake_cnt = 0;
+        return SCENE_SEQ_NEXT;
+    }
+
+    owner->quake = 1;
+    sceVu0CopyVector(owner->quake_pos, owner->pos);
+    sceVu0CopyVector(owner->quake_ref, owner->ref);
+
+    // Original shake cycles last two or four authored frames. Evaluate the
+    // same frequency at field time so the intermediate sample also moves.
+    const int period_fields = focus_only ? 4 : 8;
+    const float phase = TWO_PI * static_cast<float>(owner->quake_cnt % period_fields) / period_fields;
+    const float envelope = duration < 0 ? 1.0f : 1.0f - static_cast<float>(owner->quake_cnt) / duration;
+    const float strength = std::cos(phase) * envelope;
+    for (int axis = 0; axis < 3; ++axis) {
+        const float offset = seq->vec0[axis] * strength;
+        owner->ref[axis] += offset;
+        if (!focus_only) {
+            owner->pos[axis] += offset;
+        }
+    }
+    ++owner->quake_cnt;
+    if (duration < 0) {
+        owner->quake_cnt %= period_fields;
+    }
+    return SCENE_SEQ_WAIT;
+}
+
 /**
  *
  * Shakes the camera eye and focus, optionally reducing its amplitude over time.
  *
  */
 static int scsQuake(_SEN_CMR_SEQ *seq, CSceneCmrSeq *owner) {
+    if (native60::StepFraction() < 1.0f) {
+        return StepNativeCameraShake(seq, owner, false);
+    }
     float amplitude[4];
 
     if (seq->frame <= -1) {
@@ -1476,6 +1549,9 @@ static int scsQuake(_SEN_CMR_SEQ *seq, CSceneCmrSeq *owner) {
  *
  */
 static int scsQuake2(_SEN_CMR_SEQ *node, CSceneCmrSeq *owner) {
+    if (native60::StepFraction() < 1.0f) {
+        return StepNativeCameraShake(node, owner, true);
+    }
     if (node->frame <= -1) {
         owner->quake = 1;
         sceVu0CopyVector(owner->quake_amp, node->vec0);
@@ -1897,11 +1973,11 @@ void CSceneCmrSeq::Play() {
 
             if (frame != nullptr) {
                 frame->GetLWMatrix(frame_matrix);
+                frame->GetWorldPosition0(frame_pos);
                 frame_matrix[3][3] = 1.0f;
                 frame_matrix[3][2] = 0.0f;
                 frame_matrix[3][1] = 0.0f;
                 frame_matrix[3][0] = 0.0f;
-                frame->GetWorldPosition0(frame_pos);
             }
 
             sceVu0ApplyMatrix(ref, frame_matrix, sync_ofs);
@@ -2077,7 +2153,7 @@ void CSceneCmrSeq::PRDelay(int frames) {
         }
 
         command->cmd = SCENE_CMR_CMD_PR_DELAY;
-        command->frame = frames;
+        command->frame = MotionDuration(frames);
     }
 }
 
@@ -2113,7 +2189,7 @@ void CSceneCmrSeq::Move(float *eye_pos, float *ref_pos, int frames) {
         node->cmd = SCENE_CMR_CMD_MOVE;
         sceVu0CopyVector(node->vec0, eye_pos);
         sceVu0CopyVector(node->vec1, ref_pos);
-        node->frame = frames;
+        node->frame = MotionDuration(frames);
     }
 }
 
@@ -2142,7 +2218,7 @@ void CSceneCmrSeq::MoveRef(float *ref_pos, int frames) {
         CONVERT_TO_PAL_FRAMES(frames);
         node->cmd = SCENE_CMR_CMD_MOVE_REF;
         sceVu0CopyVector(node->vec1, ref_pos);
-        node->frame = frames;
+        node->frame = MotionDuration(frames);
     }
 }
 
@@ -2155,7 +2231,7 @@ void CSceneCmrSeq::MovePos(float *eye_pos, int frames) {
         CONVERT_TO_PAL_FRAMES(frames);
         node->cmd = SCENE_CMR_CMD_MOVE_POS;
         sceVu0CopyVector(node->vec0, eye_pos);
-        node->frame = frames;
+        node->frame = MotionDuration(frames);
     }
 }
 
@@ -2212,8 +2288,8 @@ void CSceneCmrSeq::PRSlowing(float rate, int frames) {
     if (node != nullptr) {
         CONVERT_TO_PAL_FRAMES(frames);
         node->cmd = SCENE_CMR_CMD_PR_SLOWING;
-        node->value = rate;
-        node->mode = frames;
+        node->value = rate > 0.0f ? std::pow(rate, native60::StepFraction()) : rate;
+        node->mode = MotionDuration(frames);
     }
 }
 
@@ -2246,7 +2322,7 @@ void CSceneCmrSeq::AHDDelay(int frames) {
         }
 
         command->cmd = SCENE_CMR_CMD_AHD_DELAY;
-        command->frame = frames;
+        command->frame = MotionDuration(frames);
     }
 }
 
@@ -2303,7 +2379,7 @@ void CSceneCmrSeq::MoveAHD(float new_angle, float new_height, float new_dist, in
         node->vec0[0] = new_angle;
         node->vec0[1] = new_height;
         node->vec0[2] = new_dist;
-        node->frame = frames;
+        node->frame = MotionDuration(frames);
     }
 }
 
@@ -2319,7 +2395,7 @@ void CSceneCmrSeq::MoveAHD2(float new_angle, float new_height, float new_dist, i
         node->vec0[0] = new_angle;
         node->vec0[1] = new_height;
         node->vec0[2] = new_dist;
-        node->frame = frames;
+        node->frame = MotionDuration(frames);
         node->mode = param34;
         node->ease_rate = param38;
     }
@@ -2341,8 +2417,8 @@ void CSceneCmrSeq::AHDSlowing(float rate, int frames) {
     if (node != nullptr) {
         CONVERT_TO_PAL_FRAMES(frames);
         node->cmd = SCENE_CMR_CMD_AHD_SLOWING;
-        node->value = rate;
-        node->mode = frames;
+        node->value = rate > 0.0f ? std::pow(rate, native60::StepFraction()) : rate;
+        node->mode = MotionDuration(frames);
     }
 }
 
@@ -2375,7 +2451,7 @@ void CSceneCmrSeq::FadeDelay(int frames) {
         }
 
         command->cmd = SCENE_CMR_CMD_FADE_DELAY;
-        command->frame = frames;
+        command->frame = MotionDuration(frames);
     }
 }
 
@@ -2430,7 +2506,7 @@ void CSceneCmrSeq::QuakeDelay(int frames) {
         }
 
         command->cmd = SCENE_CMR_CMD_QUAKE_DELAY;
-        command->frame = frames;
+        command->frame = MotionDuration(frames);
     }
 }
 
@@ -2480,7 +2556,7 @@ void CSceneCmrSeq::CharaDelay(int frames) {
         }
 
         command->cmd = SCENE_CMR_CMD_CHARA_DELAY;
-        command->frame = frames;
+        command->frame = MotionDuration(frames);
     }
 }
 
@@ -2494,7 +2570,7 @@ void CSceneCmrSeq::CharaAttach(int kind, float factor, int frames) {
         node->cmd = SCENE_CMR_CMD_CHARA_ATTACH;
         node->frame = kind;
         node->dist = factor;
-        node->attach_frame = frames;
+        node->attach_frame = MotionDuration(frames);
     }
 }
 
@@ -2720,7 +2796,6 @@ static int scsAddPas(_SEN_OBJ_SEQ *seq, CSceneObjSeq *owner) {
  *
  */
 static int scsStartPas(_SEN_OBJ_SEQ *seq, CSceneObjSeq *owner) {
-    float     previous_pos[4];
     mgVu0FBOX box{};
     CCPoly    polys[128];
     float     from[4];
@@ -2731,11 +2806,30 @@ static int scsStartPas(_SEN_OBJ_SEQ *seq, CSceneObjSeq *owner) {
     if (owner->pos_cnt <= 0) {
         owner->pas.Setup();
         owner->pas.Run();
-        owner->pos_cnt = 1;
     }
 
-    sceVu0CopyVector(previous_pos, owner->pos);
-    owner->pas.Step(owner->pos, &owner->rot[1]);
+    const bool midpoint = native60::StepFraction() < 1.0f && owner->pos_cnt == 1 && owner->pas.spline.key_num >= 2;
+    owner->pos_cnt = midpoint ? 2 : 1;
+    if (midpoint) {
+        auto sample = owner->pas.spline;
+        const float next = std::min(sample.now_frame, static_cast<float>(sample.key[sample.key_num - 1].frame));
+        const float frame = (owner->pas.displayed_frame + next) * 0.5f;
+        sample.now_key = 0;
+        sample.now_frame = 0.0f;
+        AdvanceSpline(sample, frame);
+        sample.GetNowXYZ(owner->pos);
+        if (sample.now_key < sample.key_num - 1) {
+            const auto &key = sample.key[sample.now_key];
+            const float t = (sample.now_frame - key.frame) / key.length;
+            const float dx = (3.0f * key.a[0] * t + 2.0f * key.b[0]) * t + key.c[0];
+            const float dz = (3.0f * key.a[2] * t + 2.0f * key.b[2]) * t + key.c[2];
+            if (dx != 0.0f || dz != 0.0f) {
+                owner->rot[1] = atan2f(dx, dz);
+            }
+        }
+    } else {
+        owner->pas.Step(owner->pos, &owner->rot[1]);
+    }
 
     if (seq->frame == 1) {
         box.max[0] = 10.0f + owner->pos[0];
@@ -2788,8 +2882,10 @@ static int scsJump(_SEN_OBJ_SEQ *seq, CSceneObjSeq *owner) {
     }
 
     owner->pos_cnt = elapsed + 1;
-    CalcPosParabolicJump(owner->pos, owner->jump_start, owner->jump_end, seq->value, (float) seq->sub_frame,
-                         (float) owner->pos_cnt);
+    const float duration = static_cast<float>(seq->jump_duration);
+    const float progress = static_cast<float>(owner->pos_cnt) / seq->sub_frame;
+    CalcPosParabolicJump(owner->pos, owner->jump_start, owner->jump_end, seq->value, duration,
+                         progress * duration);
     return 1;
 }
 
@@ -3420,6 +3516,9 @@ static int scsSeDelay(_SEN_OBJ_SEQ *seq, CSceneObjSeq *owner) {
  *
  */
 static int scsSePlay(_SEN_OBJ_SEQ *seq, CSceneObjSeq *owner) {
+    if (replay_timing::TracesEventCamera() && replay_timing::Elapsed() >= 0) {
+        std::fprintf(stderr, "timing cue %d sound %d %d\n", replay_timing::Elapsed(), seq->no, seq->se_no);
+    }
     sndSePlay(seq->no, seq->se_no, 0);
     return 0;
 }
@@ -3755,8 +3854,7 @@ void CSceneObjSeq::Play() {
 
         EventObjHandleMother.GetRot(eoh_no, rot);
 
-        for (lane = 0; lane < 7; lane++) {
-
+        for (lane = 0; lane < SCENE_OBJ_TRACK_NUM; lane++) {
             switch (lane) {
                 case 0:
                     head = &pos_seq;
@@ -3831,7 +3929,7 @@ void CSceneObjSeq::PosDelay(int frames) {
         }
 
         command->cmd = SCENE_OBJ_CMD_POS_DELAY;
-        command->frame = frames;
+        command->frame = MotionDuration(frames);
     }
 }
 
@@ -3855,7 +3953,7 @@ void CSceneObjSeq::Move(float *dest, int frames, int mode) {
         CONVERT_TO_PAL_FRAMES(frames);
         node->cmd = SCENE_OBJ_CMD_MOVE;
         sceVu0CopyVector(node->vec, dest);
-        node->frame = frames;
+        node->frame = MotionDuration(frames);
         node->mode = mode;
     }
 }
@@ -3869,7 +3967,7 @@ void CSceneObjSeq::Move2(float *dest, int frames, int mode, float param28) {
         CONVERT_TO_PAL_FRAMES(frames);
         node->cmd = SCENE_OBJ_CMD_MOVE2;
         sceVu0CopyVector(node->vec, dest);
-        node->frame = frames;
+        node->frame = MotionDuration(frames);
         node->mode = mode;
         node->ease_rate = param28;
     }
@@ -3939,7 +4037,8 @@ void CSceneObjSeq::Jump(float *dest, float height, int frames) {
         node->cmd = SCENE_OBJ_CMD_JUMP;
         sceVu0CopyVector(node->vec, dest);
         node->value = height;
-        node->sub_frame = frames;
+        node->jump_duration = frames;
+        node->sub_frame = MotionDuration(frames);
     }
 }
 
@@ -3951,8 +4050,8 @@ void CSceneObjSeq::AddPos(float *offset, int frames) {
     if (node != nullptr) {
         CONVERT_TO_PAL_FRAMES(frames);
         node->cmd = SCENE_OBJ_CMD_ADD_POS;
-        sceVu0CopyVector(node->vec, offset);
-        node->frame = frames;
+        sceVu0ScaleVectorXYZ(node->vec, offset, native60::StepFraction());
+        node->frame = MotionDuration(frames);
     }
 }
 
@@ -3965,7 +4064,7 @@ void CSceneObjSeq::AttachCamera(float value, int frames) {
         CONVERT_TO_PAL_FRAMES(frames);
         node->cmd = SCENE_OBJ_CMD_ATTACH_CAMERA;
         node->value = value;
-        node->sub_frame = frames;
+        node->sub_frame = MotionDuration(frames);
     }
 }
 
@@ -3982,7 +4081,7 @@ void CSceneObjSeq::RotDelay(int frames) {
         }
 
         command->cmd = SCENE_OBJ_CMD_ROT_DELAY;
-        command->frame = frames;
+        command->frame = MotionDuration(frames);
     }
 }
 
@@ -4006,7 +4105,7 @@ void CSceneObjSeq::Rotation(float *target, int frames) {
         CONVERT_TO_PAL_FRAMES(frames);
         node->cmd = SCENE_OBJ_CMD_ROTATION;
         sceVu0CopyVector(node->vec, target);
-        node->frame = frames;
+        node->frame = MotionDuration(frames);
     }
 }
 
@@ -4019,7 +4118,7 @@ void CSceneObjSeq::Rotation2(float *target, int frames, int mode, float param28)
         CONVERT_TO_PAL_FRAMES(frames);
         node->cmd = SCENE_OBJ_CMD_ROTATION2;
         sceVu0CopyVector(node->vec, target);
-        node->frame = frames;
+        node->frame = MotionDuration(frames);
         node->mode = mode;
         node->ease_rate = param28;
     }
@@ -4034,7 +4133,7 @@ void CSceneObjSeq::Reference(float *ref, int frames) {
         CONVERT_TO_PAL_FRAMES(frames);
         node->cmd = SCENE_OBJ_CMD_REFERENCE;
         sceVu0CopyVector(node->vec, ref);
-        node->frame = frames;
+        node->frame = MotionDuration(frames);
     }
 }
 
@@ -4051,7 +4150,7 @@ void CSceneObjSeq::MotionDelay(int frames) {
         }
 
         command->cmd = SCENE_OBJ_CMD_MOTION_DELAY;
-        command->frame = frames;
+        command->frame = MotionDuration(frames);
     }
 }
 
@@ -4150,7 +4249,7 @@ void CSceneObjSeq::TexAnimeDelay(int frames) {
         }
 
         command->cmd = SCENE_OBJ_CMD_TEX_ANIME_DELAY;
-        command->frame = frames;
+        command->frame = MotionDuration(frames);
     }
 }
 
@@ -4167,7 +4266,7 @@ void CSceneObjSeq::ColorDelay(int frames) {
         }
 
         command->cmd = SCENE_OBJ_CMD_COLOR_DELAY;
-        command->frame = frames;
+        command->frame = MotionDuration(frames);
     }
 }
 
@@ -4180,7 +4279,7 @@ void CSceneObjSeq::SetColor(float *color, int frames) {
         CONVERT_TO_PAL_FRAMES(frames);
         node->cmd = SCENE_OBJ_CMD_SET_COLOR;
         sceVu0CopyVector(node->vec, color);
-        node->frame = frames;
+        node->frame = MotionDuration(frames);
     }
 }
 
@@ -4197,7 +4296,7 @@ void CSceneObjSeq::ScaleDelay(int frames) {
         }
 
         command->cmd = SCENE_OBJ_CMD_SCALE_DELAY;
-        command->frame = frames;
+        command->frame = MotionDuration(frames);
     }
 }
 
@@ -4210,7 +4309,7 @@ void CSceneObjSeq::SetScale(float *scale, int frames) {
         CONVERT_TO_PAL_FRAMES(frames);
         node->cmd = SCENE_OBJ_CMD_SET_SCALE;
         sceVu0CopyVector(node->vec, scale);
-        node->frame = frames;
+        node->frame = MotionDuration(frames);
     }
 }
 
@@ -4227,7 +4326,7 @@ void CSceneObjSeq::SeDelay(int frames) {
         }
 
         command->cmd = SCENE_OBJ_CMD_SE_DELAY;
-        command->frame = frames;
+        command->frame = MotionDuration(frames);
     }
 }
 
@@ -4317,4 +4416,20 @@ int C3DSpline::StepS() {
             return 0;
         }
     }
+}
+
+void C3DSpline::SampleBetweenDistanceSteps(float *out) const {
+    if (key_num < 2 || speed <= 0.0f || now_key == key_num - 1) {
+        for (int axis = 0; axis < 3; ++axis) {
+            out[axis] = now_pos[axis];
+        }
+        out[3] = 1.0f;
+        return;
+    }
+    auto next = *this;
+    next.StepS();
+    const float next_frame = next.now_key == key_num - 1 ? key[next.now_key].frame : next.now_frame;
+    auto midpoint = *this;
+    AdvanceSpline(midpoint, (next_frame - now_frame) * 0.5f);
+    midpoint.GetNowXYZ(out);
 }

@@ -1,3 +1,4 @@
+#include "platform/event_clock.hpp"
 #include "common.h"
 
 #include <algorithm>
@@ -16,6 +17,7 @@
 #include "water.hpp"
 
 void CFireRaster::Step() {
+    const float step = event_clock::StepFraction();
     FireRasterParticle *free_slot = nullptr;
     int                 i = 0;
     FireRasterParticle *particle_slot = {};
@@ -29,14 +31,22 @@ void CFireRaster::Step() {
         } else if (particle_slot->time >= particle_slot->life) {
             memset(particle_slot, 0, sizeof(FireRasterParticle));
         } else {
-            particle_slot->position[1] += 1.2f;
-            particle_slot->position[0] = 10.0f * sinf(PI * (static_cast<float>(particle_slot->time + i * 2) / 10.0f));
-            particle_slot->position[2] = 10.0f * sinf(PI * (static_cast<float>(particle_slot->time + i * 2 + 10) / 8.0f));
-            particle_slot->size -= 0.1f;
-            particle_slot->time++;
+            particle_slot->position[1] += 1.2f * step;
+            particle_slot->time += step;
+            const float phase = particle_slot->time - 1.0f + i * 2;
+            particle_slot->position[0] = 10.0f * sinf(PI * (phase / 10.0f));
+            particle_slot->position[2] = 10.0f * sinf(PI * ((phase + 10.0f) / 8.0f));
+            particle_slot->size -= 0.1f * step;
         }
     }
 
+    emission_time += step;
+    if (emission_time < 1.0f) {
+        return;
+    }
+
+    // Missed emissions while the pool is full are discarded.
+    emission_time -= 1.0f;
     if (free_slot != nullptr) {
         mgZeroVectorW(free_slot->position);
         free_slot->size = 13.0f;
@@ -194,6 +204,7 @@ void CFireRaster::Draw(sceVu0FVECTOR position, float *scale) {
 }
 
 void CFireRaster::Initialize() {
+    emission_time = 0.0f;
     int index = 0;
 
     do {
@@ -239,7 +250,10 @@ void CWater::Hamon() {
         return;
     }
     second_grid = !second_grid;
-    const float coefficient = speed * speed;
+    const float fraction = event_clock::StepFraction();
+    const float step_speed = speed * fraction;
+    const float coefficient = step_speed * step_speed;
+    const float step_damping = fraction == 1.0f ? damping : (1.0f - std::sqrt(std::max(0.0f, 1.0f - 2.0f * damping))) * 0.5f;
     const float center_coefficient = 2.0f * (1.0f - 2.0f * coefficient);
     const auto  row_count = static_cast<std::size_t>(rows);
     const auto  column_count = static_cast<std::size_t>(columns);
@@ -250,7 +264,7 @@ void CWater::Hamon() {
             float       new_height = (current[index - 1] + current[index + 1] + current[index + column_count]) + current[index - column_count];
             new_height *= coefficient;
             new_height += center_coefficient * current[index] - old_height;
-            next[index] = new_height - damping * (new_height - old_height);
+            next[index] = new_height - step_damping * (new_height - old_height);
         }
     }
 }
@@ -270,6 +284,15 @@ void CWater::Shake(int x, int z, float amount) {
     z = std::clamp(z % columns, 1, columns - 2);
     const auto index = static_cast<std::size_t>(x) * static_cast<std::size_t>(columns) + static_cast<std::size_t>(z);
     values[index] += amount;
+    // The two height grids encode velocity as a difference over one step.
+    // Preserve an instantaneous displacement and its original impulse.
+    const float fraction = event_clock::StepFraction();
+    if (fraction != 1.0f) {
+        auto previous = Grid(!second_grid);
+        if (previous.size() == values.size()) {
+            previous[index] += amount * (1.0f - fraction);
+        }
+    }
 }
 
 void CWaterFrame::Shake(float x, float z, float height_change) {

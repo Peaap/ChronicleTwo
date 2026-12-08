@@ -104,6 +104,8 @@ public:
     int  get[4]{};     /**< Texel x, y, width and height of the part of the texture that the image shows. */
     int  put[4]{};     /**< Screen x, y, width and height at which the image is drawn. */
     int  anime[4]{};   /**< Running animation (EVENT_SPRITE_ANIME) and its target values and frames left. */
+    float anime_origin[2]{}; /**< Starting screen position or opacity for the current animation. */
+    float anime_elapsed{};   /**< Authored frames elapsed during the current animation. */
 
     /**
      *
@@ -213,7 +215,7 @@ public:
     void Init();
 };
 
-STATIC_ASSERT(sizeof(CEventSprite) == 0x88);
+STATIC_ASSERT(sizeof(CEventSprite) == 0x94);
 
 /**
  *
@@ -342,7 +344,7 @@ public:
     void Init();
 };
 
-STATIC_ASSERT(sizeof(CEventSpriteMother) == 0x440);
+STATIC_ASSERT(sizeof(CEventSpriteMother) == 0x4A0);
 
 /**
  *
@@ -370,6 +372,11 @@ enum EVENT_SPRITE2_TYPE {
  * Sprite that an event script places on screen or in the world, scaled, turned and coloured.
  *
  */
+enum class EventSpriteLabel : unsigned char {
+    None, SphedaRepaired, SphedaOffCourse, SphedaMapHelp, SphedaClear, SphedaTotalScore, SphedaPoints,
+    SphedaPlus, SphedaNiceShot, SphedaHole, DungeonVictory, Digit0 = 32,
+};
+
 class CEventSprite2 {
 public:
     int           draw_flag{};      /**< Draw pass in which the sprite is drawn (EVENT_SPRITE2_DRAW). */
@@ -388,6 +395,7 @@ public:
     int           uv_h{};           /**< Texel height of the part of the texture that the sprite shows. */
     float         scale_x{};        /**< Horizontal scale of the sprite. */
     float         scale_y{};        /**< Vertical scale of the sprite. */
+    EventSpriteLabel text_label{};  /**< Localized lettering replacing an optional baked sprite. */
 
     /**
      *

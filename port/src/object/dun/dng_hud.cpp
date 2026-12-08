@@ -1,4 +1,8 @@
 #include "common.h"
+#include "platform/event_clock.hpp"
+
+#include <algorithm>
+#include <cmath>
 #include "mw_runtime.h"
 
 #include <cmath>
@@ -22,6 +26,8 @@
 #include "font.hpp"
 #include "mainloop.hpp"
 #include "maintex.hpp"
+#include "platform/config.hpp"
+#include "text/lettering.hpp"
 #include "mapload.hpp"
 #include "menucommon.hpp"
 #include "mg_drawenv.hpp"
@@ -61,6 +67,32 @@ void CLevelupInfo::SetLevelUpInfo(int screen_x, int screen_y, int source, int va
     unk_34 = value;
 }
 
+namespace {
+bool DrawLevelUpText(CPreSprite &sprite, int x, int y, int width, int height, int alpha) {
+    constexpr std::string_view words[] = {"Level Up!", "Level Up!", "Niveau + !", "Level hoch!", "Aumento Livello!",
+                                          "¡Subes nivel!", "¡Subes nivel!"};
+    if (!ConfigGet().font_sharp || LanguageCode < 0 || LanguageCode >= static_cast<int>(std::size(words))) {
+        return false;
+    }
+    static constexpr dc2::text::LetteringStyle style{
+        .typeface = dc2::font::Typeface::Menu, .rim = 0.5f, .shadow_x = 0.4f, .shadow_y = 0.5f,
+        .shadow_floor = 0.8f, .fill = 244.0f, .dark = {12.0f, 18.0f, 13.0f},
+    };
+    const auto word = words[LanguageCode];
+    if (!dc2::text::HasLetteringGlyphs(style.typeface, word)) {
+        return false;
+    }
+    sprite.Color(0x67, 0x80, 0x6E, alpha);
+    const float em = height * 0.94f;
+    const float advance = dc2::text::LetteringAdvance(style.typeface, word);
+    const float em_x = advance > 0.0f ? std::min(em, (width - 1.0f) / advance) : em;
+    const bool drawn = dc2::text::DrawLettering(sprite, style, word, x + width * 0.5f, y + height * 0.79f,
+                                              em_x, em, 1.0f, 1.0f, dc2::text::LetteringAlign::InkCentre);
+    sprite.Color(0x80, 0x80, 0x80, alpha);
+    return drawn;
+}
+} // namespace
+
 void CLevelupInfo::Draw() {
     int i = {};
 
@@ -72,26 +104,31 @@ void CLevelupInfo::Draw() {
         sprite.Begin(MG_PRIM_SPRITE);
         sprite.Texture(TEX_SystenFrame);
 
+        const auto label = [&](int left, int top, int w, int h, int alpha) {
+            if (!DrawLevelUpText(sprite, left, top, w, h, alpha)) {
+                sprite.SetIStretch(left, top, w, h, 0, 0xA2, 70, 12);
+            }
+        };
+
         switch (phase) {
             case LEVELUP_INFO_PHASE_APPEAR: {
                 int rise = fptosi(32.0f * sinf((PI + HALF_PI) * progress - HALF_PI));
                 sprite.Color(0x80, 0x80, 0x80, fptosi(128.0f * progress));
-                sprite.SetIRect(x, y - rise, 70, 12, 0, 0xA2);
+                label(x, y - rise, 70, 12, fptosi(128.0f * progress));
                 sprite.SetIRect(x - 0x10, y - rise - 3, 0x10, 0x10, 0x30, 0x40);
                 break;
             }
             case LEVELUP_INFO_PHASE_FLASH: {
                 float pulse = {};
                 sprite.Color(0x80, 0x80, 0x80, 0x80);
-                sprite.SetIRect(x, y, 70, 12, 0, 0xA2);
+                label(x, y, 70, 12, 0x80);
                 sprite.SetIRect(x - 0x10, y - 3, 0x10, 0x10, 0x30, 0x40);
                 pulse = sinf(PI * progress);
                 sprite.SetAlphaBlend(MG_ALPHA_BLEND_ADD);
                 sprite.Color(0x80, 0x80, 0x80, fptosi(32.0f * pulse));
 
                 for (i = 0; i < 4; i++) {
-                    sprite.SetIStretch(x - i, y - i, i * 2 + 70, i * 2 + 12, 0,
-                                       0xA2, 70, 12);
+                    label(x - i, y - i, i * 2 + 70, i * 2 + 12, fptosi(32.0f * pulse));
                     sprite.SetIStretch(x - i - 0x10, y - i - 3, i * 2 + 0x10, i * 2 + 0x10, 0x30,
                                        0x40, 0x10, 0x10);
                 }
@@ -100,14 +137,14 @@ void CLevelupInfo::Draw() {
             }
             case LEVELUP_INFO_PHASE_HOLD:
                 sprite.Color(0x80, 0x80, 0x80, 0x80);
-                sprite.SetIRect(x, y, 70, 12, 0, 0xA2);
+                label(x, y, 70, 12, 0x80);
                 sprite.SetIRect(x - 0x10, y - 3, 0x10, 0x10, 0x30, 0x40);
                 break;
             case LEVELUP_INFO_PHASE_FADE:
 
                 sinf((PI + HALF_PI) * progress - HALF_PI);
                 sprite.Color(0x80, 0x80, 0x80, 0x80 - fptosi(128.0f * progress));
-                sprite.SetIRect(x, y, 70, 12, 0, 0xA2);
+                label(x, y, 70, 12, 0x80 - fptosi(128.0f * progress));
                 sprite.SetIRect(x - 0x10, y - 3, 0x10, 0x10, 0x30, 0x40);
                 break;
         }
@@ -117,13 +154,14 @@ void CLevelupInfo::Draw() {
 }
 
 void CLevelupInfo::Step() {
+    const float delta = 0.1f * event_clock::StepFraction();
     if (phase != LEVELUP_INFO_PHASE_NONE) {
         switch (phase) {
             case LEVELUP_INFO_PHASE_APPEAR:
             case LEVELUP_INFO_PHASE_FLASH:
             case LEVELUP_INFO_PHASE_HOLD:
-                if (progress < 0.9f) {
-                    progress += 0.1f;
+                if (progress + delta < 1.0f - 0.00001f) {
+                    progress += delta;
                 } else {
                     progress = 0.0f;
                     phase += 1;
@@ -131,8 +169,8 @@ void CLevelupInfo::Step() {
 
                 break;
             case LEVELUP_INFO_PHASE_FADE:
-                if (progress < 0.9f) {
-                    progress += 0.1f;
+                if (progress + delta < 1.0f - 0.00001f) {
+                    progress += delta;
                 } else {
                     phase = LEVELUP_INFO_PHASE_NONE;
                 }
@@ -186,7 +224,7 @@ void CPiyori::Draw() {
 
     int   i = {};
     int   alpha = {};
-    int   draw_time = {};
+    float draw_time = {};
     float draw_angle = {};
     float draw_radius = {};
 
@@ -199,7 +237,7 @@ void CPiyori::Draw() {
         draw_angle = this->circle_angle;
 
         if (draw_time < 16) {
-            alpha = draw_time * 8;
+            alpha = static_cast<int>(draw_time * 8.0f);
 
             draw_radius = this->radius / 24.0 * draw_time;
         }
@@ -245,15 +283,16 @@ void CPiyori::Step() {
     float pan = {};
     int   i = {};
 
+    const float elapsed = event_clock::StepFraction();
     if (target != nullptr) {
-        time -= 1;
+        time -= elapsed;
 
         if (time <= 0) {
             target = nullptr;
             return;
         }
 
-        se_wait -= 1;
+        se_wait -= elapsed;
 
         if (se_wait <= 0) {
             target->GetEntryObjectPos(0, pos);
@@ -264,7 +303,7 @@ void CPiyori::Step() {
 
         {
             float a = circle_angle;
-            a += 6.0f * DEG_TO_RAD;
+            a += 6.0f * DEG_TO_RAD * elapsed;
             circle_angle = a;
 
             if (a > PI) {
@@ -274,7 +313,7 @@ void CPiyori::Step() {
 
         for (i = 0; i < 3; i++) {
             float a = star_angle[i];
-            a += 12.0f * DEG_TO_RAD;
+            a += 12.0f * DEG_TO_RAD * elapsed;
             star_angle[i] = a;
 
             if (a > PI) {
@@ -339,15 +378,16 @@ void CGiftMark::Draw() {
 
 void CGiftMark::Step() {
     if (active != 0) {
-        angle += 7.5f * DEG_TO_RAD;
+        const float elapsed = event_clock::StepFraction();
+        angle += 7.5f * DEG_TO_RAD * elapsed;
 
         if (angle > PI) {
             angle -= PI;
         }
 
-        time += 1;
+        time += elapsed;
 
-        if (time > 240) {
+        if (time >= 241.0f) {
             active = false;
         }
     }
@@ -362,24 +402,26 @@ void CGiftMark::Initialize() {
 
 void CEnemyGekirin::Draw(CPreSprite *sprite, int x, int y) {
     if (state != GEKIRIN_STATE_NONE) {
+        const int index = std::clamp(static_cast<int>(frame), 0, 14);
+        const int height = static_cast<int>(std::lerp(4.0f * gekirin_anim[index], 4.0f * gekirin_anim[index + 1], frame - index));
         sprite->SetAlphaBlend(0);
         sprite->Color(0x80, 0x80, 0x80, 0x80);
-        sprite->SetIRect(x, y - gekirin_anim[frame] * 4, 8, 8, 0x78, 0xCA);
+        sprite->SetIRect(x, y - height, 8, 8, 0x78, 0xCA);
 
         if (state == GEKIRIN_STATE_BREAK) {
             sprite->SetAlphaBlend(MG_ALPHA_BLEND_ADD);
             sprite->Color(0x80, 0x80, 0x80, 0x40);
-            sprite->SetIStretch(x - 4, y - gekirin_anim[frame] * 4 - 4, 0x10, 0x10, 0x78, 0xCA, 8,
+            sprite->SetIStretch(x - 4, y - height - 4, 0x10, 0x10, 0x78, 0xCA, 8,
                                 8);
         }
     }
 }
 
-void CEnemyGekirin::Step() {
+void CEnemyGekirin::Step(float elapsed) {
     if (state == GEKIRIN_STATE_BREAK) {
-        frame += 1;
+        frame += elapsed;
 
-        if (gekirin_anim[frame] == 0) {
+        if (frame >= 15.0f) {
             state = GEKIRIN_STATE_NONE;
         }
     }
@@ -402,6 +444,7 @@ void CEnemyLifeGage::Set(float *position, int new_max_life, int new_life, int ge
 }
 
 void CEnemyLifeGage::Step() {
+    const float elapsed = event_clock::StepFraction();
     int i = {};
 
     if (screen != 0) {
@@ -411,7 +454,7 @@ void CEnemyLifeGage::Step() {
 
     if (view != 0) {
         if (scale < 1.0f) {
-            scale += 0.005f + scale / 3.0f;
+            scale = (scale + 0.015f) * std::pow(4.0f / 3.0f, elapsed) - 0.015f;
         }
 
         if (!(scale < 1.0f)) {
@@ -419,7 +462,7 @@ void CEnemyLifeGage::Step() {
         }
     } else {
         if (scale > 0.0f) {
-            scale -= 0.01f + scale / 2.0f;
+            scale = (scale + 0.02f) * std::pow(0.5f, elapsed) - 0.02f;
         }
 
         if (scale <= 0.1f) {
@@ -428,7 +471,7 @@ void CEnemyLifeGage::Step() {
     }
 
     for (i = 0; i < ENEMY_LIFE_GAGE_GEKIRIN_MAX; i++) {
-        gekirin[i].Step();
+        gekirin[i].Step(elapsed);
     }
 }
 
@@ -439,10 +482,11 @@ void CDamageScore::SetColor(s16 red, s16 green, s16 blue) {
 }
 
 void CDamageScore::Step() {
+    const float elapsed = event_clock::StepFraction();
     if (active != 0) {
         if (sprite != 0) {
             if (phase == DAMAGE_SCORE_PHASE_APPEAR) {
-                bounce[0] = bounce[0] - (PI / 8.0f);
+                bounce[0] = bounce[0] - elapsed * (PI / 8.0f);
 
                 if (bounce[0] < -PI) {
                     bounce[0] = -PI;
@@ -450,12 +494,12 @@ void CDamageScore::Step() {
                 }
 
                 if (alpha < 0x80) {
-                    alpha = alpha + 0xC;
+                    alpha = std::min(128.0f, alpha + 12.0f * elapsed);
                 }
             }
 
             if (phase == DAMAGE_SCORE_PHASE_FADE) {
-                alpha -= 4;
+                alpha -= 4.0f * elapsed;
 
                 if (alpha < 0) {
                     active = false;
@@ -466,7 +510,7 @@ void CDamageScore::Step() {
         if (sprite == 0) {
             if (phase == DAMAGE_SCORE_PHASE_APPEAR) {
                 for (int i = 0; i < length; i++) {
-                    bounce[i] = bounce[i] - (PI / (10.0f + (2.0f * static_cast<float>(i))));
+                    bounce[i] = bounce[i] - elapsed * (PI / (10.0f + (2.0f * static_cast<float>(i))));
 
                     if (bounce[i] < -PI) {
                         bounce[i] = -PI;
@@ -478,12 +522,12 @@ void CDamageScore::Step() {
                 }
 
                 if (alpha < 0x80) {
-                    alpha = alpha + 6;
+                    alpha = std::min(128.0f, alpha + 6.0f * elapsed);
                 }
             }
 
             if (phase == DAMAGE_SCORE_PHASE_FADE) {
-                alpha -= 6;
+                alpha -= 6.0f * elapsed;
 
                 if (alpha < 0) {
                     active = false;
@@ -494,10 +538,11 @@ void CDamageScore::Step() {
 }
 
 void CDamageScore2::Step() {
+    const float elapsed = event_clock::StepFraction();
     if (phase != DAMAGE_SCORE2_PHASE_NONE) {
         if (phase == DAMAGE_SCORE2_PHASE_JUMP) {
-            progress += 0.1f;
-            alpha += 0.1f;
+            progress += 0.1f * elapsed;
+            alpha += 0.1f * elapsed;
             offset_y = static_cast<int>(64.0f * sinf(-(PI - QUARTER_PI) * progress));
 
             if (progress > 1.0f) {
@@ -508,7 +553,7 @@ void CDamageScore2::Step() {
         }
 
         if (phase == DAMAGE_SCORE2_PHASE_HOLD) {
-            progress += 0.05f;
+            progress += 0.05f * elapsed;
 
             if (progress > 1.0f) {
                 phase = DAMAGE_SCORE2_PHASE_FADE;
@@ -517,9 +562,9 @@ void CDamageScore2::Step() {
         }
 
         if (phase == DAMAGE_SCORE2_PHASE_FADE) {
-            progress += 0.125f;
-            alpha -= 0.125f;
-            offset_y += static_cast<int>(8.0f * progress);
+            progress += 0.125f * elapsed;
+            alpha -= 0.125f * elapsed;
+            offset_y += 8.0f * elapsed * (progress + 0.0625f * (1.0f - elapsed));
 
             if (progress > 1.0f) {
                 phase = DAMAGE_SCORE2_PHASE_NONE;
@@ -530,7 +575,7 @@ void CDamageScore2::Step() {
 }
 
 void CLockOnModel::Step() {
-    angle += 4.0f * DEG_TO_RAD;
+    angle += 4.0f * DEG_TO_RAD * event_clock::StepFraction();
 
     if (angle > PI) {
         angle -= TWO_PI;
@@ -538,11 +583,7 @@ void CLockOnModel::Step() {
 }
 
 void CWarningGage2::Step() {
-    time += 1;
-
-    if (time >= 40) {
-        time = 0;
-    }
+    time = std::fmod(time + event_clock::StepFraction(), 40.0f);
 }
 
 #include "common.h"
@@ -606,14 +647,45 @@ void CWarningGage2::Draw() {
             icon.v = human && i == 1 ? 202 : 212;
         }
         // Warnings are emitted after DrawStatusBord, so they need the same panel's anchor here.
-        gfx::UiAnchorScope anchor(human ? gfx::UiAnchor::Side(i == 0 ? -1 : 1, -1, true) : gfx::UiAnchor::Side(-1, -1, true));
+        gfx::UiAnchorScope anchor(gfx::UiAnchor::Hud(i != 0 ? 1 : -1, -1, true));
         CPreSprite         sprite;
         sprite.Initialize(nullptr, nullptr);
         sprite.Preset2D();
         sprite.Begin(MG_PRIM_SPRITE);
         sprite.Texture(TEX_SystenFrame);
         sprite.Color(0x80, 0x80, 0x80, 0x80);
-        sprite.SetIRect(label.x, label.y, label.width, label.height, label.u, label.v);
+        const bool broken = label.v == 216;
+        constexpr std::string_view words[][2] = {
+            {"CAUTION", "BROKEN"}, {"CAUTION", "BROKEN"}, {"Attention !", "Cassé !"},
+            {"Vorsicht", "Zerbrochen"}, {"ATTENZIONE", "FUORI USO"}, {"PELIGRO", "ROTO"}, {"PELIGRO", "ROTO"},
+        };
+        const std::string_view word = LanguageCode >= 0 && LanguageCode < static_cast<int>(std::size(words))
+                                          ? words[LanguageCode][broken] : std::string_view{};
+        static constexpr dc2::text::LetteringStyle styles[] = {
+            {.typeface = dc2::font::Typeface::Menu, .fill = 14.0f, .dark = {14.0f, 14.0f, 14.0f}},
+            {.typeface = dc2::font::Typeface::Menu, .fill = 249.0f, .dark = {19.0f, 8.0f, 8.0f}},
+        };
+        const auto &style = styles[broken];
+        if (ConfigGet().font_sharp && dc2::text::HasLetteringGlyphs(style.typeface, word)) {
+            constexpr int side = 4;
+            constexpr int top = 4;
+            constexpr int letters_height = 13;
+            const int letters_width = label.width - side * 2;
+            sprite.SetIRect(label.x, label.y, label.width, top, label.u, label.v);
+            sprite.SetIRect(label.x, label.y + top + letters_height, label.width, label.height - top - letters_height,
+                            label.u, label.v + top + letters_height);
+            sprite.SetIRect(label.x, label.y + top, side, letters_height, label.u, label.v + top);
+            sprite.SetIRect(label.x + label.width - side, label.y + top, side, letters_height,
+                            label.u + label.width - side, label.v + top);
+            sprite.SetIStretch(label.x + side, label.y + top, letters_width, letters_height,
+                               label.u + 32, label.v + top, 1, 1);
+            const float advance = dc2::text::LetteringAdvance(style.typeface, word);
+            const float em_x = advance > 0.0f ? std::min(13.0f, (letters_width - 1.0f) / advance) : 13.0f;
+            dc2::text::DrawLettering(sprite, style, word, label.x + label.width * 0.5f, label.y + 14.0f,
+                                    em_x, 13.0f, 1.0f, 1.0f, dc2::text::LetteringAlign::InkCentre);
+        } else {
+            sprite.SetIRect(label.x, label.y, label.width, label.height, label.u, label.v);
+        }
         sprite.SetIRect(icon.x, icon.y, icon.width, icon.height, icon.u, icon.v);
         sprite.End();
     }

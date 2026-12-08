@@ -84,7 +84,7 @@ public:
     float       power{};      /**< Power of the shot, from 0 to 1. */
     int         safe_level{}; /**< Width, from 1 to 6, of the zone about the impact point in which a stop is accurate. */
     int         code{};       /**< Result of the last swing (PowGageCode, or -3 to 3 for the stop's offset). */
-    int         count{};      /**< Position of the cursor, in steps from the impact point. */
+    float       count{};      /**< Position of the cursor, in authored steps from the impact point. */
     int         state{};      /**< Stage of the swing (PowGageState). */
     int         reverse{};    /**< Nonzero once the cursor has reached full power and runs back. */
 

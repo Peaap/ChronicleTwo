@@ -16,8 +16,6 @@
 namespace {
 std::unordered_map<const void *, uint64_t> generations;
 uint64_t                                   next_generation = 0;
-// Retail advances one shared glow phase for every active pickup draw, even coins.
-float glow_phase = 0.0f;
 } // namespace
 
 void mgPortEmitPickup(const void *pickup) { generations[pickup] = ++next_generation; }
@@ -62,18 +60,15 @@ void CPullItem::Draw(mgCTexture *texture) {
     sprite.Color(0x80, 0x80, 0x80, fptosi(alpha));
 
     pos[3] = 1.0f;
-    const int draw_u = tex_u + (anim_frame / 4) * 16;
+    const int draw_u = tex_u + static_cast<int>(anim_frame / 4.0f) * 16;
     float     center[4];
     sceVu0CopyVector(center, pos);
     center[1] += height / 2.0f;
     center[1] += bob_height * sinf(angle);
-    if (glow_phase > std::numbers::pi_v<float>) {
-        glow_phase = 0.0f;
-    } else {
-        glow_phase += std::numbers::pi_v<float> / 15.0f;
-    }
-    const float shadow_width = width + width * sinf(glow_phase);
-    const float shadow_height = height + height * sinf(glow_phase);
+    constexpr float glow_phase_step = std::numbers::pi_v<float> / 15.0f;
+    const float glow_scale = 1.0f + sinf(glow_phase * glow_phase_step);
+    const float shadow_width = width * glow_scale;
+    const float shadow_height = height * glow_scale;
     sceVu0CopyVector(draw_pos, center);
 
     int first[4];
@@ -106,6 +101,7 @@ void CPullItem::SetItem(float *position, float *new_velocity, int kind) {
     item_no = -1;
     alpha = 128.0f;
     glow = false;
+    glow_phase = 0.0f;
     bob_height = 15.0f;
     wire_index = -1;
 

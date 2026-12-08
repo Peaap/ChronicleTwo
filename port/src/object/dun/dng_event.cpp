@@ -5,8 +5,11 @@
 // clang-format on
 
 #include "common.h"
+#include "platform/event_clock.hpp"
 #include "mw_runtime.h"
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
@@ -51,13 +54,16 @@
 #include "mg_texture.hpp"
 #include "mglib.hpp"
 #include "monster.hpp"
+#include "monster_memory.hpp"
 #include "nd_meswin.hpp"
 #include "object.hpp"
 #include "pot.hpp"
+#include "platform/config.hpp"
 #include "quest.hpp"
 #include "savedatadungeon.hpp"
 #include "sceneevent.hpp"
 #include "scenesnd.hpp"
+#include "text/lettering.hpp"
 #include "screeneffect.hpp"
 #include "scriptinterpreter.hpp"
 #include "snd_mngr.hpp"
@@ -76,6 +82,31 @@ static int            nowTboxGroup;
 static int            nowTboxItemCnt;
 static float          at_1936__2[4] = {0.0f, 20.0f, 80.0f, 1.0f};
 static MapJumpMapInfo MainMapInfo;
+
+namespace {
+bool DrawEpisodeCaption(CPreSprite &sprite, int x, int y) {
+    constexpr std::string_view captions[] = {
+        "F L O O R   E P I S O D E", "F L O O R   E P I S O D E", "É P I S O D E   N I V E A U", "E B E N E",
+        "P I A N O   E P I S O D I O", "E P I S O D I O   E N  M A Z M O R R A", "E P I S O D I O   E N  M A Z M O R R A",
+    };
+    if (!ConfigGet().font_sharp || LanguageCode < 0 || LanguageCode >= static_cast<int>(std::size(captions))) {
+        return false;
+    }
+    static constexpr dc2::text::LetteringStyle style{
+        .typeface = dc2::font::Typeface::Menu, .rim = 0.7f, .shadow_x = 0.5f, .shadow_y = 0.75f,
+        .shadow_floor = 0.8f, .fill = 245.0f, .dark = {12.0f, 12.0f, 15.0f},
+    };
+    const auto caption = captions[LanguageCode];
+    if (!dc2::text::HasLetteringGlyphs(style.typeface, caption)) {
+        return false;
+    }
+    const float width = LanguageCode == LANG_GERMAN ? 72.0f : 154.0f;
+    const float advance = dc2::text::LetteringAdvance(style.typeface, caption);
+    const float em_x = advance > 0 ? std::min(13.0f, (width - 2.0f) / advance) : 13.0f;
+    return dc2::text::DrawLettering(sprite, style, caption, x + width * 0.5f, y + 11.0f, em_x, 13.0f, 1.0f, 1.0f,
+                                   dc2::text::LetteringAlign::InkCentre);
+}
+} // namespace
 
 void CStartupEpisodeTitle::DrawEpisode(int mes_tex_block, int frame_tex_block) {
     if (mes == nullptr || state == EPISODE_TITLE_OFF) {
@@ -100,17 +131,21 @@ void CStartupEpisodeTitle::DrawEpisode(int mes_tex_block, int frame_tex_block) {
     sprite.SetIRect(x + 0x20, y, 10, 8, 0x76, 0x38);
     int title_y = mgScreenHeight - 0x34;
 
-    if (LanguageCode == 3) {
+    if (LanguageCode == LANG_GERMAN) {
         x = width / 2 - 8;
         int revealed = static_cast<int>(154.0f * reveal);
         sprite.SetScirror(x + 154 - revealed, title_y, revealed, 0xE);
-        sprite.SetIRect(x, title_y, 0x48, 0xE, 0, 0x24);
+        if (!DrawEpisodeCaption(sprite, x, title_y)) {
+            sprite.SetIRect(x, title_y, 0x48, 0xE, 0, 0x24);
+        }
     } else {
         x = width / 2 - 0x31;
         int revealed = static_cast<int>(154.0f * reveal);
         sprite.SetScirror(x + 154 - revealed, title_y, revealed, 0xE);
-        sprite.SetIRect(x, title_y, 0x48, 0xE, 0, 0x24);
-        sprite.SetIRect(x + 0x48, title_y, 0x52, 0xE, 0, 0x32);
+        if (!DrawEpisodeCaption(sprite, x, title_y)) {
+            sprite.SetIRect(x, title_y, 0x48, 0xE, 0, 0x24);
+            sprite.SetIRect(x + 0x48, title_y, 0x52, 0xE, 0, 0x32);
+        }
     }
 
     sprite.SetScirror(0, 0, mgScreenWidth - 1, mgScreenHeight - 1);
@@ -145,7 +180,7 @@ void CStartupEpisodeTitle::Switch(int on) {
         alpha = 0;
         reveal = 0;
         slide = 0;
-        wait = 60;
+        elapsed = 0.0f;
     } else if (state != EPISODE_TITLE_OFF) {
         current = mes;
         current->draw_speed = current->GetDrawSpeedDef();
@@ -161,90 +196,52 @@ void CStartupEpisodeTitle::Switch(int on) {
 }
 
 void CStartupEpisodeTitle::Step() {
-    ClsMes *mes_win = {};
-    int     top = {};
-
-    if (mes == nullptr || !state) {
+    if (mes == nullptr || state == EPISODE_TITLE_OFF) {
         return;
     }
 
-    if (state == EPISODE_TITLE_FADE_IN) {
-        alpha += 0.033333335f;
-
-        if (!(alpha < 1.0f)) {
-            alpha = 1.0f;
-        }
-
-        reveal += 0.033333335f;
-
-        if (!(reveal < 1.0f)) {
-            reveal = 1.0f;
-        }
-
-        if (!(alpha < 0.2f)) {
-            slide += 0.025f;
-
-            if (!(slide < 1.0f)) {
-                slide = 1.0f;
-                wait = 60;
-                state = EPISODE_TITLE_HOLD;
-            }
-        }
-    }
-
-    if (state == EPISODE_TITLE_HOLD) {
-        wait -= 1;
-
-        if (wait < 0) {
-            state = EPISODE_TITLE_FADE_OUT;
+    // These are authored timestamps, including the overlap between the slide and reveal.
+    constexpr float slide_start = 5.0f;
+    constexpr float hold_start = 46.0f;
+    constexpr float fade_start = 105.0f;
+    elapsed += event_clock::StepFraction();
+    if (elapsed < hold_start) {
+        alpha = reveal = std::min(1.0f, elapsed / 30.0f);
+        slide = std::clamp((elapsed - slide_start) / 40.0f, 0.0f, 1.0f);
+    } else if (elapsed <= fade_start) {
+        state = EPISODE_TITLE_HOLD;
+        alpha = reveal = slide = 1.0f;
+    } else {
+        state = EPISODE_TITLE_FADE_OUT;
+        const float faded = elapsed - fade_start;
+        slide = reveal = std::max(0.0f, 1.0f - 0.05f * faded);
+        alpha = 1.0f - std::clamp((faded - 9.0f) / 25.0f, 0.0f, 1.0f);
+        if (alpha <= 0.0f) {
+            mes->draw_speed = mes->GetDrawSpeedDef();
+            mes->mes_no = -1;
+            mes->text_ptr = nullptr;
+            mes->open = 0;
+            mes->fade = 0.0f;
+            mes->fukidashi_centre_x = -1;
+            mes->fukidashi_centre_y = -1;
+            state = EPISODE_TITLE_OFF;
         }
     }
 
-    if (state == EPISODE_TITLE_FADE_OUT) {
-        reveal -= 0.05f;
-
-        if (reveal <= 0.0f) {
-            reveal = 0.0f;
-        }
-
-        slide -= 0.05f;
-
-        if (slide <= 0.0f) {
-            slide = 0.0f;
-        }
-
-        if (reveal < 0.5f) {
-            alpha -= 0.04f;
-
-            if (alpha <= 0.0f) {
-                mes_win = mes;
-                mes_win->draw_speed = mes_win->GetDrawSpeedDef();
-                mes_win->mes_no = -1;
-                mes_win->text_ptr = nullptr;
-                mes_win->open = 0;
-                mes_win->fade = 0.0f;
-                mes_win->fukidashi_centre_x = -1;
-                mes_win->fukidashi_centre_y = -1;
-                state = EPISODE_TITLE_OFF;
-            }
-        }
-    }
-
-    top = mgScreenHeight - 0x4C;
+    const int top = mgScreenHeight - 0x4C;
     mes->abs_win.y = (top + 0x15) - fptosi(22.0f * slide);
-    mes_win = mes;
-    mes_win->scissor_on = 2;
-    mes_win->scissor.x = 1;
-    mes_win->scissor.y = top - 2;
-    mes_win->scissor.width = 0x1A0;
-    mes_win->scissor.height = 0x15;
-    mes->Step();
+    mes->scissor_on = 2;
+    mes->scissor.x = 1;
+    mes->scissor.y = top - 2;
+    mes->scissor.width = 0x1A0;
+    mes->scissor.height = 0x15;
+    mes->Step(event_clock::StepFraction());
 }
 
 void CStartupEpisodeTitle::Initialize() {
     mes = nullptr;
     state = EPISODE_TITLE_OFF;
-    wait = 0;
+    elapsed = 0.0f;
 }
 
 void MessageTaskManager::Draw() {
@@ -267,15 +264,15 @@ void MessageTaskManager::Step() {
         line = this->top;
 
         if (line != nullptr) {
-            if (line->count <= 0) {
+            if (!line->started) {
                 current->fukidashi_pos = line->slot;
-                this->mes->MakeMesWin(this->top->message,
-                                      1, 1);
-                this->mes->open = 1;
+                current->MakeMesWin(line->message, 1, 1);
+                current->open = 1;
+                line->started = true;
             }
 
-            this->top->count += 1;
-            this->top->time -= 1;
+            const float elapsed = event_clock::StepFraction();
+            line->time -= elapsed;
 
             if (this->top->time <= 0) {
                 current = this->mes;
@@ -290,7 +287,7 @@ void MessageTaskManager::Step() {
                 this->top = this->top->next;
             }
 
-            this->mes->Step();
+            current->Step(elapsed);
         }
     }
 }
@@ -321,7 +318,7 @@ void MessageTaskManager::Print(char *message, int time, int slot, int priority) 
             node->priority = priority;
             node->slot = slot;
             node->time = time;
-            node->count = 0;
+            node->started = false;
             head = this->top;
 
             if (head == nullptr) {
@@ -422,7 +419,7 @@ void MessageTaskManager::Initialize() {
 void CRedMarkModel::Step() {
     float next = {};
 
-    angle += PI / 16.0f;
+    angle += (PI / 16.0f) * event_clock::StepFraction();
     next = angle;
 
     if (!(next <= 0.0f)) {
@@ -476,7 +473,7 @@ void CGeoStone::GeoStep() {
 
     if (this->flag != 0) {
         CCharacter2::Step();
-        this->angle += 3.0f * DEG_TO_RAD;
+        this->angle += (3.0f * DEG_TO_RAD) * event_clock::StepFraction();
         next = this->angle;
 
         if (!(next <= PI)) {
@@ -929,7 +926,7 @@ int Lamb2WolfManager() {
 
         if (object != nullptr) {
             object->GetRotation(rotation);
-            rotation[1] += 16.0f * DEG_TO_RAD;
+            rotation[1] += 16.0f * DEG_TO_RAD * event_clock::StepFraction();
             rotation[1] = mgAngleLimit(rotation[1]);
             object->SetRotation(rotation);
         }
@@ -1170,7 +1167,7 @@ int SearchMapEventParts(int kind, CMapParts **parts, float *rotation, int max) {
     return result;
 }
 
-int SearchMapFlatPosition(sceVu0FVECTOR out_pos, CAutoMapGen *map_gen) {
+static int SearchMapFlatPosition(sceVu0FVECTOR out_pos, CAutoMapGen *map_gen, int part_attempts) {
     float       center[4];
     float       from[4];
     float       to[4];
@@ -1183,7 +1180,6 @@ int SearchMapFlatPosition(sceVu0FVECTOR out_pos, CAutoMapGen *map_gen) {
     int         place_num = {};
     int         poly_num = {};
     CMapParts  *place_parts = {};
-    int         tries_left = {};
     int         attempt = {};
     CMap       *map = {};
     int         hit_num = {};
@@ -1205,19 +1201,18 @@ int SearchMapFlatPosition(sceVu0FVECTOR out_pos, CAutoMapGen *map_gen) {
         return false;
     }
 
-    CMapParts *placed = place_parts;
-    place_num = 0;
-
-    while ((placed->name[0] == 0) == 0) {
-        placed++;
-        place_num++;
+    int populated = 0;
+    while (populated < place_num && place_parts[populated].name[0] != 0) {
+        ++populated;
+    }
+    if (populated == 0) {
+        return false;
     }
 
-    tries_left = 999;
     box.min[3] = box.max[3] = center[3] = from[3] = to[3] = 1.0f;
 
-    while (1) {
-        parts = &place_parts[iRand(place_num)];
+    for (int part_attempt = 0; part_attempt < part_attempts; ++part_attempt) {
+        parts = &place_parts[iRand(populated)];
         attr = 0;
 
         if (map_gen != nullptr) {
@@ -1278,13 +1273,12 @@ int SearchMapFlatPosition(sceVu0FVECTOR out_pos, CAutoMapGen *map_gen) {
             }
         }
 
-        if (tries_left < 0) {
-            dc2::log::PrintGame("flat put err\n");
-            return false;
-        }
-
-        tries_left--;
     }
+    return false;
+}
+
+int SearchMapFlatPosition(sceVu0FVECTOR out_pos, CAutoMapGen *map_gen) {
+    return SearchMapFlatPosition(out_pos, map_gen, 1001);
 }
 
 int GetDungeonEventPoint(float *out_pos, float *out_rot, int kind) {
@@ -1799,11 +1793,56 @@ void AutoSetTreasureBox() {
 
 void CreatMonsterFloorInfo(char *script, int length);
 
+namespace {
+struct FloorMonsterSpawn {
+    int refer;
+    int param;
+};
+
+bool AwayFromSpawn(CMonsterMan &manager, float *position) {
+    for (int slot = 0; slot < PortMonsterActiveLimit(); ++slot) {
+        auto *monster = manager.GetActiveMonster(slot);
+        if (monster != nullptr && monster->state == ACTIVE_MONSTER_LIVE) {
+            float other_position[4];
+            monster->GetPosition(other_position);
+            if (mgDistVector(other_position, position) < 64.0f) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+void PlaceBonusMonsters(CMonsterMan &manager, std::span<const FloorMonsterSpawn> roster, float *entrance,
+                        MonsterDensity density) {
+    if (roster.empty()) {
+        return;
+    }
+    const int regular = static_cast<int>(roster.size());
+    const int bonus = density == MonsterDensity::Double ? regular : (regular + 1) / 2;
+    float direction[4] = {};
+    for (int index = 0; index < bonus && manager.SearchActiveMonsterBlock() >= 0; ++index) {
+        const auto &entry = roster[index % regular];
+        for (int attempt = 0; attempt < 16; ++attempt) {
+            float position[4];
+            if (!SearchMapFlatPosition(position, &AutoMapGen, 4) || mgDistVector(entrance, position) <= 520.0f ||
+                !CheckObjectPutArea(position) || !AwayFromSpawn(manager, position)) {
+                continue;
+            }
+            if (auto *monster = manager.SetActiveMonster(entry.refer, position, direction, -1)) {
+                monster->locate_param = entry.param;
+            }
+            break;
+        }
+    }
+}
+} // namespace
+
 void AutoSetMonster() {
     if (dc2::debug::RosterStressPlaceMonsters() || dc2::debug::DungeonStressPlaceMonsters()) {
         return;
     }
-    float           event_point[4];
+    float           event_point[4] = {};
     float           position[4];
     float           direction[4];
     float           event_extra[4];
@@ -1826,8 +1865,12 @@ void AutoSetMonster() {
             spawn_count = PortMonsterActiveLimit();
         }
 
-        GetDungeonEventPoint(event_point, &event_extra[3], DUNGEON_EVENT_POINT_WAY_32);
+        const bool have_entrance = GetDungeonEventPoint(event_point, &event_extra[3], DUNGEON_EVENT_POINT_WAY_32) != 0;
         event_point[3] = 1.0f;
+        const MonsterDensity density = PortMonsterDensity();
+        const bool add_bonus = density != MonsterDensity::Normal && have_entrance;
+        std::array<FloorMonsterSpawn, MONSTER_LOCATE_MAX> roster;
+        size_t regular = 0;
 
         for (i = 0; i < spawn_count; i++) {
             placed = false;
@@ -1847,11 +1890,15 @@ void AutoSetMonster() {
                         if (base_id >= MONSTER_ID_MIMIC_FIRST && base_id <= MONSTER_ID_MIMIC_LAST) {
                             placed = true;
                         } else {
-                            monster = ActiveMonster->SetActiveMonster(ActiveMonster->SearchBaseIndex(base_id), position, direction, -1);
+                            const int refer = ActiveMonster->SearchBaseIndex(base_id);
+                            monster = ActiveMonster->SetActiveMonster(refer, position, direction, -1);
 
                             if (monster != nullptr) {
                                 placed = true;
                                 monster->locate_param = ActiveMonster->locate.param[i];
+                                if (add_bonus && monster->tbl != nullptr && !monster->tbl->boss) {
+                                    roster[regular++] = {.refer = refer, .param = monster->locate_param};
+                                }
 
                                 if (i == 0) {
                                     gate_key = GetGateKeyIndex(dungeon, floor_id);
@@ -1865,6 +1912,9 @@ void AutoSetMonster() {
                     }
                 }
             } while (!placed);
+        }
+        if (add_bonus && !DngMainScene->battle_area.boss_map) {
+            PlaceBonusMonsters(*ActiveMonster, std::span(roster).first(regular), event_point, density);
         }
     }
 }
@@ -2191,7 +2241,6 @@ void LoadMonsterFile(int monster_id, int initialize);
 #include "dng_main.hpp"
 #include "mg_memory.hpp"
 #include "monster.hpp"
-#include "monster_memory.hpp"
 #include "object/dun/floor_monster_ids.hpp"
 #include "platform/arena.hpp"
 #include "runscript.hpp"

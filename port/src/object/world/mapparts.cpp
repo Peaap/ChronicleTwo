@@ -473,7 +473,7 @@ int CMapParts::DrawSub(int direct) {
                 }
 
                 weight = 1.0f;
-                weight *= GetLightAnimeWeight(point, func_check.anime_frame);
+                weight *= GetLightAnimeWeight(point, func_check.anime_time);
 
                 switch (point->plight.light_type) {
                     case FUNC_PLIGHT_DIRECTIONAL:
@@ -980,7 +980,7 @@ void CMapParts::StepFuncPoint(CFuncPointCheck &check) {
 
 void CMapParts::CopyFuncPointCheck(CFuncPointCheck &check) {
     func_check.time = check.time;
-    func_check.anime_frame = check.anime_frame;
+    func_check.anime_time = check.anime_time;
 
     if (fixed_time >= 0.0f) {
         func_check.time = fixed_time;
