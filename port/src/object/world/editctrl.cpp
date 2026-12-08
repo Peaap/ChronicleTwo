@@ -1,4 +1,5 @@
 #include "common.h"
+#include "platform/event_clock.hpp"
 
 #include <libvu0.h>
 
@@ -83,13 +84,13 @@ EditCharaMotionMode CharaMotionMode;
  * Frames left in the landing motion.
  *
  */
-int CharaMotionModeCnt;
+float CharaMotionModeCnt;
 /**
  *
  * Consecutive frames without ground contact.
  *
  */
-int CharaFallFlag;
+float CharaFallFlag;
 /**
  *
  * Whether a target heading is set.
@@ -113,7 +114,7 @@ int FixCameraFlag;
  * Frames since the fixed-camera position was sampled.
  *
  */
-static int FixCameraChgCnt;
+static float FixCameraChgCnt;
 /**
  *
  * Rejects one request to enter eye view.
@@ -547,13 +548,14 @@ void EditMoveChara(CScene *scene, sceVu0FVECTOR velocity, EditMoveCharaInfo *inf
     }
 
     hard_landing = false;
+    const float movement_step = mgGetNowFrameRate() / 2.0f;
     character->sound_info.foot_sound_id = -1;
     MoveInfo.radius = 13.0f;
     MoveCheckInfo &move_info = MoveInfo;
     MoveCheck(position, velocity, next_position, &move_info, polys, poly_count, ignore_mask);
 
     if (MoveInfo.landed) {
-        if (velocity[1] < -5.0f) {
+        if (velocity[1] < -5.0f * movement_step) {
             hard_landing = true;
         }
 
@@ -576,8 +578,8 @@ void EditMoveChara(CScene *scene, sceVu0FVECTOR velocity, EditMoveCharaInfo *inf
         info->hard_landing = hard_landing;
     }
 
-    if (velocity[1] < -10.0f) {
-        velocity[1] = -10.0f;
+    if (velocity[1] < -10.0f * movement_step) {
+        velocity[1] = -10.0f * movement_step;
     }
 
     if (next_position[1] < -500.0f) {
@@ -606,7 +608,7 @@ void EditMoveChara(CScene *scene, sceVu0FVECTOR velocity, EditMoveCharaInfo *inf
          *
          */
         static float HamonCnt = 0.0f;
-        HamonCnt += 1.0f;
+        HamonCnt += event_clock::StepFraction();
         HamonCnt += mgDistVectorXZ(velocity);
 
         if (MoveInfo.in_water) {
@@ -720,9 +722,9 @@ void EditCameraControl(CScene *scene, CPadControl *pad, float (*look_at)[4]) {
             std::memmove(fixed_position, OldFixCameraPos, sizeof(float) * 4);
         }
 
-        FixCameraChgCnt++;
+        FixCameraChgCnt += event_clock::StepFraction();
 
-        if (FixCameraChgCnt > 15) {
+        if (FixCameraChgCnt >= 16.0f) {
             FixCameraChgCnt = 0;
         }
     }
@@ -915,6 +917,7 @@ static void CharaControl(CScene *scene, CPadControl *pad) {
 
     camera = static_cast<CCameraControl *>(base_camera);
     frame_rate = mgGetNowFrameRate() / 2.0f;
+    const float elapsed = event_clock::StepFraction();
     character->GetPosition(position);
     std::memmove(velocity, character->velocity, sizeof(float) * 4);
     angle = camera->GetAngle();
@@ -960,7 +963,8 @@ static void CharaControl(CScene *scene, CPadControl *pad) {
 
     velocity[0] = speed_x;
     velocity[2] = speed_z;
-    velocity[1] -= 0.6f * frame_rate;
+    // The collision velocity stores displacement per update, so acceleration scales twice.
+    velocity[1] -= 0.6f * frame_rate * frame_rate;
 
     if (ViewMode != EDIT_VIEW_MODE_WALK) {
         velocity[0] = 0.0f;
@@ -970,7 +974,7 @@ static void CharaControl(CScene *scene, CPadControl *pad) {
         CharaMotionMode = EDIT_CHARA_MOTION_FREE;
     } else if (CharaMotionMode == EDIT_CHARA_MOTION_LANDING) {
         velocity[0] = 0.0f;
-        CharaMotionModeCnt--;
+        CharaMotionModeCnt -= elapsed;
         velocity[2] = 0.0f;
 
         if (CharaMotionModeCnt <= 0 || character->CheckMotionEnd()) {
@@ -979,7 +983,8 @@ static void CharaControl(CScene *scene, CPadControl *pad) {
     } else if (speed_x != 0.0f || speed_z != 0.0f) {
         character->GetRotation(rotation);
         target_angle = atan2f(speed_x, speed_z);
-        next_angle = mgAngleInterpolate(rotation[1], target_angle, 0.3f, 0);
+        const float turn_blend = 1.0f - powf(0.7f, frame_rate);
+        next_angle = mgAngleInterpolate(rotation[1], target_angle, turn_blend, 0);
         angle_error = target_angle - next_angle;
 
         if (angle_error < 0.0f) {
@@ -996,7 +1001,8 @@ static void CharaControl(CScene *scene, CPadControl *pad) {
 
         if (strength < 0.8f) {
             character->SetMotion("\x95\xE0\x82\xAB", 0);
-            character->SetStep((0.1f + strength / 0.8f) * frame_rate);
+            // NormalDrive already converts this animation speed to the simulation step.
+            character->SetStep(0.1f + strength / 0.8f);
         } else {
             if (in_water) {
                 character->SetMotion("\x90\x85\x92\x86\x91\x96\x82\xE8", 0);
@@ -1016,9 +1022,9 @@ static void CharaControl(CScene *scene, CPadControl *pad) {
     EditMoveChara(scene, velocity, &move);
 
     if (!move.move_info.landed) {
-        CharaFallFlag++;
+        CharaFallFlag += elapsed;
 
-        if (CharaFallFlag > 3) {
+        if (CharaFallFlag >= 4.0f) {
             character->SetMotion("\x97\x8E\x89\xBA\x92\x86", 0);
             CharaFallFlag = 3;
         }
@@ -1365,6 +1371,7 @@ static void EndLadder() {
  *
  */
 static void LadderControl(CScene *scene, CPadControl *pad) {
+    const float elapsed = event_clock::StepFraction();
     CCharacter2  *character = {};
     sceVu0FVECTOR position;
     sceVu0FVECTOR rotation;
@@ -1395,8 +1402,8 @@ static void LadderControl(CScene *scene, CPadControl *pad) {
             }
             // The first frame also approaches the ladder.
         case EDIT_LADDER_STEP_APPROACH:
-            mgVectorInterpolate(position, position, StdPos, 1.0f, 0);
-            rotation[1] = mgAngleInterpolate(rotation[1], LdrRot, 0.1f, 0);
+            mgVectorInterpolate(position, position, StdPos, elapsed, MG_INTERPOLATE_STEP);
+            rotation[1] = mgAngleInterpolate(rotation[1], LdrRot, 0.1f * elapsed, MG_INTERPOLATE_STEP);
 
             if (mgDistVector(position, StdPos) < 0.1f && mgAngleCmp(rotation[1], LdrRot, 0.01f) == 0) {
                 if (LadderMode == EDIT_LADDER_MODE_BOTTOM) {
@@ -1484,7 +1491,7 @@ static void LadderControl(CScene *scene, CPadControl *pad) {
         case EDIT_LADDER_STEP_CLIMB_UP:
             if (character->GetMotionStatus() != CHARA_MOTION_STATUS_BLEND) {
                 character->SetStep(0.5f);
-                position[1] += 0.7f;
+                position[1] += 0.7f * elapsed;
                 top_height = LdrTopPos[1] - 14.0f;
 
                 if (top_height < static_cast<float>(static_cast<int>(position[1]))) {
@@ -1525,7 +1532,7 @@ static void LadderControl(CScene *scene, CPadControl *pad) {
         case EDIT_LADDER_STEP_CLIMB_DOWN:
             if (character->GetMotionStatus() != CHARA_MOTION_STATUS_BLEND) {
                 character->SetStep(0.5f);
-                position[1] -= 0.7f;
+                position[1] -= 0.7f * elapsed;
 
                 if (!(14.0f + LdrBottomPos[1] < position[1])) {
                     LadderStep = EDIT_LADDER_STEP_GET_OFF_BOTTOM;
@@ -1588,7 +1595,7 @@ static void LadderControl(CScene *scene, CPadControl *pad) {
             break;
         case EDIT_LADDER_STEP_WALK_OFF_TOP:
             character->sound_info.foot_sound_id = LdrTopFoot;
-            mgVectorInterpolate(position, position, LdrTopWalk, 1.0f, 0);
+            mgVectorInterpolate(position, position, LdrTopWalk, elapsed, MG_INTERPOLATE_STEP);
 
             if (mgDistVector(position, LdrTopWalk) < 0.1f) {
                 std::memmove(position, LdrTopWalk, sizeof(float) * 4);

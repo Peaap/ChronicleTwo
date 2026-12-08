@@ -40,7 +40,8 @@ function script.on_start()
 	local distance: f32 = 0
 	local offset_angle: f32 = 0
 	local turn_angle: f32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	local damage: s32 = 0
 	local homing_weight: f32 = 0
 	local retargets_player: s32 = 0
@@ -157,9 +158,10 @@ function script.on_start()
 		previous_z = out3 or previous_z
 	end
 	frame = 0
+	local steering_weight = if step == 1 then homing_weight else 1.0 - (1.0 - math.clamp(homing_weight, 0.0, 1.0)) ^ step
 	while frame < 25 do
 		if retargets_player ~= 0 then
-			if frame < 13 and frame > 6 then
+			if frame < 13 and frame >= 7 then
 				do
 					local out1, out2, out3 = effect.get_scene_character_position(0)
 					target_x = out1 or target_x
@@ -170,7 +172,8 @@ function script.on_start()
 			end
 		end
 		if frame < 18 then
-			speed = vm.f32(speed + 1.0)
+			local velocity = speed + (1.0 + step) * 0.5
+			speed = vm.f32(speed + step)
 			to_target_x = vm.f32(target_x - wave_x)
 			to_target_y = vm.f32(target_y - wave_y)
 			to_target_z = vm.f32(target_z - wave_z)
@@ -181,13 +184,13 @@ function script.on_start()
 				to_target_z = out3 or to_target_z
 			end
 			do
-				local out1, out2, out3 = effect.scale_vector(to_target_x, to_target_y, to_target_z, homing_weight)
+				local out1, out2, out3 = effect.scale_vector(to_target_x, to_target_y, to_target_z, steering_weight)
 				to_target_x = out1 or to_target_x
 				to_target_y = out2 or to_target_y
 				to_target_z = out3 or to_target_z
 			end
 			do
-				local out1, out2, out3 = effect.scale_vector(heading_x, heading_y, heading_z, 1.0 - homing_weight)
+				local out1, out2, out3 = effect.scale_vector(heading_x, heading_y, heading_z, 1.0 - steering_weight)
 				heading_x = out1 or heading_x
 				heading_y = out2 or heading_y
 				heading_z = out3 or heading_z
@@ -211,14 +214,14 @@ function script.on_start()
 				step_z = out3 or step_z
 			end
 			do
-				local out1, out2, out3 = effect.scale_vector(step_x, step_y, step_z, speed)
+				local out1, out2, out3 = effect.scale_vector(step_x, step_y, step_z, velocity)
 				step_x = out1 or step_x
 				step_y = out2 or step_y
 				step_z = out3 or step_z
 			end
 		end
 		do
-			local out1, out2, out3 = effect.add_vectors(wave_x, wave_y, wave_z, step_x, step_y, step_z)
+			local out1, out2, out3 = effect.add_vectors(wave_x, wave_y, wave_z, step_x * step, step_y * step, step_z * step)
 			wave_x = out1 or wave_x
 			wave_y = out2 or wave_y
 			wave_z = out3 or wave_z
@@ -252,8 +255,8 @@ function script.on_start()
 				if speed > 50.0 then
 					break
 				else
-					vm.wait()
-					frame = frame + 1
+					vm.wait(nil, true)
+					frame += step
 				end
 			end
 		end
@@ -262,8 +265,8 @@ function script.on_start()
 	effect.set_effect_character_visible(0, 1, -0.9)
 	frame = 0
 	while frame < 15 do
-		vm.wait()
-		frame = frame + 1
+		vm.wait(nil, true)
+		frame += step
 	end
 	effect.set_effect_character_visible(0, 0)
 end

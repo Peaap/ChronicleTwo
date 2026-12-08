@@ -3,6 +3,7 @@
 
 local vm = require("@lib/vm")
 local movement = require("@lib/monster/movement")
+local timer = require("@lib/monster/timer")
 
 --- Detonates the bomb at its position, or above the target if it has no position, and idles forever.
 local function on_death()
@@ -39,11 +40,20 @@ local function on_death()
 	monster.set_effect_value(-1, 0, attack)
 	monster.play_sound(8)
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 
 local script = {}
+
+--- Sums the flight displacements at elapsed authored time, including fractional updates.
+local function flight_displacement(elapsed: number, angle: f32, gravity: f32): (f32, f32)
+	local frame_sum = elapsed * (elapsed + 1.0) / 2.0
+	local frame_squared_sum = elapsed * (elapsed + 1.0) * (2.0 * elapsed + 1.0) / 6.0
+	local travel = 2.46 * frame_sum - 0.04 * frame_squared_sum
+	return vm.f32(travel * vm.cos(angle)),
+		vm.f32(travel * vm.sin(angle) - gravity * frame_squared_sum / 2.0)
+end
 
 --- Runs when the script is loaded, before any program.
 function script.setup() end
@@ -65,33 +75,22 @@ function script.loop()
 	local planned_x: f32 = 0
 	local planned_y: f32 = 0
 	local planned_z: f32 = 0
-	local offset_x: f32 = 0
-	local offset_y: f32 = 0
-	local offset_z: f32 = 0
 	local direction_x: f32 = 0
 	local direction_y: f32 = 0
 	local direction_z: f32 = 0
 	local target_distance: f32 = 0
-	local horizontal_offset: f32 = 0
-	local vertical_offset: f32 = 0
-	local launch_speed: f32 = 0
-	local elapsed_frames: f32 = 0
-	local launch_angle: f32 = 0
-	local gravity: f32 = 0
-	local frame: s32 = 0
 	local yaw: f32 = 0
 	local pos_x: f32 = 0
 	local pos_y: f32 = 0
 	local pos_z: f32 = 0
 	local move_distance: f32 = 0
 	local clear_distance: f32 = 0
-	local pulse_scale: f32 = 0
 	local pulse_phase: f32 = 0
 	local fuse_timer: s32 = 0
 	monster.set_mask_flags(1, 0)
 	monster.set_mask_flags(2, 0)
 	monster.set_action_status(0)
-	vm.wait()
+	vm.wait_authored_tick()
 	do
 		local out1, out2, out3 = monster.get_target_position()
 		target_x = out1 or target_x
@@ -134,46 +133,27 @@ function script.loop()
 		direction_z = out3 or direction_z
 	end
 	monster.set_monster_attributes(4, 1)
-	launch_speed = 2.5
-	launch_angle = vm.f32(0.3926991)
-	gravity = vm.f32(0.27)
+	local launch_angle = vm.f32(0.3926991)
+	local gravity = vm.f32(0.27)
+	local step = vm.step_fraction()
+	local elapsed = 0.0
+	local origin_x, origin_y, origin_z = planned_x, planned_y, planned_z
 	monster.stop_moving()
-	frame = 0
-	while frame < 120 do
+	while elapsed < 120 do
 		target_distance = monster.get_target_distance() or target_distance
 		if target_distance < 30.0 then
 			on_death()
 		end
-		elapsed_frames = frame
-		launch_speed = vm.f32(launch_speed - vm.f32(0.04))
-		horizontal_offset = vm.f32(vm.f32(launch_speed * vm.cos(launch_angle)) * elapsed_frames)
-		vertical_offset =
-			vm.f32(vm.f32(vm.f32(launch_speed * vm.sin(launch_angle)) * elapsed_frames) - vm.f32(vm.f32(vm.f32(gravity * elapsed_frames) * elapsed_frames) / 2.0))
-		do
-			local out1, out2, out3 = monster.copy_vector(direction_x, direction_y, direction_z)
-			offset_x = out1 or offset_x
-			offset_y = out2 or offset_y
-			offset_z = out3 or offset_z
-		end
-		do
-			local out1, out2, out3 = monster.scale_vector(offset_x, offset_y, offset_z, horizontal_offset)
-			offset_x = out1 or offset_x
-			offset_y = out2 or offset_y
-			offset_z = out3 or offset_z
-		end
-		offset_y = vm.f32(1.0 * vertical_offset)
-		do
-			local out1, out2, out3 = monster.add_vectors(planned_x, planned_y, planned_z, offset_x, offset_y, offset_z)
-			planned_x = out1 or planned_x
-			planned_y = out2 or planned_y
-			planned_z = out3 or planned_z
-		end
-		if launch_speed < 0.0 then
+		local horizontal, vertical = flight_displacement(elapsed, launch_angle, gravity)
+		planned_x = vm.f32(origin_x + direction_x * horizontal)
+		planned_y = vm.f32(origin_y + vertical)
+		planned_z = vm.f32(origin_z + direction_z * horizontal)
+		if 2.46 - 0.04 * elapsed < 0.0 then
 			break
 		elseif planned_y < target_y then
 			break
 		else
-			if frame == 5 then
+			if elapsed == 5.0 then
 				monster.set_monster_attributes(16, 0)
 			end
 			do
@@ -190,30 +170,36 @@ function script.loop()
 				end
 			end
 			monster.set_position(planned_x, planned_y, planned_z)
-			vm.wait()
-			frame = frame + 1
+			vm.wait(nil, true)
+			elapsed += step
 		end
 	end
 	monster.set_monster_attributes(4, 0)
 	pulse_phase = 0.0
 	fuse_timer = 0
 	while fuse_timer < 195 do
-		if fuse_timer >= 165 then
+		local flashing = fuse_timer >= 165
+		local initial_phase = pulse_phase
+		if flashing then
 			if fuse_timer == 165 then
 				monster.start_palette_pulse(128, 128, 255, 4, 30)
 			end
-			pulse_scale = vm.f32(vm.f32(vm.sin(pulse_phase) / 10.0) + 1.0)
 			pulse_phase = vm.f32(pulse_phase + vm.f32(0.4))
 			if pulse_phase >= vm.f32(3.1415927) then
 				monster.play_sound(7)
 				pulse_phase = 0.0
 			end
-			monster.set_scale(pulse_scale, pulse_scale, pulse_scale)
 		end
 		fuse_timer = monster.get_variable(2) or fuse_timer
 		fuse_timer = vm.i32(fuse_timer + 1)
 		monster.set_variable(2, fuse_timer)
-		vm.wait()
+		for offset = 0.0, 1.0 - step, step do
+			if flashing then
+				local pulse_scale = vm.f32(vm.sin(initial_phase + 0.4 * offset) / 10.0 + 1.0)
+				monster.set_scale(pulse_scale, pulse_scale, pulse_scale)
+			end
+			vm.wait(nil, true)
+		end
 	end
 	on_death()
 end
@@ -294,11 +280,11 @@ function script.on_caught()
 		fuse_timer = monster.get_variable(2) or fuse_timer
 		fuse_timer = vm.i32(fuse_timer + 1)
 		monster.set_variable(2, fuse_timer)
-		vm.wait()
+		timer.wait_frames(1)
 	end
 	on_death()
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 

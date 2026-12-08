@@ -20,6 +20,7 @@
 #include "mg_sprite.hpp"
 #include "mg_texture.hpp"
 #include "mglib.hpp"
+#include "platform/event_clock.hpp"
 #include "scriptinterpreter.hpp"
 
 /**
@@ -1629,7 +1630,7 @@ int CEditMap::CheckWallEditParts(CEditPartsInfo *info, float *pos, int wall_no, 
 }
 
 void CEditMap::Step() {
-    frame += 1;
+    frame = std::fmod(frame + event_clock::StepFraction(), 30.0f);
     CMap::Step();
 }
 
@@ -1685,7 +1686,7 @@ int CEditMap::DrawSub(int mode) {
             if (i == focus_parts) {
                 float boost = {};
                 mgGetAmbient(ambient);
-                boost = 48.0f * (1.0f + sinf(TWO_PI * static_cast<float>(frame % 30) / 30.0f));
+                boost = 48.0f * (1.0f + sinf(TWO_PI * frame / 30.0f));
 
                 for (channel = 0; channel < 3; channel++) {
                     pulsed[channel] = boost + ambient[channel];

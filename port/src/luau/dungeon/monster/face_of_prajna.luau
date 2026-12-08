@@ -253,7 +253,7 @@ local function fight_in_range()
 	local priority: s32 = 0
 	local rage_hits_left: s32 = 0
 	while true do
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 		behavior.face_target_if_transformed_medium()
 		target_distance = monster.get_target_distance() or target_distance
 		if target_distance > 220.0 then
@@ -296,7 +296,7 @@ local function fight_while_enraged()
 	local side_offset_degrees: f32 = 0
 	monster.get_life_int()
 	while true do
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 		rage_hits_left = vm.float_bits(monster.get_rage_hits_left()) or rage_hits_left
 		if rage_hits_left > 0 then
 			return
@@ -496,7 +496,7 @@ function script.on_status_hit()
 	status_ailments = 1
 	while status_ailments ~= 0 do
 		status_ailments = monster.get_status_ailments(40) or status_ailments
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 	end
 	monster.set_motion("立ち")
 	state.do_nothing()
@@ -587,7 +587,7 @@ end
 function script.on_caught()
 	monster.set_motion("じたばた", -1, 4)
 	while true do
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 	end
 end
 

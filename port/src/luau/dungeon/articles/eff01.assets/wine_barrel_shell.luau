@@ -34,7 +34,9 @@ function script.on_start()
 	local hit_y: f32 = 0
 	local hit_z: f32 = 0
 	local target_id: s32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local turn_fraction = 1.0 - (11.0 / 12.0) ^ step
+	local frame = 0
 	local smoke_index: s32 = 0
 	local hit_result: s32 = 0
 	local sprites_allocated: s32 = 0
@@ -105,7 +107,7 @@ function script.on_start()
 			previous_z = out3 or previous_z
 		end
 		do
-			local out1, out2, out3 = effect.add_vectors(shell_x, shell_y, shell_z, velocity_x, velocity_y, velocity_z)
+			local out1, out2, out3 = effect.add_vectors(shell_x, shell_y, shell_z, velocity_x * step, velocity_y * step, velocity_z * step)
 			shell_x = out1 or shell_x
 			shell_y = out2 or shell_y
 			shell_z = out3 or shell_z
@@ -154,8 +156,22 @@ function script.on_start()
 				end
 			end
 			effect.set_effect_character_position(shell_x, shell_y, shell_z)
-			effect.rotate_effect_character_toward(rotation_x, rotation_y, rotation_z, 12)
-			if frame == 1 then
+			if step == 1 then
+				effect.rotate_effect_character_toward(rotation_x, rotation_y, rotation_z, 12)
+			else
+				local current_x, current_y, current_z = effect.get_effect_character_rotation()
+				if current_x ~= nil and current_y ~= nil and current_z ~= nil then
+					local delta_x = effect.wrap_angle(rotation_x - current_x) or 0
+					local delta_y = effect.wrap_angle(rotation_y - current_y) or 0
+					local delta_z = effect.wrap_angle(rotation_z - current_z) or 0
+					effect.rotate_effect_character_toward(
+						current_x + delta_x * turn_fraction,
+						current_y + delta_y * turn_fraction,
+						current_z + delta_z * turn_fraction
+					)
+				end
+			end
+			if frame + step == 2 then
 				for i = 0, 9 do
 					puff_radius = effect.get_random_number(20.0) or puff_radius
 					puff_angle = effect.get_random_number(3.1415927) or puff_angle
@@ -171,7 +187,7 @@ function script.on_start()
 					effect.set_sprite_angular_velocity(32 + i, 0.02)
 				end
 			end
-			if vm.imod(frame, 2) == 0 then
+			if (frame + step - 1) % 2 == 0 then
 				effect.set_sprite_position(smoke_index, shell_x, shell_y, shell_z)
 				effect.set_sprite_velocity(smoke_index, 0.0, 0.5, 0.0)
 				effect.set_sprite_color(smoke_index, 128.0, 128.0, 128.0, 32.0)
@@ -189,11 +205,11 @@ function script.on_start()
 				effect.set_effect_first_work_vector(shell_x, shell_y, shell_z)
 				effect.set_effect_value(0, 0)
 				break
-			elseif frame >= 90 then
+			elseif frame + step >= 91 then
 				break
 			else
-				frame = frame + 1
-				vm.wait()
+				frame += step
+				vm.wait(nil, true)
 			end
 		end
 	end

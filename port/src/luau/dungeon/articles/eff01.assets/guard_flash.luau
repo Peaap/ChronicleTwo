@@ -21,11 +21,12 @@ function script.on_start()
 	local style: s32 = 0
 	local flash_scale: f32 = 0
 	local glow_scale: f32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	local large_flash_scale: f32 = 0
 	local ring_scale: f32 = 0
 	local halo_scale: f32 = 0
-	local shrink_frame: s32 = 0
+	local shrink_frame = 0
 	do
 		local out1, out2, out3 = effect.get_first_work_vector()
 		position_x = out1 or position_x
@@ -60,18 +61,18 @@ function script.on_start()
 		flash_scale = 1.0
 		glow_scale = 1.0
 		frame = 0
-		while frame <= 36 do
+		while frame < 37 do
 			effect.set_sprite_scale(0, flash_scale, flash_scale)
 			effect.set_sprite_scale(1, glow_scale, glow_scale)
-			flash_scale = vm.f32(flash_scale + vm.f32(0.03))
+			flash_scale = vm.f32(flash_scale + vm.f32(0.03 * step))
 			if frame == 4 then
 				effect.set_sprite_visible(1, 1)
 			end
-			if frame > 4 then
-				glow_scale = vm.f32(glow_scale + vm.f32(0.02))
+			if frame >= 5 then
+				glow_scale = vm.f32(glow_scale + vm.f32(0.02 * step))
 			end
-			frame = frame + 1
-			vm.wait()
+			frame += step
+			vm.wait(nil, true)
 		end
 	end
 	if style == 1 then
@@ -108,22 +109,22 @@ function script.on_start()
 		effect.set_sprite_visible(0, 0)
 		effect.set_sprite_angular_velocity(1, 0.03)
 		effect.set_sprite_angular_acceleration(1, 0.015, 0.015, 0.015)
-		while shrink_frame <= 36 do
+		while shrink_frame <= 10 do
 			effect.set_sprite_scale(0, large_flash_scale, large_flash_scale)
 			effect.set_sprite_scale(1, ring_scale, ring_scale)
 			effect.set_sprite_scale(2, halo_scale, halo_scale)
-			large_flash_scale = vm.f32(large_flash_scale - vm.f32(0.02))
+			large_flash_scale = vm.f32(large_flash_scale - vm.f32(0.02 * step))
 			if shrink_frame == 0 then
 				effect.set_sprite_visible(1, 1)
 			end
-			if shrink_frame > 0 then
-				ring_scale = vm.f32(ring_scale - vm.f32(0.04))
+			if shrink_frame >= 1 then
+				ring_scale = vm.f32(ring_scale - vm.f32(0.04 * step))
 			end
-			if ring_scale <= vm.f32(0.6) then
+			if shrink_frame == 10 then
 				break
 			end
-			shrink_frame = vm.i32(shrink_frame + 1)
-			vm.wait()
+			shrink_frame += step
+			vm.wait(nil, true)
 		end
 	end
 end

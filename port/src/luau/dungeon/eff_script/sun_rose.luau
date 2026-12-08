@@ -31,7 +31,8 @@ function script.on_start()
 	local distance: f32 = 0
 	local orbit_speed: f32 = 0
 	local bob_speed: f32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	local damage: s32 = 0
 	local flight_frames: s32 = 0
 	local signal_flag: s32 = 0
@@ -93,7 +94,7 @@ function script.on_start()
 	frame = 0
 	while frame < flight_frames do
 		do
-			local out1, out2, out3 = effect.add_vectors(rose_x, rose_y, rose_z, step_x, step_y, step_z)
+			local out1, out2, out3 = effect.add_vectors(rose_x, rose_y, rose_z, step_x * step, step_y * step, step_z * step)
 			rose_x = out1 or rose_x
 			rose_y = out2 or rose_y
 			rose_z = out3 or rose_z
@@ -112,8 +113,8 @@ function script.on_start()
 			anchor_y = out2 or anchor_y
 			anchor_z = out3 or anchor_z
 		end
-		vm.wait()
-		frame = frame + 1
+		vm.wait(nil, true)
+		frame += step
 	end
 	while true do
 		signal_flag = effect.get_script_value(7) or signal_flag
@@ -121,7 +122,7 @@ function script.on_start()
 			effect.set_script_value_int(7, 0)
 			break
 		else
-			vm.wait()
+			vm.wait(nil, true)
 		end
 	end
 	do
@@ -158,15 +159,15 @@ function script.on_start()
 		end
 		effect.set_effect_character_position(step_x, step_y, step_z)
 		effect.rotate_effect_character_toward(pitch, yaw, roll)
-		bob_angle = vm.f32(bob_angle + bob_speed)
-		orbit_angle = vm.f32(orbit_angle + orbit_speed)
-		vm.wait()
+		bob_angle = vm.f32(bob_angle + bob_speed * step)
+		orbit_angle = vm.f32(orbit_angle + orbit_speed * step)
+		vm.wait(nil, true)
 		signal_flag = effect.get_script_value(7) or signal_flag
 		if signal_flag == 1 then
 			effect.set_script_value_int(7, 0)
 			break
 		else
-			frame = vm.i32(frame + 1)
+			frame += step
 		end
 	end
 	do
@@ -213,7 +214,7 @@ function script.on_start()
 	frame = 0
 	while frame < flight_frames do
 		do
-			local out1, out2, out3 = effect.add_vectors(rose_x, rose_y, rose_z, step_x, step_y, step_z)
+			local out1, out2, out3 = effect.add_vectors(rose_x, rose_y, rose_z, step_x * step, step_y * step, step_z * step)
 			rose_x = out1 or rose_x
 			rose_y = out2 or rose_y
 			rose_z = out3 or rose_z
@@ -247,8 +248,8 @@ function script.on_start()
 					anchor_y = out2 or anchor_y
 					anchor_z = out3 or anchor_z
 				end
-				vm.wait()
-				frame = frame + 1
+				vm.wait(nil, true)
+				frame += step
 			end
 		end
 	end
@@ -266,10 +267,13 @@ function script.on_finish()
 	effect.delete_collision_primitive(-1)
 	scale = 1.0
 	scale_step = vm.f32(0.11111111)
-	for index = 0, 8 do
+	local step = vm.step_fraction()
+	local elapsed = 0
+	while elapsed < 9 do
 		effect.set_effect_character_scale(scale, scale, scale)
-		scale = vm.f32(scale - scale_step)
-		vm.wait()
+		scale = vm.f32(scale - scale_step * step)
+		elapsed += step
+		vm.wait(nil, true)
 	end
 end
 

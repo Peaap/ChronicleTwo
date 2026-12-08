@@ -43,7 +43,9 @@ function script.on_start()
 	effect.rotate_effect_character_toward(pitch, yaw, roll)
 	effect.set_effect_character_motion("発射")
 	has_released_collision = 0
-	for frame = 0, 29 do
+	local step = vm.step_fraction()
+	local frame = 0
+	while frame < 30 do
 		if frame == 8 then
 			effect.create_collision_primitive("弱攻撃")
 			effect.set_collision_primitive_damage(damage)
@@ -55,7 +57,8 @@ function script.on_start()
 			has_released_collision = 1
 			effect.delete_collision_primitive(-1)
 		end
-		vm.wait()
+		vm.wait(nil, true)
+		frame += step
 	end
 	if has_released_collision == 0 then
 		effect.delete_collision_primitive(-1)

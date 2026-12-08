@@ -1,7 +1,7 @@
 --!strict
 --- Plays the rose impact motion and its hit sound.
 
-local vm = require("@lib/vm")
+local timing = require("@lib/effect/timing")
 local motion = require("@lib/effect/motion")
 
 local script = {}
@@ -32,7 +32,7 @@ function script.on_start()
 	effect.set_effect_character_motion("薔薇ヒット", -1, 6)
 	owner_id = effect.get_script_value(1) or owner_id
 	effect.play_character_sound(owner_id, 8)
-	vm.wait()
+	timing.wait_frames(1)
 	motion.wait_until_finished()
 end
 

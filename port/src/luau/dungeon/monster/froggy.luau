@@ -23,7 +23,7 @@ local function approach_target()
 	local rotation_z: f32 = 0
 	monster.get_random(120)
 	while true do
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 		target_distance = monster.get_target_distance() or target_distance
 		if target_distance < 80.0 then
 			break
@@ -524,7 +524,7 @@ function script.on_status_hit()
 	has_status_ailment = 1
 	while has_status_ailment ~= 0 do
 		has_status_ailment = monster.get_status_ailments(40) or has_status_ailment
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 	end
 	monster.set_motion("立ち")
 	state.do_nothing()
@@ -676,7 +676,7 @@ end
 function script.on_caught()
 	monster.set_motion("じたばた", -1, 4)
 	while true do
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 	end
 end
 

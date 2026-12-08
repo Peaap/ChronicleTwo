@@ -24,7 +24,8 @@ function script.on_start()
 	local value: f32 = 0
 	local value_2: s32 = 0
 	local hit_num: s32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	local sprite_cursor: s32 = 0
 	local puff_x: f32 = 0
 	local puff_y: f32 = 0
@@ -64,7 +65,7 @@ function script.on_start()
 			work_vect2_y = out2 or work_vect2_y
 			work_vect2_z = out3 or work_vect2_z
 		end
-		if vm.imod(frame, 4) == 0 then
+		if frame % 4 == 0 then
 			do
 				local out1, out2, out3 = effect.copy_vector(work_vect2_x, work_vect2_y, work_vect2_z)
 				step_x = out1 or step_x
@@ -134,19 +135,20 @@ function script.on_start()
 				effect.delete_collision_primitive(-1)
 			end
 		end
-		frame = vm.i32(frame + 1)
-		vm.wait()
+		frame += step
+		vm.wait(nil, true)
 	end
 end
 
 --- Removes the sweep hitbox and waits for the dust to settle.
 function script.on_finish()
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	effect.delete_collision_primitive(-1)
 	frame = 0
 	while frame < 30 do
-		frame = frame + 1
-		vm.wait()
+		frame += step
+		vm.wait(nil, true)
 	end
 end
 

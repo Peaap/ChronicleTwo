@@ -1,0 +1,311 @@
+#include "common.h"
+
+#include <SDL3/SDL.h>
+#include <algorithm>
+#include <chrono>
+#include <format>
+#include <set>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "desktop_ui.hpp"
+#include "desktop_ui_state.hpp"
+#include "font.hpp"
+#include "gamepad.hpp"
+#include "gamedata.hpp"
+#include "gfx/gfx.hpp"
+#include "mainloop.hpp"
+#include "menu_mouse.hpp"
+#include "menudraw.hpp"
+#include "mglib.hpp"
+#include "options/rows.hpp"
+#include "object/world/upgrade_tracking.hpp"
+
+namespace desktop_ui {
+namespace {
+QuitDialog quit_dialog;
+SaveNotice save_notice;
+bool quit_failed = false;
+bool restart_requested = false;
+
+struct UpgradeRegion {
+    std::string name;
+    std::vector<upgrade_tracking::Entry> entries;
+};
+
+std::vector<UpgradeRegion> upgrade_regions;
+bool upgrades_open = false;
+bool upgrades_ready = false;
+bool upgrade_hint = false;
+int upgrade_region = 0;
+int upgrade_row = 0;
+int upgrade_first = 0;
+constexpr int kUpgradeRows = 5;
+
+std::set<int> seen_upgrades;
+bool upgrade_notice_initialized = false;
+double next_upgrade_poll = 0;
+double upgrade_notice_until = 0;
+int upgrade_notice_count = 0;
+
+double Now() {
+    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+void Text(const char *text, int x, int y, int size = 14, bool gold = false) {
+    CFont font;
+    font.SetDrawSize(size, size + 4);
+    font.SetClearance(size, size + 5);
+    font.SetFuchi(FUCHI_SHADOW_BLACK);
+    font.SetColor(128, gold ? 108 : 128, gold ? 64 : 128, 128);
+    font.DrawDirect(const_cast<char *>(text), x, y);
+}
+
+void UpgradeText(std::string text, int x, int y, int width, int size = 13, bool gold = false) {
+    CFont font;
+    font.SetFuchi(FUCHI_SHADOW_BLACK);
+    font.SetColor(128, gold ? 108 : 128, gold ? 64 : 128, 128);
+    font.SetDrawSize(size, size + 4);
+    font.SetClearance(size, size + 4);
+    int measured = 0;
+    int height = 0;
+    font.CalcDrawWH(text.data(), &measured, &height);
+    if (measured > width) {
+        const int fitted = std::max(1, size * width / measured);
+        font.SetDrawSize(fitted, size + 4);
+        font.SetClearance(fitted, size + 4);
+    }
+    font.DrawDirect(text.data(), x, y);
+}
+
+MenuMouseRect UpgradeRow(int row) {
+    return {.x = 55, .y = 143.0f + row * 29, .w = 402, .h = 26};
+}
+
+constexpr MenuMouseRect upgrade_previous{.x = 55, .y = 100, .w = 28, .h = 25};
+constexpr MenuMouseRect upgrade_next{.x = 429, .y = 100, .w = 28, .h = 25};
+constexpr MenuMouseRect upgrade_hint_button{.x = 55, .y = 341, .w = 195, .h = 26};
+constexpr MenuMouseRect upgrade_back{.x = 300, .y = 341, .w = 157, .h = 26};
+
+void UpgradeButton(const MenuMouseRect &box, const std::string &label) {
+    DrawMenuFillBox(box.x, box.y, box.w, box.h, 128, 62, 46, 27);
+    UpgradeText(label, static_cast<int>(box.x) + 7, static_cast<int>(box.y) + 5, static_cast<int>(box.w) - 12, 12, true);
+}
+
+MenuMouseRect Choice(bool quit) {
+    return {.x = mgScreenWidth / 2.0f + (quit ? 12.0f : -136.0f), .y = mgScreenHeight / 2.0f + 27.0f, .w = 124, .h = 30};
+}
+} // namespace
+
+void RequestRestart() { restart_requested = true; }
+
+bool RestartRequested() { return restart_requested; }
+
+bool CanQuit() { return !options::kAppPage; }
+
+void OpenQuit() {
+    quit_failed = false;
+    quit_dialog.Step(CanQuit(), false, true, false, false);
+}
+
+bool RunQuit(bool enabled) {
+    enabled = enabled && CanQuit();
+    const auto &mouse = MenuMouseTake();
+    const bool left = mouse.pointing && (mouse.clicked & 1) != 0;
+    const auto down = GamePad__2.GetPadDown();
+    const int confirm = LanguageCode > 0 ? PAD_CROSS : PAD_CIRCLE;
+    const int cancel = LanguageCode > 0 ? PAD_CIRCLE : PAD_CROSS;
+    int choice = -1;
+    if (quit_dialog.open && left) {
+        if (Choice(false).Contains(mouse.x, mouse.y)) {
+            choice = 0;
+        } else if (Choice(true).Contains(mouse.x, mouse.y)) {
+            choice = 1;
+        }
+    }
+    const auto result = quit_dialog.Step(enabled, GamePad__2.GetPadOn() == 0 && mouse.held == 0,
+                                         false, (down & confirm) != 0, (down & cancel) != 0 || (mouse.clicked & 2) != 0,
+                                         (down & PAD_RIGHT) != 0 ? 1 : (down & PAD_LEFT) != 0 ? -1 : 0, choice);
+    if (result == QuitResult::Quit) {
+        SDL_Event event{};
+        event.type = SDL_EVENT_QUIT;
+        // The same path as closing the window: Present's pump runs registered shutdown handlers.
+        quit_failed = !SDL_PushEvent(&event);
+    }
+    return result != QuitResult::Pass;
+}
+
+void DrawQuit() {
+    if (!quit_dialog.visible || !quit_dialog.open) {
+        return;
+    }
+    const int cx = mgScreenWidth / 2;
+    const int cy = mgScreenHeight / 2;
+    DrawMenuFillBox(static_cast<float>(cx - 218), static_cast<float>(cy - 58), 436, 124, 124, 38, 29, 17);
+    Text("Quit to desktop?", cx - 104, cy - 46, 18, true);
+    Text(quit_failed ? "Could not close. Please try again." : "Progress since your last save will be lost.", cx - 206, cy - 12, 12);
+    for (int i = 0; i < 2; ++i) {
+        const bool selected = quit_dialog.quit_selected == (i == 1);
+        const auto rect = Choice(i == 1);
+        DrawMenuFillBox(rect.x, rect.y, rect.w, rect.h, 128, selected ? 108 : 56, selected ? 83 : 43, 28);
+        Text(i == 1 ? "Quit" : "Cancel", static_cast<int>(rect.x) + 22, static_cast<int>(rect.y) + 5, 14, selected);
+    }
+}
+
+void OpenUpgrades() {
+    upgrade_regions.clear();
+    for (auto &entry : upgrade_tracking::Available()) {
+        auto region = std::ranges::find(upgrade_regions, entry.region, &UpgradeRegion::name);
+        if (region == upgrade_regions.end()) {
+            upgrade_regions.push_back({entry.region, {}});
+            region = upgrade_regions.end() - 1;
+        }
+        region->entries.push_back(std::move(entry));
+    }
+    upgrades_open = true;
+    upgrades_ready = false;
+    upgrade_hint = false;
+    upgrade_region = upgrade_row = upgrade_first = 0;
+}
+
+bool UpgradesOpen() { return upgrades_open; }
+
+bool RunUpgrades(bool enabled) {
+    if (!enabled) {
+        upgrades_open = false;
+    }
+    if (!upgrades_open) {
+        return false;
+    }
+    const auto &mouse = MenuMouseTake();
+    if (!upgrades_ready) {
+        upgrades_ready = GamePad__2.GetPadOn() == 0 && mouse.held == 0;
+        return true;
+    }
+    const auto down = GamePad__2.GetPadDown();
+    const bool click = mouse.pointing && (mouse.clicked & 1) != 0;
+    const auto hit = [&](const MenuMouseRect &box) { return click && box.Contains(mouse.x, mouse.y); };
+    const int cancel = LanguageCode > 0 ? PAD_CIRCLE : PAD_CROSS;
+    const int decide = LanguageCode > 0 ? PAD_CROSS : PAD_CIRCLE;
+    if ((down & cancel) != 0 || (mouse.clicked & 2) != 0 || hit(upgrade_back)) {
+        upgrades_open = false;
+        return true;
+    }
+    if (upgrade_regions.empty()) {
+        return true;
+    }
+    const int region_change = ((down & PAD_RIGHT) != 0 || hit(upgrade_next)) -
+                              ((down & PAD_LEFT) != 0 || hit(upgrade_previous));
+    const int region = std::clamp(upgrade_region + region_change, 0, static_cast<int>(upgrade_regions.size()) - 1);
+    if (region != upgrade_region) {
+        upgrade_region = region;
+        upgrade_row = upgrade_first = 0;
+        upgrade_hint = false;
+        return true;
+    }
+    const int count = static_cast<int>(upgrade_regions[upgrade_region].entries.size());
+    const int direction = ((down & PAD_DOWN) != 0 || mouse.wheel < 0) -
+                          ((down & PAD_UP) != 0 || mouse.wheel > 0);
+    int selected = std::clamp(upgrade_row + direction, 0, count - 1);
+    for (int row = 0; row < kUpgradeRows && upgrade_first + row < count; ++row) {
+        if (hit(UpgradeRow(row))) {
+            selected = upgrade_first + row;
+            break;
+        }
+    }
+    if (selected != upgrade_row) {
+        upgrade_row = selected;
+        upgrade_first = std::clamp(upgrade_first, std::max(0, selected - kUpgradeRows + 1), selected);
+        upgrade_hint = false;
+    }
+    if ((down & decide) != 0 || hit(upgrade_hint_button)) {
+        upgrade_hint = !upgrade_hint;
+    }
+    return true;
+}
+
+void DrawUpgrades() {
+    if (!upgrades_open) {
+        return;
+    }
+    gfx::UiAnchorScope anchor(gfx::UiAnchor{});
+    ResetMenuScissor();
+    DrawMenuFillBox(38, 64, 436, 319, 128, 106, 80, 46);
+    DrawMenuFillBox(40, 66, 432, 315, 128, 29, 22, 17);
+    UpgradeText("Permanent Upgrades", 55, 75, 402, 17, true);
+    UpgradeButton(upgrade_back, "Back  " + options::ButtonName(LanguageCode > 0 ? "circle" : "cross", ConfigGet()));
+    if (upgrade_regions.empty()) {
+        UpgradeText("No unclaimed upgrades are available.", 55, 124, 402);
+        return;
+    }
+    const auto &region = upgrade_regions[upgrade_region];
+    if (upgrade_region > 0) {
+        UpgradeButton(upgrade_previous, "<");
+    }
+    if (upgrade_region + 1 < static_cast<int>(upgrade_regions.size())) {
+        UpgradeButton(upgrade_next, ">");
+    }
+    UpgradeText(std::format("{}  |  {} unclaimed", region.name, region.entries.size()), 90, 105, 330, 13, true);
+    for (int row = 0; row < kUpgradeRows && upgrade_first + row < static_cast<int>(region.entries.size()); ++row) {
+        const int index = upgrade_first + row;
+        const auto box = UpgradeRow(row);
+        const bool selected = index == upgrade_row;
+        DrawMenuFillBox(box.x, box.y, box.w, box.h, 128, selected ? 62 : 43, selected ? 45 : 32, 23);
+        const char *name = GetItemMessage(region.entries[index].item);
+        UpgradeText(std::format("{}. {}", index + 1, name != nullptr ? name : "Permanent upgrade"),
+                    63, static_cast<int>(box.y) + 5, 386, 13, selected);
+    }
+    if (upgrade_hint) {
+        UpgradeText(region.entries[upgrade_row].location, 55, 303, 402, 13, true);
+    }
+    UpgradeButton(upgrade_hint_button, std::string(upgrade_hint ? "Hide location  " : "Show location  ") +
+                  options::ButtonName(LanguageCode > 0 ? "cross" : "circle", ConfigGet()));
+}
+
+void StepUpgradeNotice(bool in_game) {
+    if (!in_game) {
+        if (upgrade_notice_initialized) {
+            seen_upgrades.clear();
+            upgrade_notice_initialized = false;
+        }
+        next_upgrade_poll = upgrade_notice_until = 0;
+        return;
+    }
+    const double now = Now();
+    if (now >= next_upgrade_poll) {
+        next_upgrade_poll = now + 1.0;
+        int newly_available = 0;
+        for (const auto &entry : upgrade_tracking::Available()) {
+            if (seen_upgrades.insert(entry.id).second) {
+                ++newly_available;
+            }
+        }
+        if (upgrade_notice_initialized && newly_available > 0) {
+            upgrade_notice_count = newly_available;
+            upgrade_notice_until = now + 4.0;
+        }
+        upgrade_notice_initialized = true;
+    }
+    if (now < upgrade_notice_until && !upgrades_open) {
+        gfx::UiAnchorScope anchor(gfx::UiAnchor::Hud(1, -1));
+        const int x = mgScreenWidth - 238;
+        DrawMenuFillBox(x, 66, 226, 44, 112, 38, 29, 17);
+        UpgradeText(upgrade_notice_count == 1 ? "Permanent upgrade available" :
+                    std::format("{} permanent upgrades available", upgrade_notice_count), x + 8, 70, 209, 13, true);
+        UpgradeText("Pause menu: Upgrades", x + 8, 89, 209, 10);
+    }
+}
+
+void AutosaveCompleted(bool success) { save_notice.Complete(success, Now()); }
+
+void DrawAutosave() {
+    const auto result = save_notice.At(Now());
+    if (result == SaveResult::None) {
+        return;
+    }
+    const int x = mgScreenWidth - 196;
+    DrawMenuFillBox(static_cast<float>(x), 12, 184, 30, 112, result == SaveResult::Failed ? 90 : 38, 29, 17);
+    Text(result == SaveResult::Saved ? "Autosaved" : "Autosave failed", x + 10, 17, 14, result == SaveResult::Saved);
+}
+} // namespace desktop_ui

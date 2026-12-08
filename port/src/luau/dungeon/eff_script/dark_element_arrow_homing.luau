@@ -31,7 +31,8 @@ function script.on_start()
 	local deceleration: f32 = 0
 	local homing_weight: f32 = 0
 	local steer_angle: f32 = 0
-	local frame: s32 = 0
+	local frame = 0
+	local step = vm.step_fraction()
 	local owner_id: s32 = 0
 	local is_released: s32 = 0
 	local damage: s32 = 0
@@ -66,6 +67,10 @@ function script.on_start()
 	tracks_player = effect.get_script_value(4) or tracks_player
 	homing_weight = effect.get_script_value_float(5) or homing_weight
 	steer_angle = effect.get_script_value_float(6) or steer_angle
+	local steering_weight = homing_weight
+	if step < 1.0 and homing_weight >= 0.0 and homing_weight <= 1.0 then
+		steering_weight = 1.0 - (1.0 - homing_weight) ^ step
+	end
 	owner_id = effect.get_owner_character() or owner_id
 	effect.set_effect_character_motion("発射前", 4)
 	effect.set_effect_character_visible(1, 1, 0.5)
@@ -88,7 +93,7 @@ function script.on_start()
 		if is_released ~= 0 then
 			break
 		else
-			vm.wait()
+			vm.wait(nil, true)
 		end
 	end
 	attack_type = 0
@@ -207,7 +212,7 @@ function script.on_start()
 	target_y = vm.f32(target_y + 20.0)
 	frame = 0
 	while frame < 150 do
-		speed = vm.f32(speed - deceleration)
+		speed = vm.f32(speed - deceleration * step)
 		if tracks_player ~= 0 then
 			do
 				local out1, out2, out3 = effect.get_scene_character_position(0)
@@ -226,13 +231,13 @@ function script.on_start()
 			to_target_z = out3 or to_target_z
 		end
 		do
-			local out1, out2, out3 = effect.scale_vector(to_target_x, to_target_y, to_target_z, homing_weight)
+			local out1, out2, out3 = effect.scale_vector(to_target_x, to_target_y, to_target_z, steering_weight)
 			to_target_x = out1 or to_target_x
 			to_target_y = out2 or to_target_y
 			to_target_z = out3 or to_target_z
 		end
 		do
-			local out1, out2, out3 = effect.scale_vector(steer_x, steer_y, steer_z, 1.0 - homing_weight)
+			local out1, out2, out3 = effect.scale_vector(steer_x, steer_y, steer_z, 1.0 - steering_weight)
 			steer_x = out1 or steer_x
 			steer_y = out2 or steer_y
 			steer_z = out3 or steer_z
@@ -256,7 +261,7 @@ function script.on_start()
 			step_z = out3 or step_z
 		end
 		do
-			local out1, out2, out3 = effect.scale_vector(step_x, step_y, step_z, speed)
+			local out1, out2, out3 = effect.scale_vector(step_x, step_y, step_z, (speed - deceleration * (1.0 - step) * 0.5) * step)
 			step_x = out1 or step_x
 			step_y = out2 or step_y
 			step_z = out3 or step_z
@@ -303,8 +308,8 @@ function script.on_start()
 					previous_y = out2 or previous_y
 					previous_z = out3 or previous_z
 				end
-				vm.wait()
-				frame = frame + 1
+				vm.wait(nil, true)
+				frame = frame + step
 			end
 		end
 	end
@@ -313,8 +318,8 @@ function script.on_start()
 		frame = 0
 		effect.set_effect_character_visible(0, 1, -0.5)
 		while frame < 60 do
-			vm.wait()
-			frame = frame + 1
+			vm.wait(nil, true)
+			frame = frame + step
 		end
 	end
 	effect.set_effect_character_visible(0, 0)

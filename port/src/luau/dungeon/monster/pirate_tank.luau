@@ -333,7 +333,7 @@ local function fight_target()
 	local priority: s32 = 0
 	local gekirin: s32 = 0
 	while true do
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 		monster.get_life()
 		behavior.face_target_if_transformed_fast()
 		target_distance = monster.get_target_distance() or target_distance
@@ -506,7 +506,7 @@ function script.on_status_hit()
 	ailment_flags = 1
 	while ailment_flags ~= 0 do
 		ailment_flags = monster.get_status_ailments(40) or ailment_flags
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 	end
 	monster.set_motion("立ち")
 	state.do_nothing()
@@ -558,7 +558,7 @@ end
 function script.on_caught()
 	monster.set_motion("じたばた", -1, 4)
 	while true do
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 	end
 end
 

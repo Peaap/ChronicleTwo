@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <string_view>
+#include <vector>
 
 #include "font.hpp"
 
@@ -40,7 +41,8 @@ enum class LetteringAlign {
  *
  */
 bool DrawLettering(mgCDrawPrim &prim, const LetteringStyle &style, std::string_view text, float x, float base_y,
-                   float em_x, float em_y, float texel_x, float texel_y, LetteringAlign align = LetteringAlign::Pen);
+                   float em_x, float em_y, float texel_x, float texel_y, LetteringAlign align = LetteringAlign::Pen,
+                   float gs_z = 0.0f);
 
 /**
  *
@@ -48,6 +50,9 @@ bool DrawLettering(mgCDrawPrim &prim, const LetteringStyle &style, std::string_v
  *
  */
 float LetteringAdvance(dc2::font::Typeface typeface, std::string_view text);
+bool HasLetteringGlyphs(dc2::font::Typeface typeface, std::string_view text);
+bool RenderLetteringGlyph(dc2::font::Typeface typeface, char32_t codepoint, float em_x, float em_y, float shift_x,
+                          std::vector<unsigned char> &alpha, int &width, int &height, int &x, int &y);
 
 /**
  *

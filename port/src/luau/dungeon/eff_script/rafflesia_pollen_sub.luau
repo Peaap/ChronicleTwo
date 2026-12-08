@@ -18,7 +18,8 @@ function script.on_start()
 	local spore_alphas: { f32 } = table.create(10, 0)
 	local head_alpha: f32 = 0
 	local is_active: { s32 } = table.create(10, 0)
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	local value: f32 = 0
 	local work_vect1_x: f32 = 0
 	local work_vect1_y: f32 = 0
@@ -32,11 +33,9 @@ function script.on_start()
 	local pos_y: f32 = 0
 	local pos_z: f32 = 0
 	local value_2: f32 = 0
-	frame = 0
-	while frame < 10 do
-		spore_alphas[frame + 1] = 0.0
-		is_active[frame + 1] = 0
-		frame = frame + 1
+	for slot = 1, 10 do
+		spore_alphas[slot] = 0.0
+		is_active[slot] = 0
 	end
 	head_alpha = 128.0
 	effect.allocate_sprites_1(11)
@@ -69,15 +68,15 @@ function script.on_start()
 	wobble_angle_z = vm.f32(vm.f32(vm.f32(wobble_angle_z / 180.0) * vm.f32(3.1415927)) - vm.f32(3.1415927))
 	frame = 0
 	while true do
-		wobble_angle_x = vm.f32(wobble_angle_x + vm.f32(0.04))
-		wobble_angle_z = vm.f32(wobble_angle_z + vm.f32(0.04))
+		wobble_angle_x = vm.f32(wobble_angle_x + vm.f32(0.04 * step))
+		wobble_angle_z = vm.f32(wobble_angle_z + vm.f32(0.04 * step))
 		wobble_angle_x = effect.wrap_angle(wobble_angle_x) or wobble_angle_x
 		wobble_angle_z = effect.wrap_angle(wobble_angle_z) or wobble_angle_z
 		drift_x = vm.f32(vm.sin(wobble_angle_x) * 1.5)
 		drift_y = vm.f32(3.4)
 		drift_z = vm.f32(vm.cos(wobble_angle_z) * 1.5)
-		effect.offset_sprite_position(0, drift_x, drift_y, drift_z)
-		if vm.imod(frame, 2) == 0 then
+		effect.offset_sprite_position(0, drift_x * step, drift_y * step, drift_z * step)
+		if (frame + step - 1) % 2 == 0 then
 			for slot = 0, 9 do
 				if is_active[slot + 1] == 0 then
 					spore_alphas[slot + 1] = vm.f32(head_alpha - 20.0)
@@ -99,7 +98,7 @@ function script.on_start()
 		end
 		for spore_index = 0, 9 do
 			if is_active[spore_index + 1] ~= 0 then
-				spore_alphas[spore_index + 1] = vm.f32(spore_alphas[spore_index + 1] - 6.0)
+				spore_alphas[spore_index + 1] = vm.f32(spore_alphas[spore_index + 1] - 6.0 * step)
 				if spore_alphas[spore_index + 1] < 48.0 then
 					effect.set_sprite_texture_rect(spore_index + 1, 64.0, 64.0, 64.0, 64.0)
 				end
@@ -112,7 +111,7 @@ function script.on_start()
 			end
 		end
 		if frame >= 90 then
-			head_alpha = vm.f32(head_alpha - vm.f32(4.4))
+			head_alpha = vm.f32(head_alpha - vm.f32(4.4 * step))
 			if head_alpha <= 0.0 then
 				head_alpha = 0.0
 			end
@@ -121,8 +120,8 @@ function script.on_start()
 		if frame >= 120 then
 			break
 		else
-			frame = frame + 1
-			vm.wait()
+			frame += step
+			vm.wait(nil, true)
 		end
 	end
 end

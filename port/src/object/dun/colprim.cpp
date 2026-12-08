@@ -14,6 +14,7 @@
 #include "mg_memory.hpp"
 #include "mg_texture.hpp"
 #include "mglib.hpp"
+#include "platform/event_clock.hpp"
 #include "scenesnd.hpp"
 
 static_assert(decltype(CColPrim::hit_characters){}.size() ==
@@ -2549,13 +2550,10 @@ int CColPrim::Step() {
         }
     }
 
-    step_count++;
-    int limit = life;
+    step_count += event_clock::StepFraction();
 
-    if (limit != -1) {
-        if (step_count >= limit) {
-            active = false;
-        }
+    if (life != -1 && step_count >= static_cast<float>(life)) {
+        active = false;
     }
 
     return true;

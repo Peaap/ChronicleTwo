@@ -53,10 +53,10 @@ local function update_fight_state()
 	request_half_life_event()
 end
 
---- Updates the fight state and waits one frame.
+--- Updates the fight state and waits for the next simulation field.
 local function wait_frame_with_updates()
 	update_fight_state()
-	vm.wait()
+	vm.wait(nil, true)
 end
 
 --- Waits until the current motion finishes.
@@ -73,11 +73,19 @@ end
 
 --- Waits the given number of frames with state updates.
 local function wait_frames(frame_count: any)
-	local frame: s32 = 0
-	frame = 0
-	while frame < frame_count do
+	local step = vm.step_fraction()
+	for _ = 0, math.ceil(frame_count) - step, step do
 		wait_frame_with_updates()
-		frame = vm.i32(frame + 1)
+	end
+end
+
+--- Fades the model over the given authored duration.
+local function fade_model_alpha(from: f32, to: f32, duration: s32)
+	local step = vm.step_fraction()
+	local rate = vm.f32((to - from) / duration)
+	for elapsed = 0, duration - step, step do
+		monster.set_model_color(128.0, 128.0, 128.0, vm.f32(from + rate * elapsed))
+		wait_frame_with_updates()
 	end
 end
 
@@ -92,8 +100,6 @@ local function teleport_to_random_point()
 	local pos_z: f32 = 0
 	local point_index: s32 = 0
 	local chara_type: s32 = 0
-	local alpha: f32 = 0
-	local frame: s32 = 0
 	monster.set_variable(13, 1)
 	monster.set_monster_attributes(32, 1)
 	chara_type = monster.get_character_number() or chara_type
@@ -111,14 +117,7 @@ local function teleport_to_random_point()
 	monster.set_motion("テレポート中", -1, 4)
 	wait_frames(15)
 	monster.set_model_lighting(0)
-	alpha = 128.0
-	frame = 0
-	while frame < 15 do
-		monster.set_model_color(128.0, 128.0, 128.0, alpha)
-		alpha = vm.f32(alpha - vm.f32(8.533334))
-		wait_frame_with_updates()
-		frame = frame + 1
-	end
+	fade_model_alpha(128.0, 0.0, 15)
 	monster.set_model_lighting(1)
 	target_angle = monster.get_target_angle() or target_angle
 	point_index = monster.get_random(9) or point_index
@@ -153,7 +152,7 @@ local function teleport_to_random_point()
 		z = 120.0
 	end
 	monster.set_position(x, y, z)
-	wait_frame_with_updates()
+	wait_frames(1)
 	do
 		local out1, out2, out3 = monster.get_position_3()
 		pos_x = out1 or pos_x
@@ -163,16 +162,9 @@ local function teleport_to_random_point()
 	monster.set_motion("テレポート着地", -1, 6)
 	target_angle = monster.get_target_angle() or target_angle
 	monster.set_rotation(0.0, target_angle, 0.0)
-	wait_frame_with_updates()
+	wait_frames(1)
 	monster.set_model_lighting(0)
-	alpha = 0.0
-	frame = 0
-	while frame < 28 do
-		monster.set_model_color(128.0, 128.0, 128.0, alpha)
-		alpha = vm.f32(alpha + vm.f32(4.571429))
-		wait_frame_with_updates()
-		frame = frame + 1
-	end
+	fade_model_alpha(0.0, 128.0, 28)
 	monster.set_model_color(128.0, 128.0, 128.0, 128.0)
 	monster.set_model_lighting(1)
 	monster.set_monster_attributes(32, 0)
@@ -193,7 +185,7 @@ local function wait_until_facing(target_angle_degrees: f32, turn_speed_degrees: 
 		target_angle_degrees = vm.f32(target_angle_degrees + vm.f32(6.2831855))
 	end
 	turn_speed_degrees = calc.degrees_to_radians(turn_speed_degrees)
-	frame_limit = max_frames
+	frame_limit = math.ceil(max_frames)
 	if turn_speed_degrees < 3.0 then
 		tolerance = calc.degrees_to_radians(3.0)
 	else
@@ -216,7 +208,7 @@ local function wait_until_facing(target_angle_degrees: f32, turn_speed_degrees: 
 			break
 		else
 			wait_frame_with_updates()
-			frames_waited = vm.f32(frames_waited + 1.0)
+			frames_waited = vm.f32(frames_waited + vm.step_fraction())
 		end
 	end
 	movement.stop_turning()
@@ -235,12 +227,10 @@ end
 --- Waits until the current motion reaches the given progress within a tolerance or finishes.
 local function wait_for_motion_progress(target_progress: f32, tolerance: f32)
 	local motion_progress: f32 = 0
-	local frame_count: s32 = 0
 	local motion_finished: s32 = 0
 	if tolerance == -1.0 then
 		tolerance = vm.f32(0.03)
 	end
-	frame_count = 0
 	while true do
 		wait_frame_with_updates()
 		motion_progress = monster.get_motion_progress() or motion_progress
@@ -250,8 +240,6 @@ local function wait_for_motion_progress(target_progress: f32, tolerance: f32)
 			motion_finished = monster.is_motion_finished() or motion_finished
 			if motion_finished ~= 0 then
 				break
-			else
-				frame_count = vm.i32(frame_count + 1)
 			end
 		end
 	end
@@ -261,7 +249,8 @@ end
 local function track_target_for_frames(rot_speed: f32, frame_count: s32)
 	local target_angle: f32 = 0
 	local _ = calc.degrees_to_radians(rot_speed)
-	for frame = 0, frame_count - 1 do
+	local step = vm.step_fraction()
+	for _ = 0, frame_count - step, step do
 		target_angle = monster.get_target_angle() or target_angle
 		monster.turn_toward_angle(target_angle, rot_speed)
 		wait_frame_with_updates()
@@ -600,6 +589,7 @@ end
 
 --- Glides toward a target point with a computed acceleration, teleporting when it crosses the arena edge, until it arrives, is blocked or runs out of frames.
 local function glide_to_position(target_x: f32, target_y: f32, target_z: f32, start_speed: f32, end_speed: any, distance_margin: f32, unused_ratio: any, max_frames: any)
+	local step = vm.step_fraction()
 	local pos_x: f32 = 0
 	local pos_y: f32 = 0
 	local pos_z: f32 = 0
@@ -615,7 +605,6 @@ local function glide_to_position(target_x: f32, target_y: f32, target_z: f32, st
 	local step_z: f32 = 0
 	local distance: f32 = 0
 	local acceleration: f32 = 0
-	local frame: s32 = 0
 	do
 		local out1, out2, out3 = monster.get_position_3()
 		pos_x = out1 or pos_x
@@ -641,7 +630,6 @@ local function glide_to_position(target_x: f32, target_y: f32, target_z: f32, st
 		direction_z = out3 or direction_z
 	end
 	scale = start_speed
-	frame = 0
 	do
 		local out1, out2, out3 = monster.get_position_3()
 		pos_x = out1 or pos_x
@@ -650,8 +638,10 @@ local function glide_to_position(target_x: f32, target_y: f32, target_z: f32, st
 	end
 	distance = monster.get_distance_between(target_x, target_y, target_z, pos_x, pos_y, pos_z) or distance
 	acceleration = compute_acceleration(distance, scale, vm.f32(vm.fdiv(vm.f32(vm.f32(distance + distance_margin) * vm.f32(1.9)), scale)), acceleration)
-	while frame < max_frames do
-		scale = vm.f32(scale + acceleration)
+	for _ = 0, math.ceil(max_frames) - step, step do
+		scale = vm.f32(scale + acceleration * step)
+		-- Use the authored end-of-step acceleration rule over the full interval.
+		local step_distance = vm.f32((scale + acceleration * (1.0 - step) * 0.5) * step)
 		do
 			local out1, out2, out3 = monster.get_position_3()
 			pos_x = out1 or pos_x
@@ -674,7 +664,7 @@ local function glide_to_position(target_x: f32, target_y: f32, target_z: f32, st
 			step_z = out3 or step_z
 		end
 		do
-			local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, scale)
+			local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, step_distance)
 			step_x = out1 or step_x
 			step_y = out2 or step_y
 			step_z = out3 or step_z
@@ -685,7 +675,7 @@ local function glide_to_position(target_x: f32, target_y: f32, target_z: f32, st
 			next_y = out2 or next_y
 			next_z = out3 or next_z
 		end
-		if scale < 0.0 then
+		if step_distance < 0.0 then
 			return
 		end
 		if can_fly_to(next_x, next_y, next_z) == 0 then
@@ -694,7 +684,6 @@ local function glide_to_position(target_x: f32, target_y: f32, target_z: f32, st
 		monster.set_position(next_x, next_y, next_z)
 		monster.copy_vector(next_x, next_y, next_z)
 		wait_frame_with_updates()
-		frame = vm.i32(frame + 1)
 	end
 end
 
@@ -918,7 +907,7 @@ end
 --- Resets the attack counter and switches between the air and ground phases.
 local function switch_phase(next_phase: s32)
 	monster.set_variable(11, 0)
-	wait_frame_with_updates()
+	wait_frames(1)
 	if next_phase == 1 then
 		monster.set_variable(9, 1)
 	end
@@ -967,6 +956,7 @@ end
 
 --- Skims along the ground toward the target until it is close, blocked or out of frames.
 local function skim_toward_target(speed: f32, unused_turn_speed: any, distance_margin: f32, hover_height: f32, follow_pitch: s32, max_frames: s32)
+	local step = vm.step_fraction()
 	local target_x: f32 = 0
 	local target_y: f32 = 0
 	local target_z: f32 = 0
@@ -989,7 +979,7 @@ local function skim_toward_target(speed: f32, unused_turn_speed: any, distance_m
 		position_y = out2 or position_y
 		position_z = out3 or position_z
 	end
-	for frame = 0, max_frames - 1 do
+	for _ = 0, max_frames - step, step do
 		do
 			local out1, out2, out3 = monster.get_target_position()
 			target_x = out1 or target_x
@@ -1017,7 +1007,7 @@ local function skim_toward_target(speed: f32, unused_turn_speed: any, distance_m
 			direction_z = out3 or direction_z
 		end
 		do
-			local out1, out2, out3 = monster.scale_vector(direction_x, direction_y, direction_z, speed)
+			local out1, out2, out3 = monster.scale_vector(direction_x, direction_y, direction_z, speed * step)
 			direction_x = out1 or direction_x
 			direction_y = out2 or direction_y
 			direction_z = out3 or direction_z
@@ -1150,12 +1140,13 @@ local function begin_forced_reaction()
 	monster.stop_moving()
 	movement.stop_turning()
 	movement.face_target_instantly()
-	wait_frame_with_updates()
+	wait_frames(1)
 	monster.set_action_status(1)
 end
 
 --- Slides along the ground toward a point until it is close, blocked or out of frames.
 local function slide_to_position(target_x: f32, target_y: f32, target_z: f32, speed: f32, distance_margin: f32, hover_offset: f32, max_frames: any)
+	local step = vm.step_fraction()
 	local position_x: f32 = 0
 	local position_y: f32 = 0
 	local position_z: f32 = 0
@@ -1166,7 +1157,6 @@ local function slide_to_position(target_x: f32, target_y: f32, target_z: f32, sp
 	local ground_height: f32 = 0
 	local distance: f32 = 0
 	local height_above_ground: f32 = 0
-	local frame: s32 = 0
 	local blocked: s32 = 0
 	do
 		local out1, out2, out3 = monster.get_position_3()
@@ -1195,15 +1185,14 @@ local function slide_to_position(target_x: f32, target_y: f32, target_z: f32, sp
 		direction_z = out3 or direction_z
 	end
 	do
-		local out1, out2, out3 = monster.scale_vector(direction_x, direction_y, direction_z, speed)
+		local out1, out2, out3 = monster.scale_vector(direction_x, direction_y, direction_z, speed * step)
 		direction_x = out1 or direction_x
 		direction_y = out2 or direction_y
 		direction_z = out3 or direction_z
 	end
 	monster.copy_vector(target_x, target_y, target_z)
 	heading = monster.get_angle_to_position(position_x + direction_x, position_y + direction_y, position_z + direction_z) or heading
-	frame = 0
-	while frame < max_frames do
+	for _ = 0, math.ceil(max_frames) - step, step do
 		do
 			local out1, out2, out3 = monster.add_vectors(position_x, position_y, position_z, direction_x, direction_y, direction_z)
 			position_x = out1 or position_x
@@ -1226,7 +1215,6 @@ local function slide_to_position(target_x: f32, target_y: f32, target_z: f32, sp
 		monster.set_position(position_x, position_y, position_z)
 		monster.copy_vector(position_x, position_y, position_z)
 		wait_frame_with_updates()
-		frame = vm.i32(frame + 1)
 	end
 end
 
@@ -1306,7 +1294,7 @@ local function on_dodge_2()
 			target_angle = vm.f32(target_angle + vm.f32(6.2831855))
 		end
 		monster.set_rotation(0.0, target_angle, 0.0)
-		wait_frame_with_updates()
+		wait_frames(1)
 		sidestep_randomly()
 		monster.set_motion("立ち", -1, 0)
 		roll = monster.get_random(100) or roll
@@ -1341,7 +1329,6 @@ local function begin_teleport_out()
 	local pos_y: f32 = 0
 	local pos_z: f32 = 0
 	local chara_type: s32 = 0
-	local alpha: f32 = 0
 	monster.set_variable(13, 1)
 	monster.set_monster_attributes(32, 1)
 	chara_type = monster.get_character_number() or chara_type
@@ -1358,31 +1345,20 @@ local function begin_teleport_out()
 	wait_for_motion_end()
 	monster.set_motion("テレポート中", -1, 4)
 	monster.set_model_lighting(0)
-	alpha = 128.0
-	for frame = 0, 14 do
-		monster.set_model_color(128.0, 128.0, 128.0, alpha)
-		alpha = vm.f32(alpha - vm.f32(8.533334))
-		wait_frame_with_updates()
-	end
+	fade_model_alpha(128.0, 0.0, 15)
 	monster.set_model_lighting(1)
 end
 
 --- Lands from the warp facing the target and fades the boss back in.
 local function finish_teleport_in()
 	local target_angle: f32 = 0
-	local alpha: f32 = 0
 	monster.get_position_3()
 	monster.set_motion("テレポート着地", -1, 6)
 	target_angle = monster.get_target_angle() or target_angle
 	monster.set_rotation(0.0, target_angle, 0.0)
-	wait_frame_with_updates()
+	wait_frames(1)
 	monster.set_model_lighting(0)
-	alpha = 0.0
-	for frame = 0, 27 do
-		monster.set_model_color(128.0, 128.0, 128.0, alpha)
-		alpha = vm.f32(alpha + vm.f32(4.571429))
-		wait_frame_with_updates()
-	end
+	fade_model_alpha(0.0, 128.0, 28)
 	monster.set_model_color(128.0, 128.0, 128.0, 128.0)
 	monster.set_model_lighting(1)
 	monster.set_monster_attributes(32, 0)
@@ -1507,7 +1483,8 @@ function script.loop()
 		monster.set_variable(15, 1)
 	end
 	while true do
-		wait_frame_with_updates()
+		update_fight_state()
+		vm.wait(nil, true)
 		run_phase_step()
 	end
 end
@@ -1619,7 +1596,7 @@ function script.on_guard()
 			monster.set_rotation(0.0, target_angle, 0.0)
 			monster.set_motion("ガードL", -1, 4)
 			monster.start_knockback(3.0, 0.0, 2)
-			wait_frame_with_updates()
+			wait_frames(1)
 			monster.set_invulnerable_time(30)
 			do
 				local out1, out2, out3 = monster.get_position_3()
@@ -1689,7 +1666,7 @@ function script.on_dodge_1()
 		begin_teleport_out()
 		x, y, z = movement.get_approach_point(180.0, 35.0, x, y, z)
 		monster.set_position(x, y, z)
-		wait_frame_with_updates()
+		wait_frames(1)
 		finish_teleport_in()
 		monster.set_motion("歩き", -1.0, 0)
 		turn_to_face_target(5.0)
@@ -1707,14 +1684,14 @@ function script.on_dodge_1()
 				target_angle = vm.f32(target_angle + vm.f32(6.2831855))
 			end
 			monster.set_rotation(0.0, target_angle, 0.0)
-			wait_frame_with_updates()
+			wait_frames(1)
 			step_backward()
 			monster.set_motion("立ち", -1, 0)
 		else
 			begin_teleport_out()
 			x_2, y_2, z_2 = movement.get_approach_point(180.0, 35.0, x_2, y_2, z_2)
 			monster.set_position(x_2, y_2, z_2)
-			wait_frame_with_updates()
+			wait_frames(1)
 			finish_teleport_in()
 			monster.set_motion("歩き", -1.0, 0)
 			turn_to_face_target(5.0)

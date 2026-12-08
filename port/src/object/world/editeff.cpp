@@ -1,5 +1,6 @@
 #include "common.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 
@@ -11,6 +12,7 @@
 #include "mg_memory.hpp"
 #include "mg_texture.hpp"
 #include "mglib.hpp"
+#include "platform/event_clock.hpp"
 
 static const float paint_color_max = 255.0f;
 const int          color_channels = 3;
@@ -309,34 +311,34 @@ void CStarEffect::ParamInit(float *spread, int count) {
 }
 
 void CStarEffect::Step() {
-    float current = {};
-    float next = {};
-
-    if (state != EDIT_EFFECT_STATE_FREE) {
-        current = scale[0];
-        next = current + (10.0f - current) / 9.0f;
+    if (state != EDIT_EFFECT_STATE_FREE && state != EDIT_EFFECT_STATE_END) {
+        const float elapsed = event_clock::StepFraction();
+        const float next = 10.0f - (10.0f - scale[0]) * std::pow(8.0f / 9.0f, elapsed);
         scale[2] = next;
         scale[1] = next;
         scale[0] = next;
 
-        if (frame > 10) {
-            if (frame < 30) {
-                spin_speed += 0.008f;
-                rise_speed += 0.21f;
-            }
+        const float spin_acceleration = frame >= 11.0f && frame < 30.0f ? 0.008f : 0.0f;
+        const float rise_acceleration = frame >= 11.0f && frame < 30.0f ? 0.21f : 0.0f;
+        if (frame >= 11.0f) {
+            alpha -= 0.05f * elapsed;
 
-            alpha -= 0.05f;
-
-            if (alpha < 0.0f) {
+            if (alpha <= 0.0f) {
                 alpha = 0.0f;
                 state = EDIT_EFFECT_STATE_END;
             }
         }
 
-        rotation[1] = mgAngleLimit(rotation[1] + spin_speed);
-        star_angle += mgAngleLimit(0.2f + rotation[1]);
-        position[1] += rise_speed;
-        frame += 1;
+        const float updated_velocity_factor = 0.5f * elapsed * (elapsed + 1.0f);
+        // The stars turn by the updated yaw, which itself integrates the updated spin speed.
+        const float updated_acceleration_factor = updated_velocity_factor * (elapsed + 2.0f) / 3.0f;
+        star_angle += (0.2f + rotation[1]) * elapsed + spin_speed * updated_velocity_factor +
+                      spin_acceleration * updated_acceleration_factor;
+        rotation[1] += spin_speed * elapsed + spin_acceleration * updated_velocity_factor;
+        position[1] += rise_speed * elapsed + rise_acceleration * updated_velocity_factor;
+        spin_speed += spin_acceleration * elapsed;
+        rise_speed += rise_acceleration * elapsed;
+        frame += elapsed;
     }
 }
 
@@ -424,20 +426,24 @@ void CPaintEffect::Step() {
         return;
     }
 
-    wait--;
+    const float elapsed = event_clock::StepFraction();
+    const float scatter_elapsed = elapsed - std::clamp(wait - 1.0f, 0.0f, elapsed);
+    wait = std::max(0.0f, wait - elapsed);
 
-    if (wait > 0) {
+    if (scatter_elapsed == 0.0f) {
         return;
     }
 
     state = EDIT_EFFECT_STATE_SCATTER;
 
     for (i = 0; i < paint_particle_count; i++) {
-        drop_speed[i][1] -= 0.3f;
-        mgAddVector(drop[i], drop_speed[i]);
+        drop[i][0] += drop_speed[i][0] * scatter_elapsed;
+        drop[i][1] += drop_speed[i][1] * scatter_elapsed - 0.15f * scatter_elapsed * (scatter_elapsed + 1.0f);
+        drop[i][2] += drop_speed[i][2] * scatter_elapsed;
+        drop_speed[i][1] -= 0.3f * scatter_elapsed;
     }
 
-    alpha -= 0.05f;
+    alpha -= 0.05f * scatter_elapsed;
 
     if (alpha < 0.0f) {
         state = EDIT_EFFECT_STATE_FREE;
@@ -637,10 +643,12 @@ void CPlaceAnime::Step() {
     parts->GetRotation(base_rotation);
     parts->GetScale(base_scale);
     finished = 0;
+    const float elapsed = event_clock::StepFraction();
+    const float gravity_offset = 0.6f * elapsed * (elapsed + 1.0f);
 
     if (type == EDIT_PLACE_ANIME_SWAY) {
-        height_speed = height_speed - 1.2f;
-        height += height_speed;
+        height += height_speed * elapsed - gravity_offset;
+        height_speed -= 1.2f * elapsed;
 
         if (height < 0.0f) {
             height = 0.0f;
@@ -650,17 +658,17 @@ void CPlaceAnime::Step() {
         rotation[0] = 0.4f * power * sinf(TWO_PI * (static_cast<float>(frame) / 30.0f));
         rotation[2] =
             0.4f * power * cosf(TWO_PI * (static_cast<float>(frame) / 30.0f) + HALF_PI * power);
-        frame++;
-        power = 0.92f * power;
+        frame += elapsed;
+        power *= std::pow(0.92f, elapsed);
 
-        if (frame > 60) {
+        if (frame >= 61.0f) {
             finished = 1;
         }
     } else if (type == EDIT_PLACE_ANIME_SQUASH) {
         switch (phase) {
             case 0:
-                height_speed = height_speed - 1.2f;
-                height += height_speed;
+                height += height_speed * elapsed - gravity_offset;
+                height_speed -= 1.2f * elapsed;
 
                 if (height < 0.0f) {
                     height = 0.0f;
@@ -672,10 +680,10 @@ void CPlaceAnime::Step() {
                         scale[2] = squash;
                         scale[0] = squash;
                         scale[1] = 2.0f - squash;
-                        frame++;
-                        power = 0.97f * power;
+                        frame += elapsed;
+                        power *= std::pow(0.97f, elapsed);
 
-                        if (frame > 15) {
+                        if (frame >= 16.0f) {
                             finished = 1;
                         }
                 }
@@ -683,9 +691,9 @@ void CPlaceAnime::Step() {
                 break;
         }
     } else if (type == EDIT_PLACE_ANIME_REMOVE) {
-        height += 20.0f;
-        scale[0] -= 0.1f;
-        scale[2] -= 0.1f;
+        height += 20.0f * elapsed;
+        scale[0] -= 0.1f * elapsed;
+        scale[2] -= 0.1f * elapsed;
 
         if (scale[0] < 0.0f) {
             scale[0] = 0.0f;
@@ -695,9 +703,9 @@ void CPlaceAnime::Step() {
             scale[2] = 0.0f;
         }
 
-        frame++;
+        frame += elapsed;
 
-        if (frame > 10) {
+        if (frame >= 11.0f) {
             finished = 1;
         }
     } else {

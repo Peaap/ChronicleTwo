@@ -1,4 +1,5 @@
 #include "common.h"
+#include "asset_directory.hpp"
 #include "mw_runtime.h"
 
 #include <libvu0.h>
@@ -16,6 +17,7 @@
 #include <span>
 #include <stdexcept>
 #include <utility>
+#include <unordered_map>
 
 #include "charasetup.hpp"
 #include "dataread.hpp"
@@ -32,6 +34,8 @@
 #include "memory/tracked_copy.hpp"
 #include "menu_world.hpp"
 #include "menuaqua.hpp"
+#include "platform/native_60.hpp"
+#include "platform/replay_timing.hpp"
 #include "menuchr.hpp"
 #include "menucls1.hpp"
 #include "menucommon.hpp"
@@ -45,6 +49,10 @@
 #include "mglib.hpp"
 #include "nameregi.hpp"
 #include "object/menu/event_item_selection.hpp"
+#include "object/menu/inventory_browser.hpp"
+#include "object/menu/weapon_build_up_layout.hpp"
+#include "object/menu/weapon_build_up_plan.hpp"
+#include "options/rows.hpp"
 #include "pal_timing.hpp"
 #include "platform/config.hpp"
 #include "prespr.hpp"
@@ -56,7 +64,108 @@
 #include "stubs/menusys.hpp"
 #include "sysmes.hpp"
 #include "text/bounded.hpp"
+#include "text/lettering.hpp"
+#include "text/menu_label.hpp"
 #include "userdata.hpp"
+
+bool dc2::text::DrawInventoryFormLabel(mgCDrawPrim &prim, mgRect<float> put, const char *form_name,
+                                      const char *part_name) {
+    const std::string_view form(form_name), part(part_name);
+    if (form.starts_with("form_view") && (part == "slu" || part == "slu0" || part == "slu1" ||
+                                          part == "slu2" || part == "capslu" || part == "shkisl")) {
+        return DrawGaugeGlyph(prim, put, '/');
+    }
+    if (LanguageCode < LANG_JAPANESE || LanguageCode > LANG_SPANISH) {
+        return false;
+    }
+
+    using Names = std::string_view[6];
+    constexpr Names weapon[] = {
+        {"攻撃", "Attack", "Attaque", "Angriff", "Attacco", "Ataque"},
+        {"耐久", "Durable", "Solidité", "Haltbar", "Robustezza", "Fuerte"},
+        {"炎", "Flame", "Feu", "Hitze", "Fuoco", "Llama"},
+        {"冷気", "Chill", "Froid", "Kälte", "Ghiaccio", "Frío"},
+        {"稲妻", "Lightning", "Éclair", "Blitz", "Fulmine", "Rayo"},
+        {"風", "Cyclone", "Cyclone", "Tornado", "Ciclone", "Ciclón"},
+        {"粉砕力", "Smash", "Masse", "Zerschlagen", "Distruzione", "Golpe"},
+        {"退魔", "Exorcism", "Exorcisme", "Exorzismus", "Esorcismo", "Exorcismo"},
+        {"ケモノ斬り", "Beast", "Animalité", "Tier", "Bestia", "Bestia"},
+        {"うろこ斬り", "Scale", "Écaille", "Schuppe", "Squama", "Escala"},
+    };
+    constexpr Names fishing[] = {
+        {"飛距離", "Flight", "Lancer", "Flug", "Lancio", "Vuelo"},
+        {"強度", "Strength", "Force", "Stärke", "Forza", "Fuerza"},
+        {"しなり", "Resilience", "Élasticité", "Belastbarkeit", "Resistenza", "Resistencia"},
+        {"にぎりごこち", "Grip", "Prise", "Griff", "Presa", "Agarre"},
+        {"運のよさ", "Luck", "Chance", "Glück", "Fortuna", "Suerte"},
+    };
+    constexpr Names synthesis = {"合成ポイント", "Synthesis Point", "Points de synthèse", "Synthese-Punkt",
+                                 "Punti Sintesi", "Puntos de Síntesis"};
+    constexpr Names capacity = {"キャパシティ", "Capacity", "Capacité", "Kapazität", "Capacità", "Capacidad"};
+    constexpr Names experience = {"EXP", "EXP", "PEx", "EP", "ESP", "EXP"};
+    constexpr Names core = {"コア", "Core", "Noyau", "Kern", "Nucleo", "Núcleo"};
+    constexpr Names body = {"ボディ", "Body", "Torse", "Körper", "Torso", "Cuerpo"};
+    const bool capacity_plate = form == "form_view2" && part == "capbrd";
+    const bool experience_plate = (form == "form_view2" && part == "absfrm") ||
+                                  (form == "EXPBRD" && part == "rbfrm_pt");
+    const bool ridepod_piece = form == "form_view2" && (part == "SHC" || part == "SHB");
+    std::string_view word;
+    if (form == "form_view1" && part == "fup") {
+        word = synthesis[LanguageCode];
+    } else if (capacity_plate) {
+        word = capacity[LanguageCode];
+    } else if (experience_plate) {
+        word = experience[LanguageCode];
+    } else if (ridepod_piece) {
+        word = (part == "SHC" ? core : body)[LanguageCode];
+    } else if (part.starts_with("index") && part.size() == 6 && part.back() >= '0' && part.back() <= '9') {
+        const auto index = static_cast<std::size_t>(part.back() - '0');
+        if (form == "form_view1" || form == "SPECHECK") {
+            word = weapon[index][LanguageCode];
+        } else if (form == "form_view4" && index < std::size(fishing)) {
+            word = fishing[index][LanguageCode];
+        }
+    }
+    constexpr LetteringStyle style = {
+        .typeface = dc2::font::Typeface::Menu, .rim = 0.7f, .shadow_x = 0.7f, .shadow_y = 0.8f,
+        .shadow_floor = 1.0f, .fill = 235.0f, .dark = {18.0f, 15.0f, 15.0f},
+    };
+    if (word.empty() || !HasLetteringGlyphs(style.typeface, word)) {
+        return false;
+    }
+    if (capacity_plate || experience_plate) {
+        const mgRect<int> cell = capacity_plate ? mgRect<int>{418, 186, 94, 40} : mgRect<int>{416, 140, 96, 46};
+        const mgRect<int> ink = capacity_plate ? mgRect<int>{13, 3, 50, 9} : mgRect<int>{11, 2, 19, 7};
+        const int right = ink.left + ink.right;
+        const int bottom = ink.top + ink.bottom;
+        const float sx = put.right / cell.right;
+        const float sy = put.bottom / cell.bottom;
+        const auto plate = [&](int x, int y, int w, int h, bool fill = false) {
+            PrimQuad_f_(&prim, {put.left + x * sx, put.top + y * sy, w * sx, h * sy},
+                        fill ? mgRect_i_{cell.left + right + 1, cell.top + y, 1, h}
+                             : mgRect_i_{cell.left + x, cell.top + y, w, h});
+        };
+        plate(0, 0, cell.right, ink.top);
+        plate(0, ink.top, ink.left, ink.bottom);
+        plate(right, ink.top, cell.right - right, ink.bottom);
+        plate(0, bottom, cell.right, cell.bottom - bottom);
+        plate(ink.left, ink.top, ink.right, ink.bottom, true);
+        constexpr LetteringStyle caption = {
+            .typeface = dc2::font::Typeface::Menu, .rim = 0.0f, .shadow_x = 0.0f, .shadow_y = 0.0f,
+            .shadow_floor = 0.0f, .fill = 40.0f, .dark = {40.0f, 29.0f, 14.0f},
+        };
+        const float advance = LetteringAdvance(caption.typeface, word);
+        const float em = ink.bottom * 1.16f;
+        DrawLettering(prim, caption, word, put.left + (ink.left + ink.right * 0.5f) * sx,
+                      put.top + (bottom - 1.5f) * sy, std::min(em, (ink.right - 2.0f) / advance), em,
+                      sx, sy, LetteringAlign::InkCentre);
+        return true;
+    }
+    const float em = put.bottom * 0.93f;
+    const float advance = LetteringAdvance(style.typeface, word);
+    return DrawLettering(prim, style, word, put.left + 0.5f, put.top + put.bottom * 0.79f,
+                         std::min(em, (put.right - 1.0f) / advance), em, 1.0f, 1.0f);
+}
 
 /**
  *
@@ -1193,7 +1302,7 @@ int MenuHowMuchNumSelect(int key, CGameDataUsed *item, int limit) {
         changed = true;
     }
 
-    MenuCommonInfo->how_much_form->SetNumber("num", MenuHowHaveMuchNum);
+    dc2::text::SetMenuValue(*MenuCommonInfo->how_much_form, "num", MenuHowHaveMuchNum, dc2::text::MenuValueStyle::Quantity);
     return changed;
 }
 
@@ -1230,7 +1339,7 @@ void CBaseMenuClass::MenuItemAskMode_HowMuch(int select_key, int push_button) {
         MenuCommonInfo->MenuPosPlay();
     }
 
-    MenuCommonInfo->how_much_form->SetNumber("num", MenuHowHaveMuchNum);
+    dc2::text::SetMenuValue(*MenuCommonInfo->how_much_form, "num", MenuHowHaveMuchNum, dc2::text::MenuValueStyle::Quantity);
 }
 
 /**
@@ -4380,8 +4489,8 @@ void MenuPosFormValueSetWeapon(CGameDataUsed *item) {
                 part->draw_flag = true;
             }
 
-            form->SetNumber("hp0", GetDispVolumeForFloat(now));
-            form->SetNumber("hp1", static_cast<int>(max));
+            dc2::text::SetMenuValue(*form, "hp0", GetDispVolumeForFloat(now), dc2::text::MenuValueStyle::Gauge);
+            dc2::text::SetMenuValue(*form, "hp1", static_cast<int>(max), dc2::text::MenuValueStyle::Gauge);
             form->SetPartDrawFlag("hpbgfil", true);
             form->SetPartDrawFlag("hpbar", true);
             form->SetPartDrawFlag("hp0", true);
@@ -4901,6 +5010,7 @@ void CMenuItemInfo::NextModeBuildUpInfo(CGameDataUsed *weapon) {
     }
 
     info->mode = 1;
+    info->monster_mode = 0;
     info->select_no = 0;
     char    *hatena = GetHatena();
     CDC2Mes *msg = MenuDCMsg[6];
@@ -5674,7 +5784,100 @@ enum MENU_BUILD_UP_STEP {
     MENU_BUILD_UP_ANIMATE = 3, /**< Transforms the weapon during the preview animation. */
     MENU_BUILD_UP_FINISH = 4,  /**< Waits for dismissal of the completion message. */
     MENU_BUILD_UP_BLOCKED = 5, /**< Waits for dismissal of a failed condition message. */
+    MENU_BUILD_UP_PLAN = weapon_build_up::layout::menu_step,
 };
+
+namespace {
+
+using dc2::weapon_build_up::Route;
+using dc2::weapon_build_up::TreeLayout;
+using dc2::weapon_build_up::TreeNode;
+namespace plan_layout = weapon_build_up::layout;
+
+constexpr int kTreeColumns = 3;
+constexpr int kTreeRows = 6;
+constexpr int kTreeColumnWidth = 139;
+constexpr int kTreeRowHeight = 36;
+
+struct BuildUpPlanner {
+    std::vector<Route> routes;
+    TreeLayout tree;
+    int target = 0;
+    int first_visible = 0;
+    int stage = 0;
+    int column = 0;
+    int row = 0;
+    bool show_tree = false;
+
+    int LastColumn() const {
+        return std::max(0, static_cast<int>(tree.column_counts.size()) - kTreeColumns);
+    }
+
+    void RevealGoal() {
+        const int goal = routes[target].goal;
+        const auto node = std::ranges::find(tree.nodes, goal, &TreeNode::item_id);
+        if (node != tree.nodes.end()) {
+            column = std::clamp(column, std::max(0, node->column - kTreeColumns + 1), node->column);
+            column = std::min(column, LastColumn());
+            row = std::clamp(row, std::max(0, node->row - kTreeRows + 1), node->row);
+        }
+    }
+
+    void Select(int index) {
+        if (routes.empty()) {
+            return;
+        }
+        const int next = std::clamp(index, 0, static_cast<int>(routes.size()) - 1);
+        if (next == target) {
+            return;
+        }
+        target = next;
+        stage = 0;
+        first_visible = std::clamp(first_visible, std::max(0, target - plan_layout::visible_targets + 1), target);
+        if (show_tree) {
+            RevealGoal();
+        }
+        MenuSePlay(SYSTEM_SE_CURSOR);
+    }
+
+    plan_layout::Rect NodeRect(const TreeNode &node) const {
+        return {plan_layout::tree_view.x + (node.column - column) * kTreeColumnWidth + 2,
+                plan_layout::tree_view.y + (node.row - row) * kTreeRowHeight + 5, 112, 26};
+    }
+
+    bool NodeVisible(const TreeNode &node) const {
+        return node.column >= column && node.column < column + kTreeColumns && node.row >= row &&
+               node.row < row + kTreeRows;
+    }
+};
+
+BuildUpPlanner weapon_plan;
+
+} // namespace
+
+void MenuSelectWeaponPlanTargetRow(int visible_row) {
+    if (visible_row >= 0 && visible_row < plan_layout::visible_targets &&
+        weapon_plan.first_visible + visible_row < static_cast<int>(weapon_plan.routes.size())) {
+        weapon_plan.Select(weapon_plan.first_visible + visible_row);
+    }
+}
+
+bool MenuWeaponPlanShowsTree() {
+    return weapon_plan.show_tree;
+}
+
+void MenuSelectWeaponPlanTreeNode(float x, float y) {
+    for (const auto &node : weapon_plan.tree.nodes) {
+        if (!weapon_plan.NodeVisible(node) || !weapon_plan.NodeRect(node).Contains(x, y)) {
+            continue;
+        }
+        const auto target = std::ranges::find(weapon_plan.routes, node.item_id, &Route::goal);
+        if (target != weapon_plan.routes.end()) {
+            weapon_plan.Select(static_cast<int>(target - weapon_plan.routes.begin()));
+        }
+        return;
+    }
+}
 
 /**
  *
@@ -5691,7 +5894,6 @@ static inline u_int align16_blocks(u_int size) {
 
 int CMenuItemInfo::IsAskExtend(int select_key, int push_button) {
     mgCMemory         *load_stack = &MenuCharaLoadStack;
-    mgCMemory          work;
     MENU_ASKMODE_PARA *para = &ask_para;
     /**
      *
@@ -5793,9 +5995,24 @@ int CMenuItemInfo::IsAskExtend(int select_key, int push_button) {
                     MenuWeaponStatusInfoFormSet(info->weapon, data);
 
                     switch (push_button) {
+                        case MENU_PUSH_BUTTON_SQUARE: {
+                            weapon_plan = {};
+                            weapon_plan.routes = dc2::weapon_build_up::FindRoutes(info->weapon->item_no);
+                            if (weapon_plan.routes.empty()) {
+                                MenuSePlay(SYSTEM_SE_CANCEL);
+                                break;
+                            }
+                            weapon_plan.tree = dc2::weapon_build_up::BuildTree(info->weapon->item_no, weapon_plan.routes);
+                            weapon_plan.Select(select);
+                            if (MenuCommonInfo->cursor_form != nullptr) {
+                                MenuCommonInfo->cursor_form->draw_flag = false;
+                            }
+                            step = MENU_BUILD_UP_PLAN;
+                            MenuSePlay(SYSTEM_SE_DECIDE);
+                            break;
+                        }
                         case MENU_PUSH_BUTTON_DECIDE:
                         case MENU_PUSH_BUTTON_TRIANGLE:
-                        case MENU_PUSH_BUTTON_SQUARE:
                             if (info->enable[select] == true) {
                                 if (CheckBuildUpMonsterCondition(data)) {
                                     // Asks whether to build the weapon up.
@@ -5824,6 +6041,47 @@ int CMenuItemInfo::IsAskExtend(int select_key, int push_button) {
                             break;
                     }
 
+                    break;
+                }
+                case MENU_BUILD_UP_PLAN: {
+                    if (push_button == MENU_PUSH_BUTTON_CANCEL || push_button == MENU_PUSH_BUTTON_SQUARE) {
+                        weapon_plan = {};
+                        step = MENU_BUILD_UP_SELECT;
+                        if (MenuCommonInfo->cursor_form != nullptr) {
+                            MenuCommonInfo->cursor_form->draw_flag = true;
+                        }
+                        MenuSePlay(SYSTEM_SE_CANCEL);
+                        break;
+                    }
+                    if (push_button == MENU_PUSH_BUTTON_TRIANGLE) {
+                        weapon_plan.show_tree = !weapon_plan.show_tree;
+                        if (weapon_plan.show_tree) {
+                            weapon_plan.RevealGoal();
+                        }
+                        MenuSePlay(SYSTEM_SE_DECIDE);
+                        break;
+                    }
+                    if (select_key & MENU_SELECT_KEY_UP) {
+                        weapon_plan.Select(weapon_plan.target - 1);
+                    } else if (select_key & MENU_SELECT_KEY_DOWN) {
+                        weapon_plan.Select(weapon_plan.target + 1);
+                    }
+                    const auto &route = weapon_plan.routes[weapon_plan.target];
+                    const int change = (select_key & MENU_SELECT_KEY_RIGHT ? 1 : 0) -
+                                       (select_key & MENU_SELECT_KEY_LEFT ? 1 : 0);
+                    if (weapon_plan.show_tree) {
+                        const int column = std::clamp(weapon_plan.column + change, 0, weapon_plan.LastColumn());
+                        if (column != weapon_plan.column) {
+                            weapon_plan.column = column;
+                            MenuSePlay(SYSTEM_SE_CURSOR);
+                        }
+                        break;
+                    }
+                    const int stage = std::clamp(weapon_plan.stage + change, 0, static_cast<int>(route.steps.size()) - 1);
+                    if (stage != weapon_plan.stage) {
+                        weapon_plan.stage = stage;
+                        MenuSePlay(SYSTEM_SE_CURSOR);
+                    }
                     break;
                 }
                 case MENU_BUILD_UP_CONFIRM: {
@@ -5880,13 +6138,10 @@ int CMenuItemInfo::IsAskExtend(int select_key, int push_button) {
                         chara->GetPosition(position);
                         tex_manager->DeleteBlock(tex_block[2]);
                         load_stack->Align64();
-                        int rest = load_stack->stGetRest();
-                        if (!work.stShareBuffer(*load_stack, std::span(load_stack->stGetTop(), static_cast<std::size_t>(rest)))) {
-                            std::abort();
-                        }
-                        build_up_chara = new (work.Alloc(align16_blocks(sizeof(CActionChara)) + 2)) CActionChara;
+                        // The effect's mesh and motion allocations must stay live through MENU_BUILD_UP_ANIMATE.
+                        build_up_chara = new (load_stack->Alloc(align16_blocks(sizeof(CActionChara)) + 2)) CActionChara;
                         build_up_chara->Initialize(nullptr);
-                        build_up_chara->LoadPack(reinterpret_cast<u_int *>(model_file.Bytes().data()), "info", &work, &work, &work, tex_block[2], nullptr);
+                        build_up_chara->LoadPack(reinterpret_cast<u_int *>(model_file.Bytes().data()), "info", load_stack, load_stack, load_stack, tex_block[2], nullptr);
                         build_up_chara->SetScale(1.5f, 1.5f, 1.5f);
                         build_up_chara->SetPosition(position);
                         build_up_chara->SetMotion("\x94\xAD\x93\xAE", 0, 1);
@@ -5902,15 +6157,14 @@ int CMenuItemInfo::IsAskExtend(int select_key, int push_button) {
                             }
                         }
 
-                        work.Alloc(0x100);
+                        load_stack->Alloc(0x100);
                         BuildEndFlag = false;
                         const auto path = ItemFilePath(name_message->item_mes[info->select_no + 1], 1);
-                        work.Align64();
-                        u_long128 *buffer = work.stGetTop();
+                        load_stack->Align64();
                         StartReadBG();
                         if (path) {
                             std::string owned_path = *path;
-                            LoadFileBG(owned_path.data(), dc2::memory::RemainingBytes(work), &size);
+                            LoadFileBG(owned_path.data(), dc2::memory::RemainingBytes(*load_stack), &size);
                         }
                         build_loading = true;
                         step++;
@@ -6146,7 +6400,7 @@ void CMenuItemInfo::EnterDataMenu(unsigned int *pack) {
     textures->DeleteBlock(block);
     textures->EnterIMGFile(item_image, block, nullptr, nullptr);
     MenuPosData->ResetTextureInfoAll();
-    money_form->SetNumber("num", MenuUserDataManPtr->money);
+    dc2::text::SetMenuValue(*money_form, "num", MenuUserDataManPtr->money, dc2::text::MenuValueStyle::Price);
     Tex_BuildUpBoard = textures->GetTexture("item0", -1);
     MenuItemSpectolTransSoundBuffer = AssetDirectoryRead(pack, "SP_002.sound.json", &sound_size);
 
@@ -7414,8 +7668,8 @@ static void MenuItemDebugKey() {
 
             if (buttons & MENU_PUSH_BUTTON_TRIANGLE) {
                 MenuUserDataManPtr->AddMoney(1000);
-                CMenuItemInfoPt->money_form->SetNumber(
-                    "num", MenuUserDataManPtr->AddMoney(0));
+                dc2::text::SetMenuValue(*CMenuItemInfoPt->money_form, "num", MenuUserDataManPtr->AddMoney(0),
+                                        dc2::text::MenuValueStyle::Price);
             }
 
             if (buttons & MENU_PUSH_BUTTON_SQUARE) {
@@ -9268,8 +9522,8 @@ void MenuItemCharaActWepInfoDraw(CMenuPosDataForm *form, CGameDataUsed *equip, i
         icon->item_flag = 0;
         icon->item_flag = CheckItemUseVariable(&MenuCommonInfo->have_item, &target);
         WEAPON_USED *data = &weapon->data.weapon;
-        form->SetNumber(whptbl[i][0], whp[0]);
-        form->SetNumber(whptbl[i][1], whp[1]);
+        dc2::text::SetMenuValue(*form, whptbl[i][0], whp[0], dc2::text::MenuValueStyle::Gauge);
+        dc2::text::SetMenuValue(*form, whptbl[i][1], whp[1], dc2::text::MenuValueStyle::Gauge);
         char name[0x20];
         dc2::text::Copy(name, std::format("whp{}", i));
         bar = form->GetPartInfo(name);
@@ -9340,8 +9594,8 @@ void MenuItemCharaViewCheck(CHARA_DATA *chara, int chara_no, int flag) {
             }
         }
 
-        form->SetNumber("hp0", GetDispVolumeForFloat(chara->hp.now));
-        form->SetNumber("hp1", static_cast<int>(chara->hp.max));
+        dc2::text::SetMenuValue(*form, "hp0", GetDispVolumeForFloat(chara->hp.now), dc2::text::MenuValueStyle::Gauge);
+        dc2::text::SetMenuValue(*form, "hp1", static_cast<int>(chara->hp.max), dc2::text::MenuValueStyle::Gauge);
 
         for (int i = 0; i < 3; i++) {
             MENUFORMPARTS_TYPE *icon = CMenuItemInfoPt->item_parts[chara_no][i];
@@ -9414,11 +9668,11 @@ static void MenuPosFormValueSetCharaRobo(ROBO_DATA *robo, int flag) {
         hp_end->y = hp_part->y - 10.0f;
     }
 
-    form->SetNumber("hp0", GetDispVolumeForFloat(hp->now));
-    form->SetNumber("hp1", static_cast<int>(hp->max));
+    dc2::text::SetMenuValue(*form, "hp0", GetDispVolumeForFloat(hp->now), dc2::text::MenuValueStyle::Gauge);
+    dc2::text::SetMenuValue(*form, "hp1", static_cast<int>(hp->max), dc2::text::MenuValueStyle::Gauge);
     capacity = 0;
-    form->SetNumber("capuse", CheckNowRoboUseCapacity(&capacity));
-    form->SetNumber("capmax", capacity);
+    dc2::text::SetMenuValue(*form, "capuse", CheckNowRoboUseCapacity(&capacity), dc2::text::MenuValueStyle::Gauge);
+    dc2::text::SetMenuValue(*form, "capmax", capacity, dc2::text::MenuValueStyle::Gauge);
     int part_defence = MenuUserParam.robo->parts[1].data.robopart.defence;
     int defence = MenuUserParam.robo->GetDefenceVol();
     form->SetNumber("shkitm", GetShiledKitLimmit(MenuUserDataManPtr->CheckRobotCore()) * 4);
@@ -9443,8 +9697,8 @@ static void MenuPosFormValueSetCharaRobo(ROBO_DATA *robo, int flag) {
         part->rgba[2] = green;
     }
 
-    form->SetNumber("whp00", whp[0]);
-    form->SetNumber("whp01", whp[1]);
+    dc2::text::SetMenuValue(*form, "whp00", whp[0], dc2::text::MenuValueStyle::Gauge);
+    dc2::text::SetMenuValue(*form, "whp01", whp[1], dc2::text::MenuValueStyle::Gauge);
     whp_bar = form->GetPartInfo("whp_bar");
 
     if (whp_bar != nullptr) {
@@ -9487,7 +9741,7 @@ static void MenuPosFormValueSetCharaRobo(ROBO_DATA *robo, int flag) {
         }
     }
 
-    form->SetNumber("corep", GetDispVolumeForFloat(robo->abs.now));
+    dc2::text::SetMenuValue(*form, "corep", GetDispVolumeForFloat(robo->abs.now), dc2::text::MenuValueStyle::Gauge);
 }
 
 void MenuPosFormValueSetMonster(MOS_CHANGE_PARAM *monster, CHARA_DATA *chara) {
@@ -9505,8 +9759,8 @@ void MenuPosFormValueSetMonster(MOS_CHANGE_PARAM *monster, CHARA_DATA *chara) {
         part->w = static_cast<int>(168.0f * GetCommonGageRate(&chara->hp));
     }
 
-    form->SetNumber("hp0", GetDispVolumeForFloat(chara->hp.now));
-    form->SetNumber("hp1", static_cast<int>(chara->hp.max));
+    dc2::text::SetMenuValue(*form, "hp0", GetDispVolumeForFloat(chara->hp.now), dc2::text::MenuValueStyle::Gauge);
+    dc2::text::SetMenuValue(*form, "hp1", static_cast<int>(chara->hp.max), dc2::text::MenuValueStyle::Gauge);
     form->SetNumber("at", mos->GetAttackVol(-1));
     form->SetNumber("def", mos->GetDefenceVol(-1));
     part = form->GetPartInfo("whp_bar");
@@ -9515,8 +9769,8 @@ void MenuPosFormValueSetMonster(MOS_CHANGE_PARAM *monster, CHARA_DATA *chara) {
         part->w = static_cast<int>(140.0f * GetCommonGageRate(&mos->hp));
     }
 
-    form->SetNumber("whp0", GetDispVolumeForFloat(mos->hp.now));
-    form->SetNumber("whp1", static_cast<int>(mos->hp.max));
+    dc2::text::SetMenuValue(*form, "whp0", GetDispVolumeForFloat(mos->hp.now), dc2::text::MenuValueStyle::Gauge);
+    dc2::text::SetMenuValue(*form, "whp1", static_cast<int>(mos->hp.max), dc2::text::MenuValueStyle::Gauge);
     part = form->GetPartInfo("abs");
 
     if (part != nullptr) {
@@ -9588,6 +9842,180 @@ void BuildUpWeaponNameBoardDraw(mgCDrawPrim *prim, float x, float y, int width) 
     PrimQuad(prim, x + width - 8.0f, y, right_rect);
 }
 
+namespace {
+
+void PlanText(std::string text, int x, int y, int width, int size = 12, bool gold = false) {
+    CFont font;
+    font.SetFuchi(FUCHI_SHADOW_BLACK);
+    font.SetColor(gold ? 128 : 120, gold ? 108 : 120, gold ? 68 : 120, 128);
+    const int height = size + 4;
+    int measured = 0;
+    int measured_height = 0;
+    font.SetDrawSize(size, height);
+    font.SetClearance(size, height);
+    font.CalcDrawWH(text.data(), &measured, &measured_height);
+    if (measured > width) {
+        size = std::max(1, size * width / measured);
+        font.SetDrawSize(size, height);
+        font.SetClearance(size, height);
+    }
+    font.DrawDirect(text.data(), x, y);
+}
+
+void PlanButton(plan_layout::Rect bounds, const std::string &text, bool enabled = true) {
+    if (!enabled) {
+        return;
+    }
+    DrawMenuFillBox(bounds.x, bounds.y, bounds.w, bounds.h, 128, 95, 72, 40);
+    DrawMenuFillBox(bounds.x + 1, bounds.y + 1, bounds.w - 2, bounds.h - 2, 128, 44, 32, 21);
+    PlanText(text, bounds.x + 7, bounds.y + 3, bounds.w - 14, 12, true);
+}
+
+std::string PlanWeaponName(int item) {
+    const char *name = GetItemMessage(item);
+    return name && *name ? name : std::format("Weapon {}", item);
+}
+
+void DrawPlanTreeLine(int x0, int y0, int x1, int y1, bool highlighted) {
+    const auto view = plan_layout::tree_view;
+    const int left = std::max(std::min(x0, x1), view.x);
+    const int top = std::max(std::min(y0, y1), view.y);
+    const int right = std::min(std::max(x0, x1) + 2, view.x + view.w);
+    const int bottom = std::min(std::max(y0, y1) + 2, view.y + view.h);
+    if (left < right && top < bottom) {
+        DrawMenuFillBox(left, top, right - left, bottom - top, 128, highlighted ? 126 : 79,
+                        highlighted ? 103 : 68, highlighted ? 57 : 53);
+    }
+}
+
+void DrawWeaponPlanTree(int source, const Route &route) {
+    const auto &tree = weapon_plan.tree;
+    const auto find_node = [&](int id) { return std::ranges::find(tree.nodes, id, &TreeNode::item_id); };
+    PlanText("Goal  " + PlanWeaponName(route.goal), 47, 99, 415, 12, true);
+
+    // Draw the selected path last so it stays visible where branches merge.
+    for (bool highlighted : {false, true}) {
+        for (const auto &edge : tree.edges) {
+            const auto next = std::ranges::find(route.steps, edge.target);
+            const bool on_route = next != route.steps.end() &&
+                                  edge.source == (next == route.steps.begin() ? source : *(next - 1));
+            if (highlighted != on_route) {
+                continue;
+            }
+            const auto a = find_node(edge.source);
+            const auto b = find_node(edge.target);
+            if (a == tree.nodes.end() || b == tree.nodes.end()) {
+                continue;
+            }
+            const auto from = weapon_plan.NodeRect(*a);
+            const auto to = weapon_plan.NodeRect(*b);
+            const int start_x = from.x + from.w;
+            const int start_y = from.y + from.h / 2;
+            const int end_y = to.y + to.h / 2;
+            const int bend_x = start_x + 11;
+            DrawPlanTreeLine(start_x, start_y, bend_x, start_y, on_route);
+            DrawPlanTreeLine(bend_x, start_y, bend_x, end_y, on_route);
+            DrawPlanTreeLine(bend_x, end_y, to.x, end_y, on_route);
+        }
+    }
+    for (const auto &node : tree.nodes) {
+        if (!weapon_plan.NodeVisible(node)) {
+            continue;
+        }
+        const auto box = weapon_plan.NodeRect(node);
+        const bool on_route = node.item_id == source || std::ranges::find(route.steps, node.item_id) != route.steps.end();
+        const int rim = node.item_id == route.goal ? 2 : 1;
+        DrawMenuFillBox(box.x, box.y, box.w, box.h, 128, on_route ? 126 : 78,
+                        on_route ? 103 : 64, on_route ? 57 : 49);
+        DrawMenuFillBox(box.x + rim, box.y + rim, box.w - 2 * rim, box.h - 2 * rim, 128,
+                        on_route ? 57 : 40, on_route ? 42 : 31, on_route ? 25 : 24);
+        PlanText(PlanWeaponName(node.item_id), box.x + 5, box.y + 6, box.w - 10, 11, on_route);
+    }
+    PlanText("Up / Down  Goal     Left / Right  Pan", 47, 343, 405, 11);
+    PlanButton(plan_layout::tree_left_button, "<", weapon_plan.column > 0);
+    PlanButton(plan_layout::tree_right_button, ">", weapon_plan.column < weapon_plan.LastColumn());
+}
+
+void DrawWeaponPlan(const CGameDataUsed &weapon) {
+    if (weapon_plan.routes.empty()) {
+        return;
+    }
+    gfx::UiAnchorScope anchor(gfx::UiAnchor{});
+    ResetMenuScissor();
+    const auto box = plan_layout::panel;
+    DrawMenuFillBox(box.x, box.y, box.w, box.h, 128, 104, 80, 46);
+    DrawMenuFillBox(box.x + 2, box.y + 2, box.w - 4, box.h - 4, 128, 29, 22, 17);
+    PlanText("Build Up Planner", 47, 55, 414, 17, true);
+    PlanText("From  " + PlanWeaponName(weapon.item_no), 47, 80, 414);
+    PlanButton(plan_layout::toggle_view_button,
+               std::string(weapon_plan.show_tree ? "Details  " : "Tree  ") + options::ButtonName("triangle", ConfigGet()));
+    PlanButton(plan_layout::close_button, "Back  " + options::ButtonName("circle", ConfigGet()));
+    const auto &route = weapon_plan.routes[weapon_plan.target];
+    if (weapon_plan.show_tree) {
+        DrawWeaponPlanTree(weapon.item_no, route);
+        return;
+    }
+    DrawMenuFillBox(224, 110, 1, 230, 128, 77, 58, 35);
+    PlanText(std::format("Goal  {}/{}", weapon_plan.target + 1, weapon_plan.routes.size()), 47, 100, 168, 11, true);
+
+    const auto &target_box = plan_layout::targets;
+    for (int row = 0; row < plan_layout::visible_targets; ++row) {
+        const int index = weapon_plan.first_visible + row;
+        if (index >= static_cast<int>(weapon_plan.routes.size())) {
+            break;
+        }
+        const int y = target_box.y + row * plan_layout::target_row_height;
+        if (index == weapon_plan.target) {
+            DrawMenuFillBox(target_box.x, y, target_box.w, plan_layout::target_row_height, 128, 61, 44, 24);
+        }
+        PlanText(PlanWeaponName(weapon_plan.routes[index].goal), target_box.x + 5, y + 3,
+                 target_box.w - 10, 12, index == weapon_plan.target);
+    }
+
+    const int stage = weapon_plan.stage;
+    const int next = route.steps[stage];
+    const int previous = stage == 0 ? weapon.item_no : route.steps[stage - 1];
+    PlanText("From  " + PlanWeaponName(previous), 233, 102, 230, 12);
+    PlanText("To      " + PlanWeaponName(next), 233, 124, 230, 13, true);
+    PlanButton(plan_layout::previous_stage_button, "<", stage > 0);
+    PlanButton(plan_layout::next_stage_button, ">", stage + 1 < static_cast<int>(route.steps.size()));
+    PlanText(std::format("Step {} of {}", stage + 1, route.steps.size()), 267, 153, 165);
+    const auto requirements = dc2::weapon_build_up::GetRequirements(next, stage == 0 ? &weapon : nullptr);
+    if (requirements) {
+        PlanText(requirements->current ? "Current / Required" : "Required Stats", 233, 175, 230, 11, true);
+        constexpr const char *labels[] = {"Attack", "Flame", "Chill", "Lightning", "Cyclone",
+                                          "Smash", "Exorcism", "Beast", "Scale"};
+        int row = 0;
+        for (std::size_t i = 0; i < requirements->required.size(); ++i) {
+            const int required = requirements->required[i];
+            if (required <= 0) {
+                continue;
+            }
+            const int x = 233 + (row % 2) * 117;
+            const int y = 193 + (row / 2) * 21;
+            if (requirements->current) {
+                const int current = (*requirements->current)[i];
+                PlanText(std::format("{} {}/{}", labels[i], current, required), x, y, 110, 11, current < required);
+            } else {
+                PlanText(std::format("{} {}", labels[i], required), x, y, 110, 11);
+            }
+            ++row;
+        }
+        for (std::size_t i = 0; i < requirements->monsters.size(); ++i) {
+            const int enemy = requirements->monsters[i];
+            if (enemy >= 0) {
+                const char *name = GetMonsterName(enemy);
+                const std::string description = name && *name ? name : std::format("Enemy {}", enemy);
+                PlanText((requirements->defeated[i] ? "Defeated  " : "Defeat  ") + description,
+                         233, 293 + static_cast<int>(i) * 19, 231, 11, !requirements->defeated[i]);
+            }
+        }
+    }
+    PlanText("Up / Down  Goal     Left / Right  Step", 47, 343, 173, 11);
+}
+
+} // namespace
+
 void MenuWeaponBuildUpDraw(int &tex_block) {
     /**
      *
@@ -9639,6 +10067,15 @@ void MenuWeaponBuildUpDraw(int &tex_block) {
     static s8 backboard_table_w[5] = {26, 28, 34, 28, 26};
 
     if (BuildUpWeaponInfo.mode == 0) {
+        return;
+    }
+
+    const auto *menu = CMenuItemInfoPt;
+    const bool weapon_build_up = BuildUpWeaponInfo.monster_mode == 0 && menu != nullptr &&
+                                 menu->mode == MENU_ASK_MODE_EXTEND &&
+                                 menu->ask_para.ask_mode == MENU_ITEM_EXTEND_BUILD_UP;
+    if (weapon_build_up && menu->step == MENU_BUILD_UP_PLAN && BuildUpWeaponInfo.weapon != nullptr) {
+        DrawWeaponPlan(*BuildUpWeaponInfo.weapon);
         return;
     }
 
@@ -9733,26 +10170,41 @@ void MenuWeaponBuildUpDraw(int &tex_block) {
     prim->Texture(Tex_BuildUpBoard);
     prim->Color(0x80, 0x80, 0x80, 0x80);
 
-    if (BuildUpWeaponInfo.monster_mode == 0) {
-        float       title_y = top_y + 38;
-        mgRect<int> title_rect(0xBE, 0x24, 0x6C, 0x1A);
-
-        if (LanguageCode > 0) {
-            title_rect.left = 0xC8;
+    if (BuildUpWeaponInfo.monster_mode == 0 || BuildUpWeaponInfo.monster_mode == 1) {
+        const bool change_class = BuildUpWeaponInfo.monster_mode == 1;
+        constexpr float title_x = 48.0f;
+        const float title_y = static_cast<float>(top_y + 38);
+        const mgRect<int> cell(LanguageCode > 0 ? 0xC8 : 0xBE, change_class ? 0x40 : 0x24, 0x6C, 0x1A);
+        constexpr std::string_view build[] = {"ビルドアップ", "Build Up", "Transformer", "Hochstufen", "Potenzia", "Mejorar"};
+        constexpr std::string_view change[] = {"クラスチェンジ", "Change Class", "Changer catégorie", "Klasse ändern",
+                                               "Cambia Classe", "Cambiar Clase"};
+        constexpr dc2::text::LetteringStyle style = {
+            .typeface = dc2::font::Typeface::Menu, .rim = 0.65f, .shadow_x = 0.65f, .shadow_y = 0.85f,
+            .shadow_floor = 1.0f, .fill = 237.0f, .dark = {16.0f, 14.0f, 15.0f},
+        };
+        std::string_view heading;
+        if (ConfigGet().font_sharp && LanguageCode >= LANG_JAPANESE && LanguageCode <= LANG_SPANISH) {
+            heading = (change_class ? change : build)[LanguageCode];
         }
-
-        PrimQuad(prim, 48.0f, title_y, title_rect);
-    }
-
-    if (BuildUpWeaponInfo.monster_mode == 1) {
-        float       title_y = top_y + 38;
-        mgRect<int> title_rect(0xBE, 0x40, 0x6C, 0x1A);
-
-        if (LanguageCode > 0) {
-            title_rect.left = 0xC8;
+        if (dc2::text::HasLetteringGlyphs(style.typeface, heading)) {
+            const auto draw = [&](int x, int y, int width, int height, bool fill = false) {
+                PrimQuad_f_(prim, {title_x + x, title_y + y, static_cast<float>(width), static_cast<float>(height)},
+                            fill ? mgRect_i_{cell.left + 54, cell.top + 22, 1, 1}
+                                 : mgRect_i_{cell.left + x, cell.top + y, width, height});
+            };
+            draw(0, 0, 108, 3);
+            draw(0, 22, 108, 4);
+            draw(0, 3, 4, 19);
+            draw(104, 3, 4, 19);
+            draw(4, 3, 100, 19, true);
+            constexpr float em = 19.0f;
+            const float advance = dc2::text::LetteringAdvance(style.typeface, heading);
+            dc2::text::DrawLettering(*prim, style, heading, title_x + 54.0f, title_y + 19.0f,
+                                    std::min(em, 98.0f / advance), em, 1.0f, 1.0f,
+                                    dc2::text::LetteringAlign::InkCentre);
+        } else {
+            PrimQuad(prim, title_x, title_y, cell);
         }
-
-        PrimQuad(prim, 48.0f, title_y, title_rect);
     }
 
     BuildUpWeaponNameBoardDraw(prim, name_x, name_y, name_w);
@@ -9907,6 +10359,10 @@ void MenuWeaponBuildUpDraw(int &tex_block) {
     if (BuildUpWeaponInfo.monster_mode == 1) {
         MenuReloadTexture(tex_block, mes->texture_block);
         mes->DrawMsg();
+    }
+    if (weapon_build_up && menu->step == MENU_BUILD_UP_SELECT) {
+        gfx::UiAnchorScope anchor(gfx::UiAnchor{});
+        PlanButton(plan_layout::open_button, "Plan Route  " + options::ButtonName("square", ConfigGet()));
     }
 }
 
@@ -10984,7 +11440,321 @@ void MenuItemInfoCursorDraw(int &tex_block) {
     prim->End();
 }
 
+namespace inventory_browser {
+namespace {
+
+enum class Category { All, Weapons, Consumables, Synthesis, Materials, KeyItems, Gear, Other };
+enum class Sort { Manual, Category, Name, Recent };
+
+constexpr std::array category_labels{"All", "Weapons", "Consumables", "Synthesis", "Materials", "Key Items", "Gear", "Other"};
+constexpr std::array sort_labels{"Manual", "Category", "Name", "Recent"};
+
+struct Rect {
+    int x, y, w, h;
+    bool Hit(float px, float py) const { return px >= x && px < x + w && py >= y && py < y + h; }
+};
+
+constexpr Rect open_button{326, 43, 145, 21};
+constexpr Rect close_button{361, 393, 99, 23};
+constexpr Rect sort_button{287, 76, 173, 22};
+constexpr Rect category_area{50, 110, 106, 224};
+constexpr Rect item_area{165, 110, 295, 260};
+constexpr int category_height = 28;
+constexpr int item_height = 26;
+constexpr int visible_rows = item_area.h / item_height;
+
+struct Entry {
+    int place;
+    Category category;
+    std::string name;
+    std::string sort_name;
+    std::uint64_t recent;
+};
+
+struct Browser {
+    bool open = false;
+    Category category = Category::All;
+    Sort sort = Sort::Manual;
+    int selected = 0;
+    int top = 0;
+    std::vector<Entry> entries;
+};
+
+Browser browser;
+
+struct Acquisitions {
+    const CUserDataManager *owner = nullptr;
+    std::unordered_map<int, std::uint64_t> items;
+    std::uint64_t sequence = 0;
+};
+
+Acquisitions &RecentItems() {
+    static Acquisitions recent;
+    return recent;
+}
+
+Category ItemCategory(const CGameDataUsed &item) {
+    if (item.item_no == ITEM_ID_FISHING_ROD || item.item_no == ITEM_ID_LURE_ROD) {
+        return Category::Gear;
+    }
+    if (item.used_type == USED_ITEM_TYPE_WEAPON) {
+        return Category::Weapons;
+    }
+    if (item.used_type == USED_ITEM_TYPE_ATTACH) {
+        return Category::Synthesis;
+    }
+    if (item.used_type == USED_ITEM_TYPE_COSTUME || item.used_type == USED_ITEM_TYPE_ROBO_PART) {
+        return Category::Gear;
+    }
+    const auto *common = GetCommonItemData(item.item_no);
+    switch (common != nullptr ? common->type : ITEM_DATA_NONE) {
+        case ITEM_DATA_CRYSTAL:
+        case ITEM_DATA_SPECTOL:
+        case ITEM_DATA_GEM:
+        case ITEM_DATA_COIN:
+        case ITEM_DATA_MONSTER_DROP: return Category::Synthesis;
+        case ITEM_DATA_GEORAMA_MATERIAL: return Category::Materials;
+        case ITEM_DATA_DUNGEON_KEY:
+        case ITEM_DATA_KEY_ITEM:
+        case ITEM_DATA_BADGE_BOX:
+        case ITEM_DATA_AQUARIUM: return Category::KeyItems;
+        case ITEM_DATA_RECOVERY:
+        case ITEM_DATA_POWDER:
+        case ITEM_DATA_THROWING:
+        case ITEM_DATA_AMULET:
+        case ITEM_DATA_BOILED: return Category::Consumables;
+        default: return Category::Other;
+    }
+}
+
+void Select(int index) {
+    if (browser.entries.empty()) {
+        return;
+    }
+    const int selected = std::clamp(index, 0, static_cast<int>(browser.entries.size()) - 1);
+    if (selected != browser.selected) {
+        browser.selected = selected;
+        MenuSePlay(SYSTEM_SE_CURSOR);
+    }
+    browser.top = std::clamp(browser.top, std::max(0, selected - visible_rows + 1), selected);
+}
+
+void Build(int retain_place = -1) {
+    browser.entries.clear();
+    browser.selected = browser.top = 0;
+    const auto &recent = RecentItems();
+    const bool has_recent = recent.owner == GetUserDataMan();
+    const int capacity = std::min(GetNowBagMax(ITEM_BOARD_MAIN), static_cast<int>(MENU_BAG_PLACE_MAX));
+    for (int i = 0; i < capacity; ++i) {
+        auto &item = MenuUserParam.used_data[i];
+        if (item.item_no <= 0) {
+            continue;
+        }
+        const auto category = ItemCategory(item);
+        if (browser.category != Category::All && category != browser.category) {
+            continue;
+        }
+        const char *label = item.GetName(ITEM_NAME_TYPE_PLAIN);
+        std::string folded = label != nullptr && *label != '\0' ? label : std::format("Item {}", item.item_no);
+        const char *with_level = item.GetName(ITEM_NAME_TYPE_LEVEL);
+        std::string name = with_level != nullptr && *with_level != '\0' ? with_level : folded;
+        // Preserve encoded text bytes outside ASCII while sorting common Latin item names case-insensitively.
+        for (char &c : folded) {
+            if (c >= 'A' && c <= 'Z') {
+                c += 'a' - 'A';
+            }
+        }
+        const auto acquisition = recent.items.find(item.item_no);
+        browser.entries.push_back({i, category, std::move(name), std::move(folded),
+                                   has_recent && acquisition != recent.items.end() ? acquisition->second : 0});
+    }
+    std::ranges::stable_sort(browser.entries, [](const Entry &a, const Entry &b) {
+        switch (browser.sort) {
+            case Sort::Category: return a.category < b.category;
+            case Sort::Name: return a.sort_name < b.sort_name;
+            case Sort::Recent: return a.recent > b.recent;
+            default: return false;
+        }
+    });
+    const auto selected = std::ranges::find(browser.entries, retain_place, &Entry::place);
+    if (selected != browser.entries.end()) {
+        const int index = static_cast<int>(selected - browser.entries.begin());
+        browser.selected = index;
+        browser.top = std::max(0, index - visible_rows + 1);
+    }
+}
+
+void SetCategory(int value) {
+    const int count = static_cast<int>(category_labels.size());
+    const auto category = static_cast<Category>((value + count) % count);
+    if (category != browser.category) {
+        browser.category = category;
+        Build();
+        MenuSePlay(SYSTEM_SE_CURSOR);
+    }
+}
+
+void SetSort(int value) {
+    const int count = static_cast<int>(sort_labels.size());
+    const int place = browser.entries.empty() ? -1 : browser.entries[browser.selected].place;
+    browser.sort = static_cast<Sort>((value + count) % count);
+    Build(place);
+    MenuSePlay(SYSTEM_SE_CURSOR);
+}
+
+bool CanOpen(const CMenuItemInfo &menu) {
+    return menu.mode == MENU_ASK_MODE_NONE && menu.key_arg_no == ITEM_MENU_PANEL_BAG && !menu_debug_flag &&
+           MenuCommonInfo->have_item.item_no <= 0 && !CheckTrushMenu();
+}
+
+bool Step(CMenuItemInfo &menu, int directions, int button) {
+    if (!browser.open) {
+        if (button != MENU_PUSH_BUTTON_SELECT || !CanOpen(menu)) {
+            return false;
+        }
+        Build(MenuCommonInfo->cursor);
+        browser.open = true;
+        MenuSePlay(SYSTEM_SE_DECIDE);
+        return true;
+    }
+    if (button == MENU_PUSH_BUTTON_CANCEL || button == MENU_PUSH_BUTTON_SELECT) {
+        browser.open = false;
+        MenuSePlay(SYSTEM_SE_CANCEL);
+        return true;
+    }
+    if (button == MENU_PUSH_BUTTON_DECIDE && !browser.entries.empty()) {
+        const int place = browser.entries[browser.selected].place;
+        const int row = place / MENU_ITEM_BOARD_COLUMNS;
+        browser.open = false;
+        MenuCommonInfo->cursor = MenuItem_ItemBoardTopSelect = place;
+        const int top = std::clamp(static_cast<int>(MenuItem_ItemBoardTopLine),
+                                   std::max(0, row - MENU_ITEM_BOARD_ROWS + 1), row);
+        MenuCommonInfo->top_line = MenuItem_ItemBoardTopLine = top;
+        MenuItemBrdCalcManner = MENU_ITEM_BRD_CALC_EASE;
+        menu.PushKey(0, MENU_PUSH_BUTTON_DECIDE);
+        return true;
+    }
+    if (directions & (MENU_SELECT_KEY_L1 | MENU_SELECT_KEY_R1)) {
+        SetCategory(static_cast<int>(browser.category) + ((directions & MENU_SELECT_KEY_R1) ? 1 : -1));
+    } else if (directions & (MENU_SELECT_KEY_L2 | MENU_SELECT_KEY_R2)) {
+        SetSort(static_cast<int>(browser.sort) + ((directions & MENU_SELECT_KEY_R2) ? 1 : -1));
+    } else if (directions & MENU_SELECT_KEY_UP) {
+        Select(browser.selected - 1);
+    } else if (directions & MENU_SELECT_KEY_DOWN) {
+        Select(browser.selected + 1);
+    }
+    return true;
+}
+
+void Fill(Rect box, int r, int g, int b) {
+    DrawMenuFillBox(box.x, box.y, box.w, box.h, 128, r, g, b);
+}
+
+void Button(Rect box, std::string label, bool selected = false) {
+    Fill(box, selected ? 108 : 79, selected ? 83 : 59, selected ? 42 : 37);
+    Fill({box.x + 1, box.y + 1, box.w - 2, box.h - 2}, selected ? 62 : 39, selected ? 45 : 30, selected ? 24 : 22);
+    PlanText(std::move(label), box.x + 5, box.y + 4, box.w - 10, 12, selected);
+}
+
+void Draw(const CMenuItemInfo &menu) {
+    if (!browser.open && !CanOpen(menu)) {
+        return;
+    }
+    gfx::UiAnchorScope anchor(gfx::UiAnchor{});
+    ResetMenuScissor();
+    const auto prompt = [](const char *action) { return options::ButtonName(action, ConfigGet()); };
+    if (!browser.open) {
+        Button(open_button, "Browse  " + prompt("select"));
+        return;
+    }
+    Fill({37, 46, 438, 383}, 104, 80, 46);
+    Fill({39, 48, 434, 379}, 29, 22, 17);
+    PlanText("Inventory", 50, 58, 230, 17, true);
+    PlanText(std::format("{} occupied slots", browser.entries.size()), 50, 85, 228, 12);
+    Button(sort_button, "Sort  " + std::string(sort_labels[static_cast<int>(browser.sort)]));
+    for (int i = 0; i < static_cast<int>(category_labels.size()); ++i) {
+        Button({category_area.x, category_area.y + i * category_height, category_area.w, category_height - 3},
+               category_labels[i], i == static_cast<int>(browser.category));
+    }
+    if (browser.entries.empty()) {
+        PlanText("No items in this category", item_area.x + 9, item_area.y + 8, item_area.w - 18);
+    }
+    for (int i = 0; i < visible_rows; ++i) {
+        const int index = browser.top + i;
+        if (index >= static_cast<int>(browser.entries.size())) {
+            break;
+        }
+        const auto &entry = browser.entries[index];
+        auto &item = MenuUserParam.used_data[entry.place];
+        const bool selected = index == browser.selected;
+        const int y = item_area.y + i * item_height;
+        Fill({item_area.x, y, item_area.w, item_height - 1}, selected ? 65 : 37, selected ? 48 : 29, selected ? 26 : 23);
+        u8 color[4] = {0x80, 0x80, 0x80, 0x80};
+        DrawOneItem(GetMenuPrim(), mgRect<float>(item_area.x + 3, y + 1, 23, 23),
+                    item.item_no, 0, nullptr, color, 0);
+        PlanText(entry.name, item_area.x + 33, y + 5, item_area.w - 78, 13, selected);
+        const int count = item.GetNum();
+        if (count > 1) {
+            PlanText(std::format("x{}", count), item_area.x + item_area.w - 38, y + 6, 33, 11);
+        }
+    }
+    PlanText(prompt("l1") + " / " + prompt("r1") + "  Category     " + prompt("l2") + " / " +
+                 prompt("r2") + "  Sort", 50, 398, 303, 11);
+    Button(close_button, "Back  " + prompt(LanguageCode > 0 ? "circle" : "cross"));
+}
+
+} // namespace
+
+void RecordAcquisition(const CUserDataManager &owner, int item) {
+    auto &recent = RecentItems();
+    if (recent.owner != &owner) {
+        ResetAcquisitions(owner);
+    }
+    recent.items.insert_or_assign(item, ++recent.sequence);
+}
+
+void ResetAcquisitions(const CUserDataManager &owner) {
+    auto &recent = RecentItems();
+    recent.owner = &owner;
+    recent.items.clear();
+    recent.sequence = 0;
+}
+
+bool Mouse(const CMenuItemInfo &menu, float x, float y, int pressed, float wheel, int &pad) {
+    if (!browser.open) {
+        if ((pressed & 1) != 0 && CanOpen(menu) && open_button.Hit(x, y)) {
+            pad = PAD_SELECT;
+            return true;
+        }
+        return false;
+    }
+    if ((pressed & 2) != 0 || ((pressed & 1) != 0 && close_button.Hit(x, y))) {
+        pad = LanguageCode > 0 ? PAD_CIRCLE : PAD_CROSS;
+    } else if ((pressed & 1) != 0 && sort_button.Hit(x, y)) {
+        SetSort(static_cast<int>(browser.sort) + 1);
+    } else if ((pressed & 1) != 0 && category_area.Hit(x, y)) {
+        SetCategory(static_cast<int>((y - category_area.y) / category_height));
+    } else if (item_area.Hit(x, y)) {
+        if (wheel != 0) {
+            Select(browser.selected - static_cast<int>(wheel));
+        } else if ((pressed & 1) != 0) {
+            const int index = browser.top + static_cast<int>((y - item_area.y) / item_height);
+            if (index < static_cast<int>(browser.entries.size())) {
+                Select(index);
+                pad = LanguageCode > 0 ? PAD_CROSS : PAD_CIRCLE;
+            }
+        }
+    }
+    return true;
+}
+
+} // namespace inventory_browser
+
 void CMenuItemInfo::KeyStepLocal(int select_key, int push_button, int flag) {
+    if (flag != 0 && MenuCommonInfo->key_enable && !MenuMoveItemPtr->move_on &&
+        !MenuLoadFileCheck(MenuCharaBuild2) && inventory_browser::Step(*this, select_key, push_button)) {
+        return;
+    }
     int select = -1;
 
     if (GamePad__2.Down(PAD_R3) && menu_debug_flag == 1) {
@@ -11188,9 +11958,11 @@ int CMenuItemInfo::KeyStep() {
 
     CActionChara *chara = MenuCharaBuild2[0]->chara;
 
-    if (chara != nullptr && loading == 0 && MenuCommonInfo->frame_parity != 0) {
+    const bool native_preview = native60::Enabled();
+    if (chara != nullptr && loading == 0 && (native_preview || MenuCommonInfo->frame_parity != 0)) {
+        const native60::ScopedSimulationScale preview_speed(native_preview ? 0.5f : 1.0f);
         chara->Step();
-        MenuCharaBuild2[0]->chara->StepEffect();
+        chara->StepEffect();
 
         if (GetNowLoopNo() == LOOP_DUNGEON && FxScriptMan != nullptr) {
             FxScriptMan->PauseFromLevel(3, 3);
@@ -11263,6 +12035,13 @@ int MenuItemKey() {
 
             ret = 0;
             faded = CMenuItemInfoPt->FadeCheckMenu();
+
+            static bool aquarium_replay_opened = false;
+            if (faded && !aquarium_replay_opened && CMenuItemInfoPt->next_sub_menu == MENU_ITEM_SUB_MENU_NONE &&
+                replay_timing::Scenario().starts_with("aquarium-")) {
+                aquarium_replay_opened = true;
+                CMenuItemInfoPt->next_sub_menu = MENU_ITEM_SUB_MENU_AQUARIUM;
+            }
 
             switch (CMenuItemInfoPt->next_sub_menu) {
                 case MENU_ITEM_SUB_MENU_AQUARIUM:
@@ -11795,7 +12574,41 @@ void CItemSelect::Draw() {
     prim->Begin(MG_PRIM_SPRITE);
     prim->Color(0x80, 0x80, 0x80, alpha);
     prim->Texture(texture);
-    PrimQuad(prim, list_x, list_y, frame_rect);
+    constexpr dc2::text::LetteringStyle style = {
+        .typeface = dc2::font::Typeface::Menu, .rim = 0.7f, .shadow_x = 0.65f, .shadow_y = 0.75f,
+        .shadow_floor = 1.0f, .fill = 238.0f, .dark = {15.0f, 12.0f, 11.0f},
+    };
+    constexpr std::string_view item_title[] = {"アイテムをつかう", "Use Item", "Objet à utiliser",
+                                               "Gegenstand benutzen", "Usa Oggetti", "Utilizar Objeto"};
+    constexpr std::string_view fish_title[] = {"魚をせんたく", "Select Fish", "Sélection poisson",
+                                               "Fisch auswählen", "Seleziona Pesce", "Seleccionar Pez"};
+    std::string_view title;
+    if (ConfigGet().font_sharp && LanguageCode >= LANG_JAPANESE && LanguageCode <= LANG_SPANISH) {
+        title = (MenuItemSelectMode == 1 ? fish_title : item_title)[LanguageCode];
+    }
+    if (dc2::text::HasLetteringGlyphs(style.typeface, title)) {
+        // Preserve the plate edges and frame. Only the middle of the flat header contains painted letters.
+        constexpr mgRect_i_ ink{44, 7, 179, 21};
+        const int right = ink.left + ink.right;
+        const int bottom = ink.top + ink.bottom;
+        const auto draw = [&](int x, int y, int width, int height, bool fill = false) {
+            PrimQuad_f_(prim, {list_x + x, list_y + y, static_cast<float>(width), static_cast<float>(height)},
+                        fill ? mgRect_i_{frame_rect.left + 34, y, 1, height}
+                             : mgRect_i_{frame_rect.left + x, y, width, height});
+        };
+        draw(0, 0, frame_rect.right, ink.top);
+        draw(0, bottom, frame_rect.right, frame_rect.bottom - bottom);
+        draw(0, ink.top, ink.left, ink.bottom);
+        draw(right, ink.top, frame_rect.right - right, ink.bottom);
+        draw(ink.left, ink.top, ink.right, ink.bottom, true);
+        constexpr float em = 17.0f;
+        const float advance = dc2::text::LetteringAdvance(style.typeface, title);
+        dc2::text::DrawLettering(*prim, style, title, list_x + 134.0f, list_y + 23.0f,
+                                std::min(em, 175.0f / advance), em, 1.0f, 1.0f,
+                                dc2::text::LetteringAlign::InkCentre);
+    } else {
+        PrimQuad(prim, list_x, list_y, frame_rect);
+    }
     prim->End();
     float lines = line_num - 2.0f;
 
@@ -12779,12 +13592,13 @@ void MenuItemSelectDraw() {
 void MenuItemDraw() {
     const menuworld::ItemDrawScope scope;
     MenuItemDrawCore();
+    inventory_browser::Draw(class_menu_item_info);
 }
 
 int MenuItemInit(mgCMemory *stack, int *tex_block, int mode) {
+    inventory_browser::browser.open = false;
     const int  result = MenuItemInitCore(stack, tex_block, mode);
     const bool main_menu = MenuCommonInfo->open_type == MENU_OPEN_MAIN_TOWN || MenuCommonInfo->open_type == MENU_OPEN_MAIN_DUNGEON;
     SetQuickSlotLift(class_menu_item_info, main_menu);
-    menuworld::ItemOpening();
     return result;
 }

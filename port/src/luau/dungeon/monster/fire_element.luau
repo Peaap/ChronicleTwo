@@ -234,7 +234,7 @@ local function fight_with_rage_hits()
 	local priority: s32 = 0
 	local gekirin: s32 = 0
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 		monster.get_life()
 		reaction.watch_transformation_floating()
 		target_distance = sense.get_horizontal_target_distance(target_distance)
@@ -268,7 +268,7 @@ local function fight_without_rage_hits()
 	local gekirin: s32 = 0
 	monster.get_life()
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 		gekirin = vm.float_bits(monster.get_rage_hits_left()) or gekirin
 		if gekirin > 0 then
 			return
@@ -350,7 +350,7 @@ function script.loop()
 	monster.set_mask_flags(2, 0)
 	monster.set_action_status(0)
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 		gekirin = vm.float_bits(monster.get_rage_hits_left()) or gekirin
 		if gekirin > 0 then
 			reaction.watch_transformation_floating()
@@ -376,7 +376,7 @@ function script.on_status_hit()
 	ailment_flags = 1
 	while ailment_flags ~= 0 do
 		ailment_flags = monster.get_status_ailments(40) or ailment_flags
-		vm.wait()
+		vm.wait(nil, true)
 	end
 	monster.set_motion("立ち")
 	state.do_nothing()
@@ -429,7 +429,7 @@ function script.on_dodge_1()
 		target_angle = vm.f32(target_angle + vm.f32(6.2831855))
 	end
 	monster.set_rotation(0.0, target_angle, 0.0)
-	vm.wait()
+	vm.wait_authored_tick()
 	monster.set_motion("立ち", -1, 0)
 	state.unlock()
 end
@@ -446,7 +446,7 @@ function script.on_dodge_2()
 		target_angle = vm.f32(target_angle + vm.f32(6.2831855))
 	end
 	monster.set_rotation(0.0, target_angle, 0.0)
-	vm.wait()
+	vm.wait_authored_tick()
 	monster.set_motion("歩き", -1, 0)
 	movement.turn_toward_target_until_facing_updating_lighting(vm.f32(4.8))
 	monster.set_motion("立ち", -1, 0)
@@ -466,7 +466,7 @@ function script.on_caught()
 	state.stop_flying_and_reset_motion()
 	monster.set_motion("じたばた", -1, 4)
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 	timer.wait_forever()
 end
@@ -500,7 +500,7 @@ function script.on_stun()
 		if height < 10.0 then
 			break
 		else
-			vm.wait()
+			vm.wait(nil, true)
 			motion_finished = monster.is_motion_finished() or motion_finished
 			if motion_finished ~= 0 then
 				break
@@ -513,7 +513,7 @@ function script.on_stun()
 		if height < 10.0 then
 			break
 		else
-			vm.wait()
+			vm.wait(nil, true)
 			motion_finished = monster.is_motion_finished() or motion_finished
 			if motion_finished ~= 0 then
 				break
@@ -523,14 +523,14 @@ function script.on_stun()
 	monster.set_monster_attributes(4, 1)
 	monster.set_monster_attributes(8, 1)
 	ground_height = sense.get_ground_height(ground_height)
-	vm.wait()
+	vm.wait_authored_tick()
 	do
 		local out1, _, out3 = monster.get_position_3()
 		pos_x = out1 or pos_x
 		pos_z = out3 or pos_z
 	end
 	monster.set_position(pos_x, ground_height + 10.0, pos_z)
-	vm.wait()
+	vm.wait_authored_tick()
 	reaction.stun_until_recovered()
 end
 

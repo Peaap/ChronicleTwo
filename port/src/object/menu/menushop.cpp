@@ -1,6 +1,7 @@
 #include <format>
 
 #include "text/bounded.hpp"
+#include "asset_directory.hpp"
 // clang-format off
 // Load JSON before legacy game headers define conflicting macros.
 #include "platform/native_config.hpp"
@@ -36,6 +37,7 @@
 #include "mg_math.hpp"
 #include "mg_texture.hpp"
 #include "mglib.hpp"
+#include "platform/config.hpp"
 #include "prespr.hpp"
 #include "quest.hpp"
 #include "savedata.hpp"
@@ -44,6 +46,8 @@
 #include "sound.hpp"
 #include "stubs/menushop.hpp"
 #include "sysmes.hpp"
+#include "text/lettering.hpp"
+#include "text/menu_label.hpp"
 #include "userdata.hpp"
 
 /**
@@ -923,7 +927,7 @@ int CShopMenu::KeyStep() {
                         total = sell_price * num;
                     }
 
-                    trade_brd->SetNumber("\x8D\x87\x8C\x76", total);
+                    dc2::text::SetMenuValue(*trade_brd, "\x8D\x87\x8C\x76", total, dc2::text::MenuValueStyle::Price);
                     trade_brd->SetPartRGBA("\x8D\x87\x8C\x76", 0x80, 0x80, 0x80, 0x80);
                     trade_brd->SetPartRGBA("\x83\x4D\x83\x8B\x83\x5F\x82\x51", 0x80, 0x80, 0x80, 0x80);
 
@@ -1108,7 +1112,7 @@ int CShopMenu::KeyStep() {
                     arrow_flash[1] = 0;
                     arrow_flash[0] = 0;
                     CShopPtr->GetPrice(SearchNowPosItemExist(), &buy_price, nullptr);
-                    trade_brd->SetNumber("\x92\x50\x95\x69", buy_price);
+                    dc2::text::SetMenuValue(*trade_brd, "\x92\x50\x95\x69", buy_price, dc2::text::MenuValueStyle::Price);
                     num = 1;
                     ExeScript(exe_tbl[NowSellMode]);
                     count_mes->SetMsgItemNo(&item_name, 1);
@@ -1228,7 +1232,7 @@ int CShopMenu::KeyStep() {
 
                         int unit_price = {};
                         CShopPtr->GetPrice(sell_item, nullptr, &unit_price);
-                        trade_brd->SetNumber("\x92\x50\x95\x69", unit_price);
+                        dc2::text::SetMenuValue(*trade_brd, "\x92\x50\x95\x69", unit_price, dc2::text::MenuValueStyle::Price);
                         key_arg_no = 3;
                         SetMenuKeyCtrlEnv(2);
                         num_cursor = 0;
@@ -1376,15 +1380,15 @@ void CShopMenu::CalcTex() {
     CUserDataManager *user_data = GetUserDataMan();
 
     if (money_brd != nullptr) {
-        money_brd->SetNumber("num", user_data->money);
+        dc2::text::SetMenuValue(*money_brd, "num", user_data->money, dc2::text::MenuValueStyle::Price);
     }
 
     if (exp_brd != nullptr) {
-        exp_brd->SetNumber("corep", GetDispVolumeForFloat(user_data->GetRoboAbs()));
+        dc2::text::SetMenuValue(*exp_brd, "corep", GetDispVolumeForFloat(user_data->GetRoboAbs()), dc2::text::MenuValueStyle::Gauge);
     }
 
     if (medal_brd != nullptr) {
-        medal_brd->SetNumber("num", CShopPtr->CheckMoney());
+        dc2::text::SetMenuValue(*medal_brd, "num", CShopPtr->CheckMoney(), dc2::text::MenuValueStyle::Price);
     }
 
     Func_MenuItemBrdPosStep(bag_top);
@@ -1518,7 +1522,7 @@ void CShopMenu::CalcTex() {
         trade_brd->GetPutPosXY("\x97\xF1\x31", up[0], up[1]);
         int *down = pos[2];
         trade_brd->GetPutPosXY("\x8D\x87\x8C\x76\x8B\xE0\x8A\x7A", down[0], down[1]);
-        trade_brd->SetNumber("\x90\x94", num);
+        dc2::text::SetMenuValue(*trade_brd, "\x90\x94", num, dc2::text::MenuValueStyle::Quantity);
 
         if (NowSellMode != SHOP_SELL_MODE_DONY || (key_arg_no != SHOP_MENU_MODE_BUY_NUM && key_arg_no != SHOP_MENU_MODE_BUY_ASK && key_arg_no != SHOP_MENU_MODE_BUY_ERROR)) {
             MenuDCMsg[3]->SetMovePosGyou(0, pos[0][0], pos[0][1]);
@@ -1737,15 +1741,30 @@ void ShopSellListDraw(int &tex_block, float *pos) {
         prim->Color(0x80, 0x80, 0x80, 0x80);
         PrimQuad(prim, x - 4.0f, y + 40.0f, line_rect);
         PrimQuad(prim, x + 128.0f, y + 1.0f, have_board);
-        int have = CShopPtr->GetHaveNum(line);
+        using dc2::text::MenuTextAlign;
+        using dc2::text::MenuValueStyle;
+        const int have = CShopPtr->GetHaveNum(line);
+        const int count_x = fptosi(x + 157.0f);
+        const int count_y = fptosi(y + 12.0f);
+        if (!dc2::text::DrawMenuValue(*prim, have, count_x, count_y, MenuValueStyle::ItemCount, MenuTextAlign::Centre)) {
+            PrimDrawNumber(prim, have, MENU_NUMBER_ALIGN_CENTER, count_x, count_y, have_digits, 0, 0);
+        }
         price = have;
-        PrimDrawNumber(prim, have, MENU_NUMBER_ALIGN_CENTER, fptosi(x + 134.0f + 23.0f), fptosi(y + 12.0f), have_digits, 0, 0);
         item.item_no = item_no;
         CShopPtr->GetPrice(&item, &price, nullptr);
-        PrimDrawNumber(prim, price, MENU_NUMBER_ALIGN_RIGHT, fptosi(price_x), fptosi(y + 16.0f), price_digits, 0, 0);
+        const int price_y = fptosi(y + 16.0f);
+        if (!dc2::text::DrawMenuValue(*prim, price, fptosi(price_x), price_y, MenuValueStyle::Price, MenuTextAlign::Right)) {
+            PrimDrawNumber(prim, price, MENU_NUMBER_ALIGN_RIGHT, fptosi(price_x), price_y, price_digits, 0, 0);
+        }
         int mark_y = fptosi(y + 22.0f);
         int mark_left = fptosi(mark_x);
-        PrimQuad(prim, mgRect<int>(mark_left, mark_y, price_mark->right, price_mark->bottom), *price_mark);
+        const std::string_view currency = NowSellMode == SHOP_SELL_MODE_MONEY ? "Gilda" :
+                                          NowSellMode == SHOP_SELL_MODE_ROBO_ABS ? "EXP" :
+                                          NowSellMode == SHOP_SELL_MODE_MEDAL ? "Medals" : "";
+        if (currency.empty() || !dc2::text::DrawMenuCurrency(*prim, {static_cast<float>(mark_left), static_cast<float>(mark_y),
+                     static_cast<float>(price_mark->right), static_cast<float>(price_mark->bottom)}, currency)) {
+            PrimQuad(prim, mgRect<int>(mark_left, mark_y, price_mark->right, price_mark->bottom), *price_mark);
+        }
         prim->End();
         mgRect<float> icon_rect(x, y, 32.0f, 40.0f);
 
@@ -2533,7 +2552,28 @@ void MenuNPCQuestViewDraw() {
     }
 
     textures->ReloadTexture(Tex_QuestMemo->block, (sceVif1Packet *) nullptr);
-    PrimQuad(Tex_QuestMemo, 26.0f, 22.0f, mgRect<int>(0x56, 0, 0x92, 0x18), 0x80, 0x80, 0x80, 0x80);
+    constexpr dc2::text::LetteringStyle style = {
+        .typeface = dc2::font::Typeface::Menu, .rim = 0.9f, .shadow_x = 0.85f, .shadow_y = 1.0f,
+        .shadow_floor = 1.0f, .fill = 240.0f, .dark = {15.0f, 13.0f, 15.0f},
+    };
+    constexpr std::string_view notebook[] = {"メモ帳", "Notebook", "Carnet de notes", "Notizbuch", "Taccuino", "Libreta"};
+    constexpr std::string_view scoop[] = {"スクープメモ", "Scoop Notes", "Bloc-notes Scoops", "Notizbuch",
+                                         "Blocchetto Scoop", "Memoria de logros"};
+    std::string_view heading;
+    if (ConfigGet().font_sharp && LanguageCode >= LANG_JAPANESE && LanguageCode <= LANG_SPANISH) {
+        heading = (Menu_Memo_ViewMode == QUEST_VIEW_MODE_SCOOP ? scoop : notebook)[LanguageCode];
+    }
+    SetSpriteEnv(prim, MENU_SPRITE_ENV_TEXTURE);
+    prim->Begin(MG_PRIM_SPRITE);
+    prim->Texture(Tex_QuestMemo);
+    prim->Color(0x80, 0x80, 0x80, 0x80);
+    if (!dc2::text::HasLetteringGlyphs(style.typeface, heading) ||
+        !dc2::text::DrawLettering(*prim, style, heading, 26.0f, 41.0f,
+                                 std::min(21.0f, 144.0f / dc2::text::LetteringAdvance(style.typeface, heading)),
+                                 21.0f, 1.0f, 1.0f)) {
+        PrimQuad(prim, 26.0f, 22.0f, mgRect<int>(0x56, 0, 0x92, 0x18));
+    }
+    prim->End();
 
     if (menu_debug_flag != 0) {
         CMenuFont debug_font;

@@ -144,10 +144,9 @@ enum sndREVERB_TYPE {
  */
 struct SND_LOOP_SE_SEQ {
     u32   se_id;       /**< Sound ID with the sound effect number, or -1 when the entry is free. */
-    s16   keep_time{}; /**< Frames the sound keeps playing after the last request. */
-    s16   count{};     /**< Frames since the last request; 0 until the sound has been started. */
+    s16   keep_time{}; /**< Authored steps the sound keeps playing after the last request. */
     s16   voice{};     /**< Voice number the sound effect plays with. */
-    s16   unk_a{};
+    float count{};     /**< Authored steps since the last request; zero before playback starts. */
     float vol; /**< Volume scale of the sound effect's default volume, or below 0 for the default. */
     float pan; /**< Pan from -1 (left) to 1 (right). */
 
@@ -264,7 +263,7 @@ public:
      * @address 0x18DD40
      * @size 0x170
      */
-    void Step();
+    void Step(float elapsed_steps = 1.0f);
 
     /**
      *

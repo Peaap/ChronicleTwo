@@ -31,6 +31,7 @@ end
 
 --- Flies toward a position at a fixed step per frame, hovering above the ground, and returns 1 on arrival or the blocking result when the path is obstructed.
 local function fly_to_position(target_x: f32, target_y: f32, target_z: f32, step_speed: f32, arrival_margin: f32, hover_height: f32, max_frames: s32)
+	local step = vm.step_fraction()
 	local current_x: f32 = 0
 	local current_y: f32 = 0
 	local current_z: f32 = 0
@@ -69,14 +70,14 @@ local function fly_to_position(target_x: f32, target_y: f32, target_z: f32, step
 		step_z = out3 or step_z
 	end
 	do
-		local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, step_speed)
+		local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, step_speed * step)
 		step_x = out1 or step_x
 		step_y = out2 or step_y
 		step_z = out3 or step_z
 	end
 	monster.copy_vector(target_x, target_y, target_z)
 	heading_radians = monster.get_angle_to_position(current_x + step_x, current_y + step_y, current_z + step_z) or heading_radians
-	for frame = 0, max_frames - 1 do
+	for elapsed = 0, max_frames - step, step do
 		do
 			local out1, out2, out3 = monster.add_vectors(current_x, current_y, current_z, step_x, step_y, step_z)
 			current_x = out1 or current_x
@@ -98,7 +99,7 @@ local function fly_to_position(target_x: f32, target_y: f32, target_z: f32, step
 		end
 		monster.set_position(current_x, current_y, current_z)
 		monster.copy_vector(current_x, current_y, current_z)
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(elapsed)
 	end
 	return 0
 end
@@ -116,7 +117,7 @@ local function hover_while_player_transformed(monster_kind: any)
 	end
 	fly_to_position(pos_x, 25.0, pos_z, 0.875, 10.0, 5.0, 150)
 	while true do
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 		player_transform_id = monster.get_player_transform_id() or player_transform_id
 		if player_transform_id == -1 then
 			break
@@ -260,6 +261,7 @@ end
 
 --- Homes in on the player each frame, flying until close, blocked or out of frames.
 local function chase_target_in_air(step_speed: f32, turn_speed: any, arrival_margin: f32, hover_height: f32, tilt_toward_target: s32, max_frames: s32)
+	local step = vm.step_fraction()
 	local target_x: f32 = 0
 	local target_y: f32 = 0
 	local target_z: f32 = 0
@@ -282,7 +284,7 @@ local function chase_target_in_air(step_speed: f32, turn_speed: any, arrival_mar
 		current_y = out2 or current_y
 		current_z = out3 or current_z
 	end
-	for frame = 0, max_frames - 1 do
+	for elapsed = 0, max_frames - step, step do
 		do
 			local out1, out2, out3 = monster.get_target_position()
 			target_x = out1 or target_x
@@ -310,7 +312,7 @@ local function chase_target_in_air(step_speed: f32, turn_speed: any, arrival_mar
 			step_z = out3 or step_z
 		end
 		do
-			local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, step_speed)
+			local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, step_speed * step)
 			step_x = out1 or step_x
 			step_y = out2 or step_y
 			step_z = out3 or step_z
@@ -347,7 +349,7 @@ local function chase_target_in_air(step_speed: f32, turn_speed: any, arrival_mar
 		else
 			monster.set_rotation(0.0, rotation_y, 0.0)
 		end
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(elapsed)
 	end
 end
 
@@ -378,6 +380,7 @@ end
 
 --- Turns toward the player and flies straight at the player's position until close, blocked or out of frames.
 local function fly_straight_at_target(step_speed: f32, turn_speed: f32, arrival_margin: f32, hover_height: f32, max_frames: s32)
+	local step = vm.step_fraction()
 	local target_x: f32 = 0
 	local target_y: f32 = 0
 	local target_z: f32 = 0
@@ -434,7 +437,7 @@ local function fly_straight_at_target(step_speed: f32, turn_speed: f32, arrival_
 		step_z = out3 or step_z
 	end
 	do
-		local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, step_speed)
+		local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, step_speed * step)
 		step_x = out1 or step_x
 		step_y = out2 or step_y
 		step_z = out3 or step_z
@@ -443,7 +446,7 @@ local function fly_straight_at_target(step_speed: f32, turn_speed: f32, arrival_
 		local _, out2, _ = monster.get_rotation()
 		yaw_radians = out2 or yaw_radians
 	end
-	for frame = 0, max_frames - 1 do
+	for elapsed = 0, max_frames - step, step do
 		do
 			local out1, out2, out3 = monster.add_vectors(current_x, current_y, current_z, step_x, step_y, step_z)
 			current_x = out1 or current_x
@@ -465,7 +468,7 @@ local function fly_straight_at_target(step_speed: f32, turn_speed: f32, arrival_
 			return
 		end
 		monster.set_position(current_x, current_y, current_z)
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(elapsed)
 	end
 end
 
@@ -1184,7 +1187,7 @@ function script.on_status_hit()
 	status_ailments = 1
 	while status_ailments ~= 0 do
 		status_ailments = monster.get_status_ailments(40) or status_ailments
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 	end
 	monster.set_motion("立ち")
 	state.do_nothing()
@@ -1239,7 +1242,7 @@ end
 function script.on_caught()
 	monster.set_motion("じたばた", -1, 4)
 	while true do
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 	end
 end
 

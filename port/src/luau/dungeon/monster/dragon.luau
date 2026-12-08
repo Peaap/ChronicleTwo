@@ -34,7 +34,7 @@ end
 local function wait_for_motion_or_target_in_front(front_distance: f32, front_angle: f32)
 	local motion_finished: s32 = 0
 	while true do
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 		motion_finished = monster.is_motion_finished() or motion_finished
 		if motion_finished ~= 0 then
 			return
@@ -323,7 +323,7 @@ local function fight_with_rage_hits()
 	local priority: s32 = 0
 	local gekirin: s32 = 0
 	while true do
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 		monster.get_life()
 		behavior.face_target_if_transformed_medium()
 		target_distance = monster.get_target_distance() or target_distance
@@ -556,7 +556,7 @@ local function fight_without_rage_hits()
 	local gekirin: s32 = 0
 	monster.get_life()
 	while true do
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 		gekirin = vm.float_bits(monster.get_rage_hits_left()) or gekirin
 		if gekirin > 0 then
 			return
@@ -696,7 +696,7 @@ function script.on_status_hit()
 	ailment_flags = 1
 	while ailment_flags ~= 0 do
 		ailment_flags = monster.get_status_ailments(40) or ailment_flags
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 	end
 	monster.set_motion("立ち")
 	state.do_nothing()

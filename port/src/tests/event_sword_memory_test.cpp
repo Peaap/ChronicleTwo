@@ -14,6 +14,7 @@
 #include "mglib.hpp"
 #include "native_script_program.hpp"
 #include "platform/arena.hpp"
+#include "platform/native_60.hpp"
 #include "runscript.hpp"
 #include "scenesnd.hpp"
 #include "stubs/event.hpp"
@@ -92,6 +93,29 @@ TEST(SWordMemory, PoisonedDefaultStorageCannotStepAnUninitializedFrame) {
     trail->CreatPointList();
     trail->Draw();
     std::destroy_at(trail);
+}
+
+TEST(SWordMemory, TrailHoldAndFadeFollowElapsedTime) {
+    mgCFrame first;
+    mgCFrame second;
+    CSWordAfterEffect trail;
+    trail.StartEffect(&first, &second, 30, 4, 2);
+    const int updates_per_step = native60::Enabled() ? native60::authored_fields : 1;
+
+    for (int i = 0; i < 2 * updates_per_step; ++i) {
+        trail.Step();
+        EXPECT_FLOAT_EQ(trail.alpha, 1.0f);
+    }
+    for (int i = 0; i < 2 * updates_per_step; ++i) {
+        trail.Step();
+    }
+    EXPECT_FLOAT_EQ(trail.alpha, 0.5f);
+    EXPECT_NE(trail.active, 0);
+    for (int i = 0; i < 2 * updates_per_step; ++i) {
+        trail.Step();
+    }
+    EXPECT_FLOAT_EQ(trail.alpha, 0.0f);
+    EXPECT_EQ(trail.active, 0);
 }
 
 TEST(SWordMemory, InvalidOrShortArrayReservationsLeaveTheArenaUntouched) {

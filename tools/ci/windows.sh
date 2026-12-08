@@ -18,18 +18,18 @@ export CC_x86_64_pc_windows_gnullvm=x86_64-w64-mingw32-clang
 export CXX_x86_64_pc_windows_gnullvm=x86_64-w64-mingw32-clang++
 export AR_x86_64_pc_windows_gnullvm=llvm-ar
 build=port/build/windows-cross-x64-release
-runtime=/opt/deps/vulkan-runtime/VulkanRT-X64-1.4.363.0-Components/x64
+runtime=/opt/deps/vulkan-runtime/x64
 cmake -S . -B "$build" -G Ninja -C tools/ci/dependencies.cmake \
     -DCMAKE_TOOLCHAIN_FILE="$PWD/tools/ci/windows-toolchain.cmake" \
     -DPLATFORM=PC -DCMAKE_BUILD_TYPE=Release -DCT_SYMBOLS=split \
     -DCT_BUILD_TESTS="$tests" -DCT_TEST_TIMEOUT=60 \
     -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
-    -DSDL3_DIR=/opt/deps/sdl/SDL3-3.4.18/x86_64-w64-mingw32/lib/cmake/SDL3 \
-    -DVulkan_INCLUDE_DIR=/opt/deps/vulkan/Vulkan-Headers-vulkan-sdk-1.4.363.0/include \
+    -DSDL3_DIR=/opt/deps/sdl/SDL3-3.4.22/x86_64-w64-mingw32/lib/cmake/SDL3 \
+    -DVulkan_INCLUDE_DIR=/opt/deps/vulkan/Vulkan-Headers-1.4.370/include \
     -DVulkan_LIBRARY="$runtime/vulkan-1.dll" -DKZ_VULKAN_RUNTIME_DIR="$runtime" \
     -DKZ_UNWIND_DLL=/opt/deps/rust/1.99.0-gnullvm/bin/libunwind.dll \
     -DKZ_PORT_NRD=ON -DKZ_PORT_NRD_DXC=/opt/deps/dxc/bin/dxc \
-    -DGLSLANG_VALIDATOR=/usr/bin/glslangValidator -DINSTALLED_CXXBRIDGE=/opt/rust/bin/cxxbridge
+    -DGLSLANG_VALIDATOR=/opt/deps/glslang-16.7.0/bin/glslang -DINSTALLED_CXXBRIDGE=/opt/rust/bin/cxxbridge
 cmake --build "$build" --parallel "$CMAKE_BUILD_PARALLEL_LEVEL"
 if [ "$tests" = ON ]; then
     export KAZAROV_FFMPEG_INCLUDE=/opt/deps/ffmpeg/include

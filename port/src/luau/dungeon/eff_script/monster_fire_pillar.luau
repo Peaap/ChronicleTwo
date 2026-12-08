@@ -21,7 +21,8 @@ function script.on_start()
 	local position_z: f32 = 0
 	local damage: s32 = 0
 	local is_collision_deleted: s32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	local hit_count: s32 = 0
 	do
 		local out1, out2, out3 = effect.get_first_work_vector()
@@ -51,8 +52,8 @@ function script.on_start()
 			is_collision_deleted = 1
 			effect.delete_collision_primitive(-1)
 		end
-		vm.wait()
-		frame = frame + 1
+		vm.wait(nil, true)
+		frame += step
 	end
 	motion.wait_until_finished()
 	if is_collision_deleted == 0 then

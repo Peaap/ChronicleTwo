@@ -198,7 +198,8 @@ public:
     s16               mode{};   /**< Caller the map is drawn for, a DNGMAP_MODE. */
     u8                unk_e[0x2]{};
     float             back_scroll{}; /**< Offset the backdrop's tiles have scrolled by. */
-    u8                unk_14[0xC]{};
+    float             marker_position[2]{}; /**< Current position of the player's piece on the event map. */
+    float             marker_segment_time{}; /**< Authored time spent moving toward the current waypoint. */
     mgRect<float>     view_rect;  /**< Screen area the shown room is kept inside. */
     s32               mark_num{}; /**< Room marks queued this frame. */
     u8                unk_34[0xC]{};
@@ -206,8 +207,7 @@ public:
     s16               user_room_no{};             /**< Room the player's piece stands in; negative for none. */
     s16               next_room_no{};             /**< Room the player's piece moves to in an event; negative for none. */
     GLID_INFO        *user_glid{};                /**< Grid cell of the room the player's piece stands in. */
-    s16               blink_cnt{};                /**< Frame counter, wrapping at DNGMAP_BLINK_CYCLE, that blinks the rooms. */
-    u8                unk_ca[0x2]{};
+    float             blink_cnt{};                /**< Authored time into the room blink cycle. */
     GLID_INFO        *select_glid{}; /**< Grid cell the tree map's cursor is on, or NULL. */
     s16               tex_block{};   /**< Texture block the map's textures are entered into; negative for none. */
     u8                unk_d2[0x2]{};

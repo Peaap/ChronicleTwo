@@ -99,7 +99,7 @@ local function wait_for_roses_idle(delay_frames: s32)
 		if is_every_rose_in_state(0) ~= 0 then
 			break
 		else
-			vm.wait()
+			vm.wait(nil, true)
 		end
 	end
 	return 2
@@ -241,8 +241,6 @@ local function slide_to_slot(slot: any, duration: s32)
 	local z: f32 = 0
 	local y_2: f32 = 0
 	local yaw_difference: f32 = 0
-	local elapsed: f32 = 0
-	local total_frames: f32 = 0
 	local x_2: f32 = 0
 	local y_3: f32 = 0
 	local z_2: f32 = 0
@@ -265,18 +263,18 @@ local function slide_to_slot(slot: any, duration: s32)
 	if vm.f32(3.1415927) < yaw_difference then
 		yaw_difference = vm.f32(yaw_difference - vm.f32(6.2831855))
 	end
-	elapsed = 0.0
-	total_frames = duration
-	while elapsed <= total_frames do
-		x_2 = interpolate(pos_x, x, elapsed, total_frames)
-		y_3 = interpolate(pos_y, y, elapsed, total_frames)
-		z_2 = interpolate(pos_z, z, elapsed, total_frames)
+	local step = vm.step_fraction()
+	-- The authored loop holds the last pose for one full frame before it returns.
+	for elapsed = 0, duration + 1 - step, step do
+		local time = math.min(elapsed, duration)
+		x_2 = interpolate(pos_x, x, time, duration)
+		y_3 = interpolate(pos_y, y, time, duration)
+		z_2 = interpolate(pos_z, z, time, duration)
 		monster.set_position(x_2, y_3, z_2)
-		y_4 = interpolate(0.0, yaw_difference, elapsed, total_frames)
+		y_4 = interpolate(0.0, yaw_difference, time, duration)
 		y_4 = vm.f32(y_4 + start_yaw)
 		monster.set_rotation(0.0, y_4, 0.0)
-		elapsed = vm.f32(elapsed + 1.0)
-		vm.wait()
+		vm.wait(nil, true)
 	end
 	monster.set_position(x, y, z)
 	monster.set_rotation(0.0, y_2, 0.0)
@@ -292,7 +290,7 @@ local function run_attack_round()
 		if is_every_rose_in_state(2) ~= 0 then
 			break
 		else
-			vm.wait()
+			vm.wait(nil, true)
 		end
 	end
 	slot_roll = monster.get_random(6) or slot_roll
@@ -304,19 +302,17 @@ end
 --- Moves between ring slots at a fixed interval until a rose is hit or the rounds run out.
 local function rotate_around_ring(frames_per_step: s32)
 	local step_count: s32 = 0
-	local frame: s32 = 0
 	local rose_state: s32 = 0
 	local direction_roll: s32 = 0
 	step_count = 0
+	local step = vm.step_fraction()
 	while true do
-		frame = 0
-		while frame < frames_per_step do
+		for elapsed = 0, frames_per_step - step, step do
 			rose_state = get_rose_state(vm.wrap(current_slot - 1))
 			if rose_state == 3 then
 				return 4
 			end
-			frame = frame + 1
-			vm.wait()
+			vm.wait(nil, true)
 		end
 		if 5 <= step_count then
 			break
@@ -382,7 +378,7 @@ local function recover_roses()
 		if is_every_rose_in_state(0) ~= 0 then
 			break
 		else
-			vm.wait()
+			vm.wait(nil, true)
 		end
 	end
 	return 1
@@ -439,7 +435,7 @@ function script.loop()
 	end
 	monster.request_event_script(501)
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 
@@ -476,7 +472,7 @@ function script.on_death() end
 --- Holds the boss still while it is caught.
 function script.on_caught()
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 
@@ -492,7 +488,7 @@ function script.on_land()
 			timer.wait_frames(30)
 			return 1
 		end
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 

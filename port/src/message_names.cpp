@@ -34,4 +34,5 @@ void CEventSprite::SetName(char *name) {
 void CEventSprite2::SetTexture(char *name, int slot) {
     dc2::text::Copy(tex_name, dc2::text::View(name));
     tex_block = slot;
+    text_label = EventSpriteLabel::None;
 }

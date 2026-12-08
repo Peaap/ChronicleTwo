@@ -34,7 +34,8 @@ function script.on_start()
 	local direction_z: f32 = 0
 	local current_y: f32 = 0
 	local owner_id: s32 = 0
-	local frame: s32 = 0
+	local frame = 0
+	local step = vm.step_fraction()
 	local stage: s32 = 0
 	local beam_handle: s32 = 0
 	local damage: s32 = 0
@@ -77,8 +78,8 @@ function script.on_start()
 		end
 		effect.set_effect_character_position(orb_x, orb_y, orb_z)
 		effect.rotate_effect_character_toward(rotation_x, rotation_y, rotation_z)
-		vm.wait()
-		frame = frame + 1
+		vm.wait(nil, true)
+		frame = frame + step
 		stage = effect.get_script_value(1) or stage
 		if stage == 1 then
 			break
@@ -162,7 +163,7 @@ function script.on_start()
 		effect.set_effect_value_float(beam_handle, 1, scale)
 		effect.set_effect_character_position(orb_x, orb_y, orb_z)
 		effect.rotate_effect_character_toward(rotation_x, rotation_y, rotation_z)
-		vm.wait()
+		vm.wait(nil, true)
 		stage = effect.get_script_value(1) or stage
 		if stage == 2 then
 			break
@@ -201,8 +202,8 @@ function script.on_start()
 		effect.set_effect_first_work_vector(beam_handle, target_x, target_y, target_z)
 		effect.set_effect_character_position(orb_x, orb_y, orb_z)
 		effect.rotate_effect_character_toward(rotation_x + pitch_offset, rotation_y, rotation_z)
-		vm.wait()
-		frame = frame + 1
+		vm.wait(nil, true)
+		frame = frame + step
 		stage = effect.get_script_value(1) or stage
 		if stage == 3 then
 			break

@@ -25,6 +25,7 @@
 #include "platform/window.hpp"
 #include "render/renderer.hpp"
 #include "render/shadow_mesh.hpp"
+#include "render/visual_mesh.hpp"
 #include "vu1/sdw_geom.hpp"
 
 // Register macros must follow the host and test headers.
@@ -432,6 +433,49 @@ TEST(MgShadowReject, GrazingTriangleIsRejected) {
 
 TEST(MgShadowReject, NaNCornerIsRejected) {
     EXPECT_TRUE(PrismFor(100.0f, P(0, 0, std::numeric_limits<float>::quiet_NaN())).empty());
+}
+
+TEST(MgShadowMesh, VisibleMeshShadowUsesCurrentBonePalette) {
+    mgVisualFaceMesh face;
+    face.skinned = true;
+    face.vertices.resize(6);
+    face.indices = {0, 1, 2};
+    face.vertices[0].position[0] = -1.0f;
+    face.vertices[2].position[0] = 1.0f;
+    face.vertices[4].position[1] = 2.0f;
+    gfx::Prog0Skin skin{};
+    skin.weight[0] = 0.5f;
+    skin.weight[1] = 0.5f;
+    skin.bone[1] = 1;
+    for (size_t i = 0; i < 6; i += 2) {
+        face.vertices[i].position[2] = 100.0f;
+        std::memcpy(&face.vertices[i + 1], &skin, sizeof skin);
+    }
+    gfx::Prog0Palette palette{};
+    for (int bone = 0; bone < 2; ++bone) {
+        for (int axis = 0; axis < 3; ++axis) palette.bones[bone][axis][axis] = 1.0f;
+    }
+    auto drop = dc::vu1::Identity();
+    drop.q[2].z = 0;
+    drop.q[3].z = 50;
+    std::vector<gfx::Vertex3D> vertices;
+    std::vector<uint32_t> indices;
+    const auto cast = [&] {
+        dc2::render::AppendModelShadowFace(face, &palette, dc::vu1::Identity(), drop, {0, 0, -1, 0},
+                                           TestProjection(), vertices, indices);
+    };
+    cast();
+    ASSERT_EQ(vertices.size(), 6u);
+    ASSERT_EQ(indices.size(), 24u);
+    EXPECT_FLOAT_EQ(vertices[0].position[0], -1);
+    EXPECT_FLOAT_EQ(vertices[3].position[0], -1);
+    vertices.clear();
+    indices.clear();
+    palette.bones[1][0][3] = 8.0f;
+    cast();
+    ASSERT_EQ(vertices.size(), 6u);
+    EXPECT_FLOAT_EQ(vertices[0].position[0], 3);
+    EXPECT_FLOAT_EQ(vertices[3].position[0], 3);
 }
 
 namespace {

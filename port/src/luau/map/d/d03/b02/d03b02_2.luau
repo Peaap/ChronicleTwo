@@ -2492,7 +2492,8 @@ local function cutscene_duel_with_guiltoni()
 	local look_at_x: f32 = 0
 	local look_at_y: f32 = 0
 	local look_at_z: f32 = 0
-	local frame: s32 = 0
+	local frame = 0.0
+	local step = vm.step_fraction()
 	local hit_x: f32 = 0
 	local hit_y: f32 = 0
 	local hit_z: f32 = 0
@@ -2596,12 +2597,12 @@ local function cutscene_duel_with_guiltoni()
 			end
 			if frame > 50 and frame <= 90 then
 				do
-					local out1, out2, out3 = event.add_vectors(hit_x, hit_y, hit_z, hit_step_x, hit_step_y, hit_step_z)
+					local out1, out2, out3 = event.add_vectors(hit_x, hit_y, hit_z, hit_step_x * step, hit_step_y * step, hit_step_z * step)
 					hit_x = out1 or hit_x
 					hit_y = out2 or hit_y
 					hit_z = out3 or hit_z
 				end
-				if frame >= 68 and frame <= 90 and vm.imod(frame, 3) == 0 then
+				if frame >= 68 and frame <= 90 and frame % 3 == 0 then
 					event.spawn_hit_effect(1, hit_x, hit_y, hit_z)
 				end
 			end
@@ -2619,9 +2620,9 @@ local function cutscene_duel_with_guiltoni()
 			end
 			event.set_camera_position(camera_x, camera_y, camera_z)
 			event.set_camera_look_at(look_at_x, look_at_y, look_at_z)
-			frame = frame + 1
+			frame += step
 			checkpoint = 5
-			vm.wait(5)
+			vm.wait(5, true)
 		end
 		event.set_object_sequence_motion_time(1, 53.1)
 		event.set_object_sequence_motion_time(6, 53.1)
@@ -2648,9 +2649,9 @@ local function cutscene_duel_with_guiltoni()
 			end
 			event.set_camera_position(camera_x, camera_y, camera_z)
 			event.set_camera_look_at(look_at_x, look_at_y, look_at_z)
-			frame = frame + 1
+			frame += step
 			checkpoint = 6
-			vm.wait(6)
+			vm.wait(6, true)
 		end
 		event.play_sound_effect(sound_bank, 31)
 		event.set_character_motion(19, "着地", 6)
@@ -4870,7 +4871,7 @@ function script.show_boss_game_over()
 		if wait.get_button_state(0) ~= 0 then
 			break
 		else
-			vm.wait(7)
+			vm.wait(7, true)
 		end
 	end
 	event.fade_out_music(30)

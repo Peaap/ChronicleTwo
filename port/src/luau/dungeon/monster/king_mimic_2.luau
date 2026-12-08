@@ -117,15 +117,15 @@ local function fight_while_calm()
 	local priority: s32 = 0
 	local rage_hits_left: s32 = 0
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 		target_distance = monster.get_target_distance() or target_distance
 		if target_distance > 200.0 then
-			vm.wait()
+			vm.wait(nil, true)
 			return
 		end
 		rage_hits_left = vm.float_bits(monster.get_rage_hits_left()) or rage_hits_left
 		if rage_hits_left == 0 then
-			vm.wait()
+			vm.wait(nil, true)
 			return
 		end
 		priority = monster.get_priority() or priority
@@ -165,7 +165,7 @@ function script.loop()
 	while true do
 		movement.wander_until_target_in_range()
 		fight_while_calm()
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 
@@ -215,7 +215,7 @@ function script.on_death()
 	motion.wait_until_finished()
 	monster.spawn_death_effects()
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 	death.play_effects()
 end

@@ -22,13 +22,14 @@ function script.on_start()
 	local owner_id: s32 = 0
 	local is_visible: s32 = 0
 	local fade_command: s32 = 0
-	local fade_frames: s32 = 0
+	local step = vm.step_fraction()
+	local fade_frames = 0
 	scale = 0.0
 	effect.set_script_value_int(2, 0)
 	effect.set_effect_character_motion("ループ")
 	owner_id = effect.get_owner_character() or owner_id
 	while true do
-		if fade_frames > 15 then
+		if fade_frames >= 16 then
 			effect.set_script_value_int(2, 0)
 		end
 		is_visible = effect.get_script_value(0) or is_visible
@@ -44,11 +45,11 @@ function script.on_start()
 		end
 		if fade_command == 2 then
 			effect.set_effect_character_visible(0, 1, 3.0)
-			fade_frames = vm.i32(fade_frames + 1)
+			fade_frames += step
 		end
 		if fade_command == 1 then
 			effect.set_effect_character_visible(0, 1, -3.0)
-			fade_frames = vm.i32(fade_frames + 1)
+			fade_frames += step
 		end
 		do
 			local out1, out2, out3 = effect.get_scene_character_frame_position(owner_id, "tama")
@@ -58,7 +59,7 @@ function script.on_start()
 		end
 		effect.set_effect_character_position(orb_x, orb_y, orb_z)
 		effect.set_effect_character_scale(scale, scale, scale)
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 

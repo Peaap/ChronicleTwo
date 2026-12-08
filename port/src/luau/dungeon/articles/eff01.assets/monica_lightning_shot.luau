@@ -46,7 +46,10 @@ function script.on_start()
 	local spark_offset_x: f32 = 0
 	local spark_offset_y: f32 = 0
 	local spark_offset_z: f32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local launch_step = if step == 1 then 1.0 else 3.0 * (1.0 - (2.0 / 3.0) ^ step)
+	local turn_fraction = if step == 1 then 1.0 / 6.0 else 1.0 - (5.0 / 6.0) ^ step
+	local frame = 0
 	local sprite_index: s32 = 0
 	local i: s32 = 0
 	local variant_roll: s32 = 0
@@ -132,7 +135,7 @@ function script.on_start()
 			previous_z = out3 or previous_z
 		end
 		do
-			local out1, out2, out3 = effect.add_vectors(bolt_x, bolt_y, bolt_z, velocity_x, velocity_y, velocity_z)
+			local out1, out2, out3 = effect.add_vectors(bolt_x, bolt_y, bolt_z, velocity_x * launch_step, velocity_y * launch_step, velocity_z * launch_step)
 			bolt_x = out1 or bolt_x
 			bolt_y = out2 or bolt_y
 			bolt_z = out3 or bolt_z
@@ -163,44 +166,47 @@ function script.on_start()
 		end
 		effect.set_sprite_position(0, sprite_origin_x, sprite_origin_y, sprite_origin_z)
 		effect.set_sprite_color(0, 128.0, 128.0, 128.0, 128.0)
-		effect.spread_sprite_positions(sprite_index, sprite_origin_x, sprite_origin_y, sprite_origin_z, half_step_x, half_step_y, half_step_z, 0.0, 0.0, 0.0, 4)
-		effect.set_sprite_color(sprite_index, 128.0, 128.0, 128.0, 64.0, 4)
-		effect.ease_sprite_color(sprite_index, 128.0, 128.0, 128.0, -64.0, 6.0, 4)
-		effect.set_sprite_blinking(sprite_index, 0.0, 0.0, 0.0, 64.0, 1.5707964, 4)
-		effect.set_sprite_scale(sprite_index, 1.0 + vm.f32(1.0 * charge_ratio), 1.0 + vm.f32(1.0 * charge_ratio), 4)
-		effect.ease_sprite_scale(
-			sprite_index,
-			vm.f32(0.2) + vm.f32(vm.f32(0.2) * charge_ratio),
-			vm.f32(0.2) + vm.f32(vm.f32(0.2) * charge_ratio),
-			4.0,
-			4
-		)
-		i = 0
-		while i < 4 do
-			variant_roll = effect.get_random_number_int(100) or variant_roll
-			if vm.imod(variant_roll, 2) == 0 then
-				effect.set_sprite_texture_rect(sprite_index + i, 16.0, 96.0, 32.0, 32.0)
-				effect.set_sprite_size(sprite_index + i, 20.0, 20.0)
-			else
-				variant_roll = effect.get_random_number_int(4) or variant_roll
-				effect.set_sprite_texture_rect(sprite_index + i, vm.i32(vm.i32(variant_roll * 20) + 48), 0, 20, 128)
-				effect.set_sprite_size(sprite_index + i, 4.0, 25.6)
-				spark_offset_x = effect.get_random_number(6.2831855) or spark_offset_x
-				spark_offset_x = vm.f32(spark_offset_x - vm.f32(3.1415927))
-				effect.set_sprite_rotation(sprite_index + i, spark_offset_x)
+		-- Keep trail emission at its authored density.
+		if (frame + step) % 1 == 0 then
+			effect.spread_sprite_positions(sprite_index, sprite_origin_x, sprite_origin_y, sprite_origin_z, half_step_x, half_step_y, half_step_z, 0.0, 0.0, 0.0, 4)
+			effect.set_sprite_color(sprite_index, 128.0, 128.0, 128.0, 64.0, 4)
+			effect.ease_sprite_color(sprite_index, 128.0, 128.0, 128.0, -64.0, 6.0, 4)
+			effect.set_sprite_blinking(sprite_index, 0.0, 0.0, 0.0, 64.0, 1.5707964, 4)
+			effect.set_sprite_scale(sprite_index, 1.0 + vm.f32(1.0 * charge_ratio), 1.0 + vm.f32(1.0 * charge_ratio), 4)
+			effect.ease_sprite_scale(
+				sprite_index,
+				vm.f32(0.2) + vm.f32(vm.f32(0.2) * charge_ratio),
+				vm.f32(0.2) + vm.f32(vm.f32(0.2) * charge_ratio),
+				4.0,
+				4
+			)
+			i = 0
+			while i < 4 do
+				variant_roll = effect.get_random_number_int(100) or variant_roll
+				if vm.imod(variant_roll, 2) == 0 then
+					effect.set_sprite_texture_rect(sprite_index + i, 16.0, 96.0, 32.0, 32.0)
+					effect.set_sprite_size(sprite_index + i, 20.0, 20.0)
+				else
+					variant_roll = effect.get_random_number_int(4) or variant_roll
+					effect.set_sprite_texture_rect(sprite_index + i, vm.i32(vm.i32(variant_roll * 20) + 48), 0, 20, 128)
+					effect.set_sprite_size(sprite_index + i, 4.0, 25.6)
+					spark_offset_x = effect.get_random_number(6.2831855) or spark_offset_x
+					spark_offset_x = vm.f32(spark_offset_x - vm.f32(3.1415927))
+					effect.set_sprite_rotation(sprite_index + i, spark_offset_x)
+				end
+				spark_offset_x = effect.get_random_number(4.0 + vm.f32(4.0 * charge_ratio)) or spark_offset_x
+				spark_offset_x = vm.f32(spark_offset_x - vm.f32(vm.f32(4.0 + vm.f32(4.0 * charge_ratio)) / 2.0))
+				spark_offset_y = effect.get_random_number(4.0 + vm.f32(4.0 * charge_ratio)) or spark_offset_y
+				spark_offset_y = vm.f32(spark_offset_y - vm.f32(vm.f32(4.0 + vm.f32(4.0 * charge_ratio)) / 2.0))
+				spark_offset_z = effect.get_random_number(4.0 + vm.f32(4.0 * charge_ratio)) or spark_offset_z
+				spark_offset_z = vm.f32(spark_offset_z - vm.f32(vm.f32(4.0 + vm.f32(4.0 * charge_ratio)) / 2.0))
+				effect.offset_sprite_position(sprite_index + i, spark_offset_x, spark_offset_y, spark_offset_z)
+				i = i + 1
 			end
-			spark_offset_x = effect.get_random_number(4.0 + vm.f32(4.0 * charge_ratio)) or spark_offset_x
-			spark_offset_x = vm.f32(spark_offset_x - vm.f32(vm.f32(4.0 + vm.f32(4.0 * charge_ratio)) / 2.0))
-			spark_offset_y = effect.get_random_number(4.0 + vm.f32(4.0 * charge_ratio)) or spark_offset_y
-			spark_offset_y = vm.f32(spark_offset_y - vm.f32(vm.f32(4.0 + vm.f32(4.0 * charge_ratio)) / 2.0))
-			spark_offset_z = effect.get_random_number(4.0 + vm.f32(4.0 * charge_ratio)) or spark_offset_z
-			spark_offset_z = vm.f32(spark_offset_z - vm.f32(vm.f32(4.0 + vm.f32(4.0 * charge_ratio)) / 2.0))
-			effect.offset_sprite_position(sprite_index + i, spark_offset_x, spark_offset_y, spark_offset_z)
-			i = i + 1
-		end
-		sprite_index = sprite_index + 4
-		if sprite_index >= 40 then
-			sprite_index = 1
+			sprite_index = sprite_index + 4
+			if sprite_index >= 40 then
+				sprite_index = 1
+			end
 		end
 		effect.set_collision_primitive_shape(bolt_x, bolt_y, bolt_z, 10.0)
 		hit_result = effect.get_collision_primitive_hit_count() or hit_result
@@ -210,8 +216,8 @@ function script.on_start()
 			effect.set_effect_value_float(0, charge_ratio)
 			break
 		else
-			frame = frame + 1
-			vm.wait()
+			frame += step
+			vm.wait(nil, true)
 		end
 	end
 	speed = 1.0
@@ -253,7 +259,7 @@ function script.on_start()
 			previous_z = out3 or previous_z
 		end
 		do
-			local out1, out2, out3 = effect.add_vectors(bolt_x, bolt_y, bolt_z, velocity_x, velocity_y, velocity_z)
+			local out1, out2, out3 = effect.add_vectors(bolt_x, bolt_y, bolt_z, velocity_x * step, velocity_y * step, velocity_z * step)
 			bolt_x = out1 or bolt_x
 			bolt_y = out2 or bolt_y
 			bolt_z = out3 or bolt_z
@@ -275,12 +281,12 @@ function script.on_start()
 		if angle_mismatch == 0 then
 			target_pitch = vm.f32(target_pitch - pitch)
 			target_pitch = effect.wrap_angle(target_pitch) or target_pitch
-			target_pitch = vm.f32(target_pitch / 6.0)
+			target_pitch = vm.f32(target_pitch * turn_fraction)
 			pitch = vm.f32(pitch + target_pitch)
 			pitch = effect.wrap_angle(pitch) or pitch
 			target_yaw = vm.f32(target_yaw - yaw)
 			target_yaw = effect.wrap_angle(target_yaw) or target_yaw
-			target_yaw = vm.f32(target_yaw / 6.0)
+			target_yaw = vm.f32(target_yaw * turn_fraction)
 			yaw = vm.f32(yaw + target_yaw)
 			yaw = effect.wrap_angle(yaw) or yaw
 		end
@@ -326,44 +332,47 @@ function script.on_start()
 		end
 		effect.spread_sprite_positions(0, sprite_origin_x, sprite_origin_y, sprite_origin_z, -half_step_x, -half_step_y, -half_step_z, 0.0, 0.0, 0.0, 1)
 		effect.set_sprite_color(0, 128.0, 128.0, 128.0, 128.0, 1)
-		effect.spread_sprite_positions(sprite_index, sprite_origin_x, sprite_origin_y, sprite_origin_z, half_step_x, half_step_y, half_step_z, 0.0, 0.0, 0.0, 4)
-		effect.set_sprite_color(sprite_index, 128.0, 128.0, 128.0, 64.0, 4)
-		effect.ease_sprite_color(sprite_index, 128.0, 128.0, 128.0, -64.0, 6.0, 4)
-		effect.set_sprite_blinking(sprite_index, 0.0, 0.0, 0.0, 64.0, 1.5707964, 4)
-		effect.set_sprite_scale(sprite_index, 1.0 + vm.f32(1.0 * charge_ratio), 1.0 + vm.f32(1.0 * charge_ratio), 4)
-		effect.ease_sprite_scale(
-			sprite_index,
-			vm.f32(0.2) + vm.f32(vm.f32(0.2) * charge_ratio),
-			vm.f32(0.2) + vm.f32(vm.f32(0.2) * charge_ratio),
-			4.0,
-			4
-		)
-		i = 0
-		while i < 4 do
-			variant_roll = effect.get_random_number_int(100) or variant_roll
-			if vm.imod(variant_roll, 3) == 0 then
-				effect.set_sprite_texture_rect(sprite_index + i, 16.0, 96.0, 32.0, 32.0)
-				effect.set_sprite_size(sprite_index + i, 20.0, 20.0)
-			else
-				variant_roll = effect.get_random_number_int(4) or variant_roll
-				effect.set_sprite_texture_rect(sprite_index + i, vm.i32(vm.i32(variant_roll * 20) + 48), 0, 20, 128)
-				effect.set_sprite_size(sprite_index + i, 4.0, 25.6)
-				spark_offset_x = effect.get_random_number(6.2831855) or spark_offset_x
-				spark_offset_x = vm.f32(spark_offset_x - vm.f32(3.1415927))
-				effect.set_sprite_rotation(sprite_index + i, spark_offset_x)
+		-- Keep trail emission at its authored density.
+		if (frame + step) % 1 == 0 then
+			effect.spread_sprite_positions(sprite_index, sprite_origin_x, sprite_origin_y, sprite_origin_z, half_step_x, half_step_y, half_step_z, 0.0, 0.0, 0.0, 4)
+			effect.set_sprite_color(sprite_index, 128.0, 128.0, 128.0, 64.0, 4)
+			effect.ease_sprite_color(sprite_index, 128.0, 128.0, 128.0, -64.0, 6.0, 4)
+			effect.set_sprite_blinking(sprite_index, 0.0, 0.0, 0.0, 64.0, 1.5707964, 4)
+			effect.set_sprite_scale(sprite_index, 1.0 + vm.f32(1.0 * charge_ratio), 1.0 + vm.f32(1.0 * charge_ratio), 4)
+			effect.ease_sprite_scale(
+				sprite_index,
+				vm.f32(0.2) + vm.f32(vm.f32(0.2) * charge_ratio),
+				vm.f32(0.2) + vm.f32(vm.f32(0.2) * charge_ratio),
+				4.0,
+				4
+			)
+			i = 0
+			while i < 4 do
+				variant_roll = effect.get_random_number_int(100) or variant_roll
+				if vm.imod(variant_roll, 3) == 0 then
+					effect.set_sprite_texture_rect(sprite_index + i, 16.0, 96.0, 32.0, 32.0)
+					effect.set_sprite_size(sprite_index + i, 20.0, 20.0)
+				else
+					variant_roll = effect.get_random_number_int(4) or variant_roll
+					effect.set_sprite_texture_rect(sprite_index + i, vm.i32(vm.i32(variant_roll * 20) + 48), 0, 20, 128)
+					effect.set_sprite_size(sprite_index + i, 4.0, 25.6)
+					spark_offset_x = effect.get_random_number(6.2831855) or spark_offset_x
+					spark_offset_x = vm.f32(spark_offset_x - vm.f32(3.1415927))
+					effect.set_sprite_rotation(sprite_index + i, spark_offset_x)
+				end
+				spark_offset_x = effect.get_random_number(4.0 + vm.f32(4.0 * charge_ratio)) or spark_offset_x
+				spark_offset_x = vm.f32(spark_offset_x - vm.f32(vm.f32(4.0 + vm.f32(4.0 * charge_ratio)) / 2.0))
+				spark_offset_y = effect.get_random_number(4.0 + vm.f32(4.0 * charge_ratio)) or spark_offset_y
+				spark_offset_y = vm.f32(spark_offset_y - vm.f32(vm.f32(4.0 + vm.f32(4.0 * charge_ratio)) / 2.0))
+				spark_offset_z = effect.get_random_number(4.0 + vm.f32(4.0 * charge_ratio)) or spark_offset_z
+				spark_offset_z = vm.f32(spark_offset_z - vm.f32(vm.f32(4.0 + vm.f32(4.0 * charge_ratio)) / 2.0))
+				effect.offset_sprite_position(sprite_index + i, spark_offset_x, spark_offset_y, spark_offset_z)
+				i = i + 1
 			end
-			spark_offset_x = effect.get_random_number(4.0 + vm.f32(4.0 * charge_ratio)) or spark_offset_x
-			spark_offset_x = vm.f32(spark_offset_x - vm.f32(vm.f32(4.0 + vm.f32(4.0 * charge_ratio)) / 2.0))
-			spark_offset_y = effect.get_random_number(4.0 + vm.f32(4.0 * charge_ratio)) or spark_offset_y
-			spark_offset_y = vm.f32(spark_offset_y - vm.f32(vm.f32(4.0 + vm.f32(4.0 * charge_ratio)) / 2.0))
-			spark_offset_z = effect.get_random_number(4.0 + vm.f32(4.0 * charge_ratio)) or spark_offset_z
-			spark_offset_z = vm.f32(spark_offset_z - vm.f32(vm.f32(4.0 + vm.f32(4.0 * charge_ratio)) / 2.0))
-			effect.offset_sprite_position(sprite_index + i, spark_offset_x, spark_offset_y, spark_offset_z)
-			i = i + 1
-		end
-		sprite_index = sprite_index + 4
-		if sprite_index >= 40 then
-			sprite_index = 1
+			sprite_index = sprite_index + 4
+			if sprite_index >= 40 then
+				sprite_index = 1
+			end
 		end
 		do
 			local _, _, _, out4 = effect.get_intersection_point_11(4, previous_x, previous_y, previous_z, bolt_x, bolt_y, bolt_z)
@@ -383,8 +392,8 @@ function script.on_start()
 				effect.set_effect_value_float(0, charge_ratio)
 				break
 			else
-				frame = frame + 1
-				vm.wait()
+				frame += step
+				vm.wait(nil, true)
 			end
 		end
 	end
@@ -392,8 +401,8 @@ function script.on_start()
 	effect.set_sprite_visible(0, 0)
 	frame = 0
 	while frame < 10 do
-		frame = frame + 1
-		vm.wait()
+		frame += step
+		vm.wait(nil, true)
 	end
 end
 

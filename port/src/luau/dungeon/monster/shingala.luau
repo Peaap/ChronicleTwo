@@ -74,10 +74,11 @@ local function update_fight_state()
 	request_hint_event_after_delay()
 end
 
---- Updates the fight state and waits one frame.
-local function wait_frame_with_updates()
+--- Updates the fight state and waits one simulation update.
+local function wait_frame_with_updates(): number
 	update_fight_state()
-	vm.wait()
+	vm.wait(nil, true)
+	return vm.step_fraction()
 end
 
 --- Waits until the monster's yaw is within tolerance of the given angle or the frame limit is reached, and returns the frames waited.
@@ -116,8 +117,7 @@ local function wait_until_facing(target_angle_degrees: f32, turn_speed_degrees: 
 			movement.stop_turning()
 			break
 		else
-			wait_frame_with_updates()
-			frames_waited = vm.f32(frames_waited + 1.0)
+			frames_waited += wait_frame_with_updates()
 		end
 	end
 	movement.stop_turning()
@@ -143,7 +143,7 @@ local function chase_target(move_speed: f32, rot_speed: f32, stop_distance: f32,
 	local destination_x: f32 = 0
 	local destination_y: f32 = 0
 	local destination_z: f32 = 0
-	local frame: s32 = 0
+	local frame = 0.0
 	turn_to_face_target(rot_speed)
 	rot_speed = calc.degrees_to_radians(rot_speed)
 	if rot_speed > vm.f32(3.1415927) then
@@ -202,8 +202,7 @@ local function chase_target(move_speed: f32, rot_speed: f32, stop_distance: f32,
 			destination_z = out3 or destination_z
 		end
 		monster.move_toward_position(destination_x, pos_y - 20.0, destination_z, move_speed, move_speed)
-		wait_frame_with_updates()
-		frame = frame + 1
+		frame += wait_frame_with_updates()
 		monster.stop_moving()
 		movement.stop_turning()
 	end
@@ -212,12 +211,10 @@ end
 --- Waits until the current motion reaches the given progress within a tolerance or finishes.
 local function wait_for_motion_progress(target_progress: f32, tolerance: f32)
 	local motion_progress: f32 = 0
-	local frame_count: s32 = 0
 	local motion_finished: s32 = 0
 	if tolerance == -1.0 then
 		tolerance = vm.f32(0.03)
 	end
-	frame_count = 0
 	while true do
 		wait_frame_with_updates()
 		motion_progress = monster.get_motion_progress() or motion_progress
@@ -227,8 +224,6 @@ local function wait_for_motion_progress(target_progress: f32, tolerance: f32)
 			motion_finished = monster.is_motion_finished() or motion_finished
 			if motion_finished ~= 0 then
 				break
-			else
-				frame_count = vm.i32(frame_count + 1)
 			end
 		end
 	end
@@ -290,11 +285,10 @@ end
 
 --- Waits the given number of frames with state updates.
 local function wait_frames(frame_count: any)
-	local frame: s32 = 0
+	local frame = 0.0
 	frame = 0
 	while frame < frame_count do
-		wait_frame_with_updates()
-		frame = vm.i32(frame + 1)
+		frame += wait_frame_with_updates()
 	end
 end
 
@@ -369,7 +363,7 @@ local function walk_toward_target(move_speed: f32, turn_speed_degrees: any, stop
 	local arena_center_z: f32 = 0
 	local center_distance: f32 = 0
 	local target_distance: f32 = 0
-	local frame: s32 = 0
+	local frame = 0.0
 	turn_to_face_target(vm.f32(4.2))
 	turn_speed = calc.degrees_to_radians(turn_speed)
 	frame = 0
@@ -404,8 +398,7 @@ local function walk_toward_target(move_speed: f32, turn_speed_degrees: any, stop
 		end
 		monster.move_toward_position(target_x, target_y, target_z, move_speed, move_speed)
 		monster.set_rotation(0.0, target_angle, 0.0)
-		wait_frame_with_updates()
-		frame = frame + 1
+		frame += wait_frame_with_updates()
 	end
 	monster.stop_moving()
 end
@@ -437,7 +430,7 @@ end
 
 --- Waits until the current move finishes, the target is close or the frame limit is reached.
 local function wait_until_move_done(stop_distance: f32, max_frames: any)
-	local frame: s32 = 0
+	local frame = 0.0
 	local arrived: s32 = 0
 	local target_distance: f32 = 0
 	frame = 0
@@ -449,16 +442,11 @@ local function wait_until_move_done(stop_distance: f32, max_frames: any)
 			return
 		end
 		if arrived == 0 then
-			wait_frame_with_updates()
+			frame += wait_frame_with_updates()
 		else
 			monster.stop_moving()
 			return
 		end
-		if arrived == 1 then
-			monster.stop_moving()
-			return
-		end
-		frame = vm.i32(frame + 1)
 	end
 end
 
@@ -689,11 +677,12 @@ function script.loop()
 			return_roll = monster.get_random(100) or return_roll
 			if return_roll < 50 then
 				monster.set_motion("歩き", 0.75, 0)
-				for frame = 0, 89 do
+				local elapsed = 0.0
+				while elapsed < 90.0 do
 					center_angle = monster.get_angle_to_position(center_x, center_y, center_z) or center_angle
 					monster.move_toward_position(center_x, center_y, center_z, 2.4, 2.4)
 					monster.turn_toward_angle(center_angle, calc.degrees_to_radians(vm.f32(4.2)))
-					wait_frame_with_updates()
+					elapsed += wait_frame_with_updates()
 				end
 				monster.stop_moving()
 			end
@@ -760,7 +749,7 @@ function script.on_death()
 	monster.set_monster_attributes(2, 1)
 	monster.set_monster_attributes(32, 1)
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 	death.play_effects()
 end

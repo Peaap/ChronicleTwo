@@ -511,31 +511,35 @@ local function play_event_600_scene()
 		event.rotate_object_sequence_eased(3, 0.0, 1.57, 0.0, 60, 2, 1.0)
 		event.rotate_object_sequence_eased(6, 0.0, 1.57, 0.0, 60, 2, 1.0)
 		frame = 0
+		local step = vm.step_fraction()
+		local approach_x = 1.0 - (23.0 / 24.0) ^ step
+		local approach_yz = 1.0 - (15.0 / 16.0) ^ step
 		while frame < 90 do
-			if frame == 20 then
+			if frame >= 20 and frame - step < 20 then
 				event.set_character_visible(35, 0, 1, 0.033333335)
 				event.set_character_visible(36, 0, 1, 0.033333335)
 			end
 			at = 1
-			vm.wait(1)
+			vm.wait(1, true)
 			do
 				local out1, out2, out3 = event.get_object_handle_position(3)
 				pos_x = out1 or pos_x
 				pos_y = out2 or pos_y
 				pos_z = out3 or pos_z
 			end
-			pos_x = vm.f32(pos_x + vm.f32(vm.f32(790.0 - pos_x) / 24.0))
-			pos_y = vm.f32(pos_y + vm.f32(vm.f32(0.0 - pos_y) / 16.0))
-			pos_z = vm.f32(pos_z + vm.f32(vm.f32(3600.0 - pos_z) / 16.0))
+			pos_x = vm.f32(pos_x + vm.f32(vm.f32(790.0 - pos_x) * approach_x))
+			pos_y = vm.f32(pos_y + vm.f32(vm.f32(0.0 - pos_y) * approach_yz))
+			pos_z = vm.f32(pos_z + vm.f32(vm.f32(3600.0 - pos_z) * approach_yz))
 			event.set_object_handle_position(3, pos_x, pos_y, pos_z)
 			event.set_object_handle_position(6, pos_x, pos_y + 80.0, pos_z)
-			frame = frame + 1
+			frame += step
 		end
 		event.move_object_sequence_eased(3, 790.0, 0.0, 3600.0, 30, 2, 1.0)
 		event.rotate_object_sequence(3, 0.0, 1.57, 0.0, 30)
 		event.move_object_sequence_eased(6, 790.0, 0.0, 3680.0, 30, 2, 1.0)
 		event.rotate_object_sequence(6, 0.0, 1.57, 0.0, 30)
-		shake_amount = 2.0
+		local bounce_decay = 29.0 / 30.0
+		local previous_bounce = 0.0
 		frame = 0
 		while frame < 30 do
 			do
@@ -544,16 +548,15 @@ local function play_event_600_scene()
 				pos_y = out2 or pos_y
 				pos_z = out3 or pos_z
 			end
-			if vm.imod(frame, 2) == 0 then
-				pos_y = vm.f32(pos_y + shake_amount)
-			else
-				pos_y = vm.f32(pos_y - shake_amount)
-			end
-			shake_amount = vm.f32(shake_amount - vm.f32(shake_amount / 30.0))
+			-- Sum the alternating, decaying bounce and apply only its change over the eased movement.
+			local phase = math.min(frame + 1.0, 30.0)
+			local bounce = 2.0 * (1.0 - bounce_decay ^ phase * vm.cos(math.pi * phase)) / (1.0 + bounce_decay)
+			pos_y = vm.f32(pos_y + vm.f32(bounce - previous_bounce))
+			previous_bounce = bounce
 			event.set_object_handle_position(3, pos_x, pos_y, pos_z)
-			frame = frame + 1
+			frame += step
 			at = 2
-			vm.wait(2)
+			vm.wait(2, true)
 		end
 		at = 3
 		object.wait_until_done(3)

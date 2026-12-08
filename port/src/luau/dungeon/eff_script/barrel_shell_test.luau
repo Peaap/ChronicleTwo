@@ -56,7 +56,8 @@ function script.on_start()
 	local color_w: f32 = 0
 	local spawn_range: f32 = 0
 	local heading_angle: f32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	local allocation_result: s32 = 0
 	local value: f32 = 0
 	effect.get_owner_character()
@@ -79,11 +80,8 @@ function script.on_start()
 	end
 	spawn_range = 15.0
 	heading_angle = 0.0
-	frame = 0
-	while frame < 1 do
-		spawn_smoke_puff(frame, work_vect1_x, work_vect1_y, work_vect1_z, spawn_range, heading_angle)
-		frame = frame + 1
-	end
+	spawn_smoke_puff(0, work_vect1_x, work_vect1_y, work_vect1_z, spawn_range, heading_angle)
+	frame = 1
 	while frame < 150 do
 		for sprite_index = 0, 0 do
 			do
@@ -97,8 +95,8 @@ function script.on_start()
 				effect.set_sprite_color_velocity(sprite_index, 0.0, 0.0, 0.0, -value)
 			end
 		end
-		vm.wait()
-		frame = frame + 1
+		vm.wait(nil, true)
+		frame += step
 	end
 	effect.set_sprite_visible(0, 0, 1)
 end

@@ -1,6 +1,9 @@
 #include "common.h"
+#include "asset_directory.hpp"
 #include "mw_runtime.h"
 
+#include <algorithm>
+#include <charconv>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -21,6 +24,8 @@
 #include "gamedata.hpp"
 #include "log/log.hpp"
 #include "mainloop.hpp"
+#include "platform/event_clock.hpp"
+#include "platform/config.hpp"
 #include "map.hpp"
 #include "memory/tracked_copy.hpp"
 #include "menuaqua.hpp"
@@ -44,6 +49,8 @@
 #include "sound.hpp"
 #include "sysmes.hpp"
 #include "text/bounded.hpp"
+#include "text/lettering.hpp"
+#include "text/menu_label.hpp"
 #include "userdata.hpp"
 
 /**
@@ -159,8 +166,8 @@ struct DownLoadRect {
  */
 struct GeoStoneDmyCnt {
     int             step;            /**< Current animation step. */
-    int             remaining_steps; /**< Steps left in the animation. */
-    int             frames;          /**< Frames elapsed in the current step. */
+    float           remaining_steps; /**< Authored time left in the animation. */
+    float           frames;          /**< Delay before the first progress step. */
     GeoStoneDmyCnt *next;            /**< Next count animation entry. */
 
     /**
@@ -1467,18 +1474,19 @@ int MenuGeoramaKey() {
     key_func->CheckKeyInput();
     loading = ReadBGSync();
 
-    static int GeoAlpha = 0x80;
+    static float GeoAlpha = 128.0f;
+    const float elapsed = event_clock::StepFraction();
 
     switch (menu->mode) {
         case MENU_ASK_MODE_OPEN:
-            menu->start_wait++;
+            menu->start_wait += elapsed;
 
             if (menu->opened == 0 && loading == 0) {
                 menu->InitEnd();
                 menu->opened = 1;
             }
 
-            if (menu->start_wait > 10 && loading == 0) {
+            if (menu->start_wait >= 11.0f && loading == 0) {
                 menu->mode = MENU_ASK_MODE_NONE;
                 MenuScreenBlackBeltSet(1);
                 GeoAlpha = 0x80;
@@ -1486,7 +1494,7 @@ int MenuGeoramaKey() {
 
             break;
         case MENU_ASK_MODE_CLOSE:
-            GeoAlpha -= 8;
+            GeoAlpha -= 8.0f * elapsed;
 
             if (GeoAlpha <= 0) {
                 menu->LoadGeoramaPart(-1, GEORAMA_LOAD_INFO_ID);
@@ -1642,6 +1650,109 @@ void MenuGeoramaTitleDraw(int &tex_block, float *pos, int alpha) {
     }
 }
 
+namespace {
+constexpr dc2::text::LetteringStyle kGeoramaLabel{
+    .typeface = dc2::font::Typeface::Board, .rim = 0.55f, .shadow_x = 0.4f, .shadow_y = 0.5f,
+    .shadow_floor = 0.8f, .fill = 244.0f, .dark = {18.0f, 13.0f, 11.0f},
+};
+
+bool DrawGeoramaLabel(mgCDrawPrim &prim, mgRect<float> area, std::string_view label) {
+    if (!ConfigGet().font_sharp || label.empty() || !dc2::text::HasLetteringGlyphs(kGeoramaLabel.typeface, label)) {
+        return false;
+    }
+    const float height = area.bottom;
+    const float advance = dc2::text::LetteringAdvance(kGeoramaLabel.typeface, label);
+    const float em = height * 0.87f;
+    const float width_em = advance > 0.0f ? std::min(em, (area.right - 1.0f) / advance) : em;
+    return dc2::text::DrawLettering(prim, kGeoramaLabel, label, area.left + area.right * 0.5f,
+                                    area.top + height * 0.81f, width_em, em, 1.0f, 1.0f,
+                                    dc2::text::LetteringAlign::InkCentre);
+}
+
+bool DrawGeoramaLabel(mgCDrawPrim &prim, mgRect<int> area, std::string_view label) {
+    return DrawGeoramaLabel(prim, mgRect<float>(area.left, area.top, area.right, area.bottom), label);
+}
+
+std::string_view GeoramaListLabel(int data_no) {
+    constexpr std::string_view names[][5] = {
+        {"つくれるもの", "はいちできるもの", "ペンキのいろ", "ペイントできるもの", "はいちしているもの"},
+        {"Buildable", "Placeable", "Paint Color", "Paintable", "Item Being Placed"},
+        {"Objets fabricables", "Objets à placer", "Couleurs", "Objets à peindre", "Objets placés"},
+        {"Objekte", "Platzierbarer", "Anstrich-Farbe", "Bemalbar", "Objekte"},
+        {"Oggetto Costruibile", "Oggetto Collocabile", "Colore Vernice", "Oggetto Colorabile", "Oggetti Collocati"},
+        {"Objeto construible", "Objeto a colocar", "Color", "Objeto a pintar", "Objeto colocado"},
+    };
+    const int language = LanguageCode - LANG_JAPANESE;
+    return language >= 0 && language < static_cast<int>(std::size(names)) && data_no >= 0 && data_no < 5
+               ? names[language][data_no] : std::string_view{};
+}
+
+bool DrawGeoramaResidentNumber(mgCDrawPrim &prim, mgRect<int> area, int value) {
+    char buffer[2];
+    const auto formatted = std::to_chars(buffer, buffer + sizeof(buffer), value);
+    const auto length = static_cast<std::size_t>(formatted.ptr - buffer);
+    if (formatted.ec != std::errc{} ||
+        !DrawGeoramaLabel(prim, mgRect<int>(area.left + 1, area.top + 1, 16, 16), {buffer, length})) {
+        return false;
+    }
+    // Keep the artwork's badge rim without sampling the numeral painted into its center.
+    constexpr int atlas_y = 0x25E;
+    PrimQuad(&prim, mgRect<int>(area.left, area.top, 20, 5), mgRect<int>(0, atlas_y, 20, 5));
+    PrimQuad(&prim, mgRect<int>(area.left, area.top + 15, 20, 5), mgRect<int>(0, atlas_y + 15, 20, 5));
+    PrimQuad(&prim, mgRect<int>(area.left, area.top + 5, 4, 10), mgRect<int>(0, atlas_y + 5, 4, 10));
+    PrimQuad(&prim, mgRect<int>(area.left + 15, area.top + 5, 5, 10), mgRect<int>(15, atlas_y + 5, 5, 10));
+    return true;
+}
+} // namespace
+
+bool dc2::text::DrawGeoramaFormLabel(mgCDrawPrim &prim, mgRect<float> put, const char *form, const char *part) {
+    if (std::string_view(form) != "field_title") {
+        return false;
+    }
+    struct FieldLabels {
+        std::string_view towns[5], tabs[6], picture, remaining, polyn;
+    };
+    constexpr FieldLabels labels[] = {
+        {{"シャーロット", "てんびん谷", "ベニーティオ", "ヘイム・ラダ", "月花宮殿庭園"},
+         {"つくる", "はいち", "ペイント", "かたづけ", "カルチャー", "ぶんせき"}, "えをみる", "のこり", "ポリン"},
+        {{"Sindain", "Balance Valley", "Veniccio", "Heim Rada", "Moon Flower Palace"},
+         {"Make", "Place", "Paint", "Clean Up", "Culture", "Analysis"}, "Picture", "Remaining", "Polyn"},
+        {{"Sindain", "Vallée de l’équilibre", "Veniccio", "Désoland", "Palais de fleur-lune"},
+         {"Faire", "Placer", "Peindre", "Enlever", "Culture", "Analyse"}, "Image", "Polyns restants", ""},
+        {{"Sindain", "Schwebe-Tal", "Veniccio", "Heim Rada", "Mondblumen-Palast"},
+         {"Bauen", "Platzieren", "Farbe", "Aufräumen", "Kultur", "Analyse"}, "Bild", "Polyn übrig", ""},
+        {{"Sindain", "Valle dell’Equilibrio", "Venetium", "Desolandia", "Palazzo Fiordiluna"},
+         {"Crea", "Colloca", "Dipingi", "Elimina", "Cultura", "Analisi"}, "Immagine", "Rimanenti", "Polyn"},
+        {{"Sindain", "Valle del Equilibrio", "Veniccio", "Heim Rada", "Palacio Moon Flower"},
+         {"Hacer", "Colocar", "Pintar", "Borrar", "Cultura", "Analizar"}, "Foto", "restantes", "Polynes"},
+    };
+    if (LanguageCode < 0 || LanguageCode >= static_cast<int>(std::size(labels))) {
+        return false;
+    }
+    const auto &text = labels[LanguageCode];
+    const std::string_view field(part);
+    if (field == "index14") {
+        return DrawGeoramaLabel(prim, put, text.picture);
+    }
+    if (field == "\x8e\x63\x82\xe8") { // Remaining
+        return DrawGeoramaLabel(prim, put, text.remaining);
+    }
+    if (field == "\x83\x7c\x83\x8a\x83\x93") { // Polyn
+        return DrawGeoramaLabel(prim, put, text.polyn);
+    }
+    if (field.size() != 6) {
+        return false;
+    }
+    const int index = field[5] - '0';
+    if (field.starts_with("Title") && index >= 0 && index < 5) {
+        return DrawGeoramaLabel(prim, put, text.towns[index]);
+    }
+    if (field.starts_with("index") && index >= 0 && index < 6) {
+        return DrawGeoramaLabel(prim, put, text.tabs[index]);
+    }
+    return false;
+}
+
 void MenuGeoramaListDraw(int &tex_block, float *pos, int page, int alpha) {
     static signed char viewmode_to_mode_convtable[7] = {
         GEORAMA_VIEW_MAKE + 1,
@@ -1735,7 +1846,12 @@ void MenuGeoramaListDraw(int &tex_block, float *pos, int page, int alpha) {
             }
 
             float *title = GeoBoardListTitleTexRect[data_no];
-            PrimQuad(prim, mgRect<int>(static_cast<int>(pos[0] + GeoBoardListTitlePutOffset[data_no][0]), static_cast<int>(12.0f + pos[1]), static_cast<int>(title[2]), static_cast<int>(title[3])), mgRect<int>(static_cast<int>(title[0]), static_cast<int>(title[1]), static_cast<int>(title[2]), static_cast<int>(title[3])));
+            const mgRect<int> title_rect(static_cast<int>(pos[0] + GeoBoardListTitlePutOffset[data_no][0]),
+                                         static_cast<int>(12.0f + pos[1]), static_cast<int>(title[2]), static_cast<int>(title[3]));
+            if (!DrawGeoramaLabel(*prim, title_rect, GeoramaListLabel(data_no))) {
+                PrimQuad(prim, title_rect, mgRect<int>(static_cast<int>(title[0]), static_cast<int>(title[1]),
+                                                       title_rect.right, title_rect.bottom));
+            }
             int bar_x = static_cast<int>(228.0f + pos[0]);
             int bar_y = static_cast<int>(46.0f + pos[1]);
             prim->Color(0x80, 0x80, 0x80, alpha);
@@ -2053,9 +2169,17 @@ void MenuGeoramaAnalyzeDraw(int &tex_block, float *pos, int alpha) {
             check_y = offsettable[LanguageCode][1];
         }
 
-        PrimQuad(prim, pos[0] + check_x, pos[1] + check_y,
-                 mgRect<int>(static_cast<int>(GeoRequestBoardCheckPoint[0]), static_cast<int>(GeoRequestBoardCheckPoint[1]),
-                             static_cast<int>(GeoRequestBoardCheckPoint[2]), static_cast<int>(GeoRequestBoardCheckPoint[3])));
+        constexpr std::string_view checkpoints[] = {"チェックポイント", "Checkpoint", "Étapes", "Aufgaben", "Checkpoint",
+                                                        "Punto de control"};
+        const int language = LanguageCode - LANG_JAPANESE;
+        const mgRect<int> check_tex(static_cast<int>(GeoRequestBoardCheckPoint[0]), static_cast<int>(GeoRequestBoardCheckPoint[1]),
+                                    static_cast<int>(GeoRequestBoardCheckPoint[2]), static_cast<int>(GeoRequestBoardCheckPoint[3]));
+        const mgRect<int> check_area(static_cast<int>(pos[0] + check_x), static_cast<int>(pos[1] + check_y),
+                                     check_tex.right, check_tex.bottom);
+        if (language < 0 || language >= static_cast<int>(std::size(checkpoints)) ||
+            !DrawGeoramaLabel(*prim, check_area, checkpoints[language])) {
+            PrimQuad(prim, pos[0] + check_x, pos[1] + check_y, check_tex);
+        }
         prim->End();
         float       clip_top = pos[1];
         float       left = pos[0];
@@ -2764,12 +2888,7 @@ int MakeDownLoadAnaunce(int town_no, mgCMemory *stack, int *out_num, int *out_su
         MenuGeoStoneDmyCnt = new (stack->Alloc(3)) GeoStoneDmyCnt;
         GeoStoneDmyCnt *count = MenuGeoStoneDmyCnt;
         GeoStoneDmyCnt *last_count = nullptr;
-        float           rate = mgFrameRate;
-        int             speed = 1;
-
-        if (rate != 1.0f) {
-            speed = 2;
-        }
+        const int speed = native60::authored_fields == 1 ? 1 : 2;
 
         for (no = 0; no < total; no++) {
             if (last_count != nullptr) {
@@ -2787,7 +2906,7 @@ int MakeDownLoadAnaunce(int town_no, mgCMemory *stack, int *out_num, int *out_su
                 count->remaining_steps = (GetRandI(10) + 10) / speed;
             }
 
-            MenuGeoStoneDownLoadTime += count->step * count->remaining_steps;
+            MenuGeoStoneDownLoadTime += count->step * static_cast<int>(count->remaining_steps);
             last_count = count;
         }
 
@@ -2818,24 +2937,21 @@ void InitMenuDl3(mgCTexture *texture) {
 }
 
 int StepMenuDl3() {
-    int step = {};
+    float step = 0.0f;
 
     if (static_cast<int>(MenuGeoStoneDownLoadTime) <= 0) {
         return 1;
     }
 
-    step = 0;
-
-    if (MenuGeoStoneDmyCnt_Now != nullptr) {
-        MenuGeoStoneDmyCnt_Now->frames--;
-
-        if (MenuGeoStoneDmyCnt_Now->frames <= 0) {
-            step = MenuGeoStoneDmyCnt_Now->step;
-            MenuGeoStoneDmyCnt_Now->remaining_steps--;
-
-            if (MenuGeoStoneDmyCnt_Now->remaining_steps <= 0) {
-                MenuGeoStoneDmyCnt_Now = MenuGeoStoneDmyCnt_Now->next;
-            }
+    if (auto *stage = MenuGeoStoneDmyCnt_Now) {
+        const float elapsed = event_clock::StepFraction();
+        const float delay = std::clamp(stage->frames - 1.0f, 0.0f, elapsed);
+        stage->frames = std::max(0.0f, stage->frames - elapsed);
+        const float advanced = std::min(stage->remaining_steps, elapsed - delay);
+        stage->remaining_steps -= advanced;
+        step = stage->step * advanced;
+        if (stage->remaining_steps <= 0.0f) {
+            MenuGeoStoneDmyCnt_Now = stage->next;
         }
     }
 
@@ -2905,8 +3021,14 @@ void MenuPlacedHouseDraw(int &tex_block) {
             short *title = postbl[LanguageCode];
             int    title_x = pos[0] + offset[LanguageCode];
             prim->Color(0x80, 0x80, 0x80, alpha);
-            PrimQuad(prim, mgRect<int>(title_x, pos[1] + 0xE, title[2], title[3]),
-                     mgRect<int>(title[0], title[1], title[2], title[3]));
+            constexpr std::string_view names[] = {"キャラリスト", "Character List", "Personnages", "Charakter-Liste", "Elenco Personaggi",
+                                                  "Lista personajes"};
+            const int language = LanguageCode - LANG_JAPANESE;
+            const mgRect<int> title_area(title_x, pos[1] + 0xE, title[2], title[3]);
+            if (language < 0 || language >= static_cast<int>(std::size(names)) ||
+                !DrawGeoramaLabel(*prim, title_area, names[language])) {
+                PrimQuad(prim, title_area, mgRect<int>(title[0], title[1], title[2], title[3]));
+            }
             int blink_alpha = alpha;
 
             static signed char cnt = 0;
@@ -2971,7 +3093,9 @@ void MenuPlacedHouseDraw(int &tex_block) {
             prim->Color(0x80, 0x80, 0x80, alpha);
 
             for (i = 0; i < 22; i++) {
-                PrimQuad(prim, number_rect, number_tex);
+                if (i >= 20 || !DrawGeoramaResidentNumber(*prim, number_rect, i + 1)) {
+                    PrimQuad(prim, number_rect, number_tex);
+                }
                 PrimQuad(prim, line_rect, line_tex);
                 number_rect.top += 0x18;
                 line_rect.top += 0x18;
@@ -4173,8 +4297,8 @@ void CMenuGeorama::CalcMakeBrd() {
             make_brd.line[i].sub_num = 0;
         }
 
-        CalcMenuAdd(&make_brd.decrease_flash_frames, -1, 0);
-        CalcMenuAdd(&make_brd.increase_flash_frames, -1, 0);
+        CalcMenuAdd(&make_brd.decrease_flash_frames, -1.0f, 0.0f);
+        CalcMenuAdd(&make_brd.increase_flash_frames, -1.0f, 0.0f);
         make_brd.make_cursor = make_cursor;
         CalcCommonBrdDrawInfo(&make_brd_form->x, &make_brd, MenuDCMsg[2]);
     }
@@ -5279,7 +5403,7 @@ int CRemovalMenu::KeyStep() {
 
             break;
         case MENU_ASK_MODE_CLOSE:
-            exit_wait++;
+            exit_wait += event_clock::StepFraction();
 
             if (exit_wait >= 10) {
                 closed = 1;
@@ -5526,7 +5650,7 @@ int CRemovalMenu::KeyStep() {
     int npc = npc_list[select];
 
     if (0 < model_wait) {
-        model_wait--;
+        model_wait = std::max(0.0f, model_wait - event_clock::StepFraction());
 
         if (model_wait == 0) {
             model_state = 1;

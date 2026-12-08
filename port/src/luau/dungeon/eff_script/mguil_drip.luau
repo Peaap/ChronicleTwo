@@ -43,6 +43,8 @@ function script.on_start()
 	effect.set_sprite_acceleration(0, 0.0, -0.3, 0.0, 210)
 	user_id = effect.get_owner_character() or user_id
 	sprite_cursor = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	while true do
 		for sprite_index = 0, 209 do
 			do
@@ -69,7 +71,7 @@ function script.on_start()
 			end
 		end
 		value = effect.get_script_value(2) or value
-		if value ~= 1 then
+		if frame % 1 == 0 and value ~= 1 then
 			for burst_index = 0, 3 do
 				value_2 = effect.get_random_number_int(100) or value_2
 				if value_2 < 33 then
@@ -106,7 +108,8 @@ function script.on_start()
 				end
 			end
 		end
-		vm.wait()
+		frame += step
+		vm.wait(nil, true)
 	end
 end
 

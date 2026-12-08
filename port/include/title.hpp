@@ -77,6 +77,21 @@ enum TitleMenuItem {
 
 // clang-format on
 
+struct TitleMenuLayout {
+    static constexpr int Width = 210;
+    static constexpr int Height = 54;
+    static constexpr int MaxRows = 6;
+
+    bool has_installer;
+    bool has_quit;
+
+    constexpr int RetailRows() const { return has_installer ? 5 : 4; }
+    constexpr int Rows() const { return RetailRows() + has_quit; }
+    constexpr bool IsQuit(int row) const { return has_quit && row == RetailRows(); }
+    constexpr int Left(int screen_width) const { return (screen_width - Width) >> 1; }
+    constexpr int Top(int row) const { return (has_installer ? 76 : 100) + 58 * row; }
+};
+
 /**
  *
  * Results of TitleModeKey and RushMovieKey, which TitleLoop acts on.
@@ -263,7 +278,7 @@ struct TITLE_INFO {
     s16                omake_num;     /**< Number of rows in the extras menu. */
     s16                unk_12;
     float              push_alpha;   /**< Alpha of the PUSH START prompt, pulsed by CalcPushAlpha. */
-    int                wait_count;   /**< Frames left in TITLE_PHASE_WAIT. */
+    float              wait_count;   /**< Frames left in TITLE_PHASE_WAIT. */
     float              title_alpha;  /**< Alpha of the title picture and the PUSH START prompt. */
     float              menu_alpha;   /**< Alpha of the title menu rows. */
     float              omake_alpha;  /**< Alpha of the extras menu rows. */
@@ -271,7 +286,7 @@ struct TITLE_INFO {
     int                cursor_count; /**< Frame counter driving the cursor's wobble. */
     float              cursor_x;     /**< Horizontal position of the menu cursor. */
     float              cursor_y;     /**< Vertical position of the menu cursor, eased towards the chosen row. */
-    int                idle_count;   /**< Frames without input on the title screen, compared with TitleRushWaitCount. */
+    float              idle_count;   /**< Frames without input on the title screen, compared with TitleRushWaitCount. */
     u8                 unk_3c[0xC];
     SV_CONFIG_OPTION   config;         /**< Game options, exchanged with the save data around the menus. */
     mgCMemory          chara_stack[5]; /**< Memory for the party characters' base data while a menu is open. */

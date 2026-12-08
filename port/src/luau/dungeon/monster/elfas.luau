@@ -73,7 +73,7 @@ local function walk_toward_target(move_speed: f32, rot_speed: f32, stop_distance
 	local pos_y: f32 = 0
 	local target_distance: f32 = 0
 	local target_angle: f32 = 0
-	local frame: s32 = 0
+	local elapsed = 0
 	movement.turn_toward_target_and_wait_guarded(rot_speed)
 	rot_speed = calc.degrees_to_radians(rot_speed)
 	if rot_speed > vm.f32(3.1415927) then
@@ -82,8 +82,7 @@ local function walk_toward_target(move_speed: f32, rot_speed: f32, stop_distance
 	if rot_speed <= vm.f32(-3.1415927) then
 		rot_speed = vm.f32(rot_speed + vm.f32(6.2831855))
 	end
-	frame = 0
-	while frame < max_frames do
+	while elapsed < max_frames do
 		if sense.is_facing_target_with_whole_offset(0, 20) ~= 0 then
 			monster.set_motion("歩き")
 		elseif sense.is_facing_target_with_whole_offset(90, 180) ~= 0 then
@@ -110,8 +109,8 @@ local function walk_toward_target(move_speed: f32, rot_speed: f32, stop_distance
 		end
 		monster.get_rotation()
 		monster.move_toward_position(target_x, pos_y - 20.0, target_z, move_speed, move_speed)
-		reaction.update_and_wait_frame()
-		frame = frame + 1
+		reaction.update_and_wait_frame(elapsed)
+		elapsed += vm.step_fraction()
 		monster.stop_moving()
 		movement.stop_turning()
 	end
@@ -280,7 +279,7 @@ local function engage_target()
 	local target_distance: f32 = 0
 	local priority: s32 = 0
 	while true do
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 		monster.get_life()
 		behavior.face_target_if_transformed_medium()
 		target_distance = monster.get_target_distance() or target_distance
@@ -566,7 +565,7 @@ function script.on_status_hit()
 	ailment_flags = 1
 	while ailment_flags ~= 0 do
 		ailment_flags = monster.get_status_ailments(40) or ailment_flags
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 	end
 	monster.set_motion("立ち")
 	state.do_nothing()

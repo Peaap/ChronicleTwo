@@ -1,4 +1,5 @@
 #include "common.h"
+#include "platform/event_clock.hpp"
 #include "mw_runtime.h"
 
 #include <algorithm>
@@ -58,12 +59,14 @@
 #include "nowload.hpp"
 #include "padcontrol.hpp"
 #include "photo.hpp"
+#include "platform/config.hpp"
+#include "platform/first_floor_trial.hpp"
 #include "platform/ray_gi_areas.hpp"
-#include "render/renderer.hpp"
 #include "pot.hpp"
 #include "prespr.hpp"
 #include "profile.hpp"
 #include "quest.hpp"
+#include "render/renderer.hpp"
 #include "savedata.hpp"
 #include "savedatadungeon.hpp"
 #include "sceneevent.hpp"
@@ -441,6 +444,8 @@ void InitDungeonMain(INIT_LOOP_ARG arg) {
     area->camera_mode = DNG_CAMERA_FOLLOW;
     area->pause_flag = 0;
     area->timer = 0;
+    area->player_ripple_time = 0.0f;
+    area->monster_ripple_time = 0.0f;
     area->minimap_reveal = 0;
     area->quake_count = 0;
     area->script.running = false;
@@ -1029,6 +1034,14 @@ int LoopDungeonMain() {
         case DNG_STATUS_FIELD:
         case DNG_STATUS_EVENT:
         case DNG_STATUS_EVENT_EDIT:
+            EventMess->Step(event_clock::StepFraction(), true);
+            GetSystemMessage()->Step(event_clock::StepFraction(), true);
+            EventTimeStep();
+            if (DungeonWorldStepDue()) {
+                for (auto &effect : wep_effect) {
+                    effect.Step();
+                }
+            }
             DngMainDraw();
 
             if (DngStatus.mode == DNG_STATUS_MENU || DngStatus.mode == DNG_STATUS_EVENT_MENU) {
@@ -1298,70 +1311,70 @@ void DngMainDraw() {
     }
 
     EdEventFirstDraw();
-    tex_man->ReloadTexture(100, (sceVif1Packet *) nullptr);
-    mgBeginDrawShadow(TEX_ShadowTexture, nullptr);
-    {
-        sceVu0FMATRIX ld;
-        sceVu0FMATRIX lc;
+    if (ConfigGet().shadows) {
+        tex_man->ReloadTexture(100, (sceVif1Packet *) nullptr);
+        mgBeginDrawShadow(TEX_ShadowTexture, nullptr);
+        {
+            sceVu0FMATRIX ld;
+            sceVu0FMATRIX lc;
 
-        mgGetLight(ld, lc);
-        sceVu0FVECTOR dir = {ld[0][0], ld[1][0], ld[2][0]};
+            mgGetLight(ld, lc);
+            sceVu0FVECTOR dir = {ld[0][0], ld[1][0], ld[2][0]};
 
-        dir[1] = dir[1] < 0.0f ? -dir[1] : dir[1];
+            dir[1] = dir[1] < 0.0f ? -dir[1] : dir[1];
 
-        if (dir[1] < 0.8f) {
-            dir[1] = 0.8f;
+            if (dir[1] < 0.8f) {
+                dir[1] = 0.8f;
+            }
+
+            sceVu0FVECTOR pos = {0.0f, -10.0f, 0.0f, 0.0f};
+            sceVu0FVECTOR normal = {0.0f, 1.0f, 0.0f, 0.0f};
+
+            MainChara__2->GetEntryObjectPos(CHARA_ENTRY_GROUP_SHADOW, 0, pos);
+            pos[1] -= 20.0f;
+            mgSetDropShadowMatrix(dir, pos, normal);
+
+            if (DngMainScene->CheckDrawCharaShadow(0)) {
+                MainChara__2->DrawShadowDirect();
+            }
         }
+        {
+            sceVu0FMATRIX ld;
+            sceVu0FMATRIX lc;
 
-        sceVu0FVECTOR pos = {0.0f, -10.0f, 0.0f, 0.0f};
-        sceVu0FVECTOR normal = {0.0f, 1.0f, 0.0f, 0.0f};
+            mgGetLight(ld, lc);
+            sceVu0FVECTOR dir = {ld[0][0], ld[1][0], ld[2][0]};
 
-        MainChara__2->GetEntryObjectPos(CHARA_ENTRY_GROUP_SHADOW, 0, pos);
-        pos[1] -= 20.0f;
-        mgSetDropShadowMatrix(dir, pos, normal);
+            dir[1] = dir[1] < 0.0f ? -dir[1] : dir[1];
 
-        if (DngMainScene->CheckDrawCharaShadow(0)) {
-            MainChara__2->ShadowStep();
-            MainChara__2->DrawShadowDirect();
-        }
-    }
-    {
-        sceVu0FMATRIX ld;
-        sceVu0FMATRIX lc;
+            if (dir[1] < 0.8f) {
+                dir[1] = 0.8f;
+            }
 
-        mgGetLight(ld, lc);
-        sceVu0FVECTOR dir = {ld[0][0], ld[1][0], ld[2][0]};
+            sceVu0FVECTOR pos;
+            sceVu0FVECTOR normal = {0.0f, 1.0f, 0.0f, 0.0f};
 
-        dir[1] = dir[1] < 0.0f ? -dir[1] : dir[1];
+            for (int c = 0; c < DNG_CHARA_EVENT_NUM; c++) {
+                if (DngMainScene->CheckDrawCharaShadow(c + DNG_CHARA_SLOT_EVENT)) {
+                    CCharacter2 *chara = DngMainScene->GetCharacter(c + DNG_CHARA_SLOT_EVENT);
 
-        if (dir[1] < 0.8f) {
-            dir[1] = 0.8f;
-        }
-
-        sceVu0FVECTOR pos;
-        sceVu0FVECTOR normal = {0.0f, 1.0f, 0.0f, 0.0f};
-
-        for (int c = 0; c < DNG_CHARA_EVENT_NUM; c++) {
-            if (DngMainScene->CheckDrawCharaShadow(c + DNG_CHARA_SLOT_EVENT)) {
-                CCharacter2 *chara = DngMainScene->GetCharacter(c + DNG_CHARA_SLOT_EVENT);
-
-                if (chara != nullptr) {
-                    chara->GetEntryObjectPos(CHARA_ENTRY_GROUP_SHADOW, 0, pos);
-                    pos[1] -= 20.0f;
-                    mgSetDropShadowMatrix(dir, pos, normal);
-                    chara->ShadowStep();
-                    chara->DrawShadowDirect();
+                    if (chara != nullptr) {
+                        chara->GetEntryObjectPos(CHARA_ENTRY_GROUP_SHADOW, 0, pos);
+                        pos[1] -= 20.0f;
+                        mgSetDropShadowMatrix(dir, pos, normal);
+                        chara->DrawShadowDirect();
+                    }
                 }
             }
         }
-    }
 
-    if (!(BattleAreaScene->pause_flag & DNG_PAUSE_MONSTER_DRAW)) {
-        ActiveMonster->DrawShadowActMonster();
-    }
+        if (!(BattleAreaScene->pause_flag & DNG_PAUSE_MONSTER_DRAW)) {
+            ActiveMonster->DrawShadowActMonster();
+        }
 
-    TreasureBoxMan->DrawShadow(cam_pos);
-    mgEndDrawShadow(TEX_ShadowTexture, nullptr);
+        TreasureBoxMan->DrawShadow(cam_pos);
+        mgEndDrawShadow(TEX_ShadowTexture, nullptr);
+    }
     {
         int           old = mgActiveLighting(1, 1);
         sceVu0FMATRIX ld;
@@ -1455,7 +1468,9 @@ void DngMainDraw() {
 
     if (!(BattleAreaScene->pause_flag & DNG_PAUSE_PICKUPS)) {
         for (int w = 0; w < DNG_AFTER_WIRE_NUM; w++) {
-            afterWire[w].StepWire();
+            if (DungeonWorldStepDue()) {
+                afterWire[w].StepWire();
+            }
             afterWire[w].DrawWire(work);
         }
     }
@@ -1522,7 +1537,6 @@ void DngMainDraw() {
     BattleFX.Draw();
 
     for (int e = 0; e < DNG_WEAPON_EFFECT_NUM; e++) {
-        wep_effect[e].Step();
         wep_effect[e].Draw();
     }
 
@@ -1667,15 +1681,15 @@ void DngMainDraw() {
 
             if (config->map == SV_CONFIG_MAP_SMALL) {
                 AutoMapGen.mini_map.large = 0;
-                AutoMapGen.mini_map.x = 436;
-                AutoMapGen.mini_map.y = 144;
+                AutoMapGen.mini_map.x = 444;
+                AutoMapGen.mini_map.y = 152;
                 AutoMapGen.mini_map.w = 112;
                 AutoMapGen.mini_map.h = 112;
             }
 
             if (config->map == SV_CONFIG_MAP_LARGE) {
-                AutoMapGen.mini_map.x = 336;
-                AutoMapGen.mini_map.y = 212;
+                AutoMapGen.mini_map.x = mgScreenWidth / 2;
+                AutoMapGen.mini_map.y = mgScreenHeight / 2;
                 AutoMapGen.mini_map.w = 320;
                 AutoMapGen.mini_map.h = 280;
                 AutoMapGen.mini_map.large = 1;
@@ -1711,10 +1725,8 @@ void DngMainDraw() {
         MsgTaskMan.Draw();
     }
 
-    EventMess->Step();
-    EventMess->DrawMesWin();
-    GetSystemMessage()->Step();
-    GetSystemMessage()->DrawMesWin();
+    EventMess->DrawMesWin(false);
+    GetSystemMessage()->DrawMesWin(false);
     EventTimeDraw();
 
     if (show && debag_param) {
@@ -1793,29 +1805,47 @@ void DngMainDraw() {
     DrawDebugWindow();
 }
 
+static void StepDungeonPlayerPose(float power, float *wind) {
+    sceVu0FVECTOR foot;
+    MainChara__2->SetWind(power, wind);
+    if (MainChara__2->GetEntryObjectPos(1, foot)) {
+        MainChara__2->SetFloor(foot[1]);
+    }
+    MainChara__2->Step();
+}
+
+static void StepDungeonActorsAndEffects(float power, float *wind);
+
 void DngStep() {
     CT_PROFILE_ZONE("Dungeon update");
-    SV_CONFIG_OPTION *config = &DngSaveData->config;
     DNG_BATTLE_AREA  *area = {};
     sceVu0FVECTOR     wind;
     float             power = {};
-    int               i = {};
 
     if (DebugPause) {
         return;
     }
+    if (!DungeonWorldStepDue()) {
+        if (!(BattleAreaScene->pause_flag & DNG_PAUSE_PLAYER_STEP)) {
+            power = DngMainScene->GetWind(wind);
+            StepDungeonPlayerPose(power, wind);
+        }
+        return;
+    }
 
     area = BattleAreaScene;
-    area->timer++;
+    const float elapsed = event_clock::StepFraction();
+    area->timer += elapsed;
 
-    if (area->quake_count > 0) {
-        area->quake_power -= area->quake_step;
-        area->quake_count--;
+    if (area->quake_count > 0.0f) {
+        const float quake_elapsed = std::min(elapsed, area->quake_count);
+        area->quake_power -= area->quake_step * quake_elapsed;
+        area->quake_count -= quake_elapsed;
     }
 
     if (area->statusbar_show) {
         if (area->statusbar_rate < 1.0f) {
-            area->statusbar_rate += area->statusbar_speed;
+            area->statusbar_rate += area->statusbar_speed * event_clock::StepFraction();
         }
 
         if (area->statusbar_rate > 1.0f) {
@@ -1823,7 +1853,7 @@ void DngStep() {
         }
     } else {
         if (area->statusbar_rate > 0.0f) {
-            area->statusbar_rate -= area->statusbar_speed;
+            area->statusbar_rate -= area->statusbar_speed * event_clock::StepFraction();
         }
 
         if (area->statusbar_rate < 0.0f) {
@@ -1837,25 +1867,12 @@ void DngStep() {
     power = DngMainScene->GetWind(wind);
 
     if (!(BattleAreaScene->pause_flag & DNG_PAUSE_PLAYER_STEP)) {
-        sceVu0FVECTOR foot;
-
-        MainChara__2->SetWind(power, wind);
-
-        if (MainChara__2->GetEntryObjectPos(1, foot)) {
-            MainChara__2->SetFloor(foot[1]);
-        }
-
-        MainChara__2->Step();
+        StepDungeonPlayerPose(power, wind);
 
         if (MainChara__2->move_check.in_water) {
-            static int water_cnt = 0;
-
-            water_cnt++;
-
-            if (water_cnt >= 10) {
+            if (DNG_BATTLE_AREA::WaterRippleDue(area->player_ripple_time, elapsed)) {
                 sceVu0FVECTOR pos;
 
-                water_cnt = 0;
                 sceVu0CopyVector(pos, MainChara__2->move_check.water_surface);
                 pos[1] += 0.1f;
                 FxScriptMan->CreateEffSpt("\x91\xab\x94g\x96\xe4", 0, -1);
@@ -1896,6 +1913,24 @@ void DngStep() {
         }
     }
 
+    // Enemy motion and frame-based operations consume two fields on a world
+    // step. Restore the player and presentation cadence before returning.
+    const bool trial = PortFirstFloorHalfStep;
+    const int frame_rate = mgFrameRate;
+    if (trial) {
+        PortFirstFloorHalfStep = false;
+        mgFrameRate = 2;
+    }
+    StepDungeonActorsAndEffects(power, wind);
+    if (trial) {
+        mgFrameRate = frame_rate;
+        PortFirstFloorHalfStep = true;
+    }
+}
+
+static void StepDungeonActorsAndEffects(float power, float *wind) {
+    SV_CONFIG_OPTION *config = &DngSaveData->config;
+    int i = {};
     MainChara__2->StepEffect();
 
     if (DngUserData->active_chr_no == USER_CHARA_ROBO) {
@@ -2008,12 +2043,7 @@ void DngStep() {
         return;
     }
 
-    static int water_cnt2 = 0;
-    water_cnt2++;
-
-    if (water_cnt2 >= 10) {
-        water_cnt2 = 0;
-
+    if (DNG_BATTLE_AREA::WaterRippleDue(BattleAreaScene->monster_ripple_time, event_clock::StepFraction())) {
         for (int m = 0; m < MONSTER_ACTIVE_MAX; m++) {
             CActiveMonster *mons = ActiveMonster->GetActiveMonster(m);
 
@@ -2199,14 +2229,15 @@ void IsEventRun() {
         return;
     }
 
-    static int npc_heal_cnt = 0;
+    static float npc_heal_elapsed = 0.0f;
 
     if (info->chr_no != USER_CHARA_ROBO) {
-        npc_heal_cnt++;
+        constexpr float npc_heal_interval = 151.0f;
+        npc_heal_elapsed += event_clock::StepFraction();
 
-        if (npc_heal_cnt > 150) {
+        if (npc_heal_elapsed >= npc_heal_interval) {
             info->UseNPCPoint(-1);
-            npc_heal_cnt = 0;
+            npc_heal_elapsed -= npc_heal_interval;
         }
     }
 
@@ -2447,10 +2478,12 @@ void CheckStatusError() {
         MainChara__2->pallet[0].SetAnim(0x60, 0x20, 0x60, 1, 30, 0);
     }
 
-    DngStatus.status_count++;
-
-    if (DngStatus.status_count >= 45) {
-        DngStatus.status_count = 0;
+    // Keep the integral phase in simulation fields so a half-step advances the flash clock.
+    const int authored_fields = native60::authored_fields;
+    DngStatus.status_count += native60::Enabled() ? 1 : authored_fields;
+    const int flash_period = 45 * authored_fields;
+    if (DngStatus.status_count >= flash_period) {
+        DngStatus.status_count -= flash_period;
 
         if (attr & CHARA_STATUS_POWER) {
             MainChara__2->pallet[0].SetAnim(0x100, 0xDC, 0x40, 1, 45, 0);
@@ -2544,7 +2577,7 @@ void ResetEyeView(CActionChara *chara);
 static void EyeCamera(mgCCamera *camera, CCharacter2 *chara, int mode) {
     float             lx = {};
     float             ly = {};
-    float             speed = 0.04f;
+    const float       speed = 0.04f * event_clock::StepFraction();
     SV_CONFIG_OPTION *config = {};
     sceVu0FVECTOR     pos;
     sceVu0FVECTOR     ref;
@@ -2768,6 +2801,7 @@ int dc2::dungeon::ChangeSetUnitCore(int change) {
 }
 
 int dc2::dungeon::MainKeyCore() {
+    const float elapsed = event_clock::StepFraction();
     DngMainScene->GetCamera(DngMainScene->active_camera);
 
     if (DebugPause && !DebugFlag) {
@@ -3128,14 +3162,14 @@ int dc2::dungeon::MainKeyCore() {
                             rate = 1.0f;
                         }
 
-                        MainCamera.Rotate(-(PI / 24.0f * rate));
+                        MainCamera.Rotate(-(PI / 24.0f * rate) * elapsed);
                     }
 
                     if (screen[0] < 32) {
                         float rate = static_cast<float>(screen[0]) - 32.0f;
 
                         rate /= 128.0f;
-                        MainCamera.Rotate(-(PI / 24.0f * rate));
+                        MainCamera.Rotate(-(PI / 24.0f * rate) * elapsed);
                     }
                 } else {
                     sceVu0FVECTOR diff;
@@ -3157,11 +3191,11 @@ int dc2::dungeon::MainKeyCore() {
                     }
 
                     if (angle > 0.0f) {
-                        MainCamera.Rotate(-(PI / 32.0f));
+                        MainCamera.Rotate(-(PI / 32.0f) * elapsed);
                     }
 
                     if (angle < 0.0f) {
-                        MainCamera.Rotate(PI / 32.0f);
+                        MainCamera.Rotate((PI / 32.0f) * elapsed);
                     }
                 }
             }
@@ -3200,16 +3234,16 @@ int dc2::dungeon::MainKeyCore() {
 
             if (DebugInfo.debug_camera == 1) {
                 camera->ControlOff();
-                camera->AddAngle(0.06f * -GamePad__2.GetRXf());
+                camera->AddAngle(-0.06f * GamePad__2.GetRXf() * elapsed);
 
                 if (GamePad__2.On(PAD_L3)) {
-                    camera->AddDistance(3.0f * GamePad__2.GetRYf());
+                    camera->AddDistance(3.0f * GamePad__2.GetRYf() * elapsed);
                 } else {
-                    camera->AddHeight(3.0f * -GamePad__2.GetRYf());
+                    camera->AddHeight(-3.0f * GamePad__2.GetRYf() * elapsed);
                 }
 
                 if (GamePad__2.On(PAD_L2)) {
-                    reference += 3.0f * -GamePad__2.GetRYf();
+                    reference -= 3.0f * GamePad__2.GetRYf() * elapsed;
                 }
             }
 
@@ -3390,11 +3424,11 @@ int dc2::dungeon::MainKeyCore() {
     static int time_step = 0;
 
     if (GamePad__2.On2(PAD_RIGHT)) {
-        DngMainScene->AddTime(0.1f);
+        DngMainScene->AddTime(0.1f * elapsed);
     }
 
     if (GamePad__2.On2(PAD_LEFT)) {
-        DngMainScene->AddTime(-0.1f);
+        DngMainScene->AddTime(-0.1f * elapsed);
     }
 
     if (GamePad__2.Down2(PAD_UP)) {
@@ -3406,13 +3440,14 @@ int dc2::dungeon::MainKeyCore() {
     }
 
     if (time_step) {
-        DngMainScene->AddTime(0.003f);
+        DngMainScene->AddTime(0.003f * elapsed);
     }
 
     return 0;
 }
 
 #include "common.h"
+#include "platform/event_clock.hpp"
 
 #include "charasetup.hpp"
 #include "mg_memory.hpp"

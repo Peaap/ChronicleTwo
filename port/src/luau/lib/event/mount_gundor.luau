@@ -48,8 +48,8 @@ function mount_gundor.play_door_opening(use_wind: s32)
 			event.swing_camera_control_to_angle(camera_angle)
 			event.move_camera_control_with_pad(0)
 			event.step_camera_control()
-			frame = frame + 1
-			vm.wait(1)
+			frame = frame + vm.step_fraction()
+			vm.wait(1, true)
 		end
 		wait.background_load()
 		door_sound_bank = event.load_sound_effect_file_3(8, "snd2/sp/sp_026.sound.json") or door_sound_bank
@@ -80,8 +80,8 @@ function mount_gundor.play_door_opening(use_wind: s32)
 			event.swing_camera_control_to_angle(camera_angle)
 			event.move_camera_control_with_pad(0)
 			event.step_camera_control()
-			frame = frame + 1
-			vm.wait(6)
+			frame = frame + vm.step_fraction()
+			vm.wait(6, true)
 		end
 		wind_sound_bank = event.load_sound_effect_file_3(8, "snd2/sp/sp_027.sound.json") or wind_sound_bank
 		event.play_sound_effect(wind_sound_bank, 0)
@@ -354,8 +354,8 @@ function mount_gundor.play_floor_link_scene(scene_kind: s32)
 			rock_x = vm.f32(vm.f32(vm.sin(item_angle) * 6.0) + rock_x)
 			rock_z = vm.f32(vm.f32(vm.cos(item_angle) * 6.0) + rock_z)
 			event.set_object_handle_position(2, rock_x, rock_y, rock_z)
-			frame = frame + 1
-			vm.wait(1)
+			frame += vm.step_fraction()
+			vm.wait(1, true)
 		end
 		event.jump_object_sequence(2, 0.0, 94.0, -80.0, -0.3, 16)
 		wait.frames(12)
@@ -456,8 +456,8 @@ function mount_gundor.raise_platform(use_crossfade: s32)
 			event.swing_camera_control_to_angle(camera_angle)
 			event.move_camera_control_with_pad(0)
 			event.step_camera_control()
-			frame = frame + 1
-			vm.wait(1)
+			frame = frame + vm.step_fraction()
+			vm.wait(1, true)
 		end
 		vm.wait(2)
 		wait.background_load()

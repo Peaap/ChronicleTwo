@@ -24,7 +24,8 @@ function script.on_start()
 	local flake_x: f32 = 0
 	local flake_y: f32 = 0
 	local random_value: f32 = 0
-	local frame_counter: s32 = 0
+	local step = vm.step_fraction()
+	local frame_counter = 0
 	local sprite_index: s32 = 0
 	local texture_cell: s32 = 0
 	local flake_scale: f32 = 0
@@ -52,7 +53,7 @@ function script.on_start()
 	sprite_index = 0
 	frame_counter = 0
 	while true do
-		if vm.imod(frame_counter, 2) == 0 then
+		if frame_counter % 2 == 0 then
 			for i = 0, 3 do
 				texture_cell = effect.get_random_number_int(4) or texture_cell
 				effect.set_sprite_texture_rect(
@@ -92,13 +93,13 @@ function script.on_start()
 				end
 			end
 		end
-		frame_counter = vm.i32(frame_counter + 1)
-		vm.wait()
+		frame_counter += step
+		vm.wait(nil, true)
 	end
 	frame_counter = 0
 	while frame_counter < 30 do
-		frame_counter = frame_counter + 1
-		vm.wait()
+		frame_counter += step
+		vm.wait(nil, true)
 	end
 end
 

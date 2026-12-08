@@ -1,6 +1,7 @@
 #include "common.h"
 #include "mw_runtime.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 
@@ -20,6 +21,8 @@
 #include "mg_texture.hpp"
 #include "mglib.hpp"
 #include "photo.hpp"
+#include "platform/event_clock.hpp"
+#include "render/renderer.hpp"
 #include "scene.hpp"
 #include "sound.hpp"
 
@@ -149,9 +152,6 @@ static inline u32 align16_blocks(u32 bytes) {
 #include "snd_mngr.hpp"
 
 void EditExceptionStep(int map_no, CScene *scene) {
-    int quarter = {};
-    int frame = {};
-
     if (scene == nullptr) {
         return;
     }
@@ -227,30 +227,29 @@ void EditExceptionStep(int map_no, CScene *scene) {
                 return;
             }
 
-            CList<mgCTexAnimeData> *list = anime->GetAnimeList(anime->SearchGroupName("na"));
+            const int group = anime->SearchGroupName("na");
+            const auto *list = anime->GetAnimeList(group);
 
             if (list == nullptr) {
                 return;
             }
 
-            mgCTexAnimeData *data = &list->data;
-            quarter = data->period_y / 4;
-            frame = data->phase_y - 20;
-
-            if (frame < 0) {
-                frame = 0;
-            }
+            const int   period = list->data.period_y;
+            const int   quarter = period / 4;
+            const float phase = anime->SampleVerticalPhase(group, texture->block, mgPortFrameCount());
+            const float frame = std::max(phase - 20.0f, 0.0f);
 
             float alpha = 0.0f;
 
             if (frame < quarter) {
-                alpha = static_cast<float>(frame) / static_cast<float>(quarter);
+                alpha = frame / quarter;
             } else if (frame < quarter * 3) {
-                alpha = 1.0f - static_cast<float>(frame - quarter) / static_cast<float>(quarter * 2);
+                alpha = 1.0f - (frame - quarter) / (quarter * 2);
             }
 
             attr->obj_alpha = alpha;
-            frame08->SetAttrParamObjAlpha((1.0f + sinf(TWO_PI * (static_cast<float>(data->phase_y) / static_cast<float>(data->period_y)))) / 0.5f, 1);
+            const float angle = period == 0 ? 0.0f : TWO_PI * (phase / period);
+            frame08->SetAttrParamObjAlpha((1.0f + sinf(angle)) / 0.5f, 1);
             break;
         }
     }
@@ -331,15 +330,16 @@ void StepFirePowder(CScene *scene) {
         return;
     }
 
+    const float elapsed = event_clock::StepFraction();
     for (int particle_index = 0; particle_index < FIRE_POWDER_NUM; ++particle_index) {
         FirePowder &particle = fire_powder[particle_index];
-        particle.pos[1] += particle.fall_speed;
+        particle.pos[1] += particle.fall_speed * elapsed;
 
         if (particle.pos[1] < -300.0f) {
             particle.pos[1] = 300.0f;
         }
 
-        particle.pos[3] += particle.phase_speed;
+        particle.pos[3] += particle.phase_speed * elapsed;
 
         if (particle.pos[3] > PI) {
             particle.pos[3] -= TWO_PI;
@@ -478,7 +478,12 @@ void CGeyserEffect::Create() {
 }
 
 void CGeyserEffect::Step() {
-    Create();
+    const float elapsed = event_clock::StepFraction();
+    if (emission_time >= 1.0f) {
+        Create();
+        emission_time -= 1.0f;
+    }
+    emission_time += elapsed;
 
     if (!point) {
         return;
@@ -491,10 +496,10 @@ void CGeyserEffect::Step() {
             continue;
         }
 
-        effect_point.alpha -= 0.02f;
-        effect_point.pos[1] += effect_point.rise_speed;
-        effect_point.scale += 0.1f;
-        effect_point.pos[3] += effect_point.phase_speed;
+        effect_point.alpha -= 0.02f * elapsed;
+        effect_point.pos[1] += effect_point.rise_speed * elapsed;
+        effect_point.scale += 0.1f * elapsed;
+        effect_point.pos[3] += effect_point.phase_speed * elapsed;
 
         if (effect_point.pos[3] > PI) {
             effect_point.pos[3] -= TWO_PI;
@@ -721,10 +726,10 @@ void DrawGeyserEffect(CScene *scene) {
 #include "sound.hpp"
 
 namespace {
-int  next_thunder;
-int  fade_frames;
-int  sound_frames;
-bool sound_pending;
+float next_thunder;
+float fade_frames;
+float sound_frames;
+bool  sound_pending;
 } // namespace
 
 void InitS51Thunder() {
@@ -739,7 +744,8 @@ void S51Thunder(CScene *scene) {
     if (name == nullptr || std::strcmp(name, "s51") != 0) {
         return;
     }
-    if (next_thunder == 0) {
+    const float elapsed = event_clock::StepFraction();
+    if (next_thunder <= 0.0f) {
         fade_frames = 40;
         next_thunder = std::rand() % 150 + 10;
         sound_pending = true;
@@ -748,14 +754,17 @@ void S51Thunder(CScene *scene) {
             sound_frames = 1;
         }
     }
-    if (sound_pending && --sound_frames <= 0) {
-        sound_frames = 0;
-        sound_pending = false;
-        sndSePlay(EdEventInfo.snd_id[4], std::rand() % 4 + 0x15, 0);
+    if (sound_pending) {
+        sound_frames -= elapsed;
+        if (sound_frames <= 0.0f) {
+            sound_frames = 0.0f;
+            sound_pending = false;
+            sndSePlay(EdEventInfo.snd_id[4], std::rand() % 4 + 0x15, 0);
+        }
     }
-    --next_thunder;
-    fade_frames = std::max(0, fade_frames - 1);
-    const float fade = static_cast<float>(fade_frames) / 40.0f;
+    next_thunder -= elapsed;
+    fade_frames = std::max(0.0f, fade_frames - elapsed);
+    const float fade = fade_frames / 40.0f;
     CMap       *map = scene->GetMap(scene->active_map);
     float       ratio[MAP_TIME_BAND_NUM]{};
     if (map == nullptr || map->GetTimeLightingRatio(ratio) < 2) {

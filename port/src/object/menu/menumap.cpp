@@ -1,6 +1,7 @@
 // clang-format off
 // Load JSON before legacy game headers define conflicting macros.
 #include "platform/native_config.hpp"
+#include "asset_directory.hpp"
 // clang-format on
 
 #include "common.h"
@@ -36,6 +37,7 @@
 #include "mglib.hpp"
 #include "nameregi.hpp"
 #include "pal_timing.hpp"
+#include "platform/native_60.hpp"
 #include "savedata.hpp"
 #include "scenesnd.hpp"
 #include "scriptinterpreter.hpp"
@@ -43,6 +45,7 @@
 #include "stubs/menumap.hpp"
 #include "sysmes.hpp"
 #include "text/bounded.hpp"
+#include "text/menu_label.hpp"
 
 /**
  *
@@ -834,6 +837,33 @@ static inline void WorldMapCursorDraw(mgCTexture *texture, float *position, floa
     MenuCursorDraw(texture, position, rotation, 0, alpha, 1.0f);
 }
 
+void CWorldMapMenu::StepVisuals(float fields) {
+    if (map_tex != nullptr && anim_tex != nullptr) {
+        if (map_type == 2 && pulse_tex != nullptr) {
+            for (int i = 0; i < 0xFF; i++) {
+                wave_x[i] = mgAngleLimit(wave_x[i] + 0.034906585f * fields);
+                wave_y[i] = mgAngleLimit(wave_y[i] - 0.05235988f * fields);
+            }
+            pulse_angle[0] = mgAngleLimit(pulse_angle[0] + 0.07853982f * fields);
+            pulse_angle[1] = mgAngleLimit(pulse_angle[1] + 0.06283185307f * fields);
+        }
+        if (map_type == 4) {
+            float_angle = mgAngleLimit(float_angle + 0.02617994f * fields);
+        }
+    }
+    if (mark_tex != nullptr) {
+        blink_cnt = std::fmod(blink_cnt + fields, 90.0f);
+    }
+
+    if (cursor_tex != nullptr && cursor_view && spi_wmaparea_tbl != nullptr && area_no >= 0 && area_no < spi_wmaparea_tblnum) {
+        const auto &area = spi_wmaparea_tbl[area_no];
+        const float blend = cursor_reset ? 1.0f : 1.0f - std::pow(0.75f, fields);
+        cursor_pos[0] += (static_cast<float>(area.x - 0x32) - cursor_pos[0]) * blend;
+        cursor_pos[1] += (static_cast<float>(area.y - 0xF) - cursor_pos[1]) * blend;
+        cursor_reset = false;
+    }
+}
+
 void CWorldMapMenu::Draw() {
     mgCDrawPrim *prim = GetMenuPrim();
     int          loaded_tex = -1;
@@ -859,21 +889,19 @@ void CWorldMapMenu::Draw() {
             prim->Color(0, 0, 0, 0x5E);
 
             for (int i = 0; i < 0xFF; i++) {
-                int x = static_cast<int>(250.0f + 8.0f * sinf(wave_x[i]));
+                const float x = 250.0f + 8.0f * sinf(wave_x[i]);
                 prim->TextureCrd(0, i);
-                prim->Vertex(x, i, 0);
+                prim->Vertex(x, static_cast<float>(i), 0.0f);
                 prim->TextureCrd(0xFE, i + 1);
                 prim->Vertex(0x1FF, i + 1, 0);
-                wave_x[i] = mgAngleLimit(0.034906585f + wave_x[i]);
             }
 
             for (int i = 0; i < 0xFF; i++) {
-                int y = static_cast<int>(253.0f + 8.0f * sinf(wave_y[i]));
+                const float y = 253.0f + 8.0f * sinf(wave_y[i]);
                 prim->TextureCrd(i, 0);
                 prim->Vertex(i + 0xFF, 0, 0);
                 prim->TextureCrd(i + 1, 0xDC);
-                prim->Vertex(i + 0x100, y, 0);
-                wave_y[i] = mgAngleLimit(wave_y[i] - 0.05235988f);
+                prim->Vertex(static_cast<float>(i + 0x100), y, 0.0f);
             }
 
             prim->End();
@@ -893,7 +921,6 @@ void CWorldMapMenu::Draw() {
             };
             pulse_color[0][3] = 196.0f + 48.0f * sinf(pulse_angle[0]);
             pulse_color[1][3] = 196.0f + 48.0f * sinf(pulse_angle[1]);
-            float pulse_speed[2] = {0.07853982f, 0.06283185307f};
             int   shift = 0;
             prim->Begin(MG_PRIM_SPRITE);
             prim->Texture(pulse_tex);
@@ -904,7 +931,6 @@ void CWorldMapMenu::Draw() {
                 prim->Vertex(shift + 0x100, 0, 0);
                 prim->TextureCrd(0x100, 0x100);
                 prim->Vertex(shift + 0x200, 0x126, 0);
-                pulse_angle[i] = mgAngleLimit(pulse_angle[i] + pulse_speed[i]);
                 shift += 3;
             }
 
@@ -928,7 +954,6 @@ void CWorldMapMenu::Draw() {
             prim->TextureCrd(0xF6, 0xF6);
             prim->Vertex(586.0f, 294.4f + island_y - 30.0f, 0.0f);
             prim->End();
-            float_angle = mgAngleLimit(0.02617994f + float_angle);
         }
     }
 
@@ -943,16 +968,16 @@ void CWorldMapMenu::Draw() {
         title_shadow = title_rect;
         title_shadow.left += 4;
         title_shadow.top += 4;
-        PrimQuad(prim, title_shadow, title_source);
-        prim->Color(0x80, 0x80, 0x80, 0x80);
-        PrimQuad(prim, title_rect, title_source);
-        prim->End();
-        blink_cnt++;
-
-        if (blink_cnt >= 90) {
-            blink_cnt = 0;
+        if (!dc2::text::DrawWorldMapTitle(*prim, {static_cast<float>(title_shadow.left), static_cast<float>(title_shadow.top),
+                                               256.0f, 96.0f})) {
+            PrimQuad(prim, title_shadow, title_source);
         }
-
+        prim->Color(0x80, 0x80, 0x80, 0x80);
+        if (!dc2::text::DrawWorldMapTitle(*prim, {static_cast<float>(title_rect.left), static_cast<float>(title_rect.top),
+                                               256.0f, 96.0f})) {
+            PrimQuad(prim, title_rect, title_source);
+        }
+        prim->End();
         mgRect<int> mark_source(0xD0, 0xB4, 0x14, 0x1E);
 
         if (blink_cnt > 45) {
@@ -1104,10 +1129,6 @@ void CWorldMapMenu::Draw() {
     }
 
     if (cursor_tex != nullptr && cursor_view) {
-        float target_y = now_area->y - 0xF;
-        CalcMenu1(static_cast<float>(now_area->x - 0x32), &cursor_pos[0], 4.0f, 0.0f, cursor_reset);
-        CalcMenu1(target_y, &cursor_pos[1], 4.0f, 0.0f, cursor_reset);
-        cursor_reset = false;
         MenuReloadTexture(loaded_tex, cursor_tex->block);
         WorldMapCursorDraw(cursor_tex, cursor_pos, 0.0f, 0x80);
     }
@@ -1124,7 +1145,7 @@ void CWorldMapMenu::Draw() {
     }
 }
 
-inline CWorldMapMenu::CWorldMapMenu() {
+CWorldMapMenu::CWorldMapMenu() {
     int i = {};
 
     memset(unk_118, 0, sizeof(unk_118));
@@ -1229,7 +1250,11 @@ int WorldMoveInit(mgCMemory *stack, int *tex_block, int open_type) {
 
 int WorldMoveKey() {
     if (WorldMapMenuType == WORLD_MAP_MENU_WORLD) {
-        return WorldMapPtr->KeyStep();
+        const int result = WorldMapPtr->KeyStep();
+        if (WorldMapMenuType == WORLD_MAP_MENU_WORLD) {
+            WorldMapPtr->StepVisuals(native60::SimulationStepSeconds() / native60::FieldSeconds);
+        }
+        return result;
     }
 
     if (WorldMapMenuType == WORLD_MAP_MENU_TREE_MAP) {

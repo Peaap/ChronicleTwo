@@ -21,7 +21,8 @@ function script.on_start()
 	local pitch: f32 = 0
 	local yaw: f32 = 0
 	local roll: f32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	do
 		local out1, out2, out3 = effect.copy_vector(0.0, 0.0, 0.0)
 		pitch = out1 or pitch
@@ -45,8 +46,8 @@ function script.on_start()
 	effect.set_effect_character_motion("ｴﾌｪｸﾄ_バギー爆発", -1, 6)
 	frame = 0
 	while frame < 47 do
-		frame = frame + 1
-		vm.wait()
+		frame += step
+		vm.wait(nil, true)
 	end
 end
 

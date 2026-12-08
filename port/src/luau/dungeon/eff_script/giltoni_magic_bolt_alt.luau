@@ -27,7 +27,9 @@ function script.on_start()
 	local target_id: s32 = 0
 	local user_id: s32 = 0
 	local damage: s32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local target_yaw_step = if step == 1 then 1.0 / 6.0 else 1.0 - (5.0 / 6.0) ^ step
+	local frame = 0
 	local step_x: f32 = 0
 	local step_y: f32 = 0
 	local step_z: f32 = 0
@@ -54,8 +56,8 @@ function script.on_start()
 	user_id = effect.get_owner_character() or user_id
 	frame = 0
 	while frame < 10 do
-		frame = frame + 1
-		vm.wait()
+		frame += step
+		vm.wait(nil, true)
 	end
 	effect.set_effect_character_motion("ループ", -1, 4)
 	effect.set_effect_character_visible(1, 1, 0.04)
@@ -68,8 +70,8 @@ function script.on_start()
 			bolt_z = out3 or bolt_z
 		end
 		effect.set_effect_character_position(bolt_x, bolt_y, bolt_z)
-		frame = frame + 1
-		vm.wait()
+		frame += step
+		vm.wait(nil, true)
 	end
 	effect.set_effect_character_visible(0)
 	effect.create_collision_primitive("吹っ飛び弱")
@@ -95,7 +97,7 @@ function script.on_start()
 			step_z = out3 or step_z
 		end
 		do
-			local out1, out2, out3 = effect.add_vectors(bolt_x, bolt_y, bolt_z, step_x, step_y, step_z)
+			local out1, out2, out3 = effect.add_vectors(bolt_x, bolt_y, bolt_z, step_x * step, step_y * step, step_z * step)
 			bolt_x = out1 or bolt_x
 			bolt_y = out2 or bolt_y
 			bolt_z = out3 or bolt_z
@@ -118,17 +120,17 @@ function script.on_start()
 			if is_facing_target == 0 then
 				target_yaw = vm.f32(target_yaw - yaw)
 				target_yaw = effect.wrap_angle(target_yaw) or target_yaw
-				target_yaw = vm.f32(target_yaw / 6.0)
+				target_yaw = vm.f32(target_yaw * target_yaw_step)
 				yaw = vm.f32(yaw + target_yaw)
 				yaw = effect.wrap_angle(yaw) or yaw
 			end
-			if vm.imod(frame, 2) == 0 then
+			if (frame + step - 1) % 2 == 0 then
 				effect.create_effect_1("ギル魔法サブ２")
 				effect.set_effect_first_work_vector(bolt_x, 2.5, bolt_z)
 			end
 			effect.set_collision_primitive_shape(bolt_x, bolt_y, bolt_z, 10.0)
-			frame = vm.i32(frame + 1)
-			vm.wait()
+			frame += step
+			vm.wait(nil, true)
 		end
 	end
 	effect.delete_collision_primitive(-1)

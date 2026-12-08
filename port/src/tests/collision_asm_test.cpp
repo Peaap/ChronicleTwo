@@ -6,6 +6,7 @@
 #include "colprim.hpp"
 #include "intersection.hpp"
 #include "platform/arena.hpp"
+#include "platform/native_60.hpp"
 #include "scenesnd.hpp"
 #include "stubs/collision.hpp"
 
@@ -27,6 +28,22 @@ void SetIdentity(float (*matrix)[4]) {
 }
 
 } // namespace
+
+TEST(CollisionAsm, PrimitiveLifetimeUsesAuthoredTimeAcrossSimulationRates) {
+    const int saved_fields = native60::authored_fields;
+    const int fields_per_update = native60::FieldsPerFrame(2);
+    CColPrim primitive{};
+    primitive.Initialize();
+    primitive.active = true;
+    primitive.life = 4;
+    for (int field = fields_per_update; field <= 8; field += fields_per_update) {
+        EXPECT_TRUE(primitive.Step());
+        EXPECT_FLOAT_EQ(primitive.step_count, field * 0.5f);
+        EXPECT_EQ(primitive.active, field < 8);
+    }
+    EXPECT_FALSE(primitive.Step());
+    native60::FieldsPerFrame(saved_fields);
+}
 
 TEST(CollisionAsm, SingleHitHistoryCoversEverySceneCharacterSlotAndResets) {
     auto           scene = std::make_unique<CScene>();

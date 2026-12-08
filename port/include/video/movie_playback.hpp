@@ -20,6 +20,9 @@ inline constexpr int kMoviePortAudioPort = 5;
  */
 int64_t MoviePortClock();
 
+/** Returns playback time in the 30 Hz units used by authored caption cues. */
+int64_t MoviePortCaptionFrame();
+
 /** Two-second allowance for stalled pictures in 90 kHz units. */
 inline constexpr int64_t kMoviePortOverrun = 2 * int64_t{90000};
 

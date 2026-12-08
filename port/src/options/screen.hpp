@@ -3,7 +3,10 @@
 #include <array>
 #include <cstdint>
 
+#include "desktop_ui_state.hpp"
 #include "gfx/gfx.hpp"
+
+struct Config;
 
 namespace options {
 
@@ -18,6 +21,21 @@ constexpr int kPages = 6;
 constexpr int kBindingsPage = kPages - 2;
 constexpr int kPadBindingsPage = kPages - 1;
 constexpr int kTabStep = (kRight - kLeft) / kPages;
+constexpr int kGraphicsPage = 0;
+constexpr int kActionY = 343;
+constexpr int kActionHeight = 27;
+constexpr int kApplyX = 194;
+constexpr int kRestartX = 318;
+constexpr int kGraphicsActionWidth = 116;
+constexpr int kConfirmY = 252;
+constexpr int kConfirmCancelX = 127;
+constexpr int kConfirmRestartX = 265;
+constexpr int kConfirmWidth = 120;
+#ifdef _WIN32
+inline constexpr bool kGameRestart = true;
+#else
+inline constexpr bool kGameRestart = false;
+#endif
 
 /**
  * Reports whether a page edits keyboard or controller bindings.
@@ -31,6 +49,9 @@ struct State {
     std::array<int, kPages> first{};
     int                     binding = -1;
     bool                    save_failed = false;
+    bool                    graphics_saved = false;
+    bool                    graphics_restart_needed = false;
+    desktop_ui::QuitDialog  restart_dialog;
 };
 
 enum class HitKind {
@@ -41,7 +62,11 @@ enum class HitKind {
     Previous,
     Next,
     Back,
-    ResetBinding
+    ResetBinding,
+    ApplyGraphics,
+    Restart,
+    CancelRestart,
+    ConfirmRestart
 };
 
 struct Hit {
@@ -86,6 +111,8 @@ bool Run();
  * Reports whether binding capture or release of a newly bound input is pending.
  */
 bool Capturing();
+bool HasPendingGraphics();
+Config GraphicsConfig();
 Hit  HitTest(const State &state, float x, float y);
 // Shows a tab, wrapping at either end; a change of tab plays the retail cursor sound and returns true.
 bool SelectPage(State &state, int page);
@@ -104,5 +131,7 @@ private:
 
 extern State g_screen;
 void         Draw();
+void         OpenFromPause();
+bool         FromPauseMenu();
 
 } // namespace options

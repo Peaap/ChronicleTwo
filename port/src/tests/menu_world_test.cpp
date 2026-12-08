@@ -67,10 +67,9 @@ TEST(MenuWorld, OtherMenusOpenUnchanged) {
     arg.open_type = MENU_OPEN_INVENT;
     menuworld::MenuOpening(&arg);
     menuworld::MenuOpening(nullptr);
-    EXPECT_FALSE(menuworld::ItemBackdrop());
+    EXPECT_FALSE(menuworld::ItemPage());
 
     const menuworld::ItemDrawScope scope;
-    EXPECT_FALSE(menuworld::FillWithBackdrop());
     EXPECT_FALSE(menuworld::SelectionAnchor().has_value());
     EXPECT_FLOAT_EQ(menuworld::RetailPointerX(123.5f), 123.5f);
 }
@@ -121,69 +120,34 @@ TEST(MenuWorld, SpreadPointerReachesLeftPanelPartsUpToTheSplit) {
     EXPECT_FLOAT_EQ(menuworld::SpreadPointerX(240.0f, 0.0f, 240.0f, false), 240.0f);
 }
 
-TEST(MenuWorld, ItemsEntryDissolvesThePlayerAndReturnsThroughTheOrb) {
-    const int                                     saved_loop_mode = PortTownLoopMode;
-    dc2::test::ScopedGlobalObject<MenuCommonInfo> keys_owner;
-    auto                                         &keys = keys_owner.Get();
-    PortTownLoopMode = EDIT_LOOP_WALK_MENU;
-    keys.now_mode = MENU_MODE_ITEM;
-
-    MENU_INIT_ARG arg{};
-    arg.open_type = MENU_OPEN_MAIN_TOWN;
-    menuworld::MenuOpening(&arg);
+TEST(MenuWorld, ItemFrameSlidesLeftAndBackAtFullSize) {
     MenuMainFrameModeSet(MENU_MAIN_FRAME_OPEN, true);
-    for (int i = 0; i < 40 && GetMenuMainFrameEndFlag() == 0; ++i) {
+    for (int tick = 0; tick < 40 && !GetMenuMainFrameEndFlag(); ++tick) {
         MenuMainFrameStep();
     }
-    ASSERT_NE(GetMenuMainFrameEndFlag(), 0);
+    ASSERT_TRUE(GetMenuMainFrameEndFlag());
+    EXPECT_FLOAT_EQ(GetMenuMainFrameLeftTopPos(0)[0], 0.0f);
 
-    // The orb closes into Items, dissolving the player out of the captured world as it goes.
-    menuworld::ItemOpening();
-    EXPECT_EQ(menuworld::PlayerDissolveAlpha(), 128);
-    float last_x = GetMenuMainFrameLeftTopPos(0)[0];
-    int   last_alpha = menuworld::PlayerDissolveAlpha();
-    bool  ended = false;
-    for (int i = 0; i < 30 && !ended; ++i) {
+    MenuMainFrameModeSet(MENU_MAIN_FRAME_SLIDE_LEFT, true);
+    float x = 0.0f;
+    for (int tick = 0; tick < 30 && !GetMenuMainFrameEndFlag(); ++tick) {
+        const float previous = x;
         MenuMainFrameStep();
-        const float x = GetMenuMainFrameLeftTopPos(0)[0];
-        const int   alpha = menuworld::PlayerDissolveAlpha();
-        EXPECT_LE(x, last_x);
-        EXPECT_LE(alpha, last_alpha);
-        last_x = x;
-        last_alpha = alpha;
-        ended = GetMenuMainFrameEndFlag() != 0 && std::fabs(x + 269.0f) <= 1.0f;
+        x = GetMenuMainFrameLeftTopPos(0)[0];
+        EXPECT_LT(x, previous);
     }
-    EXPECT_TRUE(ended);
-    EXPECT_NEAR(last_x, -269.0f, 1.0f);
-    EXPECT_EQ(menuworld::PlayerDissolveAlpha(), 0);
+    EXPECT_TRUE(GetMenuMainFrameEndFlag());
+    EXPECT_FLOAT_EQ(x, -192.0f);
 
-    // Reopening Items from a sub page leaves the closed orb where it is.
-    menuworld::ItemOpening();
-    EXPECT_EQ(menuworld::PlayerDissolveAlpha(), 0);
-    const float closed_x = GetMenuMainFrameLeftTopPos(0)[0];
-    MenuMainFrameStep();
-    EXPECT_FLOAT_EQ(GetMenuMainFrameLeftTopPos(0)[0], closed_x);
-
-    // Leaving Items slides the orb back open to the main menu.
     MenuMainFrameModeSet(MENU_MAIN_FRAME_SLIDE_BACK, true);
-    last_x = GetMenuMainFrameLeftTopPos(0)[0];
-    ended = false;
-    for (int i = 0; i < 30 && !ended; ++i) {
+    for (int tick = 0; tick < 30 && !GetMenuMainFrameEndFlag(); ++tick) {
+        const float previous = x;
         MenuMainFrameStep();
-        const float x = GetMenuMainFrameLeftTopPos(0)[0];
-        EXPECT_GE(x, last_x);
-        last_x = x;
-        ended = GetMenuMainFrameEndFlag() != 0;
+        x = GetMenuMainFrameLeftTopPos(0)[0];
+        EXPECT_GE(x, previous);
     }
-    EXPECT_TRUE(ended);
-    EXPECT_NEAR(last_x, 0.0f, 1.0f);
-
-    // The returned orb can close into Items again.
-    menuworld::ItemOpening();
-    EXPECT_EQ(menuworld::PlayerDissolveAlpha(), 128);
-
-    menuworld::MenuClosed();
-    PortTownLoopMode = saved_loop_mode;
+    EXPECT_TRUE(GetMenuMainFrameEndFlag());
+    EXPECT_FLOAT_EQ(x, 0.0f);
 }
 
 TEST(MenuWorld, ItemPanelsKeepTheirSidesThroughoutEntryAndExit) {
@@ -289,7 +253,7 @@ TEST(MenuWorld, BuildUpHandTakesTheSelectionsSide) {
     mgScreenWidth = saved_width;
 }
 
-// The debug item browser keeps the frame's layout: the Item page's anchor is not applied and the menu camera stays.
+// The debug item browser uses its own layout.
 TEST(MenuWorld, DebugItemBrowserIgnoresTheSpread) {
     const int saved_debug = menu_debug_flag;
     menu_debug_flag = 1;
@@ -299,7 +263,6 @@ TEST(MenuWorld, DebugItemBrowserIgnoresTheSpread) {
         EXPECT_EQ(gfx::CurrentUiAnchor().left_until, before.left_until);
         EXPECT_EQ(gfx::CurrentUiAnchor().right_from, before.right_from);
     }
-    EXPECT_FALSE(menuworld::ViewMenuCharacter());
     menu_debug_flag = saved_debug;
 }
 
@@ -367,6 +330,7 @@ TEST(MenuWorld, PlayerlessReplayDropsPlayerEffectsShadowsAndTheLastRedMarker) {
                       MeshOfRecord(3),
                       MeshOfRecord(2),
                       MeshOfRecord(2),
+                      gfx::detail::SceneBoundaryEntry{gfx::WorldScene::Town, {}},
                       Draw2DWithKey(0)};
     menuworld::PlayerlessFilter filter;
     filter.keys = {player, effect};
@@ -380,8 +344,17 @@ TEST(MenuWorld, PlayerlessReplayDropsPlayerEffectsShadowsAndTheLastRedMarker) {
     // The clean pass keeps the first red marker, which is not in the last run, then the copy and the whole frame.
     EXPECT_EQ(Kinds(replay), "DMMDK"
                              "MDDMMMMMD");
-    EXPECT_EQ(std::get<gfx::detail::MeshEntry>(replay.entries[1]).record, 2u);
-    EXPECT_EQ(std::get<gfx::detail::MeshEntry>(replay.entries[2]).record, 3u);
+    ASSERT_EQ(replay.records.size(), 8u);
+    EXPECT_EQ(replay.records[0].key, red_marker);
+    EXPECT_EQ(replay.records[1].key, map);
+    EXPECT_EQ(replay.records[2].key, player);
+    for (size_t entry = 0; entry < replay.entries.size(); ++entry) {
+        EXPECT_FALSE(std::holds_alternative<gfx::detail::SceneBoundaryEntry>(replay.entries[entry]));
+        if (const auto *mesh = std::get_if<gfx::detail::MeshEntry>(&replay.entries[entry])) {
+            ASSERT_LT(mesh->record, replay.records.size());
+            EXPECT_EQ(replay.records[mesh->record].entry, entry);
+        }
+    }
     ASSERT_EQ(replay.palettes.size(), source.palettes.size());
     EXPECT_FLOAT_EQ(replay.palettes[1].bones[0][0][3], 5.0f);
 
@@ -422,41 +395,4 @@ TEST(MenuWorld, PlayerlessReplayDropsOutlineCompositesWithoutOutlineDraws) {
     EXPECT_EQ(Kinds(replay), "TCTTCMTD"
                              "K"
                              "TCMTDTCMTD");
-}
-
-TEST(MenuWorld, PlayerEffectScopeTagsOnlyTheDungeonPauseFrame) {
-    const int           saved_loop = PortLoopNo;
-    const DNG_STATUS    saved_status = DngStatus;
-    const gfx::Interp2D saved_interp = gfx::CurrentInterp2D();
-    menuworld::MenuClosed();
-
-    PortLoopNo = LOOP_DUNGEON;
-    DngStatus.mode = DNG_STATUS_MENU;
-    EXPECT_TRUE(menuworld::PausingDungeonFrame());
-    {
-        const menuworld::PlayerEffectScope player_scope(true);
-        EXPECT_EQ(gfx::CurrentInterp2D().key, menuworld::kPlayerEffectKey);
-    }
-    {
-        const menuworld::PlayerEffectScope world_scope(false);
-        EXPECT_EQ(gfx::CurrentInterp2D().key, saved_interp.key);
-    }
-
-    DngStatus.mode = DNG_STATUS_FIELD;
-    EXPECT_FALSE(menuworld::PausingDungeonFrame());
-    {
-        const menuworld::PlayerEffectScope field_scope(true);
-        EXPECT_EQ(gfx::CurrentInterp2D().key, saved_interp.key);
-    }
-
-    DngStatus.mode = DNG_STATUS_MENU;
-    PortLoopNo = LOOP_EDIT;
-    EXPECT_FALSE(menuworld::PausingDungeonFrame());
-    {
-        const menuworld::PlayerEffectScope town_scope(true);
-        EXPECT_EQ(gfx::CurrentInterp2D().key, saved_interp.key);
-    }
-
-    PortLoopNo = saved_loop;
-    DngStatus = saved_status;
 }

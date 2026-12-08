@@ -241,10 +241,11 @@ end
 --- Waits up to the given number of frames for the current movement to finish.
 local function wait_until_move_finished(max_frames: s32)
 	local arrived: s32 = 0
-	for frame = 0, max_frames - 1 do
+	local step = vm.step_fraction()
+	for elapsed = 0, max_frames - step, step do
 		arrived = monster.is_move_finished() or arrived
 		if arrived == 0 then
-			reaction.update_and_wait_frame()
+			reaction.update_and_wait_frame(elapsed)
 		else
 			return
 		end
@@ -335,7 +336,7 @@ local function act_at_medium_range()
 			timer.wait_frames(90)
 		end
 	end
-	vm.wait()
+	vm.wait_authored_tick()
 end
 
 --- Picks an attack or back step when the target is at melee range.
@@ -369,16 +370,16 @@ local function fight_target_in_range()
 	local priority: s32 = 0
 	local rage_hits_left: s32 = 0
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 		behavior.try_face_transformed_player_speed_5()
 		target_distance = monster.get_target_distance() or target_distance
 		if target_distance > 300.0 then
-			vm.wait()
+			vm.wait(nil, true)
 			return
 		end
 		rage_hits_left = vm.float_bits(monster.get_rage_hits_left()) or rage_hits_left
 		if rage_hits_left <= 0 then
-			vm.wait()
+			vm.wait(nil, true)
 			return
 		end
 		priority = monster.get_priority() or priority
@@ -393,7 +394,7 @@ local function fight_target_in_range()
 		else
 			act_at_melee_range()
 		end
-		vm.wait()
+		vm.wait_authored_tick()
 	end
 end
 
@@ -795,7 +796,7 @@ function script.loop()
 	monster.set_mask_flags(2, 0)
 	monster.set_action_status(0)
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 		choose_action()
 	end
 end
@@ -810,7 +811,7 @@ function script.on_status_hit()
 	has_ailment = 1
 	while has_ailment ~= 0 do
 		has_ailment = monster.get_status_ailments(40) or has_ailment
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 	end
 	monster.set_motion("立ち")
 	state.do_nothing()
@@ -901,7 +902,7 @@ end
 function script.on_caught()
 	monster.set_motion("じたばた", -1, 4)
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 

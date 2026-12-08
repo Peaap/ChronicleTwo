@@ -453,7 +453,7 @@ function zelmite_mine_boss.play_ending_movie()
 				break
 			else
 				progress_step = 4
-				vm.wait(4)
+				vm.wait(4, true)
 			end
 		end
 		event.fade_out_screen(30)

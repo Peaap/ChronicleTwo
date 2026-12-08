@@ -25,11 +25,13 @@
 #include "mglib.hpp"
 #include "nd_meswin.hpp"
 #include "platform/config.hpp"
+#include "platform/legacy_encoding.hpp"
 #include "platform/paths.hpp"
 #include "platform/ttffont.hpp"
 #include "render/primitive_submission.hpp"
 #include "render/renderer.hpp"
 #include "text/bounded.hpp"
+#include "text/lettering.hpp"
 #include "text/outline.hpp"
 
 /**
@@ -757,9 +759,9 @@ const Ink *GetInk(const InkKey &key) {
     const auto [ch, em_x, em_y, shift, layer, px_x, px_y] = key;
     Ink                        ink;
     std::vector<unsigned char> coverage;
-    if (!dc2::font::FaceOf(dc2::font::Typeface::Message)
-             ->RenderGlyph(ch, em_x / 16.0f, em_y / 16.0f, static_cast<float>(shift) / kShiftSteps, 0.0f, coverage,
-                           ink.width, ink.height, ink.x0, ink.y0) ||
+    if (!dc2::text::RenderLetteringGlyph(dc2::font::Typeface::Message, ch, em_x / 16.0f, em_y / 16.0f,
+                                        static_cast<float>(shift) / kShiftSteps, coverage, ink.width, ink.height,
+                                        ink.x0, ink.y0) ||
         ink.width <= 0 || ink.height <= 0) {
         // Remembered as missing: a character the font cannot draw, or a size it will not.
         cache.emplace(key, ink);
@@ -826,13 +828,15 @@ struct Placement {
 // The font cell `uv` of the retail font page drawn into `dst` (both position and size) moved by
 // (dx, dy) logical pixels, or nothing for a cell the bitmap keeps. A space places nothing either.
 std::optional<Placement> Place(const mgCDrawPrim &prim, int x, int y, int w, int h, int u, int v, int u_w, int v_h,
-                               float dx, float dy) {
-    if (!ConfigGet().font_sharp || u_w <= 0 || v_h <= 0 || w <= 0 || h <= 0 || u % FONT_TEX_CHAR_W != 0 ||
-        v % FONT_TEX_CHAR_H != 0 || v_h != FONT_TEX_CHAR_H) {
+                               float dx, float dy, int semantic_font_no = -1) {
+    if (!ConfigGet().font_sharp || u_w <= 0 || v_h <= 0 || w <= 0 || h <= 0) {
+        return std::nullopt;
+    }
+    if (semantic_font_no < 0 && (u % FONT_TEX_CHAR_W != 0 || v % FONT_TEX_CHAR_H != 0 || v_h != FONT_TEX_CHAR_H)) {
         return std::nullopt;
     }
     Placement out;
-    const int font_no = v / FONT_TEX_CHAR_H * FONT_TEX_COLUMNS + u / FONT_TEX_CHAR_W;
+    const int font_no = semantic_font_no >= 0 ? semantic_font_no : v / FONT_TEX_CHAR_H * FONT_TEX_COLUMNS + u / FONT_TEX_CHAR_W;
     out.ch = dc2::font::Character(LanguageCode, font_no, LoadedTable());
     if (out.ch == 0 || !Ready()) {
         return std::nullopt;
@@ -909,9 +913,9 @@ std::uint8_t Alpha(int alpha, float share) {
 // Draws the outline styles as rims, and the white-and-blue style's blue as one extrusion where retail
 // stacks two copies; false leaves the style, or a cell the bitmap keeps, to retail, whose remaining
 // shadows are copies of the glyph and so already reach the painter through set2DSpriteEasyFont.
-bool DrawSharpFuchi(mgCDrawPrim &prim, const RECT &dst, const RECT &uv, int style, int alpha) {
+bool DrawSharpFuchi(mgCDrawPrim &prim, const RECT &dst, const RECT &uv, int style, int alpha, int semantic_font_no = -1) {
     auto place = [&](float dx, float dy) {
-        return Place(prim, dst.x, dst.y, dst.width, dst.height, uv.x, uv.y, uv.width, uv.height, dx, dy);
+        return Place(prim, dst.x, dst.y, dst.width, dst.height, uv.x, uv.y, uv.width, uv.height, dx, dy, semantic_font_no);
     };
     auto rim = [&](Layer layer) {
         const auto at = place(0, 0);
@@ -948,10 +952,10 @@ bool DrawSharpFuchi(mgCDrawPrim &prim, const RECT &dst, const RECT &uv, int styl
 
 namespace dc2::font {
 char32_t Character(int language, int font_no, std::span<const std::uint8_t> table) {
-    if (language < LANG_ENGLISH || language > LANG_SPANISH || font_no < 0) {
+    if (language < LANG_JAPANESE || language > LANG_SPANISH || font_no < 0) {
         return 0;
     }
-    if (language != LANG_ENGLISH && font_no >= FONT_NO_ALPHABETICAL_TOP) {
+    if (language >= LANG_FRENCH && font_no >= FONT_NO_ALPHABETICAL_TOP) {
         if (font_no >= FONT_NO_FONT_GAIJI_END) {
             return 0;
         }
@@ -965,6 +969,16 @@ char32_t Character(int language, int font_no, std::span<const std::uint8_t> tabl
     const auto second = table[static_cast<std::size_t>(font_no) * 2 + 1];
     if (second == 0x20 && first >= 0x20 && first <= 0x7E) {
         return first;
+    }
+    if (language == LANG_JAPANESE) {
+        const char code[] = {static_cast<char>(first), static_cast<char>(second)};
+        const auto utf8 = legacy_encoding::ReadableText(std::string_view(code, sizeof(code)));
+        if (utf8 && !utf8->empty()) {
+            std::size_t offset = 0;
+            const auto value = dc2::text::NextCharacter(*utf8, offset);
+            return offset == utf8->size() ? value : 0;
+        }
+        return 0;
     }
     if (language != LANG_ENGLISH) {
         return 0;
@@ -1628,10 +1642,18 @@ void CFont::DrawChar(mgCDrawPrim *prim, int font_no, int x, int y, int outline,
         destination.width /= 2;
         source.width /= 2;
     }
-    if (outline) {
+    const int semantic_font_no = font_no >= 0xFDE0 && font_no < 0xFDF8 && LanguageCode >= LANG_FRENCH &&
+                                     LanguageCode <= LANG_SPANISH
+                                 ? GetFontNoFromFontGaijiCode(static_cast<u16>(font_no)) : font_no;
+    if (outline && !DrawSharpFuchi(*prim, destination, source, fuchi, alpha, semantic_font_no)) {
         set2DSprite_Fuchi(prim, destination, source, fuchi, alpha);
     }
     glyph_color.a = alpha * glyph_color.a / 128;
+    if (const auto at = Place(*prim, x, y, destination.width, destination.height, source.x, source.y,
+                              source.width, source.height, 0, 0, semantic_font_no);
+        at && Draw(*prim, *at, Layer::Fill, glyph_color.r, glyph_color.g, glyph_color.b, glyph_color.a)) {
+        return;
+    }
     set2DSpriteEasyFont(prim, {destination.x, destination.y, destination.width, destination.height},
                         {source.x, source.y, source.width, source.height}, &glyph_color);
 }

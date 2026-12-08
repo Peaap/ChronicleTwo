@@ -104,6 +104,9 @@ public:
     s32           unk_18{};
     s32           unk_1c{};
     sceVu0FVECTOR param{}; /**< Value currently given to the frame, piece or part. */
+    float random_phase{};  /**< Progress toward the current random target in authored steps. */
+    float random_start[3]{};
+    float random_target[3]{};
 
     /**
      *
@@ -163,7 +166,6 @@ public:
     int AssignFuncAnime(CFuncPoint *point, CMapParts *parts);
 };
 
-STATIC_ASSERT(sizeof(CObjAnime) == 0x30);
 
 /**
  *
@@ -176,7 +178,6 @@ STATIC_ASSERT(sizeof(CObjAnime) == 0x30);
 template <>
 void CList<CObjAnime>::Initialize();
 
-STATIC_ASSERT(sizeof(CList<CObjAnime>) == 0x50);
 
 template <>
 void CList<CFuncPoint>::Initialize();
@@ -476,4 +477,4 @@ int GetSeSrcVolPan(float (*mat)[4], CFuncPointMngr *mgr, CFuncPointCheck *chk, i
  * @address 0x2A2C50
  * @size 0x220
  */
-float GetLightAnimeWeight(CFuncPoint *point, int frame);
+float GetLightAnimeWeight(CFuncPoint *point, float time);

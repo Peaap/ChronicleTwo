@@ -20,7 +20,8 @@ function script.on_start()
 	local orb_z: f32 = 0
 	local scale: f32 = 0
 	local owner_id: s32 = 0
-	local frame: s32 = 0
+	local frame = 0
+	local step = vm.step_fraction()
 	scale = 0.0
 	scale = effect.get_script_value_float(0) or scale
 	effect.set_effect_character_scale(scale, scale, scale)
@@ -34,8 +35,8 @@ function script.on_start()
 			orb_z = out3 or orb_z
 		end
 		effect.set_effect_character_position(orb_x, orb_y, orb_z)
-		vm.wait()
-		frame = frame + 1
+		vm.wait(nil, true)
+		frame = frame + step
 	end
 end
 

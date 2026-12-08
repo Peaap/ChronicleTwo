@@ -15,6 +15,8 @@
 #include "mglib.hpp"
 #include "padcontrol.hpp"
 #include "photo.hpp"
+#include "platform/event_clock.hpp"
+#include "platform/first_floor_trial.hpp"
 #include "snd_mngr.hpp"
 #include "text/bounded.hpp"
 #include "userdata.hpp"
@@ -111,14 +113,14 @@ mgCTexture *WorkTex;
  * Frames remaining in the shutter animation.
  *
  */
-int ShutterAnmCnt;
+float ShutterAnmCnt;
 
 /**
  *
  * Frames remaining in the last-picture preview.
  *
  */
-int ShowTakePhotoCnt;
+float ShowTakePhotoCnt;
 
 /**
  *
@@ -132,14 +134,17 @@ u32 OpenMenu;
  * Frames remaining in the subject-title display.
  *
  */
-static int ShowTitleCnt;
+static float ShowTitleCnt;
 
 /**
  *
  * Frames remaining in the photography-level announcement.
  *
  */
-static int ShowLevelUpCnt;
+static float ShowLevelUpCnt;
+
+static constexpr float kShutterPoseEnd = 8.0f;
+static constexpr float kShutterDuration = kShutterPoseEnd + 1.0f;
 
 /**
  *
@@ -264,11 +269,6 @@ void DrawTakePhotoSystem(int texture, CInventUserData *user_data) {
         Font.SetStr(PhotoTitle);
         Font.SetPos(0x14, y);
         Font.DrawDirect(Font.str, Font.pos_x, Font.pos_y);
-        ShowTitleCnt -= 1;
-
-        if (ShowTitleCnt <= 0) {
-            InitPhotoTitle();
-        }
     } else {
         y = mgScreenHeight - 0x29;
         Font.SetStr(GetMesTxt(PHOTO_MES_CONFIRM));
@@ -293,7 +293,6 @@ void DrawTakePhotoSystem(int texture, CInventUserData *user_data) {
         Font.SetStr(GetMesTxt(PHOTO_MES_LEVEL_UP));
         Font.SetPos(y, 0x140);
         Font.DrawDirect(Font.str, Font.pos_x, Font.pos_y);
-        ShowLevelUpCnt -= 1;
     }
 
     user_data->GetPictureNum(counts);
@@ -394,12 +393,20 @@ void LoopTakePhoto(CPadControl *pad, CInventUserData *user) {
     if (user == nullptr) {
         return;
     }
+    const float step = PortFirstFloorHalfStep ? 0.5f : event_clock::StepFraction();
+    if (ShowTitleCnt > 0.0f) {
+        ShowTitleCnt -= step;
+        if (ShowTitleCnt <= 0.0f) {
+            InitPhotoTitle();
+        }
+    }
+    ShowLevelUpCnt = std::max(0.0f, ShowLevelUpCnt - step);
     // Capture at a higher resolution than retail's 64x64; mgStoreImage keeps that detail for the idea board.
     if (WorkTex != nullptr) {
         MgTextureSetPhysicalScale(WorkTex, kPhotoWorkScale);
     }
     if (TakePhotoMode == TAKE_PHOTO_AIM) {
-        AddProj -= 10.0f * pad->Analog(PAD_ANALOG_RIGHT_Y);
+        AddProj -= 10.0f * step * pad->Analog(PAD_ANALOG_RIGHT_Y);
         if (!(AddProj <= 200.0f)) {
             AddProj = 200.0f;
         }
@@ -407,11 +414,13 @@ void LoopTakePhoto(CPadControl *pad, CInventUserData *user) {
         if (user->IsPhotoSpace(nullptr) && pad->Btn(PAD_BTN_ACTION_SQUARE)) {
             TakePhotoMode = TAKE_PHOTO_SHUTTER;
         }
-        ShowTakePhotoCnt = std::max(0, ShowTakePhotoCnt - 1);
+        ShowTakePhotoCnt = std::max(0.0f, ShowTakePhotoCnt - step);
     }
-    if (TakePhotoMode == TAKE_PHOTO_AFTERSHOT && --ShutterAnmCnt < 0) {
-        ShutterAnmCnt = 0;
-        TakePhotoMode = TAKE_PHOTO_AIM;
+    if (TakePhotoMode == TAKE_PHOTO_AFTERSHOT) {
+        ShutterAnmCnt = std::max(0.0f, ShutterAnmCnt - step);
+        if (ShutterAnmCnt == 0.0f) {
+            TakePhotoMode = TAKE_PHOTO_AIM;
+        }
     }
     if (TakePhotoMode == TAKE_PHOTO_OPEN_MENU) {
         OpenMenu = 1;
@@ -466,7 +475,7 @@ int DrawTakePhoto(USER_PICTURE_INFO *picture, float *distance) {
 
         ShowTakePhotoCnt = 120;
         TakePhotoMode = TAKE_PHOTO_AFTERSHOT;
-        ShutterAnmCnt = 8;
+        ShutterAnmCnt = kShutterDuration;
     }
 
     if (TakePhotoMode == TAKE_PHOTO_SHUTTER) {
@@ -544,10 +553,10 @@ int DrawTakePhoto(USER_PICTURE_INFO *picture, float *distance) {
     prim.AntiAliasing(1);
 
     if (TakePhotoMode == TAKE_PHOTO_AFTERSHOT) {
-        const int     frame = 8 - ShutterAnmCnt;
+        const float   frame = std::min(kShutterPoseEnd, kShutterDuration - ShutterAnmCnt);
         sceVu0FVECTOR center = {(left + right) * 0.5f, (top + bottom) * 0.5f, 0.0f, 1.0f};
         const float   radius = std::hypot((right - left) * 0.5f, (bottom - top) * 0.5f);
-        float         shutter_angle = (HALF_PI * static_cast<float>(frame - 1)) / 4.0f;
+        float         shutter_angle = (HALF_PI * (frame - 1.0f)) / 4.0f;
 
         if (shutter_angle > HALF_PI) {
             shutter_angle = std::numbers::pi_v<float> - shutter_angle;
@@ -624,10 +633,10 @@ int DrawTakePhoto(USER_PICTURE_INFO *picture, float *distance) {
         prim.End();
     }
 
-    if (ShowTakePhotoCnt > 0 && ShutterAnmCnt == 0) {
+    if (ShowTakePhotoCnt > 0.0f && ShutterAnmCnt <= 1.0f) {
         int alpha = 128;
-        if (ShowTakePhotoCnt < 30) {
-            alpha = std::max(0, 128 - (30 - ShowTakePhotoCnt) * 5);
+        if (ShowTakePhotoCnt < 30.0f) {
+            alpha = static_cast<int>(std::max(0.0f, 128.0f - (30.0f - ShowTakePhotoCnt) * 5.0f));
         }
 
         mgCTexture *texture = WorkTex;

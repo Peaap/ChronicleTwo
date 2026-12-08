@@ -2,6 +2,7 @@
 --- Flies a monster curse ball forward, bounces it back when a guard reflects it, and spawns the curse hit effect on impact.
 
 local vm = require("@lib/vm")
+local timing = require("@lib/effect/timing")
 
 local script = {}
 
@@ -33,7 +34,8 @@ function script.on_start()
 	local knockback_x: f32 = 0
 	local knockback_y: f32 = 0
 	local knockback_z: f32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	local damage: s32 = 0
 	local is_reflected: s32 = 0
 	local forward_distance: f32 = 0
@@ -104,9 +106,11 @@ function script.on_start()
 	is_reflected = 0
 	frame = 0
 	while frame < 60 do
-		forward_distance = vm.f32(vm.f32(1.5 * vm.cos(0.0)) * frame)
+		-- Split each authored displacement across native updates.
+		local authored_frame = math.floor(frame)
+		forward_distance = vm.f32(vm.f32(1.5 * vm.cos(0.0)) * authored_frame)
 		vertical_offset = vm.f32(
-			vm.f32(vm.f32(1.5 * vm.sin(0.0)) * frame) - vm.f32(vm.f32(vm.f32(vm.f32(0.025) * frame) * frame) / 2)
+			vm.f32(vm.f32(1.5 * vm.sin(0.0)) * authored_frame) - vm.f32(vm.f32(vm.f32(vm.f32(0.025) * authored_frame) * authored_frame) / 2)
 		)
 		do
 			local out1, out2, out3 = effect.copy_vector(direction_x, direction_y, direction_z)
@@ -128,7 +132,7 @@ function script.on_start()
 			hit_count = vm.float_bits(out3) or hit_count
 		end
 		do
-			local out1, out2, out3 = effect.add_vectors(position_x, position_y, position_z, velocity_x, velocity_y, velocity_z)
+			local out1, out2, out3 = effect.add_vectors(position_x, position_y, position_z, velocity_x * step, velocity_y * step, velocity_z * step)
 			position_x = out1 or position_x
 			position_y = out2 or position_y
 			position_z = out3 or position_z
@@ -145,7 +149,7 @@ function script.on_start()
 			effect.set_effect_first_work_vector(position_x, position_y, position_z)
 			break
 		else
-			if frame > 5 then
+			if frame >= 6 then
 				hit_count = effect.get_collision_primitive_hit_count() or hit_count
 				if hit_count > 0 then
 					print("chara hit----------------\n")
@@ -178,8 +182,8 @@ function script.on_start()
 					previous_y = out2 or previous_y
 					previous_z = out3 or previous_z
 				end
-				vm.wait()
-				frame = frame + 1
+				vm.wait(nil, true)
+				frame += step
 			end
 		end
 	end
@@ -190,7 +194,7 @@ function script.on_start()
 			is_reflected = 0
 		end
 	end
-	vm.wait()
+	timing.wait_frames(1)
 	if is_reflected > 0 then
 		print("reverse=", is_reflected, "------------------\n")
 		effect.create_collision_primitive("ミンツ剣攻撃", 0)
@@ -222,7 +226,7 @@ function script.on_start()
 				position_z = out3 or position_z
 			end
 			do
-				local out1, out2, out3 = effect.add_vectors(position_x, position_y, position_z, velocity_x, velocity_y, velocity_z)
+				local out1, out2, out3 = effect.add_vectors(position_x, position_y, position_z, velocity_x * step, velocity_y * step, velocity_z * step)
 				position_x = out1 or position_x
 				position_y = out2 or position_y
 				position_z = out3 or position_z
@@ -236,7 +240,7 @@ function script.on_start()
 			effect.set_effect_character_position(position_x, position_y, position_z)
 			effect.rotate_effect_character_toward(rotation_x, rotation_y, rotation_z)
 			effect.set_collision_primitive_shape(position_x, position_y, position_z, 6.0)
-			if frame > 5 then
+			if frame >= 6 then
 				reflected_hit_count = effect.get_collision_primitive_hit_count() or reflected_hit_count
 				if reflected_hit_count > 0 then
 					effect.create_effect_1("呪い弾Ｈ")
@@ -289,8 +293,8 @@ function script.on_start()
 				previous_y = out2 or previous_y
 				previous_z = out3 or previous_z
 			end
-			vm.wait()
-			frame = frame + 1
+			vm.wait(nil, true)
+			frame += step
 		end
 		effect.delete_collision_primitive(-1)
 	end

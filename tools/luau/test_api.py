@@ -95,8 +95,11 @@ declare cmath: {{
 }}
 -- Machine state the host owns: whether the running script is skipping, the skip end, and the item the use item menu wrote.
 declare vmhost: {{
+\tauthored_tick: () -> boolean,
 \tskipping: () -> boolean,
 \tskip_end: () -> boolean,
+\tstep_fraction: () -> number,
+\tdialogue_auto_delay: (window: number, finished_voice: boolean) -> number?,
 \tused_item: () -> number?,
 }}
 """

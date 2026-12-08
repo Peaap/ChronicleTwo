@@ -1,24 +1,11 @@
 #include "common.h"
 #include "mw_runtime.h"
 
+#include <cmath>
 #include <cstring>
 
 #include "crandom.hpp"
 #include "gyoracesim.hpp"
-
-/**
- *
- * Copies the position and battle state of a racing fish at one time step.
- *
- */
-struct RaceProgressCopy {
-    float pos;       /**< Distance travelled along the course. */
-    int   lane;      /**< Current lane number. */
-    float lane_pos;  /**< Smooth position between lanes. */
-    s8    state;     /**< Current race action. */
-    s8    battle;    /**< Whether the fish is pushing another entrant. */
-    int   detail[2]; /**< Opponent index and number of successful pushes. */
-};
 
 /**
  *
@@ -140,37 +127,24 @@ int grGyoRaceSimulate(grRACE_INFO *race) {
 }
 
 int grGetFishProgress(grRACE_INFO *race, int fish, float time, grRACE_PROGRESS *out) {
-    grRACE_PROGRESS *progress = {};
-    int              index = {};
-    int              next = {};
-    float            frac = {};
-
-    if (fish < 0 || fish >= race->fish_num) {
+    if (race == nullptr || out == nullptr || fish < 0 || fish >= race->fish_num || fish >= GR_FISH_MAX ||
+        !std::isfinite(time) || time < 0.0f || time >= static_cast<float>(race->step_max)) {
         return false;
     }
 
-    progress = race->progress[fish];
-
-    if (progress == nullptr) {
+    const auto *progress = race->progress[fish];
+    const int index = fptosi(time);
+    if (progress == nullptr || progress[index].state == GR_RACE_STATE_NONE) {
         return false;
     }
 
-    index = fptosi(time);
-    next = index + 1;
-    frac = time - static_cast<float>(index);
-
-    if (next >= race->step_max) {
-        return false;
+    *out = progress[index];
+    const int next = index + 1;
+    if (next < race->step_max && progress[next].state != GR_RACE_STATE_NONE) {
+        const float fraction = time - static_cast<float>(index);
+        out->pos = std::lerp(out->pos, progress[next].pos, fraction);
+        out->lane_pos = std::lerp(out->lane_pos, progress[next].lane_pos, fraction);
     }
-
-    *reinterpret_cast<RaceProgressCopy *>(out) = *reinterpret_cast<RaceProgressCopy *>(&progress[index]);
-
-    if (out->state == GR_RACE_STATE_NONE) {
-        return false;
-    }
-
-    out->pos += frac * (progress[next].pos - out->pos);
-    out->lane_pos += frac * (progress[next].lane_pos - out->lane_pos);
     return true;
 }
 
@@ -570,6 +544,9 @@ static void CollisionFish(RACE_FISH_PARAM *fish, int count) {
     }
 
     for (i = 0; i < GR_FISH_MAX; ++i) {
+        if (lane_count[i] < 2) {
+            continue;
+        }
         RACE_FISH_PARAM *ahead = &fish[lane_fish[i][0]];
 
         for (j = 1; j < lane_count[i]; ++j) {

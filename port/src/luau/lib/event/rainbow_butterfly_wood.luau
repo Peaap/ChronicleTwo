@@ -38,8 +38,8 @@ function rainbow_butterfly_wood.clear_spider_web()
 		event.swing_camera_control_to_angle(facing_angle)
 		event.move_camera_control_with_pad(0)
 		event.step_camera_control()
-		i = i + 1
-		vm.wait(1)
+		i = i + vm.step_fraction()
+		vm.wait(1, true)
 	end
 	wait.background_load()
 	event.load_character(5, "event/dng_inout/kumonosu.gltf", "info", 12)
@@ -132,8 +132,8 @@ function rainbow_butterfly_wood.cut_spider_web_with_key()
 		event.swing_camera_control_to_angle(facing_angle)
 		event.move_camera_control_with_pad(0)
 		event.step_camera_control()
-		i = i + 1
-		vm.wait(1)
+		i = i + vm.step_fraction()
+		vm.wait(1, true)
 	end
 	wait.background_load()
 	event.load_character(5, "event/dng_inout/d02nkey_h.gltf", "info", 12)
@@ -292,7 +292,7 @@ function rainbow_butterfly_wood.speak_voice_bubble(voice_id: s32, speaker: s32, 
 		if voice_open_state == 0 then
 			break
 		else
-			vm.wait(1)
+			vm.wait(1, true)
 		end
 	end
 	event.ready_voice_stream(1)
@@ -301,7 +301,7 @@ function rainbow_butterfly_wood.speak_voice_bubble(voice_id: s32, speaker: s32, 
 		if voice_ready_state == 0 then
 			break
 		else
-			vm.wait(2)
+			vm.wait(2, true)
 		end
 	end
 	event.set_message_bubble_screen_slot(0, 0)
@@ -311,6 +311,14 @@ function rainbow_butterfly_wood.speak_voice_bubble(voice_id: s32, speaker: s32, 
 	message.wait_voice_or_button(0)
 	message.close(0)
 	event.close_voice_stream(1)
+end
+
+-- Integrate the geometric series of turn velocities for a fraction of an authored frame.
+local function step_gate_rotation(velocity: f32, multiplier: f32): (f32, f32)
+	local step = vm.step_fraction()
+	local next_velocity = vm.f32(velocity * multiplier ^ step)
+	local rotation = if step == 1.0 then next_velocity else vm.f32((next_velocity - velocity) * multiplier / (multiplier - 1.0))
+	return next_velocity, rotation
 end
 
 --- Plays the key activation motion, then tips the gate map part over by a quarter turn and lets it bounce into place.
@@ -353,8 +361,8 @@ function rainbow_butterfly_wood.topple_gate_with_key()
 		event.swing_camera_control_to_angle(camera_angle)
 		event.move_camera_control_with_pad(0)
 		event.step_camera_control()
-		i = i + 1
-		vm.wait(3)
+		i = i + vm.step_fraction()
+		vm.wait(3, true)
 	end
 	event.play_sound_effect(sound_effect, 0)
 	event.set_object_handle_motion(2, "発動", 6)
@@ -363,8 +371,8 @@ function rainbow_butterfly_wood.topple_gate_with_key()
 		event.swing_camera_control_to_angle(camera_angle)
 		event.move_camera_control_with_pad(0)
 		event.step_camera_control()
-		i = i + 1
-		vm.wait(4)
+		i = i + vm.step_fraction()
+		vm.wait(4, true)
 	end
 	wait.frames(20)
 	event.set_object_handle_visible(0, 0)
@@ -374,32 +382,35 @@ function rainbow_butterfly_wood.topple_gate_with_key()
 	gate_rotation_x = 0.0
 	while gate_rotation_x > vm.f32(-1.57) do
 		event.set_object_sequence_rotation(1, gate_rotation_x, event_angle, 0.0)
-		angular_velocity = vm.f32(angular_velocity * vm.f32(1.06))
-		gate_rotation_x = vm.f32(gate_rotation_x + angular_velocity)
-		vm.wait(7)
+		local next_velocity, rotation = step_gate_rotation(angular_velocity, vm.f32(1.06))
+		angular_velocity = next_velocity
+		gate_rotation_x = vm.f32(gate_rotation_x + rotation)
+		vm.wait(7, true)
 	end
 	event.play_sound_effect(sound_effect, 5)
 	i = 0
 	while i < 3 do
 		while true do
-			angular_velocity = vm.f32(angular_velocity * vm.f32(0.6))
-			gate_rotation_x = vm.f32(gate_rotation_x - angular_velocity)
+			local next_velocity, rotation = step_gate_rotation(angular_velocity, vm.f32(0.6))
+			angular_velocity = next_velocity
+			gate_rotation_x = vm.f32(gate_rotation_x - rotation)
 			event.set_object_sequence_rotation(1, gate_rotation_x, event_angle, 0.0)
 			if angular_velocity > vm.f32(-0.001) then
 				break
 			else
-				vm.wait(8)
+				vm.wait(8, true)
 			end
 		end
 		angular_velocity = vm.f32(angular_velocity + vm.f32(-0.001))
 		while true do
-			angular_velocity = vm.f32(angular_velocity * vm.f32(1.2))
-			gate_rotation_x = vm.f32(gate_rotation_x + angular_velocity)
+			local next_velocity, rotation = step_gate_rotation(angular_velocity, vm.f32(1.2))
+			angular_velocity = next_velocity
+			gate_rotation_x = vm.f32(gate_rotation_x + rotation)
 			event.set_object_sequence_rotation(1, gate_rotation_x, event_angle, 0.0)
 			if gate_rotation_x < vm.f32(-1.57) then
 				break
 			else
-				vm.wait(9)
+				vm.wait(9, true)
 			end
 		end
 		i = i + 1

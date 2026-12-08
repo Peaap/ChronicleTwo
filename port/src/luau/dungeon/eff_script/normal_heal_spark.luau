@@ -41,16 +41,19 @@ function script.on_start()
 	value = vm.f32(value - 20.0)
 	value = vm.f32(vm.f32(value / 360.0) * vm.f32(3.1415927))
 	spin_speed = value
-	while true do
-		effect.offset_sprite_position(0, 0.0, -0.1, 0.0)
+	local step = vm.step_fraction()
+	local frame = 0
+	local duration = math.ceil(alpha / 4.0) - 1
+	while frame <= duration do
+		effect.offset_sprite_position(0, 0.0, -0.1 * step, 0.0)
 		effect.set_sprite_color(0, 128.0, 128.0, 128.0, alpha)
-		effect.offset_sprite_rotation(0, spin_speed)
-		alpha = vm.f32(alpha - 4.0)
-		if alpha <= 0.0 then
+		effect.offset_sprite_rotation(0, spin_speed * step)
+		if frame == duration then
 			break
-		else
-			vm.wait()
 		end
+		alpha = vm.f32(alpha - 4.0 * step)
+		frame += step
+		vm.wait(nil, true)
 	end
 end
 

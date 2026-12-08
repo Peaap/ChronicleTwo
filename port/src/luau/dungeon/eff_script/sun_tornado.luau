@@ -19,7 +19,8 @@ function script.on_start()
 	local tornado_x: f32 = 0
 	local tornado_y: f32 = 0
 	local tornado_z: f32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	local hit_count: s32 = 0
 	damage = effect.get_script_value(0) or damage
 	do
@@ -46,14 +47,14 @@ function script.on_start()
 		if frame == 18 then
 			break
 		else
-			frame = frame + 1
-			vm.wait()
+			frame += step
+			vm.wait(nil, true)
 		end
 	end
 	effect.delete_collision_primitive(-1)
 	while frame < 40 do
-		vm.wait()
-		frame = frame + 1
+		vm.wait(nil, true)
+		frame += step
 	end
 end
 

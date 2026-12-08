@@ -1,0 +1,41 @@
+# --jump town:10 --fast-load. Open the Battle Wrench's Build Up page from the bag.
+# 950: retail Build Up page. 1020: planner opens on the first goal.
+# 1140: choose a later goal. 1260: inspect the next step on its route.
+# 1335: show the selected goal in the tree, 1435: pan to the final branch.
+# 1540: return to the ordinary Build Up page without changing the weapon.
+300 triangle
+306
+420 cross
+426
+650 cross
+656
+700 down
+706
+730 down
+736
+760 down
+766
+790 down
+796
+820 down
+826
+870 cross
+876
+990 square
+996
+1050 down
+1056
+1080 down
+1086
+1110 down
+1116
+1230 right
+1236
+1300 triangle
+1306
+1370 right
+1376
+1400 right
+1406
+1510 circle
+1516

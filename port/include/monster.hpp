@@ -33,7 +33,7 @@
  */
 enum MONSTER_MAN_SIZE {
     MONSTER_ACTIVE_MAX = 96, /**< Monster slots; only the roster stress fixture uses more than the floor limit. */
-    MONSTER_MORE_MAX = 60,   /**< Monsters that can be out on the floor at once with game.more_monsters. */
+    MONSTER_MORE_MAX = 60,   /**< Monsters that can be out on the floor at a higher density. */
     MONSTER_REFER_MAX = 128, /**< Monster kinds that can be loaded at once; floors use at most 12. */
     MONSTER_LOCATE_MAX = 32, /**< Entries in the floor's list of monsters to place. */
     MONSTER_VAR_MAX = 8,     /**< Variables that each monster's script keeps for itself. */
@@ -191,12 +191,12 @@ STATIC_ASSERT(sizeof(MONSTER_SCOOP) == 0x18);
  */
 struct MONSTER_STATUS {
     u32 attr;         /**< Statuses on the monster, MONSTER_STATUS_ATTR bits. */
-    s16 poison_count; /**< Steps since poison last took life. */
-    s16 grey_time;    /**< Steps left of MONSTER_STATUS_STOP and MONSTER_STATUS_STONE. */
-    s16 slow_time;    /**< Steps left of MONSTER_STATUS_SLOW. */
+    float poison_count; /**< Steps since poison last took life. */
+    float grey_time;    /**< Steps left of MONSTER_STATUS_STOP and MONSTER_STATUS_STONE. */
+    float slow_time;    /**< Steps left of MONSTER_STATUS_SLOW. */
 };
 
-STATIC_ASSERT(sizeof(MONSTER_STATUS) == 0xC);
+STATIC_ASSERT(sizeof(MONSTER_STATUS) == 0x10);
 
 /**
  *
@@ -271,15 +271,15 @@ public:
     u16                 attack{};       /**< Attack power, raised while the monster is enraged. */
     s16                 gekirin_num{};  /**< Hits that fill the monster's rage. */
     float               gekirin{};      /**< Hits left before the monster is enraged; -1.0 for a boss. */
-    s16                 gekirin_time{}; /**< Steps left of the monster's rage. */
+    float               gekirin_time{}; /**< Steps left of the monster's rage. */
     u16                 unk_1322{};
     u16                 whp{};             /**< Wear that a melee hit on the monster does to the main character's weapon. */
     u16                 defense{};         /**< Defence that is taken off the attack power of a hit. */
     s32                 reward_exp{};      /**< Weapon experience scattered when the monster dies. */
     s32                 reward_money{};    /**< Money scattered when the monster dies. */
     s32                 state{};           /**< Life state of the monster, an ACTIVE_MONSTER_STATE value. */
-    s32                 dead_alpha{};      /**< Fade, from 128 down to 0, of a dead monster. */
-    s16                 piyori_mark{};     /**< Steps left for which the stun stars are shown. */
+    float               dead_alpha{};      /**< Fade, from 128 down to 0, of a dead monster. */
+    float               piyori_mark{};     /**< Steps left for which the stun stars are shown. */
     s16                 piyori_time{};     /**< Steps left of the monster's stun. */
     MONSTER_STATUS      status{};          /**< Statuses that hits have left on the monster. */
     u32                 attrib{};          /**< Behaviour bits that the script sets, MONSTER_ATTRIB bits. */
@@ -327,7 +327,7 @@ public:
      * @address 0x1DAFB0
      * @size 0x1E4
      */
-    void CheckStatusAttr();
+    void CheckStatusAttr(float elapsed);
 
     /**
      *
@@ -371,7 +371,6 @@ public:
     void Initialize() override;
 };
 
-STATIC_ASSERT(sizeof(CActiveMonster) == 0x14A0);
 
 /**
  *

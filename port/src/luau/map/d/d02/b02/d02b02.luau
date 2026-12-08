@@ -124,7 +124,8 @@ end
 
 --- Plays the cutscene in which the Rainbow Butterfly flies over the heroes and they react to it.
 local function play_arrival_cutscene()
-	local frame: s32 = 0
+	local frame = 0.0
+	local step = vm.step_fraction()
 	local sound_bank: s32 = 0
 	local character_angle: f32 = 0
 	local camera_angle: f32 = 0
@@ -283,7 +284,7 @@ local function play_arrival_cutscene()
 				break
 			else
 				at = 10
-				vm.wait(10)
+				vm.wait(10, true)
 			end
 		end
 		event.ready_voice_stream(1)
@@ -293,7 +294,7 @@ local function play_arrival_cutscene()
 				break
 			else
 				at = 11
-				vm.wait(11)
+				vm.wait(11, true)
 			end
 		end
 		event.set_message_button_prompt(0, 0)
@@ -312,13 +313,13 @@ local function play_arrival_cutscene()
 			event.set_object_sequence_rotation(1, 0.0, character_rotation, 0.0)
 			event.set_camera_sequence_position(camera_x, 809.42, camera_z)
 			event.set_camera_sequence_look_at(look_at_x, 815.5, look_at_z)
-			frame = frame + 1
+			frame += step
 			at = 12
-			vm.wait(12)
-			character_angle = rainbow_butterfly_wood_butterfly_event.wrap_angle(vm.f32(character_angle - vm.f32(0.002)))
-			character_rotation = rainbow_butterfly_wood_butterfly_event.wrap_angle(vm.f32(character_rotation - vm.f32(0.002)))
-			camera_angle = rainbow_butterfly_wood_butterfly_event.wrap_angle(vm.f32(camera_angle - vm.f32(0.002)))
-			look_at_angle = rainbow_butterfly_wood_butterfly_event.wrap_angle(vm.f32(look_at_angle - vm.f32(0.002)))
+			vm.wait(12, true)
+			character_angle = rainbow_butterfly_wood_butterfly_event.wrap_angle(vm.f32(character_angle - vm.f32(0.002 * step)))
+			character_rotation = rainbow_butterfly_wood_butterfly_event.wrap_angle(vm.f32(character_rotation - vm.f32(0.002 * step)))
+			camera_angle = rainbow_butterfly_wood_butterfly_event.wrap_angle(vm.f32(camera_angle - vm.f32(0.002 * step)))
+			look_at_angle = rainbow_butterfly_wood_butterfly_event.wrap_angle(vm.f32(look_at_angle - vm.f32(0.002 * step)))
 			if frame == 158 then
 				event.set_object_sequence_texture_animation(1, 0, "通常口パク")
 			end
@@ -353,14 +354,14 @@ local function play_arrival_cutscene()
 			event.set_object_sequence_rotation(1, 0.0, character_rotation, 0.0)
 			event.set_camera_sequence_position(camera_x, 809.42, camera_z)
 			event.set_camera_sequence_look_at(look_at_x, 815.5, look_at_z)
-			frame = frame + 1
+			frame += step
 			at = 13
-			vm.wait(13)
-			partner_rotation = rainbow_butterfly_wood_butterfly_event.wrap_angle(vm.f32(partner_rotation - vm.f32(0.002)))
-			character_angle = rainbow_butterfly_wood_butterfly_event.wrap_angle(vm.f32(character_angle - vm.f32(0.002)))
-			character_rotation = rainbow_butterfly_wood_butterfly_event.wrap_angle(vm.f32(character_rotation - vm.f32(0.002)))
-			camera_angle = rainbow_butterfly_wood_butterfly_event.wrap_angle(vm.f32(camera_angle - vm.f32(0.002)))
-			look_at_angle = rainbow_butterfly_wood_butterfly_event.wrap_angle(vm.f32(look_at_angle - vm.f32(0.002)))
+			vm.wait(13, true)
+			partner_rotation = rainbow_butterfly_wood_butterfly_event.wrap_angle(vm.f32(partner_rotation - vm.f32(0.002 * step)))
+			character_angle = rainbow_butterfly_wood_butterfly_event.wrap_angle(vm.f32(character_angle - vm.f32(0.002 * step)))
+			character_rotation = rainbow_butterfly_wood_butterfly_event.wrap_angle(vm.f32(character_rotation - vm.f32(0.002 * step)))
+			camera_angle = rainbow_butterfly_wood_butterfly_event.wrap_angle(vm.f32(camera_angle - vm.f32(0.002 * step)))
+			look_at_angle = rainbow_butterfly_wood_butterfly_event.wrap_angle(vm.f32(look_at_angle - vm.f32(0.002 * step)))
 		end
 		event.play_music(0)
 		event.set_object_sequence_motion(1, "立ち")
@@ -375,9 +376,9 @@ local function play_arrival_cutscene()
 		while frame < 30 do
 			event.set_object_sequence_rotation(1, 0.0, character_rotation, 0.0)
 			at = 15
-			vm.wait(15)
-			character_rotation = rainbow_butterfly_wood_butterfly_event.wrap_angle(vm.f32(character_rotation - vm.f32(0.07)))
-			frame = frame + 1
+			vm.wait(15, true)
+			character_rotation = rainbow_butterfly_wood_butterfly_event.wrap_angle(vm.f32(character_rotation - vm.f32(0.07 * step)))
+			frame += step
 		end
 		at = 16
 		wait.for_frame_count(30)
@@ -400,8 +401,8 @@ local function play_arrival_cutscene()
 			event.set_object_sequence_position(3, butterfly_x, butterfly_y, butterfly_z)
 			event.set_object_sequence_rotation(3, 0.0, butterfly_yaw, 0.0)
 			at = 17
-			vm.wait(17)
-			frame = frame + 1
+			vm.wait(17, true)
+			frame += step
 			previous_butterfly_x = butterfly_x
 			previous_butterfly_z = butterfly_z
 		end
@@ -501,8 +502,8 @@ local function play_arrival_cutscene()
 			event.set_object_sequence_rotation(0, 0.0, partner_turn_rotation, 0.0)
 			event.set_object_sequence_rotation(1, 0.0, character_turn_rotation, 0.0)
 			at = 29
-			vm.wait(29)
-			frame = frame + 1
+			vm.wait(29, true)
+			frame += step
 		end
 		event.set_wind(-1)
 		event.set_object_sequence_texture_animation(1, 0)

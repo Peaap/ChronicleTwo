@@ -21,7 +21,8 @@ function script.on_start()
 	local velocity_x: f32 = 0
 	local velocity_y: f32 = 0
 	local velocity_z: f32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	do
 		local out1, out2, out3 = effect.get_first_work_vector()
 		position_x = out1 or position_x
@@ -58,27 +59,27 @@ function script.on_start()
 	frame = 0
 	while frame < 15 do
 		do
-			local out1, out2, out3 = effect.add_vectors(position_x, position_y, position_z, velocity_x, velocity_y, velocity_z)
+			local out1, out2, out3 = effect.add_vectors(position_x, position_y, position_z, velocity_x * step, velocity_y * step, velocity_z * step)
 			position_x = out1 or position_x
 			position_y = out2 or position_y
 			position_z = out3 or position_z
 		end
 		effect.set_effect_character_position(position_x, position_y, position_z)
-		vm.wait()
-		frame = frame + 1
+		vm.wait(nil, true)
+		frame += step
 	end
 	effect.set_effect_character_visible(0, 1, -0.1)
 	frame = 0
 	while frame < 15 do
 		do
-			local out1, out2, out3 = effect.add_vectors(position_x, position_y, position_z, velocity_x, velocity_y, velocity_z)
+			local out1, out2, out3 = effect.add_vectors(position_x, position_y, position_z, velocity_x * step, velocity_y * step, velocity_z * step)
 			position_x = out1 or position_x
 			position_y = out2 or position_y
 			position_z = out3 or position_z
 		end
 		effect.set_effect_character_position(position_x, position_y, position_z)
-		vm.wait()
-		frame = frame + 1
+		vm.wait(nil, true)
+		frame += step
 	end
 end
 

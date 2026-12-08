@@ -1,3 +1,6 @@
+#include "platform/event_clock.hpp"
+#include "asset_directory.hpp"
+#include "platform/native_60.hpp"
 #include "common.h"
 #include "mw_runtime.h"
 
@@ -9,6 +12,8 @@
 
 #include "actionchara.hpp"
 #include "dataread.hpp"
+#include "desktop_ui.hpp"
+#include "font.hpp"
 #include "gaiji.hpp"
 #include "gamepad.hpp"
 #include "hddinstall.hpp"
@@ -41,6 +46,7 @@
 #include "snd_mngr.hpp"
 #include "sound.hpp"
 #include "sysmes.hpp"
+#include "text/title_lettering.hpp"
 #include "title.hpp"
 #include "userdata.hpp"
 #include "wavetable.hpp"
@@ -847,7 +853,7 @@ void TitleExit() {
     sndSeAllStop(-1);
     GamePad__2.AutoRepeatOff();
     GamePad__2.MenuModeOff();
-    mgFrameRate = 2;
+    mgFrameRate = native60::FieldsPerFrame(2);
     mgCloseFont();
 }
 
@@ -1296,7 +1302,7 @@ void TitleDraw() {
  *
  */
 void InitRushMovie(int movie_no) {
-    mgFrameRate = 2;
+    mgFrameRate = native60::FieldsPerFrame(2);
     TitleScene->StopEnvBGM();
     mgTexManager.ReloadTexture(0x43, (sceVif1Packet *) nullptr);
     RushMovie->Load("movie/RUSH.mp4", 512, 416, true, false);
@@ -1434,7 +1440,7 @@ void RushMovieDraw() {
  */
 void TitleModeInit() {
     TitleScene->PlayEnvBgm();
-    mgFrameRate = 1;
+    mgFrameRate = native60::FieldsPerFrame(1);
     TitleInfo->select = 0;
     TitlePhase = TITLE_PHASE_WAIT;
     TitleInfo->idle_count = 0;
@@ -1498,6 +1504,9 @@ void TitleModeInit() {
  *
  */
 static int TitleModeKey() {
+    if (desktop_ui::RunQuit(TitlePhase == TITLE_PHASE_MENU && TitleMCCheckNow == 0)) {
+        return TITLE_KEY_NONE;
+    }
     int start_pushed = {};
     int start = {};
     int push = {};
@@ -1590,8 +1599,10 @@ static int TitleModeKey() {
 
     push = ConvertCheckPushButton(MenuCheckPushButton());
 
+    const float elapsed = event_clock::StepFraction();
+    const float previous_idle = TitleInfo->idle_count;
     if (TitlePhase <= TITLE_PHASE_PUSH_START) {
-        TitleInfo->idle_count++;
+        TitleInfo->idle_count += elapsed;
     }
 
     start = push & MENU_PUSH_BUTTON_START;
@@ -1614,7 +1625,7 @@ static int TitleModeKey() {
                 sndSePlay(TitleEventSound, 0, 0);
             }
 
-            TitleInfo->wait_count--;
+            TitleInfo->wait_count -= elapsed;
 
             if (TitleInfo->wait_count <= 0) {
                 TitlePhase = TITLE_PHASE_FADE_IN;
@@ -1653,6 +1664,7 @@ static int TitleModeKey() {
 
             break;
         case TITLE_PHASE_MENU: {
+            const TitleMenuLayout layout{.has_installer = TitleHDDCheckFlag != 0, .has_quit = desktop_ui::CanQuit()};
             TitlePushStart_AlphaPlus = 0;
             int old_select = TitleInfo->select;
             CalcMenuAdd(&TitleInfo->title_alpha, -8.0f, 0.0f);
@@ -1671,14 +1683,8 @@ static int TitleModeKey() {
                 TitleInfo->select = 0;
             }
 
-            if (TitleHDDCheckFlag != 0) {
-                if (TitleInfo->select > TITLE_MENU_HDD_INSTALL) {
-                    TitleInfo->select = TITLE_MENU_HDD_INSTALL;
-                }
-            } else {
-                if (TitleInfo->select > TITLE_MENU_OPTION) {
-                    TitleInfo->select = TITLE_MENU_OPTION;
-                }
+            if (TitleInfo->select >= layout.Rows()) {
+                TitleInfo->select = layout.Rows() - 1;
             }
 
             if (old_select != TitleInfo->select) {
@@ -1687,7 +1693,11 @@ static int TitleModeKey() {
             }
 
             if ((push & MENU_PUSH_BUTTON_DECIDE) || start != 0) {
-                if (TitleInfo->select == TITLE_MENU_NEW_GAME) {
+                if (layout.IsQuit(TitleInfo->select)) {
+                    MenuSePlay(SYSTEM_SE_DECIDE);
+                    TitleInfo->idle_count = 0;
+                    desktop_ui::OpenQuit();
+                } else if (TitleInfo->select == TITLE_MENU_NEW_GAME) {
                     TitlePhase = TITLE_PHASE_NEW_GAME;
                     TitleScene->fade.FadeOut(0x28, 0.0f, 0.0f, 0.0f);
                     MenuSePlay(SYSTEM_SE_DECIDE);
@@ -1829,7 +1839,7 @@ static int TitleModeKey() {
 
     CalcPushAlpha(0, &TitleInfo->push_alpha);
 
-    if (TitleInfo->idle_count == TitleRushWaitCount) {
+    if (previous_idle < TitleRushWaitCount && TitleInfo->idle_count >= TitleRushWaitCount) {
         TitleScene->fade.FadeOut(0x1E, 0.0f, 0.0f, 0.0f);
     }
 
@@ -1857,10 +1867,6 @@ void TitleModeDraw() {
         {302, 148},
     };
 
-    int i = {};
-    int x = {};
-    int y = {};
-    int row_num = {};
     int row_y[2];
     int row = {};
     TitleMapDraw();
@@ -1879,58 +1885,91 @@ void TitleModeDraw() {
         prim.Begin(6);
         prim.Texture(Tex_Logo);
         prim.Color(0x80, 0x80, 0x80, fptosi(TitleInfo->push_alpha));
-        PrimQuad(&prim, 162.0f, 338.0f, start_rect);
+        if (!dc2::text::DrawTitleStartPrompt(prim, 162.0f, 338.0f)) {
+            PrimQuad(&prim, 162.0f, 338.0f, start_rect);
+        }
         prim.Color(0x80, 0x80, 0x80, fptosi(TitleInfo->title_alpha));
-        PrimQuad(&prim, 84.0f, 384.0f, mgRect<int>(0, 0, 0x166, 0x16));
+        if (!dc2::text::DrawTitleLegalNotice(prim, 84.0f, 384.0f)) {
+            PrimQuad(&prim, 84.0f, 384.0f, mgRect<int>(0, 0, 0x166, 0x16));
+        }
         prim.End();
     } else {
         prim.Bilinear(0);
         prim.Begin(6);
         prim.Texture(Tex_Logo);
         prim.Color(0x80, 0x80, 0x80, fptosi(TitleInfo->push_alpha));
-        PrimQuad(&prim, 162.0f, static_cast<float>(mgScreenHeight - 0x6C), start_rect);
+        const float prompt_y = static_cast<float>(mgScreenHeight - 0x6C);
+        if (!dc2::text::DrawTitleStartPrompt(prim, 162.0f, prompt_y)) {
+            PrimQuad(&prim, 162.0f, prompt_y, start_rect);
+        }
         prim.Color(0x80, 0x80, 0x80, fptosi(TitleInfo->title_alpha));
-        PrimQuad(&prim, left, static_cast<float>(mgScreenHeight - 0x38), mgRect<int>(0, 0x180, 0x200, 0x30));
+        const float notice_y = static_cast<float>(mgScreenHeight - 0x38);
+        if (!dc2::text::DrawTitleLegalNotice(prim, left, notice_y)) {
+            PrimQuad(&prim, left, notice_y, mgRect<int>(0, 0x180, 0x200, 0x30));
+        }
         prim.End();
     }
 
-    mgRect<int> button_rect(0x12E, 0x28, 0xD2, 0x36);
+    const TitleMenuLayout layout{.has_installer = TitleHDDCheckFlag != 0, .has_quit = desktop_ui::CanQuit()};
+    const int x = layout.Left(mgScreenWidth);
+    const int menu_alpha = fptosi(TitleInfo->menu_alpha);
+    mgRect<int> button_rect(0x12E, 0x28, TitleMenuLayout::Width, TitleMenuLayout::Height);
     float       cursor_goal_y = 0.0f;
-    y = 0x4C;
-    row_num = 5;
-    x = (mgScreenWidth - button_rect.right) >> 1;
-
-    if (TitleHDDCheckFlag == 0) {
-        y = 0x64;
-        row_num = 4;
-    }
+    int         fallback_quit_y = -1;
 
     prim.Bilinear(1);
     prim.Begin(6);
     prim.Texture(Tex_Logo);
 
-    for (i = 0; i < row_num; i++) {
-        prim.Color(0, 0, 0, fptosi(TitleInfo->menu_alpha / 3.0f));
-        PrimQuad(&prim, static_cast<float>(x + 4), static_cast<float>(y + 4), button_rect);
-
-        if ((i == TITLE_MENU_HDD_INSTALL && HDDINFO.connect == 0) || (i == TITLE_MENU_OMAKE && OmakePlayEnableAttr == 0)) {
-            prim.Color(0x48, 0x48, 0x48, fptosi(TitleInfo->menu_alpha));
-        } else {
-            prim.Color(0x80, 0x80, 0x80, fptosi(TitleInfo->menu_alpha));
-        }
-
-        button_rect.left = btn_tblxy[i][0];
-        button_rect.top = btn_tblxy[i][1];
-        PrimQuad(&prim, static_cast<float>(x), static_cast<float>(y), button_rect);
-
+    using dc2::text::TitleButton;
+    constexpr TitleButton main_buttons[] = {TitleButton::NewGame, TitleButton::Continue, TitleButton::Extras,
+                                            TitleButton::Options, TitleButton::Install};
+    for (int i = 0; i < layout.Rows(); ++i) {
+        const int y = layout.Top(i);
         if (i == TitleInfo->select) {
             cursor_goal_y = static_cast<float>(y);
         }
 
-        y += 0x3A;
+        prim.Color(0, 0, 0, fptosi(TitleInfo->menu_alpha / 3.0f));
+        if (layout.IsQuit(i)) {
+            dc2::text::DrawTitleQuitButton(prim, static_cast<float>(x + 4), static_cast<float>(y + 4));
+            prim.Color(0x80, 0x80, 0x80, menu_alpha);
+            if (!dc2::text::DrawTitleQuitButton(prim, static_cast<float>(x), static_cast<float>(y))) {
+                fallback_quit_y = y;
+            }
+            continue;
+        }
+        button_rect.left = btn_tblxy[i][0];
+        button_rect.top = btn_tblxy[i][1];
+        if (!dc2::text::DrawTitleButton(prim, static_cast<float>(x + 4), static_cast<float>(y + 4), main_buttons[i])) {
+            PrimQuad(&prim, static_cast<float>(x + 4), static_cast<float>(y + 4), button_rect);
+        }
+
+        if ((i == TITLE_MENU_HDD_INSTALL && HDDINFO.connect == 0) || (i == TITLE_MENU_OMAKE && OmakePlayEnableAttr == 0)) {
+            prim.Color(0x48, 0x48, 0x48, menu_alpha);
+        } else {
+            prim.Color(0x80, 0x80, 0x80, menu_alpha);
+        }
+
+        if (!dc2::text::DrawTitleButton(prim, static_cast<float>(x), static_cast<float>(y), main_buttons[i])) {
+            PrimQuad(&prim, static_cast<float>(x), static_cast<float>(y), button_rect);
+        }
+
     }
 
     prim.End();
+
+    if (fallback_quit_y >= 0 && menu_alpha > 0) {
+        CFont font;
+        char label[] = "Quit to Desktop";
+        int width = 0, height = 0;
+        font.SetDrawSize(20, 26);
+        font.SetClearance(20, 26);
+        font.SetFuchi(FUCHI_SHADOW_BLACK);
+        font.SetColor(108, 108, 108, menu_alpha);
+        font.CalcDrawWH(label, &width, &height);
+        font.DrawDirect(label, x + (TitleMenuLayout::Width - width) / 2, fallback_quit_y + 14);
+    }
 
     if (0.0f < TitleInfo->omake_alpha) {
         prim.TextureMapEnable(1);
@@ -1944,12 +1983,18 @@ void TitleModeDraw() {
 
         if (OmakePlayEnableAttr & 2) {
             mgRect<int> dungeon_rect(0x5C, 0x100, 0xD2, 0x36);
-            PrimQuad(&prim, 151.0f, static_cast<float>(row_y[row++]), dungeon_rect);
+            const float button_y = static_cast<float>(row_y[row++]);
+            if (!dc2::text::DrawTitleButton(prim, 151.0f, button_y, TitleButton::SphedaPractice)) {
+                PrimQuad(&prim, 151.0f, button_y, dungeon_rect);
+            }
         }
 
         if (OmakePlayEnableAttr & 1) {
             mgRect<int> gyorace_rect(0x5C, 0xCA, 0xD2, 0x36);
-            PrimQuad(&prim, 151.0f, static_cast<float>(row_y[row]), gyorace_rect);
+            const float button_y = static_cast<float>(row_y[row]);
+            if (!dc2::text::DrawTitleButton(prim, 151.0f, button_y, TitleButton::FreeRace)) {
+                PrimQuad(&prim, 151.0f, button_y, gyorace_rect);
+            }
         }
 
         prim.End();
@@ -1980,6 +2025,8 @@ void TitleModeDraw() {
     if (TitleInfo->cursor_count > 10000000) {
         TitleInfo->cursor_count = 0;
     }
+
+    desktop_ui::DrawQuit();
 }
 
 void TitleMapDraw() {
@@ -2457,7 +2504,16 @@ void TitleCopyRightDraw() {
         case COPYRIGHT_PHASE_TRIAL_FADE_OUT:
             if (Tex_TrialMsg != nullptr) {
                 texture_manager->ReloadTexture(Tex_TrialMsg->block, (sceVif1Packet *) nullptr);
-                PrimQuad(Tex_TrialMsg, 0.0f, 0.0f, mgRect<int>(0, 0, 0x200, 0x1A0), 0x80, 0x80, 0x80, 0x80);
+                DrawMenuFillBox(0.0f, 0.0f, 512.0f, 416.0f, 0x80, 0, 0, 0);
+                mgCDrawPrim prim;
+                SetSpriteEnv(&prim, MENU_SPRITE_ENV_TEXTURE);
+                prim.Begin(MG_PRIM_SPRITE);
+                prim.Texture(Tex_TrialMsg);
+                prim.Color(0x80, 0x80, 0x80, 0x80);
+                if (!dc2::text::DrawTitleTrialWarning(prim)) {
+                    PrimQuad(&prim, 0.0f, 0.0f, mgRect<int>(0, 0, 0x200, 0x1A0));
+                }
+                prim.End();
             }
 
             break;
@@ -2465,7 +2521,17 @@ void TitleCopyRightDraw() {
         case COPYRIGHT_PHASE_SHOW:
         case COPYRIGHT_PHASE_FADE_OUT: {
             texture_manager->ReloadTexture(Tex_Logo->block, (sceVif1Packet *) nullptr);
-            PrimQuad(Tex_Logo, 0.0f, 176.0f, mgRect<int>(0, 0x144, 0x200, 0x3C), 0x80, 0x80, 0x80, 0x80);
+            DrawMenuFillBox(0.0f, 176.0f, 512.0f, 60.0f, 0x80, 0, 0, 0);
+            mgCDrawPrim prim;
+            SetSpriteEnv(&prim, MENU_SPRITE_ENV_TEXTURE);
+            prim.Begin(MG_PRIM_SPRITE);
+            prim.Texture(Tex_Logo);
+            prim.Color(0x80, 0x80, 0x80, 0x80);
+            if (!dc2::text::DrawTitlePublisher(prim, 0.0f, 176.0f)) {
+                prim.Color(0x80, 0x80, 0x80, 0x80);
+                PrimQuad(&prim, 0.0f, 176.0f, mgRect<int>(0, 0x144, 0x200, 0x3C));
+            }
+            prim.End();
             break;
         }
         case COPYRIGHT_PHASE_MOVIE:
@@ -3030,7 +3096,15 @@ void TitleHDDInstallDraw() {
     if (HDDSysImage != nullptr && HDDMesDrawFlag == 0) {
         textures->ReloadTexture(HDDSysImage->block, (sceVif1Packet *) nullptr);
         float cursor[2] = {160.0f, 180.0f};
-        PrimQuad(HDDSysImage, cursor[0], cursor[1], mgRect<int>(0x12E, 0x94, 0xD2, 0x36), 0x80, 0x80, 0x80, 0x80);
+        mgCDrawPrim prim;
+        SetSpriteEnv(&prim, MENU_SPRITE_ENV_TEXTURE);
+        prim.Begin(MG_PRIM_SPRITE);
+        prim.Texture(HDDSysImage);
+        prim.Color(0x80, 0x80, 0x80, 0x80);
+        if (!dc2::text::DrawTitleButton(prim, cursor[0], cursor[1], dc2::text::TitleButton::Continue)) {
+            PrimQuad(&prim, cursor[0], cursor[1], mgRect<int>(0x12E, 0x94, 0xD2, 0x36));
+        }
+        prim.End();
 
         static int count = 0;
 
@@ -3123,7 +3197,7 @@ void TitleLangSelInit(mgCMemory *memory) {
     GamePad__2.SetAutoRepeat(PAD_UP | PAD_DOWN, 0xF, 4);
     GamePad__2.MenuModeOn(0x78);
     title_lang_select = 0;
-    mgFrameRate = 1;
+    mgFrameRate = native60::FieldsPerFrame(1);
     buffer = reinterpret_cast<u8 *>(memory->stGetTop());
     LoadFile2("textures/title/lang_select.json", dc2::memory::AvailableFrom(*memory, buffer), &file_size, 0);
     memory->Alloc(file_size / 16 + 1);
@@ -3175,7 +3249,7 @@ int TitleLangSelKey() {
             if (title_lang_fadealpha >= 0x80) {
                 title_lang_fadealpha = 0x80;
                 mgTexManager.DeleteBlock(0);
-                mgFrameRate = 2;
+                mgFrameRate = native60::FieldsPerFrame(2);
                 lang_tex = nullptr;
                 GamePad__2.AutoRepeatOff();
                 GamePad__2.MenuModeOff();
@@ -3215,7 +3289,15 @@ void TitleLangSelDraw() {
             }
 
             row_rect.Set(0, tex_y, 0xD2, 0x36);
-            PrimQuad(lang_tex, static_cast<float>(x), static_cast<float>(y), row_rect, 0x80, 0x80, 0x80, 0x80);
+            mgCDrawPrim prim;
+            SetSpriteEnv(&prim, MENU_SPRITE_ENV_TEXTURE);
+            prim.Begin(MG_PRIM_SPRITE);
+            prim.Texture(lang_tex);
+            prim.Color(0x80, 0x80, 0x80, 0x80);
+            if (!dc2::text::DrawTitleLanguage(prim, static_cast<float>(x), static_cast<float>(y), i)) {
+                PrimQuad(&prim, static_cast<float>(x), static_cast<float>(y), row_rect);
+            }
+            prim.End();
             y += 0x3C;
             tex_y += 0x36;
         }

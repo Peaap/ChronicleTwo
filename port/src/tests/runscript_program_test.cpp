@@ -15,6 +15,7 @@
 #include "mg_memory.hpp"
 #include "monster.hpp"
 #include "native_script_program.hpp"
+#include "platform/native_60.hpp"
 #include "runscript.hpp"
 #include "runscript_opcodes.hpp"
 
@@ -37,6 +38,49 @@ TEST(RunScriptProgram, UnloadedInterpreterHasNoOptionalPrograms) {
     CRunScript script;
     ASSERT_EQ(script.prog, nullptr);
     EXPECT_EQ(script.check_program(150), 0);
+}
+
+TEST(CombatTiming, RecoveryAndKnockbackAdvanceOnEachSimulationUpdate) {
+    const int saved_fields = native60::authored_fields;
+    const int fields_per_update = native60::FieldsPerFrame(2);
+    CActionChara character;
+    character.blow_vec[0] = 1.0f;
+    character.blow_speed = 4.0f;
+    character.blow_decel = 1.0f;
+    character.blow_time = 2.0f;
+    character.damage_time = 2.0f;
+    character.stagger_time = 1.0f;
+    character.stagger = 1;
+    float displacement = 0.0f;
+
+    for (int fields = fields_per_update; fields <= 4; fields += fields_per_update) {
+        character.StepParam();
+        displacement += character.velocity[0];
+        EXPECT_FLOAT_EQ(character.damage_time, 2.0f - fields * 0.5f);
+        EXPECT_EQ(character.stagger, fields < 2 ? 1 : 0);
+    }
+    EXPECT_FLOAT_EQ(displacement, 7.0f);
+    EXPECT_FLOAT_EQ(character.blow_time, 0.0f);
+    EXPECT_FLOAT_EQ(character.blow_speed, 0.0f);
+    native60::FieldsPerFrame(saved_fields);
+}
+
+TEST(CombatTiming, MonsterCollisionScalesKnockbackOnlyOnce) {
+    const int saved_fields = native60::authored_fields;
+    const int fields_per_update = native60::FieldsPerFrame(2);
+    CActiveMonster monster;
+    monster.blow_vec[0] = 1.0f;
+    monster.blow_speed = 4.0f;
+    monster.blow_decel = 1.0f;
+    monster.blow_time = 2.0f;
+    float displacement = 0.0f;
+
+    for (int fields = fields_per_update; fields <= 4; fields += fields_per_update) {
+        monster.StepParam();
+        displacement += monster.velocity[0] * native60::StepFraction();
+    }
+    EXPECT_FLOAT_EQ(displacement, 7.0f);
+    native60::FieldsPerFrame(saved_fields);
 }
 
 TEST(RunScriptProgram, InvalidSerializedNameIsNotDereferencedInTypeError) {
@@ -312,4 +356,19 @@ TEST(RunScriptProgram, RetainedTextFollowsItsCompletedHeapBlockInsteadOfTheCurre
     EXPECT_EQ(*second_name.Text(), "second block");
     memory.Free(second_block);
     EXPECT_FALSE(second_name.Text());
+}
+
+TEST(CombatTiming, HitShakeReachesItsSampleAcrossBothSimulationFields) {
+    const int saved_fields = native60::authored_fields;
+    const int fields_per_update = native60::FieldsPerFrame(2);
+    CActionChara player;
+    player.shake.time = 2.0f;
+    player.shake.target = 2.0f;
+    player.shake.sample_remaining = 1.0f;
+    for (int fields = fields_per_update; fields <= 2; fields += fields_per_update) {
+        player.StepParam();
+        EXPECT_FLOAT_EQ(player.shake.offset, static_cast<float>(fields));
+        EXPECT_FLOAT_EQ(player.shake.time, 2.0f - 0.5f * fields);
+    }
+    native60::FieldsPerFrame(saved_fields);
 }

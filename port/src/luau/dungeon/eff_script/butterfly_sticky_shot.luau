@@ -30,7 +30,8 @@ function script.on_start()
 	local previous_x: f32 = 0
 	local previous_y: f32 = 0
 	local previous_z: f32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	local damage: s32 = 0
 	local attack_type: s32 = 0
 	local hit_result: s32 = 0
@@ -107,7 +108,7 @@ function script.on_start()
 	frame = 0
 	while frame < 60 do
 		do
-			local out1, out2, out3 = effect.add_vectors(shot_x, shot_y, shot_z, velocity_x, velocity_y, velocity_z)
+			local out1, out2, out3 = effect.add_vectors(shot_x, shot_y, shot_z, velocity_x * step, velocity_y * step, velocity_z * step)
 			shot_x = out1 or shot_x
 			shot_y = out2 or shot_y
 			shot_z = out3 or shot_z
@@ -172,8 +173,8 @@ function script.on_start()
 					previous_y = out2 or previous_y
 					previous_z = out3 or previous_z
 				end
-				vm.wait()
-				frame = frame + 1
+				vm.wait(nil, true)
+				frame += step
 			end
 		end
 	end

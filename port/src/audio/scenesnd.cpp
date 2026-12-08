@@ -821,12 +821,12 @@ float CScene::GetTimeBgmVolf() {
     return 1.0f;
 }
 
-void CScene::StepSnd() {
+void CScene::StepSnd(float elapsed_steps) {
     BGM_INFO *bgm_info = GetActiveBgmInfo();
     float     fade = bgm_info->fade_volf;
 
     if (bgm_info->fade_speed != 0.0f) {
-        fade += bgm_info->fade_speed;
+        fade += bgm_info->fade_speed * elapsed_steps;
 
         if (!(fade <= 1.0f)) {
             bgm_info->fade_speed = 0.0f;
@@ -918,7 +918,7 @@ void CScene::StepSnd() {
         }
     }
 
-    loop_se.Step();
+    loop_se.Step(elapsed_steps);
 }
 
 void CScene::StopSeSrc() {
@@ -1100,15 +1100,20 @@ void CScene::LoadSndRevInfo(char *source, int size) {
 
 void CScene::LoadSndFileInfo(char *source, int size) {
     const auto rows = SceneRows<SND_FILE_INFO>(source, size, "scene_sound_routes", std::size(snd_file), [this](const Json &row) {
+        // Imported sound routes encode the original '*' marker as -2.
+        const auto bank_number = [](s16 number) -> s16 {
+            return number == -2 ? SND_FILE_NO_KEEP : number;
+        };
         SND_FILE_INFO record{};
         record.id = SceneInteger(row.at("id"));
         record.bgm_no = SceneInteger(row.at("bgm_no"));
-        record.se_base = SceneInteger(row.at("se_base"));
-        record.se_battle = SceneInteger(row.at("se_battle"));
-        record.se_env = SceneInteger(row.at("se_env"));
+        record.se_base = bank_number(SceneInteger(row.at("se_base")));
+        record.se_battle = bank_number(SceneInteger(row.at("se_battle")));
+        record.se_env = bank_number(SceneInteger(row.at("se_env")));
         record.env_bgm = SceneInteger(row.at("env_bgm"));
         record.env_vol = SceneInteger(row.at("env_vol"));
         SceneArray(row, "se_src", record.se_src);
+        record.se_src[0] = bank_number(record.se_src[0]);
         SceneArray(row, "event_se", record.event_se);
         const auto reverb_id = SceneInteger(row.at("reverb_id"));
         for (int index = 0; index < snd_rev_num; ++index) {

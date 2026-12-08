@@ -157,7 +157,8 @@ TEST(FontPort, MapsEveryPalFontPage) {
     EXPECT_EQ(dc2::font::Character(LANG_ENGLISH, 4, english), 0u);               // a kanji
     EXPECT_EQ(dc2::font::Character(LANG_FRENCH, 1, english), 0u);                // a European page draws no Shift-JIS symbols
 
-    EXPECT_EQ(dc2::font::Character(LANG_JAPANESE, 33, table), 0u);
+    EXPECT_EQ(dc2::font::Character(LANG_JAPANESE, 33, table), char32_t{'A'});
+    EXPECT_EQ(dc2::font::Character(LANG_JAPANESE, 3, english), char32_t{0x3042}); // あ
     EXPECT_EQ(dc2::font::Character(LANG_ENGLISH, -1, table), 0u);
     EXPECT_EQ(dc2::font::Character(LANG_ENGLISH, 94, table), 0u);
     EXPECT_EQ(dc2::font::Character(LANG_ENGLISH, 3, {table.data(), 3}), 0u);
@@ -279,8 +280,7 @@ TEST(MenuLabel, GeometryIsTheFittedOne) {
     }
 }
 
-// A label is lettered only where the menu atlas paints one, and only with the sharp text font.
-TEST(MenuLabel, OnlyTheAtlasWordsAreLettered) {
+TEST(MenuLabel, UsesNamedPartsAndRespectsTheOriginalFontOption) {
     ConfigRoot  config;
     FontState   state;
     mgCDrawPrim prim;
@@ -288,9 +288,9 @@ TEST(MenuLabel, OnlyTheAtlasWordsAreLettered) {
     const mgRect<float> put(10.0f, 20.0f, 112.0f, 24.0f);
     const mgRect<int>   cell(32, 160, 112, 24);
     config.Select("sharp");
-    EXPECT_FALSE(dc2::text::DrawMenuLabel(prim, put, cell)); // no texture bound
+    EXPECT_FALSE(dc2::text::DrawMenuFormLabel(prim, put, cell, "unrelated", "mi0"));
     config.Select("original");
-    EXPECT_FALSE(dc2::text::DrawMenuLabel(prim, put, cell));
+    EXPECT_FALSE(dc2::text::DrawMenuFormLabel(prim, put, cell, "mi0", "mi0"));
 }
 
 // Lettering reads its text as UTF-8, a malformed byte at a time as the replacement character.
@@ -366,17 +366,16 @@ TEST(TitleLettering, PlatePiecesTileThePlate) {
     }
 }
 
-// Only the title atlases' cells are lettered, and only with the sharp text font.
-TEST(TitleLettering, OnlyTheTitleCellsAreLettered) {
+// A title button needs its plate texture and the sharp text option.
+TEST(TitleLettering, ButtonsRequireAPlateAndSharpText) {
     ConfigRoot  config;
     FontState   state;
     mgCDrawPrim prim;
     MySetPrim(&prim, 1, 0);
-    const mgRect<int> cell(0, 0, 210, 54);
     config.Select("sharp");
-    EXPECT_FALSE(dc2::text::DrawTitleLettering(prim, 10.0f, 20.0f, cell)); // no texture bound
+    EXPECT_FALSE(dc2::text::DrawTitleLanguage(prim, 10.0f, 20.0f, 0)); // no texture bound
     config.Select("original");
-    EXPECT_FALSE(dc2::text::DrawTitleLettering(prim, 10.0f, 20.0f, cell));
+    EXPECT_FALSE(dc2::text::DrawTitleLanguage(prim, 10.0f, 20.0f, 0));
 }
 
 // The rims' profiles: a soft half-pixel edge at their measured radius, and the glow fading out.

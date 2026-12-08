@@ -28,7 +28,7 @@ function script.on_start()
 			item_z = out3 or item_z
 		end
 		effect.set_effect_character_position(item_x, item_y, item_z)
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 
@@ -54,11 +54,12 @@ function script.on_finish()
 	local gift_value_1: s32 = 0
 	local gift_value_2: s32 = 0
 	local gift_value_3: s32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	local hit_result: s32 = 0
 	local area_kind: s32 = 0
 	local foot_sound: s32 = 0
-	local footstep_cooldown: s32 = 0
+	local footstep_cooldown: f32 = 0
 	local surface_x: f32 = 0
 	local surface_y: f32 = 0
 	local surface_z: f32 = 0
@@ -161,14 +162,19 @@ function script.on_finish()
 			previous_z = out3 or previous_z
 		end
 		do
-			local out1, out2, out3 = effect.add_vectors(item_x, item_y, item_z, velocity_x, velocity_y, velocity_z)
+			local out1, out2, out3 = effect.add_vectors(
+				item_x, item_y, item_z,
+				velocity_x * step,
+				step * (velocity_y + gravity * (step - 1.0) * 0.5),
+				velocity_z * step
+			)
 			item_x = out1 or item_x
 			item_y = out2 or item_y
 			item_z = out3 or item_z
 		end
-		velocity_y = vm.f32(velocity_y + gravity)
+		velocity_y = vm.f32(velocity_y + gravity * step)
 		speed = effect.get_vector_length(velocity_x, velocity_y, velocity_z) or speed
-		remaining_distance = speed
+		remaining_distance = speed * step
 		do
 			local out1, out2, out3 = effect.copy_vector(velocity_x, velocity_y, velocity_z)
 			probe_x = out1 or probe_x
@@ -193,9 +199,9 @@ function script.on_finish()
 				previous_x,
 				previous_y,
 				previous_z,
-				vm.f32(item_x + probe_x) + velocity_x,
-				vm.f32(item_y + probe_y) + velocity_y,
-				vm.f32(item_z + probe_z) + velocity_z
+				vm.f32(item_x + probe_x) + velocity_x * step,
+				vm.f32(item_y + probe_y) + velocity_y * step,
+				vm.f32(item_z + probe_z) + velocity_z * step
 			)
 			surface_x = out1 or surface_x
 			surface_y = out2 or surface_y
@@ -231,7 +237,7 @@ function script.on_finish()
 			footstep_cooldown = 10
 		end
 		if footstep_cooldown > 0 then
-			footstep_cooldown = footstep_cooldown - 1
+			footstep_cooldown = math.max(0.0, footstep_cooldown - step)
 		end
 		do
 			local out1, out2, out3, out4, out5, out6, out7 =
@@ -364,8 +370,8 @@ function script.on_finish()
 			break
 		else
 			effect.set_effect_character_position(item_x, item_y, item_z)
-			frame = frame + 1
-			vm.wait()
+			frame += step
+			vm.wait(nil, true)
 		end
 	end
 	effect.delete_collision_primitive(-1)

@@ -33,7 +33,7 @@ function script.loop()
 	monster.call_command(119, 2, 0) -- retail: the handler rejects 2 arguments
 	monster.set_model_lighting(0)
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 
@@ -92,7 +92,7 @@ function script.on_dodge_1()
 		facing_angle = vm.f32(facing_angle + vm.f32(6.2831855))
 	end
 	monster.call_command(68, 0.0, facing_angle, 0.0) -- retail: command 68 is not registered
-	vm.wait()
+	vm.wait_authored_tick()
 	monster.set_life("立ち", -1, 0)
 	state.unlock_variant()
 end
@@ -109,7 +109,7 @@ function script.on_dodge_2()
 		facing_angle = vm.f32(facing_angle + vm.f32(6.2831855))
 	end
 	monster.call_command(68, 0.0, facing_angle, 0.0) -- retail: command 68 is not registered
-	vm.wait()
+	vm.wait_authored_tick()
 	monster.set_life("立ち", -1, 0)
 	state.unlock_variant()
 end
@@ -121,7 +121,7 @@ function script.on_death()
 	state.wait_until_alive()
 	monster.call_command(142) -- retail: command 142 is not registered
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 	death.play_effects_variant()
 end
@@ -130,7 +130,7 @@ end
 function script.on_caught()
 	monster.set_life("じたばた", -1, 4)
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 

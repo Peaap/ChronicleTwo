@@ -35,7 +35,8 @@ function script.on_start()
 	local work_vect2_y: f32 = 0
 	local work_vect2_x: f32 = 0
 	local work_vect2_z: f32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	local hit_result: s32 = 0
 	local value: s32 = 0
 	do
@@ -140,8 +141,8 @@ function script.on_start()
 		else
 			effect.set_effect_character_position(position_x, position_y, position_z)
 			effect.set_collision_primitive_shape(position_x, position_y, position_z, 10.0)
-			vm.wait()
-			frame = frame + 1
+			vm.wait(nil, true)
+			frame += step
 		end
 	end
 	effect.delete_collision_primitive(-1)

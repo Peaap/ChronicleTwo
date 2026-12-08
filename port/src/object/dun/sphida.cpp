@@ -1,4 +1,5 @@
 #include "common.h"
+#include "platform/native_60.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -27,10 +28,13 @@
 #include "object.hpp"
 #include "padcontrol.hpp"
 #include "platform/config.hpp"
+#include "platform/replay_timing.hpp"
 #include "savedata.hpp"
 #include "scene.hpp"
 #include "scenesnd.hpp"
 #include "sphida.hpp"
+#include "text/lettering.hpp"
+#include "text/menu_label.hpp"
 
 /**
  *
@@ -113,6 +117,68 @@ void DPrimEnterSprite(mgCDrawPrim *prim, int u, int v, int tex_width, int tex_he
     prim->Vertex(x + half_width, y + half_height, 0.0f);
 }
 
+namespace {
+void DrawSphidaDigit(mgCDrawPrim &prim, int digit, float x, float y, int width, int atlas_x, int atlas_y) {
+    constexpr float height = 20.0f;
+    if (digit >= 0 && digit <= 9 &&
+        dc2::text::DrawGaugeGlyph(prim, {x - width * 0.5f, y - height * 0.5f, static_cast<float>(width), height},
+                                  static_cast<char>('0' + digit))) {
+        return;
+    }
+    DPrimEnterSprite(&prim, atlas_x + digit * width, atlas_y, width, static_cast<int>(height),
+                     x, y, static_cast<float>(width), height);
+}
+
+struct SphidaHudText {
+    std::string_view remaining, to_goal, topspin, backspin, slice, hook, power_shot;
+};
+
+constexpr SphidaHudText kSphidaHudText[] = {
+    {"hits remaining", "m to goal", "Topspin", "Backspin", "Slice", "Hook", "Power shot"},
+    {"coup(s) restant(s)", "m de la cible", "Topspin", "Backspin", "Slice", "Hook", "Coup puissant"},
+    {"verbleibende Schläge", "m zum Ziel", "Topspin", "Backspin", "Slice", "Hook", "Harter Schlag"},
+    {"colpi rimanenti", "M alla meta", "Topspin", "Backspin", "Slice", "Hook", "Colpo Potente"},
+    {"Tiros restantes", "M para gol", "Topspin", "Retroceso", "Efecto", "Gancho", "Tiro"},
+};
+
+constexpr SphidaHudText kSphidaJapaneseHudText{"残り", "ゴールまで", "トップスピン", "バックスピン", "スライス", "フック",
+                                             "フルショット"};
+
+constexpr dc2::text::LetteringStyle kSphidaLettering{
+    .typeface = dc2::font::Typeface::Board, .rim = 0.45f, .shadow_x = 0.35f, .shadow_y = 0.5f,
+    .shadow_floor = 0.85f, .fill = 245.0f, .dark = {10.0f, 10.0f, 12.0f},
+};
+
+void DrawSphidaText(mgCDrawPrim &prim, std::string_view text, float x, float y, int u, int v, int width, int height) {
+    constexpr float em_y = 13.5f;
+    const float advance = dc2::text::LetteringAdvance(kSphidaLettering.typeface, text);
+    const float em_x = advance > 0.0f ? std::min(em_y, (width - 1.0f) / advance) : em_y;
+    if (ConfigGet().font_sharp && dc2::text::HasLetteringGlyphs(kSphidaLettering.typeface, text) &&
+        dc2::text::DrawLettering(prim, kSphidaLettering, text, x, y + 4.5f, em_x, em_y, 1, 1,
+                                                        dc2::text::LetteringAlign::InkCentre)) {
+        return;
+    }
+    DPrimEnterSprite(&prim, u, v, width, height, x, y, static_cast<float>(width), static_cast<float>(height));
+}
+
+bool DrawSphidaWorldDigit(mgCDrawPrim &prim, const int *top_left, const int *bottom_right, int digit) {
+    if (!ConfigGet().font_sharp || digit < 0 || digit > 9) {
+        return false;
+    }
+    // Position and depth come from the same GS screen projection as the bitmap counterpart.
+    const float width = (bottom_right[0] - top_left[0]) / 16.0f;
+    const float height = (bottom_right[1] - top_left[1]) / 16.0f;
+    constexpr float em = 18.8f;
+    const char glyph = static_cast<char>('0' + digit);
+    const std::string_view text(&glyph, 1);
+    const float advance = dc2::text::LetteringAdvance(kSphidaLettering.typeface, text);
+    const float em_x = advance > 0 ? std::min(em, 18.0f / advance) : em;
+    return dc2::text::DrawLettering(prim, kSphidaLettering, text, top_left[0] / 16.0f + width / 2.0f,
+                                   top_left[1] / 16.0f + height * 0.80f, em_x, em, width / 18.0f, height / 20.0f,
+                                   dc2::text::LetteringAlign::InkCentre, static_cast<float>(bottom_right[2]));
+}
+} // namespace
+
 void CPowGage::Initialize() {
     pos_y = 0.0f;
     pos_x = 0.0f;
@@ -126,6 +192,7 @@ void CPowGage::Initialize() {
 }
 
 void CPowGage::Step() {
+    const float step = native60::StepFraction();
     switch (state) {
         case POWGAGE_STATE_IDLE:
             break;
@@ -138,9 +205,9 @@ void CPowGage::Step() {
             state = POWGAGE_STATE_CHARGE;
         case POWGAGE_STATE_CHARGE:
             if (reverse == 0) {
-                count++;
+                count += step;
             } else {
-                count--;
+                count -= step;
             }
 
             power = static_cast<float>(count) / 40.0f;
@@ -159,7 +226,7 @@ void CPowGage::Step() {
             if (reverse == 1) {
                 state = POWGAGE_STATE_IMPACT;
             } else {
-                count++;
+                count += step;
 
                 if (count >= 40) {
                     reverse = 1;
@@ -168,9 +235,9 @@ void CPowGage::Step() {
                 break;
             }
         case POWGAGE_STATE_IMPACT:
-            count--;
+            count -= step;
 
-            if (count < -7) {
+            if (count <= -8.0f) {
                 code = POWGAGE_CODE_LATE;
                 state = POWGAGE_STATE_IDLE;
             }
@@ -550,6 +617,17 @@ void CSphida::Omake_SetUp(int course, int tex_bank) {
     pin_col = static_cast<int>(2.0f * static_cast<float>(rand()) / 2147483648.0f);
     ball_col = static_cast<int>(2.0f * static_cast<float>(rand()) / 2147483648.0f);
 
+    const auto replay = replay_timing::Scenario();
+    if (course == 8 && (replay == "spheda" || replay == "spheda-score")) {
+        // Use the same lane on the final course for repeatable bounce and cup-in shots.
+        ball_pos[0] = 1280.0f;
+        ball_pos[2] = 3200.0f;
+        pin_pos[0] = replay == "spheda-score" ? 1450.0f : 2240.0f;
+        pin_pos[2] = ball_pos[2];
+        pin_col = 1;
+        ball_col = 0;
+    }
+
     if (RedMarkModel != nullptr) {
         dc2::memory::CopyTrackedBytes(&red_mark, RedMarkModel, sizeof(red_mark));
     }
@@ -572,7 +650,6 @@ int CSphida::Step() {
 
     character = DngMainScene->GetCharacter(DngMainScene->player_chara);
     character->GetPosition(character_position);
-    pow_gage.Step();
 
     if ((static_cast<CActionChara *>(character))->CheckRunEvent() == 0) {
         red_mark.draw_request = 0;
@@ -607,6 +684,10 @@ int CSphida::Step() {
             InitEvent(DngMainScene);
 
             if (RunEvent(SPHIDA_EVENT_SHOT, DngMainScene) != 0) {
+                if (replay_timing::Scenario().starts_with("spheda")) {
+                    std::fprintf(stderr, "timing spheda-shot %d %d %.6f %.6f %.6f\n",
+                                 replay_timing::Elapsed(), par_count, ball_pos[0], ball_pos[1], ball_pos[2]);
+                }
                 int map_level = {};
                 DngStatus.debug_window = 0;
                 DngStatus.mode = DNG_STATUS_EVENT;
@@ -699,19 +780,20 @@ void CSphida::DrawStatusSprite() {
     prim.Color(128, 128, 128, 128);
 
     if (LanguageCode == LANG_JAPANESE) {
+        const auto &text = kSphidaJapaneseHudText;
         DPrimEnterSprite(&prim, 96, 0, 24, 24, 383.0f, 34.0f, 24.0f, 24.0f);
-        DPrimEnterSprite(&prim, 196, 0, 36, 20, 413.0f, 34.0f, 36.0f, 20.0f);
+        DrawSphidaText(prim, text.remaining, 413.0f, 34.0f, 196, 0, 36, 20);
         int par = par_count;
         int par_tens = par / 10;
         int par_ones = par - par_tens * 10;
 
         if (par_tens != 0) {
-            DPrimEnterSprite(&prim, par_tens * 18 + 332, 212, 18, 20, 438.0f, 33.0f, 18.0f, 20.0f);
+            DrawSphidaDigit(prim, par_tens, 438.0f, 33.0f, 18, 332, 212);
         }
 
-        DPrimEnterSprite(&prim, par_ones * 18 + 332, 212, 18, 20, 454.0f, 33.0f, 18.0f, 20.0f);
-        DPrimEnterSprite(&prim, 232, 0, 24, 20, 474.0f, 34.0f, 24.0f, 20.0f);
-        DPrimEnterSprite(&prim, 150, 20, 84, 22, 380.0f, 60.0f, 84.0f, 22.0f);
+        DrawSphidaDigit(prim, par_ones, 454.0f, 33.0f, 18, 332, 212);
+        DrawSphidaText(prim, "打", 474.0f, 34.0f, 232, 0, 24, 20);
+        DrawSphidaText(prim, text.to_goal, 380.0f, 60.0f, 150, 20, 84, 22);
         int pin_distance = static_cast<int>(mgDistVector(pin_pos, ball_pos) / 20.0f);
 
         if (pin_distance > 999) {
@@ -727,20 +809,19 @@ void CSphida::DrawStatusSprite() {
         for (index = 0; index < 3; index++) {
             if (pin_digits[index] != 0 || pin_shown == 1) {
                 pin_shown = 1;
-                DPrimEnterSprite(&prim, pin_digits[index] * 16 + 352, 192, 16, 20,
-                                 430.0f + static_cast<float>(index * 14), 60.0f, 16.0f, 20.0f);
+                DrawSphidaDigit(prim, pin_digits[index], 430.0f + static_cast<float>(index * 14), 60.0f, 16, 352, 192);
             }
         }
 
-        DPrimEnterSprite(&prim, 234, 20, 22, 22, 474.0f, 60.0f, 22.0f, 22.0f);
+        DrawSphidaText(prim, "m", 474.0f, 60.0f, 234, 20, 22, 22);
         DPrimEnterSprite(&prim, 0, 50, 80, 80, 60.0f, 344.0f, 80.0f, 80.0f);
-        DPrimEnterSprite(&prim, 330, 88, 54, 16, 60.0f, 304.0f, 54.0f, 16.0f);
-        DPrimEnterSprite(&prim, 454, 88, 58, 16, 60.0f, 384.0f, 58.0f, 16.0f);
-        DPrimEnterSprite(&prim, 384, 88, 40, 16, 40.0f, 336.0f, 40.0f, 16.0f);
-        DPrimEnterSprite(&prim, 424, 88, 30, 16, 85.0f, 336.0f, 30.0f, 16.0f);
+        DrawSphidaText(prim, text.topspin, 60.0f, 304.0f, 330, 88, 54, 16);
+        DrawSphidaText(prim, text.backspin, 60.0f, 384.0f, 454, 88, 58, 16);
+        DrawSphidaText(prim, text.slice, 40.0f, 336.0f, 384, 88, 40, 16);
+        DrawSphidaText(prim, text.hook, 85.0f, 336.0f, 424, 88, 30, 16);
         DPrimEnterSprite(&prim, 68, 130, 10, 10, 60.0f + 32.0f * spin_mark_pos_x, 344.0f + 32.0f * spin_mark_pos_y,
                          10.0f, 10.0f);
-        DPrimEnterSprite(&prim, 278, 88, 52, 16, 460.0f, 382.4f, 52.0f, 16.0f);
+        DrawSphidaText(prim, text.power_shot, 460.0f, 382.4f, 278, 88, 52, 16);
         DPrimEnterSprite(&prim, 0, 130, 68, 28, 460.0f, 406.4f, 68.0f, 28.0f);
         int            carry_distance = 0;
         GOLF_CLUB_DEF *club = GetSphidaClubDef(club_no);
@@ -783,25 +864,28 @@ void CSphida::DrawStatusSprite() {
         for (index = 0; index < 3; index++) {
             if (carry_digits[index] != 0 || carry_shown == 1 || index == 2) {
                 carry_shown = 1;
-                DPrimEnterSprite(&prim, carry_digits[index] * 16 + 352, 192, 16, 20,
-                                 438.0f + 14.0f * static_cast<float>(index), 406.4f, static_cast<float>(16.0), 20.0f);
+                DrawSphidaDigit(prim, carry_digits[index], 438.0f + 14.0f * static_cast<float>(index), 406.4f, 16, 352, 192);
             }
         }
 
-        DPrimEnterSprite(&prim, 234, 20, 22, 22, 482.0f, 406.4f, 22.0f, 22.0f);
+        DrawSphidaText(prim, "m", 482.0f, 406.4f, 234, 20, 22, 22);
     } else {
+        const int language = LanguageCode - LANG_ENGLISH;
+        const SphidaHudText empty{};
+        const auto &text = language >= 0 && language < static_cast<int>(std::size(kSphidaHudText))
+                               ? kSphidaHudText[language] : empty;
         DPrimEnterSprite(&prim, 96, 0, 24, 24, 334.0f, 34.0f, 24.0f, 24.0f);
-        DPrimEnterSprite(&prim, 150, 54, 102, 20, 430.0f, 34.0f, 102.0f, 20.0f);
+        DrawSphidaText(prim, text.remaining, 430.0f, 34.0f, 150, 54, 102, 20);
         int par = par_count;
         int par_tens = par / 10;
         int par_ones = par - par_tens * 10;
 
         if (par_tens != 0) {
-            DPrimEnterSprite(&prim, par_tens * 18 + 332, 212, 18, 20, 355.0f, 33.0f, 18.0f, 20.0f);
+            DrawSphidaDigit(prim, par_tens, 355.0f, 33.0f, 18, 332, 212);
         }
 
-        DPrimEnterSprite(&prim, par_ones * 18 + 332, 212, 18, 20, 371.0f, 33.0f, 18.0f, 20.0f);
-        DPrimEnterSprite(&prim, 178, 74, 74, 22, 442.0f, 60.0f, 74.0f, 22.0f);
+        DrawSphidaDigit(prim, par_ones, 371.0f, 33.0f, 18, 332, 212);
+        DrawSphidaText(prim, text.to_goal, 442.0f, 60.0f, 178, 74, 74, 22);
         int pin_distance = static_cast<int>(mgDistVector(pin_pos, ball_pos) / 20.0f);
 
         if (pin_distance > 999) {
@@ -817,19 +901,18 @@ void CSphida::DrawStatusSprite() {
         for (index = 0; index < 3; index++) {
             if (pin_digits[index] != 0 || pin_shown == 1) {
                 pin_shown = 1;
-                DPrimEnterSprite(&prim, pin_digits[index] * 16 + 352, 192, 16, 20,
-                                 430.0f + static_cast<float>(index * 14) - 60.0f, 60.0f, 16.0f, 20.0f);
+                DrawSphidaDigit(prim, pin_digits[index], 370.0f + static_cast<float>(index * 14), 60.0f, 16, 352, 192);
             }
         }
 
         DPrimEnterSprite(&prim, 0, 50, 80, 80, 60.0f, 344.0f, 80.0f, 80.0f);
-        DPrimEnterSprite(&prim, 330, 88, 54, 16, 60.0f, 304.0f, 54.0f, 16.0f);
-        DPrimEnterSprite(&prim, 454, 88, 58, 16, 60.0f, 384.0f, 58.0f, 16.0f);
-        DPrimEnterSprite(&prim, 384, 88, 34, 16, 40.0f, 336.0f, static_cast<float>(34.0), 16.0f);
-        DPrimEnterSprite(&prim, 418, 88, 36, 16, 85.0f, 336.0f, 36.0f, 16.0f);
+        DrawSphidaText(prim, text.topspin, 60.0f, 304.0f, 330, 88, 54, 16);
+        DrawSphidaText(prim, text.backspin, 60.0f, 384.0f, 454, 88, 58, 16);
+        DrawSphidaText(prim, text.slice, 40.0f, 336.0f, 384, 88, 34, 16);
+        DrawSphidaText(prim, text.hook, 85.0f, 336.0f, 418, 88, 36, 16);
         DPrimEnterSprite(&prim, 68, 130, 10, 10, 60.0f + 32.0f * spin_mark_pos_x, 344.0f + 32.0f * spin_mark_pos_y,
                          10.0f, 10.0f);
-        DPrimEnterSprite(&prim, 264, 88, 66, 16, 460.0f, 382.4f, 66.0f, 16.0f);
+        DrawSphidaText(prim, text.power_shot, 460.0f, 382.4f, 264, 88, 66, 16);
         DPrimEnterSprite(&prim, 0, 130, 68, 28, 460.0f, 406.4f, static_cast<float>(68.0), static_cast<float>(28.0));
         int            carry_distance = 0;
         GOLF_CLUB_DEF *club = GetSphidaClubDef(club_no);
@@ -872,12 +955,11 @@ void CSphida::DrawStatusSprite() {
         for (index = 0; index < 3; index++) {
             if (carry_digits[index] != 0 || carry_shown == 1 || index == 2) {
                 carry_shown = 1;
-                DPrimEnterSprite(&prim, carry_digits[index] * 16 + 352, 192, 16, 20,
-                                 438.0f + 14.0f * static_cast<float>(index), 406.4f, 16.0f, 20.0f);
+                DrawSphidaDigit(prim, carry_digits[index], 438.0f + 14.0f * static_cast<float>(index), 406.4f, 16, 352, 192);
             }
         }
 
-        DPrimEnterSprite(&prim, 178, 74, 22, 22, 482.0f, 406.4f, 22.0f, static_cast<float>(22.0));
+        DrawSphidaText(prim, text.to_goal.empty() ? "" : "m", 482.0f, 406.4f, 178, 74, 22, 22);
     }
 
     prim.End();
@@ -937,10 +1019,12 @@ void CSphida::DrawParCounter() {
             bottom_right[0] -= (width * index) << 4;
             top_left[0] += (width / 2 * (digit_count - 1)) << 4;
             bottom_right[0] += (width / 2 * (digit_count - 1)) << 4;
-            prim.TextureCrd(digit * 18 + 332, 212);
-            prim.Vertex4(top_left);
-            prim.TextureCrd(digit * 18 + 350, 232);
-            prim.Vertex4(bottom_right);
+            if (!DrawSphidaWorldDigit(prim, top_left, bottom_right, digit)) {
+                prim.TextureCrd(digit * 18 + 332, 212);
+                prim.Vertex4(top_left);
+                prim.TextureCrd(digit * 18 + 350, 232);
+                prim.Vertex4(bottom_right);
+            }
         }
     }
 
@@ -962,15 +1046,17 @@ void CSphida::Draw() {
             CCharacter2 *player = DngMainScene->GetCharacter(0);
 
             if (config->map == SV_CONFIG_MAP_SMALL) {
-                AutoMapGen.mini_map.x = 420;
-                AutoMapGen.mini_map.y = 160;
+                AutoMapGen.mini_map.large = 0;
+                AutoMapGen.mini_map.x = 428;
+                AutoMapGen.mini_map.y = 168;
                 AutoMapGen.mini_map.w = 144;
                 AutoMapGen.mini_map.h = 144;
             }
 
             if (config->map == SV_CONFIG_MAP_LARGE) {
-                AutoMapGen.mini_map.x = 256;
-                AutoMapGen.mini_map.y = 230;
+                AutoMapGen.mini_map.large = 1;
+                AutoMapGen.mini_map.x = mgScreenWidth / 2;
+                AutoMapGen.mini_map.y = mgScreenHeight / 2;
                 AutoMapGen.mini_map.w = 320;
                 AutoMapGen.mini_map.h = 280;
             }
@@ -1035,15 +1121,15 @@ void CSphida::Draw() {
 
             if (config->map == SV_CONFIG_MAP_SMALL) {
                 AutoMapGen.mini_map.large = 0;
-                AutoMapGen.mini_map.x = 436;
-                AutoMapGen.mini_map.y = 144;
+                AutoMapGen.mini_map.x = 444;
+                AutoMapGen.mini_map.y = 152;
                 AutoMapGen.mini_map.w = 112;
                 AutoMapGen.mini_map.h = 112;
             }
 
             if (config->map == SV_CONFIG_MAP_LARGE) {
-                AutoMapGen.mini_map.x = 336;
-                AutoMapGen.mini_map.y = 212;
+                AutoMapGen.mini_map.x = mgScreenWidth / 2;
+                AutoMapGen.mini_map.y = mgScreenHeight / 2;
                 AutoMapGen.mini_map.w = 320;
                 AutoMapGen.mini_map.h = 280;
                 AutoMapGen.mini_map.large = 1;

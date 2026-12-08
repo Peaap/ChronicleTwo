@@ -81,6 +81,7 @@ end
 
 --- Flies step by step toward a point at a hover height above the ground and returns 1 on arrival or a blocked result.
 local function fly_toward_position(target_x: f32, target_y: f32, target_z: f32, step_length: f32, arrival_tolerance: f32, hover_height: f32, max_steps: s32)
+	local step = vm.step_fraction()
 	local current_x: f32 = 0
 	local current_y: f32 = 0
 	local current_z: f32 = 0
@@ -119,14 +120,14 @@ local function fly_toward_position(target_x: f32, target_y: f32, target_z: f32, 
 		step_z = out3 or step_z
 	end
 	do
-		local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, step_length)
+		local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, step_length * step)
 		step_x = out1 or step_x
 		step_y = out2 or step_y
 		step_z = out3 or step_z
 	end
 	monster.copy_vector(target_x, target_y, target_z)
 	heading_radians = monster.get_angle_to_position(current_x + step_x, current_y + step_y, current_z + step_z) or heading_radians
-	for step_index = 0, max_steps - 1 do
+	for elapsed = 0, max_steps - step, step do
 		do
 			local out1, out2, out3 = monster.add_vectors(current_x, current_y, current_z, step_x, step_y, step_z)
 			current_x = out1 or current_x
@@ -148,7 +149,7 @@ local function fly_toward_position(target_x: f32, target_y: f32, target_z: f32, 
 		end
 		monster.set_position(current_x, current_y, current_z)
 		monster.copy_vector(current_x, current_y, current_z)
-		timer.wait_frame_with_lighting()
+		timer.wait_frame_with_lighting(elapsed)
 	end
 	return 0
 end
@@ -166,7 +167,7 @@ local function hover_facing_transformed_player(monster_id: any)
 	end
 	fly_toward_position(position_x, 25.0, position_z, 0.875, 10.0, 5.0, 150)
 	while true do
-		timer.wait_frame_with_lighting()
+		timer.wait_frame_with_lighting(0)
 		transform_character_id = monster.get_player_transform_id() or transform_character_id
 		if transform_character_id == -1 then
 			break
@@ -239,6 +240,7 @@ end
 
 --- Flies toward the target step by step, tilting to face it, and returns 1 on arrival or a blocked result.
 local function chase_target_flying(step_length: f32, unused_turn_speed: any, arrival_tolerance: f32, hover_height: f32, tilt_toward_target: s32, max_steps: s32)
+	local step = vm.step_fraction()
 	local target_x: f32 = 0
 	local target_y: f32 = 0
 	local target_z: f32 = 0
@@ -261,7 +263,7 @@ local function chase_target_flying(step_length: f32, unused_turn_speed: any, arr
 		current_y = out2 or current_y
 		current_z = out3 or current_z
 	end
-	for step_index = 0, max_steps - 1 do
+	for elapsed = 0, max_steps - step, step do
 		do
 			local out1, out2, out3 = monster.get_target_position()
 			target_x = out1 or target_x
@@ -289,7 +291,7 @@ local function chase_target_flying(step_length: f32, unused_turn_speed: any, arr
 			step_z = out3 or step_z
 		end
 		do
-			local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, step_length)
+			local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, step_length * step)
 			step_x = out1 or step_x
 			step_y = out2 or step_y
 			step_z = out3 or step_z
@@ -326,7 +328,7 @@ local function chase_target_flying(step_length: f32, unused_turn_speed: any, arr
 		else
 			monster.set_rotation(0.0, rotation_y, 0.0)
 		end
-		timer.wait_frame_with_lighting()
+		timer.wait_frame_with_lighting(elapsed)
 	end
 	return 0
 end
@@ -370,7 +372,7 @@ local function turn_toward_target_until_motion_progress(turn_speed_degrees: f32,
 		if motion_progress < vm.f32(progress + progress_tolerance) and motion_progress > vm.f32(progress - progress_tolerance) then
 			break
 		else
-			timer.wait_frame_with_lighting()
+			timer.wait_frame_with_lighting(0)
 		end
 	end
 	movement.stop_turning()
@@ -379,14 +381,12 @@ end
 --- Waits until the current motion reaches the given progress or finishes.
 local function wait_until_motion_progress(progress: f32, progress_tolerance: f32)
 	local motion_progress: f32 = 0
-	local frame_count: s32 = 0
 	local motion_finished: s32 = 0
 	if progress_tolerance == -1.0 then
 		progress_tolerance = vm.f32(0.03)
 	end
-	frame_count = 0
 	while true do
-		timer.wait_frame_with_lighting()
+		timer.wait_frame_with_lighting(0)
 		motion_progress = monster.get_motion_progress() or motion_progress
 		if motion_progress < vm.f32(progress + progress_tolerance) and motion_progress > vm.f32(progress - progress_tolerance) then
 			break
@@ -394,8 +394,6 @@ local function wait_until_motion_progress(progress: f32, progress_tolerance: f32
 			motion_finished = monster.is_motion_finished() or motion_finished
 			if motion_finished ~= 0 then
 				break
-			else
-				frame_count = vm.i32(frame_count + 1)
 			end
 		end
 	end
@@ -493,6 +491,7 @@ end
 
 --- Flies straight up or down step by step until it reaches the requested height.
 local function rise_toward_height(target_height: f32, step_length: f32, arrival_tolerance: f32, max_steps: s32)
+	local step = vm.step_fraction()
 	local current_x: f32 = 0
 	local current_y: f32 = 0
 	local current_z: f32 = 0
@@ -522,12 +521,12 @@ local function rise_toward_height(target_height: f32, step_length: f32, arrival_
 		step_z = out3 or step_z
 	end
 	do
-		local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, step_length)
+		local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, step_length * step)
 		step_x = out1 or step_x
 		step_y = out2 or step_y
 		step_z = out3 or step_z
 	end
-	for step_index = 0, max_steps - 1 do
+	for elapsed = 0, max_steps - step, step do
 		do
 			local out1, out2, out3 = monster.add_vectors(current_x, current_y, current_z, step_x, step_y, step_z)
 			current_x = out1 or current_x
@@ -553,7 +552,7 @@ local function rise_toward_height(target_height: f32, step_length: f32, arrival_
 		end
 		monster.set_position(current_x, current_y, current_z)
 		monster.copy_vector(current_x, current_y, current_z)
-		timer.wait_frame_with_lighting()
+		timer.wait_frame_with_lighting(elapsed)
 	end
 end
 
@@ -689,6 +688,7 @@ end
 
 --- Turns toward the target and flies at it step by step, stopping when close or blocked.
 local function swoop_toward_target(step_length: f32, turn_speed: f32, arrival_tolerance: f32, hover_height: f32, max_steps: s32)
+	local step = vm.step_fraction()
 	local target_x: f32 = 0
 	local target_y: f32 = 0
 	local target_z: f32 = 0
@@ -745,7 +745,7 @@ local function swoop_toward_target(step_length: f32, turn_speed: f32, arrival_to
 		step_z = out3 or step_z
 	end
 	do
-		local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, step_length)
+		local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, step_length * step)
 		step_x = out1 or step_x
 		step_y = out2 or step_y
 		step_z = out3 or step_z
@@ -754,7 +754,7 @@ local function swoop_toward_target(step_length: f32, turn_speed: f32, arrival_to
 		local _, out2, _ = monster.get_rotation()
 		facing_radians = out2 or facing_radians
 	end
-	for step_index = 0, max_steps - 1 do
+	for elapsed = 0, max_steps - step, step do
 		do
 			local out1, out2, out3 = monster.add_vectors(current_x, current_y, current_z, step_x, step_y, step_z)
 			current_x = out1 or current_x
@@ -776,7 +776,7 @@ local function swoop_toward_target(step_length: f32, turn_speed: f32, arrival_to
 			return
 		end
 		monster.set_position(current_x, current_y, current_z)
-		timer.wait_frame_with_lighting()
+		timer.wait_frame_with_lighting(elapsed)
 	end
 end
 
@@ -911,7 +911,7 @@ local function engage_target()
 	local target_distance: f32 = 0
 	local priority: s32 = 0
 	while true do
-		timer.wait_frame_with_lighting()
+		timer.wait_frame_with_lighting(0)
 		monster.get_life()
 		hover_if_player_transformed()
 		target_distance = sense.get_horizontal_target_distance(target_distance)
@@ -1264,7 +1264,7 @@ local function fight_without_rage()
 	local rage_hits_left: s32 = 0
 	monster.get_life()
 	while true do
-		timer.wait_frame_with_lighting()
+		timer.wait_frame_with_lighting(0)
 		rage_hits_left = vm.float_bits(monster.get_rage_hits_left()) or rage_hits_left
 		if rage_hits_left > 0 then
 			return
@@ -1348,13 +1348,6 @@ local function begin_knockdown()
 	timer.wait_frame_with_lighting()
 	state.set_flying_attributes(0)
 	monster.set_action_status(1)
-end
-
---- Waits every frame without ever returning.
-local function wait_forever()
-	while true do
-		timer.wait_frame_with_lighting()
-	end
 end
 
 --- Ends the throw, waits briefly and resumes flying.
@@ -1450,7 +1443,7 @@ function script.on_status_hit()
 	ailments = 1
 	while ailments ~= 0 do
 		ailments = monster.get_status_ailments(40) or ailments
-		timer.wait_frame_with_lighting()
+		timer.wait_frame_with_lighting(0)
 	end
 	monster.set_motion("立ち")
 	state.do_nothing()
@@ -1540,9 +1533,8 @@ function script.on_caught()
 	state.stop_flying_and_reset_motion()
 	monster.set_motion("じたばた", -1, 4)
 	while true do
-		timer.wait_frame_with_lighting()
+		timer.wait_frame_with_lighting(0)
 	end
-	wait_forever()
 end
 
 --- Recovers after being thrown and settles back to the hover height.
@@ -1586,7 +1578,7 @@ function script.on_stun()
 		if height < 10.0 then
 			break
 		else
-			timer.wait_frame_with_lighting()
+			timer.wait_frame_with_lighting(0)
 			motion_finished = monster.is_motion_finished() or motion_finished
 			if motion_finished ~= 0 then
 				break
@@ -1599,7 +1591,7 @@ function script.on_stun()
 		if height < 10.0 then
 			break
 		else
-			timer.wait_frame_with_lighting()
+			timer.wait_frame_with_lighting(0)
 			motion_finished = monster.is_motion_finished() or motion_finished
 			if motion_finished ~= 0 then
 				break
@@ -1609,14 +1601,14 @@ function script.on_stun()
 	monster.set_monster_attributes(4, 1)
 	monster.set_monster_attributes(8, 1)
 	ground_height = sense.get_ground_height(ground_height)
-	timer.wait_frame_with_lighting()
+	timer.wait_frame_with_lighting(0)
 	do
 		local out1, _, out3 = monster.get_position_3()
 		position_x = out1 or position_x
 		position_z = out3 or position_z
 	end
 	monster.set_position(position_x, ground_height + 10.0, position_z)
-	timer.wait_frame_with_lighting()
+	timer.wait_frame_with_lighting(0)
 	reaction.stun_until_recovered()
 end
 

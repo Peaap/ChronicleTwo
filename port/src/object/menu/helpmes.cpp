@@ -11,6 +11,7 @@
 #include "mg_texture.hpp"
 #include "mglib.hpp"
 #include "nd_meswin.hpp"
+#include "platform/event_clock.hpp"
 #include "snd_mngr.hpp"
 
 /**
@@ -233,12 +234,13 @@ void StepHelpMes() {
         info->created = true;
     }
 
-    message->Step();
+    const float elapsed = event_clock::StepFraction();
+    message->Step(elapsed);
 
-    if (info->time > 0) {
-        info->time--;
+    if (info->time > 0.0f) {
+        info->time -= elapsed;
 
-        if (info->time == 0) {
+        if (info->time <= 0.0f) {
             info->time = 0;
             info->mes_no = -1;
             info->show = false;

@@ -34,7 +34,8 @@ function script.on_start()
 	local dir_z: f32 = 0
 	local pos_y_2: f32 = 0
 	local user_id: s32 = 0
-	local frame: s32 = 0
+	local frame = 0
+	local step = vm.step_fraction()
 	local value_2: s32 = 0
 	local handle: s32 = 0
 	local value_3: s32 = 0
@@ -77,8 +78,8 @@ function script.on_start()
 		end
 		effect.set_effect_character_position(pos_x, pos_y, pos_z)
 		effect.rotate_effect_character_toward(rotation_x, yaw, rotation_z)
-		vm.wait()
-		frame = frame + 1
+		vm.wait(nil, true)
+		frame += step
 		value_2 = effect.get_script_value(1) or value_2
 		if value_2 == 1 then
 			break
@@ -162,7 +163,7 @@ function script.on_start()
 		effect.set_effect_value_float(handle, 1, value)
 		effect.set_effect_character_position(pos_x, pos_y, pos_z)
 		effect.rotate_effect_character_toward(rotation_x, yaw, rotation_z)
-		vm.wait()
+		vm.wait(nil, true)
 		value_2 = effect.get_script_value(1) or value_2
 		if value_2 == 2 then
 			break
@@ -188,8 +189,8 @@ function script.on_start()
 		effect.set_effect_first_work_vector(handle, work_vect1_x, work_vect1_y, work_vect1_z)
 		effect.set_effect_character_position(pos_x, pos_y, pos_z)
 		effect.rotate_effect_character_toward(rotation_x, yaw, rotation_z)
-		vm.wait()
-		frame = frame + 1
+		vm.wait(nil, true)
+		frame += step
 		value_2 = effect.get_script_value(1) or value_2
 		if value_2 == 3 then
 			break

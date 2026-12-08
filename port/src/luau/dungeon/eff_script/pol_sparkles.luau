@@ -25,7 +25,8 @@ function script.on_start()
 	local sprite_x: f32 = 0
 	local sprite_y: f32 = 0
 	local sprite_z: f32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	local sprite_index: s32 = 0
 	local texture_cell: s32 = 0
 	local sprite_scale: f32 = 0
@@ -55,7 +56,7 @@ function script.on_start()
 			owner_z = out3 or owner_z
 		end
 		owner_y = vm.f32(owner_y + 25.0)
-		if vm.imod(frame, 1) == 0 then
+		if frame % 1 == 0 then
 			for i = 0, 3 do
 				texture_cell = effect.get_random_number_int(4) or texture_cell
 				effect.set_sprite_texture_rect(
@@ -98,13 +99,13 @@ function script.on_start()
 				end
 			end
 		end
-		frame = frame + 1
-		vm.wait()
+		frame += step
+		vm.wait(nil, true)
 	end
 	frame = 0
 	while frame < 30 do
-		frame = frame + 1
-		vm.wait()
+		frame += step
+		vm.wait(nil, true)
 	end
 end
 

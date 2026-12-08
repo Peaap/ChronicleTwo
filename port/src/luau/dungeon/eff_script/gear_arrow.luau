@@ -37,9 +37,10 @@ function script.on_start()
 	local owner_id: s32 = 0
 	local missed_target: s32 = 0
 	local damage: s32 = 0
-	local frame: s32 = 0
+	local frame = 0
+	local step = vm.step_fraction()
 	local hit_result: s32 = 0
-	local wall_hit_count: s32 = 0
+	local wall_contact_time = 0
 	local up_x: f32 = 0
 	local up_y: f32 = 0
 	local up_z: f32 = 0
@@ -85,6 +86,7 @@ function script.on_start()
 	launch_height = arrow_y
 	frame = 0
 	while frame < 60 do
+		local sample = frame + (step - 1.0) * 0.5
 		do
 			local out1, out2, out3 = effect.get_direction_vector(owner_rotation_x, owner_rotation_y, owner_rotation_z)
 			velocity_x = out1 or velocity_x
@@ -98,13 +100,13 @@ function script.on_start()
 			velocity_z = out3 or velocity_z
 		end
 		do
-			local out1, out2, out3 = effect.scale_vector(velocity_x, velocity_y, velocity_z, 12.0 - vm.f32(vm.f32(0.02) * frame))
+			local out1, out2, out3 = effect.scale_vector(velocity_x, velocity_y, velocity_z, 12.0 - vm.f32(vm.f32(0.02) * sample))
 			velocity_x = out1 or velocity_x
 			velocity_y = out2 or velocity_y
 			velocity_z = out3 or velocity_z
 		end
-		if frame > 30 then
-			velocity_y = vm.f32(velocity_y - vm.f32(vm.f32(0.06) * frame))
+		if frame >= 31 then
+			velocity_y = vm.f32(velocity_y - vm.f32(vm.f32(0.06) * sample))
 		end
 		do
 			local out1, out2, out3 = effect.copy_vector(arrow_x, arrow_y, arrow_z)
@@ -113,14 +115,14 @@ function script.on_start()
 			previous_z = out3 or previous_z
 		end
 		do
-			local out1, out2, out3 = effect.add_vectors(arrow_x, arrow_y, arrow_z, velocity_x, velocity_y, velocity_z)
+			local out1, out2, out3 = effect.add_vectors(arrow_x, arrow_y, arrow_z, velocity_x * step, velocity_y * step, velocity_z * step)
 			arrow_x = out1 or arrow_x
 			arrow_y = out2 or arrow_y
 			arrow_z = out3 or arrow_z
 		end
 		hit_result = effect.get_intersection_point_8(4, previous_x, previous_y, previous_z, arrow_x, arrow_y, arrow_z) or hit_result
 		if hit_result >= 0 then
-			wall_hit_count = 0
+			wall_contact_time = 0
 			do
 				local out1, out2, out3, out4, out5, out6, out7 =
 					effect.get_intersection_point_14(4, previous_x, previous_y, previous_z, arrow_x, arrow_y, arrow_z)
@@ -192,7 +194,7 @@ function script.on_start()
 						previous_z = out3 or previous_z
 					end
 					do
-						local out1, out2, out3 = effect.add_vectors(arrow_x, arrow_y, arrow_z, velocity_x, velocity_y, velocity_z)
+						local out1, out2, out3 = effect.add_vectors(arrow_x, arrow_y, arrow_z, velocity_x * step, velocity_y * step, velocity_z * step)
 						arrow_x = out1 or arrow_x
 						arrow_y = out2 or arrow_y
 						arrow_z = out3 or arrow_z
@@ -202,13 +204,13 @@ function script.on_start()
 					if hit_result < 0 then
 						effect.set_effect_character_position(arrow_x, arrow_y, arrow_z)
 					else
-						wall_hit_count = wall_hit_count + 1
-						if wall_hit_count > 1 then
+						wall_contact_time += step
+						if wall_contact_time >= 2 then
 							break
 						end
 					end
-					vm.wait()
-					frame = frame + 1
+					vm.wait(nil, true)
+					frame = frame + step
 				end
 				break
 			end
@@ -220,8 +222,8 @@ function script.on_start()
 				missed_target = 0
 				break
 			else
-				vm.wait()
-				frame = frame + 1
+				vm.wait(nil, true)
+				frame = frame + step
 			end
 		end
 	end
@@ -231,8 +233,8 @@ function script.on_start()
 		effect.set_effect_character_visible(0, 1, -7.0)
 		frame = 0
 		while frame < 30 do
-			vm.wait()
-			frame = frame + 1
+			vm.wait(nil, true)
+			frame = frame + step
 		end
 	end
 end

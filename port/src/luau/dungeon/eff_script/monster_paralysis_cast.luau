@@ -1,7 +1,7 @@
 --!strict
 --- Shows the casting effect when a monster fires a paralysis shot.
 
-local vm = require("@lib/vm")
+local timing = require("@lib/effect/timing")
 
 local script = {}
 
@@ -40,7 +40,7 @@ function script.on_start()
 	effect.set_effect_character_scale(1.5, 1.5, 1.5)
 	effect.set_effect_character_visible(1, 1, 0.1)
 	for i = 0, 19 do
-		vm.wait()
+		timing.wait_frames(1)
 	end
 end
 

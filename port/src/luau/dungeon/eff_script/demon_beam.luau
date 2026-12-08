@@ -33,7 +33,8 @@ function script.on_start()
 	local scratch_x: f32 = 0
 	local scratch_y: f32 = 0
 	local scratch_z: f32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	local hit_count: s32 = 0
 	local damage: s32 = 0
 	local owner_id: s32 = 0
@@ -116,7 +117,7 @@ function script.on_start()
 			tip_step_z = out3 or tip_step_z
 		end
 		do
-			local out1, out2, out3 = effect.add_vectors(tip_x, tip_y, tip_z, tip_step_x, 0.0, tip_step_z)
+			local out1, out2, out3 = effect.add_vectors(tip_x, tip_y, tip_z, tip_step_x * step, 0.0, tip_step_z * step)
 			tip_x = out1 or tip_x
 			tip_y = out2 or tip_y
 			tip_z = out3 or tip_z
@@ -146,7 +147,7 @@ function script.on_start()
 		if hit_count > 0 then
 			break
 		else
-			if vm.imod(frame, 6) == 0 then
+			if frame % 6 == 0 then
 				effect.create_effect_1("魔人ビームＨ")
 				effect.set_effect_first_work_vector(tip_x, tip_y, tip_z)
 				effect.set_effect_value(0, damage)
@@ -155,8 +156,8 @@ function script.on_start()
 			if phase_command == 2 then
 				break
 			else
-				vm.wait()
-				frame = vm.i32(frame + 1)
+				vm.wait(nil, true)
+				frame += step
 			end
 		end
 	end
@@ -213,7 +214,7 @@ function script.on_start()
 				tip_step_z = out3 or tip_step_z
 			end
 			do
-				local out1, out2, out3 = effect.add_vectors(tip_x, tip_y, tip_z, tip_step_x, tip_step_y, tip_step_z)
+				local out1, out2, out3 = effect.add_vectors(tip_x, tip_y, tip_z, tip_step_x * step, tip_step_y * step, tip_step_z * step)
 				tip_x = out1 or tip_x
 				tip_y = out2 or tip_y
 				tip_z = out3 or tip_z
@@ -239,7 +240,7 @@ function script.on_start()
 			end
 			effect.spread_sprite_positions(0, emitter_x, emitter_y, emitter_z, sprite_spacing_x, sprite_spacing_y, sprite_spacing_z, 0.0, 0.0, 0.0, 400)
 			effect.set_collision_primitive_shape(tip_x, tip_y, tip_z, 20.0)
-			if vm.imod(frame, 6) == 0 then
+			if frame % 6 == 0 then
 				effect.create_effect_1("魔人ビームＨ")
 				effect.set_effect_first_work_vector(tip_x, tip_y, tip_z)
 				effect.set_effect_value(0, damage)
@@ -259,8 +260,8 @@ function script.on_start()
 				scratch_y = out2 or scratch_y
 				scratch_z = out3 or scratch_z
 			end
-			vm.wait()
-			frame = vm.i32(frame + 1)
+			vm.wait(nil, true)
+			frame += step
 		end
 	end
 	frame = 0
@@ -282,7 +283,7 @@ function script.on_start()
 				emitter_z = out3 or emitter_z
 			end
 			do
-				local out1, out2, out3 = effect.add_vectors(tip_x, tip_y, tip_z, tip_step_x, tip_step_y, tip_step_z)
+				local out1, out2, out3 = effect.add_vectors(tip_x, tip_y, tip_z, tip_step_x * step, tip_step_y * step, tip_step_z * step)
 				tip_x = out1 or tip_x
 				tip_y = out2 or tip_y
 				tip_z = out3 or tip_z
@@ -306,12 +307,12 @@ function script.on_start()
 				sprite_spacing_z = out3 or sprite_spacing_z
 			end
 			effect.spread_sprite_positions(0, emitter_x, emitter_y, emitter_z, sprite_spacing_x, sprite_spacing_y, sprite_spacing_z, 0.0, 0.0, 0.0, 400)
-			if vm.imod(frame, 6) == 0 then
+			if frame % 6 == 0 then
 				effect.create_effect_1("魔人ビームＨ")
 				effect.set_effect_first_work_vector(tip_x, 0.0, tip_z)
 			end
-			vm.wait()
-			frame = frame + 1
+			vm.wait(nil, true)
+			frame += step
 		end
 	end
 end

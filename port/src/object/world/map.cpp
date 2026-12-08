@@ -1,4 +1,8 @@
+#include "platform/event_clock.hpp"
+#include "asset_directory.hpp"
+#include "platform/native_60.hpp"
 #include "common.h"
+#include "platform/first_floor_trial.hpp"
 #include "mw_runtime.h"
 
 #include <algorithm>
@@ -9,7 +13,6 @@
 #include <limits>
 #include <vector>
 
-#include "asset_directory.hpp"
 #include "collision.hpp"
 #include "dataread.hpp"
 #include "dng_main.hpp"
@@ -749,7 +752,7 @@ int CMap::GetPlaceColParts(mgVu0FBOX *box, CMapParts **out, int max) {
 
 void CMap::CreateFuncCheck(CFuncPointCheck *check) {
     check->time = GetNowTime();
-    check->anime_frame = anime_frame;
+    check->anime_time = anime_time;
 }
 
 int CMap::GetBBox(mgVu0FBOX *out_box) {
@@ -917,7 +920,7 @@ int CMap::GetCharaLight(mgCObject *chara, CFuncPoint *points, int max, int use_p
             attenuation = 1.0f;
         }
 
-        sceVu0ScaleVector(color, points[index].plight.color, 0.4f * (attenuation * GetLightAnimeWeight(&points[index], anime_frame)));
+        sceVu0ScaleVector(color, points[index].plight.color, 0.4f * (attenuation * GetLightAnimeWeight(&points[index], anime_time)));
         color[3] = 128.0f;
         sceVu0Normalize(direction, direction);
         mgSetLight(3 - index, direction, color);
@@ -974,7 +977,7 @@ int CMap::GetCharaLight(mgCObject *chara, CFuncPoint *points, int max, int use_p
                 attenuation = 1.0f;
             }
 
-            sceVu0ScaleVector(color, nearest.plight.color, 0.4f * (attenuation * GetLightAnimeWeight(&nearest, anime_frame)));
+            sceVu0ScaleVector(color, nearest.plight.color, 0.4f * (attenuation * GetLightAnimeWeight(&nearest, anime_time)));
             color[3] = 128.0f;
             sceVu0Normalize(direction, direction);
             mgSetLight(2, direction, color);
@@ -995,7 +998,7 @@ int CMap::SetFuncPLight(float *pos, CFuncPointCheck *check) {
 
     for (index = 0; index < light_num; index++) {
         point = &ft[index];
-        sceVu0ScaleVector(color, point->plight.color, GetLightAnimeWeight(point, anime_frame));
+        sceVu0ScaleVector(color, point->plight.color, GetLightAnimeWeight(point, anime_time));
         mgSetPlight(3 - index, point->position, color, point->plight.power, point->plight.range);
     }
 
@@ -1461,10 +1464,12 @@ void CMap::DrawWater(mgCCamera *camera, mgCTexture *screen, mgCTexture *overlay)
     for (surface_no = 0; surface_no < water_surface_num; surface_no++) {
         if (water_surface[surface_no] != nullptr) {
             water_surface[surface_no]->SetTexture(screen);
+            if (!DungeonWorldStepDue()) {
+                continue;
+            }
             ripple_row = fptosi(48.0f * (static_cast<float>(rand()) / static_cast<float>(0x7FFFFFFF)));
             ripple_column = fptosi(32.0f * (static_cast<float>(rand()) / 2147483648.0f));
-            float shake_strength = 0.1f;
-            water_surface[surface_no]->Shake(ripple_row, ripple_column, shake_strength);
+            water_surface[surface_no]->Shake(ripple_row, ripple_column, 0.1f * event_clock::StepFraction());
             float        speed_value = 0.15f;
             const float &speed = speed_value;
             water_surface[surface_no]->SetParam(speed, 0.0045f, 0.0f, 16.0f);
@@ -2054,7 +2059,7 @@ void CMap::DrawScreenFunc(mgCFrame *frame) {
 }
 
 void CMap::EffectStep() {
-    anime_time += 1.0f;
+    anime_time += native60::StepFraction();
     anime_frame = static_cast<int>(anime_time);
     effect_list.Step();
 }

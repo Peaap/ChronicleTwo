@@ -43,7 +43,7 @@ function script.on_start()
 	effect.set_effect_character_visible(1, 1, 0.1)
 	is_motion_finished = 0
 	while is_motion_finished == 0 do
-		vm.wait()
+		vm.wait(nil, true)
 		is_motion_finished = effect.is_effect_character_motion_finished() or is_motion_finished
 	end
 end

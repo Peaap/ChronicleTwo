@@ -42,7 +42,8 @@ function script.on_start()
 	local cosine: f32 = 0
 	local sine: f32 = 0
 	local angle_term: f32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	local intersection_result: s32 = 0
 	local tracks_player: s32 = 0
 	local damage: s32 = 0
@@ -141,6 +142,8 @@ function script.on_start()
 		previous_z = out3 or previous_z
 	end
 	frame = 0
+	local steering_weight = if step == 1 then homing_weight else 1.0 - (1.0 - math.clamp(homing_weight, 0.0, 1.0)) ^ step
+	local collision_active = true
 	while frame < 90 do
 		if tracks_player == 1 then
 			do
@@ -160,13 +163,13 @@ function script.on_start()
 			to_player_z = out3 or to_player_z
 		end
 		do
-			local out1, out2, out3 = effect.scale_vector(to_player_x, to_player_y, to_player_z, homing_weight * 100.0)
+			local out1, out2, out3 = effect.scale_vector(to_player_x, to_player_y, to_player_z, steering_weight * 100.0)
 			to_player_x = out1 or to_player_x
 			to_player_y = out2 or to_player_y
 			to_player_z = out3 or to_player_z
 		end
 		do
-			local out1, out2, out3 = effect.scale_vector(heading_x, heading_y, heading_z, vm.f32(1.0 - homing_weight) * 100.0)
+			local out1, out2, out3 = effect.scale_vector(heading_x, heading_y, heading_z, vm.f32(1.0 - steering_weight) * 100.0)
 			heading_x = out1 or heading_x
 			heading_y = out2 or heading_y
 			heading_z = out3 or heading_z
@@ -196,12 +199,12 @@ function script.on_start()
 			step_z = out3 or step_z
 		end
 		do
-			local out1, out2, out3 = effect.add_vectors(feather_x, feather_y, feather_z, step_x, step_y, step_z)
+			local out1, out2, out3 = effect.add_vectors(feather_x, feather_y, feather_z, step_x * step, step_y * step, step_z * step)
 			feather_x = out1 or feather_x
 			feather_y = out2 or feather_y
 			feather_z = out3 or feather_z
 		end
-		if frame > 10 then
+		if frame >= 11 then
 			do
 				local out1, out2, out3, out4 =
 					effect.get_intersection_point_11(4, previous_x, previous_y, previous_z, feather_x, feather_y, feather_z)
@@ -210,13 +213,15 @@ function script.on_start()
 				scratch_z = out3 or scratch_z
 				intersection_result = out4 or intersection_result
 			end
-			if intersection_result >= 0 and frame <= 82 then
+			if intersection_result >= 0 and frame < 83 then
 				effect.create_effect_1("グリ羽根Ｈ")
 				effect.set_effect_first_work_vector(scratch_x, scratch_y, scratch_z)
 				break
 			end
 		end
-		hit_count = effect.get_collision_primitive_hit_count() or hit_count
+		if collision_active then
+			hit_count = effect.get_collision_primitive_hit_count() or hit_count
+		end
 		if hit_count > 0 then
 			effect.create_effect_1("グリ羽根Ｈ")
 			effect.set_effect_first_work_vector(feather_x, feather_y, feather_z)
@@ -230,8 +235,11 @@ function script.on_start()
 			end
 			effect.set_effect_character_position(feather_x, feather_y, feather_z)
 			effect.rotate_effect_character_toward(scratch_x, scratch_y, scratch_z)
-			effect.set_collision_primitive_shape(feather_x, feather_y, feather_z, 12.0)
+			if collision_active then
+				effect.set_collision_primitive_shape(feather_x, feather_y, feather_z, 12.0)
+			end
 			if frame == 77 then
+				collision_active = false
 				effect.set_effect_character_visible(0, 1, -10.0)
 				effect.delete_collision_primitive(-1)
 			end
@@ -241,18 +249,20 @@ function script.on_start()
 				previous_y = out2 or previous_y
 				previous_z = out3 or previous_z
 			end
-			frame = frame + 1
-			vm.wait()
+			frame += step
+			vm.wait(nil, true)
 		end
 	end
 	frame = 0
 	effect.set_effect_character_visible(0, 1, -0.1)
 	while frame < 15 do
-		vm.wait()
-		frame = frame + 1
+		vm.wait(nil, true)
+		frame += step
 	end
 	effect.set_effect_character_visible(0, 0)
-	effect.delete_collision_primitive(-1)
+	if collision_active then
+		effect.delete_collision_primitive(-1)
+	end
 end
 
 --- Ends an effect.

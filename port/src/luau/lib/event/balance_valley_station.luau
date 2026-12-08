@@ -530,6 +530,7 @@ function balance_valley_station.run_in_from_map_entrance()
 	event.add_object_sequence_path_point(0, -1263.68, 0.0, 164.7)
 	event.start_object_sequence_path(0)
 	i = 0
+	local elapsed = vm.step_fraction()
 	while i < 40 do
 		do
 			local out1, out2, out3 = event.get_character_position(0)
@@ -539,8 +540,8 @@ function balance_valley_station.run_in_from_map_entrance()
 		end
 		y = vm.f32(y + 30.0)
 		event.set_camera_look_at(x, y, z)
-		i = i + 1
-		vm.wait(1)
+		i += elapsed
+		vm.wait(1, true)
 	end
 	event.set_object_handle_footstep_sound(0, 0)
 end
@@ -777,6 +778,7 @@ function balance_valley_station.walk_to_map_exit()
 			event.turn_object_sequence_toward(0, target_x, target_y, target_z, 10)
 			event.set_object_sequence_motion(0, "歩き")
 			i = 0
+			local elapsed = vm.step_fraction()
 			while i < 30 do
 				do
 					local out1, out2, out3 = event.get_character_position(0)
@@ -786,9 +788,9 @@ function balance_valley_station.walk_to_map_exit()
 				end
 				y = vm.f32(y + 30.0)
 				event.set_camera_look_at(x, y, z)
-				i = i + 1
+				i += elapsed
 				step = 4
-				vm.wait(4)
+				vm.wait(4, true)
 			end
 		end
 		event.set_object_handle_footstep_sound(0, 0)

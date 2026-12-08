@@ -115,6 +115,7 @@ local function confirm_leave_area_87()
 			event.turn_object_sequence_toward(0, target_x, target_y, target_z, 10)
 			event.set_object_sequence_motion(0, "歩き")
 			i = 0
+			local camera_step = vm.step_fraction()
 			while i < 30 do
 				do
 					local out1, out2, out3 = event.get_character_position(0)
@@ -124,9 +125,9 @@ local function confirm_leave_area_87()
 				end
 				y = vm.f32(y + 30.0)
 				event.set_camera_look_at(x, y, z)
-				i = i + 1
+				i += camera_step
 				progress = 4
-				vm.wait(4)
+				vm.wait(4, true)
 			end
 		end
 		event.set_object_handle_footstep_sound(0, 0)
@@ -204,6 +205,7 @@ local function confirm_leave_area_79()
 			event.turn_object_sequence_toward(0, target_x, target_y, target_z, 10)
 			event.set_object_sequence_motion(0, "歩き")
 			i = 0
+			local camera_step = vm.step_fraction()
 			while i < 30 do
 				do
 					local out1, out2, out3 = event.get_character_position(0)
@@ -213,9 +215,9 @@ local function confirm_leave_area_79()
 				end
 				y = vm.f32(y + 30.0)
 				event.set_camera_look_at(x, y, z)
-				i = i + 1
+				i += camera_step
 				progress = 4
-				vm.wait(4)
+				vm.wait(4, true)
 			end
 		end
 		event.set_object_handle_footstep_sound(0, 0)

@@ -47,6 +47,8 @@ function script.on_start()
 	effect.set_sprite_acceleration(0, 0.0, -0.3, 0.0, 210)
 	effect.get_owner_character()
 	next_sprite_index = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	while true do
 		for index = 0, 209 do
 			do
@@ -74,7 +76,7 @@ function script.on_start()
 			end
 		end
 		stop_signal = effect.get_script_value(2) or stop_signal
-		if stop_signal ~= 1 then
+		if frame % 1 == 0 and stop_signal ~= 1 then
 			for i = 0, 1 do
 				spawn_range = 20.0
 				particles.spawn_spark(next_sprite_index, spawn_range, emitter_x, emitter_y, emitter_z)
@@ -84,7 +86,8 @@ function script.on_start()
 				end
 			end
 		end
-		vm.wait()
+		frame += step
+		vm.wait(nil, true)
 	end
 end
 

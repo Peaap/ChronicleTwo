@@ -200,10 +200,10 @@ public:
     s32                       unk_10{};
     CVillagerPlaceInfo       *place{};       /**< Place the villager follows. */
     CVillagerPlaceInfo::Node *route{};       /**< Step of the route being followed. */
-    s32                       route_time{};  /**< Frames spent on the current route step. */
+    float                     route_time{};  /**< Frames spent on the current route step. */
     s32                       ex_mode{};     /**< Whether the villager is posing for the camera. */
     s32                       ex_step{};     /**< Step of the camera pose, a VLGR_EX_STEP. */
-    s32                       ex_time{};     /**< Frames since the camera last asked for the pose. */
+    float                     ex_time{};     /**< Frames since the camera last asked for the pose. */
     s32                       stay{};        /**< Number of requests holding the villager still. */
     s32                       req_motion{};  /**< Motion to switch to, a VLGR_MOTION. */
     s32                       now_motion{};  /**< Motion the character is playing, a VLGR_MOTION. */

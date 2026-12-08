@@ -139,7 +139,7 @@ local function dash_and_self_destruct(dash_frames: s32)
 		motion.wait_until_finished()
 		monster.spawn_death_effects()
 		while true do
-			vm.wait()
+			vm.wait(nil, true)
 		end
 		death.play_effects()
 		return
@@ -345,7 +345,7 @@ local function fight_while_rage_remaining()
 	local priority: s32 = 0
 	local rage_hits_left: s32 = 0
 	while true do
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 		monster.get_life()
 		reaction.watch_transformation_walking()
 		target_distance = monster.get_target_distance() or target_distance
@@ -574,7 +574,7 @@ local function fight_without_rage()
 	life = 0.0
 	life = monster.get_life() or life
 	while true do
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 		rage_hits_left = vm.float_bits(monster.get_rage_hits_left()) or rage_hits_left
 		if rage_hits_left > 0 then
 			return
@@ -737,7 +737,7 @@ function script.on_status_hit()
 	ailments = 1
 	while ailments ~= 0 do
 		ailments = monster.get_status_ailments(40) or ailments
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 	end
 	monster.set_motion("立ち")
 	state.do_nothing()
@@ -834,7 +834,7 @@ end
 function script.on_caught()
 	monster.set_motion("じたばた", -1, 4)
 	while true do
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 	end
 end
 

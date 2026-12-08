@@ -1,7 +1,7 @@
 --!strict
 --- Shows the impact mark of a machine gun round for a short time.
 
-local vm = require("@lib/vm")
+local timing = require("@lib/effect/timing")
 
 local script = {}
 
@@ -19,7 +19,7 @@ function script.on_start()
 	effect.get_second_work_vector()
 	effect.set_effect_character_motion("機銃着弾", -1, 6)
 	for i = 0, 23 do
-		vm.wait()
+		timing.wait_frames(1)
 	end
 end
 

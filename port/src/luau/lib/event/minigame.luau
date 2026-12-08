@@ -9,6 +9,16 @@ local wait = vm.module("@lib/event/wait")
 
 local minigame = {}
 
+-- Integrate the shot's age-dependent acceleration over a simulation step.
+function minigame.sphida_gravity_delta(gravity: f32, elapsed: number, step: number): f32
+	return vm.f32(gravity * (elapsed + (step + 1.0) * 0.5) * step)
+end
+
+--- Keeps the camera's easing rate when the shot updates on shorter simulation fields.
+function minigame.sphida_camera_speed(speed: f32, elapsed: number): f32
+	return if elapsed == 1.0 then speed else 1.0 / (1.0 - (1.0 - 1.0 / speed) ^ elapsed)
+end
+
 --- Lets the player turn and tilt the Sphida shot until confirming or cancelling, returning the result with the chosen angle and elevation.
 function minigame.aim_sphida_shot(aim_angle: f32, elevation_degrees: f32, texture_block: s32)
 	local result: s32 = 0
@@ -28,6 +38,7 @@ function minigame.aim_sphida_shot(aim_angle: f32, elevation_degrees: f32, textur
 	local current_y: f32 = 0
 	local current_z: f32 = 0
 	local resume_point: number = 0
+	local step = vm.step_fraction()
 	return vm.guard(function()
 		idle_timer = 60
 		pose_timer = 76
@@ -43,7 +54,7 @@ function minigame.aim_sphida_shot(aim_angle: f32, elevation_degrees: f32, textur
 		event.set_follow_camera_following(1)
 		event.set_camera_control_enabled(1)
 		event.set_camera_rotation_cancel_mask(43)
-		event.set_camera_speed(6.0)
+		event.set_camera_speed(minigame.sphida_camera_speed(6.0, step))
 		event.set_follow_camera_offset(0.0, 0.0, 0.0)
 		event.set_follow_camera_target(player_x, player_y + 20.0, player_z)
 		event.set_follow_camera_height(0.0)
@@ -74,10 +85,10 @@ function minigame.aim_sphida_shot(aim_angle: f32, elevation_degrees: f32, textur
 						current_y,
 						current_z,
 						vm.f32(rotation_y + vm.f32(1.5707964)),
-						vm.f32(vm.f32(rotation_y - vm.f32(stick_x / 32.0)) + vm.f32(1.5707964))
+						vm.f32(vm.f32(rotation_y - vm.f32(stick_x / 32.0 * step)) + vm.f32(1.5707964))
 					) == 1
 				then
-					rotation_y = vm.f32(rotation_y - vm.f32(stick_x / 32.0))
+					rotation_y = vm.f32(rotation_y - vm.f32(stick_x / 32.0 * step))
 				else
 					stick_x = 0.0
 				end
@@ -95,12 +106,12 @@ function minigame.aim_sphida_shot(aim_angle: f32, elevation_degrees: f32, textur
 				elseif pose_timer <= 0 then
 					event.set_character_motion(0, "かまえ")
 				else
-					pose_timer = pose_timer - 1
+					pose_timer = pose_timer - step
 				end
-				idle_timer = idle_timer - 1
+				idle_timer = idle_timer - step
 			end
 			new_elevation_degrees = elevation_degrees
-			new_elevation_degrees = vm.f32(new_elevation_degrees + stick_y)
+			new_elevation_degrees = vm.f32(new_elevation_degrees + stick_y * step)
 			if new_elevation_degrees <= 5.0 then
 				new_elevation_degrees = 5.0
 			end
@@ -125,12 +136,16 @@ function minigame.aim_sphida_shot(aim_angle: f32, elevation_degrees: f32, textur
 				break
 			else
 				resume_point = 1
-				vm.wait(1)
+				vm.wait(1, true)
 			end
 		end
 		visual_effect.hide_all_sprites()
 		resume_point = 2
-		vm.wait(2)
+		local settle = 1.0
+		while settle > 0.0 do
+			vm.wait(2, true)
+			settle -= step
+		end
 		return result, aim_angle, elevation_degrees
 	end, function(received: { any })
 		if resume_point <= 2 then
@@ -329,10 +344,12 @@ function minigame.draw_sphida_shot_preview(aim_angle: f32, elevation_degrees: f3
 		event.set_event_sprite_draw_pass(31, 1)
 		if sprite_index == 0 then
 			event.set_event_sprite_texture_rect(31, 308, 146, 204, 30)
+			event.set_event_sprite_label(31, "spheda_map_help")
 			event.set_event_sprite_size(31, 204, 30)
 			event.set_event_sprite_position(31, 120, 30)
 		else
 			event.set_event_sprite_texture_rect(31, 286, 146, 226, 30)
+			event.set_event_sprite_label(31, "spheda_map_help")
 			event.set_event_sprite_size(31, 226, 30)
 			event.set_event_sprite_position(31, 140, 30)
 		end
@@ -878,6 +895,8 @@ function minigame.run_sphida_power_gauge(power: f32, unused: any, shot_angle: f3
 		gauge_result = -10
 		event.reset_sphida_power_gauge()
 		event.start_sphida_power_gauge()
+		-- A logical press can also be visible at the next authored dispatch.
+		local confirm_seen = false
 		while gauge_result == -10 do
 			event.set_camera_control_rotation(camera_angle)
 			event.move_camera_control_with_pad(0)
@@ -893,10 +912,13 @@ function minigame.run_sphida_power_gauge(power: f32, unused: any, shot_angle: f3
 				event.reset_sphida_power_gauge()
 				return 1, power, shot_angle, spin_x, spin_y, result_code
 			end
-			if wait.get_button_state(0) ~= 0 then
+			local confirm_pressed = wait.get_button_state(0) ~= 0
+			local confirm = confirm_pressed and not confirm_seen
+			confirm_seen = confirm_pressed
+			if confirm then
 				event.advance_sphida_power_gauge()
 				progress = 1
-				vm.wait(1)
+				vm.wait(1, true)
 				gauge_result = event.get_sphida_power_gauge_result() or gauge_result
 				if marker_slot == 0 or gauge_result ~= -10 then
 					event.play_sound_effect(sound_effect_id, 0)
@@ -922,7 +944,7 @@ function minigame.run_sphida_power_gauge(power: f32, unused: any, shot_angle: f3
 				end
 			else
 				progress = 2
-				vm.wait(2)
+				vm.wait(2, true)
 			end
 			gauge_result = event.get_sphida_power_gauge_result() or gauge_result
 		end
@@ -1036,6 +1058,8 @@ function minigame.run_sphida_power_gauge_with_extra_frame(shot_power: f32, unuse
 		result_code = -10
 		event.reset_sphida_power_gauge()
 		event.start_sphida_power_gauge()
+		-- A logical press can also be visible at the next authored dispatch.
+		local confirm_seen = false
 		while result_code == -10 do
 			event.set_camera_control_rotation(camera_angle)
 			event.move_camera_control_with_pad(0)
@@ -1051,10 +1075,13 @@ function minigame.run_sphida_power_gauge_with_extra_frame(shot_power: f32, unuse
 				event.reset_sphida_power_gauge()
 				return 1, shot_power, shot_angle, spin_x, spin_y, gauge_result
 			end
-			if wait.get_button_state(0) ~= 0 then
+			local confirm_pressed = wait.get_button_state(0) ~= 0
+			local confirm = confirm_pressed and not confirm_seen
+			confirm_seen = confirm_pressed
+			if confirm then
 				event.advance_sphida_power_gauge()
 				resume_point = 1
-				vm.wait(1)
+				vm.wait(1, true)
 				result_code = event.get_sphida_power_gauge_result() or result_code
 				if marker_index == 0 or result_code ~= -10 then
 					event.play_sound_effect(sound_effect_id, 0)
@@ -1080,7 +1107,7 @@ function minigame.run_sphida_power_gauge_with_extra_frame(shot_power: f32, unuse
 				end
 			else
 				resume_point = 2
-				vm.wait(2)
+				vm.wait(2, true)
 			end
 			result_code = event.get_sphida_power_gauge_result() or result_code
 		end
@@ -1419,9 +1446,11 @@ function minigame.show_sphida_hole_score()
 	event.set_event_sprite_position(0, 256, 192)
 	if language_code == 3 then
 		event.set_event_sprite_texture_rect(0, 0, 38, 162, 34)
+		event.set_event_sprite_label(0, "spheda_total_score")
 		event.set_event_sprite_size(0, 162, 34)
 	else
 		event.set_event_sprite_texture_rect(0, 0, 38, 182, 34)
+		event.set_event_sprite_label(0, "spheda_total_score")
 		event.set_event_sprite_size(0, 182, 34)
 	end
 	event.set_event_sprite_color(0, 128, 128, 128, 128)
@@ -1432,6 +1461,7 @@ function minigame.show_sphida_hole_score()
 	event.set_event_sprite_type(2, 0)
 	event.set_event_sprite_texture(2, "omake_sfida", texture_bank)
 	event.set_event_sprite_texture_rect(2, 136, 0, 104, 38)
+	event.set_event_sprite_label(2, "spheda_points")
 	event.set_event_sprite_position(2, 278, 224)
 	event.set_event_sprite_size(2, 104, 38)
 	event.set_event_sprite_color(2, 128, 128, 128, 128)
@@ -1440,6 +1470,7 @@ function minigame.show_sphida_hole_score()
 	event.set_event_sprite_type(3, 0)
 	event.set_event_sprite_texture(3, "omake_sfida", texture_bank)
 	event.set_event_sprite_texture_rect(3, vm.i32(vm.imod(score, 10) * 28), 96, 28, 32)
+	event.set_event_sprite_label(3, "spheda_digit", vm.imod(score, 10))
 	event.set_event_sprite_position(3, 208, 224)
 	event.set_event_sprite_size(3, 28, 32)
 	event.set_event_sprite_color(3, 128, 128, 128, 128)
@@ -1449,6 +1480,7 @@ function minigame.show_sphida_hole_score()
 		event.set_event_sprite_type(4, 0)
 		event.set_event_sprite_texture(4, "omake_sfida", texture_bank)
 		event.set_event_sprite_texture_rect(4, vm.i32(vm.idiv(score, 10) * 28), 96, 28, 32)
+		event.set_event_sprite_label(4, "spheda_digit", vm.idiv(score, 10))
 		event.set_event_sprite_position(4, 184, 224)
 		event.set_event_sprite_size(4, 28, 32)
 		event.set_event_sprite_color(4, 128, 128, 128, 128)
@@ -1458,7 +1490,7 @@ function minigame.show_sphida_hole_score()
 		if wait.get_button_state(0) ~= 0 then
 			break
 		else
-			vm.wait(2)
+			vm.wait(2, true)
 		end
 	end
 end
@@ -1475,6 +1507,60 @@ function minigame.show_stop_hint()
 		event.open_message_window_2(1, "It stops with (O) button.")
 	end
 	message.open(1, -1, 15, 0, 0)
+end
+
+--- Spins the random-circle coin until a native confirm edge or the timeout.
+function minigame.spin_random_circle_until_stop(angle: f32, speed: f32, sound_bank: s32, show_hint: () -> ()): f32
+	local elapsed = 0.0
+	local step = vm.step_fraction()
+	local _, yaw, _ = event.get_character_rotation(13)
+	local start = yaw or angle
+	while true do
+		angle = vm.f32(start + speed * (elapsed + 1.0))
+		angle = event.wrap_angle(angle) or angle
+		event.set_character_rotation(13, 0.0, angle, 0.0)
+		if elapsed == 10.0 then
+			event.play_sound_effect(sound_bank, 0)
+		end
+		if elapsed == 30.0 then
+			show_hint()
+		end
+		if (elapsed >= 30.0 and wait.get_button_state(0) ~= 0) or elapsed >= 301.0 then
+			event.stop_sound_effect(sound_bank, 0)
+			event.play_sound_effect(sound_bank, 3)
+			for _ = step, 1.0, step do
+				vm.wait(7, true)
+			end
+			return angle
+		end
+		vm.wait(8, true)
+		elapsed += step
+	end
+end
+
+--- Advances the settling coin on every simulation field before the caller resolves its authored outcome.
+function minigame.spin_random_circle_step(angle: f32, speed: f32): f32
+	local step = vm.step_fraction()
+	local _, yaw, _ = event.get_character_rotation(13)
+	local start = yaw or angle
+	for elapsed = step, 1.0, step do
+		angle = vm.f32(start + speed * elapsed)
+		angle = event.wrap_angle(angle) or angle
+		event.set_character_rotation(13, 0.0, angle, 0.0)
+		vm.wait(9, true)
+	end
+	return angle
+end
+
+--- Brightens or darkens the dungeon as the random-circle outcome is revealed.
+function minigame.fade_random_circle(brighter: boolean)
+	local step = vm.step_fraction()
+	local rate = if brighter then 0.03 else -0.03
+	local site = if brighter then 13 else 19
+	for elapsed = 0.0, 30.0 - step, step do
+		event.set_dungeon_brightness_rate(vm.f32(1.0 + rate * elapsed))
+		vm.wait(site, true)
+	end
 end
 
 --- Shows the message announcing the item and amount won for a fishing tournament rank, choosing the text by rank and whether the amount is one.

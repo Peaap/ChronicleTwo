@@ -215,7 +215,7 @@ local function cutscene_climb_vine()
 				break
 			else
 				step = 11
-				vm.wait(11)
+				vm.wait(11, true)
 			end
 		end
 		event.ready_voice_stream(1)
@@ -225,7 +225,7 @@ local function cutscene_climb_vine()
 				break
 			else
 				step = 12
-				vm.wait(12)
+				vm.wait(12, true)
 			end
 		end
 		event.play_voice_stream(1)
@@ -263,7 +263,7 @@ local function cutscene_climb_vine()
 				break
 			else
 				step = 15
-				vm.wait(15)
+				vm.wait(15, true)
 			end
 		end
 		event.ready_voice_stream(1)
@@ -273,17 +273,18 @@ local function cutscene_climb_vine()
 				break
 			else
 				step = 16
-				vm.wait(16)
+				vm.wait(16, true)
 			end
 		end
 		event.play_voice_stream(1)
 		event.set_function_point_enabled("neba", "nebaanime", 0)
 		event.attach_object_handle_to_map_part_3(28, "neba", "neba3")
-		for var14_i = 0, 59 do
+		local field_step = vm.step_fraction()
+		for var14_i = 0, 60 - field_step, field_step do
 			scale = calc.interpolate(1.0, vm.f32(0.45), var14_i, 60)
 			event.set_object_handle_scale(28, scale, scale, scale)
 			step = 17
-			vm.wait(17)
+			vm.wait(17, true)
 		end
 		event.fade_out_screen(30)
 		step = 18
@@ -670,9 +671,9 @@ local function cutscene_grow_sprout_with_item()
 			event.set_character_model_color(monica_slot, shade, shade, shade, 128.0)
 			event.set_character_model_color(13, shade, shade, shade, 128.0)
 			event.set_character_model_color(3, shade, shade, shade, 128.0)
-			i = i + 1
+			i = i + vm.step_fraction()
 			step = 18
-			vm.wait(18)
+			vm.wait(18, true)
 		end
 		event.set_object_sequence_motion(0, "見上げる", 2)
 		event.queue_object_sequence_next_motion(0, "見上げるL", 4)
@@ -1000,12 +1001,13 @@ local function cutscene_plant_seed_in_swamp()
 		event.set_object_handle_position(10, 280.0, -30.0, -360.0)
 		elapsed_frames = 0.0
 		total_frames = 30.0
+		local field_step = vm.step_fraction()
 		while elapsed_frames < total_frames do
 			scale = calc.interpolate(0.0, 1.0, elapsed_frames, total_frames)
 			event.set_object_handle_scale(10, scale, scale, scale)
-			elapsed_frames = vm.f32(elapsed_frames + 1.0)
+			elapsed_frames += field_step
 			step = 8
-			vm.wait(8)
+			vm.wait(8, true)
 		end
 		event.set_object_handle_scale(10, 1.0, 1.0, 1.0)
 		step = 9
@@ -1343,7 +1345,8 @@ function script.examine_exit()
 		if camera_angle > vm.f32(1.5707964) or camera_angle < vm.f32(-1.5707964) then
 			event.move_camera_sequence(141.62, 78.35, 269.76, player_x, player_y + 30.0, player_z, 90)
 		end
-		for i = 0, 59 do
+		local field_step = vm.step_fraction()
+		for i = 0, 60 - field_step, field_step do
 			do
 				local out1, out2, out3 = event.get_character_position(0)
 				player_x = out1 or player_x
@@ -1352,7 +1355,7 @@ function script.examine_exit()
 			end
 			event.set_camera_sequence_look_at(player_x, player_y + 30.0, player_z)
 			event.set_camera_look_at(player_x, player_y + 30.0, player_z)
-			vm.wait(5)
+			vm.wait(5, true)
 		end
 		event.set_object_sequence_motion(0, "立ち")
 		event.reset_follow_camera(0)

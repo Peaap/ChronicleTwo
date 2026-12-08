@@ -44,7 +44,10 @@ function script.on_start()
 	local trail_start_x: f32 = 0
 	local trail_start_y: f32 = 0
 	local trail_start_z: f32 = 0
-	local frame_count: s32 = 0
+	local step = vm.step_fraction()
+	local launch_step = if step == 1 then 1.0 else 3.0 * (1.0 - (2.0 / 3.0) ^ step)
+	local turn_fraction = if step == 1 then 1.0 / 6.0 else 1.0 - (5.0 / 6.0) ^ step
+	local frame_count = 0
 	local sprite_index: s32 = 0
 	local collision_result: s32 = 0
 	local step_length: f32 = 0
@@ -128,7 +131,7 @@ function script.on_start()
 			previous_z = out3 or previous_z
 		end
 		do
-			local out1, out2, out3 = effect.add_vectors(projectile_x, projectile_y, projectile_z, step_x, step_y, step_z)
+			local out1, out2, out3 = effect.add_vectors(projectile_x, projectile_y, projectile_z, step_x * launch_step, step_y * launch_step, step_z * launch_step)
 			projectile_x = out1 or projectile_x
 			projectile_y = out2 or projectile_y
 			projectile_z = out3 or projectile_z
@@ -157,21 +160,27 @@ function script.on_start()
 			trail_length_y = out2 or trail_length_y
 			trail_length_z = out3 or trail_length_z
 		end
-		effect.spread_sprite_positions(sprite_index, trail_start_x, trail_start_y, trail_start_z, trail_length_x, trail_length_y, trail_length_z, 0.0, 0.0, 0.0, 2)
-		effect.spread_sprite_colors(sprite_index, 128.0, 128.0, 128.0, 128.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 2)
-		effect.ease_sprite_color(sprite_index, 128.0, 128.0, 128.0, 0.0, 6.0, 2)
-		effect.spread_sprite_scales(sprite_index, 1.0 + vm.f32(1.0 * size_boost), 1.0 + vm.f32(1.0 * size_boost), 0.0, -0.04, 0.0, 0.0, 2)
+		local particles_per_step = 2 * step
+		-- The half-step sprite occupies the rear of the authored pair.
+		local rear_sprite = step < 1 and frame_count % 1 == 0
+		effect.spread_sprite_positions(sprite_index, trail_start_x, trail_start_y, trail_start_z, trail_length_x, trail_length_y, trail_length_z, 0.0, 0.0, 0.0, particles_per_step)
+		effect.spread_sprite_colors(sprite_index, 128.0, 128.0, 128.0, if rear_sprite then 127.0 else 128.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, particles_per_step)
+		effect.ease_sprite_color(sprite_index, 128.0, 128.0, 128.0, 0.0, 6.0, particles_per_step)
+		effect.spread_sprite_scales(sprite_index, 1.0 + vm.f32(1.0 * size_boost), 1.0 + vm.f32(1.0 * size_boost) - (if rear_sprite then 0.04 else 0.0), 0.0, -0.04, 0.0, 0.0, particles_per_step)
 		effect.ease_sprite_scale(
 			sprite_index,
 			vm.f32(0.2) + vm.f32(vm.f32(0.2) * size_boost),
 			vm.f32(0.2) + vm.f32(vm.f32(0.2) * size_boost),
 			4.0,
-			2
+			particles_per_step
 		)
-		effect.spread_sprite_rotations(sprite_index, sprite_angle, -0.6, 0.0, 2)
-		sprite_angle = vm.f32(sprite_angle + vm.f32(1.2))
-		sprite_angle = effect.wrap_angle(sprite_angle) or sprite_angle
-		sprite_index = sprite_index + 2
+		local emission_angle = if rear_sprite then sprite_angle - 0.6 else sprite_angle
+		effect.spread_sprite_rotations(sprite_index, emission_angle, -0.6, 0.0, particles_per_step)
+		if (frame_count + step) % 1 == 0 then
+			sprite_angle = vm.f32(sprite_angle + vm.f32(1.2))
+			sprite_angle = effect.wrap_angle(sprite_angle) or sprite_angle
+		end
+		sprite_index = sprite_index + particles_per_step
 		if sprite_index >= 20 then
 			sprite_index = 0
 		end
@@ -183,8 +192,8 @@ function script.on_start()
 			effect.set_effect_value_float(0, size_boost)
 			break
 		else
-			frame_count = frame_count + 1
-			vm.wait()
+			frame_count += step
+			vm.wait(nil, true)
 		end
 	end
 	step_length = 1.0
@@ -226,7 +235,7 @@ function script.on_start()
 			previous_z = out3 or previous_z
 		end
 		do
-			local out1, out2, out3 = effect.add_vectors(projectile_x, projectile_y, projectile_z, step_x, step_y, step_z)
+			local out1, out2, out3 = effect.add_vectors(projectile_x, projectile_y, projectile_z, step_x * step, step_y * step, step_z * step)
 			projectile_x = out1 or projectile_x
 			projectile_y = out2 or projectile_y
 			projectile_z = out3 or projectile_z
@@ -248,12 +257,12 @@ function script.on_start()
 		if is_aligned == 0 then
 			desired_yaw = vm.f32(desired_yaw - heading_yaw)
 			desired_yaw = effect.wrap_angle(desired_yaw) or desired_yaw
-			desired_yaw = vm.f32(desired_yaw / 6.0)
+			desired_yaw = vm.f32(desired_yaw * turn_fraction)
 			heading_yaw = vm.f32(heading_yaw + desired_yaw)
 			heading_yaw = effect.wrap_angle(heading_yaw) or heading_yaw
 			desired_pitch = vm.f32(desired_pitch - heading_pitch)
 			desired_pitch = effect.wrap_angle(desired_pitch) or desired_pitch
-			desired_pitch = vm.f32(desired_pitch / 6.0)
+			desired_pitch = vm.f32(desired_pitch * turn_fraction)
 			heading_pitch = vm.f32(heading_pitch + desired_pitch)
 			heading_pitch = effect.wrap_angle(heading_pitch) or heading_pitch
 		end
@@ -297,21 +306,27 @@ function script.on_start()
 			trail_length_y = out2 or trail_length_y
 			trail_length_z = out3 or trail_length_z
 		end
-		effect.spread_sprite_positions(sprite_index, trail_start_x, trail_start_y, trail_start_z, trail_length_x, trail_length_y, trail_length_z, 0.0, 0.0, 0.0, 2)
-		effect.spread_sprite_colors(sprite_index, 128.0, 128.0, 128.0, 128.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 2)
-		effect.ease_sprite_color(sprite_index, 128.0, 128.0, 128.0, 0.0, 6.0, 2)
-		effect.spread_sprite_scales(sprite_index, 1.0 + vm.f32(1.0 * size_boost), 1.0 + vm.f32(1.0 * size_boost), 0.0, -0.04, 0.0, 0.0, 2)
+		local particles_per_step = 2 * step
+		-- The half-step sprite occupies the rear of the authored pair.
+		local rear_sprite = step < 1 and frame_count % 1 == 0
+		effect.spread_sprite_positions(sprite_index, trail_start_x, trail_start_y, trail_start_z, trail_length_x, trail_length_y, trail_length_z, 0.0, 0.0, 0.0, particles_per_step)
+		effect.spread_sprite_colors(sprite_index, 128.0, 128.0, 128.0, if rear_sprite then 127.0 else 128.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, particles_per_step)
+		effect.ease_sprite_color(sprite_index, 128.0, 128.0, 128.0, 0.0, 6.0, particles_per_step)
+		effect.spread_sprite_scales(sprite_index, 1.0 + vm.f32(1.0 * size_boost), 1.0 + vm.f32(1.0 * size_boost) - (if rear_sprite then 0.04 else 0.0), 0.0, -0.04, 0.0, 0.0, particles_per_step)
 		effect.ease_sprite_scale(
 			sprite_index,
 			vm.f32(0.2) + vm.f32(vm.f32(0.2) * size_boost),
 			vm.f32(0.2) + vm.f32(vm.f32(0.2) * size_boost),
 			4.0,
-			2
+			particles_per_step
 		)
-		effect.spread_sprite_rotations(sprite_index, sprite_angle, -0.6, 0.0, 2)
-		sprite_angle = vm.f32(sprite_angle + vm.f32(1.2))
-		sprite_angle = effect.wrap_angle(sprite_angle) or sprite_angle
-		sprite_index = sprite_index + 2
+		local emission_angle = if rear_sprite then sprite_angle - 0.6 else sprite_angle
+		effect.spread_sprite_rotations(sprite_index, emission_angle, -0.6, 0.0, particles_per_step)
+		if (frame_count + step) % 1 == 0 then
+			sprite_angle = vm.f32(sprite_angle + vm.f32(1.2))
+			sprite_angle = effect.wrap_angle(sprite_angle) or sprite_angle
+		end
+		sprite_index = sprite_index + particles_per_step
 		if sprite_index >= 20 then
 			sprite_index = 0
 		end
@@ -330,16 +345,16 @@ function script.on_start()
 				effect.set_effect_value_float(0, size_boost)
 				break
 			else
-				frame_count = frame_count + 1
-				vm.wait()
+				frame_count += step
+				vm.wait(nil, true)
 			end
 		end
 	end
 	effect.delete_collision_primitive(-1)
 	frame_count = 0
 	while frame_count < 30 do
-		frame_count = frame_count + 1
-		vm.wait()
+		frame_count += step
+		vm.wait(nil, true)
 	end
 end
 

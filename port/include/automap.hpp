@@ -290,7 +290,7 @@ public:
     s16           y{};         /**< Screen Y of the mini map's centre. */
     s16           w{};         /**< Screen width of the mini map. */
     s16           h{};         /**< Screen height of the mini map. */
-    s32           blink_cnt{}; /**< Frame counter that blinks symbols, from 0 to 30. */
+    float         blink_cnt{}; /**< Elapsed authored steps within the symbol blink cycle. */
     s16           large{};     /**< Non-zero while the mini map is shown at its large size. */
     u8            unk_17e[0x2]{};
     /**
@@ -366,7 +366,7 @@ STATIC_ASSERT(sizeof(CMiniMapSymbol) == 0x180);
 class CHealingPoint {
 public:
     s32 enable; /**< Non-zero once the floor has a healing point. */
-    s32 timer;  /**< Frames left until the healing point can heal again. */
+    float timer; /**< Authored steps left until the healing point can heal again. */
 
     /**
      *

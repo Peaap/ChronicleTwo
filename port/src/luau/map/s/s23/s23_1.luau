@@ -83,9 +83,9 @@ local function ask_door_password()
 				event.swing_camera_control_to_angle(camera_angle)
 				event.move_camera_control_with_pad(0)
 				event.step_camera_control()
-				i = i + 1
+				i = i + vm.step_fraction()
 				step = 8
-				vm.wait(8)
+				vm.wait(8, true)
 			end
 			event.reset_follow_camera(0)
 			step = 9

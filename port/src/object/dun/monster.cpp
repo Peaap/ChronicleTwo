@@ -1,4 +1,7 @@
+#include "platform/event_clock.hpp"
+#include "platform/replay_timing.hpp"
 // clang-format off
+#include "platform/native_60.hpp"
 #include "platform/native_config.hpp"
 #include "profile.hpp"
 #include "log/game_output.hpp"
@@ -548,13 +551,13 @@ int CActiveMonster::IsDraw(int alive_only) {
     return true;
 }
 
-void CActiveMonster::CheckStatusAttr() {
+void CActiveMonster::CheckStatusAttr(float elapsed) {
     float pos[4];
     int   old_life = {};
     int   damage = {};
 
     if (status.attr & MONSTER_STATUS_POISON) {
-        status.poison_count++;
+        status.poison_count += elapsed;
 
         if (status.poison_count >= 120) {
             status.poison_count = 0;
@@ -580,11 +583,11 @@ void CActiveMonster::CheckStatusAttr() {
     }
 
     if (status.attr & (MONSTER_STATUS_STOP | MONSTER_STATUS_STONE)) {
-        if (status.grey_time % 45 == 0) {
+        if (std::fmod(status.grey_time, 45.0f) == 0.0f) {
             pallet[0].SetAnim(0x20, 0x20, 0x20, 1, 45, 0);
         }
 
-        status.grey_time--;
+        status.grey_time -= elapsed;
 
         if (status.grey_time <= 0) {
             status.grey_time = 0;
@@ -593,11 +596,11 @@ void CActiveMonster::CheckStatusAttr() {
     }
 
     if (status.attr & MONSTER_STATUS_SLOW) {
-        if (status.slow_time % 45 == 0) {
+        if (std::fmod(status.slow_time, 45.0f) == 0.0f) {
             pallet[0].SetAnim(0xA0, 0x40, 0xA0, 1, 45, 0);
         }
 
-        status.slow_time--;
+        status.slow_time -= elapsed;
 
         if (status.slow_time <= 0) {
             status.slow_time = 0;
@@ -1438,7 +1441,6 @@ void CMonsterMan::DrawShadowActMonster() {
             active_monster->GetEntryObjectPos(1, shadow_position);
             shadow_position[1] -= 20.0f;
             mgSetDropShadowMatrix(shadow_direction, shadow_position, shadow_normal);
-            active_monster->ShadowStep();
             active_monster->DrawShadowDirect();
         }
     }
@@ -2225,6 +2227,10 @@ void CMonsterMan::CheckDamage() {
 
             calcWeaponParamWhp(monster, prim);
 
+            if (replay_timing::Scenario() == "combat" && replay_timing::Elapsed() >= 0) {
+                std::fprintf(stderr, "timing hit %d %d %d %d\n", replay_timing::Elapsed(),
+                             i, static_cast<int>(damage), guard);
+            }
             monster->life -= static_cast<int>(damage);
 
             if (monster->life <= 0) {
@@ -2506,6 +2512,9 @@ void CMonsterMan::MoveUnit(CActiveMonster *monster, CCPoly *poly, int poly_num) 
         sceVu0CopyVector(wanted, toward);
     }
 
+    const float fraction = native60::StepFraction();
+    sceVu0ScaleVectorXYZ(wanted, wanted, fraction);
+
     if (monster->state == ACTIVE_MONSTER_LIVE) {
         if (!(monster->attrib & MONSTER_ATTRIB_NO_BODY_HIT)) {
             CollisionCheck(monster, position, wanted, move);
@@ -2545,6 +2554,7 @@ void CMonsterMan::MoveUnit(CActiveMonster *monster, CCPoly *poly, int poly_num) 
         monster->mons_move_check.landed = 0;
     }
 
+    sceVu0ScaleVectorXYZ(move, move, 1.0f / fraction);
     if (!(monster->attrib & MONSTER_ATTRIB_SET_VELOCITY)) {
         if (monster->mons_move_check.landed != 0) {
             if (monster->catch_state == ACTION_CATCH_THROWN) {
@@ -2588,7 +2598,7 @@ void CMonsterMan::MoveUnit(CActiveMonster *monster, CCPoly *poly, int poly_num) 
                 move[1] *= -0.6f;
             }
         } else {
-            move[1] -= 0.6f;
+            move[1] -= 0.6f * fraction;
 
             if (move[1] <= -3.5f) {
                 move[1] = -3.5f;
@@ -2602,7 +2612,7 @@ void CMonsterMan::MoveUnit(CActiveMonster *monster, CCPoly *poly, int poly_num) 
     }
 
     if (monster->rot_speed != 0.0f) {
-        rotation[1] = mgAngleInterpolate(rotation[1], monster->next_rot, monster->rot_speed, 0);
+        rotation[1] = mgAngleInterpolate(rotation[1], monster->next_rot, monster->rot_speed * fraction, MG_INTERPOLATE_STEP);
 
         if (mgAngleCmp(rotation[1], monster->next_rot, 0.049087387f) == 0) {
             monster->rot_speed = 0.0f;
@@ -2723,7 +2733,8 @@ void CMonsterMan::ThinkHost() {
             continue;
         }
 
-        monster->CheckStatusAttr();
+        const float elapsed = event_clock::StepFraction();
+        monster->CheckStatusAttr(elapsed);
         monster->GetPosition(monster_pos);
         BASE_MONSTER_TBL *tbl = monster->tbl;
         CActionChara     *target = nullptr;
@@ -2844,7 +2855,7 @@ void CMonsterMan::ThinkHost() {
         }
 
         if (monster->state == ACTIVE_MONSTER_DEAD && monster->dead_alpha > 0) {
-            monster->dead_alpha -= 3;
+            monster->dead_alpha = std::max(0.0f, monster->dead_alpha - 3.0f * elapsed);
             monster->alpha = static_cast<float>(monster->dead_alpha) / 128.0f;
             monster->damage_time = 0;
 
@@ -2882,7 +2893,7 @@ void CMonsterMan::ThinkHost() {
         monster->gift_mark.Step();
 
         if (monster->piyori_mark > 0) {
-            monster->piyori_mark--;
+            monster->piyori_mark = std::max(0.0f, monster->piyori_mark - elapsed);
 
             if (monster->piyori_mark <= 0) {
                 monster->piyori_time = 0;
@@ -2890,7 +2901,7 @@ void CMonsterMan::ThinkHost() {
         }
 
         if (monster->gekirin_time > 0) {
-            monster->gekirin_time--;
+            monster->gekirin_time = std::max(0.0f, monster->gekirin_time - elapsed);
 
             if (monster->gekirin_time <= 0) {
                 monster->gekirin = monster->gekirin_num;
@@ -2905,14 +2916,14 @@ void CMonsterMan::ThinkHost() {
 
         if (monster->camera_dist < 4.0f * monster->body_width) {
             if (!(monster->camera_alpha <= 0.0f)) {
-                monster->camera_alpha -= 1.0f / 12.0f;
+                monster->camera_alpha -= event_clock::StepFraction() / 12.0f;
 
                 if (monster->camera_alpha <= 0.0f) {
                     monster->camera_alpha = 0.0f;
                 }
             }
         } else if (monster->camera_alpha < 1.0f) {
-            monster->camera_alpha += 1.0f / 12.0f;
+            monster->camera_alpha += event_clock::StepFraction() / 12.0f;
 
             if (!(monster->camera_alpha < 1.0f)) {
                 monster->camera_alpha = 1.0f;
@@ -2920,7 +2931,7 @@ void CMonsterMan::ThinkHost() {
         }
 
         if (monster->view_state == MONSTER_VIEW_FADE_OUT) {
-            monster->view_alpha -= 0.05f;
+            monster->view_alpha -= 0.05f * event_clock::StepFraction();
 
             if (monster->view_alpha <= 0.0f) {
                 monster->view_alpha = 0.0f;
@@ -2929,7 +2940,7 @@ void CMonsterMan::ThinkHost() {
         }
 
         if (monster->view_state == MONSTER_VIEW_FADE_IN) {
-            monster->view_alpha += 0.05f;
+            monster->view_alpha += 0.05f * event_clock::StepFraction();
 
             if (!(monster->view_alpha < 1.0f)) {
                 monster->view_alpha = 1.0f;
@@ -3024,12 +3035,18 @@ bool CActiveMonster::Copy(CActiveMonster &dest, mgCMemory *memory) try {
             dest.Initialize();
             return false;
         }
-        auto *buffer = reinterpret_cast<u_long128 *>(ArenaBlock(memory, capacity * sizeof(u_long128)));
-        if (buffer == nullptr) {
-            dest.Initialize();
-            return false;
+        const int required = static_cast<int>(capacity);
+        // Reusing a slot for a smaller monster must preserve its available extent.
+        if (memory->stack_size < required || !dc2::memory::ArenaStorageLive(*memory)) {
+            auto *buffer = reinterpret_cast<u_long128 *>(ArenaBlock(memory, capacity * sizeof(u_long128)));
+            if (buffer == nullptr) {
+                dest.Initialize();
+                return false;
+            }
+            // The slot is empty. Drop its old range so the new bind validates against the backing block.
+            memory->stSetBuffer(nullptr, 0);
+            memory->stSetBuffer(buffer, required);
         }
-        memory->stSetBuffer(buffer, static_cast<int>(capacity));
     }
     dest = *this;
     if (!CActionChara::Copy(dest, memory)) {
@@ -3189,15 +3206,19 @@ constexpr int kRetailActiveMonsters = 24;
 constexpr int kRetailPriorityLimit = 5;
 
 int active_monsters = kRetailActiveMonsters;
+MonsterDensity floor_density = MonsterDensity::Normal;
 
 } // namespace
 
 int PortMonsterLatchLimits() {
-    const bool more = ConfigGet().more_monsters;
+    floor_density = ConfigGet().monster_density;
+    const bool more = floor_density != MonsterDensity::Normal;
     active_monsters = dc2::debug::RosterStressEnabled() ? MONSTER_ACTIVE_MAX : more ? MONSTER_MORE_MAX
                                                                                     : kRetailActiveMonsters;
     return dc2::debug::DungeonStressPriorityLimit(more ? MONSTER_MORE_MAX : kRetailPriorityLimit);
 }
+
+MonsterDensity PortMonsterDensity() { return floor_density; }
 
 int PortMonsterActiveLimit() { return active_monsters; }
 

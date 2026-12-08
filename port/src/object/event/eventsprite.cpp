@@ -1,11 +1,16 @@
 #include "common.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <string_view>
 
 #include "actionchara.hpp"
 #include "cameracontrol.hpp"
+#include "event_func.hpp"
+#include "event_sprite_label.hpp"
 #include "eventsprite.hpp"
+#include "mainloop.hpp"
 #include "mg_drawenv.hpp"
 #include "mg_drawprim.hpp"
 #include "mg_frame.hpp"
@@ -15,24 +20,119 @@
 #include "mglib.hpp"
 #include "object.hpp"
 #include "padcontrol.hpp"
+#include "platform/config.hpp"
+#include "platform/event_clock.hpp"
+#include "render/renderer.hpp"
 #include "scene.hpp"
+#include "text/lettering.hpp"
+
+namespace {
+
+struct SpriteLabel {
+    std::string_view name;
+    EventSpriteLabel id;
+    std::string_view text[6];
+};
+
+constexpr SpriteLabel kEventLabels[] = {
+    {"spheda_repaired", EventSpriteLabel::SphedaRepaired,
+     {"時空のひずみ消滅!", "Distortion Repaired!", "Distorsion réparée !", "Verzerrung behoben", "Distorsione Riparata!", "¡Distorsión arreglada!"}},
+    {"spheda_off_course", EventSpriteLabel::SphedaOffCourse,
+     {"Course Out", "Off course", "Hors-limite", "Im Aus", "Fuori Campo", "Fuera"}},
+    {"spheda_map_help", EventSpriteLabel::SphedaMapHelp,
+     {"セレクトボタンでマップ表示", "Press SELECT button for map", "Voir la carte : touche SELECT", "Karte mit SELECT-Taste aufrufen", "Premi il tasto SELECT per la mappa", "Pulsa botón SELECT para mapa"}},
+    {"spheda_clear", EventSpriteLabel::SphedaClear,
+     {"クリア", "Clear", "Effacer", "Geschafft", "Completato", "¡Superado!"}},
+    {"spheda_total_score", EventSpriteLabel::SphedaTotalScore,
+     {"トータルスコア", "Total Score", "Score total", "Gesamtergebnis", "Punteggio totale", "Puntuación"}},
+    {"spheda_points", EventSpriteLabel::SphedaPoints,
+     {"ポイント", "Points", "Point(s)", "Punkte", "Punti", "Puntos"}},
+    {"spheda_plus", EventSpriteLabel::SphedaPlus, {"+", "+", "+", "+", "+", "+"}},
+    {"spheda_nice_shot", EventSpriteLabel::SphedaNiceShot,
+     {"NICE SHOT!", "NICE SHOT!", "JOLI COUP !", "Guter Schlag!", "BEL COLPO!", "¡BUEN TIRO!"}},
+    {"spheda_hole", EventSpriteLabel::SphedaHole,
+     {"第 ホール", "Hole No.", "Trou n°", "Loch-Nr.", "Buca No.", "Hoyo Nº"}},
+    {"dungeon_victory", EventSpriteLabel::DungeonVictory,
+     {"モンスターせん滅!", "All Monsters Defeated!", "Tu as vaincu tous les monstres !",
+      "Alle Monster besiegt!", "Sconfitti tutti i mostri!", "¡Monstruos vencidos!"}},
+};
+
+bool DrawEventLabel(mgCDrawPrim &prim, EventSpriteLabel id, float x, float y, float half_width, float half_height) {
+    if (id == EventSpriteLabel::None || !ConfigGet().font_sharp || LanguageCode < LANG_JAPANESE || LanguageCode > LANG_SPANISH) {
+        return false;
+    }
+    if (!(half_width > 0 && half_height > 0)) {
+        return true;
+    }
+    constexpr dc2::text::LetteringStyle style = {
+        .typeface = dc2::font::Typeface::Title, .rim = 0.8f, .shadow_x = 0.6f, .shadow_y = 0.7f,
+        .shadow_floor = 1.0f, .fill = 246.0f, .dark = {14.0f, 16.0f, 22.0f},
+    };
+    char digit_text[1];
+    std::string_view text;
+    const int digit = static_cast<int>(id) - static_cast<int>(EventSpriteLabel::Digit0);
+    if (digit >= 0 && digit <= 9) {
+        digit_text[0] = static_cast<char>('0' + digit);
+        text = {digit_text, 1};
+    } else {
+        const auto entry = std::ranges::find(kEventLabels, id, &SpriteLabel::id);
+        if (entry == std::end(kEventLabels)) {
+            return false;
+        }
+        text = entry->text[LanguageCode];
+    }
+    const auto mapping = gfx::GetUiMapping(mgPortCurrentTarget());
+    const float max_em = 480.0f / std::max({1.0f, mapping.scale_x, mapping.scale_y});
+    const auto draw = [&](std::string_view line, float baseline, float em) {
+        const float advance = dc2::text::LetteringAdvance(style.typeface, line);
+        if (advance <= 0.0f) {
+            return false;
+        }
+        em = std::min(em, max_em);
+        const float em_x = std::min(em, 1.88f * half_width / advance);
+        return dc2::text::DrawLettering(prim, style, line, x, baseline, em_x, em, 1.0f, 1.0f,
+                                       dc2::text::LetteringAlign::InkCentre);
+    };
+    if (text.empty() || !dc2::text::HasLetteringGlyphs(style.typeface, text)) {
+        return false;
+    }
+    if (LanguageCode == LANG_JAPANESE && (id == EventSpriteLabel::SphedaRepaired || id == EventSpriteLabel::DungeonVictory)) {
+        const bool main = draw(text, y + half_height * 0.05f, half_height * 1.15f);
+        const auto subtitle_text = id == EventSpriteLabel::DungeonVictory ? "Monster annihilation!" : "Gravity hole vanished!";
+        const bool subtitle = draw(subtitle_text, y + half_height * 0.76f, half_height * 0.55f);
+        return main || subtitle;
+    }
+    return draw(text, y + half_height * 0.43f, half_height * 1.50f);
+}
+
+} // namespace
+
+bool SetEventSpriteLabel(int index, const char *name, int digit) {
+    if (index < 0 || index >= EVENT_SPRITE2_NUM || name == nullptr) {
+        return false;
+    }
+    const std::string_view key(name);
+    if (key == "spheda_digit" && digit >= 0 && digit <= 9) {
+        EventSprite2[index].text_label = static_cast<EventSpriteLabel>(static_cast<int>(EventSpriteLabel::Digit0) + digit);
+        return true;
+    }
+    const auto entry = std::ranges::find(kEventLabels, key, &SpriteLabel::name);
+    if (entry == std::end(kEventLabels)) {
+        return false;
+    }
+    EventSprite2[index].text_label = entry->id;
+    return true;
+}
 
 float ParabolicInitialVectorY(float start_y, float end_y, float gravity, float frames) {
     return ((2.0f * (end_y - start_y)) - (frames * (gravity * frames))) / (2.0f * frames);
 }
 
 void CalcPosParabolicJump(float *pos, float *start, float *end, float gravity, float frames, float frame) {
-    float y = start[1];
-    float velocity = ParabolicInitialVectorY(start[1], end[1], gravity, 1.0f + frames);
-
-    for (int i = 0; i < (int) frame; i++) {
-        velocity += gravity;
-        y += velocity;
-    }
-
     float rate = frame / frames;
+    const float velocity = ParabolicInitialVectorY(start[1], end[1], gravity, frames);
     pos[0] = LinerInterpolation(start[0], end[0], rate);
-    pos[1] = y;
+    pos[1] = start[1] + frame * (velocity + 0.5f * gravity * frame);
     pos[2] = LinerInterpolation(start[2], end[2], rate);
     pos[3] = 1.0f;
 }
@@ -78,6 +178,9 @@ void CEventSprite::SetMove(int x, int y, int frames) {
     anime[1] = x;
     anime[2] = y;
     anime[3] = frames;
+    anime_origin[0] = put[0];
+    anime_origin[1] = put[1];
+    anime_elapsed = 0.0f;
 }
 
 void CEventSprite::SetFade(int fade_in, int frames) {
@@ -94,6 +197,8 @@ void CEventSprite::SetFade(int fade_in, int frames) {
     }
 
     anime[2] = frames;
+    anime_origin[0] = color[3];
+    anime_elapsed = 0.0f;
 }
 
 void CEventSprite::SetColor(int r, int g, int b, int a) {
@@ -104,41 +209,24 @@ void CEventSprite::SetColor(int r, int g, int b, int a) {
 }
 
 void CEventSprite::Step() {
-    switch (anime[0]) {
-        case EVENT_SPRITE_ANIME_MOVE:
-            if (anime[3] == 0) {
-                put[0] = anime[1];
-                put[1] = anime[2];
-            }
+    const bool moving = anime[0] == EVENT_SPRITE_ANIME_MOVE;
+    if (!moving && anime[0] != EVENT_SPRITE_ANIME_FADE) {
+        return;
+    }
 
-            if (put[0] == anime[1] && put[1] == anime[2]) {
-                anime[0] = EVENT_SPRITE_ANIME_NONE;
-                anime[1] = -1;
-                anime[2] = -1;
-                anime[3] = -1;
-                return;
-            }
-
-            put[0] = LinerInterpolationI(put[0], anime[1], 1, anime[3] + 1);
-            put[1] = LinerInterpolationI(put[1], anime[2], 1, anime[3] + 1);
-            anime[3] -= 1;
-            break;
-        case EVENT_SPRITE_ANIME_FADE:
-            if (anime[2] <= 0) {
-                color[3] = anime[1];
-            }
-
-            if (color[3] == anime[1]) {
-                anime[0] = EVENT_SPRITE_ANIME_NONE;
-                anime[1] = -1;
-                anime[2] = -1;
-                anime[3] = -1;
-                return;
-            }
-
-            color[3] = LinerInterpolationI(color[3], anime[1], 1, anime[2] + 1);
-            anime[2] -= 1;
-            break;
+    const int frames = moving ? anime[3] : anime[2];
+    anime_elapsed += event_clock::StepFraction();
+    const float progress = frames <= 0 ? 1.0f : std::min(1.0f, anime_elapsed / (static_cast<float>(frames) + 1.0f));
+    const int first = static_cast<int>(std::lerp(anime_origin[0], static_cast<float>(anime[1]), progress));
+    if (moving) {
+        put[0] = first;
+        put[1] = static_cast<int>(std::lerp(anime_origin[1], static_cast<float>(anime[2]), progress));
+    } else {
+        color[3] = first;
+    }
+    if (progress >= 1.0f) {
+        anime[0] = EVENT_SPRITE_ANIME_NONE;
+        anime[1] = anime[2] = anime[3] = -1;
     }
 }
 
@@ -181,6 +269,8 @@ void CEventSprite::Init() {
     memset(get, 0, sizeof(get));
     memset(put, 0, sizeof(put));
     memset(anime, -1, sizeof(anime));
+    anime_origin[0] = anime_origin[1] = 0.0f;
+    anime_elapsed = 0.0f;
 }
 
 int CEventSpriteMother::SetName(int index, char *name) {
@@ -307,6 +397,7 @@ void CEventSprite2::Initialize() {
     scale_y = 1.0f;
     scale_x = 1.0f;
     rot_z = 0;
+    text_label = EventSpriteLabel::None;
 }
 
 void CEventSprite2::SetDrawFlag(int draw_flag) {
@@ -335,6 +426,7 @@ void CEventSprite2::SetUvSize(int u, int v, int width, int height) {
     uv_y = v;
     uv_w = width;
     uv_h = height;
+    text_label = EventSpriteLabel::None;
 }
 
 void CEventSprite2::SetScale(float scale_x, float scale_y) {
@@ -451,6 +543,11 @@ void CEventSprite2::Draw() {
                 prim.End();
             } else {
                 prim.Begin(MG_PRIM_SPRITE);
+                prim.Color(color);
+                if (DrawEventLabel(prim, text_label, pos[0], pos[1], width, height)) {
+                    prim.End();
+                    break;
+                }
 
                 if (texture != nullptr) {
                     prim.Texture(texture);

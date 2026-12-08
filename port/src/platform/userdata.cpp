@@ -18,7 +18,9 @@
 #include "menucommon.hpp"
 #include "monster.hpp"
 #include "npccfg.hpp"
+#include "object/menu/inventory_browser.hpp"
 #include "pal_timing.hpp"
+#include "platform/event_clock.hpp"
 #include "quest.hpp"
 #include "savedata.hpp"
 #include "scene.hpp"
@@ -2463,6 +2465,7 @@ int CFishingTournament::CalcTopWeight() {
 }
 
 void CUserDataManager::Initialize() {
+    inventory_browser::ResetAcquisitions(*this);
     // Gives the initial health capacity of the two human characters.
     static float lifetbl[2] = {32.0f, 48.0f};
 
@@ -3001,6 +3004,13 @@ int CUserDataManager::SetCharaStatusAttirbute(int chara_no, unsigned int attr, i
 
 int CUserDataManager::SetCharaStatusAttirbuteVol(int chara_no, unsigned int attr, int value) {
     int result = SetCharaStatusAttirbute(chara_no, attr, CHARA_STATUS_ATTR_MODE_ADD);
+    auto *battle = this == GetUserDataMan() ? GetBattleCharaInfo() : nullptr;
+
+    const auto reset_fraction = [battle, chara_no](int index) {
+        if (battle != nullptr) {
+            battle->status_fraction[chara_no][index] = 0.0f;
+        }
+    };
 
     if (chara_no == USER_CHARA_MAX || chara_no == USER_CHARA_MONICA) {
         CHARA_DATA *chara = &chara_data[USER_CHARA_MONICA];
@@ -3011,18 +3021,22 @@ int CUserDataManager::SetCharaStatusAttirbuteVol(int chara_no, unsigned int attr
 
         if (attr & CHARA_STATUS_POWER) {
             chara->status_time[0] = value;
+            reset_fraction(0);
         }
 
         if (attr & CHARA_STATUS_SLOW) {
             chara->status_time[1] = value;
+            reset_fraction(1);
         }
 
         if (attr & CHARA_STATUS_STOP) {
             chara->status_time[2] = value;
+            reset_fraction(2);
         }
 
         if (attr & CHARA_STATUS_STONE) {
             chara->status_time[3] = value;
+            reset_fraction(3);
         }
     }
 
@@ -3031,14 +3045,17 @@ int CUserDataManager::SetCharaStatusAttirbuteVol(int chara_no, unsigned int attr
 
         if (attr & CHARA_STATUS_SLOW) {
             robot->status_time[0] = value;
+            reset_fraction(1);
         }
 
         if (attr & CHARA_STATUS_STOP) {
             robot->status_time[1] = value;
+            reset_fraction(2);
         }
 
         if (attr & CHARA_STATUS_STONE) {
             robot->status_time[2] = value;
+            reset_fraction(3);
         }
     }
 
@@ -3048,6 +3065,9 @@ int CUserDataManager::SetCharaStatusAttirbuteVol(int chara_no, unsigned int attr
         if (badge != nullptr) {
             if (attr & CHARA_STATUS_POWER) {
                 badge->power_time = value;
+                if (battle != nullptr) {
+                    battle->monster_power_fraction[badge - monster_box.monster] = 0.0f;
+                }
             }
 
             if (attr & CHARA_STATUS_POISON) {
@@ -4126,6 +4146,9 @@ int CUserDataManager::GetItemNotOver(int item_no, int num) {
         }
     }
 
+    if (added > 0) {
+        inventory_browser::RecordAcquisition(*this, item_no);
+    }
     return added;
 }
 
@@ -4167,7 +4190,9 @@ int CUserDataManager::GetOverItem(int item_no, int count) {
             }
 
             if (target != nullptr) {
-                CopyGameData(target, item_no);
+                if (CopyGameData(target, item_no) != 0) {
+                    inventory_browser::RecordAcquisition(*this, item_no);
+                }
                 GetCostume(item_no);
                 placed++;
                 target = nullptr;
@@ -5271,7 +5296,7 @@ int CBattleCharaInfo::StatusParamStep(int *poison_damage) {
         return 0;
     }
 
-    GetUserDataMan()->GetCharaDataPtr(USER_CHARA_MONICA);
+    const float elapsed = event_clock::StepFraction();
     result = 0;
     attr = GetAttr();
 
@@ -5280,7 +5305,7 @@ int CBattleCharaInfo::StatusParamStep(int *poison_damage) {
     }
 
     if ((weapon_param[0].special & WEAPON_SPECIAL_REGENERATE_HP) || (weapon_param[1].special & WEAPON_SPECIAL_REGENERATE_HP)) {
-        regen_count++;
+        regen_count += elapsed;
 
         if (regen_count >= PAL_TIMING(125, 150)) {
             hp->AddPoint(1.0f);
@@ -5289,7 +5314,7 @@ int CBattleCharaInfo::StatusParamStep(int *poison_damage) {
     }
 
     if (attr & CHARA_STATUS_POISON) {
-        poison_count++;
+        poison_count = std::min(poison_count + elapsed, static_cast<float>(PAL_TIMING(100, 120)));
 
         if (poison_count >= PAL_TIMING(100, 120)) {
             COMMON_GAGE *gauge = hp;
@@ -5319,67 +5344,42 @@ int CBattleCharaInfo::StatusParamStep(int *poison_damage) {
         }
     }
 
-    if (attr & CHARA_STATUS_POWER) {
-        if (chara_type == BATTLE_CHARA_HUMAN) {
-            chara_data.human->status_time[0]--;
+    const auto step_status = [&](int flag, s16 &remaining, float &fraction) {
+        if (!(attr & flag)) {
+            fraction = 0.0f;
+            return;
+        }
 
-            if (chara_data.human->status_time[0] <= 0) {
-                SetAttr(CHARA_STATUS_POWER, CHARA_STATUS_ATTR_MODE_CLEAR);
-                chara_data.human->status_time[0] = 0;
+        fraction += elapsed;
+        const int whole = static_cast<int>(fraction);
+        fraction -= whole;
+        remaining = std::max(0, remaining - whole);
+        if (remaining == 0) {
+            fraction = 0.0f;
+            SetAttr(flag, CHARA_STATUS_ATTR_MODE_CLEAR);
+            if (flag == CHARA_STATUS_POWER) {
                 RefreshParamater();
             }
-        } else if (chara_type == BATTLE_CHARA_MONSTER) {
-            if (chara_data.monster != nullptr) {
-                chara_data.monster->power_time--;
-
-                if (chara_data.monster->power_time <= 0) {
-                    SetAttr(CHARA_STATUS_POWER, CHARA_STATUS_ATTR_MODE_CLEAR);
-                    chara_data.monster->power_time = 0;
-                    RefreshParamater();
-                }
-            }
         }
-    }
+    };
 
-    if (attr & CHARA_STATUS_SLOW) {
-        if (chara_type == BATTLE_CHARA_HUMAN) {
-            chara_data.human->status_time[1]--;
-
-            if (chara_data.human->status_time[1] <= 0) {
-                SetAttr(CHARA_STATUS_SLOW, CHARA_STATUS_ATTR_MODE_CLEAR);
-            }
-        } else if (chara_type == BATTLE_CHARA_ROBO) {
-            chara_data.robo->status_time[0]--;
-
-            if (chara_data.robo->status_time[0] <= 0) {
-                SetAttr(CHARA_STATUS_SLOW, CHARA_STATUS_ATTR_MODE_CLEAR);
-            }
-        }
-    }
-
-    if (attr & CHARA_STATUS_STOP) {
-        if (chara_type == BATTLE_CHARA_HUMAN) {
-            chara_data.human->status_time[2]--;
-
-            if (chara_data.human->status_time[2] <= 0) {
-                SetAttr(CHARA_STATUS_STOP, CHARA_STATUS_ATTR_MODE_CLEAR);
-            }
-        } else if (chara_type == BATTLE_CHARA_ROBO) {
-            chara_data.robo->status_time[1]--;
-
-            if (chara_data.robo->status_time[1] <= 0) {
-                SetAttr(CHARA_STATUS_STOP, CHARA_STATUS_ATTR_MODE_CLEAR);
-            }
-        }
-    }
-
-    if (attr & CHARA_STATUS_STONE) {
-        if (chara_type == BATTLE_CHARA_HUMAN) {
-            chara_data.human->status_time[3]--;
-
-            if (chara_data.human->status_time[3] <= 0) {
-                SetAttr(CHARA_STATUS_STONE, CHARA_STATUS_ATTR_MODE_CLEAR);
-            }
+    if (chara_type == BATTLE_CHARA_HUMAN && chr_no >= USER_CHARA_MAX && chr_no < USER_CHARA_ROBO && chara_data.human != nullptr) {
+        auto &fraction = status_fraction[chr_no];
+        auto &status = chara_data.human->status_time;
+        step_status(CHARA_STATUS_POWER, status[0], fraction[0]);
+        step_status(CHARA_STATUS_SLOW, status[1], fraction[1]);
+        step_status(CHARA_STATUS_STOP, status[2], fraction[2]);
+        step_status(CHARA_STATUS_STONE, status[3], fraction[3]);
+    } else if (chara_type == BATTLE_CHARA_ROBO && chara_data.robo != nullptr) {
+        auto &fraction = status_fraction[USER_CHARA_ROBO];
+        auto &status = chara_data.robo->status_time;
+        step_status(CHARA_STATUS_SLOW, status[0], fraction[1]);
+        step_status(CHARA_STATUS_STOP, status[1], fraction[2]);
+    } else if ((attr & CHARA_STATUS_POWER) && chara_type == BATTLE_CHARA_MONSTER && chara_data.monster != nullptr) {
+        auto *user = GetUserDataMan();
+        if (user != nullptr && user->GetMonsterBajjiDataPtrMosId(user->monster_id) == chara_data.monster) {
+            auto *badge = chara_data.monster;
+            step_status(CHARA_STATUS_POWER, badge->power_time, monster_power_fraction[badge - user->monster_box.monster]);
         }
     }
 
@@ -5387,6 +5387,7 @@ int CBattleCharaInfo::StatusParamStep(int *poison_damage) {
 }
 
 void CBattleCharaInfo::Step() {
+    const float elapsed = event_clock::StepFraction();
     if (hp != nullptr) {
         if (disp_hp < 0.0f) {
             return;
@@ -5404,20 +5405,13 @@ void CBattleCharaInfo::Step() {
 
                 break;
             case USER_CHARA_ROBO:
-                hp->now -= robo_hp_drain;
-                disp_hp -= robo_hp_drain;
-
-                if (hp->now <= 0.0f) {
-                    hp->now = 0.0f;
-                    disp_hp = 0.0f;
-                }
+                hp->now = std::max(0.0f, hp->now - robo_hp_drain * elapsed);
+                disp_hp = hp->now == 0.0f ? 0.0f : std::max(0.0f, disp_hp - robo_hp_drain * elapsed);
 
                 break;
             case USER_CHARA_MONSTER:
-                chara_data.monster->hp.now -= monster_hp_drain;
-
-                if (chara_data.monster->hp.now <= 0.0f) {
-                    chara_data.monster->hp.now = 0.0f;
+                if (auto *badge = chara_data.monster) {
+                    badge->hp.now = std::max(0.0f, badge->hp.now - monster_hp_drain * elapsed);
                 }
 
                 break;
@@ -5439,7 +5433,8 @@ void CBattleCharaInfo::Step() {
                 }
             }
 
-            disp_hp += step;
+            const float next = disp_hp + step * elapsed;
+            disp_hp = step > 0 ? std::min(hp->now, next) : std::max(hp->now, next);
 
             if (disp_hp < 0.0f) {
                 disp_hp = 0.0f;

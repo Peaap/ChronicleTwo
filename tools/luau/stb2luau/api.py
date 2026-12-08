@@ -206,6 +206,11 @@ def _namespace(kind: dict) -> str:
             lines.append(f"\t{name}: {_unsuffixed(retyped)},")
             for signature in retyped:
                 lines.append(f"\t{name}_{signature['argc']}: {_function(signature)},")
+    if kind["namespace"] == "event":
+        lines += [
+            "\t--- Assigns semantic text to an event sprite. The texture rectangle supplies its bitmap fallback.",
+            "\tset_event_sprite_label: (sprite: s32, label: string, value: s32?) -> (),",
+        ]
     lines += [f"\t{EXT_DOC}", f"\t{EXT}", "}"]
     return "\n".join(lines) + "\n"
 
@@ -221,8 +226,11 @@ def _types() -> str:
         "}",
         "-- Machine state the host owns: whether the running script is skipping, the skip end, and the item the use item menu wrote.",
         "declare vmhost: {",
+        "\tauthored_tick: () -> boolean,",
         "\tskipping: () -> boolean,",
         "\tskip_end: () -> boolean,",
+        "\tstep_fraction: () -> number,",
+        "\tdialogue_auto_delay: (window: number, finished_voice: boolean) -> number?,",
         "\tused_item: () -> number?,",
         "}",
     ]

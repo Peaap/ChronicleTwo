@@ -139,7 +139,7 @@ local function fight_target_in_range()
 	local target_distance: f32 = 0
 	local priority: s32 = 0
 	while true do
-		timer.wait_frame()
+		timer.wait_frame(0)
 		monster.get_life()
 		reaction.watch_transformation_floating()
 		target_distance = sense.get_horizontal_target_distance(target_distance)
@@ -229,7 +229,7 @@ function script.on_status_hit()
 	has_status_ailment = 1
 	while has_status_ailment ~= 0 do
 		has_status_ailment = monster.get_status_ailments(40) or has_status_ailment
-		vm.wait()
+		vm.wait(nil, true)
 	end
 	monster.set_motion("立ち")
 	state.do_nothing()
@@ -319,7 +319,7 @@ function script.on_caught()
 	state.stop_flying_and_reset_motion()
 	monster.set_motion("じたばた", -1, 4)
 	while true do
-		timer.wait_frame()
+		timer.wait_frame(0)
 	end
 	timer.wait_forever()
 end
@@ -353,7 +353,7 @@ function script.on_stun()
 		if height < 10.0 then
 			break
 		else
-			timer.wait_frame()
+			timer.wait_frame(0)
 			is_motion_finished = monster.is_motion_finished() or is_motion_finished
 			if is_motion_finished ~= 0 then
 				break
@@ -366,7 +366,7 @@ function script.on_stun()
 		if height < 10.0 then
 			break
 		else
-			timer.wait_frame()
+			timer.wait_frame(0)
 			is_motion_finished = monster.is_motion_finished() or is_motion_finished
 			if is_motion_finished ~= 0 then
 				break
@@ -376,14 +376,14 @@ function script.on_stun()
 	monster.set_monster_attributes(4, 1)
 	monster.set_monster_attributes(8, 1)
 	ground_height = sense.get_ground_height(ground_height)
-	timer.wait_frame()
+	timer.wait_frame(0)
 	do
 		local out1, _, out3 = monster.get_position_3()
 		pos_x = out1 or pos_x
 		pos_z = out3 or pos_z
 	end
 	monster.set_position(pos_x, ground_height + 10.0, pos_z)
-	timer.wait_frame()
+	timer.wait_frame(0)
 	reaction.stun_until_recovered()
 end
 

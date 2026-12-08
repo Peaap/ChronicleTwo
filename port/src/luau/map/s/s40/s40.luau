@@ -100,8 +100,8 @@ local function play_noon_battleship_flyover()
 		end
 		event.set_object_handle_position(2, ship_x, ship_y, ship_z)
 		event.set_object_handle_rotation(2, ship_pitch, 2.3561945, ship_roll)
-		frame = frame + 1
-		vm.wait(1)
+		frame = frame + vm.step_fraction()
+		vm.wait(1, true)
 	end
 	wait.for_frame_count(150)
 	event.delete_character_extension_packs(0)

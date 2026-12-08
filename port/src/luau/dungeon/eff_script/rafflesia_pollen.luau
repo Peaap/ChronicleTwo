@@ -22,7 +22,6 @@ function script.on_start()
 	local ring_z: f32 = 0
 	local value_2: f32 = 0
 	local color_delta_4: f32 = 0
-	local value_3: f32 = 0
 	local color_w: f32 = 0
 	effect.allocate_sprites_1(50)
 	effect.set_sprite_texture("b02maphousi01")
@@ -48,26 +47,30 @@ function script.on_start()
 		index = index + 1
 	end
 	color_delta_4 = 1.0
-	index = 0
-	while index < 160 do
-		value_3 = effect.get_random_number(0.04) or value_3
-		effect.offset_sprite_rotation(0, value_3, 25)
-		value_3 = effect.get_random_number(0.04) or value_3
-		effect.offset_sprite_rotation(25, -value_3, 25)
-		effect.offset_sprite_color(0, 0.0, 0.0, 0.0, color_delta_4, 50)
+	local step = vm.step_fraction()
+	local elapsed = 0
+	local rotation_a, rotation_b = 0, 0
+	while elapsed < 160 do
+		if elapsed % 1 == 0 then
+			rotation_a = effect.get_random_number(0.04) or rotation_a
+			rotation_b = effect.get_random_number(0.04) or rotation_b
+		end
+		effect.offset_sprite_rotation(0, rotation_a * step, 25)
+		effect.offset_sprite_rotation(25, -rotation_b * step, 25)
+		effect.offset_sprite_color(0, 0.0, 0.0, 0.0, color_delta_4 * step, 50)
 		do
 			local _, _, _, out4 = effect.get_sprite_color(0)
 			color_w = out4 or color_w
 		end
-		if color_w > 80.0 then
+		if (elapsed + step) % 1 == 0 and color_w > 80.0 then
 			color_delta_4 = -color_delta_4
 		end
-		if vm.imod(index, 12) == 0 then
+		if elapsed % 12 == 0 then
 			effect.create_effect_1("ラフレシア花粉サブ")
 			effect.set_effect_first_work_vector(268.802, 758.472, -322.002)
 		end
-		index = index + 1
-		vm.wait()
+		elapsed += step
+		vm.wait(nil, true)
 	end
 end
 

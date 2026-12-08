@@ -189,9 +189,11 @@ local function play_buggy_chase_opening()
 		event.rotate_object_sequence_eased(3, 0.0, -0.46, 0.0, 6, 0, 1.0)
 		event.rotate_object_sequence_eased(3, 0.0, 0.46, 0.0, 10, 0, 1.0)
 		event.rotate_object_sequence_eased(3, 0.0, 0.0, 0.0, 10, 0, 1.0)
-		angle = 0.0
 		step_count = 0
+		local elapsed = vm.step_fraction()
+		local sway_per_frame = vm.f32(0.15707964)
 		while step_count < 40 do
+			angle = vm.f32(step_count * sway_per_frame)
 			do
 				local out1, out2, out3 = event.get_character_position(34)
 				buggy_x = out1 or buggy_x
@@ -200,11 +202,9 @@ local function play_buggy_chase_opening()
 			end
 			buggy_x = vm.f32(vm.f32(vm.sin(angle) * 30.0) + 240.0)
 			event.set_character_position(34, buggy_x, buggy_y, buggy_z)
-			angle = vm.f32(angle + vm.f32(0.15707964))
-			angle = event.wrap_angle(angle) or angle
-			step_count = step_count + 1
+			step_count += elapsed
 			at = 8
-			vm.wait(8)
+			vm.wait(8, true)
 		end
 		event.set_camera_sequence_position(235.72, 76.51, -605.47)
 		event.set_camera_sequence_look_at(235.07, 76.26, -631.38)
@@ -435,22 +435,17 @@ local function play_buggy_chase_opening()
 		event.set_event_sprite_draw_pass(0, 1)
 		event.set_object_sequence_color(9, 128, 128, 128, 128, 30)
 		step_count = 0
-		train_scale = 6.0
-		shrink_speed = 0.0
 		shrink_acceleration = vm.f32(0.01)
-		while true do
-			train_scale = vm.f32(train_scale - shrink_speed)
-			shrink_speed = vm.f32(shrink_speed + shrink_acceleration)
-			if train_scale < 1.0 then
-				event.set_object_sequence_scale(9, 1.0, 1.0, 1.0)
-				break
-			else
-				event.set_object_sequence_scale(9, train_scale, train_scale, train_scale)
-				step_count = vm.i32(step_count + 1)
-				at = 38
-				vm.wait(38)
-			end
+		-- The authored contraction clamps to scale 1 at its 32nd step.
+		while step_count < 32 do
+			local contraction = shrink_acceleration * step_count * (step_count + 1.0) * 0.5
+			train_scale = vm.f32(math.max(6.0 - contraction, 1.0))
+			event.set_object_sequence_scale(9, train_scale, train_scale, train_scale)
+			step_count += elapsed
+			at = 38
+			vm.wait(38, true)
 		end
+		event.set_object_sequence_scale(9, 1.0, 1.0, 1.0)
 		at = 39
 		wait.for_frame_count(vm.i32(70 - step_count))
 		event.fade_out_screen(10)
@@ -1323,7 +1318,7 @@ local function play_monica_fire_magic_scene()
 			event.set_effect_first_vector(pos_x, pos_y, pos_z)
 			event.set_effect_target(36)
 			at = 64
-			vm.wait(64)
+			wait.for_frame_count(0)
 			event.finish_effect(32, result)
 			at = 65
 			wait.for_frame_count(12)
@@ -1343,7 +1338,7 @@ local function play_monica_fire_magic_scene()
 			event.set_effect_first_vector(pos_x, pos_y, pos_z)
 			event.set_effect_target(36)
 			at = 66
-			vm.wait(66)
+			wait.for_frame_count(0)
 			event.finish_effect(32, result)
 			at = 67
 			wait.for_frame_count(12)

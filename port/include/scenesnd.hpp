@@ -4,6 +4,7 @@
 
 #include <libvu0.h>
 
+#include <cmath>
 #include <cstddef>
 #include <limits>
 #include <optional>
@@ -157,7 +158,7 @@ struct DNG_BATTLE_AREA {
     u32                  pause_flag;   /**< Flags of the dungeon systems paused by events and menus. */
     u16                  floor_status; /**< Status flags of the current floor, set and read by event scripts. */
     u8                   unk_e[0x2];
-    s32                  timer;              /**< Frames counted since the dungeon timer was last reset. */
+    float                timer;              /**< Authored steps since the dungeon timer was last reset. */
     CDngFloorManager     floor_manager;      /**< Floor data of the current dungeon. */
     char                 map_name[0x20];     /**< Name of the dungeon map file loaded. */
     SYSTEM_SCRIPT_INFO   script;             /**< Event the dungeon is to run. */
@@ -169,14 +170,13 @@ struct DNG_BATTLE_AREA {
     s32                  camera_mode;     /**< Camera behaviour. @see DNG_CAMERA_MODE */
     s32                  boss_map;        /**< Non-zero on a boss floor, where the mini map symbols are hidden. */
     s32                  battle_clear;    /**< Non-zero after a dungeon battle area has been cleared. */
-    u8                   unk_60[0x4];
+    float                player_ripple_time;
     u32                  minimap_reveal; /**< MINIMAP_REVEAL flags set by floor items for the rest of the floor. */
-    u8                   unk_68[0x4];
+    float                monster_ripple_time;
     float                bright_rate; /**< Scale applied to the colours the dungeon is drawn with. */
     float                quake_power; /**< Strength of the running camera quake. */
     float                quake_step;  /**< Amount quake_power falls by in one frame. */
-    s16                  quake_count; /**< Frames left in the running camera quake. */
-    u8                   unk_7a[0x2];
+    float                quake_count; /**< Authored steps left in the running camera quake. */
     CTreasureBoxManager *treasure_box;     /**< Treasure boxes of the current floor, or NULL. */
     BattleEffectMan     *battle_effect;    /**< Battle effects of the dungeon. */
     s32                  battle_bgm_state; /**< Step of the battle music change on entering and leaving a fight. */
@@ -190,6 +190,17 @@ struct DNG_BATTLE_AREA {
     s16                  lock_on_mode; /**< Lock-on behaviour. @see DNG_LOCK_ON_MODE */
     s32                  free_texb;    /**< First texture block left free after the dungeon's own textures. */
     u8                   unk_a4[0x4];
+
+    static bool WaterRippleDue(float &phase, float elapsed) {
+        constexpr float interval = 10.0f;
+        phase += elapsed;
+        if (phase < interval) {
+            return false;
+        }
+
+        phase -= interval;
+        return true;
+    }
 
     void SetStatusBar(int show, float speed) {
         statusbar_show_old = statusbar_show;
@@ -205,14 +216,9 @@ struct DNG_BATTLE_AREA {
     }
 
     void ApplyQuake(float *value) {
-        float *power = &quake_power;
-
-        if (quake_count > 0) {
-            if (quake_count % 2) {
-                *value += *power;
-            } else {
-                *value -= *power;
-            }
+        if (quake_count > 0.0f) {
+            // The authored quake alternates between peaks. Its half-step is the zero crossing.
+            *value -= quake_power * std::cos(PI * quake_count);
         }
     }
 
@@ -1766,7 +1772,7 @@ public:
      * @address 0x2ABE30
      * @size 0x5BC
      */
-    void StepSnd();
+    void StepSnd(float elapsed_steps = 1.0f);
 
     /**
      *

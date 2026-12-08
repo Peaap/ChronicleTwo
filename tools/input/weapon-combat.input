@@ -1,0 +1,63 @@
+# Chapter four. Fire and swing before opening Items.
+40 l1
+55 l1 cross
+64 l1
+92
+140 cross
+147
+300 triangle
+306
+430 cross
+436
+680 cross
+686
+# Build up the Battle Wrench in the first bag slot into the True Battle Wrench.
+730 down
+736
+760 down
+766
+790 down
+796
+820 down
+826
+850 down
+856
+910 cross
+916
+1050 down
+1056
+1110 cross
+1116
+1220 left
+1226
+1270 cross
+1276
+# Dismiss the result, equip the upgraded wrench from the bag, and resume.
+1620 cross
+1626
+1710 circle
+1716
+1810 right
+1816
+1850 up
+1856
+1880 up
+1886
+1910 cross
+1916
+2010 cross
+2016
+2160 circle
+2166
+2240 circle
+2246
+# Fire, swing, and hold the Switch Pro B position (Cross) through the charge.
+2290 l1
+2310 l1 cross
+2326 l1
+2350
+# Give Max time to recover from the seeded enemy hit before the swing.
+2460 cross
+2466
+2535 cross
+2630

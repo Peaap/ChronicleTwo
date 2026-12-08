@@ -268,6 +268,7 @@ local function walk_ahead_and_hint_at_cave()
 	event.turn_object_sequence_toward(0, target_x, target_y, target_z, 10)
 	event.set_object_sequence_motion(0, "歩き")
 	frame = 0
+	local camera_step = vm.step_fraction()
 	while frame < 30 do
 		do
 			local out1, out2, out3 = event.get_character_position(0)
@@ -277,8 +278,8 @@ local function walk_ahead_and_hint_at_cave()
 		end
 		y = vm.f32(y + 30.0)
 		event.set_camera_look_at(x, y, z)
-		frame = frame + 1
-		vm.wait(1)
+		frame += camera_step
+		vm.wait(1, true)
 	end
 	event.set_object_sequence_motion(0, "立ち")
 	event.set_message_window_mode(0, 1)
@@ -340,6 +341,7 @@ local function confirm_leave_area_64()
 			event.turn_object_sequence_toward(0, target_x, target_y, target_z, 10)
 			event.set_object_sequence_motion(0, "歩き")
 			i = 0
+			local camera_step = vm.step_fraction()
 			while i < 30 do
 				do
 					local out1, out2, out3 = event.get_character_position(0)
@@ -349,9 +351,9 @@ local function confirm_leave_area_64()
 				end
 				y = vm.f32(y + 30.0)
 				event.set_camera_look_at(x, y, z)
-				i = i + 1
+				i += camera_step
 				progress = 4
-				vm.wait(4)
+				vm.wait(4, true)
 			end
 		end
 		return 0
@@ -431,6 +433,7 @@ local function confirm_leave_area_75()
 			event.turn_object_sequence_toward(0, target_x, target_y, target_z, 10)
 			event.set_object_sequence_motion(0, "歩き")
 			i = 0
+			local camera_step = vm.step_fraction()
 			while i < 30 do
 				do
 					local out1, out2, out3 = event.get_character_position(0)
@@ -440,9 +443,9 @@ local function confirm_leave_area_75()
 				end
 				y = vm.f32(y + 30.0)
 				event.set_camera_look_at(x, y, z)
-				i = i + 1
+				i += camera_step
 				progress = 4
-				vm.wait(4)
+				vm.wait(4, true)
 			end
 		end
 		return 0
@@ -516,6 +519,7 @@ local function confirm_leave_area_83()
 			event.turn_object_sequence_toward(0, target_x, target_y, target_z, 10)
 			event.set_object_sequence_motion(0, "歩き")
 			i = 0
+			local camera_step = vm.step_fraction()
 			while i < 30 do
 				do
 					local out1, out2, out3 = event.get_character_position(0)
@@ -525,9 +529,9 @@ local function confirm_leave_area_83()
 				end
 				y = vm.f32(y + 30.0)
 				event.set_camera_look_at(x, y, z)
-				i = i + 1
+				i += camera_step
 				progress = 4
-				vm.wait(4)
+				vm.wait(4, true)
 			end
 		end
 		return 0

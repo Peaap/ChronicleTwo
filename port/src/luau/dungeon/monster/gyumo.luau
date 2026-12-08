@@ -206,7 +206,7 @@ local function engage_target()
 	local priority: s32 = 0
 	local gekirin: s32 = 0
 	while true do
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 		behavior.try_face_transformed_player_speed_5()
 		target_distance = monster.get_target_distance() or target_distance
 		if target_distance > 270.0 then
@@ -447,7 +447,7 @@ local function act_when_no_rage_hits_left()
 	local gekirin: s32 = 0
 	monster.get_life_int()
 	while true do
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 		gekirin = vm.float_bits(monster.get_rage_hits_left()) or gekirin
 		if gekirin > 0 then
 			return
@@ -560,7 +560,7 @@ function script.on_status_hit()
 	ailment_flags = 1
 	while ailment_flags ~= 0 do
 		ailment_flags = monster.get_status_ailments(40) or ailment_flags
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 	end
 	monster.set_motion("立ち")
 	state.do_nothing()

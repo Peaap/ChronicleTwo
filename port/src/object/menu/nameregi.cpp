@@ -1,4 +1,5 @@
 #include "common.h"
+#include "asset_directory.hpp"
 
 #include <algorithm>
 #include <array>
@@ -6,6 +7,7 @@
 #include <cstddef>
 #include <cstring>
 #include <memory>
+#include <span>
 #include <string>
 
 #include "dataread.hpp"
@@ -26,12 +28,14 @@
 #include "mglib.hpp"
 #include "nameregi.hpp"
 #include "nd_meswin.hpp"
+#include "platform/config.hpp"
 #include "platform/input.hpp"
 #include "snd_mngr.hpp"
 #include "storage/password.hpp"
 #include "stubs/nameregi.hpp"
 #include "sysmes.hpp"
 #include "text/bounded.hpp"
+#include "text/lettering.hpp"
 #include "userdata.hpp"
 
 /**
@@ -2329,6 +2333,123 @@ int ConvertNameRegiBaseBoardTable(int index) {
     return result;
 }
 
+namespace {
+
+enum class EntryLabel { Letters, Symbols, Default, Delete, Insert, Backspace, Confirm, Katakana, Hiragana, Kanji };
+
+constexpr std::string_view kEntryLabels[6][10] = {
+    {"英数", "記号", "デフォルト", "DEL.", "INS.", "BS.", "決定", "カタカナ", "ひらがな", "漢字"},
+    {"Letters", "Symbols", "Default", "DEL.", "INS.", "BS.", "OK"},
+    {"Lettres", "Symboles", "Défaut", "SUPP.", "INSÉR :", "RET. :", "OK"},
+    {"Buchstaben", "Zeichen", "Standard", "Entfernen", "Einfügen", "RÜCK.", "O.K."},
+    {"Lettere", "Simboli", "Predefinito", "CANC.", "INS.", "IND.", "OK"},
+    {"Letras", "Símbolos", "Predet.", "BORRAR", "AÑADIR", "BÁSICO", "ACEPTAR"},
+};
+
+struct EntryInk {
+    int left, top, right, bottom;
+    int clean_column;
+    int baseline;
+    EntryLabel label;
+};
+
+// Ink bounds in the upper board. Clean columns sample each button's original vertical shading.
+constexpr EntryInk kPalBoardInk[] = {
+    {29, 22, 142, 41, 30, 36, EntryLabel::Letters},
+    {114, 48, 187, 68, 115, 64, EntryLabel::Delete},
+    {159, 22, 272, 41, 160, 36, EntryLabel::Symbols},
+    {200, 48, 273, 68, 201, 64, EntryLabel::Insert},
+    {286, 22, 360, 41, 286, 36, EntryLabel::Default},
+    {286, 48, 359, 68, 287, 64, EntryLabel::Backspace},
+    {376, 34, 454, 56, 377, 50, EntryLabel::Confirm},
+};
+constexpr EntryInk kJapaneseBoardInk[] = {
+    {29, 22, 102, 41, 29, 37, EntryLabel::Katakana},
+    {114, 48, 159, 68, 116, 65, EntryLabel::Backspace},
+    {114, 22, 189, 41, 114, 37, EntryLabel::Hiragana},
+    {170, 48, 213, 68, 172, 65, EntryLabel::Delete},
+    {201, 22, 240, 41, 201, 37, EntryLabel::Letters},
+    {226, 48, 268, 68, 228, 65, EntryLabel::Insert},
+    {253, 22, 291, 41, 253, 37, EntryLabel::Symbols},
+    {304, 22, 359, 41, 306, 37, EntryLabel::Kanji},
+    {376, 33, 454, 56, 378, 51, EntryLabel::Confirm},
+};
+
+constexpr dc2::text::LetteringStyle kEntryStyle = {
+    .typeface = dc2::font::Typeface::Menu, .rim = 0.55f, .shadow_x = 0.65f, .shadow_y = 0.8f,
+    .shadow_floor = 0.8f, .fill = 232.0f, .dark = {16.0f, 11.0f, 9.0f},
+};
+
+std::string_view EntryText(EntryLabel label) {
+    return kEntryLabels[LanguageCode][static_cast<int>(label)];
+}
+
+void DrawNameEntryPlate(mgCDrawPrim &prim, mgRect<int> put, mgRect<int> source,
+                        std::span<const EntryInk> labels, BoardColor tint) {
+    if (!ConfigGet().font_sharp || LanguageCode < LANG_JAPANESE || LanguageCode > LANG_SPANISH ||
+        std::ranges::any_of(labels, [](const EntryInk &ink) {
+            return !dc2::text::HasLetteringGlyphs(kEntryStyle.typeface, EntryText(ink.label));
+        })) {
+        PrimQuad(NameRegiTex1, put, source, tint.a, tint.r, tint.g, tint.b);
+        return;
+    }
+
+    SetSpriteEnv(&prim, MENU_SPRITE_ENV_TEXTURE);
+    prim.Begin(MG_PRIM_SPRITE);
+    prim.Texture(NameRegiTex1);
+    prim.Color(tint.r, tint.g, tint.b, tint.a);
+    const int offset_x = put.left - source.left;
+    const int offset_y = put.top - source.top;
+    const auto slice = [&](int x, int y, int width, int height, int src_x, int src_width) {
+        if (width > 0) {
+            PrimQuad_i_(&prim, {x + offset_x, y + offset_y, width, height}, {src_x, y, src_width, height});
+        }
+    };
+
+    // Split at the ink boundaries. Every piece of plate art is drawn once, including the tinted shadow pass.
+    const int right = source.left + source.right;
+    const int bottom = source.top + source.bottom;
+    for (int y = source.top; y < bottom;) {
+        int next_y = bottom;
+        for (const auto &ink : labels) {
+            if (ink.top > y) next_y = std::min(next_y, ink.top);
+            if (ink.bottom > y) next_y = std::min(next_y, ink.bottom);
+        }
+        int x = source.left;
+        for (const auto &ink : labels) {
+            if (ink.top <= y && y < ink.bottom) {
+                slice(x, y, ink.left - x, next_y - y, x, ink.left - x);
+                slice(ink.left, y, ink.right - ink.left, next_y - y, ink.clean_column, 1);
+                x = ink.right;
+            }
+        }
+        slice(x, y, right - x, next_y - y, x, right - x);
+        y = next_y;
+    }
+
+    for (const auto &ink : labels) {
+        const auto text = EntryText(ink.label);
+        constexpr float em = 16.0f;
+        const float em_x = std::min(em, (ink.right - ink.left - 2.0f) / dc2::text::LetteringAdvance(kEntryStyle.typeface, text));
+        dc2::text::DrawLettering(prim, kEntryStyle, text, offset_x + (ink.left + ink.right) * 0.5f,
+                                 offset_y + static_cast<float>(ink.baseline), em_x, em, 1.0f, 1.0f,
+                                 dc2::text::LetteringAlign::InkCentre);
+    }
+    prim.End();
+}
+
+void DrawNameEntryButton(mgCDrawPrim &prim, int x, int y, mgRect<int> source, EntryLabel label) {
+    if (source.right <= 10 || source.bottom <= 8) {
+        return;
+    }
+    const int right = source.left + source.right;
+    const EntryInk ink{source.left + 5, source.top + 4, right - 5, source.top + source.bottom - 4,
+                       right - 5, source.top + 19, label};
+    DrawNameEntryPlate(prim, {x, y, source.right, source.bottom}, source, std::span(&ink, 1), {128, 128, 128, 128});
+}
+
+} // namespace
+
 void CNameRegiMenu::DrawBaseBoard() {
     mgRect<int>  tile;
     mgRect<int>  put_rect;
@@ -2366,7 +2487,13 @@ void CNameRegiMenu::DrawBaseBoard() {
             do {
                 tex_rect.Set(0, tex_y, 0x1E0, get_Htable_1806[part]);
                 put_rect.Set(put_x, put_y, 0x1E0, board_heights[part]);
-                PrimQuad(NameRegiTex1, put_rect, tex_rect, colt_1808[pass].a, colt_1808[pass].r, colt_1808[pass].g, colt_1808[pass].b);
+                if (part == 0) {
+                    const auto labels = LanguageCode == LANG_JAPANESE ? std::span<const EntryInk>(kJapaneseBoardInk) :
+                                                                      std::span<const EntryInk>(kPalBoardInk);
+                    DrawNameEntryPlate(*prim, put_rect, tex_rect, labels, colt_1808[pass]);
+                } else {
+                    PrimQuad(NameRegiTex1, put_rect, tex_rect, colt_1808[pass].a, colt_1808[pass].r, colt_1808[pass].g, colt_1808[pass].b);
+                }
                 put_y += board_heights[part];
                 tex_y += get_Htable_1806[part];
                 part++;
@@ -2387,11 +2514,13 @@ void CNameRegiMenu::DrawBaseBoard() {
         }
 
         mode_tex.Set(mode_rect->x, mode_rect->y, mode_rect->w, mode_rect->h);
-        PrimQuad(NameRegiTex1, static_cast<float>(mode_pos->x + 0x10), static_cast<float>(mode_pos->y + 0xA6), mode_tex, 0x80, 0x80, 0x80, 0x80);
+        constexpr EntryLabel modes[] = {EntryLabel::Letters, EntryLabel::Hiragana, EntryLabel::Katakana, EntryLabel::Kanji, EntryLabel::Symbols};
+        DrawNameEntryButton(*prim, mode_pos->x + 0x10, mode_pos->y + 0xA6, mode_tex, modes[font_mode]);
 
         if (LanguageCode <= 0) {
             extra_tex.Set(0x58, 0x144, 0x58, 0x1E);
-            PrimQuad(NameRegiTex1, static_cast<float>(nameregist_baseboard_upper_table[LanguageCode][10].x + 0x10), static_cast<float>(nameregist_baseboard_upper_table[LanguageCode][10].y + 0xA6), extra_tex, 0x80, 0x80, 0x80, 0x80);
+            const auto &extra = nameregist_baseboard_upper_table[LanguageCode][10];
+            DrawNameEntryButton(*prim, extra.x + 0x10, extra.y + 0xA6, extra_tex, EntryLabel::Hiragana);
         }
 
         int button = 5;
@@ -2401,7 +2530,12 @@ void CNameRegiMenu::DrawBaseBoard() {
                 BoardPoint *button_pos = &nameregist_baseboard_upper_table[LanguageCode][button];
                 BoardRect  *button_rect = &tex_commtbl_1822[LanguageCode][button - 5];
                 button_tex.Set(button_rect->x, button_rect->y, button_rect->w, button_rect->h);
-                PrimQuad(NameRegiTex1, static_cast<float>(button_pos->x + 0x10), static_cast<float>(button_pos->y + 0xA6), button_tex, 0x80, 0x80, 0x80, 0x80);
+                if (button >= 7) {
+                    constexpr EntryLabel commands[] = {EntryLabel::Backspace, EntryLabel::Delete, EntryLabel::Insert, EntryLabel::Default};
+                    DrawNameEntryButton(*prim, button_pos->x + 0x10, button_pos->y + 0xA6, button_tex, commands[button - 7]);
+                } else {
+                    PrimQuad(NameRegiTex1, static_cast<float>(button_pos->x + 0x10), static_cast<float>(button_pos->y + 0xA6), button_tex, 0x80, 0x80, 0x80, 0x80);
+                }
                 button_flash[button]--;
             }
 

@@ -36,7 +36,10 @@ function script.on_start()
 	local previous_x: f32 = 0
 	local previous_y: f32 = 0
 	local previous_z: f32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local target_yaw_step = if step == 1 then 1.0 / 6.0 else 1.0 - (5.0 / 6.0) ^ step
+	local target_pitch_step = if step == 1 then 1.0 / 6.0 else 1.0 - (5.0 / 6.0) ^ step
+	local frame = 0
 	local damage: s32 = 0
 	local target_pitch: f32 = 0
 	local target_yaw: f32 = 0
@@ -137,7 +140,7 @@ function script.on_start()
 			previous_z = out3 or previous_z
 		end
 		do
-			local out1, out2, out3 = effect.add_vectors(bolt_x, bolt_y, bolt_z, velocity_x, velocity_y, velocity_z)
+			local out1, out2, out3 = effect.add_vectors(bolt_x, bolt_y, bolt_z, velocity_x * step, velocity_y * step, velocity_z * step)
 			bolt_x = out1 or bolt_x
 			bolt_y = out2 or bolt_y
 			bolt_z = out3 or bolt_z
@@ -157,12 +160,12 @@ function script.on_start()
 		if is_facing_target == 0 then
 			target_pitch = vm.f32(target_pitch - pitch)
 			target_pitch = effect.wrap_angle(target_pitch) or target_pitch
-			target_pitch = vm.f32(target_pitch / 6.0)
+			target_pitch = vm.f32(target_pitch * target_pitch_step)
 			pitch = vm.f32(pitch + target_pitch)
 			pitch = effect.wrap_angle(pitch) or pitch
 			target_yaw = vm.f32(target_yaw - yaw)
 			target_yaw = effect.wrap_angle(target_yaw) or target_yaw
-			target_yaw = vm.f32(target_yaw / 6.0)
+			target_yaw = vm.f32(target_yaw * target_yaw_step)
 			yaw = vm.f32(yaw + target_yaw)
 			yaw = effect.wrap_angle(yaw) or yaw
 		end
@@ -207,49 +210,52 @@ function script.on_start()
 		effect.set_sprite_color(0, 128.0, 128.0, 128.0, 128.0, 4)
 		effect.ease_sprite_color(0, 128.0, 128.0, 128.0, 0.0, 4.0, 4)
 		effect.spread_sprite_scales(0, 1.5 + vm.f32(1.5 * power), 1.5 + vm.f32(1.5 * power), 0.1, 0.1, 0.0, 0.0, 4)
-		effect.set_sprite_blend_mode(sprite_base_index, 2, 2)
-		effect.set_sprite_texture_rect(sprite_base_index, 0.0, 0.0, 64.0, 64.0, 2)
-		effect.spread_sprite_positions(sprite_base_index, center_x, center_y, center_z, half_step_x, half_step_y, half_step_z, 0.0, 0.0, 0.0, 2)
-		effect.set_sprite_color(sprite_base_index, 128.0, 128.0, 128.0, 128.0, 2)
-		effect.ease_sprite_color(sprite_base_index, 128.0, 128.0, 128.0, 0.0, 4.0, 2)
-		effect.set_sprite_scale(sprite_base_index, 1.0 + vm.f32(1.0 * power), 1.0 + vm.f32(1.0 * power), 2)
-		effect.set_sprite_blend_mode(sprite_base_index + 2, 3, 2)
-		effect.set_sprite_texture_rect(sprite_base_index + 2, 64.0, 64.0, 64.0, 64.0, 2)
-		do
-			local out1, out2, out3 = effect.scale_vector(half_step_x, half_step_y, half_step_z, 2.0)
-			half_step_x = out1 or half_step_x
-			half_step_y = out2 or half_step_y
-			half_step_z = out3 or half_step_z
+		if (frame + step) % 1 == 0 then
+			effect.set_sprite_blend_mode(sprite_base_index, 2, 2)
+			effect.set_sprite_texture_rect(sprite_base_index, 0.0, 0.0, 64.0, 64.0, 2)
+			effect.spread_sprite_positions(sprite_base_index, center_x, center_y, center_z, half_step_x, half_step_y, half_step_z, 0.0, 0.0, 0.0, 2)
+			effect.set_sprite_color(sprite_base_index, 128.0, 128.0, 128.0, 128.0, 2)
+			effect.ease_sprite_color(sprite_base_index, 128.0, 128.0, 128.0, 0.0, 4.0, 2)
+			effect.set_sprite_scale(sprite_base_index, 1.0 + vm.f32(1.0 * power), 1.0 + vm.f32(1.0 * power), 2)
+			effect.set_sprite_blend_mode(sprite_base_index + 2, 3, 2)
+			effect.set_sprite_texture_rect(sprite_base_index + 2, 64.0, 64.0, 64.0, 64.0, 2)
+			do
+				local out1, out2, out3 = effect.scale_vector(half_step_x, half_step_y, half_step_z, 2.0)
+				half_step_x = out1 or half_step_x
+				half_step_y = out2 or half_step_y
+				half_step_z = out3 or half_step_z
+			end
+			do
+				local out1, out2, out3 = effect.add_vectors(center_x, center_y, center_z, half_step_x, half_step_y, half_step_z)
+				center_x = out1 or center_x
+				center_y = out2 or center_y
+				center_z = out3 or center_z
+			end
+			effect.spread_sprite_positions(sprite_base_index + 2, center_x, center_y, center_z, half_step_x, half_step_y, half_step_z, 0.0, 0.0, 0.0, 2)
+			effect.set_sprite_color(sprite_base_index + 2, 128.0, 128.0, 128.0, 32.0, 2)
+			effect.ease_sprite_color(sprite_base_index + 2, 128.0, 128.0, 128.0, 0.0, 4.0, 2)
+			effect.set_sprite_scale(sprite_base_index + 2, 1.0 + vm.f32(1.0 * power), 1.0 + vm.f32(1.0 * power), 2)
+			for sprite_offset = 0, 3 do
+				spark_velocity_x = effect.get_random_number(3.1415927) or spark_velocity_x
+				spark_velocity_x = vm.f32(vm.f32(spark_velocity_x + 2.0) + vm.f32(2.0 * power))
+				effect.ease_sprite_scale(sprite_base_index + sprite_offset, spark_velocity_x, spark_velocity_x, 4.0)
+				spark_velocity_x = effect.get_random_number(6.2831855) or spark_velocity_x
+				spark_velocity_x = vm.f32(spark_velocity_x - vm.f32(3.1415927))
+				effect.set_sprite_rotation(sprite_base_index + sprite_offset, spark_velocity_x)
+				spark_velocity_x = effect.get_random_number(1.0 + vm.f32(1.0 * power)) or spark_velocity_x
+				spark_velocity_x = vm.f32(spark_velocity_x - vm.f32(vm.f32(1.0 + vm.f32(1.0 * power)) / 2.0))
+				spark_velocity_y = effect.get_random_number(1.0 + vm.f32(1.0 * power)) or spark_velocity_y
+				spark_velocity_y = vm.f32(spark_velocity_y - vm.f32(vm.f32(1.0 + vm.f32(1.0 * power)) / 2.0))
+				spark_velocity_z = effect.get_random_number(1.0 + vm.f32(1.0 * power)) or spark_velocity_z
+				spark_velocity_z = vm.f32(spark_velocity_z - vm.f32(vm.f32(1.0 + vm.f32(1.0 * power)) / 2.0))
+				effect.set_sprite_velocity(sprite_base_index + sprite_offset, spark_velocity_x, spark_velocity_y, spark_velocity_z)
+			end
+			sprite_base_index = sprite_base_index + 4
+			if sprite_base_index >= 52 then
+				sprite_base_index = 4
+			end
 		end
-		do
-			local out1, out2, out3 = effect.add_vectors(center_x, center_y, center_z, half_step_x, half_step_y, half_step_z)
-			center_x = out1 or center_x
-			center_y = out2 or center_y
-			center_z = out3 or center_z
-		end
-		effect.spread_sprite_positions(sprite_base_index + 2, center_x, center_y, center_z, half_step_x, half_step_y, half_step_z, 0.0, 0.0, 0.0, 2)
-		effect.set_sprite_color(sprite_base_index + 2, 128.0, 128.0, 128.0, 32.0, 2)
-		effect.ease_sprite_color(sprite_base_index + 2, 128.0, 128.0, 128.0, 0.0, 4.0, 2)
-		effect.set_sprite_scale(sprite_base_index + 2, 1.0 + vm.f32(1.0 * power), 1.0 + vm.f32(1.0 * power), 2)
-		for sprite_offset = 0, 3 do
-			spark_velocity_x = effect.get_random_number(3.1415927) or spark_velocity_x
-			spark_velocity_x = vm.f32(vm.f32(spark_velocity_x + 2.0) + vm.f32(2.0 * power))
-			effect.ease_sprite_scale(sprite_base_index + sprite_offset, spark_velocity_x, spark_velocity_x, 4.0)
-			spark_velocity_x = effect.get_random_number(6.2831855) or spark_velocity_x
-			spark_velocity_x = vm.f32(spark_velocity_x - vm.f32(3.1415927))
-			effect.set_sprite_rotation(sprite_base_index + sprite_offset, spark_velocity_x)
-			spark_velocity_x = effect.get_random_number(1.0 + vm.f32(1.0 * power)) or spark_velocity_x
-			spark_velocity_x = vm.f32(spark_velocity_x - vm.f32(vm.f32(1.0 + vm.f32(1.0 * power)) / 2.0))
-			spark_velocity_y = effect.get_random_number(1.0 + vm.f32(1.0 * power)) or spark_velocity_y
-			spark_velocity_y = vm.f32(spark_velocity_y - vm.f32(vm.f32(1.0 + vm.f32(1.0 * power)) / 2.0))
-			spark_velocity_z = effect.get_random_number(1.0 + vm.f32(1.0 * power)) or spark_velocity_z
-			spark_velocity_z = vm.f32(spark_velocity_z - vm.f32(vm.f32(1.0 + vm.f32(1.0 * power)) / 2.0))
-			effect.set_sprite_velocity(sprite_base_index + sprite_offset, spark_velocity_x, spark_velocity_y, spark_velocity_z)
-		end
-		sprite_base_index = sprite_base_index + 4
-		if sprite_base_index >= 52 then
-			sprite_base_index = 4
-		end
+
 		do
 			local _, _, _, out4 = effect.get_intersection_point_11(4, previous_x, previous_y, previous_z, bolt_x, bolt_y, bolt_z)
 			hit_result = out4 or hit_result
@@ -260,7 +266,7 @@ function script.on_start()
 			effect.set_effect_value_float(0, power)
 			break
 		else
-			if frame > 10 then
+			if frame >= 11 then
 				effect.set_collision_primitive_shape(bolt_x, bolt_y, bolt_z, 10.0)
 				hit_result = effect.get_collision_primitive_hit_count() or hit_result
 				if hit_result > 0 then
@@ -270,15 +276,15 @@ function script.on_start()
 					break
 				end
 			end
-			frame = frame + 1
-			vm.wait()
+			frame += step
+			vm.wait(nil, true)
 		end
 	end
 	effect.delete_collision_primitive(-1)
 	frame = 0
 	while frame < 20 do
-		frame = frame + 1
-		vm.wait()
+		frame += step
+		vm.wait(nil, true)
 	end
 end
 

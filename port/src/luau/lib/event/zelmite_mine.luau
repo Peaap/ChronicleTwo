@@ -106,8 +106,8 @@ function zelmite_mine.open_automap_door()
 		event.swing_camera_control_to_angle(camera_angle)
 		event.move_camera_control_with_pad(0)
 		event.step_camera_control()
-		index = index + 1
-		vm.wait(1)
+		index = index + vm.step_fraction()
+		vm.wait(1, true)
 	end
 	object.wait_until_done(0)
 	event.attach_object_handle_to_map_part_3(0, door_parts, "d07da05a-a")

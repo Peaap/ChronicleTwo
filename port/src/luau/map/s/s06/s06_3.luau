@@ -114,7 +114,7 @@ local function show_ridepod_tutorial(sound_bank: any)
 	event.set_object_sequence_rotation(1, 0.0, 1.65, 0.0)
 	event.set_object_sequence_motion(1, "立ち（スティーブ）", 4)
 	wait.frames(30)
-	previous_window_mode = event.get_message_window_frame() or previous_window_mode
+	previous_window_mode = event.get_message_window_frame(0) or previous_window_mode
 	event.set_message_window_mode(0, 8)
 	event.open_message_window_2(
 		0,

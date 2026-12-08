@@ -1,15 +1,19 @@
 // clang-format off
 #include "platform/native_config.hpp"
+#include "asset_directory.hpp"
 #include "memory/tracked_copy.hpp"
 #include "log/game_output.hpp"
 // clang-format on
 
 #include "common.h"
+#include "platform/event_clock.hpp"
+#include "platform/replay_timing.hpp"
 #include "mw_runtime.h"
 
 #include <eekernel.h>
 #include <libvu0.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
@@ -41,6 +45,7 @@
 #include "object.hpp"
 #include "padcontrol.hpp"
 #include "platform/arena.hpp"
+#include "platform/config.hpp"
 #include "savedata.hpp"
 #include "scene.hpp"
 #include "sceneload.hpp"
@@ -50,6 +55,8 @@
 #include "snd_mngr.hpp"
 #include "subgame.hpp"
 #include "text/bounded.hpp"
+#include "text/lettering.hpp"
+#include "text/menu_label.hpp"
 
 /**
  *
@@ -449,7 +456,7 @@ static int fgLoopStep;
  * Frames elapsed during fishing initialization.
  *
  */
-static int fgLoopCnt;
+static float fgLoopCnt;
 
 /**
  *
@@ -512,7 +519,7 @@ static int UkiMode;
  * Frames remaining in the float or lure waiting state.
  *
  */
-static int UkiModeCnt;
+static float UkiModeCnt;
 
 /**
  *
@@ -610,7 +617,7 @@ static float FishMinLen;
  * Frames elapsed during the fish battle.
  *
  */
-static int BattleCount;
+static float BattleCount;
 
 /**
  *
@@ -631,21 +638,21 @@ static int RodStatus;
  * Frames remaining in the rod action state.
  *
  */
-static int RodStatusCnt;
+static float RodStatusCnt;
 
 /**
  *
  * Recent player rod actions.
  *
  */
-static int ActionCount;
+static float ActionCount;
 
 /**
  *
  * Frames until recent rod actions begin to decay.
  *
  */
-static int ActionDecCount;
+static float ActionDecCount;
 
 /**
  *
@@ -659,14 +666,14 @@ static int RetCode;
  * Frames remaining for the hit banner.
  *
  */
-static int DrawHit;
+static float DrawHit;
 
 /**
  *
  * Frames remaining for the catch banner.
  *
  */
-static int DrawCongra;
+static float DrawCongra;
 
 /**
  *
@@ -680,7 +687,7 @@ static int BgmReadFlag;
  * Frames before the fish battle music starts.
  *
  */
-static int BattleBgmCnt;
+static float BattleBgmCnt;
 
 /**
  *
@@ -727,7 +734,7 @@ static int CastStep;
  * Frames elapsed during the current casting stage.
  *
  */
-static int CastCount;
+static float CastCount;
 
 /**
  *
@@ -741,7 +748,7 @@ static int CastTime;
  * Frames remaining in the casting character motion.
  *
  */
-static int CastMotionCnt;
+static float CastMotionCnt;
 
 /**
  *
@@ -783,7 +790,7 @@ static int FalseStep2;
  * Frames remaining in the failure or success motion.
  *
  */
-static int FalseMotionCount;
+static float FalseMotionCount;
 
 /**
  *
@@ -1616,9 +1623,10 @@ int sgExitFishing(SubGameInfo *info) {
 int sgLoopFishing(SubGameInfo *info) {
     CScene      *scene = info->scene;
     CCharacter2 *chara = scene->GetCharacter(scene->player_chara);
+    const float step = event_clock::StepFraction();
 
     if (fgLoopMode == 0) {
-        fgLoopCnt++;
+        fgLoopCnt += step;
         CharaControl(scene, nullptr);
 
         switch (fgLoopStep) {
@@ -1718,23 +1726,31 @@ int sgLoopFishing(SubGameInfo *info) {
         sgSetMenuOpenEnableFlag(1);
     }
 
-    DrawHit--;
-
-    if (DrawHit < 0) {
-        DrawHit = 0;
-    }
-
-    DrawCongra--;
-
-    if (DrawCongra < 0) {
-        DrawCongra = 0;
-    }
+    DrawHit = std::max(0.0f, DrawHit - step);
+    DrawCongra = std::max(0.0f, DrawCongra - step);
 
     if (RetCode != 0) {
         sgExitFishing(info);
     }
 
     return RetCode;
+}
+
+static bool PlaceFishingReplayAtPalmBrinksCanal(CScene *scene) {
+    auto *player = scene->GetCharacter(scene->player_chara);
+    auto *camera = scene->GetCamera(scene->active_camera);
+    float bank[4]{-947.0f, 18.0f, 158.0f, 1.0f};
+    float cast[4]{-947.0f, 18.0f, -2.0f, 1.0f};
+    if (scene->GetMainMapNo() != 10 || player == nullptr ||
+        camera == nullptr || camera->Iam() != CAMERA_KIND_CONTROL ||
+        !CheckCasting(scene, bank, cast)) {
+        return false;
+    }
+    player->SetPosition(bank);
+    player->SetRotation(0.0f, PI, 0.0f);
+    player->UpdatePosition();
+    static_cast<CCameraControl *>(camera)->SetAngle(0.0f);
+    return true;
 }
 
 int sgLoopFishing2(SubGameInfo *info) {
@@ -1750,9 +1766,29 @@ int sgLoopFishing2(SubGameInfo *info) {
     }
 
     scene = info->scene;
+    const auto scenario = replay_timing::Scenario();
+    const bool trace_fishing = scenario == "fishing" || scenario == "fishing-bite";
+    if (trace_fishing && replay_timing::Elapsed() < 0) {
+        if (!PlaceFishingReplayAtPalmBrinksCanal(scene)) {
+            std::fprintf(stderr, "timing fishing-bank-unavailable 0\n");
+        }
+        replay_timing::Ready();
+    }
     MainChara->UpdatePosition();
     UkiRod->CObjectFrame::frame->SetReference(RodHand);
     RodStep(scene, poly_buffer);
+    if (trace_fishing) {
+        float hook[4]{}, previous_hook[4]{};
+        GetHariPos(hook, previous_hook);
+        if (auto *player = scene->GetCharacter(scene->player_chara)) {
+            float position[4]{}, rotation[4]{};
+            player->GetPosition(position);
+            player->GetRotation(rotation);
+            std::fprintf(stderr, "timing fishing %d %d %.3f %.3f %.3f %.5f %.3f %.3f %.3f %d %.2f %d %d\n",
+                         replay_timing::Elapsed(), int(CharaMode), position[0], position[1], position[2],
+                         rotation[1], hook[0], hook[1], hook[2], UkiMode, UkiModeCnt, FishData.fish_no, LocalEsaNo);
+        }
+    }
 
     if (CharaMode == FISHING_CHARA_MODE_FALSE || CharaMode == FISHING_CHARA_MODE_SUCCESS) {
         chara = scene->GetCharacter(scene->player_chara);
@@ -1875,14 +1911,89 @@ int sgDrawFishing(SubGameInfo *info) {
  *
  */
 void DrawNumber(mgCDrawPrim *prim, int digit, int x, int y) {
-
-    int tex_u = 0;
-    tex_u += digit * 12;
+    if (dc2::text::DrawMenuDigit(*prim, {x, y, 12, 14}, digit)) {
+        return;
+    }
+    const int tex_u = digit * 12;
     prim->TextureCrd(tex_u, 0x72);
     prim->Vertex(x, y, 0);
     prim->TextureCrd(tex_u + 12, 0x80);
     prim->Vertex(x + 12, y + 14, 0);
 }
+
+namespace {
+constexpr dc2::text::LetteringStyle kFishingGaugeText{
+    .typeface = dc2::font::Typeface::Menu, .rim = 0.4f, .shadow_x = 0.35f, .shadow_y = 0.4f,
+    .shadow_floor = 0.85f, .fill = 245.0f, .dark = {12.0f, 12.0f, 15.0f},
+};
+
+struct FishingGaugeLabels {
+    std::string_view length, danger, safety;
+};
+
+const FishingGaugeLabels *FishingLabels() {
+    constexpr static FishingGaugeLabels labels[] = {
+        {"LENGTH", "DANGER", "SAFETY"}, {"LONGUEUR", "DANGER", "OK"}, {"LÄNGE", "GEFÄHRLICH", "SICHER"},
+        {"DISTANZA", "PERICOLO", "OK"}, {"LONGITUD", "PELIGRO", "SEGURIDAD"},
+    };
+    const int language = LanguageCode == LANG_JAPANESE ? 0 : LanguageCode - LANG_ENGLISH;
+    return language >= 0 && language < static_cast<int>(std::size(labels)) ? &labels[language] : nullptr;
+}
+
+void DrawFishingGaugeLabel(mgCDrawPrim &prim, std::string_view text, float x, float baseline, float width) {
+    constexpr float em = 10.0f;
+    const float advance = dc2::text::LetteringAdvance(kFishingGaugeText.typeface, text);
+    const float em_x = advance > 0.0f ? std::min(em, width / advance) : em;
+    dc2::text::DrawLettering(prim, kFishingGaugeText, text, x, baseline, em_x, em, 1.0f, 1.0f,
+                            dc2::text::LetteringAlign::InkCentre);
+}
+
+bool DrawFishingLengthBoard(mgCDrawPrim &prim, int top) {
+    const auto *labels = FishingLabels();
+    if (!ConfigGet().font_sharp || labels == nullptr ||
+        !dc2::text::HasLetteringGlyphs(kFishingGaugeText.typeface, labels->length) ||
+        !dc2::text::HasLetteringGlyphs(kFishingGaugeText.typeface, ".m")) {
+        return false;
+    }
+    const auto slice = [&](int x, int y, int w, int h, int u, int tw) {
+        prim.TextureCrd(u, y + 0x34);
+        prim.Vertex(0x146 + x, top + y, 0);
+        prim.TextureCrd(u + tw, y + 0x34 + h);
+        prim.Vertex(0x146 + x + w, top + y + h, 0);
+    };
+    // The word to the left is separate from the plate. Its decimal point and unit sit on the plate's flat center.
+    slice(0, 0, 168, 18, 0, 168);
+    slice(0, 31, 168, 23, 0, 168);
+    slice(56, 18, 28, 13, 56, 28);
+    slice(84, 18, 35, 13, 97, 1);
+    slice(119, 18, 49, 13, 119, 49);
+    DrawFishingGaugeLabel(prim, labels->length, 354.0f, top + 29.0f, 54.0f);
+    DrawFishingGaugeLabel(prim, ".", 417.0f, top + 31.0f, 5.0f);
+    DrawFishingGaugeLabel(prim, "m", 436.0f, top + 29.0f, 12.0f);
+    return true;
+}
+
+bool DrawFishingBanner(mgCDrawPrim &prim, bool hit) {
+    constexpr std::string_view congratulations[] = {
+        "Congratulations!", "Félicitations !", "Glückwunsch!", "Congratulazioni!", "¡Enhorabuena!",
+    };
+    constexpr std::string_view hits[] = {"HIT!", "TOUCHE !", "ANGEBISSEN!", "Preso!", "¡Bien!"};
+    const int language = LanguageCode == LANG_JAPANESE ? 0 : LanguageCode - LANG_ENGLISH;
+    if (!ConfigGet().font_sharp || language < 0 || language >= static_cast<int>(std::size(hits))) {
+        return false;
+    }
+    static constexpr dc2::text::LetteringStyle style{
+        .typeface = dc2::font::Typeface::Menu, .rim = 1.0f, .shadow_x = 0.75f, .shadow_y = 1.0f,
+        .shadow_floor = 0.85f, .fill = 245.0f, .dark = {12.0f, 12.0f, 15.0f},
+    };
+    const auto text = hit ? hits[language] : congratulations[language];
+    const float em = hit ? 46.0f : 35.0f;
+    const float width = dc2::text::LetteringAdvance(style.typeface, text);
+    const float em_x = width > 0 ? std::min(em, 252.0f / width) : em;
+    return dc2::text::DrawLettering(prim, style, text, 256.0f, hit ? 226.0f : 220.0f, em_x, em, 1.0f, 1.0f,
+                                   dc2::text::LetteringAlign::InkCentre);
+}
+} // namespace
 
 int sgSystemDrawFishing(SubGameInfo *info) {
     CScene     *scene = {};
@@ -1950,10 +2061,12 @@ int sgSystemDrawFishing(SubGameInfo *info) {
         prim.Begin(MG_PRIM_SPRITE);
         prim.Color(0x80, 0x80, 0x80, 0x80);
         prim.Texture(system_texture);
-        prim.TextureCrd(0, 0x34);
-        prim.Vertex(0x146, top, 0);
-        prim.TextureCrd(0xA8, 0x6A);
-        prim.Vertex(0x1EE, top + 0x36, 0);
+        if (!DrawFishingLengthBoard(prim, top)) {
+            prim.TextureCrd(0, 0x34);
+            prim.Vertex(0x146, top, 0);
+            prim.TextureCrd(0xA8, 0x6A);
+            prim.Vertex(0x1EE, top + 0x36, 0);
+        }
         prim.End();
         prim.Begin(MG_PRIM_SPRITE);
         prim.Color(0x80, 0x80, 0x80, 0x80);
@@ -2011,15 +2124,31 @@ int sgSystemDrawFishing(SubGameInfo *info) {
         prim.Begin(MG_PRIM_TRIANGLE_STRIP);
         prim.Texture(system_texture);
         prim.Color(0x80, 0x80, 0x80, 0x80);
-        prim.TextureCrd(0, 0x34);
-        prim.Vertex(0x1C3, top, 0);
-        prim.TextureCrd(0, 0);
-        prim.Vertex(0x1F6, top, 0);
-        prim.TextureCrd(0xA8, 0x34);
-        prim.Vertex(0x1C3, top + 0xA7, 0);
-        prim.TextureCrd(0xA8, 0);
-        prim.Vertex(0x1F6, top + 0xA7, 0);
+        const auto *labels = FishingLabels();
+        const bool sharp = ConfigGet().font_sharp && labels != nullptr &&
+                           dc2::text::HasLetteringGlyphs(kFishingGaugeText.typeface, labels->danger) &&
+                           dc2::text::HasLetteringGlyphs(kFishingGaugeText.typeface, labels->safety);
+        // This strip rotates the atlas 90 degrees. The lettering occupies only the two ends along U.
+        const int first_u = sharp ? 12 : 0;
+        const int last_u = sharp ? 155 : 0xA8;
+        const float first_y = top + first_u * (167.0f / 168.0f);
+        const float last_y = top + last_u * (167.0f / 168.0f);
+        prim.TextureCrd(first_u, 0x34);
+        prim.Vertex(451.0f, first_y, 0.0f);
+        prim.TextureCrd(first_u, 0);
+        prim.Vertex(502.0f, first_y, 0.0f);
+        prim.TextureCrd(last_u, 0x34);
+        prim.Vertex(451.0f, last_y, 0.0f);
+        prim.TextureCrd(last_u, 0);
+        prim.Vertex(502.0f, last_y, 0.0f);
         prim.End();
+        if (sharp) {
+            prim.Begin(MG_PRIM_SPRITE);
+            prim.Color(0x80, 0x80, 0x80, 0x80);
+            DrawFishingGaugeLabel(prim, labels->danger, 476.5f, top + 11.0f, 50.0f);
+            DrawFishingGaugeLabel(prim, labels->safety, 476.5f, top + 165.0f, 50.0f);
+            prim.End();
+        }
     }
 
     prim.TextureMapEnable(1);
@@ -2028,10 +2157,12 @@ int sgSystemDrawFishing(SubGameInfo *info) {
         prim.Begin(MG_PRIM_SPRITE);
         prim.Color(0x80, 0x80, 0x80, 0x80);
         prim.Texture(banner_texture);
-        prim.TextureCrd(0, 0);
-        prim.Vertex(0x80, 0xBD, 0);
-        prim.TextureCrd(0x100, 0x26);
-        prim.Vertex(0x180, 0xE3, 0);
+        if (!DrawFishingBanner(prim, false)) {
+            prim.TextureCrd(0, 0);
+            prim.Vertex(0x80, 0xBD, 0);
+            prim.TextureCrd(0x100, 0x26);
+            prim.Vertex(0x180, 0xE3, 0);
+        }
         prim.End();
     }
 
@@ -2039,10 +2170,12 @@ int sgSystemDrawFishing(SubGameInfo *info) {
         prim.Begin(MG_PRIM_SPRITE);
         prim.Color(0x80, 0x80, 0x80, 0x80);
         prim.Texture(banner_texture);
-        prim.TextureCrd(0, 0x50);
-        prim.Vertex(0x80, 0xB8, 0);
-        prim.TextureCrd(0x100, 0x80);
-        prim.Vertex(0x180, 0xE8, 0);
+        if (!DrawFishingBanner(prim, true)) {
+            prim.TextureCrd(0, 0x50);
+            prim.Vertex(0x80, 0xB8, 0);
+            prim.TextureCrd(0x100, 0x80);
+            prim.Vertex(0x180, 0xE8, 0);
+        }
         prim.End();
     }
 
@@ -2055,6 +2188,7 @@ int sgSystemDrawFishing(SubGameInfo *info) {
  *
  */
 static void CharaControl(CScene *scene, CPadControl *pad) {
+    const float step = event_clock::StepFraction();
     mgCCameraFollow  *camera = {};
     CCharacter2      *chara = {};
     float             position[4];
@@ -2096,7 +2230,7 @@ static void CharaControl(CScene *scene, CPadControl *pad) {
             if (pad == nullptr) {
                 memset(&idle_info.move_info, 0, sizeof(idle_info.move_info));
                 memset(&idle_info, 0, sizeof(idle_info));
-                velocity[1] -= 0.6f;
+                velocity[1] -= 0.6f * step * step;
                 EditMoveChara(scene, velocity, &idle_info);
                 EditCameraControl(scene, nullptr, nullptr);
                 return;
@@ -2107,8 +2241,8 @@ static void CharaControl(CScene *scene, CPadControl *pad) {
             stick_x = pad->Analog(PAD_ANALOG_LEFT_Y_2);
             move_x = stick_y * cosf(camera_angle) + stick_x * sinf(camera_angle);
             move_z = -stick_y * sinf(camera_angle) + stick_x * cosf(camera_angle);
-            move_x *= 3.5f;
-            move_z *= 3.5f;
+            move_x *= 3.5f * step;
+            move_z *= 3.5f * step;
 
             if (DebugInfo.chara_move != 0) {
                 if (GamePad__2.On(PAD_L2) != 0) {
@@ -2117,18 +2251,18 @@ static void CharaControl(CScene *scene, CPadControl *pad) {
                 }
 
                 if (pad->Btn(PAD_BTN_CANCEL) != 0) {
-                    velocity[1] = 8.0f;
+                    velocity[1] = 8.0f * step;
                 }
             }
 
             velocity[0] = move_x;
             velocity[2] = move_z;
-            velocity[1] -= 0.6f;
+            velocity[1] -= 0.6f * step * step;
 
             if (move_x != 0.0f || move_z != 0.0f) {
                 chara->GetRotation(turn_rotation);
                 target_angle = atan2f(move_x, move_z);
-                turned_angle = mgAngleInterpolate(turn_rotation[1], target_angle, 0.3f, 0);
+                turned_angle = mgAngleInterpolate(turn_rotation[1], target_angle, 0.3f * step, MG_INTERPOLATE_STEP);
                 turn_delta = target_angle - turned_angle;
 
                 if (turn_delta < 0.0f) {
@@ -2323,8 +2457,9 @@ void SelectCastingPoint(CScene *scene, CPadControl *pad) {
         turn = 0.2f * mgAngleLimit(0.4f + angle_diff);
     }
 
-    camera->Rotate(turn);
-    CastDist -= 5.0f * pad->Analog(PAD_ANALOG_LEFT_Y_2);
+    const float step = event_clock::StepFraction();
+    camera->Rotate(turn * step);
+    CastDist -= 5.0f * step * pad->Analog(PAD_ANALOG_LEFT_Y_2);
     max_dist = 240.0f * (0.5f * (1.0f + static_cast<float>(RodData.status[0]) / 100.0f));
     max_dist += 160.0f;
 
@@ -2394,7 +2529,7 @@ void SelectCastingPoint(CScene *scene, CPadControl *pad) {
     lean_abs = lean < 0.0f ? -lean : lean;
 
     if (!(lean_abs <= 0.01f)) {
-        rotation[1] = mgAngleLimit(rotation[1] + lean);
+        rotation[1] = mgAngleLimit(rotation[1] + lean * step);
         chara->SetRotation(rotation);
         chara->SetMotion("\x82\xC2\x82\xE8\x8A\xC6\x8E\x9D\x82\xBF\x95\xE0\x82\xAB", 0);
     } else {
@@ -2533,6 +2668,7 @@ int InitCasting(CScene *scene) {
  *
  */
 void CastingLoop(CScene *scene, CPadControl *pad) {
+    const float step = event_clock::StepFraction();
     CCharacter2 *chara = {};
     float        hari_pos[4];
     float        hari_prev[4];
@@ -2548,14 +2684,15 @@ void CastingLoop(CScene *scene, CPadControl *pad) {
         }
 
         if (CastStep == 0) {
-            CastCount += 1;
+            const float previous_count = CastCount;
+            CastCount += step;
 
-            if (CastCount == 0x23) {
+            if (previous_count < 35.0f && CastCount >= 35.0f) {
                 sndSePlay(FishSnd, 0, 0);
                 CastTime = CastingLure(CastPoint.v);
             }
 
-            CastMotionCnt -= 1;
+            CastMotionCnt -= step;
 
             if (CastMotionCnt <= 0) {
                 CastCount = 0;
@@ -2564,7 +2701,7 @@ void CastingLoop(CScene *scene, CPadControl *pad) {
                 return;
             }
         } else if (CastStep == 1) {
-            CastCount += 1;
+            CastCount += step;
 
             if (CastCount >= CastTime) {
                 EndCastingLure();
@@ -2608,6 +2745,7 @@ void ResetUkiCamera(CCameraControl *camera) {
  *
  */
 void UkiWaitLoop(CScene *scene, CPadControl *pad) {
+    const float step = event_clock::StepFraction();
     int              moved = {};
     int              up_push = {};
     int              right_push = {};
@@ -2648,9 +2786,9 @@ void UkiWaitLoop(CScene *scene, CPadControl *pad) {
     camera = static_cast<CCameraControl *>(scene->GetCamera(scene->active_camera));
 
     if (UkiMode == FISHING_UKI_MODE_REELED_IN) {
-        UkiModeCnt += 1;
+        UkiModeCnt += step;
 
-        if (UkiModeCnt > 15) {
+        if (UkiModeCnt >= 16.0f) {
             EndSelectCastingPoint(scene);
 
             if (chara != nullptr) {
@@ -2697,10 +2835,10 @@ void UkiWaitLoop(CScene *scene, CPadControl *pad) {
 
     if (pad->Btn(PAD_BTN_FISH_REEL) != 0) {
         reel_sound = 7;
-        reel_result = ExtendLine(-1.0f);
+        reel_result = ExtendLine(-step);
         moved = reel_held = 1;
     } else if (pad->Btn(PAD_BTN_FISH_REEL_FAST) != 0) {
-        reel_result = ExtendLine(-2.5f);
+        reel_result = ExtendLine(-2.5f * step);
         moved = 1;
         reel_held = moved;
         reel_sound = 8;
@@ -2734,12 +2872,12 @@ void UkiWaitLoop(CScene *scene, CPadControl *pad) {
         FishData.fish_no = -1;
     }
 
-    static int hamon_count = 0;
-    static int boze_cnt;
-    static int pull_uki_cnt;
-    static int act_count;
+    static float hamon_count = 0.0f;
+    static float boze_cnt;
+    static float pull_uki_cnt;
+    static float act_count;
     static int charge_point;
-    static int act_interval;
+    static float act_interval;
 
     caught = 0;
     GetHariPos(hari_now, hari_now_prev);
@@ -2769,7 +2907,7 @@ void UkiWaitLoop(CScene *scene, CPadControl *pad) {
                 UkiMode = FISHING_UKI_MODE_WAIT_BITE;
                 hamon_count = 10;
             case FISHING_UKI_MODE_WAIT_BITE:
-                if (moved != 0 || boze_cnt > 0x258) {
+                if (moved != 0 || boze_cnt >= 601.0f) {
                     UkiMode = FISHING_UKI_MODE_START;
                 } else {
                     if (hamon_count <= 0) {
@@ -2777,10 +2915,10 @@ void UkiWaitLoop(CScene *scene, CPadControl *pad) {
                         hamon_count = fptosi(50.0f * mgRnd()) + 30;
                     }
 
-                    hamon_count -= 1;
+                    hamon_count -= step;
 
                     if (FishData.fish_no < 0) {
-                        boze_cnt += 1;
+                        boze_cnt += step;
                     } else if (UkiModeCnt <= 0) {
                         UkiMode = FISHING_UKI_MODE_POKE;
                         UkiModeCnt = GetUkiPokeTime(&FishData);
@@ -2810,7 +2948,7 @@ void UkiWaitLoop(CScene *scene, CPadControl *pad) {
                         DrawHamon(uki_pos, 0.6f);
                     }
 
-                    pull_uki_cnt -= 1;
+                    pull_uki_cnt -= step;
                 }
 
                 break;
@@ -2829,7 +2967,7 @@ void UkiWaitLoop(CScene *scene, CPadControl *pad) {
                     if (UkiModeCnt <= 0) {
                         UkiMode = FISHING_UKI_MODE_START;
                     } else {
-                        PullUki(10.0f);
+                        PullUki(10.0f * step);
                     }
                 }
 
@@ -2867,8 +3005,8 @@ void UkiWaitLoop(CScene *scene, CPadControl *pad) {
                     sndSePlay(FishSnd, 10, 0);
                 }
 
-                act_interval += 1;
-                act_count -= 1;
+                act_interval += step;
+                act_count -= step;
 
                 if (FishData.fish_no >= 0 && RodActionPoint < 0) {
                     UkiMode = FISHING_UKI_MODE_BITE;
@@ -2890,18 +3028,14 @@ void UkiWaitLoop(CScene *scene, CPadControl *pad) {
                 if (UkiModeCnt <= 0) {
                     UkiMode = FISHING_UKI_MODE_START;
                 } else {
-                    PullUki(10.0f);
+                    PullUki(10.0f * step);
                 }
 
                 break;
         }
     }
 
-    UkiModeCnt -= 1;
-
-    if (UkiModeCnt < 0) {
-        UkiModeCnt = 0;
-    }
+    UkiModeCnt = std::max(0.0f, UkiModeCnt - step);
 
     camera->SetRotCameraCancel(CAMERA_ROT_CANCEL_AUTO_MOVE);
 
@@ -3021,6 +3155,7 @@ int InitBattle(CScene *scene) {
  *
  */
 void BattleLoop(CScene *scene, CPadControl *pad) {
+    const float step = event_clock::StepFraction();
     int          pushed = {};
     int          released = {};
     CCharacter2 *chara = {};
@@ -3062,11 +3197,11 @@ void BattleLoop(CScene *scene, CPadControl *pad) {
         return;
     }
 
-    if (BattleBgmCnt == 20) {
+    if (BattleBgmCnt <= 20.0f && BattleBgmCnt + step > 20.0f) {
         scene->PlayBGM(1, -1, 1.0f);
     }
 
-    BattleBgmCnt += 1;
+    BattleBgmCnt += step;
     stick_side = pad->Analog(PAD_ANALOG_LEFT_X_2);
     stick_up = pad->Analog(PAD_ANALOG_LEFT_Y_2);
     up_now = stick_up > 0.8f;
@@ -3093,7 +3228,7 @@ void BattleLoop(CScene *scene, CPadControl *pad) {
         sndSePlay(FishSnd, 0x11, 0);
     }
 
-    static int snd_cnt = 0;
+    static float snd_cnt = 0.0f;
 
     if (pushed) {
         GetHariPos(hari_pos, hari_prev);
@@ -3106,11 +3241,7 @@ void BattleLoop(CScene *scene, CPadControl *pad) {
         }
     }
 
-    snd_cnt -= 1;
-
-    if (snd_cnt < 0) {
-        snd_cnt = 0;
-    }
+    snd_cnt = std::max(0.0f, snd_cnt - step);
 
     switch (RodStatus) {
         case 0:
@@ -3141,8 +3272,8 @@ void BattleLoop(CScene *scene, CPadControl *pad) {
             break;
     }
 
-    RodStatusCnt -= 1;
-    BattleCount += 1;
+    RodStatusCnt = std::max(0.0f, RodStatusCnt - step);
+    BattleCount += step;
 
     if (stick_up > 0.8f) {
         chara->SetMotion("\x83\x71\x83\x62\x83\x67\x8E\x9E\x8A\xC6\x8F\xE3", 0);
@@ -3158,25 +3289,21 @@ void BattleLoop(CScene *scene, CPadControl *pad) {
 
     if (pad->Btn(PAD_BTN_FISH_REEL) != 0) {
         scene->loop_se.SeLoopPlayStop(FishSnd, 7, 2, 100);
-        reel_result = ExtendLine(-1.0f);
+        reel_result = ExtendLine(-step);
         WindReel = 1;
     } else {
         WindReel = 0;
     }
 
     if (pushed || pad->Btn(PAD_BTN_FISH_ACTION) != 0) {
-        ActionCount += 1;
+        ActionCount += 1.0f;
         ActionDecCount = 10;
     }
 
-    ActionDecCount -= 1;
+    ActionDecCount -= step;
 
     if (ActionDecCount <= 0) {
-        ActionCount -= 1;
-
-        if (ActionCount < 0) {
-            ActionCount = 0;
-        }
+        ActionCount = std::max(0.0f, ActionCount - step);
     }
 
     FishBattle(scene, polys, 0x400);
@@ -3345,7 +3472,7 @@ void FalseLoop(CScene *scene, CPadControl *pad) {
     camera->SetPos(cam_pos);
     camera->SetRotate(mgAngleLimit(chara_rot[1] - 0.2f));
     camera->Step(-1);
-    FalseMotionCount -= 1;
+    FalseMotionCount -= event_clock::StepFraction();
 
     if (FalseStep == 0 && (FalseMotionCount <= 0 || chara->CheckMotionEnd() != 0)) {
         chara->SetMotion("\x92\xDE\x82\xEA\x82\xC8\x82\xA2\x82\xAA\x82\xC1\x82\xA9\x82\xE8\x4C", 4);
@@ -3530,7 +3657,7 @@ void SuccessLoop(CScene *scene, CPadControl *pad) {
     camera->SetPos(cam_pos);
     camera->SetRotate(mgAngleLimit(chara_rot[1] - 0.2f));
     camera->Step(-1);
-    FalseMotionCount -= 1;
+    FalseMotionCount -= event_clock::StepFraction();
 
     if (FalseStep == 0 && (FalseMotionCount <= 0 || chara->CheckMotionEnd() != 0)) {
         chara->SetMotion("\x92\xDE\x82\xE8\x8F\xE3\x82\xB0\x8A\xEC\x82\xD1\x4C", 4);
@@ -3783,7 +3910,7 @@ float GetRandamNumber(float center, float high, float floor) {
 int GetUkiWaitTime(FISH_DATA *fish, CScene *scene, float *position, int rod_no, int bait_no) {
     FISH_PLACE place[16];
     int        i = {};
-    int        picked = {};
+    int        picked = -1;
 
     if (bait_no < 0) {
         fish->fish_no = -1;
@@ -3792,7 +3919,6 @@ int GetUkiWaitTime(FISH_DATA *fish, CScene *scene, float *position, int rod_no, 
 
     int   time_band = GetTimeBand(scene->time);
     int   place_num = GetAppearFish(scene->GetMainMapNo(), position, place, 16);
-    int   candidate_num = 0;
     float rate_sum = 0.0f;
 
     for (i = 0; i < place_num; i++) {
@@ -3800,6 +3926,7 @@ int GetUkiWaitTime(FISH_DATA *fish, CScene *scene, float *position, int rod_no, 
         FISH_PLACE *entry = &place[i];
 
         if (param == nullptr) {
+            entry->rate = 0.0f;
             continue;
         }
 
@@ -3853,34 +3980,30 @@ int GetUkiWaitTime(FISH_DATA *fish, CScene *scene, float *position, int rod_no, 
             entry->rate *= 1.0f - 0.5f * RodData.status4_rate;
         }
 
-        rate_sum += entry->rate;
-
-        if (!(entry->rate <= 0.0f)) {
-            candidate_num++;
+        if (entry->rate > 0.0f && std::isfinite(entry->rate)) {
+            rate_sum += entry->rate;
+        } else {
+            entry->rate = 0.0f;
         }
     }
 
-    float roll = mgRnd();
-    float cumulative = {};
-    cumulative = 0.0f;
+    const float roll = mgRnd();
+    float cumulative = 0.0f;
+    if (rate_sum > 0.0f && std::isfinite(rate_sum)) {
+        for (i = 0; i < place_num; i++) {
+            if (place[i].rate <= 0.0f) {
+                continue;
+            }
 
-    for (i = 0; i < place_num; i++) {
-        FISH_PLACE *entry = &place[i];
-        entry->rate /= rate_sum;
-
-        if (entry->rate <= 0.0f) {
-            continue;
-        }
-
-        cumulative += entry->rate;
-
-        if (!(cumulative <= roll)) {
-            break;
+            picked = i;
+            cumulative += place[i].rate / rate_sum;
+            if (cumulative > roll) {
+                break;
+            }
         }
     }
 
-    picked = i;
-    int   fish_no = place[picked].fish_no;
+    int   fish_no = picked >= 0 ? place[picked].fish_no : -1;
     float pull_strength = 0.5f;
     float size = 100.0f;
     float length_scale = 1.0f;
@@ -3905,11 +4028,7 @@ int GetUkiWaitTime(FISH_DATA *fish, CScene *scene, float *position, int rod_no, 
         size = 500.0f;
         FavoredEsa = 2;
     } else {
-        if (candidate_num <= 0) {
-            return 100;
-        }
-
-        if (fish_no == 0) {
+        if (fish_no <= 0) {
             fish->fish_no = -1;
             return 100;
         }
@@ -4058,17 +4177,18 @@ int FishLoadBG(FISH_DATA *fish, std::span<u8> buffer) {
 }
 
 void LineTensionStep(FISH_DATA *fish, int reel) {
+    const float step = event_clock::StepFraction();
     float tension_rate = {};
     int   left_vibration = {};
     int   right_vibration = {};
     float pull = {};
 
     pull = fish->pull_strength * (1.0f + 0.5f * fish->vigour);
-    int action_count = ActionCount;
+    const float action_count = ActionCount;
     tension_rate = -0.004f;
 
     if (action_count > 5) {
-        tension_rate = -0.004f + 0.01f * static_cast<float>(action_count - 5) / 15.0f;
+        tension_rate = -0.004f + 0.01f * (action_count - 5.0f) / 15.0f;
     }
 
     if (action_count > 20) {
@@ -4084,17 +4204,17 @@ void LineTensionStep(FISH_DATA *fish, int reel) {
     right_vibration = 0x96;
 
     if (reel > 0) {
-        LineTension *= 0.9f;
+        LineTension *= std::pow(0.9f, step);
     }
 
     if (reel < 0) {
         pull *= 2.0f;
-        fish->vigour -= 0.05f * (3.0f * (static_cast<float>(RodData.status[1]) / 100.0f));
+        fish->vigour -= 0.05f * step * (3.0f * (static_cast<float>(RodData.status[1]) / 100.0f));
     }
 
     switch (RodStatus) {
         case 0:
-            fish->vigour += fish->vigour_recovery;
+            fish->vigour += fish->vigour_recovery * step;
 
             if (tension_rate < 0.0f) {
                 right_vibration = 0;
@@ -4104,7 +4224,7 @@ void LineTensionStep(FISH_DATA *fish, int reel) {
             break;
         case 1:
             tension_rate += 0.03f * pull;
-            fish->vigour -= 0.02f;
+            fish->vigour -= 0.02f * step;
             right_vibration = 0xDC;
             break;
         case 2:
@@ -4125,13 +4245,13 @@ void LineTensionStep(FISH_DATA *fish, int reel) {
         fish->vigour = -1.0f;
     }
 
-    MinLineTension += 0.0001f;
+    MinLineTension += 0.0001f * step;
 
     if (!(MinLineTension <= 1.0f)) {
         MinLineTension = 1.0f;
     }
 
-    LineTension += tension_rate;
+    LineTension += tension_rate * step;
     addLineTension = tension_rate;
 
     if (LineTension < MinLineTension) {
@@ -4148,18 +4268,14 @@ void LineTensionStep(FISH_DATA *fish, int reel) {
 
     GamePad__2.SetVibration(1, right_vibration, 4);
     GamePad__2.SetVibration(0, left_vibration, 4);
-    static int snd_cnt = 0;
+    static float snd_cnt = 0.0f;
 
     if (!(LineTension <= 0.7f) && snd_cnt == 0) {
         sndSePlay(FishSnd, 0x10, 0);
         snd_cnt = 0x14;
     }
 
-    snd_cnt--;
-
-    if (snd_cnt < 0) {
-        snd_cnt = 0;
-    }
+    snd_cnt = std::max(0.0f, snd_cnt - step);
 }
 
 int GetAppearFish(int map_no, float *pos, FISH_PLACE *places, int max_places) {

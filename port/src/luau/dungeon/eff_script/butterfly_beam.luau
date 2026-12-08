@@ -64,7 +64,7 @@ function script.on_start()
 			step_z = out3 or step_z
 		end
 		effect.spread_sprite_positions(0, start_x, start_y, start_z, step_x, step_y, step_z, 0.0, 0.0, 0.0, 600)
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 
@@ -87,7 +87,9 @@ function script.on_finish()
 	color_green = 128.0
 	color_blue = 128.0
 	alpha = 128.0
-	while true do
+	local step = vm.step_fraction()
+	local frame = 0
+	while frame <= 31 do
 		do
 			local out1, out2, out3 = effect.get_first_work_vector()
 			start_x = out1 or start_x
@@ -120,11 +122,12 @@ function script.on_finish()
 		end
 		effect.spread_sprite_positions(0, start_x, start_y, start_z, step_x, step_y, step_z, 0.0, 0.0, 0.0, 600)
 		effect.set_sprite_color(0, color_red, color_green, color_blue, alpha, 600)
-		alpha = vm.f32(alpha - 4.0)
-		if alpha <= 0.0 then
+		if frame == 31 then
 			break
 		else
-			vm.wait()
+			alpha = vm.f32(alpha - 4.0 * step)
+			frame += step
+			vm.wait(nil, true)
 		end
 	end
 end

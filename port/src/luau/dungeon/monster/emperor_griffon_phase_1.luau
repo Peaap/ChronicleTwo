@@ -7,7 +7,7 @@ local movement = require("@lib/monster/movement")
 local reaction = require("@lib/monster/reaction")
 local state = require("@lib/monster/state")
 
-local flicker_counter: s32 = 0
+local flicker_counter: f32 = 0
 
 --- Sets a short clip distance for ordinary monsters and an effectively unlimited one for bosses.
 local function apply_boss_clip_distance()
@@ -58,7 +58,7 @@ end
 --- Checks for a phase change and waits one frame.
 local function wait_frame()
 	update_phase()
-	vm.wait()
+	vm.wait(nil, true)
 end
 
 --- Waits until the griffon faces the given angle, within a tolerance or a frame limit, and returns the frames waited.
@@ -98,7 +98,7 @@ local function wait_until_facing_angle(target_angle: f32, turn_speed: f32, max_f
 			break
 		else
 			wait_frame()
-			elapsed_frames = vm.f32(elapsed_frames + 1.0)
+			elapsed_frames += vm.step_fraction()
 		end
 	end
 	movement.stop_turning()
@@ -144,7 +144,8 @@ local function fly_toward_position(target_x: f32, target_y: f32, target_z: f32, 
 	local scale: f32 = 0
 	local distance: f32 = 0
 	local acceleration: f32 = 0
-	local frame_index: s32 = 0
+	local elapsed = 0.0
+	local step = vm.step_fraction()
 	do
 		local out1, out2, out3 = monster.get_position_3()
 		position_x = out1 or position_x
@@ -172,15 +173,16 @@ local function fly_toward_position(target_x: f32, target_y: f32, target_z: f32, 
 	distance = monster.get_distance_between(target_x, target_y, target_z, position_x, position_y, position_z) or distance
 	acceleration = calc.get_acceleration(distance, start_speed, vm.f32(vm.fdiv(vm.f32(vm.f32(distance + distance_margin) * acceleration_factor), start_speed)), acceleration)
 	scale = start_speed
-	frame_index = 0
-	while frame_index < max_frames do
+	while elapsed < math.ceil(max_frames) do
 		do
 			local out1, out2, out3 = monster.get_position_3()
 			position_x = out1 or position_x
 			position_y = out2 or position_y
 			position_z = out3 or position_z
 		end
-		scale = vm.f32(scale + acceleration)
+		scale = vm.f32(scale + acceleration * step)
+		-- Match the authored end-of-step velocity when splitting a flight step.
+		local displacement = vm.f32((scale + acceleration * (1.0 - step) * 0.5) * step)
 		do
 			local out1, out2, out3 = monster.copy_vector(direction_x, direction_y, direction_z)
 			step_x = out1 or step_x
@@ -188,7 +190,7 @@ local function fly_toward_position(target_x: f32, target_y: f32, target_z: f32, 
 			step_z = out3 or step_z
 		end
 		do
-			local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, scale)
+			local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, displacement)
 			step_x = out1 or step_x
 			step_y = out2 or step_y
 			step_z = out3 or step_z
@@ -216,7 +218,7 @@ local function fly_toward_position(target_x: f32, target_y: f32, target_z: f32, 
 		monster.set_position(position_x, position_y, position_z)
 		monster.copy_vector(position_x, position_y, position_z)
 		wait_frame()
-		frame_index = vm.i32(frame_index + 1)
+		elapsed += step
 	end
 end
 
@@ -321,12 +323,10 @@ end
 --- Waits until the motion reaches a progress point within a tolerance, or finishes.
 local function wait_until_motion_progress(progress: f32, tolerance: f32)
 	local current_progress: f32 = 0
-	local frame_count: s32 = 0
 	local is_finished: s32 = 0
 	if tolerance == -1.0 then
 		tolerance = vm.f32(0.03)
 	end
-	frame_count = 0
 	while true do
 		wait_frame()
 		current_progress = monster.get_motion_progress() or current_progress
@@ -336,8 +336,6 @@ local function wait_until_motion_progress(progress: f32, tolerance: f32)
 			is_finished = monster.is_motion_finished() or is_finished
 			if is_finished ~= 0 then
 				break
-			else
-				frame_count = vm.i32(frame_count + 1)
 			end
 		end
 	end
@@ -347,10 +345,12 @@ end
 local function track_target_for_frames(rot_speed: f32, frame_count: s32)
 	local target_angle: f32 = 0
 	local _ = calc.degrees_to_radians(rot_speed)
-	for i = 0, frame_count - 1 do
+	local elapsed = 0.0
+	while elapsed < frame_count do
 		target_angle = monster.get_target_angle() or target_angle
 		monster.turn_toward_angle(target_angle, rot_speed)
 		wait_frame()
+		elapsed += vm.step_fraction()
 	end
 	movement.stop_turning()
 end
@@ -502,9 +502,9 @@ end
 local function wait_frames_updating_phase(frame_count: any)
 	local frame_index: s32 = 0
 	frame_index = 0
-	while frame_index < frame_count do
+	while frame_index < math.ceil(frame_count) do
 		wait_frame()
-		frame_index = vm.i32(frame_index + 1)
+		frame_index += vm.step_fraction()
 	end
 end
 
@@ -666,20 +666,20 @@ local function hold_absorb_pose()
 		if first_companion_state == 32 and second_companion_state == 32 and third_companion_state == 32 then
 			monster.set_invulnerable_time(9999)
 			monster.set_model_lighting(0)
-			if vm.imod(frame_index, 9) == 0 then
+			if (frame_index % 9) == 0 then
 				monster.set_model_color(132, 132, 132, 128)
 			end
-			if vm.imod(frame_index, 9) == 2 then
+			if (frame_index % 9) == 2 then
 				monster.set_model_color(128, 128, 128, 128)
 			end
-			if vm.imod(frame_index, 9) == 5 then
+			if (frame_index % 9) == 5 then
 				monster.set_model_color(112, 112, 112, 128)
 			end
 		else
 			break
 		end
 		wait_frame()
-		frame_index = vm.i32(frame_index + 1)
+		frame_index += vm.step_fraction()
 	end
 end
 
@@ -696,7 +696,11 @@ local function absorb_energy()
 	end
 	monster.set_position(pos_x, pos_y, pos_z)
 	monster.stop_moving()
-	wait_frame()
+	local elapsed = 0.0
+	while elapsed < 1 do
+		wait_frame()
+		elapsed += vm.step_fraction()
+	end
 	monster.set_variable(30, 4)
 	monster.set_motion("エネルギー吸収in", -1, 2)
 	wait_until_motion_finished()
@@ -711,27 +715,29 @@ end
 
 --- Cycles the model color to flicker it.
 local function flicker_model_color()
-	if vm.imod(flicker_counter, 6) == 0 then
+	if (flicker_counter % 6) == 0 then
 		monster.set_model_color(164, 164, 164, 164)
 	end
-	if vm.imod(flicker_counter, 6) == 2 then
+	if (flicker_counter % 6) == 2 then
 		monster.set_model_color(132, 132, 132, 132)
 	end
-	if vm.imod(flicker_counter, 6) == 4 then
+	if (flicker_counter % 6) == 4 then
 		monster.set_model_color(112, 112, 112, 128)
 	end
-	flicker_counter = vm.i32(flicker_counter + 1)
+	flicker_counter += vm.step_fraction()
 end
 
 --- Turns toward the target every frame for a number of frames while flickering the model.
 local function track_target_flickering(rot_speed: f32, frame_count: s32)
 	local target_angle: f32 = 0
 	local _ = calc.degrees_to_radians(rot_speed)
-	for i = 0, frame_count - 1 do
+	local elapsed = 0.0
+	while elapsed < frame_count do
 		target_angle = monster.get_target_angle() or target_angle
 		monster.turn_toward_angle(target_angle, rot_speed)
 		flicker_model_color()
 		wait_frame()
+		elapsed += vm.step_fraction()
 	end
 	movement.stop_turning()
 end

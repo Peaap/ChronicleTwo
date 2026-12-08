@@ -268,6 +268,8 @@ STATIC_ASSERT(sizeof(MENU_ETC_INFO) == 0x8);
  * Top menu, which shows the sub-menu icons, lets the player pick one, and reads its background.
  *
  */
+struct MenuMouseRect;
+
 class CMenuInter {
 public:
     int  select_no;    /**< Cursor position among the sub-menu icons; -1 while the menu closes. */
@@ -279,6 +281,9 @@ public:
     s8   bg_read_wait; /**< Frames to wait before the background read starts. */
     s8   cursor_jump;  /**< Non-zero moves the cursor straight to its new icon instead of sliding. */
     u8   help_update;  /**< Non-zero rewrites the help message for the icon under the cursor. */
+
+    int RowCount() const;
+    MenuMouseRect RowBounds(int row) const;
 
     /**
      *

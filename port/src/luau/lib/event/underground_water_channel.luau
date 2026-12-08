@@ -43,8 +43,8 @@ function underground_water_channel.open_key_door()
 		event.swing_camera_control_to_angle(camera_angle)
 		event.move_camera_control_with_pad(0)
 		event.step_camera_control()
-		i = i + 1
-		vm.wait(1)
+		i = i + vm.step_fraction()
+		vm.wait(1, true)
 	end
 	event.set_function_point_enabled(map_part, "key", 0)
 	event.attach_object_handle_to_map_part_3(2, map_part, "d01da00-a")
@@ -252,8 +252,8 @@ function underground_water_channel.raise_gate()
 		event.swing_camera_control_to_angle(camera_angle)
 		event.move_camera_control_with_pad(0)
 		event.step_camera_control()
-		i = i + 1
-		vm.wait(1)
+		i = i + vm.step_fraction()
+		vm.wait(1, true)
 	end
 	event.move_object_sequence(0, 0.0, 80.0, 0.0, 60)
 	event.play_sound_effect(sound_effect, 0)
@@ -262,8 +262,8 @@ function underground_water_channel.raise_gate()
 		event.swing_camera_control_to_angle(camera_angle)
 		event.move_camera_control_with_pad(0)
 		event.step_camera_control()
-		i = i + 1
-		vm.wait(2)
+		i = i + vm.step_fraction()
+		vm.wait(2, true)
 	end
 	event.clear_object_sequence(0)
 	event.clear_object_sequence(1)

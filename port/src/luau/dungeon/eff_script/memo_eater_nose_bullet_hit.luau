@@ -1,7 +1,7 @@
 --!strict
 --- Shows the impact of a Memo Eater nose bullet.
 
-local vm = require("@lib/vm")
+local timing = require("@lib/effect/timing")
 
 local script = {}
 
@@ -30,7 +30,7 @@ function script.on_start()
 	effect.set_effect_character_visible(1, 1, 0.1)
 	is_motion_finished = 0
 	while is_motion_finished == 0 do
-		vm.wait()
+		timing.wait_frames(1)
 		is_motion_finished = effect.is_effect_character_motion_finished() or is_motion_finished
 	end
 end

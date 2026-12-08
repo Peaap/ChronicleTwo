@@ -11,6 +11,7 @@
 #include "menumain.hpp"
 #include "native_script_program.hpp"
 #include "nd_meswin.hpp"
+#include "platform/event_clock.hpp"
 #include "runscript.hpp"
 #include "sceneseq.hpp"
 #include "scenesnd.hpp"
@@ -362,4 +363,52 @@ TEST(EventVector, EventEffectManagerRejectsARetiredControllerBeforeTraversingIts
     for (std::size_t index = 0; index < bytes.size(); ++index) {
         ASSERT_EQ(bytes[index], 0xA5) << index;
     }
+}
+
+TEST(EventVector, EventEffectManagerAdvancesOnAuthoredAndIntermediateFields) {
+    struct Restore {
+        int fields = native60::authored_fields;
+        bool inside_tick = event_clock::inside_tick;
+        CEffectScriptMan *manager = EffScriptMan;
+        ~Restore() {
+            native60::FieldsPerFrame(fields);
+            event_clock::inside_tick = inside_tick;
+            EffScriptMan = manager;
+        }
+    } restore;
+
+    const int fields_per_update = native60::FieldsPerFrame(2);
+    std::array<u_long128, 2048> storage{};
+    mgCMemory memory;
+    memory.stSetBuffer(storage.data(), static_cast<int>(storage.size()));
+    dc2::test::ScopedGlobalObject<EventScene> scene;
+    scene->SetStack(0, &memory);
+    scene->event_texb = 0;
+    scene->event_texb_num = 0;
+    CRunScript script;
+    SetEventFunc(&script);
+    RS_STACKDATA create[] = {Integer(0)};
+    ASSERT_TRUE(InvokeNativeExternal(script.ext_func_table[EVENT_EXT_ESM_INITIALIZE], create));
+
+    EffScriptMan = nullptr;
+    EdEventStepVisuals();
+    ASSERT_NE(EffScriptMan, nullptr);
+    auto *manager = EffScriptMan;
+    _ES_SPRITE sprite{};
+    sprite.velo_pos[0] = 12.0f;
+    _EFF_SCRIPT effect{};
+    effect.state = EFF_SPT_STATE_SCRIPT_PAUSE;
+    effect.run.end = 0;
+    effect.sprite = &sprite;
+    effect.sprite_num = 1;
+    manager->head = manager->tail = &effect;
+    for (int field = fields_per_update; field <= 8; field += fields_per_update) {
+        const bool authored = field % 2 == 0;
+        event_clock::inside_tick = authored;
+        EdEventStepVisuals();
+        EXPECT_EQ(event_clock::inside_tick, authored);
+        EXPECT_FLOAT_EQ(sprite.pos[0], 6.0f * field);
+    }
+    manager->head = manager->tail = nullptr;
+    memory.stClearUsed();
 }

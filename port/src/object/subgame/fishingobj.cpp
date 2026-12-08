@@ -1,4 +1,5 @@
 #include "common.h"
+#include "platform/event_clock.hpp"
 #include "mw_runtime.h"
 
 #include <cmath>
@@ -79,7 +80,7 @@ static int CastingLureFlag;
  * Remaining frames of tackle casting.
  *
  */
-static int CastingLureTime;
+static float CastingLureTime;
 
 /**
  *
@@ -136,20 +137,22 @@ static int NowFishSpeed;
  *
  */
 static float NowFishRot;
+static float FishTargetAngleOffset;
+static float FishSteeringTime;
 
 /**
  *
  * Frames until the next directional rod prompt.
  *
  */
-static int ActionChanceNextCnt;
+static float ActionChanceNextCnt;
 
 /**
  *
  * Remaining frames of the active rod prompt.
  *
  */
-static int ActionChanceCnt;
+static float ActionChanceCnt;
 
 /**
  *
@@ -609,14 +612,15 @@ int CastingLure(float *target) {
     distance = 2.0f * mgDistVectorXZ(to_target);
     flight_time = sqrtf((0.6f * distance) / 1.6f);
     horizontal_speed = flight_time * unit;
-    CastingLureTime = fptosi(distance / horizontal_speed);
+    const int cast_duration = fptosi(distance / horizontal_speed);
+    CastingLureTime = static_cast<float>(cast_duration);
     to_target[1] = 0.0f;
     sceVu0Normalize(to_target, to_target);
     sceVu0ScaleVector(FlyingPoint.velo, to_target, horizontal_speed);
     FlyingPoint.velo[1] = flight_time * lift_ratio;
     AddLineSpeed = 0;
     CastingLureFlag = 1;
-    return CastingLureTime;
+    return cast_duration;
 }
 
 void EndCastingLure() {
@@ -730,6 +734,8 @@ int InitFishBattle() {
     BattleLineDist = dist;
     BattleFlag = 1;
     NowFishRot = 0;
+    FishTargetAngleOffset = 0.0f;
+    FishSteeringTime = 0.0f;
     ActionChanceNextCnt = GetNextChanceCnt();
     ActionChanceCnt = 0;
     return 1;
@@ -761,7 +767,7 @@ int CheckRodActionChance(int direction, int *at_start) {
         return -1;
     }
 
-    *at_start = ActionChanceCnt == 0x1C;
+    *at_start = ActionChanceCnt >= 28.0f && ActionChanceCnt - event_clock::StepFraction() < 28.0f;
     return 0;
 }
 
@@ -781,14 +787,24 @@ int FishBattle(CScene *scene, CCPoly *poly_buffer, int poly_max) {
     player->GetRotation(player_rot);
     mgUnitMatrix(matrix);
     sceVu0RotMatrixY(matrix, matrix, player_rot[1]);
-    float target_angle = player_rot[1] + (mgRnd() - 0.5f) * 2.5132742f;
+    const float step = event_clock::StepFraction();
+    // Keep a random steering target for the same amount of real time while
+    // movement and chance timing advance at each simulation update.
+    const bool choose_target = FishSteeringTime <= 0.0f;
+    if (choose_target) {
+        FishTargetAngleOffset = (mgRnd() - 0.5f) * 2.5132742f;
+        FishSteeringTime += 1.0f;
+    }
+    FishSteeringTime -= step;
 
+    bool chance_started = false;
     if (ActionChanceCnt <= 0) {
-        --ActionChanceNextCnt;
+        ActionChanceNextCnt -= step;
         ActionChanceCnt = 0;
 
         if (ActionChanceNextCnt <= 0) {
             ActionChanceCnt = 30;
+            chance_started = true;
 
             if (rand() % 2 != 0) {
                 ActionChanceDir = 1;
@@ -799,27 +815,30 @@ int FishBattle(CScene *scene, CCPoly *poly_buffer, int poly_max) {
     }
 
     if (ActionChanceCnt > 0) {
-        target_angle = ActionChanceDir > 0 ? player_rot[1] - mgRnd() * 1.2566371f : player_rot[1] + mgRnd() * 1.2566371f;
+        if (choose_target || chance_started) {
+            FishTargetAngleOffset = (ActionChanceDir > 0 ? -1.0f : 1.0f) * mgRnd() * 1.2566371f;
+        }
         GetUkiPos(ChanceBarPos, float_velo);
         ChanceBarPos[1] = WaterLevel;
-        --ActionChanceCnt;
+        ActionChanceCnt -= step;
 
         if (ActionChanceCnt <= 0) {
             ActionChanceCnt = 0;
             ActionChanceNextCnt = GetNextChanceCnt();
+            FishSteeringTime = 0.0f;
         }
     }
 
-    NowFishRot = mgAngleInterpolate(NowFishRot, mgAngleLimit(target_angle), 0.1f, 0);
+    const float target_angle = mgAngleLimit(player_rot[1] + FishTargetAngleOffset);
+    NowFishRot = mgAngleInterpolate(NowFishRot, target_angle, 0.1f * step, 0);
     NowFishSpeed = 8;
     FishPoint.velo[0] = static_cast<float>(NowFishSpeed) * sinf(NowFishRot);
     FishPoint.velo[2] = static_cast<float>(NowFishSpeed) * cosf(NowFishRot);
     FishPoint.velo[1] = 0.0f;
     FishPoint.pos[1] = WaterLevel - 10.0f;
     std::memmove(heading, matrix[2], sizeof(float) * 4);
-    next_pos[0] = FishPoint.pos[0] + FishPoint.velo[0];
-    next_pos[1] = FishPoint.pos[1];
-    next_pos[2] = FishPoint.pos[2] + FishPoint.velo[2];
+    sceVu0FVECTOR movement;
+    sceVu0ScaleVectorXYZ(movement, FishPoint.velo, step);
     mgVu0FBOX query_box{};
     std::memmove(query_box.max, FishPoint.pos, sizeof(float) * 4);
     std::memmove(query_box.min, FishPoint.pos, sizeof(float) * 4);
@@ -833,7 +852,7 @@ int FishBattle(CScene *scene, CCPoly *poly_buffer, int poly_max) {
     MoveCheckInfo check{};
     memset(&check, 0, sizeof(check));
     check.radius = 10.0f;
-    MoveCheck(FishPoint.pos, FishPoint.velo, next_pos, &check, poly_buffer, poly_count, 0);
+    MoveCheck(FishPoint.pos, movement, next_pos, &check, poly_buffer, poly_count, 0);
     sceVu0SubVector(heading, next_pos, player_pos);
     sceVu0Normalize(heading, heading);
     sceVu0InnerProduct(heading, matrix[2]);
@@ -901,7 +920,21 @@ static void BindFishObj() {
     }
 }
 
+static void PredictTacklePoint(FISH_POINT &point, float step, float drop) {
+    sceVu0CopyVector(point.old_pos, point.pos);
+    for (int axis = 0; axis < 4; ++axis) {
+        point.pos[axis] += point.velo[axis] * step;
+    }
+    point.pos[1] -= drop * step * step;
+}
+
+static void ReconstructTackleVelocity(FISH_POINT &point, float step, float retention) {
+    sceVu0SubVector(point.velo, point.pos, point.old_pos);
+    sceVu0ScaleVector(point.velo, point.velo, std::pow(retention, step) / step);
+}
+
 void RodStep(CScene *scene, u_long128 *poly_buffer) {
+    const float step = event_clock::StepFraction();
     float         remaining = {};
     int           i = {};
     int           pass = {};
@@ -920,11 +953,12 @@ void RodStep(CScene *scene, u_long128 *poly_buffer) {
     mgZeroVector(RodPoint[1].velo);
 
     if (CastingLureFlag != 0) {
-        FlyingPoint.velo[1] -= 0.6f;
+        FlyingPoint.velo[1] -= 0.6f * step;
         float         cast_distance = mgDistVectorXZ(ReleasePoint, CastingPoint);
         float         flown_distance = mgDistVectorXZ(ReleasePoint, FlyingPoint.pos);
         sceVu0FVECTOR flight_step;
-        std::memmove(flight_step, FlyingPoint.velo, sizeof(float) * 4);
+        sceVu0ScaleVectorXYZ(flight_step, FlyingPoint.velo, step);
+        flight_step[1] -= 0.3f * step * (1.0f - step);
 
         if (cast_distance * 0.8f < flown_distance) {
             float scale = (cast_distance - flown_distance) / (cast_distance * 0.2f);
@@ -942,7 +976,7 @@ void RodStep(CScene *scene, u_long128 *poly_buffer) {
                 sceVu0FVECTOR pull;
                 sceVu0SubVector(pull, FlyingPoint.pos, LinePoint[i].pos);
                 sceVu0Normalize(pull, pull);
-                sceVu0ScaleVector(pull, pull, 2.0f);
+                sceVu0ScaleVector(pull, pull, 2.0f * step);
                 mgAddVector(LinePoint[i].velo, pull);
             }
         }
@@ -962,14 +996,14 @@ void RodStep(CScene *scene, u_long128 *poly_buffer) {
         std::memmove(LinePoint[63].pos, FlyingPoint.pos, sizeof(float) * 4);
         std::memmove(LinePoint[63].old_pos, FlyingPoint.pos, sizeof(float) * 4);
         mgZeroVector(LinePoint[63].velo);
-        --CastingLureTime;
+        CastingLureTime -= step;
     }
 
     for (i = 2; i < 5; i++) {
-        std::memmove(RodPoint[i].old_pos, RodPoint[i].pos, sizeof(float) * 4);
-
         if (BattleFlag == 0) {
-            mgAddVector(RodPoint[i].pos, RodPoint[i].velo);
+            PredictTacklePoint(RodPoint[i], step, 0.0f);
+        } else {
+            sceVu0CopyVector(RodPoint[i].old_pos, RodPoint[i].pos);
         }
     }
 
@@ -978,9 +1012,7 @@ void RodStep(CScene *scene, u_long128 *poly_buffer) {
     std::memmove(line_box.min, LinePoint[LineTop].pos, sizeof(float) * 4);
 
     for (int i = LineTop; i < 64; i++) {
-        std::memmove(LinePoint[i].old_pos, LinePoint[i].pos, sizeof(float) * 4);
-        mgAddVector(LinePoint[i].pos, LinePoint[i].velo);
-        LinePoint[i].pos[1] -= 0.36f;
+        PredictTacklePoint(LinePoint[i], step, 0.36f);
         mgVectorMaxMin(line_box.max, line_box.max + 4, line_box.max, line_box.min, LinePoint[i].pos);
     }
 
@@ -1006,7 +1038,8 @@ void RodStep(CScene *scene, u_long128 *poly_buffer) {
             sceVu0ScaleVector(half_across, across, 0.5f);
             sceVu0SubVector(segment, RodPoint[i].pos, RodPoint[i - 1].pos);
             sceVu0SubVector(bend, half_across, segment);
-            sceVu0ScaleVector(bend, bend, RodPointDist[i - 1].damping);
+            const float bend_blend = 1.0f - std::pow(1.0f - RodPointDist[i - 1].damping, step);
+            sceVu0ScaleVector(bend, bend, bend_blend);
             mgAddVector(segment, bend);
             sceVu0Normalize(segment, segment);
             sceVu0ScaleVector(segment, segment, RodPointDist[i - 1].length);
@@ -1023,7 +1056,8 @@ void RodStep(CScene *scene, u_long128 *poly_buffer) {
             sceVu0ScaleVector(desired, direction, RodPointDist[i].length);
             sceVu0SubVector(actual, RodPoint[i + 1].pos, RodPoint[i].pos);
             sceVu0SubVector(error, desired, actual);
-            sceVu0ScaleVector(error, error, RodPointDist[i].stiffness);
+            const float stiffness = 1.0f - std::pow(1.0f - RodPointDist[i].stiffness, step);
+            sceVu0ScaleVector(error, error, stiffness);
             mgAddVector(actual, error);
             sceVu0Normalize(actual, actual);
             sceVu0ScaleVector(actual, actual, RodPointDist[i].length);
@@ -1065,9 +1099,8 @@ void RodStep(CScene *scene, u_long128 *poly_buffer) {
     }
 
     for (int i = 1; i < 5; i++) {
-        sceVu0SubVector(RodPoint[i].velo, RodPoint[i].pos, RodPoint[i].old_pos);
-        sceVu0ScaleVector(RodPoint[i].velo, RodPoint[i].velo, 0.6f);
-        RodPoint[i].velo[1] += -0.6f;
+        ReconstructTackleVelocity(RodPoint[i], step, 0.6f);
+        RodPoint[i].velo[1] -= 0.6f * step;
         RodPoint[i].pos[3] = 1.0f;
     }
 
@@ -1168,7 +1201,8 @@ void RodStep(CScene *scene, u_long128 *poly_buffer) {
         to[1] -= 1.0f;
 
         if (CheckHit(polys, poly_count, from, to, hit, 1, 9) >= 0 && !(1.0f + hit[1] < LinePoint[i].pos[1])) {
-            LinePoint[i].pos[1] += 0.4f * (hit[1] + 1.0f - LinePoint[i].pos[1]);
+            const float contact_blend = 1.0f - std::pow(0.6f, step);
+            LinePoint[i].pos[1] += contact_blend * (hit[1] + 1.0f - LinePoint[i].pos[1]);
 
             if (i == 63) {
                 damping *= 0.05f;
@@ -1177,8 +1211,7 @@ void RodStep(CScene *scene, u_long128 *poly_buffer) {
             }
         }
 
-        sceVu0SubVector(LinePoint[i].velo, LinePoint[i].pos, LinePoint[i].old_pos);
-        sceVu0ScaleVector(LinePoint[i].velo, LinePoint[i].velo, damping);
+        ReconstructTackleVelocity(LinePoint[i], step, damping);
     }
 
     if (CastingLureTime <= 0) {
@@ -1210,6 +1243,7 @@ void RodStep(CScene *scene, u_long128 *poly_buffer) {
     }
 
     float water = GetWaterLevel();
+    const float water_retention = std::pow(0.1f, step);
 
     for (i = LineTop; i < 64; i++) {
         if (uki != nullptr && i == 60) {
@@ -1230,12 +1264,12 @@ void RodStep(CScene *scene, u_long128 *poly_buffer) {
             }
 
             if (point.pos[1] < water - 0.05f) {
-                point.velo[0] *= 0.1f;
-                point.velo[1] *= 0.1f;
-                point.velo[2] *= 0.1f;
+                point.velo[0] *= water_retention;
+                point.velo[1] *= water_retention;
+                point.velo[2] *= water_retention;
             }
 
-            point.velo[1] += lift;
+            point.velo[1] += lift * step;
         }
     }
 
@@ -1258,6 +1292,9 @@ static void BindPosition(float *point0, float *point1, float length, float rate)
 
     sceVu0SubVector(delta, point0, point1);
     float dist = mgDistVector(delta);
+    if (dist == 0.0f) {
+        return;
+    }
     float excess = dist - length;
     sceVu0ScaleVector(move_a, delta, ((1.0f - rate) * excess) / dist);
     sceVu0ScaleVector(move_b, delta, (rate * excess) / dist);
@@ -1652,14 +1689,16 @@ void InitUkiObj(int no, mgCFrame *uki, mgCFrame *hari) {
 }
 
 void CFishObj::MovePoint() {
+    const float step = event_clock::StepFraction();
     for (int i = 0; i < point_num; i++) {
-        std::memmove(point[i].old_pos, point[i].pos, sizeof(float) * 4);
-        mgAddVector(point[i].pos, point[i].velo);
-        point[i].pos[1] -= 0.6f;
+        PredictTacklePoint(point[i], step, 0.6f);
     }
 }
 
 void CFishObj::FloatPoint(float level) {
+    const float step = event_clock::StepFraction();
+    const float surface_retention = std::pow(0.3f, step);
+    const float submerged_retention = std::pow(0.1f, step);
     for (int i = 0; i < float_num; i++) {
         float upper = float_info[i].point0->pos[1];
         float lower = float_info[i].point1->pos[1];
@@ -1686,20 +1725,20 @@ void CFishObj::FloatPoint(float level) {
             ratio = 1.0f;
         }
 
-        (float_info[i].point0)->velo[0] *= 0.3f;
-        (float_info[i].point0)->velo[2] *= 0.3f;
-        (float_info[i].point0)->velo[1] += float_info[i].buoyancy * ratio;
+        (float_info[i].point0)->velo[0] *= surface_retention;
+        (float_info[i].point0)->velo[2] *= surface_retention;
+        (float_info[i].point0)->velo[1] += float_info[i].buoyancy * ratio * step;
     }
 
     for (int i = 0; i < point_num; i++) {
         if (point[i].pos[1] < level) {
-            point[i].velo[0] *= 0.1f;
+            point[i].velo[0] *= submerged_retention;
 
             if (point[i].velo[1] < 0.0f) {
-                point[i].velo[1] *= 0.1f;
+                point[i].velo[1] *= submerged_retention;
             }
 
-            point[i].velo[2] *= 0.1f;
+            point[i].velo[2] *= submerged_retention;
         }
     }
 }
@@ -1712,6 +1751,7 @@ void CFishObj::BindStep() {
 }
 
 void CFishObj::Correct(CCPoly *poly, int poly_num, float damping) {
+    const float step = event_clock::StepFraction();
     for (int i = 0; i < point_num; i++) {
         float friction = 0.95f;
         float upper = {};
@@ -1748,8 +1788,7 @@ void CFishObj::Correct(CCPoly *poly, int poly_num, float damping) {
             friction *= 0.2f;
         }
 
-        sceVu0SubVector(point[i].velo, point[i].pos, point[i].old_pos);
-        sceVu0ScaleVector(point[i].velo, point[i].velo, friction * damping);
+        ReconstructTackleVelocity(point[i], step, friction * damping);
         mgAddVector(point[i].velo, correction);
     }
 }

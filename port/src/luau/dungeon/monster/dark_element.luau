@@ -153,7 +153,7 @@ end
 --- Updates the combat state and waits one frame.
 local function wait_frame()
 	update_combat_state()
-	vm.wait()
+	vm.wait(nil, true)
 end
 
 --- Shows the light effect and texture of the requested form and hides the other.
@@ -189,7 +189,8 @@ local function switch_form()
 	local green: f32 = 0
 	local blue: f32 = 0
 	local alpha: f32 = 0
-	local frame: s32 = 0
+	local frame = 0.0
+	local step = vm.step_fraction()
 	monster.play_sound(12)
 	do
 		local out1, out2, out3 = monster.copy_vector(128.0, 128.0, 128.0)
@@ -202,13 +203,13 @@ local function switch_form()
 	monster.set_model_lighting(0)
 	frame = 0
 	while frame < 32 do
-		red = vm.f32(red - 4.0)
-		green = vm.f32(green - 4.0)
-		blue = vm.f32(blue - 4.0)
-		alpha = vm.f32(alpha - 2.0)
+		red = vm.f32(red - 4.0 * step)
+		green = vm.f32(green - 4.0 * step)
+		blue = vm.f32(blue - 4.0 * step)
+		alpha = vm.f32(alpha - 2.0 * step)
 		monster.set_model_color(red, green, blue, alpha)
 		wait_frame()
-		frame = frame + 1
+		frame += step
 	end
 	form_flags = get_form_flags(form_flags)
 	if bit32.band(form_flags, 1) ~= 0 then
@@ -223,13 +224,13 @@ local function switch_form()
 	apply_form(form_flags)
 	frame = 0
 	while frame < 32 do
-		red = vm.f32(red + 4.0)
-		green = vm.f32(green + 4.0)
-		blue = vm.f32(blue + 4.0)
-		alpha = vm.f32(alpha + 2.0)
+		red = vm.f32(red + 4.0 * step)
+		green = vm.f32(green + 4.0 * step)
+		blue = vm.f32(blue + 4.0 * step)
+		alpha = vm.f32(alpha + 2.0 * step)
 		monster.set_model_color(red, green, blue, alpha)
 		wait_frame()
-		frame = frame + 1
+		frame += step
 	end
 	monster.set_model_color(1)
 end
@@ -244,7 +245,8 @@ local function reappear_on_ground()
 	local blue: f32 = 0
 	local alpha: f32 = 0
 	local model_scale: f32 = 0
-	local frame: s32 = 0
+	local frame = 0.0
+	local step = vm.step_fraction()
 	local form_flags: s32 = 0
 	local effect_slot: s32 = 0
 	local object_size: f32 = 0
@@ -269,13 +271,13 @@ local function reappear_on_ground()
 	monster.set_model_color(0)
 	frame = 0
 	while frame < 96 do
-		red = vm.f32(red - 1.0)
-		green = vm.f32(green - 1.0)
-		blue = vm.f32(blue - 1.0)
-		alpha = vm.f32(alpha - 1.0)
+		red = vm.f32(red - 1.0 * step)
+		green = vm.f32(green - 1.0 * step)
+		blue = vm.f32(blue - 1.0 * step)
+		alpha = vm.f32(alpha - 1.0 * step)
 		monster.set_model_color(red, green, blue, alpha)
-		vm.wait()
-		frame = frame + 1
+		vm.wait(nil, true)
+		frame += step
 	end
 	monster.set_model_color(1)
 	object_size = monster.get_variable_float(21) or object_size
@@ -296,13 +298,13 @@ local function reappear_on_ground()
 	monster.set_model_color(0)
 	frame = 0
 	while frame < 96 do
-		red = vm.f32(red + 1.0)
-		green = vm.f32(green + 1.0)
-		blue = vm.f32(blue + 1.0)
-		alpha = vm.f32(alpha + 1.0)
+		red = vm.f32(red + 1.0 * step)
+		green = vm.f32(green + 1.0 * step)
+		blue = vm.f32(blue + 1.0 * step)
+		alpha = vm.f32(alpha + 1.0 * step)
 		monster.set_model_color(red, green, blue, alpha)
-		vm.wait()
-		frame = frame + 1
+		vm.wait(nil, true)
+		frame += step
 	end
 	monster.set_model_color(1)
 	effect_slot = monster.get_variable(4) or effect_slot
@@ -372,7 +374,7 @@ local function wait_until_facing(target_degrees: f32, tolerance_degrees: f32, ma
 			break
 		else
 			wait_frame()
-			elapsed_frames = vm.f32(elapsed_frames + 1.0)
+			elapsed_frames += vm.step_fraction()
 		end
 	end
 	movement.stop_turning()
@@ -485,16 +487,16 @@ local function get_scale_settings(out_scale: f32, out_scale_step: f32, out_max_s
 end
 
 --- Advances the model scale by its step while it stays inside the allowed range and applies it.
-local function update_scale()
+local function update_scale(step: f32)
 	local next_scale: f32 = 0
 	local scale_step: f32 = 0
 	local scale: f32 = 0
 	local max_scale: f32 = 0
 	local min_scale: f32 = 0
 	scale, scale_step, max_scale, min_scale = get_scale_settings(scale, scale_step, max_scale, min_scale)
-	next_scale = vm.f32(scale + scale_step)
+	next_scale = vm.f32(scale + scale_step * step)
 	if next_scale < max_scale and next_scale > min_scale then
-		scale = vm.f32(scale + scale_step)
+		scale = next_scale
 	end
 	monster.set_scale(scale, scale, scale)
 	monster.set_variable_float(11, scale)
@@ -514,7 +516,8 @@ local function fly_to_position(target_x: f32, target_y: f32, target_z: f32, star
 	local acceleration: f32 = 0
 	local distance: f32 = 0
 	local speed: f32 = 0
-	local frame: s32 = 0
+	local frame = 0.0
+	local step = vm.step_fraction()
 	do
 		local out1, out2, out3 = monster.get_position_3()
 		position_x = out1 or position_x
@@ -541,11 +544,13 @@ local function fly_to_position(target_x: f32, target_y: f32, target_z: f32, star
 	end
 	distance = monster.get_distance_between(target_x, target_y, target_z, position_x, position_y, position_z) or distance
 	acceleration = movement.get_acceleration(distance, start_speed, vm.f32(vm.f32(vm.fdiv(vm.f32(distance + distance_padding), start_speed)) * duration_scale), acceleration)
+	acceleration = apply_speed_bonus(acceleration)
 	speed = start_speed
 	frame = 0
 	while frame < max_frames do
-		speed = vm.f32(speed + acceleration)
-		speed = apply_speed_bonus(speed)
+		speed = vm.f32(speed + acceleration * step)
+		-- Preserve authored distance while splitting the end-of-step speed update.
+		local displacement = vm.f32((speed + acceleration * (1.0 - step) * 0.5) * step)
 		do
 			local out1, out2, out3 = monster.get_position_3()
 			position_x = out1 or position_x
@@ -559,7 +564,7 @@ local function fly_to_position(target_x: f32, target_y: f32, target_z: f32, star
 			step_z = out3 or step_z
 		end
 		do
-			local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, speed)
+			local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, displacement)
 			step_x = out1 or step_x
 			step_y = out2 or step_y
 			step_z = out3 or step_z
@@ -580,9 +585,9 @@ local function fly_to_position(target_x: f32, target_y: f32, target_z: f32, star
 				break
 			else
 				monster.set_position(position_x, position_y, position_z)
-				update_scale()
+				update_scale(step)
 				wait_frame()
-				frame = frame + 1
+				frame += step
 			end
 		end
 	end
@@ -615,7 +620,8 @@ local function fly_curved_toward(
 	local step_z: f32 = 0
 	local distance: f32 = 0
 	local speed: f32 = 0
-	local frame: s32 = 0
+	local frame = 0.0
+	local step = vm.step_fraction()
 	do
 		local out1, out2, out3 = monster.get_position_3()
 		position_x = out1 or position_x
@@ -649,6 +655,8 @@ local function fly_curved_toward(
 		heading_y = out2 or heading_y
 		heading_z = out3 or heading_z
 	end
+	local acceleration = apply_speed_bonus(0.0)
+	local homing_step = 1.0 - (1.0 - homing_strength) ^ step
 	speed = start_speed
 	frame = 0
 	while frame < max_frames do
@@ -660,7 +668,8 @@ local function fly_curved_toward(
 				target_z = out3 or target_z
 			end
 		end
-		speed = apply_speed_bonus(speed)
+		speed = vm.f32(speed + acceleration * step)
+		local displacement = vm.f32((speed + acceleration * (1.0 - step) * 0.5) * step)
 		direction_x = vm.f32(target_x - position_x)
 		direction_y = vm.f32(target_y - position_y)
 		direction_z = vm.f32(target_z - position_z)
@@ -671,13 +680,13 @@ local function fly_curved_toward(
 			direction_z = out3 or direction_z
 		end
 		do
-			local out1, out2, out3 = monster.scale_vector(direction_x, direction_y, direction_z, homing_strength)
+			local out1, out2, out3 = monster.scale_vector(direction_x, direction_y, direction_z, homing_step)
 			direction_x = out1 or direction_x
 			direction_y = out2 or direction_y
 			direction_z = out3 or direction_z
 		end
 		do
-			local out1, out2, out3 = monster.scale_vector(heading_x, heading_y, heading_z, 1.0 - homing_strength)
+			local out1, out2, out3 = monster.scale_vector(heading_x, heading_y, heading_z, 1.0 - homing_step)
 			heading_x = out1 or heading_x
 			heading_y = out2 or heading_y
 			heading_z = out3 or heading_z
@@ -701,7 +710,7 @@ local function fly_curved_toward(
 			step_z = out3 or step_z
 		end
 		do
-			local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, speed)
+			local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, displacement)
 			step_x = out1 or step_x
 			step_y = out2 or step_y
 			step_z = out3 or step_z
@@ -724,9 +733,9 @@ local function fly_curved_toward(
 			else
 				monster.set_position(position_x, position_y, position_z)
 				monster.turn_toward_angle(heading_angle, calc.degrees_to_radians(vm.f32(4.2)))
-				update_scale()
+				update_scale(step)
 				wait_frame()
-				frame = frame + 1
+				frame += step
 			end
 		end
 	end
@@ -933,9 +942,9 @@ end
 local function wait_frames(frames: any)
 	local frame: s32 = 0
 	frame = 0
-	while frame < frames do
+	while frame < math.ceil(frames) do
 		wait_frame()
-		frame = vm.i32(frame + 1)
+		frame += vm.step_fraction()
 	end
 end
 
@@ -1001,7 +1010,8 @@ local function fire_sweeping_beam()
 		sweep_z = out3 or sweep_z
 	end
 	sweep_distance = 1000.0
-	step_length = vm.f32(sweep_distance / 90.0)
+	local step = vm.step_fraction()
+	step_length = vm.f32(sweep_distance * step / 90.0)
 	do
 		local out1, out2, out3 = monster.scale_vector(sweep_x, sweep_y, sweep_z, step_length)
 		sweep_x = out1 or sweep_x
@@ -1030,7 +1040,8 @@ local function fire_sweeping_beam()
 	monster.set_effect_value(slot, 0, attack)
 	monster.set_effect_value_float(slot, 2, model_scale)
 	monster.set_effect_value(slot, 1, 1)
-	for frame = 0, 89 do
+	local elapsed = 0.0
+	while elapsed < 90 do
 		do
 			local out1, out2, out3 = monster.add_vectors(beam_x, beam_y, beam_z, sweep_x, sweep_y, sweep_z)
 			beam_x = out1 or beam_x
@@ -1041,6 +1052,7 @@ local function fire_sweeping_beam()
 		monster.set_effect_first_vector(slot, beam_x, beam_y, beam_z)
 		monster.set_rotation(0.0, beam_angle, 0.0)
 		wait_frame()
+		elapsed += step
 	end
 	monster.set_motion("攻撃２戻り", -1, 6)
 	monster.set_effect_value(slot, 1, 2)
@@ -1116,10 +1128,12 @@ end
 local function track_target_for_frames(rot_speed: f32, frames: s32)
 	local target_angle: f32 = 0
 	local _ = calc.degrees_to_radians(rot_speed)
-	for frame = 0, frames - 1 do
+	local elapsed = 0.0
+	while elapsed < frames do
 		target_angle = monster.get_target_angle() or target_angle
 		monster.turn_toward_angle(target_angle, rot_speed)
 		wait_frame()
+		elapsed += vm.step_fraction()
 	end
 	movement.stop_turning()
 end
@@ -1212,8 +1226,11 @@ end
 local function react_to_player_status(frames: s32)
 	local player_status: s32 = 0
 	local roll: s32 = 0
-	for frame = 0, frames - 1 do
-		if vm.imod(frame, 3) == 0 then
+	local elapsed = 0.0
+	local next_poll = 0.0
+	while elapsed < frames do
+		if elapsed >= next_poll then
+			next_poll += 3.0
 			roll = monster.get_random(100) or roll
 			player_status = monster.get_player_status_attribute() or player_status
 			if player_status == 8 then
@@ -1234,6 +1251,7 @@ local function react_to_player_status(frames: s32)
 			end
 		end
 		wait_frame()
+		elapsed += vm.step_fraction()
 	end
 	return 0
 end
@@ -1253,7 +1271,8 @@ local function fly_while_firing_arrow(arrow_effect: s32, target_x: f32, target_y
 	local distance: f32 = 0
 	local speed: f32 = 0
 	local target_angle: f32 = 0
-	local frame: s32 = 0
+	local frame = 0.0
+	local step = vm.step_fraction()
 	do
 		local out1, out2, out3 = monster.get_position_3()
 		position_x = out1 or position_x
@@ -1286,13 +1305,16 @@ local function fly_while_firing_arrow(arrow_effect: s32, target_x: f32, target_y
 	end
 	distance = monster.get_distance_between(target_x, target_y, target_z, position_x, position_y, position_z) or distance
 	acceleration = movement.get_acceleration(distance, start_speed, vm.f32(vm.f32(vm.fdiv(vm.f32(distance + distance_padding), start_speed)) * duration_scale), acceleration)
+	acceleration = apply_speed_bonus(acceleration)
 	speed = start_speed
 	monster.reset_motion()
 	monster.set_motion("攻撃１", -1.0, 6)
+	local released = false
 	frame = 0
 	while frame < 60 do
-		speed = vm.f32(speed + acceleration)
-		speed = apply_speed_bonus(speed)
+		speed = vm.f32(speed + acceleration * step)
+		-- Preserve authored distance while splitting the end-of-step speed update.
+		local displacement = vm.f32((speed + acceleration * (1.0 - step) * 0.5) * step)
 		do
 			local out1, out2, out3 = monster.get_position_3()
 			position_x = out1 or position_x
@@ -1306,7 +1328,7 @@ local function fly_while_firing_arrow(arrow_effect: s32, target_x: f32, target_y
 			step_z = out3 or step_z
 		end
 		do
-			local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, speed)
+			local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, displacement)
 			step_x = out1 or step_x
 			step_y = out2 or step_y
 			step_z = out3 or step_z
@@ -1317,7 +1339,8 @@ local function fly_while_firing_arrow(arrow_effect: s32, target_x: f32, target_y
 			position_y = out2 or position_y
 			position_z = out3 or position_z
 		end
-		if frame == 31 then
+		if not released and frame >= 31 then
+			released = true
 			monster.set_effect_value(arrow_effect, 1, 1)
 		end
 		if speed < 0.0 then
@@ -1350,16 +1373,17 @@ local function fly_while_firing_arrow(arrow_effect: s32, target_x: f32, target_y
 		target_angle = monster.get_target_angle() or target_angle
 		monster.set_position(position_x, position_y, position_z)
 		monster.turn_toward_angle(target_angle, calc.degrees_to_radians(vm.f32(4.2)))
-		update_scale()
+		update_scale(step)
 		wait_frame()
-		frame = frame + 1
+		frame += step
 	end
 	while frame < 60 do
-		if frame == 31 then
+		if not released and frame >= 31 then
+			released = true
 			monster.set_effect_value(arrow_effect, 1, 1)
 		end
 		wait_frame()
-		frame = frame + 1
+		frame += step
 	end
 	movement.stop_turning()
 end
@@ -1453,7 +1477,8 @@ local function dash_toward_position(target_x: f32, target_y: f32, target_z: f32,
 	local direction_z: f32 = 0
 	local distance: f32 = 0
 	local speed: f32 = 0
-	local frame: s32 = 0
+	local frame = 0.0
+	local step = vm.step_fraction()
 	do
 		local out1, out2, out3 = monster.get_position_3()
 		position_x = out1 or position_x
@@ -1479,7 +1504,7 @@ local function dash_toward_position(target_x: f32, target_y: f32, target_z: f32,
 		direction_z = out3 or direction_z
 	end
 	do
-		local out1, out2, out3 = monster.scale_vector(direction_x, direction_y, direction_z, speed)
+		local out1, out2, out3 = monster.scale_vector(direction_x, direction_y, direction_z, speed * step)
 		direction_x = out1 or direction_x
 		direction_y = out2 or direction_y
 		direction_z = out3 or direction_z
@@ -1503,7 +1528,7 @@ local function dash_toward_position(target_x: f32, target_y: f32, target_z: f32,
 			else
 				monster.set_position(position_x, position_y, position_z) -- retail: argument 1 passes a reference where the handler reads a value, the low bits of the variable's address; the variable's value is passed; argument 2 passes a reference where the handler reads a value, the low bits of the variable's address; the variable's value is passed; argument 3 passes a reference where the handler reads a value, the low bits of the variable's address; the variable's value is passed
 				wait_frame()
-				frame = frame + 1
+				frame += step
 			end
 		end
 	end
@@ -1659,7 +1684,7 @@ local function prepare_knockdown_recovery()
 	monster.stop_moving()
 	movement.stop_turning()
 	movement.face_target_instantly()
-	wait_frame()
+	wait_frames(1)
 	monster.set_action_status(1)
 end
 
@@ -1840,7 +1865,7 @@ function script.on_dodge_1()
 	state.lock_and_reset_motion()
 	target_angle = monster.get_target_angle() or target_angle
 	monster.set_rotation(0.0, target_angle, 0.0)
-	wait_frame()
+	wait_frames(1)
 	dodge_step(12.0, 30.0, 1, 30)
 	state.unlock()
 end
@@ -1852,7 +1877,7 @@ function script.on_dodge_2()
 	state.lock_and_reset_motion()
 	target_angle = monster.get_target_angle() or target_angle
 	monster.set_rotation(0.0, target_angle, 0.0)
-	wait_frame()
+	wait_frames(1)
 	if target_angle < 0.0 then
 		step_direction = 4
 	else

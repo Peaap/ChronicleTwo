@@ -1,3 +1,5 @@
+#include "platform/event_clock.hpp"
+#include "platform/native_60.hpp"
 #include "common.h"
 
 #include <libvu0.h>
@@ -37,6 +39,8 @@
 #include "mglib.hpp"
 #include "monster.hpp"
 #include "padcontrol.hpp"
+#include "platform/first_floor_trial.hpp"
+#include "render/renderer.hpp"
 #include "runscript.hpp"
 #include "savedata.hpp"
 #include "scene.hpp"
@@ -1029,7 +1033,8 @@ void CActionChara::StepEffect() {
                 continue;
             }
             if (slot->wait > 0) {
-                slot->wait--;
+                const int fields = std::lround(event_clock::StepSeconds() / native60::FieldSeconds);
+                slot->wait = std::max(0, slot->wait - fields);
             } else {
                 watched = this;
 
@@ -1049,7 +1054,7 @@ void CActionChara::StepEffect() {
                             sword_effect[slot->sword_no]->StartEffect(
                                 start_frame, end_frame, slot->length, slot->fade_time,
                                 slot->hold_time);
-                            slot->wait = 5;
+                            slot->wait = 5 * native60::authored_fields;
                         }
                     }
                 }
@@ -1523,6 +1528,10 @@ void CActionChara::RockOn() {
     }
 }
 
+static float ActionStepFraction() {
+    return PortFirstFloorHalfStep ? 0.5f : event_clock::StepFraction();
+}
+
 int CActionChara::HumanMoveIF() {
     sceVu0FVECTOR   position;
     sceVu0FVECTOR   rotation;
@@ -1573,7 +1582,7 @@ int CActionChara::HumanMoveIF() {
         acceleration_step = 0.5f;
     }
 
-    acceleration += acceleration_step;
+    acceleration += acceleration_step * ActionStepFraction();
 
     if (acceleration > 1.0f) {
         acceleration = 1.0f;
@@ -1631,7 +1640,7 @@ int CActionChara::HumanMoveIF() {
     angle_change = mgAbs(angle_change);
 
     if (angle_change / PI < 0.3f) {
-        stick_time++;
+        stick_time += ActionStepFraction();
     } else {
         stick_time = 0;
         stick_angle = relative_angle;
@@ -1765,14 +1774,14 @@ int CActionChara::HumanMoveIF() {
     if (move_check.landed == 0) {
         menu_flag = false;
 
-        if (move_velocity[1] <= -3.5f) {
+        if (move_velocity[1] <= -3.5f * ActionStepFraction()) {
             SetMotion("\x97\x8E\x89\xBA\x92\x86", 0, 1);
         }
     }
 
     if (DebugInfo.chara_move >= 2) {
         if (GamePad__2.Down(PAD_SQUARE) != 0) {
-            move_velocity[1] = 8.0f;
+            move_velocity[1] = 8.0f * ActionStepFraction();
         }
     }
 
@@ -1943,9 +1952,9 @@ int CActionChara::HumanGunMoveIF(char *stand_motion, char *move_motion) {
 }
 
 int CActionChara::RoboWalkMoveIF(int mode) {
+    const float elapsed = ActionStepFraction();
     sceVu0FVECTOR position;
     sceVu0FVECTOR move_velocity;
-    sceVu0FVECTOR movement;
     sceVu0FVECTOR target_position;
     sceVu0FVECTOR rotation;
     CActionChara *target = {};
@@ -1954,7 +1963,6 @@ int CActionChara::RoboWalkMoveIF(int mode) {
     float         stick_x = {};
     float         stick_y = {};
     float         move_z = {};
-    float         motion_speed = {};
     float         target_angle = {};
 
     GetPosition(position);
@@ -1965,25 +1973,18 @@ int CActionChara::RoboWalkMoveIF(int mode) {
     float stick_world_x = stick_x * cosf(camera_angle) + stick_y * sinf(camera_angle);
     float move_x = stick_world_x;
     move_z = -stick_x * sinf(camera_angle) + stick_y * cosf(camera_angle);
-    move_x = move_x * (2.0f * mgFrameRate);
-    move_z = move_z * (2.0f * mgFrameRate);
-    move_velocity[0] = move_x;
-    move_velocity[2] = move_z;
+    move_x *= 4.0f;
+    move_z *= 4.0f;
+    const bool running = std::hypot(move_x, move_z) >= 0.8f * max_speed;
+    move_velocity[0] = move_x * elapsed;
+    move_velocity[2] = move_z * elapsed;
     stand_flag = false;
 
     if (lock_on != 0) {
         if (move_x != 0.0f || move_z != 0.0f) {
             SetRotation(0.0f, unitRotation(CObjectFrame::frame, atan2f(move_x, move_z), 5.0f), 0.0f);
-            movement[0] = move_x;
-            movement[1] = 0.0f;
-            movement[2] = move_z;
-            motion_speed = mgDistVector(movement) / max_speed;
 
-            if (motion_speed > 1.0f) {
-                motion_speed = 1.0f;
-            }
-
-            if (motion_speed >= 0.8f) {
+            if (running) {
                 SetMotion("\x91\x96\x82\xE8-\x91\xAB", 0, mode);
             } else {
                 SetMotion("\x95\xE0\x82\xAB-\x91\xAB", 0, mode);
@@ -2022,18 +2023,9 @@ int CActionChara::RoboWalkMoveIF(int mode) {
         }
 
         if (move_x != 0.0f || move_z != 0.0f) {
-            sceVu0FVECTOR movement;
             SetRotation(0.0f, unitRotation(CObjectFrame::frame, atan2f(move_x, move_z), 10.0f), 0.0f);
-            movement[0] = move_x;
-            movement[1] = 0.0f;
-            movement[2] = move_z;
-            motion_speed = mgDistVector(movement) / max_speed;
 
-            if (motion_speed > 1.0f) {
-                motion_speed = 1.0f;
-            }
-
-            if (motion_speed >= 0.8f) {
+            if (running) {
                 SetMotion("\x91\x96\x82\xE8-\x91\xAB", 0, mode);
             } else {
                 SetMotion("\x95\xE0\x82\xAB-\x91\xAB", 0, mode);
@@ -2050,16 +2042,15 @@ int CActionChara::RoboWalkMoveIF(int mode) {
 }
 
 int CActionChara::RoboTankMoveIF(int mode) {
+    const float elapsed = ActionStepFraction();
     sceVu0FVECTOR position;
     sceVu0FVECTOR move_velocity;
-    sceVu0FVECTOR movement;
     sceVu0FVECTOR target_position;
     sceVu0FVECTOR rotation;
     CActionChara *target = {};
     CActionChara *arm = {};
     float         camera_angle = {};
     float         stick_x = {};
-    float         motion_speed = {};
     float         target_angle = {};
     mgCFrame     *wheel = {};
     float         wheel_step = {};
@@ -2072,8 +2063,8 @@ int CActionChara::RoboTankMoveIF(int mode) {
     float stick_world_x = stick_x * cosf(camera_angle) + stick_y * sinf(camera_angle);
     float move_x = stick_world_x;
     float move_z = -stick_x * sinf(camera_angle) + stick_y * cosf(camera_angle);
-    move_x *= 2.0f * mgFrameRate;
-    move_z = move_z * (2.0f * mgFrameRate);
+    move_x *= 4.0f;
+    move_z *= 4.0f;
 
     if (move_type == ACTION_MOVE_ROBO_TANK) {
         sound_info.loop_se->SeLoopPlayStop(sound_info.se_bank, 14, 3, 12);
@@ -2088,23 +2079,16 @@ int CActionChara::RoboTankMoveIF(int mode) {
         move_z *= 1.3f;
     }
 
-    move_velocity[0] = move_x;
-    move_velocity[2] = move_z;
+    const bool running = std::hypot(move_x, move_z) >= 0.8f * max_speed;
+    move_velocity[0] = move_x * elapsed;
+    move_velocity[2] = move_z * elapsed;
     stand_flag = false;
 
     if (lock_on) {
         if (move_x != 0.0f || move_z != 0.0f) {
             SetRotation(0.0f, unitRotation(CObjectFrame::frame, atan2f(move_x, move_z), 5.0f), 0.0f);
-            movement[0] = move_x;
-            movement[1] = 0.0f;
-            movement[2] = move_z;
-            motion_speed = mgDistVector(movement) / max_speed;
 
-            if (motion_speed > 1.0f) {
-                motion_speed = 1.0f;
-            }
-
-            if (motion_speed >= 0.8f) {
+            if (running) {
                 SetMotion("\x91\x96\x82\xE8-\x83L\x83\x83\x83^\x83s\x83\x89", 0, mode);
             } else {
                 SetMotion("\x95\xE0\x82\xAB-\x83L\x83\x83\x83^\x83s\x83\x89", 0, mode);
@@ -2144,18 +2128,9 @@ int CActionChara::RoboTankMoveIF(int mode) {
         }
 
         if (move_x != 0.0f || move_z != 0.0f) {
-            sceVu0FVECTOR movement;
             SetRotation(0.0f, unitRotation(CObjectFrame::frame, atan2f(move_x, move_z), 10.0f), 0.0f);
-            movement[0] = move_x;
-            movement[1] = 0.0f;
-            movement[2] = move_z;
-            motion_speed = mgDistVector(movement) / max_speed;
 
-            if (motion_speed > 1.0f) {
-                motion_speed = 1.0f;
-            }
-
-            if (motion_speed >= 0.8f) {
+            if (running) {
                 SetMotion("\x91\x96\x82\xE8-\x83L\x83\x83\x83^\x83s\x83\x89", 0, mode);
             } else {
                 SetMotion("\x95\xE0\x82\xAB-\x83L\x83\x83\x83^\x83s\x83\x89", 0, mode);
@@ -2217,6 +2192,7 @@ int CActionChara::RoboTankMoveIF(int mode) {
 }
 
 int CActionChara::RoboBikeMoveIF(int mode) {
+    const float elapsed = ActionStepFraction();
     sceVu0FVECTOR position;
     sceVu0FVECTOR leg_rotation;
     sceVu0FVECTOR movement;
@@ -2249,7 +2225,7 @@ int CActionChara::RoboBikeMoveIF(int mode) {
     if (move_check.width_result & 0x8) {
         if (accele.speed != 0.0f) {
             if (accele.speed < 0.0f) {
-                accele.speed += 0.1f;
+                accele.speed += 0.1f * elapsed;
 
                 if (accele.speed > 0.0f) {
                     accele.speed = 0.0f;
@@ -2257,7 +2233,7 @@ int CActionChara::RoboBikeMoveIF(int mode) {
             }
 
             if (accele.speed > 0.0f) {
-                accele.speed -= 0.1f;
+                accele.speed -= 0.1f * elapsed;
 
                 if (accele.speed < 0.0f) {
                     accele.speed = 0.0f;
@@ -2267,11 +2243,11 @@ int CActionChara::RoboBikeMoveIF(int mode) {
     }
 
     if (stick_y < 0.0f) {
-        accele.speed += -0.2f * stick_y;
+        accele.speed += -0.2f * stick_y * elapsed;
     }
 
     if (stick_y > 0.0f) {
-        accele.speed += -0.15f * stick_y;
+        accele.speed += -0.15f * stick_y * elapsed;
     }
 
     if (accele.speed > 12.0f) {
@@ -2288,9 +2264,9 @@ int CActionChara::RoboBikeMoveIF(int mode) {
     }
 
     if (GamePad__2.On(PAD_L1) != 0) {
-        leg_rotation[1] += 0.8f * (0.034906585f * -stick_x * accele.speed);
+        leg_rotation[1] += 0.8f * (0.034906585f * -stick_x * accele.speed) * elapsed;
     } else {
-        leg_rotation[1] += 0.2f * (0.034906585f * -stick_x * accele.speed);
+        leg_rotation[1] += 0.2f * (0.034906585f * -stick_x * accele.speed) * elapsed;
     }
 
     leg_rotation[1] = mgAngleLimit(leg_rotation[1]);
@@ -2307,7 +2283,7 @@ int CActionChara::RoboBikeMoveIF(int mode) {
         sceVu0CopyVector(movement, front_vec);
     }
 
-    sceVu0ScaleVector(movement, movement, accele.speed);
+    sceVu0ScaleVector(movement, movement, accele.speed * elapsed);
 
     if (accele.speed != 0.0f) {
         SetMotion("\x95\xE0\x82\xAB-\x83L\x83\x83\x83^\x83s\x83\x89", 0, mode);
@@ -2383,7 +2359,7 @@ int CActionChara::RoboBikeMoveIF(int mode) {
     if (front_wheel != nullptr) {
         front_wheel->SetRotType(2);
         front_wheel->GetRotation(wheel_rotation);
-        wheel_rotation[2] += 0.034906585f * -accele.speed;
+        wheel_rotation[2] += 0.034906585f * -accele.speed * elapsed;
         wheel_rotation[2] = mgAngleLimit(wheel_rotation[2]);
         front_wheel->SetRotation(wheel_rotation);
         front_wheel->GetWorldPosition0(front_wheel_position);
@@ -2404,7 +2380,7 @@ int CActionChara::RoboBikeMoveIF(int mode) {
     if (back_wheel != nullptr) {
         back_wheel->SetRotType(2);
         back_wheel->GetRotation(wheel_rotation);
-        wheel_rotation[2] += 0.034906585f * -accele.speed;
+        wheel_rotation[2] += 0.034906585f * -accele.speed * elapsed;
         wheel_rotation[2] = mgAngleLimit(wheel_rotation[2]);
         back_wheel->SetRotation(wheel_rotation);
         back_wheel->GetWorldPosition0(back_wheel_position);
@@ -2443,6 +2419,7 @@ int CActionChara::RoboBikeMoveIF(int mode) {
 }
 
 int CActionChara::RoboAirMoveIF(int unused, int mode) {
+    const float elapsed = ActionStepFraction();
     sceVu0FVECTOR position;
     sceVu0FVECTOR move_velocity;
     CActionChara *target = {};
@@ -2452,7 +2429,6 @@ int CActionChara::RoboAirMoveIF(int unused, int mode) {
     float         stick_y = {};
     float         move_x = {};
     float         move_z = {};
-    float         motion_speed = {};
     float         target_angle = {};
     sceVu0FVECTOR propeller_rotation;
     mgCFrame     *propeller = {};
@@ -2469,8 +2445,8 @@ int CActionChara::RoboAirMoveIF(int unused, int mode) {
     stand_flag = false;
     speed_limit = 7.0f;
     turn_speed = 8.0f;
-    accele.accele[0] += move_x;
-    accele.accele[2] += move_z;
+    accele.accele[0] += move_x * elapsed;
+    accele.accele[2] += move_z * elapsed;
 
     if (move_type == ACTION_MOVE_ROBO_AIR2) {
         speed_limit = 8.0f;
@@ -2494,11 +2470,13 @@ int CActionChara::RoboAirMoveIF(int unused, int mode) {
     }
 
     move_x = accele.accele[0];
-    move_velocity[0] = move_x;
+    const bool running = std::hypot(move_x, move_z) >= 0.8f * max_speed;
+    move_velocity[0] = move_x * elapsed;
     move_z = accele.accele[2];
-    move_velocity[2] = move_z;
-    accele.accele[0] *= 0.96f;
-    accele.accele[2] *= 0.96f;
+    move_velocity[2] = move_z * elapsed;
+    const float damping = std::pow(0.96f, elapsed);
+    accele.accele[0] *= damping;
+    accele.accele[2] *= damping;
 
     if (move_type == ACTION_MOVE_ROBO_AIR) {
         sound_info.foot_effect_wait = 2;
@@ -2507,7 +2485,7 @@ int CActionChara::RoboAirMoveIF(int unused, int mode) {
 
         if (propeller != nullptr) {
             propeller->GetRotation(propeller_rotation);
-            propeller_rotation[1] -= 0.5067085f;
+            propeller_rotation[1] -= 0.5067085f * elapsed;
             propeller_rotation[1] = mgAngleLimit(propeller_rotation[1]);
             propeller->SetRotation(propeller_rotation);
         }
@@ -2516,7 +2494,7 @@ int CActionChara::RoboAirMoveIF(int unused, int mode) {
 
         if (propeller != nullptr) {
             propeller->GetRotation(propeller_rotation);
-            propeller_rotation[1] += 0.49087387f;
+            propeller_rotation[1] += 0.49087387f * elapsed;
             propeller_rotation[1] = mgAngleLimit(propeller_rotation[1]);
             propeller->SetRotation(propeller_rotation);
         }
@@ -2528,22 +2506,13 @@ int CActionChara::RoboAirMoveIF(int unused, int mode) {
     }
 
     if (lock_on != 0) {
-        sceVu0FVECTOR movement;
         sceVu0FVECTOR target_position;
         sceVu0FVECTOR rotation;
 
         if (move_x != 0.0f || move_z != 0.0f) {
             SetRotation(0.0f, unitRotation(CObjectFrame::frame, atan2f(move_x, move_z), turn_speed), 0.0f);
-            movement[0] = move_x;
-            movement[1] = 0.0f;
-            movement[2] = move_z;
-            motion_speed = mgDistVector(movement) / max_speed;
 
-            if (motion_speed > 1.0f) {
-                motion_speed = 1.0f;
-            }
-
-            if (motion_speed >= 0.8f) {
+            if (running) {
                 SetMotion("\x91\x96\x82\xE8-\x83L\x83\x83\x83^\x83s\x83\x89", 0, mode);
             } else {
                 SetMotion("\x95\xE0\x82\xAB-\x83L\x83\x83\x83^\x83s\x83\x89", 0, mode);
@@ -2583,19 +2552,10 @@ int CActionChara::RoboAirMoveIF(int unused, int mode) {
         }
 
         if (move_x != 0.0f || move_z != 0.0f) {
-            sceVu0FVECTOR movement;
             float         angle = atan2f(move_x, move_z);
             SetRotation(0.0f, unitRotation(CObjectFrame::frame, angle, turn_speed), 0.0f);
-            movement[0] = move_x;
-            movement[1] = 0.0f;
-            movement[2] = move_z;
-            motion_speed = mgDistVector(movement) / max_speed;
 
-            if (motion_speed > 1.0f) {
-                motion_speed = 1.0f;
-            }
-
-            if (motion_speed >= 0.8f) {
+            if (running) {
                 SetMotion("\x91\x96\x82\xE8-\x83L\x83\x83\x83^\x83s\x83\x89", 0, mode);
             } else {
                 SetMotion("\x95\xE0\x82\xAB-\x83L\x83\x83\x83^\x83s\x83\x89", 0, mode);
@@ -2664,7 +2624,7 @@ int CActionChara::MonsterMoveIF() {
         acceleration_step = 0.5f;
     }
 
-    acceleration += acceleration_step;
+    acceleration += acceleration_step * ActionStepFraction();
 
     if (acceleration > 1.0f) {
         acceleration = 1.0f;
@@ -2722,7 +2682,7 @@ int CActionChara::MonsterMoveIF() {
     angle_change = angle_change < 0.0f ? -angle_change : angle_change;
 
     if (angle_change / PI < 0.3f) {
-        stick_time++;
+        stick_time += ActionStepFraction();
     } else {
         stick_time = 0;
         stick_angle = relative_angle;
@@ -2766,7 +2726,7 @@ int CActionChara::MonsterMoveIF() {
 
     if (DebugInfo.chara_move >= 2) {
         if (GamePad__2.Down(PAD_SQUARE) != 0) {
-            move_velocity[1] = 8.0f;
+            move_velocity[1] = 8.0f * ActionStepFraction();
         }
     }
 
@@ -3273,7 +3233,7 @@ void CActionChara::RunScript(CScene *scene, RUN_SCRIPT_ENV *env) {
     action_info.chara->pad_history = history;
 
     if (PadCtrl.Btn(PAD_BTN_ACTION_HELD) != 0) {
-        action_info.chara->acumu_pad++;
+        action_info.chara->acumu_pad += ActionStepFraction();
     } else {
         action_info.chara->acumu_pad = 0;
     }
@@ -3363,17 +3323,19 @@ void CActionChara::RunScript(CScene *scene, RUN_SCRIPT_ENV *env) {
         sound_info.foot_sound_id = foot_sound;
         adjusted_velocity[1] = 0.0f;
     } else {
+        // Velocity here is the displacement used by one collision update.
+        const float elapsed = ActionStepFraction();
         if (battle->chr_no == USER_CHARA_ROBO) {
-            adjusted_velocity[1] -= 3.0f;
+            adjusted_velocity[1] -= 3.0f * elapsed * elapsed;
 
-            if (adjusted_velocity[1] <= -5.0f) {
-                adjusted_velocity[1] = -5.0f;
+            if (adjusted_velocity[1] <= -5.0f * elapsed) {
+                adjusted_velocity[1] = -5.0f * elapsed;
             }
         } else {
-            adjusted_velocity[1] -= 0.5f;
+            adjusted_velocity[1] -= 0.5f * elapsed * elapsed;
 
-            if (adjusted_velocity[1] <= -3.5f) {
-                adjusted_velocity[1] = -3.5f;
+            if (adjusted_velocity[1] <= -3.5f * elapsed) {
+                adjusted_velocity[1] = -3.5f * elapsed;
             }
         }
 
@@ -3389,7 +3351,7 @@ void CActionChara::RunScript(CScene *scene, RUN_SCRIPT_ENV *env) {
 
     if (hold_type == ACTION_HOLD_NONE &&
         (battle->chr_no == USER_CHARA_MAX || battle->chr_no == USER_CHARA_MONICA) &&
-        move_check.landed != 0 && old_velocity[1] <= -3.5f) {
+        move_check.landed != 0 && old_velocity[1] <= -3.5f * ActionStepFraction()) {
         SetMotion("\x92\x85\x92\x6E", 6, 1);
         prog_no = ACTION_PROG_LAND;
     }
@@ -3483,7 +3445,29 @@ int CActionChara::CheckReleaseTimming(int hold_kind) {
     return ACTION_RELEASE_NONE;
 }
 
+static float StepCombatImpulse(float &speed, float deceleration, float &remaining, float elapsed) {
+    if (speed <= 0.0f || remaining == 0.0f) {
+        return 0.0f;
+    }
+    if (remaining < 0.0f) {
+        return speed * elapsed;
+    }
+
+    const float interval = std::min(elapsed, remaining);
+    // Preserve the displacement of an authored step when it is split into
+    // two updates. The original impulse moves before applying deceleration.
+    const float distance = interval * (speed + 0.5f * (1.0f - interval) * deceleration);
+    remaining -= interval;
+    speed = remaining > 0.0f ? speed - deceleration * interval : 0.0f;
+    return distance;
+}
+
 void CActionChara::StepParam() {
+    const float elapsed = ActionStepFraction();
+    // The monster collision path scales authored velocity itself. The player
+    // collision path consumes displacement directly.
+    const float displacement_to_velocity = dynamic_cast<const CActiveMonster *>(this) != nullptr
+        ? 1.0f / native60::StepFraction() : 1.0f;
     float         move_copy[4];
     float         self_rot[4];
     float         target_rot[4];
@@ -3535,53 +3519,32 @@ void CActionChara::StepParam() {
 
     if (!(add_speed <= 0.0f) && add_time != 0) {
         float knock[4];
-        sceVu0ScaleVectorXYZ(knock, add_vec, add_speed);
+        const float distance = StepCombatImpulse(add_speed, add_decel, add_time, elapsed) * displacement_to_velocity;
+        sceVu0ScaleVectorXYZ(knock, add_vec, distance);
         sceVu0AddVector(velocity, velocity, knock);
-
-        if (add_time > 0) {
-            if (!(add_speed <= 0.0f)) {
-                add_speed = add_speed - add_decel;
-            }
-
-            add_time--;
-
-            if (add_time <= 0) {
-                add_speed = 0.0f;
-            }
-        }
     }
 
     if (!(blow_speed <= 0.0f) && blow_time != 0) {
         float push[4];
-        sceVu0ScaleVectorXYZ(push, blow_vec, blow_speed);
+        const float distance = StepCombatImpulse(blow_speed, blow_decel, blow_time, elapsed) * displacement_to_velocity;
+        sceVu0ScaleVectorXYZ(push, blow_vec, distance);
         sceVu0AddVector(velocity, velocity, push);
-
-        if (blow_time > 0) {
-            if (!(blow_speed <= 0.0f)) {
-                blow_speed = blow_speed - blow_decel;
-            }
-
-            blow_time--;
-
-            if (blow_time <= 0) {
-                blow_speed = 0.0f;
-            }
-        }
     }
 
     if (catch_state == ACTION_CATCH_THROWN) {
-        sceVu0CopyVector(velocity, blow_vec);
-        blow_vec[1] -= 0.6f;
+        sceVu0ScaleVectorXYZ(velocity, blow_vec, elapsed * displacement_to_velocity);
+        velocity[1] += 0.3f * elapsed * (1.0f - elapsed) * displacement_to_velocity;
+        blow_vec[1] -= 0.6f * elapsed;
     }
 
     if (battle_stance != 0) {
-        battle_stance_rate += 0.016666668f;
+        battle_stance_rate += 0.016666668f * elapsed;
 
         if (!(battle_stance_rate < 1.0f)) {
             battle_stance_rate = 1.0f;
         }
     } else {
-        battle_stance_rate = battle_stance_rate - 0.016666668f;
+        battle_stance_rate -= 0.016666668f * elapsed;
 
         if (battle_stance_rate <= 0.0f) {
             battle_stance_rate = 0.0f;
@@ -3589,7 +3552,7 @@ void CActionChara::StepParam() {
     }
 
     if (stagger_time > 0) {
-        stagger_time--;
+        stagger_time = std::max(0.0f, stagger_time - elapsed);
 
         if (stagger_time <= 0 && stagger > 0) {
             stagger = 0;
@@ -3597,34 +3560,47 @@ void CActionChara::StepParam() {
     }
 
     if (shot_wait > 0) {
-        shot_wait--;
+        shot_wait = std::max(0.0f, shot_wait - elapsed);
     }
 
     if (murderous_time > 0) {
-        murderous_time--;
+        murderous_time = std::max(0.0f, murderous_time - elapsed);
     }
 
     if (damage_time > 0) {
-        damage_time--;
+        damage_time = std::max(0.0f, damage_time - elapsed);
     }
 
     if (unk_be4 > 0) {
-        unk_be4--;
+        unk_be4 = std::max(0.0f, unk_be4 - elapsed);
     }
 
     if (muteki_time > 0) {
-        muteki_time--;
+        muteki_time = std::max(0.0f, muteki_time - elapsed);
     }
 
     if (no_hit_time > 0) {
-        no_hit_time--;
+        no_hit_time = std::max(0.0f, no_hit_time - elapsed);
     }
 
     i = 0;
 
-    if (shake.time > 0) {
-        shake.offset = 2.5f * mgRnd();
-        shake.time--;
+    if (shake.time > 0.0f) {
+        float remaining = std::min(elapsed, shake.time);
+        while (remaining > 0.0f) {
+            if (shake.sample_remaining <= 0.0f) {
+                shake.target = 2.5f * mgRnd();
+                shake.sample_remaining = 1.0f;
+            }
+            const float advance = std::min(remaining, shake.sample_remaining);
+            shake.offset = std::lerp(shake.offset, shake.target, advance / shake.sample_remaining);
+            shake.sample_remaining -= advance;
+            remaining -= advance;
+        }
+        shake.time = std::max(0.0f, shake.time - elapsed);
+        if (shake.time == 0.0f) {
+            shake = {};
+        }
     }
 
     for (i = 0; i < ACTION_PALLET_MAX; i++) {
@@ -3792,7 +3768,7 @@ void CActionChara::Initialize(mgCMemory *memory) {
     }
 
     effect_man = nullptr;
-    shake.time = 0;
+    shake = {};
 
     for (j = 0; j < ACTION_PALLET_MAX; j++) {
         pallet[j].Initialize();
@@ -3883,11 +3859,9 @@ void GuardEffectSet(CScene *scene, float *point) {
 #include "common.h"
 
 #include "actionchara.hpp"
-#include "menu_world.hpp"
 
 // The player's effects are tagged while the dungeon pause frame is recorded, so the playerless picture drops them.
 void CActionChara::DrawEffect() {
-    const menuworld::PlayerEffectScope scope(this == menuworld::PausingPlayer());
     CCharacter2::DrawEffect();
     if (effect_man != nullptr) {
         effect_man->Draw();

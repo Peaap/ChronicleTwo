@@ -238,7 +238,7 @@ local function walk_party_down_corridor(se_id: s32)
 	local projection_2: f32 = 0
 	event.set_camera_sequence_position(-120.59, 12.3, -121.56)
 	event.set_camera_sequence_look_at(-121.3, 14.64, -178.67)
-	event.get_event_projection(projection)
+	projection = event.get_event_projection() or projection
 	event.set_event_projection(478.9)
 	event.set_character_active(1, 0)
 	event.set_object_sequence_position(0, -128.93, -12.49, -206.0)
@@ -280,14 +280,12 @@ local function walk_party_down_corridor(se_id: s32)
 	projection_range = vm.f32(132.00003)
 	step_count = 120.0
 	projection_step = vm.f32(vm.fdiv(projection_range, step_count))
-	while true do
-		projection_2 = vm.f32(vm.f32(478.9) + vm.f32(projection_step * step_index))
+	local step = vm.step_fraction()
+	while step_index < step_count + 1.0 do
+		projection_2 = vm.f32(vm.f32(478.9) + vm.f32(projection_step * math.min(step_index, step_count)))
 		event.set_event_projection(projection_2)
-		vm.wait(4)
-		step_index = vm.f32(step_index + 1.0)
-		if step_index > step_count then
-			break
-		end
+		vm.wait(4, true)
+		step_index += step
 	end
 	event.set_event_projection(projection)
 end

@@ -200,7 +200,7 @@ end
 
 --- Walks toward the target for a random time, stopping early when it is too near, too far or the target is out of the arena.
 local function walk_toward_target_briefly()
-	local frames_remaining: s32 = 0
+	local step = vm.step_fraction()
 	local target_distance: f32 = 0
 	local target_x: f32 = 0
 	local target_y: f32 = 0
@@ -208,10 +208,8 @@ local function walk_toward_target_briefly()
 	local origin_distance: f32 = 0
 	local step_x: f32 = 0
 	local step_z: f32 = 0
-	frames_remaining = monster.get_random(60) or frames_remaining
-	frames_remaining = vm.i32(frames_remaining + 90)
+	local frames_remaining = (monster.get_random(60) or 0) + 89
 	while true do
-		frames_remaining = vm.i32(frames_remaining - 1)
 		if frames_remaining <= 0 then
 			monster.set_motion("立ち")
 			return
@@ -250,20 +248,19 @@ local function walk_toward_target_briefly()
 		end
 		movement.turn_toward_target(vm.f32(0.05235988))
 		monster.move_toward_position(step_x, 0.0, step_z, 8.0, 1.0)
-		vm.wait()
+		vm.wait(nil, true)
+		frames_remaining -= step
 	end
 end
 
 --- Walks toward the target for a random time, stopping early once it is near.
 local function walk_toward_target_until_near()
-	local frames_remaining: s32 = 0
+	local step = vm.step_fraction()
 	local target_distance: f32 = 0
 	local step_x: f32 = 0
 	local step_z: f32 = 0
-	frames_remaining = monster.get_random(90) or frames_remaining
-	frames_remaining = vm.i32(frames_remaining + 90)
+	local frames_remaining = (monster.get_random(90) or 0) + 89
 	while true do
-		frames_remaining = vm.i32(frames_remaining - 1)
 		if frames_remaining <= 0 then
 			monster.set_motion("立ち")
 			return
@@ -283,8 +280,17 @@ local function walk_toward_target_until_near()
 		end
 		movement.turn_toward_target(vm.f32(0.05235988))
 		monster.move_toward_position(step_x, 0.0, step_z, 8.0, 1.0)
-		vm.wait()
+		vm.wait(nil, true)
+		frames_remaining -= step
 	end
+end
+
+--- Samples the authored jump trajectory at the current simulation time.
+local function sample_jump_height(start_y: f32, landing_y: f32, gravity: f32, duration: s32, elapsed: number): f32
+	-- The original update added gravity before moving. Its position at time t
+	-- is v*t + gravity*t*(t+1)/2, including on a fractional simulation step.
+	local velocity = (landing_y - start_y) / (duration + 1) - gravity * (duration + 1) / 2
+	return vm.f32(start_y + velocity * elapsed + gravity * elapsed * (elapsed + 1) / 2)
 end
 
 --- Jumps in an arc to a point on the arena edge in the direction of the target and lands with a camera shake.
@@ -300,11 +306,10 @@ local function jump_to_wall_near_target()
 	local start_z: f32 = 0
 	local gravity: f32 = 0
 	local invulnerable_frames: s32 = 0
-	local frame: s32 = 0
+	local frame = 0
 	local arc_x: f32 = 0
 	local arc_y: f32 = 0
 	local arc_z: f32 = 0
-	local vertical_velocity: f32 = 0
 	do
 		local out1, _, out3 = monster.get_target_position()
 		target_x = out1 or target_x
@@ -328,21 +333,13 @@ local function jump_to_wall_near_target()
 	invulnerable_frames = 50
 	monster.set_invulnerable_time(invulnerable_frames)
 	frame = 0
-	while frame <= invulnerable_frames do
+	local step = vm.step_fraction()
+	while frame < invulnerable_frames + 1 do
+		local elapsed = math.min(frame, invulnerable_frames)
 		movement.turn_toward_target(vm.f32(0.06981317))
-		vertical_velocity = vm.f32(
-			vm.fdiv(
-				vm.f32(vm.f32(vm.f32(y - start_y) * 2.0) - vm.f32(vm.f32(gravity * (invulnerable_frames + 1)) * (invulnerable_frames + 1))),
-				vm.f32((invulnerable_frames + 1) * 2.0)
-			)
-		)
-		arc_y = start_y
-		for index = 0, frame - 1 do
-			vertical_velocity = vm.f32(vertical_velocity + gravity)
-			arc_y = vm.f32(arc_y + vertical_velocity)
-		end
-		arc_x = vm.f32(vm.f32(vm.fdiv(vm.f32(vm.f32(x - start_x) * frame), invulnerable_frames)) + start_x)
-		arc_z = vm.f32(vm.f32(vm.fdiv(vm.f32(vm.f32(z - start_z) * frame), invulnerable_frames)) + start_z)
+		arc_y = sample_jump_height(start_y, y, gravity, invulnerable_frames, elapsed)
+		arc_x = vm.f32(start_x + (x - start_x) * elapsed / invulnerable_frames)
+		arc_z = vm.f32(start_z + (z - start_z) * elapsed / invulnerable_frames)
 		if arc_y < y then
 			arc_y = y
 		end
@@ -353,8 +350,8 @@ local function jump_to_wall_near_target()
 		if frame == invulnerable_frames - 16 + 6 then
 			monster.set_motion("ジャンプ下降", -1, 2)
 		end
-		frame = frame + 1
-		vm.wait()
+		frame += step
+		vm.wait(nil, true)
 	end
 	monster.shake_camera(6.0, 20)
 	monster.set_position(x, y, z)
@@ -388,7 +385,7 @@ local function turn_toward_target_slowly()
 			else
 				monster.set_motion("旋回")
 				movement.turn_toward_target(vm.f32(0.034906585))
-				vm.wait()
+				vm.wait(nil, true)
 			end
 		end
 	end
@@ -512,11 +509,10 @@ local function leap_onto_target()
 	local rotation_step_z: f32 = 0
 	local gravity: f32 = 0
 	local invulnerable_frames: s32 = 0
-	local frame: s32 = 0
+	local frame = 0
 	local x: f32 = 0
 	local y: f32 = 0
 	local z: f32 = 0
-	local vertical_velocity: f32 = 0
 	local rotation_x: f32 = 0
 	local rotation_y: f32 = 0
 	local rotation_z: f32 = 0
@@ -561,22 +557,12 @@ local function leap_onto_target()
 	invulnerable_frames = 50
 	monster.set_invulnerable_time(invulnerable_frames)
 	frame = 0
-	while frame <= invulnerable_frames do
-		vertical_velocity = vm.f32(
-			vm.fdiv(
-				vm.f32(
-					vm.f32(vm.f32(landing_y - start_y) * 2.0) - vm.f32(vm.f32(gravity * (invulnerable_frames + 1)) * (invulnerable_frames + 1))
-				),
-				vm.f32((invulnerable_frames + 1) * 2.0)
-			)
-		)
-		y = start_y
-		for index = 0, frame - 1 do
-			vertical_velocity = vm.f32(vertical_velocity + gravity)
-			y = vm.f32(y + vertical_velocity)
-		end
-		x = vm.f32(vm.f32(vm.fdiv(vm.f32(vm.f32(landing_x - start_x) * frame), invulnerable_frames)) + start_x)
-		z = vm.f32(vm.f32(vm.fdiv(vm.f32(vm.f32(landing_z - start_z) * frame), invulnerable_frames)) + start_z)
+	local step = vm.step_fraction()
+	while frame < invulnerable_frames + 1 do
+		local elapsed = math.min(frame, invulnerable_frames)
+		y = sample_jump_height(start_y, landing_y, gravity, invulnerable_frames, elapsed)
+		x = vm.f32(start_x + (landing_x - start_x) * elapsed / invulnerable_frames)
+		z = vm.f32(start_z + (landing_z - start_z) * elapsed / invulnerable_frames)
 		if y <= landing_y then
 			y = landing_y
 		end
@@ -594,16 +580,16 @@ local function leap_onto_target()
 				rotation_y = out2 or rotation_y
 				rotation_z = out3 or rotation_z
 			end
-			rotation_x = vm.f32(rotation_x + rotation_step_x)
-			rotation_y = vm.f32(rotation_y + rotation_step_y)
-			rotation_z = vm.f32(rotation_z + rotation_step_z)
+			rotation_x = vm.f32(rotation_x + rotation_step_x * step)
+			rotation_y = vm.f32(rotation_y + rotation_step_y * step)
+			rotation_z = vm.f32(rotation_z + rotation_step_z * step)
 			rotation_x = monster.wrap_angle(rotation_x) or rotation_x
 			rotation_y = monster.wrap_angle(rotation_y) or rotation_y
 			rotation_z = monster.wrap_angle(rotation_z) or rotation_z
 			monster.set_rotation(rotation_x, rotation_y, rotation_z)
 		end
-		frame = frame + 1
-		vm.wait()
+		frame += step
+		vm.wait(nil, true)
 	end
 	monster.shake_camera(6.0, 20)
 	monster.set_position(landing_x, landing_y, landing_z)
@@ -628,12 +614,11 @@ local function circle_arena_wall_until_minions_defeated()
 	local circle_clockwise: s32 = 0
 	local gravity: f32 = 0
 	local invulnerable_frames: s32 = 0
-	local frame: s32 = 0
+	local frame = 0
 	local apex_reached: s32 = 0
 	local arc_x: f32 = 0
 	local arc_y: f32 = 0
 	local arc_z: f32 = 0
-	local vertical_velocity: f32 = 0
 	local rotation_x: f32 = 0
 	local rotation_y: f32 = 0
 	local rotation_z: f32 = 0
@@ -681,20 +666,12 @@ local function circle_arena_wall_until_minions_defeated()
 	monster.set_invulnerable_time(invulnerable_frames)
 	apex_reached = 0
 	frame = 0
-	while frame <= invulnerable_frames do
-		vertical_velocity = vm.f32(
-			vm.fdiv(
-				vm.f32(vm.f32(vm.f32(y - start_y) * 2.0) - vm.f32(vm.f32(gravity * (invulnerable_frames + 1)) * (invulnerable_frames + 1))),
-				vm.f32((invulnerable_frames + 1) * 2.0)
-			)
-		)
-		arc_y = start_y
-		for index = 0, frame - 1 do
-			vertical_velocity = vm.f32(vertical_velocity + gravity)
-			arc_y = vm.f32(arc_y + vertical_velocity)
-		end
-		arc_x = vm.f32(vm.f32(vm.fdiv(vm.f32(vm.f32(x - start_x) * frame), invulnerable_frames)) + start_x)
-		arc_z = vm.f32(vm.f32(vm.fdiv(vm.f32(vm.f32(z - start_z) * frame), invulnerable_frames)) + start_z)
+	local step = vm.step_fraction()
+	while frame < invulnerable_frames + 1 do
+		local elapsed = math.min(frame, invulnerable_frames)
+		arc_y = sample_jump_height(start_y, y, gravity, invulnerable_frames, elapsed)
+		arc_x = vm.f32(start_x + (x - start_x) * elapsed / invulnerable_frames)
+		arc_z = vm.f32(start_z + (z - start_z) * elapsed / invulnerable_frames)
 		if arc_y > y then
 			apex_reached = 1
 		end
@@ -715,16 +692,16 @@ local function circle_arena_wall_until_minions_defeated()
 				rotation_y = out2 or rotation_y
 				rotation_z = out3 or rotation_z
 			end
-			rotation_x = vm.f32(rotation_x + rotation_step_x)
-			rotation_y = vm.f32(rotation_y + rotation_step_y)
-			rotation_z = vm.f32(rotation_z + rotation_step_z)
+			rotation_x = vm.f32(rotation_x + rotation_step_x * step)
+			rotation_y = vm.f32(rotation_y + rotation_step_y * step)
+			rotation_z = vm.f32(rotation_z + rotation_step_z * step)
 			rotation_x = monster.wrap_angle(rotation_x) or rotation_x
 			rotation_y = monster.wrap_angle(rotation_y) or rotation_y
 			rotation_z = monster.wrap_angle(rotation_z) or rotation_z
 			monster.set_rotation(rotation_x, rotation_y, rotation_z)
 		end
-		frame = frame + 1
-		vm.wait()
+		frame += step
+		vm.wait(nil, true)
 	end
 	landing_roll_angle = vm.f32(circle_angle - vm.f32(1.5707964))
 	landing_roll_angle = monster.wrap_angle(landing_roll_angle) or landing_roll_angle
@@ -744,12 +721,12 @@ local function circle_arena_wall_until_minions_defeated()
 			clockwise_roll_angle = vm.f32(circle_angle - vm.f32(1.5707964))
 			clockwise_roll_angle = monster.wrap_angle(clockwise_roll_angle) or clockwise_roll_angle
 			monster.set_rotation(clockwise_roll_angle, 0.0, 1.57)
-			circle_angle = vm.f32(circle_angle - vm.f32(0.01))
+			circle_angle = vm.f32(circle_angle - 0.01 * step)
 		else
 			counter_clockwise_roll_angle = vm.f32(circle_angle - vm.f32(1.5707964))
 			counter_clockwise_roll_angle = monster.wrap_angle(counter_clockwise_roll_angle) or counter_clockwise_roll_angle
 			monster.set_rotation(counter_clockwise_roll_angle, 0.0, 1.57)
-			circle_angle = vm.f32(circle_angle + vm.f32(0.01))
+			circle_angle = vm.f32(circle_angle + 0.01 * step)
 		end
 		circle_angle = monster.wrap_angle(circle_angle) or circle_angle
 		monster_count = monster.get_monster_count() or monster_count
@@ -757,7 +734,7 @@ local function circle_arena_wall_until_minions_defeated()
 			break
 		else
 			monster.set_invulnerable_time(1)
-			vm.wait()
+			vm.wait(nil, true)
 		end
 	end
 	leap_onto_target()
@@ -934,7 +911,7 @@ function script.loop()
 		while recovery_frames > 0 do
 			recovery_frames = recovery_frames - 1
 			monster.set_variable(6, recovery_frames)
-			vm.wait()
+			timer.wait_frames(1)
 		end
 		monster.set_invulnerable_time(35)
 		monster.set_motion("立ち戻り", -1, 6)
@@ -944,9 +921,11 @@ function script.loop()
 	monster.set_motion("立ち")
 	while true do
 		update_situation_flags()
-		choose_next_actions()
-		perform_queued_action()
-		vm.wait()
+		if vm.authored_tick_due() then
+			choose_next_actions()
+			perform_queued_action()
+		end
+		vm.wait(nil, true)
 	end
 end
 
@@ -996,7 +975,7 @@ function script.on_death()
 	monster.request_event_script(520)
 	monster.set_camera_mode(0)
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 

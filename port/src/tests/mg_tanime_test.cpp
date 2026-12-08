@@ -13,6 +13,7 @@
 #include "mg_texture.hpp"
 #include "mglib.hpp"
 #include "platform/clock.hpp"
+#include "platform/native_60.hpp"
 #include "render/renderer.hpp"
 #include "render/texture_runtime.hpp"
 
@@ -178,6 +179,45 @@ TEST(MgTanime, StopAnimeFreezesGroup) {
     EXPECT_EQ(anime.now[0], &first);
 }
 
+TEST(MgTanime, CopyKeepsTheSameRecordAcrossReloadsAndHalfSteps) {
+    if (!native60::Enabled()) {
+        GTEST_SKIP() << "requires DC2_NATIVE_60";
+    }
+    StateReset reset;
+    Harness h;
+    Quads src_px = Pack(RgbaPixels(0x21));
+    Quads dst_px = Pack(RgbaPixels(0x55));
+    auto *src = Enter32(h, "copy_test_source", src_px.data());
+    auto *dst = Enter32(h, "copy_test_destination", dst_px.data());
+    ASSERT_NE(src, nullptr);
+    ASSERT_NE(dst, nullptr);
+    CList<mgCTexAnimeData> first;
+    CList<mgCTexAnimeData> second;
+    SetCopy(first.data, src, dst, 1);
+    SetCopy(second.data, src, dst, 2);
+    second.data.bug_patch = 1;
+    first.next = &second;
+
+    mgCTextureAnime anime;
+    anime.list[0] = &first;
+    anime.Disable(0);
+    anime.Enable(0);
+    const int original_fields = native60::authored_fields;
+    native60::FieldsPerFrame(2);
+    for (int field : {1, 1, 2, 2, 3, 3, 4}) {
+        anime.TexAnime(0, nullptr, field);
+        EXPECT_EQ(anime.now[0], &first);
+        EXPECT_EQ(anime.frame[0], (field - 1) / 2);
+    }
+    anime.TexAnime(0, nullptr, 5);
+    EXPECT_EQ(anime.now[0], &second);
+    EXPECT_EQ(anime.frame[0], 0);
+    anime.TexAnime(0, nullptr, 9);
+    EXPECT_EQ(anime.now[0], &first);
+    EXPECT_EQ(anime.frame[0], 0);
+    native60::FieldsPerFrame(original_fields);
+}
+
 TEST(MgTanime, TexAnimeWritesRetailTexa) {
     StateReset reset;
     mgPortGs().texa = 0;
@@ -186,6 +226,51 @@ TEST(MgTanime, TexAnimeWritesRetailTexa) {
     anime.TexAnime(0, nullptr);
 
     EXPECT_EQ(mgPortGs().texa, kRetailTexa);
+}
+
+TEST(MgTanime, WavesAdvanceByElapsedFieldsAndFreezeWhenStopped) {
+    if (!native60::Enabled()) {
+        GTEST_SKIP() << "requires DC2_NATIVE_60";
+    }
+    StateReset reset;
+    Harness h;
+    Quads src_px = Pack(RgbaPixels(0x21));
+    Quads dst_px = Pack(RgbaPixels(0x55));
+    auto *src = Enter32(h, "wave_test_source", src_px.data());
+    auto *dst = Enter32(h, "wave_test_destination", dst_px.data());
+    ASSERT_NE(src, nullptr);
+    ASSERT_NE(dst, nullptr);
+    CList<mgCTexAnimeData> wave;
+    SetCopy(wave.data, src, dst, MG_TEX_ANIME_WAIT_FOREVER);
+    wave.data.type = MG_TEX_ANIME_TYPE_WAVE;
+    wave.data.period_x = 20;
+    wave.data.period_y = -20;
+    mgCTextureAnime anime;
+    anime.list[0] = &wave;
+    anime.Disable(0);
+    anime.Enable(0);
+
+    const int original_fields = native60::authored_fields;
+    native60::FieldsPerFrame(2);
+    for (int field : {0, 0, 1, 1, 2, 2, 3, 7}) {
+        anime.TexAnime(0, nullptr, field);
+        EXPECT_EQ(wave.data.phase_x, field / 2);
+    }
+    EXPECT_EQ(wave.data.phase_y, 18);
+    EXPECT_FLOAT_EQ(anime.SampleVerticalPhase(0, 0, 7), 17.5f);
+    mgCTextureAnime::stop_anime = 1;
+    anime.TexAnime(0, nullptr, 8);
+    anime.TexAnime(0, nullptr, 17);
+    EXPECT_EQ(wave.data.phase_x, 3);
+    EXPECT_EQ(wave.data.phase_y, 18);
+    EXPECT_FLOAT_EQ(anime.SampleVerticalPhase(0, 0, 17), 17.5f);
+    mgCTextureAnime::stop_anime = 0;
+    EXPECT_FLOAT_EQ(anime.SampleVerticalPhase(0, 0, 18), 17.0f);
+    anime.TexAnime(0, nullptr, 18);
+    EXPECT_EQ(wave.data.phase_x, 4);
+    EXPECT_EQ(wave.data.phase_y, 17);
+    EXPECT_EQ(anime.frame[0], 0);
+    native60::FieldsPerFrame(original_fields);
 }
 
 namespace {
@@ -197,6 +282,43 @@ protected:
 };
 
 } // namespace
+
+TEST_F(MgTanimeGpu, ReloadSamplesAnAnimatedBlockThatStaysSelected) {
+    if (!native60::Enabled()) {
+        GTEST_SKIP() << "requires DC2_NATIVE_60";
+    }
+    StateReset reset;
+    ClockSetUnbounded(true);
+    mgInit(MG_SCREEN_MODE_512X480, 3);
+    Quads src_px = Pack(RgbaPixels(0x21));
+    Quads dst_px = Pack(RgbaPixels(0x55));
+    auto *src = Enter32(h_, "reload_test_source", src_px.data());
+    auto *dst = Enter32(h_, "reload_test_destination", dst_px.data());
+    ASSERT_NE(src, nullptr);
+    ASSERT_NE(dst, nullptr);
+    CList<mgCTexAnimeData> wave;
+    SetCopy(wave.data, src, dst, MG_TEX_ANIME_WAIT_FOREVER);
+    wave.data.type = MG_TEX_ANIME_TYPE_SCROLL;
+    wave.data.period_x = 20;
+    mgCTextureAnime anime;
+    anime.list[0] = anime.now[0] = &wave;
+    anime.Enable(0);
+    h_.manager.blocks[0].anime = &anime;
+
+    const int original_fields = native60::authored_fields;
+    native60::FieldsPerFrame(2);
+    for (int field = 0; field < 5; ++field) {
+        mgBeginFrame(nullptr);
+        h_.manager.ReloadTexture(0, static_cast<sceVif1Packet *>(nullptr));
+        EXPECT_EQ(wave.data.phase_x, field / 2);
+        h_.manager.ReloadTexture(1, static_cast<sceVif1Packet *>(nullptr));
+        h_.manager.ReloadTexture(0, static_cast<sceVif1Packet *>(nullptr));
+        EXPECT_EQ(wave.data.phase_x, field / 2);
+        mgEndFrame(nullptr);
+    }
+    native60::FieldsPerFrame(original_fields);
+    h_.manager.blocks[0].anime = nullptr;
+}
 
 TEST_F(MgTanimeGpu, TrueColourRecordDrawsIntoRegisteredTexture) {
     StateReset reset;

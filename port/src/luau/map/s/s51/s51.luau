@@ -978,12 +978,12 @@ local function play_time_gate_scene()
 		scale_step_change = vm.f32(-0.002)
 		frame_index = 0
 		while frame_index < 20 do
-			scale = vm.f32(scale + scale_step)
-			scale_step = vm.f32(scale_step + scale_step_change)
+			scale = vm.f32(scale + vm.step_fraction() * (scale_step + 0.5 * (vm.step_fraction() - 1) * scale_step_change))
+			scale_step = vm.f32(scale_step + vm.step_fraction() * scale_step_change)
 			event.set_character_scale(9, scale, scale, scale)
-			frame_index = frame_index + 1
+			frame_index = frame_index + vm.step_fraction()
 			at = 20
-			vm.wait(20)
+			vm.wait(20, true)
 		end
 		at = 21
 		wait.for_frame_count(30)

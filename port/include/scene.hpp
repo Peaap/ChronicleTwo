@@ -345,7 +345,7 @@ public:
     u8            unk_04[0xC]{};
     sceVu0FVECTOR pos{};   /**< Centre of the ripple in the world. */
     float         size{};  /**< Width the ripple reaches at the end of its life. */
-    s32           count{}; /**< Frames the ripple has shown for. */
+    float         count{}; /**< Authored frames the ripple has shown for. */
     s32           life{};  /**< Frames the ripple shows for in all. */
     s32           unk_2c{};
 
@@ -482,7 +482,8 @@ class CRainDrop {
 public:
     s32           active{}; /**< Non-zero while the drop is falling. */
     s32           type{};   /**< How far from the camera the drop falls (RAIN_DROP_TYPE). */
-    u8            unk_08[0x8]{};
+    float         trail_age{}; /**< Authored frames since the drop was born. */
+    u8            unk_0c[0x4]{};
     sceVu0FVECTOR pos[RAIN_DROP_TRAIL_NUM]{}; /**< Position of the drop this frame, then in each frame before. */
     sceVu0FVECTOR speed{};                    /**< Distance the drop moves each frame. */
     s32           color[4]{};                 /**< Red, green, blue and alpha the streak is drawn with. */

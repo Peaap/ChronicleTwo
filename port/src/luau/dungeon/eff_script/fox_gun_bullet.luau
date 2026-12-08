@@ -26,7 +26,8 @@ function script.on_start()
 	local velocity_x: f32 = 0
 	local velocity_y: f32 = 0
 	local velocity_z: f32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	local trail_x: f32 = 0
 	local trail_y: f32 = 0
 	local trail_z: f32 = 0
@@ -76,7 +77,7 @@ function script.on_start()
 			previous_z = out3 or previous_z
 		end
 		do
-			local out1, out2, out3 = effect.add_vectors(bullet_x, bullet_y, bullet_z, velocity_x, velocity_y, velocity_z)
+			local out1, out2, out3 = effect.add_vectors(bullet_x, bullet_y, bullet_z, velocity_x * step, velocity_y * step, velocity_z * step)
 			bullet_x = out1 or bullet_x
 			bullet_y = out2 or bullet_y
 			bullet_z = out3 or bullet_z
@@ -122,8 +123,8 @@ function script.on_start()
 			if hit_result >= 0 then
 				break
 			else
-				frame = frame + 1
-				vm.wait()
+				frame += step
+				vm.wait(nil, true)
 			end
 		end
 	end

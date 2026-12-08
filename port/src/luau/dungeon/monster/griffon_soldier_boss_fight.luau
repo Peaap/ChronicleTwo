@@ -274,17 +274,17 @@ local function fight_target_in_range()
 	local priority: s32 = 0
 	local gekirin: s32 = 0
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 		monster.get_life()
 		behavior.face_target_if_transformed()
 		target_distance = monster.get_target_distance() or target_distance
 		if target_distance > 300.0 then
-			vm.wait()
+			vm.wait(nil, true)
 			return
 		end
 		gekirin = vm.float_bits(monster.get_rage_hits_left()) or gekirin
 		if gekirin == 0 then
-			vm.wait()
+			vm.wait(nil, true)
 			return
 		end
 		priority = monster.get_priority() or priority
@@ -494,14 +494,14 @@ local function chase_target_when_enraged()
 	local roll: s32 = 0
 	monster.get_life()
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 		gekirin = vm.float_bits(monster.get_rage_hits_left()) or gekirin
 		if gekirin > 0 then
 			return
 		end
 		target_distance = monster.get_target_distance() or target_distance
 		if target_distance > 300.0 then
-			vm.wait()
+			vm.wait(nil, true)
 			return
 		end
 		priority = monster.get_priority() or priority
@@ -554,7 +554,7 @@ function script.loop()
 	monster.set_mask_flags(2, 0)
 	monster.set_action_status(0)
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 		gekirin = vm.float_bits(monster.get_rage_hits_left()) or gekirin
 		if gekirin > 0 then
 			behavior.face_target_if_transformed()
@@ -621,7 +621,7 @@ function script.on_dodge_1()
 		target_angle = vm.f32(target_angle + vm.f32(6.2831855))
 	end
 	monster.set_rotation(0.0, target_angle, 0.0)
-	vm.wait()
+	vm.wait_authored_tick()
 	back_step()
 	monster.set_motion("立ち", -1, 0)
 	state.unlock()
@@ -647,7 +647,7 @@ function script.on_death()
 		monster.request_event_script(510)
 	end
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 	death.play_effects()
 end
@@ -657,7 +657,7 @@ function script.on_caught()
 	motion.reset()
 	monster.set_motion("じたばた", -1, 4)
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 	timer.wait_forever_unguarded()
 end

@@ -1,4 +1,7 @@
+#include "platform/native_60.hpp"
+#include "platform/replay_timing.hpp"
 #include "common.h"
+#include "desktop_ui.hpp"
 
 #include <libgraph.h>
 
@@ -1382,6 +1385,7 @@ ClsMes PauseMes;
 #include "platform/arena_usage.hpp"
 #include "platform/config.hpp"
 #include "platform/game_loop_state.hpp"
+#include "platform/first_floor_trial.hpp"
 #include "platform/input.hpp"
 #include "platform/paths.hpp"
 #include "play_time.hpp"
@@ -1401,6 +1405,7 @@ ClsMes PauseMes;
 int PortVSyncCallBack(int unused) asm("MainLoop_VSyncCallBack");
 
 bool PortAutosave = false;
+bool PortFirstFloorHalfStep = false;
 
 namespace {
 
@@ -1412,7 +1417,9 @@ bool AutosaveEnabled() {
 }
 
 void WriteAutosave(int program_loop_no, AutosaveSpawn *spawn = nullptr) {
-    if (!SaveSlotWriteAutosave(program_loop_no, spawn)) {
+    const bool success = SaveSlotWriteAutosave(program_loop_no, spawn);
+    desktop_ui::AutosaveCompleted(success);
+    if (!success) {
         CT_LOG_ERROR(Save, "autosave: could not write {}", PathsDisplay(SaveSlotAutosavePath()));
     }
 }
@@ -1544,6 +1551,11 @@ int PortPlayTimeVSyncCallback(int /*unused*/) {
 
 void InitSaveData() {
     GetSaveData()->Initialize();
+    auto *battle = GetBattleCharaInfo();
+    std::memset(battle->status_fraction, 0, sizeof(battle->status_fraction));
+    std::memset(battle->monster_power_fraction, 0, sizeof(battle->monster_power_fraction));
+    battle->poison_count = 0.0f;
+    battle->regen_count = 0.0f;
     SaveSlotSetPendingSpawn(std::nullopt);
     PlayTimeReset();
 }
@@ -1569,6 +1581,11 @@ void PortDrawFrameBorder() {
 
 void MainLoop() {
     static u_long128 *vu_prog[16];
+
+    const char *trial = std::getenv("DC2_FIRST_FLOOR_60");
+    const bool first_floor_trial = trial && std::string_view(trial) == "1";
+    const char *trace = std::getenv("DC2_FIRST_FLOOR_TRACE");
+    const bool trace_first_floor = trace && std::string_view(trace) == "1";
 
     mgCMemory        *memory = nullptr;
     mgCMemory        *read_memory = nullptr;
@@ -1735,7 +1752,7 @@ void MainLoop() {
             srand(9999);
         }
 
-        mgFrameRate = 2;
+        mgFrameRate = native60::FieldsPerFrame(2);
         PortCaptureScreen = false;
         GetMainScene()->save_data = GetSaveData();
         float now_time = GetSaveData()->now_time;
@@ -1845,18 +1862,206 @@ void MainLoop() {
 
             GameDebugFrame(PortLoopNo);
             const int tick_frame = mgPortFrameCount();
+            const bool first_floor = (first_floor_trial || trace_first_floor) && PortLoopNo == LOOP_DUNGEON &&
+                PortDungeonFieldControl() && GetSaveData()->save_dungeon.stage_id == 0 &&
+                GetSaveData()->save_dungeon.floor_id[0] == 1;
+            PortFirstFloorHalfStep = first_floor_trial && !native60::Enabled() && first_floor && !ConfigGet().interpolation && mgFrameRate == 2;
+            if (PortFirstFloorHalfStep) {
+                mgFrameRate = 1;
+            }
+            const bool attack_edge = trace_first_floor && first_floor && GamePad__2.Down(PAD_CROSS);
+            const bool combat_replay = replay_timing::Scenario() == "combat" && PortLoopNo == LOOP_DUNGEON;
+            const bool weapon_replay = replay_timing::Scenario() == "weapon-combat" && PortLoopNo == LOOP_DUNGEON;
+            const bool charge_replay = (replay_timing::Scenario() == "charge" || weapon_replay) && PortLoopNo == LOOP_DUNGEON;
+            const bool ridepod_replay = replay_timing::Scenario() == "ridepod" && PortLoopNo == LOOP_DUNGEON;
+            if ((charge_replay || ridepod_replay) && PortDungeonFieldControl()) {
+                replay_timing::Ready();
+            }
+            const bool chest_key_replay = replay_timing::Scenario() == "chest-key";
+            const bool chest_replay = (chest_key_replay || replay_timing::Scenario() == "chest") && PortLoopNo == LOOP_DUNGEON;
+            const bool town_replay = replay_timing::Scenario() == "georama" && PortLoopNo == LOOP_EDIT;
+            const bool town_walk_replay = replay_timing::Scenario() == "town-walk" && PortLoopNo == LOOP_EDIT;
+            constexpr int chest_replay_slot = TREASURE_BOX_MAX - 1;
+            if (chest_replay && replay_timing::Elapsed() < 0 && PortDungeonFieldControl()) {
+                auto *player = GetMainScene()->GetCharacter(GetMainScene()->player_chara);
+                float position[4]{}, rotation[4]{};
+                player->GetPosition(position);
+                player->GetRotation(rotation);
+                position[0] += 22.0f * sinf(rotation[1]);
+                position[2] += 22.0f * cosf(rotation[1]);
+                const int item = chest_key_replay ? GetKeyDoorIndex(0, 1) : ITEM_ID_POTATO_PIE;
+                TreasureBoxMan->PutTreasureBox(chest_replay_slot, position, rotation[1], 1, item, 1, -1, 0);
+                TreasureBoxMan->near_box = chest_replay_slot;
+                BattleAreaScene->script.event_no = DNG_EVENT_TREASURE_BOX;
+                replay_timing::Ready();
+                EventScriptSetup(&BattleAreaScene->script);
+            }
+            if (combat_replay && replay_timing::Elapsed() < 0 && PortDungeonFieldControl()) {
+                auto *player = GetMainScene()->GetCharacter(GetMainScene()->player_chara);
+                auto *target = ActiveMonster->GetActiveMonster(18);
+                if (player != nullptr && target != nullptr && target->state == ACTIVE_MONSTER_LIVE) {
+                    float position[4]{}, rotation[4]{};
+                    player->GetPosition(position);
+                    player->GetRotation(rotation);
+                    position[0] += 16.0f * sinf(rotation[1]);
+                    position[2] += 16.0f * cosf(rotation[1]);
+                    target->SetPosition(position);
+                    target->UpdatePosition();
+                    std::fprintf(stderr, "timing target 0 18\n");
+                    replay_timing::Ready();
+                }
+            }
+            if ((town_replay || town_walk_replay || replay_timing::Scenario().starts_with("aquarium-")) && PortTownFieldControl()) {
+                replay_timing::Ready();
+            }
+            if (combat_replay && replay_timing::Elapsed() >= 0 && GamePad__2.Down(PAD_CROSS)) {
+                std::fprintf(stderr, "timing attack %d\n", replay_timing::Elapsed());
+            }
             mgBeginFrame(nullptr);
             mode_finished = LoopMain[PortLoopNo]();
+            if (replay_timing::TracesCampaign() && PortLoopNo == LOOP_DUNGEON &&
+                replay_timing::Elapsed() >= 0 && ActiveMonster != nullptr) {
+                for (int slot = 0; slot < MONSTER_ACTIVE_MAX; ++slot) {
+                    auto *enemy = ActiveMonster->GetActiveMonster(slot);
+                    if (enemy != nullptr && enemy->state == ACTIVE_MONSTER_LIVE && enemy->tbl != nullptr && enemy->tbl->boss) {
+                        std::fprintf(stderr, "timing boss %d %d %d %d %d %.6f %.6f %.6f %.6f\n", replay_timing::Elapsed(),
+                                     slot, int(enemy->monster_id), int(enemy->now_prog), int(enemy->life),
+                                     enemy->position[0], enemy->position[1], enemy->position[2], enemy->CCharacter2::GetNowFrame());
+                        if (replay_timing::Scenario() == "campaign-griffon" && PortDungeonFieldControl()) {
+                            // Cross each health threshold once so the retail AI requests its own transition event.
+                            static int first_visible_field[2]{-1, -1};
+                            const int phase = enemy->monster_id - 615;
+                            const int field = replay_timing::Elapsed();
+                            if (phase >= 0 && phase < 2) {
+                                int &first = first_visible_field[phase];
+                                if (first == -1) first = field;
+                                if (first >= 0 && field - first >= 180) {
+                                    const int threshold = enemy->max_life * (phase == 0 ? 65 : 32) / 100;
+                                    enemy->life = std::min<int>(enemy->life, threshold);
+                                    std::fprintf(stderr, "timing boss-threshold %d %d %d\n", field, int(enemy->monster_id), int(enemy->life));
+                                    first = -2;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (ridepod_replay && replay_timing::Elapsed() >= 0 && PortDungeonFieldControl()) {
+                if (auto *player = dynamic_cast<CActionChara *>(GetMainScene()->GetCharacter(GetMainScene()->player_chara))) {
+                    const char *motion = player->GetNowMotionName();
+                    const bool is_run = motion && std::strcmp(motion, "\x91\x96\x82\xE8-\x91\xAB") == 0;
+                    float position[4]{};
+                    player->GetPosition(position);
+                    std::fprintf(stderr, "timing ridepod %d %d %d %.6f %.6f %.6f\n", replay_timing::Elapsed(),
+                                 int(player->move_type), int(is_run), player->CCharacter2::GetNowFrame(), position[0], position[2]);
+                }
+            }
+            if (charge_replay && replay_timing::Elapsed() >= 0 && PortDungeonFieldControl()) {
+                if (auto *player = dynamic_cast<CActionChara *>(GetMainScene()->GetCharacter(GetMainScene()->player_chara))) {
+                    std::fprintf(stderr, "timing charge %d %d %d %.1f\n", replay_timing::Elapsed(),
+                                 int(player->prog), int(PadCtrl.Btn(PAD_BTN_ACTION_HELD) != 0), player->acumu_pad);
+                    if (weapon_replay) {
+                        const auto &max = *GetSaveData()->user_data.GetCharaDataPtr(USER_CHARA_MAX);
+                        std::fprintf(stderr, "timing equipment %d %d %d %.0f\n", replay_timing::Elapsed(),
+                                     max.equip[CHARA_EQUIP_MELEE].item_no, max.equip[CHARA_EQUIP_SUB].item_no,
+                                     static_cast<double>(max.hp.now));
+                    }
+                }
+            }
+            if (chest_replay && replay_timing::Elapsed() >= 0) {
+                const auto &box = TreasureBoxMan->box[chest_replay_slot];
+                std::fprintf(stderr, "timing chest %d %d %.6f\n", replay_timing::Elapsed(), int(box.state), box.lid_open);
+                if (auto *item = GetMainScene()->GetCharacter(13); item && item->CObjectFrame::frame) {
+                    float position[4]{};
+                    item->GetPosition(position);
+                    std::fprintf(stderr, "timing chest_item %d %.6f\n", replay_timing::Elapsed(), position[1]);
+                }
+            }
+            if (combat_replay && replay_timing::Elapsed() >= 0 && PortDungeonFieldControl()) {
+                if (auto *player = GetMainScene()->GetCharacter(GetMainScene()->player_chara)) {
+                    const char *motion = player->GetNowMotionName();
+                    unsigned motion_id = 2166136261u;
+                    if (motion) {
+                        for (const unsigned char *p = reinterpret_cast<const unsigned char *>(motion); *p; ++p) {
+                            motion_id = (motion_id ^ *p) * 16777619u;
+                        }
+                    }
+                    float position[4]{}, rotation[4]{};
+                    player->GetPosition(position);
+                    player->GetRotation(rotation);
+                    std::fprintf(stderr, "timing player %d %u %.6f %.6f %.6f %.6f\n",
+                                 replay_timing::Elapsed(), motion_id, player->GetNowFrame(),
+                                 position[0], position[2], rotation[1]);
+                }
+                for (int slot = 0; slot < MONSTER_ACTIVE_MAX; ++slot) {
+                    auto *enemy = ActiveMonster->GetActiveMonster(slot);
+                    if (enemy && enemy->state == ACTIVE_MONSTER_LIVE) {
+                        std::fprintf(stderr, "timing enemy %d %d %d %d %.6f %.6f\n",
+                                     replay_timing::Elapsed(), slot, int(enemy->now_prog), int(enemy->life),
+                                     enemy->position[0], enemy->position[2]);
+                    }
+                }
+            }
+            if (town_replay && replay_timing::Elapsed() >= 0) {
+                auto *scene = GetMainScene();
+                float eye[4]{};
+                if (auto *camera = scene->GetCamera(scene->active_camera)) {
+                    camera->GetPos(eye);
+                }
+                std::fprintf(stderr, "timing town %d %d %.7f %d %.6f %.6f %.6f\n",
+                             replay_timing::Elapsed(), PortTownLoopMode, scene->time,
+                             scene->active_camera, eye[0], eye[1], eye[2]);
+            }
+            if (town_walk_replay && replay_timing::Elapsed() >= 0 && PortTownFieldControl()) {
+                auto *scene = GetMainScene();
+                if (auto *player = scene->GetCharacter(scene->player_chara)) {
+                    const char *motion = player->GetNowMotionName();
+                    const bool is_walk = motion && std::strcmp(motion, "\x95\xE0\x82\xAB") == 0;
+                    std::fprintf(stderr, "timing town_walk %d %d %.6f %.6f %.6f\n", replay_timing::Elapsed(),
+                                 int(is_walk), player->GetNowFrame(), player->position[0], player->position[2]);
+                }
+            }
+            if (trace_first_floor && first_floor && !mode_finished && PortDungeonFieldControl()) {
+                auto *player = GetMainScene()->GetCharacter(GetMainScene()->player_chara);
+                if (player) {
+                    float position[4]{};
+                    player->GetPosition(position);
+                    const char *motion = player->GetNowMotionName();
+                    std::fprintf(stderr, "floor-trace %d %d %d %d %.3f %.2f %.2f %s\n",
+                                 tick_frame, mgGetVSyncCount(), mgFrameRate, static_cast<int>(attack_edge),
+                                 player->GetNowFrame(), position[0], position[2], motion ? motion : "-");
+                    auto *floor_map = GetMainScene()->GetMap(GetMainScene()->active_map);
+                    std::fprintf(stderr, "world-trace %d %d %d\n", tick_frame, static_cast<int>(BattleAreaScene->timer),
+                                 floor_map ? static_cast<int>(floor_map->anime_frame) : -1);
+                    for (int slot = 0; slot < MONSTER_ACTIVE_MAX; ++slot) {
+                        auto *enemy = ActiveMonster->GetActiveMonster(slot);
+                        if (enemy && enemy->state == ACTIVE_MONSTER_LIVE) {
+                            std::fprintf(stderr, "enemy-trace %d %d %d %.4f %.3f %.3f\n", tick_frame, slot,
+                                         int(enemy->now_prog), enemy->GetNowFrame(nullptr),
+                                         enemy->position[0], enemy->position[2]);
+                        }
+                    }
+                }
+            }
             PortFinishQuickChange();
             sndStep(mgGetNowFrameRate());
-            MainScene.StepSnd();
+            MainScene.StepSnd(PortFirstFloorHalfStep ? 0.5f : native60::StepFraction());
             GamePad__2.UpDate();
             PortQuickLoadoutPad();
             PadCtrl.Update(&GamePad__2);
             PortStepQuickChangeEffect();
             PortDrawQuickChangeBanner();
             PortDrawFrameBorder();
+            desktop_ui::DrawAutosave();
+            desktop_ui::StepUpgradeNotice(PortLoopNo == LOOP_EDIT || PortLoopNo == LOOP_DUNGEON);
             mgEndFrame(nullptr);
+            if (PortFirstFloorHalfStep) {
+                // The native menu takes ownership of its own one-field cadence when opened.
+                if (DngStatus.mode != DNG_STATUS_MENU && DngStatus.mode != DNG_STATUS_EVENT_MENU) {
+                    mgFrameRate = 2;
+                }
+                PortFirstFloorHalfStep = false;
+            }
             DebugModeEndMenuKeyTick(tick_frame, mgPortFrameCount());
 
             if (mode_finished != 0) {

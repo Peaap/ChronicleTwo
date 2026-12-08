@@ -135,7 +135,7 @@ STATIC_ASSERT(sizeof(CFragment) == 0x60);
  */
 class CBPot {
 public:
-    int           timer{};                     /**< Steps left before the pieces are hidden; the pieces fade over the last BPOT_FADE_TIME. */
+    float         timer{};                     /**< Authored frames left before the pieces are hidden. */
     int           type{};                      /**< Kind of broken object, from BPOT_TYPE. */
     CMapParts    *parts{};                     /**< Map part that holds the broken model, or NULL. */
     CMapPiece    *piece{};                     /**< Piece of the map part that is the broken model, or NULL. */
@@ -216,7 +216,7 @@ public:
     sceVu0FVECTOR hold_pos{};      /**< Position of the pot at the last held step, from which it is thrown. */
     sceVu0FVECTOR prev_hold_pos{}; /**< Position of the pot at the held step before the last. */
     sceVu0FVECTOR break_pos{};     /**< Position at which the pot was last smashed or put away. */
-    int           fly_time{};      /**< Steps the pot has been flying. */
+    float         fly_time{};      /**< Authored frames the pot has been flying. */
 
     /**
      *

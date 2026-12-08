@@ -185,10 +185,10 @@ struct CHRINFO_SE {
     s16   loop_slot; /**< Loop slot of the loop sound manager; zero or below for a sound played once. */
     s16   kind;      /**< What the entry plays. @see ChrInfoSeKind. */
     s16   se_no;     /**< Sound number in the bank. */
-    s16   wait;      /**< Steps before the entry may play again. */
+    float wait;      /**< Authored steps before the entry may play again. */
 };
 
-STATIC_ASSERT(sizeof(CHRINFO_SE) == 0x10);
+STATIC_ASSERT(sizeof(CHRINFO_SE) == 0x14);
 
 /**
  *
@@ -337,11 +337,11 @@ struct CHARA_SOUND_INFO {
     s32          se_positional;     /**< Role of the character in its sound chain, a CHARA_SE_POSITIONAL value. */
     float        se_volume;         /**< Volume that the sounds play at. */
     float        se_pan;            /**< Pan that the sounds play at. */
-    s32          foot_effect_wait;  /**< Steps left in which a foot touched the ground. */
+    float        foot_effect_wait;  /**< Authored time left for a sustained ground effect. */
     CLoopSeMngr *loop_se;           /**< Manager of the sounds that loop over a range of frames. */
+    float        foot_effect_phase; /**< Authored time since the last sustained emission. */
+    bool         foot_effect_pulse; /**< Whether this update produced a ground effect. */
 };
-
-STATIC_ASSERT(sizeof(CHARA_SOUND_INFO) == 0x28);
 
 /**
  *

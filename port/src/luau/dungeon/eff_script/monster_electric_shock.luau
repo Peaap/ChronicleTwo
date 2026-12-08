@@ -18,7 +18,8 @@ function script.on_start()
 	local attach_x: f32 = 0
 	local attach_y: f32 = 0
 	local attach_z: f32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	local owner_id: s32 = 0
 	owner_id = effect.get_owner_character() or owner_id
 	effect.set_effect_character_motion("ループ", -1, 6)
@@ -33,8 +34,8 @@ function script.on_start()
 			attach_z = out3 or attach_z
 		end
 		effect.set_effect_character_position(attach_x, attach_y - 15.0, attach_z)
-		vm.wait()
-		frame = frame + 1
+		vm.wait(nil, true)
+		frame += step
 	end
 	effect.set_effect_character_visible(0, 1, -0.2)
 	while frame < 30 do
@@ -45,8 +46,8 @@ function script.on_start()
 			attach_z = out3 or attach_z
 		end
 		effect.set_effect_character_position(attach_x, attach_y - 15.0, attach_z)
-		vm.wait()
-		frame = vm.i32(frame + 1)
+		vm.wait(nil, true)
+		frame += step
 	end
 	effect.set_effect_character_visible(0, 0)
 end

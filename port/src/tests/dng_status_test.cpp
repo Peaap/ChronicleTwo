@@ -26,7 +26,7 @@ struct HudBatch {
 
 class HumanHudRig {
 public:
-    HumanHudRig() {
+    explicit HumanHudRig(int hud_character = USER_CHARA_MAX) {
         mgScreenWidth = 512;
         mgScreenHeight = 480;
         mgScreenOffx = 2048 - 256;
@@ -35,7 +35,7 @@ public:
         mgVif1Packet = &packet;
         DngMainScene = scene.get();
         DngUserData = user.get();
-        DngUserData->active_chr_no = USER_CHARA_MAX;
+        DngUserData->active_chr_no = hud_character;
         BattleAreaScene = &area;
         area.statusbar_rate = 1.0f;
         TEX_SystenFrame = &texture;
@@ -143,6 +143,24 @@ TEST(DngStatus, HumanPanelsKeepTheirOwnScreenSide) {
     EXPECT_EQ(gfx::CurrentUiAnchor().right_from, INFINITY);
 }
 
+TEST(DngStatus, RidepodFuelExperienceAndWeaponUseSeparateAnchors) {
+    HumanHudRig rig(USER_CHARA_ROBO);
+    DrawStatusBord();
+    int groups[3]{};
+    for (const auto &batch : rig.batches) {
+        const auto x = std::ranges::minmax_element(batch.vertices, {}, &gfx::Vertex2D::x);
+        if (x.min == batch.vertices.end()) {
+            continue;
+        }
+        const int expected = x.max->x <= 228.0f && x.min->x < 219.0f ? -1 : x.min->x >= 319.0f ? 1 : 0;
+        EXPECT_EQ(AnchorX(batch), expected) << "batch bounds " << x.min->x << "," << x.max->x;
+        ++groups[expected + 1];
+    }
+    for (const int count : groups) {
+        EXPECT_GT(count, 0);
+    }
+}
+
 TEST(DngStatus, WarningIconsFollowTheirPanel) {
     HumanHudRig   rig;
     CWarningGage2 warning{};
@@ -169,7 +187,7 @@ TEST(DngStatus, WarningIconsFollowTheirPanel) {
         warning.Draw();
         ASSERT_FALSE(rig.batches.empty());
         for (const auto &batch : rig.batches) {
-            EXPECT_EQ(AnchorX(batch), -1);
+            EXPECT_EQ(AnchorX(batch), i == 0 ? -1 : 1);
             EXPECT_EQ(batch.anchor.top_until, INFINITY);
             EXPECT_TRUE(batch.anchor.scissor);
         }

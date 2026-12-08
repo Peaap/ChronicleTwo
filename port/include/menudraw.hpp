@@ -457,8 +457,8 @@ struct MENUFORM_MAKEBRD_INFO {
     int                   material_num;          /**< Number of materials listed. */
     int                   make_num;              /**< Number of objects selected for creation. */
     int                   make_cursor;           /**< Selected row on the building board. */
-    int                   decrease_flash_frames; /**< Frames left in the decrease button flash. */
-    int                   increase_flash_frames; /**< Frames left in the increase button flash. */
+    float                 decrease_flash_frames; /**< Authored steps left in the decrease button flash. */
+    float                 increase_flash_frames; /**< Authored steps left in the increase button flash. */
 };
 
 STATIC_ASSERT(sizeof(MENUFORM_MAKEBRD_INFO) == 0x2C);
@@ -572,12 +572,14 @@ struct MENU_EFFECT_INFO {
 
     union {
         float sway_x;      /**< Horizontal amplitude of the sway of a fusion swirl spark. */
+        float shake_target_x; /**< Next horizontal position sampled for the fusion item. */
         float piece_alpha; /**< Alpha of a spectrum piece or gathered spark. */
         float peak_alpha;  /**< Highest alpha of a spectrum flash. */
     };
 
     union {
         float sway_y;     /**< Vertical amplitude of the sway of a fusion swirl spark. */
+        float shake_target_y; /**< Next vertical position sampled for the fusion item. */
         float spark_flag; /**< 96 for the sparks of a spectrum break and 0 for its pieces; never read. */
     };
 
@@ -603,7 +605,7 @@ struct REPAIR_EFFECT_PARTICLE {
     float vy;       /**< Vertical speed; set to 0 and never read. */
     float x;        /**< Screen position. */
     float y;        /**< Screen position. */
-    int   counter;  /**< Frames the spark has lived. */
+    float counter;  /**< Authored frames the spark has lived. */
     u8    unk_24;
     u8    active; /**< Non-zero while the spark lives. */
     u8    unk_26[0xa];
@@ -1292,10 +1294,10 @@ class CRepairEffect {
 public:
     u8                      active;       /**< Non-zero while any spark lives. */
     int                     particle_num; /**< Number of entries in particle. */
-    int                     counter;      /**< Frames the effect has run. */
+    float                   counter;      /**< Authored frames the effect has run. */
     int                     x;            /**< Screen position. */
     int                     y;            /**< Screen position. */
-    int                     alpha;        /**< Alpha of the flash. */
+    float                   alpha;        /**< Alpha of the flash. */
     REPAIR_EFFECT_PARTICLE *particle;     /**< Sparks. */
     mgCTexture             *sub_tex;      /**< Second texture, copied from CRepairManager::sub_tex; never drawn with. */
     mgCTexture             *tex;          /**< Texture the effect is drawn with. */
@@ -1646,7 +1648,7 @@ class CStarDust {
 public:
     float x{};    /**< Screen position. */
     float y{};    /**< Screen position. */
-    s16   life{}; /**< Frames left to live. */
+    float life{}; /**< Authored steps left to live. */
     u8    active; /**< Non-zero while the star lives. */
 
     /**
@@ -1690,7 +1692,7 @@ public:
     void Draw(mgCTexture *tex, int u, int v);
 };
 
-STATIC_ASSERT(sizeof(CStarDust) == 0xC);
+STATIC_ASSERT(sizeof(CStarDust) == 0x10);
 
 /**
  *
@@ -1761,7 +1763,7 @@ public:
     MENU_EFFECT_INFO *info{};                      /**< Particles. */
     s16               base_info[16]{};             /**< Base parameters, such as positions, given when the effect is set. */
     s16               alpha{128};                  /**< Alpha of the whole effect. */
-    s16               counter{};                   /**< Frames the effect has run. */
+    float             counter{};                   /**< Authored frames the effect has run. */
 
     /**
      *
@@ -2158,7 +2160,7 @@ void InitMenuDl(mgCTexture *tex, int total_size);
  * @address 0x2246A0
  * @size 0x40
  */
-int StepMenuDl(int step);
+int StepMenuDl(float step);
 
 /**
  *

@@ -39,7 +39,9 @@ function script.on_start()
 	local previous_x: f32 = 0
 	local previous_y: f32 = 0
 	local previous_z: f32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local turn_fraction = if step == 1 then 1.0 / 6.0 else 1.0 - (5.0 / 6.0) ^ step
+	local frame = 0
 	local target_pitch: f32 = 0
 	local target_yaw: f32 = 0
 	local angle_check: s32 = 0
@@ -161,7 +163,7 @@ function script.on_start()
 			previous_z = out3 or previous_z
 		end
 		do
-			local out1, out2, out3 = effect.add_vectors(bolt_x, bolt_y, bolt_z, step_x, step_y, step_z)
+			local out1, out2, out3 = effect.add_vectors(bolt_x, bolt_y, bolt_z, step_x * step, step_y * step, step_z * step)
 			bolt_x = out1 or bolt_x
 			bolt_y = out2 or bolt_y
 			bolt_z = out3 or bolt_z
@@ -183,12 +185,12 @@ function script.on_start()
 		if angle_check == 0 then
 			target_pitch = vm.f32(target_pitch - pitch)
 			target_pitch = effect.wrap_angle(target_pitch) or target_pitch
-			target_pitch = vm.f32(target_pitch / 6.0)
+			target_pitch = vm.f32(target_pitch * turn_fraction)
 			pitch = vm.f32(pitch + target_pitch)
 			pitch = effect.wrap_angle(pitch) or pitch
 			target_yaw = vm.f32(target_yaw - yaw)
 			target_yaw = effect.wrap_angle(target_yaw) or target_yaw
-			target_yaw = vm.f32(target_yaw / 6.0)
+			target_yaw = vm.f32(target_yaw * turn_fraction)
 			yaw = vm.f32(yaw + target_yaw)
 			yaw = effect.wrap_angle(yaw) or yaw
 		end
@@ -230,12 +232,14 @@ function script.on_start()
 			trail_step_y = out2 or trail_step_y
 			trail_step_z = out3 or trail_step_z
 		end
-		effect.spread_sprite_positions(next_sprite_index, current_x, current_y, current_z, trail_step_x, trail_step_y, trail_step_z, 0.0, 0.0, 0.0, 2)
-		effect.set_sprite_color(next_sprite_index, 128.0, 128.0, 128.0, 92.0, 2)
-		effect.ease_sprite_color(next_sprite_index, 128.0, 128.0, 128.0, 0.0, 5.0, 2)
+		-- Keep the same number of frost sprites per authored frame.
+		local particles_per_step = 2 * step
+		effect.spread_sprite_positions(next_sprite_index, current_x, current_y, current_z, trail_step_x, trail_step_y, trail_step_z, 0.0, 0.0, 0.0, particles_per_step)
+		effect.set_sprite_color(next_sprite_index, 128.0, 128.0, 128.0, 92.0, particles_per_step)
+		effect.ease_sprite_color(next_sprite_index, 128.0, 128.0, 128.0, 0.0, 5.0, particles_per_step)
 		random_x = vm.f32(1.0 + vm.f32(3.0 * charge_level))
-		effect.set_sprite_scale(next_sprite_index, random_x, random_x, 2)
-		for index = 0, 1 do
+		effect.set_sprite_scale(next_sprite_index, random_x, random_x, particles_per_step)
+		for index = 0, particles_per_step - 1 do
 			random_x = effect.get_random_number(1.0) or random_x
 			random_x = vm.f32(vm.f32(random_x + 3.0) + vm.f32(5.0 * charge_level))
 			effect.ease_sprite_scale(next_sprite_index + index, random_x, random_x, 4.0)
@@ -250,7 +254,7 @@ function script.on_start()
 			random_z = vm.f32(random_z - vm.f32(vm.f32(1.0 + vm.f32(1.0 * charge_level)) / 2.0))
 			effect.set_sprite_velocity(next_sprite_index + index, random_x, random_y, random_z)
 		end
-		next_sprite_index = next_sprite_index + 2
+		next_sprite_index = next_sprite_index + particles_per_step
 		if next_sprite_index >= 28 then
 			next_sprite_index = 0
 		end
@@ -272,8 +276,8 @@ function script.on_start()
 				effect.set_effect_value_float(0, charge_level)
 				break
 			else
-				frame = frame + 1
-				vm.wait()
+				frame += step
+				vm.wait(nil, true)
 			end
 		end
 	end
@@ -281,8 +285,8 @@ function script.on_start()
 	effect.set_effect_character_visible(0, 1, 0.06)
 	frame = 0
 	while frame < 20 do
-		frame = frame + 1
-		vm.wait()
+		frame += step
+		vm.wait(nil, true)
 	end
 end
 

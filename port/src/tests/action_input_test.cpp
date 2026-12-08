@@ -10,13 +10,17 @@
 #include "actscript.hpp"
 #include "dng_main.hpp"
 #include "gamepad.hpp"
+#include "gamedata.hpp"
 #include "log_capture.hpp"
 #include "mainloop.hpp"
 #include "mg_memory.hpp"
 #include "monster.hpp"
 #include "native_script_program.hpp"
 #include "padcontrol.hpp"
+#include "platform/game_loop_state.hpp"
+#include "platform/native_60.hpp"
 #include "runscript_opcodes.hpp"
+#include "savedata.hpp"
 #include "scenesnd.hpp"
 #include "scoped_global_object.hpp"
 #include "swordeffect.hpp"
@@ -422,4 +426,80 @@ TEST(ActionInput, ReleaseObjectDuringInitDoesNotRequireASceneWhenNothingIsHeld) 
     character.hold_type = ACTION_HOLD_ENEMY;
     EXPECT_FALSE(InvokeNativeExternal(character.script.ext_func_table[ACTION_EXT_RELEASE_OBJ], std::span(&argument, 1)));
     EXPECT_EQ(character.hold_type, ACTION_HOLD_ENEMY);
+}
+
+TEST(PlayerTiming, StatusAndFormDrainUseElapsedTime) {
+    struct RestoreBattle {
+        CBattleCharaInfo saved = *GetBattleCharaInfo();
+        int fields = native60::authored_fields;
+        ~RestoreBattle() {
+            *GetBattleCharaInfo() = saved;
+            native60::FieldsPerFrame(fields);
+        }
+    } restore;
+    dc2::test::ScopedGlobalObject<PortActiveSaveData> save;
+    auto *user = GetUserDataMan();
+    ASSERT_NE(user, nullptr);
+    auto &battle = *GetBattleCharaInfo();
+    battle.Initialize();
+    auto *human = user->GetCharaDataPtr(USER_CHARA_MAX);
+    battle.chara_type = BATTLE_CHARA_HUMAN;
+    battle.chara_data.human = human;
+    battle.hp = &human->hp;
+    battle.hp->max = 100.0f;
+    battle.hp->now = 40.0f;
+    battle.weapon_param[0].special = WEAPON_SPECIAL_REGENERATE_HP;
+    battle.regen_count = 149.0f;
+    battle.poison_count = 119.0f;
+    constexpr int statuses = CHARA_STATUS_STONE | CHARA_STATUS_POISON;
+    user->SetCharaStatusAttirbuteVol(USER_CHARA_MAX, statuses, 1);
+    const int fields = native60::FieldsPerFrame(2);
+
+    int damage = -1;
+    battle.StatusParamStep(&damage);
+    if (fields == 1) {
+        EXPECT_EQ(damage, 0);
+        EXPECT_EQ(human->status_time[3], 1);
+        EXPECT_EQ(human->status_attr & statuses, statuses);
+        EXPECT_FLOAT_EQ(battle.hp->now, 40.0f);
+        // Refresh a status while a partial step is pending.
+        user->SetCharaStatusAttirbuteVol(USER_CHARA_MAX, CHARA_STATUS_STONE, 1);
+        battle.StatusParamStep(&damage);
+        EXPECT_EQ(human->status_time[3], 1);
+        EXPECT_NE(human->status_attr & CHARA_STATUS_STONE, 0);
+    }
+    EXPECT_EQ(damage, 2);
+    EXPECT_FLOAT_EQ(battle.hp->now, 39.0f);
+    if (fields == 1) {
+        battle.StatusParamStep(&damage);
+    }
+    EXPECT_EQ(human->status_attr & CHARA_STATUS_STONE, 0);
+    EXPECT_EQ(human->status_time[3], 0);
+
+    battle.chr_no = -1;
+    EXPECT_EQ(battle.StatusParamStep(&damage), 0);
+
+    COMMON_GAGE battery{};
+    battery.max = 20.0f;
+    battery.now = 20.0f;
+    battle.chr_no = USER_CHARA_ROBO;
+    battle.hp = &battery;
+    battle.disp_hp = 20.0f;
+    battle.robo_hp_drain = 0.5f;
+    for (int advanced = fields; advanced <= 2; advanced += fields) {
+        battle.Step();
+        EXPECT_FLOAT_EQ(battery.now, 20.0f - 0.25f * advanced);
+        EXPECT_FLOAT_EQ(battle.disp_hp, battery.now);
+    }
+
+    MOS_CHANGE_PARAM badge{};
+    badge.hp.max = 20.0f;
+    badge.hp.now = 20.0f;
+    battle.chr_no = USER_CHARA_MONSTER;
+    battle.chara_data.monster = &badge;
+    battle.monster_hp_drain = 0.25f;
+    for (int advanced = fields; advanced <= 2; advanced += fields) {
+        battle.Step();
+        EXPECT_FLOAT_EQ(badge.hp.now, 20.0f - 0.125f * advanced);
+    }
 }

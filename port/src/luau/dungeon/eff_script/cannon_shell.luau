@@ -31,7 +31,8 @@ function script.on_start()
 	local blast_type: s32 = 0
 	local gravity: f32 = 0
 	local distance: f32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	local hit_result: s32 = 0
 	local surface_x: f32 = 0
 	local surface_y: f32 = 0
@@ -94,12 +95,12 @@ function script.on_start()
 			previous_z = out3 or previous_z
 		end
 		do
-			local out1, out2, out3 = effect.add_vectors(shell_x, shell_y, shell_z, velocity_x, velocity_y, velocity_z)
+			local out1, out2, out3 = effect.add_vectors(shell_x, shell_y, shell_z, velocity_x * step, step * (velocity_y + gravity * (step - 1.0) * 0.5), velocity_z * step)
 			shell_x = out1 or shell_x
 			shell_y = out2 or shell_y
 			shell_z = out3 or shell_z
 		end
-		velocity_y = vm.f32(velocity_y + gravity)
+		velocity_y = vm.f32(velocity_y + gravity * step)
 		do
 			local out1, out2, out3, out4 = effect.get_intersection_point_11(4, previous_x, previous_y, previous_z, shell_x, shell_y, shell_z)
 			surface_x = out1 or surface_x
@@ -128,8 +129,8 @@ function script.on_start()
 				break
 			else
 				effect.set_effect_character_position(shell_x, shell_y, shell_z)
-				frame = frame + 1
-				vm.wait()
+				frame += step
+				vm.wait(nil, true)
 			end
 		end
 	end

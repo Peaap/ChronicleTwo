@@ -105,9 +105,10 @@ local function wait_frames_with_counter_charge(frame_count: s32)
 			charge_attack_then_combo()
 			cooldown = 90
 		end
-		vm.wait()
-		frame_index = frame_index + 1
-		cooldown = vm.i32(cooldown - 1)
+		vm.wait(nil, true)
+		local step = vm.step_fraction()
+		frame_index += step
+		cooldown -= step
 	end
 	cooldown = 0
 	monster.set_variable(5, cooldown)
@@ -546,7 +547,7 @@ function script.loop()
 	monster.set_action_status(0)
 	monster.set_motion("構え立ち", -1, 4)
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 		choose_action_by_distance()
 	end
 end
@@ -578,7 +579,7 @@ function script.on_dodge_1()
 	local roll: s32 = 0
 	local target_angle: f32 = 0
 	state.lock_and_reset_motion()
-	vm.wait()
+	timer.wait_frames(1)
 	roll = monster.get_random(100) or roll
 	if roll < 70 then
 		step_back()
@@ -641,7 +642,7 @@ function script.on_death()
 	motion.wait_until_finished()
 	monster.spawn_death_effects()
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 	death.play_effects()
 end

@@ -377,11 +377,11 @@ local function engage_target()
 	local target_distance: f32 = 0
 	local priority: s32 = 0
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 		behavior.try_face_transformed_player_wide_cone()
 		target_distance = monster.get_target_distance() or target_distance
 		if target_distance > 350.0 then
-			vm.wait()
+			vm.wait(nil, true)
 			return
 		end
 		priority = monster.get_priority() or priority
@@ -516,7 +516,7 @@ function script.loop()
 	monster.set_mask_flags(2, 0)
 	monster.set_action_status(0)
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 		monster.get_rage_hits_left()
 		behavior.try_face_transformed_player_wide_cone()
 		target_distance = sense.get_horizontal_target_distance(target_distance)
@@ -538,7 +538,7 @@ function script.on_status_hit()
 	ailments = 1
 	while ailments ~= 0 do
 		ailments = monster.get_status_ailments(40) or ailments
-		vm.wait()
+		vm.wait(nil, true)
 	end
 	monster.set_motion("立ち")
 	state.do_nothing()
@@ -592,7 +592,7 @@ function script.on_dodge_1()
 	monster.set_mask_flags(1, 1)
 	monster.set_mask_flags(2, 1)
 	movement.face_target_instantly()
-	vm.wait()
+	timer.wait_frames(1)
 	monster.set_motion("歩き", -1, 0)
 	movement.turn_toward_target_and_wait(vm.f32(4.8))
 	dodge_sideways()
@@ -612,7 +612,7 @@ function script.on_dodge_2()
 	movement.turn_toward_target_and_wait(vm.f32(4.8))
 	dodge_sideways()
 	movement.face_target_instantly()
-	vm.wait()
+	timer.wait_frames(1)
 	motion.wait_until_finished()
 	monster.set_motion("よけるもどり", -1, 6)
 	motion.wait_until_finished()

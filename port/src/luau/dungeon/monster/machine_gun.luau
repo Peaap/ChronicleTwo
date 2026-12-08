@@ -171,8 +171,8 @@ local function fire_burst()
 	end
 	while burst_frames_left > 0 do
 		aim_at_target()
-		burst_frames_left = burst_frames_left - 1
-		vm.wait()
+		burst_frames_left -= vm.step_fraction()
+		vm.wait(nil, true)
 	end
 	ship_character_number = monster.get_variable(67) or ship_character_number
 	stop_gunfire_effect()
@@ -275,7 +275,13 @@ function script.loop()
 				end
 			end
 		end
-		vm.wait()
+		-- Keep the fire roll per authored interval while tracking on every field.
+		local step = vm.step_fraction()
+		vm.wait(nil, true)
+		for _ = step, 1.0 - step, step do
+			aim_at_target()
+			vm.wait(nil, true)
+		end
 	end
 end
 
@@ -325,7 +331,7 @@ function script.on_death()
 	ship_character_number = monster.get_variable(67) or ship_character_number
 	monster.add_monster_life(ship_character_number, -700)
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 

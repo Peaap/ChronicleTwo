@@ -2345,7 +2345,7 @@ function script.show_shingala_game_over()
 		if wait.get_button_state(0) ~= 0 then
 			break
 		else
-			vm.wait(8)
+			vm.wait(8, true)
 		end
 	end
 	debug_flag = event.get_debug_flag() or debug_flag

@@ -39,7 +39,8 @@ function script.on_start()
 	local cos_angle: f32 = 0
 	local sin_angle: f32 = 0
 	local extra_frames: f32 = 0
-	local frame: f32 = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	local offset_angle: f32 = 0
 	local offset_distance: f32 = 0
 	local hit_count: s32 = 0
@@ -101,9 +102,9 @@ function script.on_start()
 		velocity_z = out3 or velocity_z
 	end
 	frame = 0
-	while frame < vm.f32(15.0 + extra_frames) do
+	while frame < math.ceil(vm.f32(15.0 + extra_frames)) do
 		do
-			local out1, out2, out3 = effect.add_vectors(position_x, position_y, position_z, velocity_x, velocity_y, velocity_z)
+			local out1, out2, out3 = effect.add_vectors(position_x, position_y, position_z, velocity_x * step, velocity_y * step, velocity_z * step)
 			position_x = out1 or position_x
 			position_y = out2 or position_y
 			position_z = out3 or position_z
@@ -116,8 +117,8 @@ function script.on_start()
 		end
 		effect.set_effect_character_position(position_x, position_y, position_z)
 		effect.rotate_effect_character_toward(pitch, yaw, roll)
-		vm.wait()
-		frame = vm.f32(frame + 1.0)
+		vm.wait(nil, true)
+		frame += step
 	end
 	owner_id = effect.get_owner_character() or owner_id
 	damage_object = effect.create_damage_object("吹っ飛び攻撃", 20.0, owner_id) or damage_object
@@ -179,7 +180,7 @@ function script.on_start()
 	frame = 0
 	while frame < 60.0 do
 		do
-			local out1, out2, out3 = effect.add_vectors(position_x, position_y, position_z, velocity_x, velocity_y, velocity_z)
+			local out1, out2, out3 = effect.add_vectors(position_x, position_y, position_z, velocity_x * step, velocity_y * step, velocity_z * step)
 			position_x = out1 or position_x
 			position_y = out2 or position_y
 			position_z = out3 or position_z
@@ -214,8 +215,8 @@ function script.on_start()
 				previous_y = out2 or previous_y
 				previous_z = out3 or previous_z
 			end
-			vm.wait()
-			frame = vm.f32(frame + 1.0)
+			vm.wait(nil, true)
+			frame += step
 		end
 	end
 	effect.delete_damage_object(damage_object)

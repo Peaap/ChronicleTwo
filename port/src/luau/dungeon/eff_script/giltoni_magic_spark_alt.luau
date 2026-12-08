@@ -22,7 +22,8 @@ function script.on_start()
 	local spin_angle: f32 = 0
 	local shrink_speed: f32 = 0
 	local shrink_acceleration: f32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	do
 		local out1, out2, out3 = effect.get_first_work_vector()
 		work_vect1_x = out1 or work_vect1_x
@@ -40,22 +41,23 @@ function script.on_start()
 	while frame < 35 do
 		spin_angle = effect.wrap_angle(spin_angle) or spin_angle
 		effect.rotate_effect_character_toward(0.0, spin_angle, 0.0)
-		spin_angle = vm.f32(spin_angle + vm.f32(0.06))
+		spin_angle = vm.f32(spin_angle + vm.f32(0.06 * step))
 		if frame == 9 then
 			effect.set_effect_character_visible(0, 1, 0.06)
 		end
 		effect.set_effect_character_scale(scale, scale, scale)
 		if frame < 3 then
-			scale = vm.f32(scale + vm.f32(0.6))
+			scale = vm.f32(scale + vm.f32(0.6 * step))
 		else
-			shrink_speed = vm.f32(shrink_speed - shrink_acceleration)
-			scale = vm.f32(scale - shrink_speed)
+			local shrink_distance = step * (shrink_speed - shrink_acceleration * (1.0 + step) * 0.5)
+			shrink_speed = vm.f32(shrink_speed - shrink_acceleration * step)
+			scale = vm.f32(scale - shrink_distance)
 			if scale < 0.0 then
 				scale = 0.0
 			end
 		end
-		frame = frame + 1
-		vm.wait()
+		frame += step
+		vm.wait(nil, true)
 	end
 end
 

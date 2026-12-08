@@ -1221,7 +1221,7 @@ void ClsMes::StepNpcName() {
     }
 }
 
-void ClsMes::StepNormal() {
+void ClsMes::StepNormal(float elapsed) {
     float centre[2];
     float left[2];
     float left_rotated[2];
@@ -1242,7 +1242,7 @@ void ClsMes::StepNormal() {
         fade = 1.0f;
     } else if (open != 0) {
         if (fade < 1.0f) {
-            fade += fade_speed;
+            fade += fade_speed * elapsed;
         }
 
         if (1.0f < fade) {
@@ -1250,7 +1250,7 @@ void ClsMes::StepNormal() {
         }
     } else {
         if (0.0f < fade) {
-            fade -= fade_speed;
+            fade -= fade_speed * elapsed;
         }
 
         if (fade < 0.0f) {
@@ -1287,18 +1287,19 @@ void ClsMes::StepNormal() {
         }
     }
 
-    MyTextureMake();
+    MyTextureMake(elapsed);
 }
 
-void ClsMes::Step() {
+void ClsMes::Step(float elapsed, bool advance_page_timer) {
     if (close_time > 0) {
-        close_time -= 1;
+        close_time -= elapsed;
 
         if (close_time <= 0) {
             if (select < 0) {
                 cursor_time = 0;
             }
 
+            close_time = 0.0f;
             select = -1;
             draw_speed = GetDrawSpeedDef();
             mes_no = -1;
@@ -1316,11 +1317,11 @@ void ClsMes::Step() {
     switch (npc_name_mode) {
         case 1:
             StepNpcName();
-            StepNormal();
+            StepNormal(elapsed);
             break;
         default:
         case 0:
-            StepNormal();
+            StepNormal(elapsed);
             break;
     }
 
@@ -1328,22 +1329,15 @@ void ClsMes::Step() {
         scroll_speed = -scroll_speed;
     }
 
-    if (scroll_y <= scroll_goal - scroll_speed) {
-        scroll_y += scroll_speed;
-        int i = {};
-        int amount = scroll_speed;
+    const float scroll_distance = scroll_speed * elapsed;
+    const float scroll_delta = std::clamp(scroll_goal - scroll_y, -scroll_distance, scroll_distance);
+    const int previous_y = static_cast<int>(scroll_y);
+    scroll_y += scroll_delta;
+    const int scroll_pixels = static_cast<int>(scroll_y) - previous_y;
 
-        for (i = 0; i < tbl_num; i++) {
-            tbl[i].y += amount;
-        }
-    }
-
-    if (scroll_goal - scroll_speed < scroll_y && scroll_y < scroll_goal) {
-        int delta = scroll_y - scroll_goal;
-        scroll_y += delta;
-
+    if (scroll_pixels != 0) {
         for (int i = 0; i < tbl_num; i++) {
-            tbl[i].y += delta;
+            tbl[i].y += scroll_pixels;
         }
     }
 
@@ -1351,23 +1345,9 @@ void ClsMes::Step() {
         scroll_wait = 0;
     }
 
-    if (scroll_goal < scroll_y && scroll_y < scroll_goal + scroll_speed) {
-        int delta = scroll_goal - scroll_y;
-        scroll_y += delta;
-
-        for (int i = 0; i < tbl_num; i++) {
-            tbl[i].y += delta;
-        }
-    }
-
-    if (scroll_y >= scroll_goal + scroll_speed) {
-        scroll_y -= scroll_speed;
-        int i = {};
-        int amount = -scroll_speed;
-
-        for (i = 0; i < tbl_num; i++) {
-            tbl[i].y += amount;
-        }
+    if (advance_page_timer && mes_no != -1 &&
+        (window_mode != MES_WIN_FUKIDASHI || open == 0 || fade >= 1.0f)) {
+        page_time += elapsed;
     }
 }
 
@@ -1452,7 +1432,7 @@ int ClsMes::MyTextureMake_sub() {
     }
 }
 
-void ClsMes::MyTextureMake() {
+void ClsMes::MyTextureMake(float elapsed) {
     if (fade < 1.0f) {
         return;
     }
@@ -1466,9 +1446,9 @@ void ClsMes::MyTextureMake() {
     }
 
     if (wait > 0) {
-        wait -= 1;
+        wait = std::max(0.0f, wait - elapsed);
     } else if (scroll_wait == 0 && draw_speed > 0.0f) {
-        reveal += draw_speed;
+        reveal += draw_speed * elapsed;
     }
 
     if (GetDrawSpeedDef() == 0.0f && reveal_num >= char_num) {
@@ -4292,7 +4272,7 @@ void ClsMes::DrawPushButton(mgCDrawPrim *prim, int right, int bottom) {
         }
     }
 
-    frame = (page_time / 8) % 4;
+    frame = static_cast<int>(page_time / 8.0f) % 4;
     x = last_x;
     y = last_y;
 
@@ -4305,7 +4285,7 @@ void ClsMes::DrawPushButton(mgCDrawPrim *prim, int right, int bottom) {
         case MES_WIN_DQ_FUKIDASHI:
         case MES_WIN_DQ_FUKIDASHI_2:
         case MES_WIN_CENTRE:
-            if ((page_time / 16) % 2 != 0) {
+            if (static_cast<int>(page_time / 16.0f) % 2 != 0) {
                 return;
             }
 
@@ -4424,7 +4404,7 @@ static inline int CentrePosX(float max, int size) {
     return static_cast<int>(CalcAutoPosSet(static_cast<float>(0.0), max, size, 0.5f));
 }
 
-void ClsMes::DrawMesWin() {
+void ClsMes::DrawMesWin(bool advance_page_timer) {
     RGBAQ_TYPE color{};
     RGBAQ_TYPE shadow_color{};
 
@@ -4576,7 +4556,9 @@ void ClsMes::DrawMesWin() {
         return;
     }
 
-    page_time++;
+    if (advance_page_timer) {
+        page_time += 1.0f;
+    }
 
     if (0 <= abs_win.x) {
         if (0 <= abs_text_off_x) {

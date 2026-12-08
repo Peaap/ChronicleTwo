@@ -559,9 +559,9 @@ local function ask_to_leave_for_balance_valley()
 				end
 				character_y = vm.f32(character_y + 30.0)
 				event.set_camera_look_at(character_x, character_y, character_z)
-				frame_index = frame_index + 1
+				frame_index = frame_index + vm.step_fraction()
 				at = 4
-				vm.wait(4)
+				vm.wait(4, true)
 			end
 		end
 		event.set_object_handle_footstep_sound(0, 0)

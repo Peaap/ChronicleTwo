@@ -17,7 +17,8 @@ function script.init() end
 function script.on_start()
 	local alpha_limits: { f32 } = table.create(10, 0)
 	local active_count: s32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	local user_id: s32 = 0
 	local work_vect1_x: f32 = 0
 	local work_vect1_y: f32 = 0
@@ -74,15 +75,13 @@ function script.on_start()
 	effect.set_sprite_texture_rect(0, 0.0, 0.0, 128.0, 128.0, 10)
 	effect.set_sprite_color(0, 128.0, 128.0, 128.0, 0.0, 10)
 	effect.set_sprite_visible(0, 1, 10)
-	frame = 0
-	while frame < 10 do
-		alpha_limits[frame + 1] = 56.0
-		frame = frame + 1
+	for index = 1, 10 do
+		alpha_limits[index] = 56.0
 	end
 	frame = 0
 	active_count = 0
 	while frame < 90 do
-		if frame > 4 * active_count and active_count < 10 then
+		if frame >= 4 * active_count + 1 and active_count < 10 then
 			value = effect.get_random_number(25.0) or value
 			value_2 = effect.get_random_number(360.0) or value_2
 			value_3 = effect.get_random_number(10.0) or value_3
@@ -112,8 +111,8 @@ function script.on_start()
 				alpha_limits[puff_index + 1] = -1.0
 			end
 		end
-		vm.wait()
-		frame = frame + 1
+		vm.wait(nil, true)
+		frame += step
 	end
 end
 

@@ -1,7 +1,7 @@
 --!strict
 --- Shows the sticky goo splat at the impact position.
 
-local vm = require("@lib/vm")
+local timing = require("@lib/effect/timing")
 
 local script = {}
 
@@ -27,9 +27,7 @@ function script.on_start()
 	effect.set_effect_character_position(position_x, position_y, position_z)
 	effect.rotate_effect_character_toward(0.0, 0.0, 0.0)
 	effect.set_effect_character_motion("ヒット", -1, 6)
-	for frame = 0, 19 do
-		vm.wait()
-	end
+	timing.wait_frames(20)
 end
 
 --- Ends an effect.

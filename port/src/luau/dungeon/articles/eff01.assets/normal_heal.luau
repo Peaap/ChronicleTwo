@@ -16,7 +16,7 @@ function script.init() end
 --- Spirals three orbs around the target character with sparkle and afterimage trails for sixty frames.
 function script.on_start()
 	local target_id: s32 = 0
-	local frame: s32 = 0
+	local frame = 0
 	local orb_index: s32 = 0
 	local sparkle_index: s32 = 0
 	local afterimage_index: s32 = 0
@@ -136,7 +136,8 @@ function script.on_start()
 	end
 	active_orb_count = 0
 	while frame < 60 do
-		if frame > active_orb_count * 7 and active_orb_count < 3 then
+		local step = vm.step_fraction()
+		if frame >= active_orb_count * 7 + 1 and active_orb_count < 3 then
 			effect.set_sprite_visible(active_orb_count, 1)
 			do
 				local out1, out2, out3 = effect.copy_vector(0.0, 0.0, 0.0)
@@ -158,24 +159,24 @@ function script.on_start()
 		end
 		orb_index = 0
 		while orb_index < active_orb_count do
-			orb_angles_degrees[orb_index + 1] = vm.f32(orb_angles_degrees[orb_index + 1] + 11.0)
-			orb_heights[orb_index + 1] = vm.f32(orb_heights[orb_index + 1] + 2.5)
+			orb_angles_degrees[orb_index + 1] = vm.f32(orb_angles_degrees[orb_index + 1] + 11.0 * step)
+			orb_heights[orb_index + 1] = vm.f32(orb_heights[orb_index + 1] + 2.5 * step)
 			orb_x = vm.f32(
 				target_x + vm.f32(vm.sin(vm.f32(vm.f32(orb_angles_degrees[orb_index + 1] / 180.0) * vm.f32(3.1415927))) * orb_radii[orb_index + 1])
 			)
-			orb_y = vm.f32(target_y + vm.f32(orb_heights[orb_index + 1] * orb_rise_scales[orb_index + 1]))
+			orb_y = vm.f32(target_y + vm.f32(orb_heights[orb_index + 1] * (orb_rise_scales[orb_index + 1] + 0.05 * (1.0 - step))))
 			orb_z = vm.f32(
 				target_z + vm.f32(vm.cos(vm.f32(vm.f32(orb_angles_degrees[orb_index + 1] / 180.0) * vm.f32(3.1415927))) * orb_radii[orb_index + 1])
 			)
-			orb_rise_scales[orb_index + 1] = vm.f32(orb_rise_scales[orb_index + 1] - vm.f32(0.05))
+			orb_rise_scales[orb_index + 1] = vm.f32(orb_rise_scales[orb_index + 1] - vm.f32(0.05 * step))
 			effect.set_sprite_position(orb_index, orb_x, orb_y, orb_z)
-			if frame > orb_index * 7 + 8 then
+			if frame >= orb_index * 7 + 9 then
 				effect.set_sprite_color_velocity(orb_index, 0.0, 0.0, 0.0, 0.0)
-				effect.offset_sprite_color(orb_index, 0.0, 0.0, 0.0, -7.0)
+				effect.offset_sprite_color(orb_index, 0.0, 0.0, 0.0, -7.0 * step)
 			end
 			is_orb_visible = effect.is_sprite_visible(orb_index) or is_orb_visible
 			if is_orb_visible == 1 then
-				if sparkle_counts[orb_index + 1] < 40 then
+				if frame % 1 == 0 and sparkle_counts[orb_index + 1] < 40 then
 					effect.set_sprite_visible(vm.i32(3 + orb_index * 20 * 2 + sparkle_counts[orb_index + 1]), 1)
 					sparkle_radius = effect.get_random_number(4.0) or sparkle_radius
 					effect.get_random_number(0.5)
@@ -204,16 +205,16 @@ function script.on_start()
 						sprite_y = out2 or sprite_y
 						sprite_z = out3 or sprite_z
 					end
-					sprite_y = vm.f32(sprite_y + -1.0)
+					sprite_y = vm.f32(sprite_y - step)
 					effect.set_sprite_position(sparkle_sprite_index, sprite_x, sprite_y, sprite_z)
-					effect.offset_sprite_color(sparkle_sprite_index, 0.0, 0.0, 0.0, -5.0)
+					effect.offset_sprite_color(sparkle_sprite_index, 0.0, 0.0, 0.0, -5.0 * step)
 					sparkle_index = sparkle_index + 1
 				end
 			end
 			is_orb_visible = effect.is_sprite_visible(orb_index) or is_orb_visible
 			is_orb_visible = 1
 			if is_orb_visible ~= 0 then
-				if afterimage_counts[orb_index + 1] < 3 then
+				if frame % 1 == 0 and afterimage_counts[orb_index + 1] < 3 then
 					afterimage_sprite_index = vm.i32(123 + orb_index * 3 + afterimage_counts[orb_index + 1])
 					effect.set_sprite_visible(afterimage_sprite_index, 1)
 					effect.set_sprite_position(afterimage_sprite_index, orb_x, orb_y, orb_z)
@@ -239,17 +240,17 @@ function script.on_start()
 							)
 					)
 					effect.set_sprite_position(trail_sprite_index, orb_x, orb_y, orb_z)
-					if frame > orb_index * 7 + 12 then
+					if frame >= orb_index * 7 + 13 then
 						effect.set_sprite_color_velocity(trail_sprite_index, 0.0, 0.0, 0.0, 0.0)
-						effect.offset_sprite_color(trail_sprite_index, 0.0, 0.0, 0.0, -2.0)
+						effect.offset_sprite_color(trail_sprite_index, 0.0, 0.0, 0.0, -2.0 * step)
 					end
 					afterimage_index = afterimage_index + 1
 				end
 			end
 			orb_index = orb_index + 1
 		end
-		vm.wait()
-		frame = frame + 1
+		vm.wait(nil, true)
+		frame += step
 	end
 end
 

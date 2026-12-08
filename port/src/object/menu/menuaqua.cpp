@@ -1,6 +1,11 @@
 #include "memory/tracked_copy.hpp"
+#include "asset_directory.hpp"
+#include "platform/event_clock.hpp"
+#include "platform/config.hpp"
 #include "platform/native_config.hpp"
+#include "platform/replay_timing.hpp"
 #include "text/bounded.hpp"
+#include "text/lettering.hpp"
 
 extern float MenuItemBrdUnderBrdPosXY[];
 #include "mw_runtime.h"
@@ -362,7 +367,7 @@ static int Aqua_SpSndID;
  * Counter used to space aquarium battle sounds.
  *
  */
-static s16 Aqua_SpSndBattleCount;
+static float Aqua_SpSndBattleCount;
 
 /**
  *
@@ -439,7 +444,7 @@ static CBubble *AquaBattleBubble;
  * Delay before emitting the next battle bubble.
  *
  */
-static s16 AquaBattleBubble_Generate_Wait;
+static float AquaBattleBubble_Generate_Wait;
 
 /**
  *
@@ -1492,6 +1497,7 @@ void CBubble::SetTexture(mgCTexture *image, int u, int v) {
 }
 
 void CBubble::Step() {
+    const float elapsed = event_clock::StepFraction();
     /**
      *
      * Stores the rise speeds selected by a bubble wobble pattern.
@@ -1531,35 +1537,32 @@ void CBubble::Step() {
             float depth = (particle->pos[1] - origin[1]) / height;
             float wobble = {};
             float spread = {};
-            float jitter = {};
-
-            particle->pos[1] = particle->pos[1] + (0.18f * depth + up_tbl[particle->pattern]);
+            particle->pos[1] += elapsed * (0.18f * depth + up_tbl[particle->pattern]);
             amp = amptbl[particle->pattern];
             wobble = (0.5f * depth + GetRandF(1.0f)) * sinf(particle->phase);
             depth *= 0.14f;
             spread = depth;
             float dx = amp[0] * wobble + particle->drift_x * spread;
             float dz = amp[1] * wobble + particle->drift_z * spread;
-            jitter = 1.0f + GetRandF(spread);
-            particle->pos[0] = particle->pos[0] + dx * jitter;
-            particle->pos[2] = particle->pos[2] + dz * jitter;
-            particle->phase += 0.15707964f;
-            mgAngleLimit(particle->phase);
+            const float jitter = 1.0f + GetRandF(spread);
+            particle->pos[0] += dx * jitter * elapsed;
+            particle->pos[2] += dz * jitter * elapsed;
+            particle->phase = mgAngleLimit(particle->phase + 0.15707964f * elapsed);
 
-            if (!(particle->pos[1] < surface_y)) {
+            if (particle->pos[1] >= surface_y) {
                 particle->state = AQUA_BUBBLE_POP;
-                particle->pos[1] = particle->pos[1] - GetRandF(0.1f);
-                particle->pattern = GetRandI(10) + 16;
+                particle->pos[1] -= GetRandF(0.1f);
+                particle->pop_time = GetRandI(10) + 16;
             }
         }
 
         if (particle->state == AQUA_BUBBLE_POP) {
-            particle->pos[0] += particle->drift_x;
-            particle->pos[2] += particle->drift_z;
-            particle->pattern -= 1;
-            particle->alpha = particle->alpha - 1.0f;
+            particle->pos[0] += particle->drift_x * elapsed;
+            particle->pos[2] += particle->drift_z * elapsed;
+            particle->pop_time -= elapsed;
+            particle->alpha -= elapsed;
 
-            if (particle->pattern <= 0) {
+            if (particle->pop_time <= 0.0f) {
                 if (one_shot == 0) {
                     Generate(index);
                 } else {
@@ -1709,6 +1712,7 @@ CAquaFish::CAquaFish() {
 }
 
 void CAquaFish::Initialize() {
+    std::fill_n(swim_displacement, 3, 0.0f);
     CCharacter2::Initialize();
     mgZeroVector(move);
     mgZeroVector(target_pos);
@@ -1731,6 +1735,7 @@ void CAquaFish::Initialize() {
     swim_variant = GetRandI(8);
     action.Initialize();
     flash_count = 0;
+    hp_remainder = 0.0f;
     aqua_no = -1;
 }
 
@@ -1748,7 +1753,7 @@ void CAquaFish::SetAdjustScale() {
     radius = body_height * (scale / 0.6f);
 }
 
-int CAquaFish::AddFatigue(int amount) {
+float CAquaFish::AddFatigue(float amount) {
     fatigue += amount;
 
     if (fatigue < 0) {
@@ -1760,6 +1765,18 @@ int CAquaFish::AddFatigue(int amount) {
     }
 
     return fatigue;
+}
+
+void CAquaFish::AdvanceHp(float amount) {
+    if (data == nullptr) {
+        return;
+    }
+
+    const float hp = data->AddFishHp(0);
+    const float next = std::clamp(hp + hp_remainder + amount, 0.0f, 100.0f);
+    const int change = static_cast<int>(next - hp);
+    const int saved_hp = data->AddFishHp(change);
+    hp_remainder = next - saved_hp;
 }
 
 void CAquaFish::GetPosition2D(int *out) {
@@ -1939,7 +1956,7 @@ void CAquaFish::NextRootNormal() {
     target_rot[1] = mgAngleLimit(atan2f(dir[0], dir[2]));
 }
 
-void CAquaFish::MoveActionRound() {
+void CAquaFish::MoveActionRound(float elapsed) {
     /**
      *
      * Stores turn directions for the two aquarium circling orientations.
@@ -1972,9 +1989,9 @@ void CAquaFish::MoveActionRound() {
             yaw = turn[3];
         }
     } else if (col_flags & AQUA_FISH_COL_WALL) {
-        wall_time += 1;
+        wall_time += elapsed;
 
-        if (wall_time > PAL_TIMING(200, 240)) {
+        if (wall_time >= PAL_TIMING(200, 240) + 1) {
             if ((round.dir == 0 && 0.0f <= pos[2]) || (round.dir == 1 && pos[2] < 0.0f)) {
                 yaw = -HALF_PI;
             } else {
@@ -1987,7 +2004,7 @@ void CAquaFish::MoveActionRound() {
         wall_time = 0;
     }
 
-    action.speed += 0.01f;
+    action.speed += 0.01f * elapsed;
 
     if (action.max_speed <= action.speed) {
         action.speed = action.max_speed;
@@ -1996,7 +2013,7 @@ void CAquaFish::MoveActionRound() {
     target_rot[1] = mgAngleLimit(yaw);
     GetDirVect(dir);
     sceVu0Normalize(dir, dir);
-    round.wave += 0.05235988f;
+    round.wave += 0.05235988f * elapsed;
     round.wave = mgAngleLimit(round.wave);
     dir[1] += 0.1f * sinf(round.wave);
 
@@ -2008,7 +2025,7 @@ void CAquaFish::MoveActionRound() {
     *(aqua_quad *) move = *(aqua_quad *) dir;
 }
 
-void CAquaFish::MoveActionBattle() {
+void CAquaFish::MoveActionBattle(float elapsed) {
     CAquaFish    *foe = {};
     CAquaFishEff *eff = {};
     float         foe_pos[4];
@@ -2017,8 +2034,6 @@ void CAquaFish::MoveActionBattle() {
     float offset[4];
 
     float amount = {};
-    float angle = {};
-    float delta = {};
 
     foe = action.target;
 
@@ -2029,7 +2044,7 @@ void CAquaFish::MoveActionBattle() {
             std::memmove(target_pos, foe_pos, sizeof(float) * 4);
             NormalGetNextVelo(CalcMoveSpeed(0.24f));
             NormalGetNextRot();
-            think_timer -= 1;
+            think_timer -= elapsed;
         }
 
         if (action.phase == AQUA_FISH_ACTION_SWING_START) {
@@ -2040,29 +2055,16 @@ void CAquaFish::MoveActionBattle() {
         }
 
         if (action.phase == AQUA_FISH_ACTION_SWING) {
-            angle = charge_angle;
-            angle += 0.10471976f;
-            charge_angle = angle;
-
-            if (PI < angle) {
-                charge_angle = PI;
-                std::memmove(target_pos, foe_pos, sizeof(float) * 4);
+            const float previous = charge_angle;
+            charge_angle = std::min(PI, charge_angle + 0.20943952f * elapsed);
+            constexpr float eager_angle = 2.9321532f - 0.10471976f;
+            if (previous < eager_angle && charge_angle >= eager_angle) {
+                eff = AquaFishEff[aqua_no];
+                eff->type = AQUA_FISH_EFF_EAGER;
+                eff->timer = 4000;
             }
 
             if (charge_angle < PI) {
-                charge_angle += 0.10471976f;
-                delta = charge_angle - 2.9321532f;
-
-                if (delta < 0.0f) {
-                    delta = -delta;
-                }
-
-                if (delta <= 0.10471976f) {
-                    eff = AquaFishEff[aqua_no];
-                    eff->type = AQUA_FISH_EFF_EAGER;
-                    eff->timer = 4000;
-                }
-
                 amount = 0.5f * sinf(mgAngleLimit(HALF_PI + charge_angle));
                 GetPosition(pos);
                 sceVu0SubVector(offset, foe_pos, pos);
@@ -2078,9 +2080,10 @@ void CAquaFish::MoveActionBattle() {
                 eff->timer = -1;
                 SetStep(0.5f);
             } else {
+                std::memmove(target_pos, foe_pos, sizeof(float) * 4);
                 NormalGetNextVelo(CalcMoveSpeed(0.3f));
                 NormalGetNextRot();
-                think_timer -= 1;
+                think_timer -= elapsed;
             }
         }
     }
@@ -2260,7 +2263,7 @@ void CAquaFish::NextThink(int think, NEXT_THINK_PARAM *param) {
     think_mode = think;
 }
 
-int CAquaFish::ParamStep() {
+int CAquaFish::ParamStep(float elapsed) {
     int             result = 0;
     BREEDFISH_USED *breed = {};
 
@@ -2270,7 +2273,7 @@ int CAquaFish::ParamStep() {
         return 0;
     }
 
-    if (think_mode == AQUA_FISH_THINK_BATTLE && action.hit_count > 180) {
+    if (think_mode == AQUA_FISH_THINK_BATTLE && action.hit_count >= 181.0f) {
         u16 before = {};
 
         action.hit_count = 0;
@@ -2384,10 +2387,10 @@ int CAquaFish::ParamStep() {
         eat_item = 0;
     }
 
-    flash_count++;
+    flash_count += elapsed;
 
     if (flash_count >= PAL_TIMING(25, 30)) {
-        flash_count = 0;
+        flash_count -= PAL_TIMING(25, 30);
     }
 
     return result;
@@ -2432,7 +2435,7 @@ void CAquaFishEff::StartFishEffect(int effect_kind) {
 
 void CAquaFishEff::Step() {
     if (fish != nullptr && type != AQUA_FISH_EFF_NONE) {
-        timer -= 1;
+        timer -= event_clock::StepFraction();
 
         if (timer <= 0) {
             timer = 0;
@@ -2469,7 +2472,7 @@ void CAquaFishEff::Draw() {
         prim.Begin(6);
         prim.Texture(texture);
         prim.Color(0x80, 0x80, 0x80, alpha);
-        bob = sinf(0.19634955f * (float) (timer % 16));
+        bob = sinf(0.19634955f * std::fmod(timer, 16.0f));
         pos[1] += 5.3f + 0.8f * (bob < 0.0f ? -bob : bob);
 
         switch (type) {
@@ -2545,6 +2548,7 @@ void CFishFood::Drop() {
 }
 
 void CFishFood::Step() {
+    const float elapsed = event_clock::StepFraction();
     float           next[4];
     float           rot[4];
     float           test[4];
@@ -2566,20 +2570,20 @@ void CFishFood::Step() {
     if (state == FISH_FOOD_HOLD) {
         check_y = 0;
     } else if (48.0f < pos[1]) {
-        fall_time++;
-        pos[1] -= 0.25f * fall_time;
+        pos[1] -= 0.25f * elapsed * (fall_time + (1.0f + elapsed) * 0.5f);
+        fall_time += elapsed;
         spin_x = spin[0];
         spin_z = spin[2];
         check_y = 0;
     } else if (19.6f <= pos[1]) {
-        pos[1] -= 0.15f;
-        spin[0] -= 0.001f;
+        pos[1] -= 0.15f * elapsed;
+        spin[0] -= 0.001f * elapsed;
 
         if (spin[0] <= 0.0f) {
             spin[0] = 0.0f;
         }
 
-        spin[2] -= 0.001f;
+        spin[2] -= 0.001f * elapsed;
 
         if (spin[2] <= 0.0f) {
             spin[2] = 0.0f;
@@ -2587,19 +2591,19 @@ void CFishFood::Step() {
 
         spin_x = spin[0];
         spin_z = spin[2];
-        sway -= 0.017f;
+        sway -= 0.017f * elapsed;
 
         if (sway <= 0.0f) {
             sway = 0.0f;
         }
 
-        sway_phase += 0.10471976f;
+        sway_phase += 0.10471976f * elapsed;
 
         if (!(sway_phase <= PI)) {
             sway_phase -= TWO_PI;
         }
 
-        sway_x = sway * sinf(sway_phase) - 0.5f * sway;
+        sway_x = elapsed * sway * (sinf(sway_phase) - 0.5f);
         next[0] += sway_x;
         next[2] += sway_x;
         test[0] = next[0] + pos[0];
@@ -2632,7 +2636,7 @@ void CFishFood::Step() {
     local_aquarium_limmit_check(next, 1.3f, check_y, 0.0f);
     int current_state = state;
 
-    if (next[1] <= 48.0f) {
+    if (current_state != FISH_FOOD_HOLD && next[1] <= 48.0f) {
         if (current_state == FISH_FOOD_DROP) {
             state = FISH_FOOD_ENTER;
         } else {
@@ -2640,10 +2644,8 @@ void CFishFood::Step() {
         }
     }
 
-    rot[0] += spin_x;
-    rot[2] += spin_z;
-    mgAngleLimit(rot[0]);
-    mgAngleLimit(rot[2]);
+    rot[0] = mgAngleLimit(rot[0] + spin_x * elapsed);
+    rot[2] = mgAngleLimit(rot[2] + spin_z * elapsed);
     SetPosition(next);
     SetRotation(rot);
     CCharacter2::Step();
@@ -3077,48 +3079,27 @@ void CAquaMes::DeadMessage(CAquaFish *fish) {
 
 void CAquaMes::Step() {
     int index = {};
+    const float elapsed = event_clock::StepFraction();
+    // Aquarium windows use one text update per 60 Hz field.
+    const float message_elapsed = elapsed * 2.0f;
+    if (title_mes != nullptr) {
+        title_mes->Step(message_elapsed, true);
+    }
 
-    for (index = 0; index < 2; index++) {
-        if (title_mes != nullptr) {
-            title_mes->Step();
+    if (menu_mes != nullptr) {
+        if (menu_mes->select < 0) {
+            menu_mes->cursor_time = 0;
         }
+        menu_mes->select = menu_cursor;
+        menu_mes->Step(message_elapsed, true);
+    }
 
-        if (menu_mes != nullptr) {
-            ClsMes *menu = menu_mes;
-            int     cursor = menu_cursor;
-
-            if (menu->select < 0) {
-                menu->cursor_time = 0;
-            }
-
-            menu->select = cursor;
-            menu_mes->Step();
-        }
-
-        if (guide_mes != nullptr) {
-            guide_mes->Step();
-        }
-
-        if (question_mes != nullptr) {
-            question_mes->Step();
-        }
-
-        if (help_mes != nullptr) {
-            help_mes->Step();
-        }
-
-        if (info_mes != nullptr) {
-            info_mes->Step();
-        }
-
-        if (0 < fish_mes_time) {
-            fish_mes_time--;
-        }
-
-        if (fish_mes != nullptr) {
-            fish_mes->Step();
+    for (ClsMes *window : {guide_mes, question_mes, help_mes, info_mes, fish_mes}) {
+        if (window != nullptr) {
+            window->Step(message_elapsed, true);
         }
     }
+    fish_mes_time = std::max(0.0f, fish_mes_time - message_elapsed);
 
     for (index = 0; index < 2; index++) {
         float target = cursor_target[index];
@@ -3127,7 +3108,7 @@ void CAquaMes::Step() {
         if (cursor_snap != 0 || (delta < 0.0f ? -delta : delta) <= 0.1f) {
             cursor_pos[index] = target;
         } else {
-            cursor_pos[index] += delta / 3.0f;
+            cursor_pos[index] += delta * (1.0f - std::pow(2.0f / 3.0f, elapsed));
         }
     }
 
@@ -3143,27 +3124,27 @@ void CAquaMes::Draw() {
     mgTexManager.ReloadTexture(MenuArg.mes_tex_block, (sceVif1Packet *) nullptr);
 
     if (menu_mes != nullptr && menu_draw != 0) {
-        menu_mes->DrawMesWin();
+        menu_mes->DrawMesWin(false);
     }
 
     if (guide_mes != nullptr && guide_draw != 0) {
-        guide_mes->DrawMesWin();
+        guide_mes->DrawMesWin(false);
     }
 
     if (question_mes != nullptr && question_draw != 0) {
-        question_mes->DrawMesWin();
+        question_mes->DrawMesWin(false);
     }
 
     if (help_mes != nullptr && help_draw != 0) {
-        help_mes->DrawMesWin();
+        help_mes->DrawMesWin(false);
     }
 
     if (info_mes != nullptr && info_draw != 0) {
-        info_mes->DrawMesWin();
+        info_mes->DrawMesWin(false);
     }
 
     if (fish_mes != nullptr && 0 < fish_mes_time) {
-        fish_mes->DrawMesWin();
+        fish_mes->DrawMesWin(false);
     }
 
     if (cursor_draw != 0) {
@@ -3184,7 +3165,7 @@ void CAquaMes::DrawTitleMes() {
     window = title_mes;
 
     if (window != nullptr && title_draw != 0) {
-        window->DrawMesWin();
+        window->DrawMesWin(false);
     }
 }
 
@@ -3229,6 +3210,63 @@ int GetFishImageColor(int item_no, int sex) {
 }
 
 int FishIMGReplace(u_long128 *data, CCharacter2 *character, int item_no, BREEDFISH_USED *fish);
+
+namespace {
+struct FishParamLabels {
+    std::string_view name, male, female;
+    std::string_view stats[5], kinds[4];
+    std::string_view size, weight;
+};
+
+constexpr FishParamLabels kFishParamLabels[] = {
+    {"名前：", "オス", "メス", {"ばとる", "スタミナ", "しゅんぱつ", "ふんばり", "ねばり"}, {"お調子者", "負けずぎらい", "勝負師", "気分屋"}, "サイズ", "おもさ"},
+    {"Name:", "Male", "Female", {"Strength", "Stamina", "Boost", "Endur.", "Tenacity"}, {"Clownish", "Bad Loser", "Reckless", "Moody"}, "Size", "Weight"},
+    {"Nom :", "Mâle", "Femelle", {"Force", "Énergie", "Turbo", "Endur.", "Ténacité"}, {"Rigolo", "Mauvais joueur", "Audacieux", "Lunatique"}, "Taille", "Poids"},
+    {"Name:", "Männlich", "Weiblich", {"Stärke", "Konstitution", "Turbo", "Ausdauer", "Hartnäckigkeit"}, {"Trottelig", "Trotzig", "Rücksichtslos", "Launisch"}, "Größe", "Gewicht"},
+    {"Nome:", "Maschio", "Femmina", {"Forza:", "Energia:", "Turbo:", "Resist.:", "Tenacia:"}, {"Buffone", "Perdente", "Audace", "Volubile"}, "Dimens.", "Peso"},
+    {"Nombre:", "Macho", "Hembra", {"Fuerza", "Energía", "Estím.", "Resist.", "Tenacid."}, {"Gracioso", "Mal perder", "Insensato", "Mal humor"}, "Tamaño", "Peso"},
+};
+
+constexpr dc2::text::LetteringStyle kFishParamText{
+    .typeface = dc2::font::Typeface::Board, .rim = 0.5f, .shadow_x = 0.4f, .shadow_y = 0.5f,
+    .shadow_floor = 0.85f, .fill = 245.0f, .dark = {12.0f, 12.0f, 15.0f},
+};
+
+bool DrawFishText(mgCDrawPrim &prim, std::string_view label, float x, float y, float width, float height) {
+    if (!ConfigGet().font_sharp || label.empty() || !dc2::text::HasLetteringGlyphs(kFishParamText.typeface, label)) {
+        return false;
+    }
+    const float advance = dc2::text::LetteringAdvance(kFishParamText.typeface, label);
+    const float em = height * 0.85f;
+    const float em_x = advance > 0.0f ? std::min(em, (width - 1.0f) / advance) : em;
+    return dc2::text::DrawLettering(prim, kFishParamText, label, x, y + height * 0.77f, em_x, em, 1.0f, 1.0f);
+}
+
+void DrawFishLabel(mgCDrawPrim &prim, std::string_view label, float x, float y, mgRect<int> bitmap) {
+    if (!DrawFishText(prim, label, x, y, static_cast<float>(bitmap.right), static_cast<float>(bitmap.bottom))) {
+        PrimQuad(&prim, x, y, bitmap);
+    }
+}
+
+void DrawRaceFishHeading(mgCDrawPrim &prim, mgCTexture *texture, bool select, float x, float y, mgRect<int> bitmap) {
+    constexpr std::string_view words[][2] = {
+        {"レース参加魚記録", "登録済みの魚を選ぶ"},
+        {"Racing Fish", "Select Registered Fish"},
+        {"Poissons en lice", "Sélection poisson inscrit"},
+        {"Renn-Fische", "Angemeldeten Fisch wählen"},
+        {"Pesce in Gara", "Seleziona Pesce Iscritto"},
+        {"Carrera de Peces", "Seleccionar Pez"},
+    };
+    const auto label = LanguageCode >= 0 && LanguageCode < static_cast<int>(std::size(words))
+                           ? words[LanguageCode][select] : std::string_view{};
+    SetSpriteEnv(&prim, MENU_SPRITE_ENV_TEXTURE);
+    prim.Begin(MG_PRIM_SPRITE);
+    prim.Texture(texture);
+    prim.Color(0x80, 0x80, 0x80, 0x80);
+    DrawFishLabel(prim, label, x, y, bitmap);
+    prim.End();
+}
+} // namespace
 
 void DrawFishParam(int x, int y, mgCTexture *tex, CGameDataUsed *data) {
     /**
@@ -3410,7 +3448,7 @@ void DrawFishParam(int x, int y, mgCTexture *tex, CGameDataUsed *data) {
     }
 
     pen->End();
-    lang = LanguageCode;
+    lang = LanguageCode >= 0 && LanguageCode < static_cast<int>(std::size(ptbl)) ? LanguageCode : LANG_ENGLISH;
     fx = x;
     fy = y;
     mgRect<int> label_rect;
@@ -3420,7 +3458,8 @@ void DrawFishParam(int x, int y, mgCTexture *tex, CGameDataUsed *data) {
     pen->Begin(MG_PRIM_SPRITE);
     pen->Texture(tex);
     pen->Color(0x80, 0x80, 0x80, 0x80);
-    PrimQuad(pen, fx + ptbl[lang][5], 24.0f + fy, label_rect);
+    const auto &labels = kFishParamLabels[lang];
+    DrawFishLabel(*pen, labels.name, fx + ptbl[lang][5], 24.0f + fy, label_rect);
     bx = (int) (fx + ptbl[lang][0]);
     by = (int) (22.0f + fy);
     Menu3DivideTextureDraw(pen, mgRect<int>(bx, by, ptbl[lang][1], u_brdtbl[3]),
@@ -3428,8 +3467,8 @@ void DrawFishParam(int x, int y, mgCTexture *tex, CGameDataUsed *data) {
     int name_y = (int) (22.0f + fy);
     {
         s8 sex = breed->sex;
-        PrimQuad(pen, fx + ptbl[lang][2], 24.0f + fy,
-                 mgRect<int>(0, offtbl[sex] + 0xCA, ptbl[lang][3 + sex], 0x12));
+        DrawFishLabel(*pen, sex != 0 ? labels.female : labels.male, fx + ptbl[lang][2], 24.0f + fy,
+                      mgRect<int>(0, offtbl[sex] + 0xCA, ptbl[lang][3 + sex], 0x12));
     }
     cx = 0x16;
     cy = 0x2C;
@@ -3442,11 +3481,11 @@ void DrawFishParam(int x, int y, mgCTexture *tex, CGameDataUsed *data) {
         if (i == 0) {
             u8 *kind = chrtbl[lang][breed->kind];
 
-            PrimQuad(pen, bx + 8, by + 2, mgRect<int>(kind[0], kind[1], 0x4C, 0x12));
+            DrawFishLabel(*pen, labels.kinds[breed->kind], bx + 8, by + 2, mgRect<int>(kind[0], kind[1], 0x4C, 0x12));
         } else {
             aqua_param_icon *icon = &get_paraxtbl[lang][i];
 
-            PrimQuad(pen, bx + 2, by + 2, mgRect<int>(icon->x, icon->y, icon->w, 0x12));
+            DrawFishLabel(*pen, labels.stats[i - 1], bx + 2, by + 2, mgRect<int>(icon->x, icon->y, icon->w, 0x12));
             PrimDrawNumber(pen, params[i], MENU_NUMBER_ALIGN_RIGHT, bx + 0x56, by + 3, digit_rect, -2, 0);
         }
 
@@ -3463,7 +3502,12 @@ void DrawFishParam(int x, int y, mgCTexture *tex, CGameDataUsed *data) {
     bx = (int) (fx + cx);
     by = (int) (fy + cy);
     Menu3DivideTextureDraw(pen, mgRect<int>(bx, by, 0x8A, u_brdtbl[3]), u_brdtbl, 1);
-    PrimQuad(pen, bx + 2, by + 2, mgRect<int>(0x78, 0xEE, 0x82, 0x12));
+    if (DrawFishText(*pen, labels.size, bx + 2, by + 2, 48.0f, 18.0f)) {
+        DrawFishText(*pen, ".", bx + 89, by + 2, 8.0f, 18.0f);
+        DrawFishText(*pen, "cm", bx + 107, by + 2, 21.0f, 18.0f);
+    } else {
+        PrimQuad(pen, bx + 2, by + 2, mgRect<int>(0x78, 0xEE, 0x82, 0x12));
+    }
     int size_high = breed->size / 10;
     int size_low = breed->size % 10;
     PrimDrawNumber(pen, size_high, 0, bx + 0x5A, by + 2, digit_rect, -1, 0);
@@ -3473,20 +3517,20 @@ void DrawFishParam(int x, int y, mgCTexture *tex, CGameDataUsed *data) {
     by = (int) (fy + cy);
     int wy = by + 2;
     Menu3DivideTextureDraw(pen, mgRect<int>(bx, by, 0x8A, u_brdtbl[3]), u_brdtbl, 1);
-    PrimQuad(pen, bx + 0x78, wy,
-             mgRect<int>(get_paraxtbl[lang][8].x, get_paraxtbl[lang][8].y, get_paraxtbl[lang][8].w, 0x12));
+    DrawFishLabel(*pen, "g", bx + 0x78, wy,
+                  mgRect<int>(get_paraxtbl[lang][8].x, get_paraxtbl[lang][8].y, get_paraxtbl[lang][8].w, 0x12));
     bx = (int) (2.0f + (fx + cx));
-    PrimQuad(pen, bx, wy,
-             mgRect<int>(get_paraxtbl[lang][7].x, get_paraxtbl[lang][7].y, get_paraxtbl[lang][7].w, 0x12));
+    DrawFishLabel(*pen, labels.weight, bx, wy,
+                  mgRect<int>(get_paraxtbl[lang][7].x, get_paraxtbl[lang][7].y, get_paraxtbl[lang][7].w, 0x12));
 
     if (data->data.fish.flags & BREEDFISH_FLAG_RAISED) {
         PrimDrawNumber(pen, breed->weight, 0, (int) (138.0f + (fx + cx) - 18.0f - 2.0f), wy, digit_rect, -1, 0);
     } else {
         aqua_param_icon *unknown = &get_paraxtbl[lang][9];
         bx = (int) (69.0f + (fx + cx) - 2.0f);
-        PrimQuad(pen, bx, wy, mgRect<int>(unknown->x, unknown->y, unknown->w, 0x12));
-        PrimQuad(pen, bx + 0xE, wy, mgRect<int>(unknown->x, unknown->y, unknown->w, 0x12));
-        PrimQuad(pen, bx + 0x1C, wy, mgRect<int>(unknown->x, unknown->y, unknown->w, 0x12));
+        DrawFishLabel(*pen, "?", bx, wy, mgRect<int>(unknown->x, unknown->y, unknown->w, 0x12));
+        DrawFishLabel(*pen, "?", bx + 0xE, wy, mgRect<int>(unknown->x, unknown->y, unknown->w, 0x12));
+        DrawFishLabel(*pen, "?", bx + 0x1C, wy, mgRect<int>(unknown->x, unknown->y, unknown->w, 0x12));
     }
 
     pen->End();
@@ -4316,21 +4360,17 @@ int CAquarium::GetBattleTarget(int slot) {
     return -1;
 }
 
-/**
- *
- * View of a fish from its action onwards, through which Thinking steers a fish along its route.
- *
- */
-struct AQUA_FISH_ROUTE_VIEW {
-    CAquaFishActionParam action;     /**< Steering of the current action. */
-    AQUA_FISH_ROUND      round;      /**< Way of circling the tank. */
-    sceVu0FVECTOR        route[32];  /**< Points of the route. */
-    s16                  route_num;  /**< Number of points in route. */
-    s16                  route_no;   /**< Point of route that the fish heads for. */
-    s32                  route_time; /**< Steps spent heading for the current point of route. */
-};
+// Keep the rate of a random event when the authored interval is split.
+static bool AquariumChance(int outcomes, int total, float elapsed) {
+    if (elapsed == 1.0f) {
+        return GetRandI(total) < outcomes;
+    }
 
-void CAquarium::Thinking(int no) {
+    const float probability = static_cast<float>(outcomes) / total;
+    return GetRandF(1.0f) < -std::expm1(elapsed * std::log1p(-probability));
+}
+
+void CAquarium::Thinking(int no, float elapsed) {
     int              next = {};
     BREEDFISH_USED  *breed = {};
     int              food_state = {};
@@ -4375,14 +4415,14 @@ void CAquarium::Thinking(int no) {
 
     switch (me->think_mode) {
         case AQUA_FISH_THINK_REST:
-            sceVu0ScaleVectorXYZ(me->move, me->move, me->action.decel);
-            me->action.timer--;
+            sceVu0ScaleVectorXYZ(me->move, me->move, std::pow(me->action.decel, elapsed));
+            me->action.timer -= elapsed;
 
             if (me->action.timer <= 0) {
                 next = AQUA_FISH_THINK_SWIM;
             }
 
-            data->AddFishHp(1);
+            me->AdvanceHp(elapsed);
             break;
         case AQUA_FISH_THINK_SWIM:
             if (me->swim_mode == AQUA_FISH_SWIM_POINT) {
@@ -4422,6 +4462,7 @@ void CAquarium::Thinking(int no) {
 
                 sceVu0Normalize(steer.v, steer.v);
                 speed = mgDistVector(me->move);
+                sceVu0ScaleVectorXYZ(steer.v, steer.v, elapsed);
                 sceVu0AddVector(me->move, me->move, steer.v);
                 sceVu0ScaleVectorXYZ(me->move, me->move, speed / mgDistVector(me->move));
                 sceVu0Normalize(dir.v, me->move);
@@ -4429,7 +4470,7 @@ void CAquarium::Thinking(int no) {
             }
 
             if (me->swim_mode == AQUA_FISH_SWIM_ROUND) {
-                me->MoveActionRound();
+                me->MoveActionRound(elapsed);
             }
 
             if (me->swim_mode == AQUA_FISH_SWIM_ROUTE) {
@@ -4446,27 +4487,27 @@ void CAquarium::Thinking(int no) {
                 dist = mgDistVectorXZ(pos, me->target_pos);
                 dir = at_3310;
                 steer = at_3311;
-                AQUA_FISH_ROUTE_VIEW *r = (AQUA_FISH_ROUTE_VIEW *) &me->action;
 
-                if (dist < 2.0f || r->route_time > 20) {
-                    r->route_no++;
-                    r->route_time = 0;
+                if (dist < 2.0f || me->route_time >= 21.0f) {
+                    me->route_no++;
+                    me->route_time = 0;
 
-                    if (r->route_num - 3 <= r->route_no) {
-                        r->route_no = 0;
+                    if (me->route_num - 3 <= me->route_no) {
+                        me->route_no = 0;
                         me->NextRootNormal();
                     }
 
-                    std::memmove(me->target_pos, r->route[r->route_no], sizeof(float) * 4);
+                    std::memmove(me->target_pos, me->route[me->route_no], sizeof(float) * 4);
                     sceVu0SubVector(steer.v, me->target_pos, pos);
                 }
 
-                r->route_time++;
-                sceVu0CopyVector(ahead, r->route[r->route_no + 2]);
+                me->route_time += elapsed;
+                sceVu0CopyVector(ahead, me->route[me->route_no + 2]);
                 sceVu0SubVector(steer.v, ahead, pos);
                 sceVu0Normalize(steer.v, steer.v);
                 sceVu0ScaleVectorXYZ(steer.v, steer.v, 1.1f);
                 speed = mgDistVector(me->move);
+                sceVu0ScaleVectorXYZ(steer.v, steer.v, elapsed);
                 sceVu0AddVector(me->move, me->move, steer.v);
                 sceVu0ScaleVectorXYZ(me->move, me->move, speed / mgDistVector(me->move));
                 me->GetPosition(pos);
@@ -4475,11 +4516,11 @@ void CAquarium::Thinking(int no) {
                 me->target_rot[1] = mgAngleLimit(atan2f(dir.v[0], dir.v[2]));
             }
 
-            if (GetRandI(200) < 2) {
-                data->AddFishHp(1);
+            if (AquariumChance(2, 200, elapsed)) {
+                me->AdvanceHp(1.0f);
             }
 
-            me->think_timer++;
+            me->think_timer += elapsed;
 
             if (me->think_timer >= PAL_TIMING(500, 600)) {
                 if (GetRandI(101) < 90) {
@@ -4495,9 +4536,9 @@ void CAquarium::Thinking(int no) {
 
             me->GetPosition(pos);
             std::memmove(me->target_pos, food_pos, sizeof(float) * 4);
-            sceVu0ScaleVectorXYZ(me->move, me->move, me->action.decel);
+            sceVu0ScaleVectorXYZ(me->move, me->move, std::pow(me->action.decel, elapsed));
             me->NormalGetNextRot();
-            me->action.timer--;
+            me->action.timer -= elapsed;
 
             if (me->action.timer <= 0) {
                 me->think_mode = AQUA_FISH_THINK_SWIM;
@@ -4526,7 +4567,7 @@ void CAquarium::Thinking(int no) {
 
             break;
         case AQUA_FISH_THINK_BATTLE:
-            me->MoveActionBattle();
+            me->MoveActionBattle(elapsed);
 
             if (me->think_timer < 0) {
                 me->action.hit_count = 0;
@@ -4543,7 +4584,7 @@ void CAquarium::Thinking(int no) {
                 effect->timer = -1;
             }
 
-            if (GetRandI(100) < 15) {
+            if (AquariumChance(15, 100, elapsed)) {
                 if (data->AddFishHp(0) < GetRandI(8) + 10) {
                     next = AQUA_FISH_THINK_BATTLE_REST;
                     me->swim_mode = AQUA_FISH_SWIM_ROUTE;
@@ -4566,9 +4607,9 @@ void CAquarium::Thinking(int no) {
                 dist = mgDistVector(me->target_pos, pos);
                 me->NormalGetNextVelo(me->CalcMoveSpeed(0.12f));
                 me->NormalGetNextRot();
-                data->AddFishHp(1);
-                me->AddFatigue(-1);
-                me->think_timer--;
+                me->AdvanceHp(elapsed);
+                me->AddFatigue(-elapsed);
+                me->think_timer -= elapsed;
 
                 if (me->think_timer <= 0) {
                     me->think_timer = 0;
@@ -4579,8 +4620,8 @@ void CAquarium::Thinking(int no) {
                     me->SetStep(0.5f);
                 }
             } else if (me->action.phase == AQUA_FISH_ACTION_REST) {
-                me->AddFatigue(-4);
-                data->AddFishHp(2);
+                me->AddFatigue(-4.0f * elapsed);
+                me->AdvanceHp(2.0f * elapsed);
                 mgZeroVector(me->move);
 
                 if (me->col_flags & AQUA_FISH_COL_TARGET) {
@@ -4590,11 +4631,11 @@ void CAquarium::Thinking(int no) {
                 if (me->fatigue <= me->fatigue_max >> 2) {
                     rested = true;
                 }
-            } else if (GetRandI(300) < 8) {
-                data->AddFishHp(1);
+            } else if (AquariumChance(8, 300, elapsed)) {
+                me->AdvanceHp(1.0f);
             }
 
-            me->think_timer--;
+            me->think_timer -= elapsed;
 
             if (rested || me->think_timer <= 0) {
                 next = AQUA_FISH_THINK_BATTLE;
@@ -4633,13 +4674,20 @@ void CAquarium::Thinking(int no) {
 
             break;
         case AQUA_FISH_THINK_LOVE_CHASE: {
-            CAquaFish *partner = fish[me->pair_no];
+            CAquaFish *partner = me->pair_no >= 0 && me->pair_no < AQUA_FISH_SLOT_NUM ? fish[me->pair_no] : nullptr;
             float      gap[4];
             float      pos[4];
             float      partner_pos[4];
             float      love_pos[4];
 
-            if (partner != nullptr) {
+            if (partner == nullptr) {
+                me->think_mode = AQUA_FISH_THINK_LOVE_SEARCH;
+                me->think_timer = 0;
+                me->action.hit_count = 0;
+                break;
+            }
+
+            {
                 float          speed = {};
                 CGameDataUsed *partner_data = {};
 
@@ -4656,7 +4704,7 @@ void CAquarium::Thinking(int no) {
 
                 me->NormalGetNextVelo(me->CalcMoveSpeed(speed));
                 me->NormalGetNextRot();
-                me->think_timer--;
+                me->think_timer -= elapsed;
 
                 if (me->think_timer < 0) {
                     me->think_mode = AQUA_FISH_THINK_LOVE_SEARCH;
@@ -4670,7 +4718,7 @@ void CAquarium::Thinking(int no) {
                 }
             }
 
-            if (love_phase == AQUA_EVENT_NONE && me->action.hit_count > 160) {
+            if (love_phase == AQUA_EVENT_NONE && me->action.hit_count >= 161.0f) {
                 if ((u32) (AquaMode - AQUA_MENU_CLOSE_FADE_WAIT) > 1 && AquaMode != AQUA_MENU_TANK_FADE_OUT_WAIT && AquaMode != AQUA_MENU_RENAME_FADE_OUT_WAIT && love_chara != nullptr) {
                     effect->type = AQUA_FISH_EFF_NONE;
                     effect->timer = -1;
@@ -4695,7 +4743,21 @@ void CAquarium::Thinking(int no) {
     me->NextThink(next, &param);
 }
 
-int CAquarium::ColCheck(int no) {
+static void StepAquariumFish(CAquaFish &fish, float elapsed) {
+    float pos[4], rot[4];
+    fish.GetPosition(pos);
+    fish.GetRotation(rot);
+    for (int axis = 0; axis < 3; ++axis) {
+        pos[axis] += fish.swim_displacement[axis];
+    }
+    rot[1] = mgAngleInterpolate(rot[1], fish.target_rot[1], elapsed * PI / fish.turn[1], MG_INTERPOLATE_STEP);
+    rot[0] = mgAngleInterpolate(rot[0], fish.target_rot[0], elapsed * fish.turn[0], MG_INTERPOLATE_STEP);
+    rot[0] = std::clamp(rot[0], -0.31415927f, 0.31415927f);
+    fish.SetRotation(rot);
+    fish.SetPosition(pos);
+}
+
+int CAquarium::ColCheck(int no, float elapsed) {
     /**
      *
      * Stores the two fish effects selected by aquarium collisions.
@@ -4713,13 +4775,13 @@ int CAquarium::ColCheck(int no) {
     float                 dist = {};
     CAquaFish            *me = {};
     float                 radius = {};
-    float                 pos[4];
-    float                 move[4];
+    float                 pos[4]{};
+    float                 move[4]{};
     float                 other_pos[4];
     float                 away[4];
     float                 point_away[4];
     float                 food_pos[4];
-    float                 rot[4];
+    float                 start[4];
 
     if (fish[no] == nullptr) {
         return 0;
@@ -4729,8 +4791,12 @@ int CAquarium::ColCheck(int no) {
     result = 0;
     radius = me->radius;
     radius = 0.29f * radius;
-    me->GetPosition(pos);
-    sceVu0AddVector(pos, pos, me->move);
+    me->GetPosition(start);
+    sceVu0ScaleVectorXYZ(pos, me->move, elapsed);
+    sceVu0AddVector(pos, start, pos);
+    // Apply the authored contact response over the time this update covers.
+    const float retained = std::pow(0.75f, elapsed);
+    const float push = 3.0f * (1.0f - retained);
     me->col_flags = 0;
     action = nullptr;
 
@@ -4767,26 +4833,24 @@ int CAquarium::ColCheck(int no) {
                 away[3] = 1.0f;
                 sceVu0Normalize(away, away);
                 reach -= dist;
-                move[0] = 0.5f * (me->move[0] + away[0] * reach);
-                move[1] = 0.5f * (me->move[1] + away[1] * reach);
-                move[2] = 0.5f * (me->move[2] + away[2] * reach);
-                move[3] = 1.0f;
-                sceVu0ScaleVector(me->move, move, 1.5f);
+                for (int axis = 0; axis < 3; ++axis) {
+                    me->move[axis] = retained * me->move[axis] + push * away[axis] * reach;
+                }
 
                 if (!calm) {
                     if (me->think_mode == AQUA_FISH_THINK_BATTLE || me->think_mode == AQUA_FISH_THINK_LOVE_CHASE) {
-                        me->AddFatigue(1);
+                        me->AddFatigue(elapsed);
 
                         if (action != nullptr) {
-                            action->hit_count++;
+                            action->hit_count += elapsed;
                         }
                     }
 
                     if (me->think_mode == AQUA_FISH_THINK_BATTLE) {
                         result |= AQUA_FISH_RESULT_BATTLE_HIT;
-                        me->data->AddFishHp(-1);
+                        me->AdvanceHp(-elapsed);
 
-                        if (GetRandI(100) < 8) {
+                        if (AquariumChance(8, 100, elapsed)) {
                             action->hit_count += 6;
                         }
 
@@ -4830,12 +4894,10 @@ int CAquarium::ColCheck(int no) {
             point_away[3] = 1.0f;
             sceVu0Normalize(point_away, point_away);
             reach -= dist;
-            move[0] = 0.5f * (me->move[0] + point_away[0] * reach);
-            move[1] = 0.5f * (me->move[1] + point_away[1] * reach);
-            move[2] = 0.5f * (me->move[2] + point_away[2] * reach);
-            move[3] = 1.0f;
-            sceVu0ScaleVector(me->move, move, 1.5f);
-            me->move[1] *= 1.05f;
+            for (int axis = 0; axis < 3; ++axis) {
+                me->move[axis] = retained * me->move[axis] + push * point_away[axis] * reach;
+            }
+            me->move[1] *= std::pow(1.05f, elapsed);
             me->col_flags |= AQUA_FISH_COL_OBJECT;
         }
     }
@@ -4886,26 +4948,16 @@ int CAquarium::ColCheck(int no) {
         }
     }
 
-    sceVu0AddVector(pos, pos, me->move);
+    sceVu0ScaleVectorXYZ(move, me->move, elapsed);
+    sceVu0AddVector(pos, pos, move);
 
     if (local_aquarium_limmit_check(pos, radius, 1, 2.4f) != 0) {
         me->col_flags |= AQUA_FISH_COL_WALL;
     }
 
-    me->GetRotation(rot);
-    rot[1] = mgAngleInterpolate(rot[1], me->target_rot[1], PI / me->turn[1], 0);
-    rot[0] = mgAngleInterpolate(rot[0], me->target_rot[0], me->turn[0], 0);
-
-    if (0.31415927f < rot[0]) {
-        rot[0] = 0.31415927f;
+    for (int axis = 0; axis < 3; ++axis) {
+        me->swim_displacement[axis] = pos[axis] - start[axis];
     }
-
-    if (rot[0] < -0.31415927f) {
-        rot[0] = -0.31415927f;
-    }
-
-    me->SetRotation(rot);
-    me->SetPosition(pos);
     return result;
 }
 
@@ -5014,6 +5066,7 @@ void CAquarium::SelFishSetCursor() {
 }
 
 int CAquarium::Step() {
+    const float elapsed = event_clock::StepFraction();
     /**
      *
      * Stores confirm and cancel button masks for Japanese and other languages.
@@ -5218,9 +5271,9 @@ int CAquarium::Step() {
 
                 break;
             case AQUA_EVENT_BREED_EFFECT_WAIT:
-                love_time++;
+                love_time += elapsed;
 
-                if (love_time > 60) {
+                if (love_time >= 61.0f) {
                     love_phase = AQUA_EVENT_BREED_FADE_OUT;
                 }
 
@@ -5600,8 +5653,8 @@ int CAquarium::Step() {
                 lx = GamePad__2.GetLXf();
                 ly = GamePad__2.GetLYf();
                 angle = Camera->GetAngle();
-                pos[0] += lx * cosf(angle) + ly * sinf(angle);
-                pos[2] += -lx * sinf(angle) + ly * cosf(angle);
+                pos[0] += elapsed * (lx * cosf(angle) + ly * sinf(angle));
+                pos[2] += elapsed * (-lx * sinf(angle) + ly * cosf(angle));
                 local_aquarium_limmit_check(pos, 0.0f, 0, 0.0f);
                 pos[1] = 61.0f;
                 food->SetDropPosition(pos);
@@ -5617,7 +5670,7 @@ int CAquarium::Step() {
                 break;
             }
             case AQUARIUM_MODE_FOOD_WAIT:
-                food_time--;
+                food_time -= elapsed;
 
                 if (food != nullptr) {
                     float pos[4];
@@ -5943,9 +5996,10 @@ int CAquarium::Step() {
     AquaDeadCheck = false;
 
     if (food != nullptr) {
+        const int previous_food_state = food->state;
         food->Step();
 
-        if (food->state == FISH_FOOD_ENTER) {
+        if (previous_food_state != FISH_FOOD_ENTER && food->state == FISH_FOOD_ENTER) {
             ripple = 0.18f;
         }
     }
@@ -5984,10 +6038,11 @@ int CAquarium::Step() {
 
     for (j = 0; j < AQUA_FISH_SLOT_NUM; j++) {
         if (fish[j] != nullptr) {
-            Thinking(j);
-            result |= ColCheck(j);
+            Thinking(j, elapsed);
+            result |= ColCheck(j, elapsed);
+            StepAquariumFish(*fish[j], elapsed);
             fish[j]->Step();
-            result |= fish[j]->ParamStep();
+            result |= fish[j]->ParamStep(elapsed);
 
             if (result & AQUA_FISH_RESULT_FEEDING_EXHAUSTED) {
                 mes.EatMessage(AQUA_MES_FULL, fish[j]);
@@ -6021,13 +6076,8 @@ int CAquarium::Step() {
         }
     }
 
-    if (0 < Aqua_SpSndBattleCount) {
-        Aqua_SpSndBattleCount--;
-    }
-
-    if (0 < AquaBattleBubble_Generate_Wait) {
-        AquaBattleBubble_Generate_Wait--;
-    }
+    Aqua_SpSndBattleCount = std::max(0.0f, Aqua_SpSndBattleCount - elapsed);
+    AquaBattleBubble_Generate_Wait = std::max(0.0f, AquaBattleBubble_Generate_Wait - elapsed);
 
     if (result & AQUA_FISH_RESULT_BATTLE_HIT) {
         if (Aqua_SpSndBattleCount == 0) {
@@ -6058,8 +6108,33 @@ int CAquarium::Step() {
 
     menu->Step();
 
+    if (water != nullptr) {
+        ripple = std::max(0.1f, ripple - 0.01f * elapsed);
+        const int row = fptosi(24.0f * GetRandF(1.0f));
+        const int column = fptosi(16.0f * GetRandF(1.0f));
+        water->Shake(row, column, ripple * elapsed);
+        water->SetParam(0.15f, 0.0045f, 0.0f, 10.0f);
+        water->Step();
+    }
+
     if (result & AQUA_FISH_RESULT_ELECTRIC_FOOD_EATEN) {
         love_phase = AQUA_EVENT_ELECTRIC_FADE_OUT;
+    }
+
+    if (replay_timing::Scenario().starts_with("aquarium-") && replay_timing::Elapsed() >= 0) {
+        float pos[4]{}, food_pos[4]{};
+        const auto *breed = fish[0] != nullptr ? &fish[0]->data->data.fish : nullptr;
+        if (fish[0] != nullptr) {
+            fish[0]->GetPosition(pos);
+        }
+        if (food != nullptr) {
+            food->GetPosition(food_pos);
+        }
+        std::fprintf(stderr, "timing aquarium %d %d %d %d %.5f %.5f %.5f %.5f %d %d %d %d\n",
+                     replay_timing::Elapsed(), mode, love_phase, food != nullptr ? int(food->state) : -1,
+                     pos[0], pos[1], pos[2], food_pos[1], breed != nullptr ? breed->feeds_remaining : -1,
+                     breed != nullptr ? breed->param[BREEDFISH_STAT_BATTLE] : -1,
+                     breed != nullptr ? breed->hp : -1, fish[1] != nullptr);
     }
 
     return false;
@@ -6232,17 +6307,8 @@ void CAquarium::Draw() {
         float axis_z[4] = {1.0f, 0.0f, 0.0f, 0.0f};
         sceVu0InnerProduct(axis_x, dir);
         sceVu0InnerProduct(axis_z, flat_dir);
-        ripple -= 0.01f;
-
-        if (ripple <= 0.1f) {
-            ripple = 0.1f;
-        }
-
-        int row = fptosi(24.0f * GetRandF(1.0f));
-        water->Shake(row, fptosi(16.0f * GetRandF(1.0f)), ripple);
         float speed = 0.0045f;
         water->SetParam(0.15f, speed, 0.0f, 10.0f);
-        water->Step();
         water->SetColor(0x80, 0x80, 0x80, 0x80);
         mgDrawDirect(water);
         reflect = textures->GetTexture("aquaref", -1);
@@ -6468,6 +6534,28 @@ void CAquarium::Draw() {
     }
 }
 
+static void SeedAquariumReplay(CUserDataManager &user, std::string_view scenario) {
+    std::srand(1234);
+    auto &tanks = user.aquarium;
+    tanks.active_tank = scenario == "aquarium-battle" ? AQUARIUM_TANK_SECOND :
+        scenario == "aquarium-breed" ? AQUARIUM_TANK_BREED : AQUARIUM_TANK_FIRST;
+    auto *fish = tanks.GetAquariumFishTop(tanks.active_tank);
+    const int count = tanks.active_tank == AQUARIUM_TANK_FIRST ? 1 : 2;
+    for (int index = 0; index < count; ++index) {
+        fish[index].CopyDataFish(FISH_ITEM_BOUBOU);
+        auto &breed = fish[index].data.fish;
+        breed.sex = index;
+        breed.hp = 100;
+        breed.feeds_remaining = 30;
+        breed.breed_feeds_remaining = 0;
+        breed.param[BREEDFISH_STAT_BOOST] = 30;
+        breed.param[BREEDFISH_STAT_BATTLE] = 20;
+    }
+    if (tanks.active_tank == AQUARIUM_TANK_FIRST) {
+        user.GetItem(AQUA_FOOD_ITEM_TOGECCHI, 1);
+    }
+}
+
 void MenuAquaInit(mgCMemory *memory, int *tex_block, int) {
     if (memory == nullptr || tex_block == nullptr) {
         return;
@@ -6506,7 +6594,35 @@ void MenuAquaInit(mgCMemory *memory, int *tex_block, int) {
         return;
     }
     Aquarium.Clear();
+    const auto replay = replay_timing::Scenario();
+    if (replay.starts_with("aquarium-")) {
+        SeedAquariumReplay(*GetUserDataMan(), replay);
+    }
     Aquarium.Initialize(&aqua_memory, tex_block);
+    if (replay.starts_with("aquarium-") && Aquarium.fish[0] != nullptr) {
+        Aquarium.fish[0]->SetPosition(0.0f, 41.0f, 0.0f);
+        if (auto *second = Aquarium.fish[1]) {
+            second->SetPosition(0.5f, 41.0f, 0.0f);
+            for (int index = 0; index < 2; ++index) {
+                auto *entrant = Aquarium.fish[index];
+                auto *opponent = Aquarium.fish[1 - index];
+                entrant->action.target_no = 1 - index;
+                entrant->action.target = opponent;
+                entrant->think_timer = 400;
+                if (replay == "aquarium-breed") {
+                    entrant->think_mode = AQUA_FISH_THINK_LOVE_CHASE;
+                    entrant->pair_no = 1 - index;
+                    entrant->action.hit_count = 160;
+                } else {
+                    entrant->think_mode = AQUA_FISH_THINK_BATTLE;
+                    entrant->swim_mode = AQUA_FISH_SWIM_POINT;
+                    entrant->action.phase = AQUA_FISH_ACTION_APPROACH;
+                    entrant->turn[1] = 24.0f;
+                    entrant->action.hit_count = 180;
+                }
+            }
+        }
+    }
     AquaCameraCtrlMode = AQUA_CAMERA_CTRL_FREE;
     Camera->SetDistance(140.0f);
     Camera->SetAngle(0.0f);
@@ -6523,6 +6639,8 @@ void MenuAquaInit(mgCMemory *memory, int *tex_block, int) {
 }
 
 int MenuAquaKey() {
+    const float elapsed = event_clock::StepFraction();
+    const float camera_damping = 1.0f / (1.0f - std::pow(0.5f, elapsed));
     switch (AquaMode) {
         case AQUA_MENU_INIT:
             AquaMode = AQUA_MENU_OPEN_FADE_WAIT;
@@ -6537,10 +6655,10 @@ int MenuAquaKey() {
             break;
         case AQUA_MENU_ACTIVE:
             if (AquaCameraCtrlMode == AQUA_CAMERA_CTRL_FREE) {
-                Camera->AddAngle(0.04f * -GamePad__2.GetRXf());
-                Camera->AddAngle(0.04f * -GamePad__2.GetLXf());
-                Camera->AddHeight(-2.0f * GamePad__2.GetRYf());
-                Camera->AddDistance(2.0f * GamePad__2.GetLYf());
+                Camera->AddAngle(-0.04f * elapsed * GamePad__2.GetRXf());
+                Camera->AddAngle(-0.04f * elapsed * GamePad__2.GetLXf());
+                Camera->AddHeight(-2.0f * elapsed * GamePad__2.GetRYf());
+                Camera->AddDistance(2.0f * elapsed * GamePad__2.GetLYf());
 
                 if (Camera->GetHeight() < -20.0f) {
                     Camera->SetHeight(-20.0f);
@@ -6554,13 +6672,12 @@ int MenuAquaKey() {
                     Camera->SetDistance(262.0f);
                 }
 
-                float pos_speed = 2.0f;
-                Camera->SetSpeed(pos_speed, -1.0f);
+                Camera->SetSpeed(camera_damping, -1.0f);
             }
 
             if (AquaCameraCtrlMode == AQUA_CAMERA_CTRL_FOOD) {
-                Camera->AddAngle(0.04f * -GamePad__2.GetRXf());
-                Camera->AddHeight(-2.0f * GamePad__2.GetRYf());
+                Camera->AddAngle(-0.04f * elapsed * GamePad__2.GetRXf());
+                Camera->AddHeight(-2.0f * elapsed * GamePad__2.GetRYf());
 
                 if (Camera->GetHeight() < -20.0f) {
                     Camera->SetHeight(-20.0f);
@@ -6569,7 +6686,7 @@ int MenuAquaKey() {
                 }
 
                 Camera->SetDistance(150.0f);
-                Camera->SetSpeed(2.0f, -1.0f);
+                Camera->SetSpeed(camera_damping, -1.0f);
             }
 
             Camera->Step(1);
@@ -8127,11 +8244,11 @@ void GyoraceMenuDraw() {
             if (LanguageCode == 0) {
                 DrawSubGameTitle(GyoraceFishTex, 0, 0x116, 0x1E, 0xA0);
                 title.Set(0, 0x9E, 0x6C, 0x18);
-                PrimQuad(prim, GyoraceFishTex, 305.0f, 42.0f, title, 0x80, 0x80, 0x80, 0x80);
+                DrawRaceFishHeading(*prim, GyoraceFishTex, false, 305.0f, 42.0f, title);
             } else {
                 DrawSubGameTitle(GyoraceFishTex, 0, 0x116, 0x1E, 0xA8);
                 wide_title.Set(0, 0x9E, 0x74, 0x18);
-                PrimQuad(prim, GyoraceFishTex, 305.0f, 42.0f, wide_title, 0x80, 0x80, 0x80, 0x80);
+                DrawRaceFishHeading(*prim, GyoraceFishTex, false, 305.0f, 42.0f, wide_title);
             }
 
             DrawSubGameListFix(GyoraceFishTex, 0xFA, 0x52, 0xFA, 0xBE);
@@ -8166,7 +8283,7 @@ void GyoraceMenuDraw() {
 
                     DrawSubGameTitle(GyoraceFishTex, 1, title_x, 0x1A, title_w);
                     label.Set(0, 0xD2, 0xCA, 0x1A);
-                    PrimQuad(prim, GyoraceFishTex, label_x, 40.0f, label, 0x80, 0x80, 0x80, 0x80);
+                    DrawRaceFishHeading(*prim, GyoraceFishTex, true, label_x, 40.0f, label);
                     list_rect[0] = 0x14;
                     list_rect[1] = 0x54;
                     list_rect[2] = 0xE4;

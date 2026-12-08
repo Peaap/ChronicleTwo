@@ -317,9 +317,9 @@ function script.random_circle()
 		event.play_sound_effect(sound_id, 1)
 		while tick < 30 do
 			event.set_dungeon_brightness_rate(brightness_rate)
-			brightness_rate = vm.f32(brightness_rate + vm.f32(0.03))
-			tick = tick + 1
-			vm.wait(13)
+			brightness_rate = vm.f32(brightness_rate + vm.f32(0.03) * vm.step_fraction())
+			tick = tick + vm.step_fraction()
+			vm.wait(13, true)
 		end
 		message.show_and_wait(0, 2310, 8, 0, 0)
 		result = event.apply_random_circle_effect(effect_id) or result
@@ -340,9 +340,9 @@ function script.random_circle()
 		event.play_sound_effect(sound_id, 2)
 		while tick < 30 do
 			event.set_dungeon_brightness_rate(brightness_rate)
-			brightness_rate = vm.f32(brightness_rate - vm.f32(0.03))
-			tick = tick + 1
-			vm.wait(19)
+			brightness_rate = vm.f32(brightness_rate - vm.f32(0.03) * vm.step_fraction())
+			tick = tick + vm.step_fraction()
+			vm.wait(19, true)
 		end
 		message.show_and_wait(0, 2320, 8, 0, 0)
 		result = event.apply_random_circle_effect(effect_id) or result
@@ -943,6 +943,7 @@ function script.sphida_shot()
 		event.set_event_sprite_draw_pass(1, 1)
 		event.set_event_sprite_position(1, 256, 278)
 		event.set_event_sprite_texture_rect(1, 246, 104, 266, 42)
+		event.set_event_sprite_label(1, "spheda_nice_shot")
 		event.set_event_sprite_size(1, 266, 42)
 		event.set_event_sprite_color(1, 128, 128, 128, 0)
 		event.set_event_sprite_scale(1, 10, 10, 10)
@@ -990,40 +991,44 @@ function script.sphida_shot()
 		power_or_water_flag = 0.0
 	end
 	step = 0
+	local flight_step = vm.step_fraction()
+	local water_effect_cooldown = 0.0
+	local flight_camera_speed = minigame.sphida_camera_speed(8.0, flight_step)
 	while true do
+		water_effect_cooldown = math.max(0.0, water_effect_cooldown - flight_step)
 		if ball_y >= 180.0 then
-			velocity_x = vm.f32(velocity_x * vm.f32(0.999))
-			velocity_y = vm.f32(velocity_y + vm.f32(vm.f32(-0.0098) * (step + 1)))
-			velocity_z = vm.f32(velocity_z * vm.f32(0.999))
+			velocity_x = vm.f32(velocity_x * (vm.f32(0.999) ^ flight_step))
+			velocity_y = vm.f32(velocity_y + minigame.sphida_gravity_delta(vm.f32(-0.0098), step, flight_step))
+			velocity_z = vm.f32(velocity_z * (vm.f32(0.999) ^ flight_step))
 		else
 			collision_result = event.get_segment_collision_9(12, ball_x, ball_y, ball_z, ball_x, vm.f32(ball_y - 3.0) - vm.f32(0.01), ball_z, 0)
 				or collision_result
 			if level == 1 and collision_result >= 0 then
-				velocity_x = vm.f32(velocity_x * vm.f32(0.94))
-				velocity_y = vm.f32(velocity_y + vm.f32(vm.f32(-0.00045) * (step + 1)))
-				velocity_z = vm.f32(velocity_z * vm.f32(0.94))
-				velocity_x = vm.f32(velocity_x + spin_x)
-				velocity_z = vm.f32(velocity_z + spin_z)
-				spin_x = vm.f32(spin_x * vm.f32(0.8))
-				spin_z = vm.f32(spin_z * vm.f32(0.8))
+				velocity_x = vm.f32(velocity_x * (vm.f32(0.94) ^ flight_step))
+				velocity_y = vm.f32(velocity_y + minigame.sphida_gravity_delta(vm.f32(-0.00045), step, flight_step))
+				velocity_z = vm.f32(velocity_z * (vm.f32(0.94) ^ flight_step))
+				velocity_x = vm.f32(velocity_x + spin_x * flight_step)
+				velocity_z = vm.f32(velocity_z + spin_z * flight_step)
+				spin_x = vm.f32(spin_x * (vm.f32(0.8) ^ flight_step))
+				spin_z = vm.f32(spin_z * (vm.f32(0.8) ^ flight_step))
 			else
-				velocity_x = vm.f32(velocity_x * vm.f32(0.999))
-				velocity_y = vm.f32(velocity_y + vm.f32(vm.f32(-0.0045) * (step + 1)))
-				velocity_z = vm.f32(velocity_z * vm.f32(0.999))
+				velocity_x = vm.f32(velocity_x * (vm.f32(0.999) ^ flight_step))
+				velocity_y = vm.f32(velocity_y + minigame.sphida_gravity_delta(vm.f32(-0.0045), step, flight_step))
+				velocity_z = vm.f32(velocity_z * (vm.f32(0.999) ^ flight_step))
 			end
 		end
 		do
-			local out1, out2, out3 = event.add_vectors(ball_x, ball_y, ball_z, velocity_x, velocity_y, velocity_z)
+			local out1, out2, out3 = event.add_vectors(ball_x, ball_y, ball_z, velocity_x * flight_step, velocity_y * flight_step, velocity_z * flight_step)
 			ball_x = out1 or ball_x
 			ball_y = out2 or ball_y
 			ball_z = out3 or ball_z
 		end
 		if curve_amount ~= 0.0 then
 			angle = event.get_direction_angle(previous_x, previous_y, previous_z, ball_x, ball_y, ball_z) or angle
-			angle = vm.f32(angle + curve_amount)
+			angle = vm.f32(angle + curve_amount * flight_step)
 			angle = event.wrap_angle(angle) or angle
-			velocity_x = vm.f32(velocity_x + vm.f32(vm.f32(vm.sin(angle) / 10.0) * club_curve))
-			velocity_z = vm.f32(velocity_z + vm.f32(vm.f32(vm.cos(angle) / 10.0) * club_curve))
+			velocity_x = vm.f32(velocity_x + vm.f32(vm.f32(vm.sin(angle) / 10.0) * club_curve * flight_step))
+			velocity_z = vm.f32(velocity_z + vm.f32(vm.f32(vm.cos(angle) / 10.0) * club_curve * flight_step))
 		end
 		vector_length = event.get_vector_length(spin_x, 0.0, spin_z) or vector_length
 		if vector_length > vm.f32(0.01) then
@@ -1036,9 +1041,9 @@ function script.sphida_shot()
 				rotation_z = out3 or rotation_z
 			end
 			event.set_character_rotation(8, rotation_x, angle, rotation_z)
-			event.offset_character_rotation(8, speed * 12.0, 0.0, 0.0)
+			event.offset_character_rotation(8, speed * 12.0 * flight_step, 0.0, 0.0)
 			event.set_character_rotation(9, rotation_x, angle, rotation_z)
-			event.offset_character_rotation(9, speed * 12.0, 0.0, 0.0)
+			event.offset_character_rotation(9, speed * 12.0 * flight_step, 0.0, 0.0)
 		else
 			speed = event.get_vector_length(velocity_x, 0.0, velocity_z) or speed
 			angle = event.get_direction_angle(previous_x, previous_y, previous_z, ball_x, ball_y, ball_z) or angle
@@ -1049,12 +1054,12 @@ function script.sphida_shot()
 				rotation_z = out3 or rotation_z
 			end
 			event.set_character_rotation(8, rotation_x, angle, rotation_z)
-			event.offset_character_rotation(8, speed / 10.0, 0.0, 0.0)
+			event.offset_character_rotation(8, speed / 10.0 * flight_step, 0.0, 0.0)
 			event.set_character_rotation(9, rotation_x, angle, rotation_z)
-			event.offset_character_rotation(9, speed / 10.0, 0.0, 0.0)
+			event.offset_character_rotation(9, speed / 10.0 * flight_step, 0.0, 0.0)
 		end
 		speed = event.get_vector_length(velocity_x, velocity_y, velocity_z) or speed
-		remaining_speed = speed
+		remaining_speed = speed * flight_step
 		angle = event.get_direction_angle(previous_x, previous_y, previous_z, ball_x, ball_y, ball_z) or angle
 		ahead_x = vm.f32(vm.sin(vm.f32(angle - vm.f32(1.5707964))) * 3.0)
 		ahead_z = vm.f32(vm.cos(vm.f32(angle - vm.f32(1.5707964))) * 3.0)
@@ -1093,7 +1098,8 @@ function script.sphida_shot()
 			collision_result = out4 or collision_result
 			surface_type = out5 or surface_type
 		end
-		if collision_result >= 0 and (surface_type == 1 or surface_type == 7) then
+		if water_effect_cooldown <= 0.0 and collision_result >= 0 and (surface_type == 1 or surface_type == 7) then
+			water_effect_cooldown = 1.0
 			event.create_effect("足水パシャ")
 			event.set_effect_first_vector(hit_x, hit_y, hit_z)
 			if sound_cooldown <= 0 then
@@ -1373,7 +1379,7 @@ function script.sphida_shot()
 				if pin_distance ~= 0.0 then
 					if pin_distance <= 120.0 then
 						do
-							local out1, out2, out3 = event.scale_vector(x, y, z, vm.fdiv(vm.f32(0.6), pin_distance))
+							local out1, out2, out3 = event.scale_vector(x, y, z, vm.fdiv(vm.f32(0.6) * flight_step, pin_distance))
 							x = out1 or x
 							y = out2 or y
 							z = out3 or z
@@ -1398,7 +1404,7 @@ function script.sphida_shot()
 			elseif pin_distance ~= 0.0 then
 				if pin_distance <= 60.0 then
 					do
-						local out1, out2, out3 = event.scale_vector(x, y, z, vm.fdiv(1.0, pin_distance))
+						local out1, out2, out3 = event.scale_vector(x, y, z, vm.fdiv(1.0 * flight_step, pin_distance))
 						x = out1 or x
 						y = out2 or y
 						z = out3 or z
@@ -1434,10 +1440,10 @@ function script.sphida_shot()
 				else
 					event.set_camera_look_at(ball_x, ball_y, ball_z)
 				end
-				out_of_play_counter = out_of_play_counter + 1
+				out_of_play_counter = out_of_play_counter + flight_step
 			elseif step >= 20 then
 				event.set_camera_control_range(20.0, 30.0, 60.0, 200.0)
-				event.set_camera_speed(8.0)
+				event.set_camera_speed(flight_camera_speed)
 				event.set_follow_camera_offset(0.0, 0.0, 0.0)
 				event.set_follow_camera_target(
 					vm.f32(ball_x + velocity_x) + velocity_x,
@@ -1463,11 +1469,11 @@ function script.sphida_shot()
 				event.step_camera_control()
 			end
 			event.set_sphida_ball_position(ball_x, ball_y, ball_z)
-			vm.wait(15)
+			vm.wait(15, true)
 			if sound_cooldown > 0 then
-				sound_cooldown = sound_cooldown - 1
+				sound_cooldown = sound_cooldown - flight_step
 			end
-			step = step + 1
+			step = step + flight_step
 		end
 	end
 	event.set_character_position(8, ball_x, ball_y, ball_z)
@@ -1492,13 +1498,13 @@ function script.sphida_shot()
 				event.set_camera_control_enabled(0)
 				event.set_follow_camera_following(1)
 				event.set_follow_camera_target_alternate(pin_x, pin_y, pin_z)
-				event.set_camera_speed(12.0)
+				event.set_camera_speed(minigame.sphida_camera_speed(12.0, flight_step))
 				event.set_follow_camera_offset(0.0, 0.0, 0.0)
 				event.set_follow_camera_height(0.0)
 				event.set_follow_camera_distance(100.0)
 				event.step_follow_camera(1)
-				step = step + 1
-				vm.wait(16)
+				step = step + flight_step
+				vm.wait(16, true)
 			end
 			event.set_character_active(0, 10)
 			do
@@ -1512,13 +1518,13 @@ function script.sphida_shot()
 				event.set_camera_control_enabled(0)
 				event.set_follow_camera_following(1)
 				event.set_follow_camera_target_alternate(pin_x, pin_y, pin_z)
-				event.set_camera_speed(12.0)
+				event.set_camera_speed(minigame.sphida_camera_speed(12.0, flight_step))
 				event.set_follow_camera_offset(0.0, 0.0, 0.0)
 				event.set_follow_camera_height(0.0)
 				event.set_follow_camera_distance(100.0)
 				event.step_follow_camera(1)
-				step = step + 1
-				vm.wait(17)
+				step = step + flight_step
+				vm.wait(17, true)
 			end
 			event.set_character_active(0, 11)
 			pin_color = event.get_dungeon_stage_id() or pin_color
@@ -1559,6 +1565,7 @@ function script.sphida_shot()
 				event.set_event_sprite_type(0, 0)
 				event.set_event_sprite_texture(0, "sphida_bar", tex_bank)
 				event.set_event_sprite_texture_rect(0, 258, 0, 254, 54)
+				event.set_event_sprite_label(0, "spheda_repaired")
 				event.set_event_sprite_position(0, 256, 208)
 				event.set_event_sprite_size(0, 254, 54)
 				event.set_event_sprite_color(0, 128, 128, 128, 0)
@@ -1569,6 +1576,7 @@ function script.sphida_shot()
 				event.set_event_sprite_type(0, 0)
 				event.set_event_sprite_texture(0, "sphida_bar", tex_bank)
 				event.set_event_sprite_texture_rect(0, 206, 0, 306, 54)
+				event.set_event_sprite_label(0, "spheda_repaired")
 				event.set_event_sprite_position(0, 256, 208)
 				event.set_event_sprite_size(0, 254, 54)
 				event.set_event_sprite_color(0, 128, 128, 128, 0)
@@ -1592,12 +1600,15 @@ function script.sphida_shot()
 				event.set_event_sprite_position(0, 256, 192)
 				if sound_cooldown == 3 then
 					event.set_event_sprite_texture_rect(0, 162, 38, 100, 34)
+					event.set_event_sprite_label(0, "spheda_clear")
 					event.set_event_sprite_size(0, 100, 34)
 				elseif sound_cooldown == 5 then
 					event.set_event_sprite_texture_rect(0, 182, 38, 160, 34)
+					event.set_event_sprite_label(0, "spheda_clear")
 					event.set_event_sprite_size(0, 160, 34)
 				else
 					event.set_event_sprite_texture_rect(0, 182, 38, 80, 34)
+					event.set_event_sprite_label(0, "spheda_clear")
 					event.set_event_sprite_size(0, 80, 34)
 				end
 				event.set_event_sprite_color(0, 128, 128, 128, 128)
@@ -1606,6 +1617,7 @@ function script.sphida_shot()
 				event.set_event_sprite_type(1, 0)
 				event.set_event_sprite_texture(1, "omake_sfida", tex_bank)
 				event.set_event_sprite_texture_rect(1, 280, 96, 28, 32)
+				event.set_event_sprite_label(1, "spheda_plus")
 				event.set_event_sprite_position(1, 174, 224)
 				event.set_event_sprite_size(1, 28, 32)
 				event.set_event_sprite_color(1, 128, 128, 128, 128)
@@ -1614,6 +1626,7 @@ function script.sphida_shot()
 				event.set_event_sprite_type(2, 0)
 				event.set_event_sprite_texture(2, "omake_sfida", tex_bank)
 				event.set_event_sprite_texture_rect(2, 136, 0, 104, 38)
+				event.set_event_sprite_label(2, "spheda_points")
 				event.set_event_sprite_position(2, 296, 224)
 				event.set_event_sprite_size(2, 104, 38)
 				event.set_event_sprite_color(2, 128, 128, 128, 128)
@@ -1622,6 +1635,7 @@ function script.sphida_shot()
 				event.set_event_sprite_type(3, 0)
 				event.set_event_sprite_texture(3, "omake_sfida", tex_bank)
 				event.set_event_sprite_texture_rect(3, vm.i32(vm.imod(count, 10) * 28), 96, 28, 32)
+				event.set_event_sprite_label(3, "spheda_digit", vm.imod(count, 10))
 				event.set_event_sprite_position(3, 228, 224)
 				event.set_event_sprite_size(3, 28, 32)
 				event.set_event_sprite_color(3, 128, 128, 128, 128)
@@ -1631,6 +1645,7 @@ function script.sphida_shot()
 					event.set_event_sprite_type(4, 0)
 					event.set_event_sprite_texture(4, "omake_sfida", tex_bank)
 					event.set_event_sprite_texture_rect(4, vm.i32(vm.idiv(count, 10) * 28), 96, 28, 32)
+					event.set_event_sprite_label(4, "spheda_digit", vm.idiv(count, 10))
 					event.set_event_sprite_position(4, 204, 224)
 					event.set_event_sprite_size(4, 28, 32)
 					event.set_event_sprite_color(4, 128, 128, 128, 128)
@@ -1640,7 +1655,7 @@ function script.sphida_shot()
 					if wait.get_button_state(0) ~= 0 then
 						break
 					else
-						vm.wait(23)
+						vm.wait(23, true)
 					end
 				end
 				bonus_course = event.get_sphida_saved_hole() or bonus_course
@@ -1777,6 +1792,7 @@ function script.sphida_shot()
 		event.set_event_sprite_type(0, 0)
 		event.set_event_sprite_texture(0, "sphida_bar", tex_bank)
 		event.set_event_sprite_texture_rect(0, 334, 54, 178, 34)
+		event.set_event_sprite_label(0, "spheda_off_course")
 		event.set_event_sprite_position(0, 256, -25)
 		event.set_event_sprite_size(0, 160, 50)
 		event.set_event_sprite_color(0, 128, 128, 128, 128)

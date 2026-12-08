@@ -98,7 +98,7 @@ local function glide_to_position(target_x: f32, target_y: f32, target_z: f32, st
 			return
 		end
 		monster.copy_vector(x, y, z)
-		vm.wait()
+		vm.wait_authored_tick()
 		frame = frame + 1
 	end
 end
@@ -129,7 +129,7 @@ local function wait_for_motion_progress(target_progress: f32, tolerance: f32)
 	end
 	frame_count = 0
 	while true do
-		vm.wait()
+		vm.wait_authored_tick()
 		motion_progress = vm.bits_float(monster.get_no_damage_hit_count()) or motion_progress
 		if motion_progress < vm.f32(target_progress + tolerance) and motion_progress > vm.f32(target_progress - tolerance) then
 			break
@@ -146,7 +146,7 @@ local function turn_toward_target_for_frames(turn_speed_degrees: f32, frame_coun
 	for frame = 0, frame_count - 1 do
 		monster.call_command(75, turn_speed) -- retail: the handler rejects 1 arguments
 		monster.call_command(69, turn_speed, turn_speed_degrees) -- retail: command 69 is not registered
-		vm.wait()
+		vm.wait_authored_tick()
 	end
 	movement.hold_current_facing_variant()
 end
@@ -159,7 +159,7 @@ local function turn_toward_target_until_finished(turn_speed_degrees: f32)
 	while true do
 		monster.call_command(75, turn_speed) -- retail: the handler rejects 1 arguments
 		monster.call_command(69, turn_speed, turn_speed_degrees) -- retail: command 69 is not registered
-		vm.wait()
+		vm.wait_authored_tick()
 		motion_finished = monster.get_life_int() or motion_finished
 		if motion_finished ~= 0 then
 			movement.hold_current_facing_variant()
@@ -411,7 +411,7 @@ function script.loop()
 	monster.set_life("飛び", -1, 0)
 	fly_to_hover_point(4.0, vm.f32(4.2), 60.0, 35.0, 90)
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 		movement.turn_toward_target_and_wait_variant(vm.f32(4.2))
 		attack_feather_volley()
 		monster.set_life("飛び", -1, 0)
@@ -481,7 +481,7 @@ function script.on_dodge_1()
 		turn_angle = vm.f32(turn_angle + vm.f32(6.2831855))
 	end
 	monster.call_command(68, 0.0, turn_angle, 0.0) -- retail: command 68 is not registered
-	vm.wait()
+	vm.wait_authored_tick()
 	monster.set_life("立ち", -1, 0)
 	state.unlock_variant()
 end
@@ -498,7 +498,7 @@ function script.on_dodge_2()
 		turn_angle = vm.f32(turn_angle + vm.f32(6.2831855))
 	end
 	monster.call_command(68, 0.0, turn_angle, 0.0) -- retail: command 68 is not registered
-	vm.wait()
+	vm.wait_authored_tick()
 	monster.set_life("立ち", -1, 0)
 	state.unlock_variant()
 end
@@ -510,7 +510,7 @@ function script.on_death()
 	state.wait_until_alive()
 	monster.call_command(142) -- retail: command 142 is not registered
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 	death.play_effects_variant()
 end
@@ -519,7 +519,7 @@ end
 function script.on_caught()
 	monster.set_life("じたばた", -1, 4)
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 

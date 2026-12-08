@@ -2,6 +2,7 @@
 --- A long-lasting scalable puff of dust that rises and fades.
 
 local vm = require("@lib/vm")
+local timing = require("@lib/effect/timing")
 
 local script = {}
 
@@ -79,11 +80,7 @@ function script.on_start()
 		effect.set_sprite_color_acceleration(index, 0.0, 0.0, 0.0, -value_6)
 		index = index + 1
 	end
-	index = 0
-	while index < 150 do
-		index = index + 1
-		vm.wait()
-	end
+	timing.wait_frames(150)
 end
 
 --- Ends an effect.

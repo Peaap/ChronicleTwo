@@ -389,7 +389,7 @@ local function fight_target_nearby()
 	local target_distance: f32 = 0
 	local priority: s32 = 0
 	while true do
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 		behavior.face_target_if_transformed_medium()
 		monster.get_life()
 		target_distance = monster.get_target_distance() or target_distance
@@ -696,7 +696,7 @@ function script.loop()
 	monster.set_mask_flags(2, 0)
 	monster.set_action_status(0)
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 		choose_behavior()
 	end
 end
@@ -711,7 +711,7 @@ function script.on_status_hit()
 	has_status_ailment = 1
 	while has_status_ailment ~= 0 do
 		has_status_ailment = monster.get_status_ailments(40) or has_status_ailment
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 	end
 	monster.set_motion("立ち")
 	state.do_nothing()
@@ -743,7 +743,7 @@ function script.on_knockdown()
 			monster.set_action_status(0)
 			monster.set_motion("起き上がり", -1, 6)
 			while true do
-				reaction.update_and_wait_frame()
+				reaction.update_and_wait_frame(0)
 				is_motion_finished = monster.is_motion_finished() or is_motion_finished
 				if is_motion_finished ~= 0 then
 					return 1
@@ -883,7 +883,7 @@ end
 function script.on_caught()
 	monster.set_motion("じたばた", -1, 4)
 	while true do
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 	end
 end
 

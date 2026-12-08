@@ -178,7 +178,7 @@ function dungeon_system_scripts_message.select_option(window: any, option_count:
 				end
 				event.set_message_selection(window, selection)
 				resume_step = 4
-				vm.wait(4)
+				vm.wait(4, true)
 			end
 		end
 		message.close(window)
@@ -326,7 +326,7 @@ function dungeon_system_scripts_message.wait_for_advance(window: s32, mode: s32,
 	local stream_state: s32 = 0
 	local previous_stream_state: s32 = 0
 	local advance_result: s32 = 0
-	local frames_waited: s32 = 0
+	local frames_waited = 0
 	local resume_step: number = 0
 	return vm.guard(function()
 		stream_playing = event.is_voice_stream_playing() or stream_playing
@@ -350,12 +350,12 @@ function dungeon_system_scripts_message.wait_for_advance(window: s32, mode: s32,
 				else
 					was_confirmed = 0
 				end
-				frames_waited = vm.i32(frames_waited + 1)
+				frames_waited += vm.step_fraction()
 				break
 			else
 				resume_step = 1
-				vm.wait(1)
-				frames_waited = vm.i32(frames_waited + 1)
+				vm.wait(1, true)
+				frames_waited += vm.step_fraction()
 			end
 		end
 		event.reset_mouth_motions()
@@ -365,11 +365,11 @@ function dungeon_system_scripts_message.wait_for_advance(window: s32, mode: s32,
 		if stream_playing ~= 0 then
 			event.stop_voice_stream(1)
 		end
-		return frames_waited, was_confirmed
+		return math.ceil(frames_waited), was_confirmed
 	end, function(received: { any })
 		if resume_step <= 1 then
 			frames_waited = frames_waited + 1
-			return frames_waited, was_confirmed
+			return math.ceil(frames_waited), was_confirmed
 		end
 		return nil, was_confirmed
 	end)
@@ -380,7 +380,7 @@ function dungeon_system_scripts_message.wait_until_window_ready(window: any)
 	local window_state: s32 = 0
 	window_state = event.get_message_window_state(window) or window_state
 	while window_state == 0 or window_state == 1 do
-		vm.wait(1)
+		vm.wait(1, true)
 		window_state = event.get_message_window_state(window) or window_state
 	end
 end

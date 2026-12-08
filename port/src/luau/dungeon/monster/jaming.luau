@@ -4,6 +4,7 @@
 local vm = require("@lib/vm")
 local death = require("@lib/monster/death")
 local state = require("@lib/monster/state")
+local timer = require("@lib/monster/timer")
 
 --- Stores the angle of the boss orbit.
 local function set_orbit_angle(angle: f32)
@@ -61,7 +62,7 @@ local function get_orbit_angle(orbit_angle: f32)
 end
 
 --- Places the boss on its swaying orbit around a point, facing the point.
-local function orbit_around_point()
+local function orbit_around_point(step: number, at_authored_boundary: boolean)
 	local pivot_x: f32 = 0
 	local pivot_y: f32 = 0
 	local pivot_z: f32 = 0
@@ -87,7 +88,7 @@ local function orbit_around_point()
 	sway_velocity = monster.get_variable_float(1) or sway_velocity
 	sway_angle = monster.get_variable_float(2) or sway_angle
 	sway_limit = monster.get_variable_float(3) or sway_limit
-	if sway_angle > sway_limit or sway_angle < -sway_limit then
+	if at_authored_boundary and (sway_angle > sway_limit or sway_angle < -sway_limit) then
 		sway_limit = monster.get_random_whole_number(0.011635529) or sway_limit
 		if sway_angle > vm.f32(0.023271058) then
 			sway_limit = vm.f32(-sway_limit + vm.f32(0.023271058))
@@ -100,17 +101,19 @@ local function orbit_around_point()
 		monster.set_variable_float(1, sway_velocity)
 		monster.set_variable_float(3, sway_limit)
 	end
-	sway_angle = vm.f32(sway_angle + sway_velocity)
+	sway_angle = vm.f32(sway_angle + sway_velocity * step)
 	monster.set_variable_float(2, sway_angle)
-	set_orbit_angle(vm.f32(orbit_angle + sway_angle))
+	-- Retain the original end-of-step sway integration across a full authored interval.
+	local orbit_delta = vm.f32((sway_angle + sway_velocity * (1.0 - step) * 0.5) * step)
+	set_orbit_angle(vm.f32(orbit_angle + orbit_delta))
 end
 
 --- Tracks damage, speeds up the sway at higher damage counts and moves the boss along its orbit.
-local function update_boss()
+local function update_boss(step: number, at_authored_boundary: boolean)
 	local damage_count: s32 = 0
 	track_damage_count()
 	damage_count = monster.get_variable(8) or damage_count
-	if damage_count >= 3 then
+	if at_authored_boundary and damage_count >= 3 then
 		if damage_count == 3 then
 			monster.set_variable_float(10, 0.004363323)
 			monster.set_variable_float(1, 9.3499795e-05)
@@ -125,13 +128,16 @@ local function update_boss()
 			monster.set_variable_float(1, 0.00018699959)
 		end
 	end
-	orbit_around_point()
+	orbit_around_point(step, at_authored_boundary)
 end
 
---- Updates the boss and waits one frame.
+--- Updates the boss and waits for the next simulation field.
 local function update_and_wait_frame()
-	update_boss()
-	vm.wait()
+	local step = vm.step_fraction()
+	local orbit_phase = monster.get_variable_float(11) or 0.0
+	update_boss(step, orbit_phase == 0.0)
+	monster.set_variable_float(11, (orbit_phase + step) % 1.0)
+	vm.wait(nil, true)
 end
 
 --- Updates the boss each frame until the current motion finishes.
@@ -176,19 +182,10 @@ end
 
 --- Updates the boss for a number of frames.
 local function wait_frames(frame_count: any)
-	local frame_index: s32 = 0
-	frame_index = 0
-	while frame_index < frame_count do
+	local remaining = math.ceil(frame_count)
+	while remaining > 0 do
 		update_and_wait_frame()
-		frame_index = vm.i32(frame_index + 1)
-	end
-end
-
---- Plays the death effects and updates the boss every frame without returning.
-local function play_death_effects_forever()
-	monster.spawn_death_effects()
-	while true do
-		update_and_wait_frame()
+		remaining -= vm.step_fraction()
 	end
 end
 
@@ -215,6 +212,7 @@ function script.init()
 	monster.set_variable(9, life)
 	monster.set_variable(8, 0)
 	monster.set_variable_float(10, 0.0)
+	monster.set_variable_float(11, 0.0)
 	record_last_attack(life, life)
 	monster.set_map_part_visible("p01_boss", "boss02-a0", 1)
 	monster.set_map_part_visible("p01_boss", "boss02-a1", 1)
@@ -235,7 +233,7 @@ end
 --- Starts the boss sound once, then plays the idle motion and launches an attack every 90 frames.
 function script.loop()
 	local sound_started: s32 = 0
-	local frame_counter: s32 = 0
+	local elapsed = 0.0
 	monster.set_mask_flags(1, 1)
 	monster.set_mask_flags(2, 1)
 	monster.set_action_status(0)
@@ -246,12 +244,14 @@ function script.loop()
 	end
 	monster.reset_motion()
 	while true do
-		monster.set_motion("あそび", -1, 0)
-		if vm.imod(frame_counter, 90) == 0 then
+		if elapsed % 1.0 == 0.0 then
+			monster.set_motion("あそび", -1, 0)
+		end
+		if elapsed == 0.0 then
 			perform_attack()
 		end
 		update_and_wait_frame()
-		frame_counter = vm.i32(frame_counter + 1)
+		elapsed = (elapsed + vm.step_fraction()) % 90.0
 	end
 end
 
@@ -265,7 +265,7 @@ function script.on_status_hit()
 	has_status = 1
 	while has_status ~= 0 do
 		has_status = monster.get_status_ailments(40) or has_status
-		vm.wait()
+		vm.wait(nil, true)
 	end
 	monster.set_motion("立ち")
 	state.do_nothing()
@@ -318,7 +318,7 @@ function script.on_death()
 	monster.set_map_part_visible("p01_boss", "boss02-c3", 0)
 	monster.set_map_part_visible("p01_boss", "boss02-c4", 0)
 	monster.set_map_part_visible("p01_boss", "boss02-c5", 0)
-	vm.wait()
+	timer.wait_frames(1)
 	death.begin()
 	monster.play_sound(23)
 	monster.stop_sound(2)
@@ -329,7 +329,6 @@ function script.on_death()
 	while true do
 		update_and_wait_frame()
 	end
-	play_death_effects_forever()
 end
 
 --- Reacts to being caught by a frame that lifts it.

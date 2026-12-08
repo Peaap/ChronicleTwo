@@ -121,9 +121,59 @@ These work with the pad-2 Circle toggle. Pad 2 is locked unless the boot unlock 
 
 - The keyboard feeds pad 1 only (`tools/kazarov/src/cpp/platform/input.cpp`, `Compose`); L2+Select makes its debug button reads available too.
 - `developer_menu` (paddle 2) is bound in `input.cpp` but nothing reads it.
-- GyoRace hits the `sgLoopGyoRace` stub (`port/src/gyorace.cpp`).
 
 ## Jump replays
+
+### Native timing comparison
+
+Run the timing tester with a built desktop executable and the same data path used by the game.
+Desktop launches default to native 60 Hz with display interpolation disabled. Set
+`DC2_NATIVE_60=0` for a diagnostic run at the original simulation cadence.
+
+```text
+python tools/timing_replay.py --exe <darkchronicle.exe> --data <data> --output <report-dir>
+```
+
+Use `--case opening`, `--case combat`, `--case georama`, or `--case fishing` to run one pair. Each
+case runs at original cadence and native 60 Hz with presentation interpolation
+disabled and disposable save roots. The runner writes raw logs and
+`report.json` and exits unsuccessfully if a checkpoint is missing or a
+comparison exceeds its tolerance. Most timing replay inputs use 1/60-second
+simulation fields relative to scene readiness. The fishing replays use the
+game-frame timebase so they can equip a rod before that checkpoint.
+
+The combat fixture uses the chapter-four debug loadout and positions an enemy
+from the seeded floor within melee range at scene readiness. The normal
+combat code resolves the attack, damage, and recovery. Windup and stagger
+durations are checked independently of input latency. Camera path deviations
+are reported alongside cut and cue timing for inspection.
+
+Use `--case weapon-combat` to test a menu-to-combat round trip on a seeded
+chapter-four floor at native 60 Hz with interpolation disabled. Max starts with
+a ready-to-upgrade Battle Wrench in his bag and extra health for the encounter.
+The script fires and swings, upgrades and equips the True Battle Wrench, then
+checks the gunshot, attack voice, and hurt voice in the mixer after resuming.
+It also checks that holding the action button arms a charge and releasing it
+starts one charge attack. The output directory includes the recorded mix as
+`weapon-combat.wav`.
+
+The fishing replay equips a rod through the item menu, positions the player at
+the Palm Brinks canal, and checks that the spot has castable water. It compares
+the elapsed fields from the start of the cast to the float waiting state.
+`--case fishing-bite` also hooks a fish and follows the battle to its result.
+
+Use `--case spheda` for the swing, ball flight, bounce and landing, and
+`--case spheda-score` for a shot into the cup and its saved score. The Finny
+Frenzy replay also checks wall clearance for all six racers.
+
+`python tools/campaign_timing.py --exe <darkchronicle.exe> --data <data> --output <report-dir>`
+  captures cameras, script cues and live boss activity at the PAL event table's
+  combat destinations at native 60 Hz. Use `--event` to replay a particular
+  destination. `--story` compares in-engine story cues and camera cuts across the
+  eight chapters. `--griffon-phases` compares all three Emperor Griffon phases with
+  interpolation disabled in both cadence modes. The phase replay lowers his
+  health to cross each threshold, then lets the game's combat scripts start the
+  transition cutscenes. Each run uses a disposable profile.
 
 See [PC test hooks](PC.md#test-hooks) for launch arguments. With `--fast-load`,
 `town:10` shows controllable Max outdoors in Palm Brinks by frame 120;

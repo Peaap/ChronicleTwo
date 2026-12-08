@@ -1,3 +1,4 @@
+#include "platform/native_60.hpp"
 // Ahead of common.h: libgraph.h defines A, B, C and D as macros that would rewrite the vu1 header's names.
 #include "common.h"
 
@@ -13,6 +14,7 @@
 
 #include "gfx/gfx.hpp"
 #include "gfx_fixture.hpp"
+#include "funcpoint.hpp"
 #include "mg_drawenv.hpp"
 #include "mg_drawprim.hpp"
 #include "mg_frame.hpp"
@@ -415,4 +417,74 @@ TEST(WaterMemory, FrameCreationRejectsMissingStorageAndDegenerateGridSizes) {
     CWaterFrame frame;
     frame.Shake(0.0f, 0.0f, 1.0f);
     EXPECT_EQ(frame.GetWater(), nullptr);
+}
+
+TEST(EnvironmentFire, HeatHazeWispsKeepTheirRiseRateAcrossFields) {
+    const int original_fields = native60::authored_fields;
+    const int fields_per_update = native60::FieldsPerFrame(2);
+    CFireRaster raster;
+    auto &wisp = raster.particle[0];
+    wisp.life = 30;
+    wisp.size = 13.0f;
+
+    for (int fields = fields_per_update; fields <= 10; fields += fields_per_update) {
+        raster.Step();
+        EXPECT_NEAR(wisp.position[1], fields * 0.6f, 0.0001f);
+        EXPECT_FLOAT_EQ(wisp.time, fields * 0.5f);
+    }
+    native60::FieldsPerFrame(original_fields);
+}
+
+TEST(EnvironmentFire, NativeFlickerUsesElapsedTimeInsteadOfDrawCount) {
+    if (!native60::Enabled()) {
+        GTEST_SKIP() << "requires DC2_NATIVE_60";
+    }
+    const int original_fields = native60::authored_fields;
+    native60::FieldsPerFrame(2);
+    CFuncPoint point;
+    point.type = FUNC_POINT_FIRE;
+    point.position[0] = 15.0f;
+    point.position[2] = 31.0f;
+    const float first = GetLightAnimeWeight(&point, 4.0f);
+    const float next = GetLightAnimeWeight(&point, 5.0f);
+    EXPECT_NE(first, next);
+    EXPECT_FLOAT_EQ(GetLightAnimeWeight(&point, 4.5f), (first + next) * 0.5f);
+    EXPECT_FLOAT_EQ(GetLightAnimeWeight(&point, 4.0f), first);
+    native60::FieldsPerFrame(original_fields);
+}
+
+TEST(WaterMemory, Native60RippleAdvancesOnBothFieldsAtTheAuthoredWaveSpeed) {
+    if (!native60::Enabled()) {
+        GTEST_SKIP() << "requires DC2_NATIVE_60";
+    }
+    std::vector<u_long128> backing(4096);
+    mgCMemory memory;
+    memory.stSetBuffer(backing.data(), static_cast<int>(backing.size()));
+    CWater original, trial;
+    ASSERT_TRUE(original.SetSize(33, 33, &memory));
+    ASSERT_TRUE(trial.SetSize(33, 33, &memory));
+    const int previous_fields = native60::authored_fields;
+    constexpr int center = 16 * 33 + 16;
+    auto advance = [&](CWater &water, int fields) {
+        native60::FieldsPerFrame(fields);
+        water.SetParam(0.15f, 0.0045f, 0.0f, 16.0f);
+        water.Shake(16, 16, 1.0f);
+        float previous = water.Heights()[center];
+        for (int i = 0; i < 30 * fields; ++i) {
+            water.Hamon();
+            const float height = water.Heights()[center];
+            EXPECT_NE(previous, height);
+            previous = height;
+        }
+    };
+    advance(original, 1);
+    advance(trial, 2);
+    native60::FieldsPerFrame(previous_fields);
+    double error = 0, energy = 0;
+    for (size_t i = 0; i < original.Heights().size(); ++i) {
+        const double ref = original.Heights()[i], diff = trial.Heights()[i] - ref;
+        energy += ref * ref;
+        error += diff * diff;
+    }
+    EXPECT_LT(std::sqrt(error / energy), 0.12);
 }

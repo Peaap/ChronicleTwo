@@ -23,7 +23,8 @@ function script.on_start()
 	local owner_rotation_x: f32 = 0
 	local owner_rotation_y: f32 = 0
 	local owner_rotation_z: f32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	local strike_x: f32 = 0
 	local strike_y: f32 = 0
 	local strike_z: f32 = 0
@@ -89,8 +90,8 @@ function script.on_start()
 			owner_z = out3 or owner_z
 		end
 		effect.set_effect_character_position(owner_x, owner_y, owner_z)
-		frame = frame + 1
-		vm.wait()
+		frame += step
+		vm.wait(nil, true)
 	end
 	if damage ~= 0 then
 		effect.delete_collision_primitive(-1)
@@ -105,8 +106,8 @@ function script.on_start()
 			owner_z = out3 or owner_z
 		end
 		effect.set_effect_character_position(owner_x, owner_y, owner_z)
-		frame = frame + 1
-		vm.wait()
+		frame += step
+		vm.wait(nil, true)
 	end
 end
 

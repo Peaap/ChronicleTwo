@@ -173,11 +173,17 @@ function paznos_event_battle.play_cannon_barrage()
 		frame[19] = vm.f32(-2.48)
 		frame[20] = vm.f32(-1.7)
 		frame[21] = vm.f32(-0.92)
+		local step = vm.step_fraction()
+		local elapsed = 0
+		-- The motion-end window spans multiple fields. Keep each cannon's re-aims at least one authored step apart.
+		local next_aim_at: { number } = table.create(16, 0)
 		while true do
 			frame[22] = 0
 			while frame[22] < 16 do
 				frame[23] = event.is_character_motion_finished(vm.i32(25 + frame[22])) or frame[23]
-				if frame[23] == 1 then
+				local cannon = frame[22] + 1
+				if frame[23] == 1 and elapsed >= next_aim_at[cannon] then
+					next_aim_at[cannon] = elapsed + 1.0
 					frame[24] = event.get_random_number(0.8) or frame[24]
 					frame[24] = vm.f32(frame[24] - vm.f32(0.4))
 					frame[24] = vm.f32(frame[24] + frame[vm.index(vm.i32(frame[22] + 5), 29)])
@@ -191,7 +197,8 @@ function paznos_event_battle.play_cannon_barrage()
 				break
 			else
 				resume_step = 2
-				vm.wait(2)
+				vm.wait(2, true)
+				elapsed += step
 			end
 		end
 		event.set_camera_sequence_position(-129.3, 4840.78, 7873.86)
@@ -201,7 +208,9 @@ function paznos_event_battle.play_cannon_barrage()
 			frame[26] = 0
 			while frame[26] < 16 do
 				frame[27] = event.is_character_motion_finished(vm.i32(25 + frame[26])) or frame[27]
-				if frame[27] == 1 then
+				local cannon = frame[26] + 1
+				if frame[27] == 1 and elapsed >= next_aim_at[cannon] then
+					next_aim_at[cannon] = elapsed + 1.0
 					frame[28] = event.get_random_number(0.8) or frame[28]
 					frame[28] = vm.f32(frame[28] - vm.f32(0.4))
 					frame[28] = vm.f32(frame[28] + frame[vm.index(vm.i32(frame[26] + 5), 29)])
@@ -216,7 +225,8 @@ function paznos_event_battle.play_cannon_barrage()
 				break
 			else
 				resume_step = 3
-				vm.wait(3)
+				vm.wait(3, true)
+				elapsed += step
 			end
 		end
 		event.set_camera_sequence_position(-838.46, 443.91, 6728.31)
@@ -470,7 +480,7 @@ function paznos_event_battle.play_golem_march()
 			index = index + 1
 		end
 		resume_step = 1
-		vm.wait(1)
+		wait.frames(0)
 		index = 0
 		while index < 100 do
 			event.set_character_active(0, 8 + index)
@@ -666,7 +676,7 @@ function paznos_event_battle.play_golem_stampede_center()
 			index = index + 1
 		end
 		resume_step = 2
-		vm.wait(2)
+		wait.frames(0)
 		index = 0
 		while index < 100 do
 			event.set_character_active(0, 8 + index)
@@ -908,7 +918,7 @@ function paznos_event_battle.play_golem_stampede_full()
 			index = index + 1
 		end
 		resume_step = 1
-		vm.wait(1)
+		wait.frames(0)
 		index = 0
 		while index < 100 do
 			event.set_character_active(0, 8 + index)
@@ -1105,7 +1115,7 @@ function paznos_event_battle.play_golem_stampede_left()
 			index = index + 1
 		end
 		resume_step = 2
-		vm.wait(2)
+		wait.frames(0)
 		index = 0
 		while index < 100 do
 			event.set_character_active(0, 8 + index)
@@ -1349,7 +1359,7 @@ function paznos_event_battle.play_golem_stampede_right()
 			index = index + 1
 		end
 		resume_step = 2
-		vm.wait(2)
+		wait.frames(0)
 		index = 0
 		while index < 100 do
 			event.set_character_active(0, 8 + index)
@@ -1495,7 +1505,7 @@ function paznos_event_battle.show_night_map_view()
 		event.assign_memory_stack(5)
 		event.clear_memory_stack(5)
 		event.set_character_active(0, 0)
-		vm.wait(1)
+		wait.frames(0)
 		event.change_directory("event/e500/e540/")
 		event.attach_object_handle_to_map_part_2(0, "p03_s55")
 		event.clear_object_sequence(0)

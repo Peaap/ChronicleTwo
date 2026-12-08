@@ -16,12 +16,14 @@
 #include <vector>
 
 #include "drawwin.hpp"
+#include "dng_event.hpp"
 #include "gfx/gfx.hpp"
 #include "mainloop.hpp"
 #include "mg_drawprim.hpp"
 #include "mglib.hpp"
 #include "nd_meswin.hpp"
 #include "platform/archive_mount.hpp"
+#include "platform/native_60.hpp"
 #include "platform/vfs.hpp"
 #include "render/primitive_submission.hpp"
 #include "render/renderer.hpp"
@@ -436,6 +438,48 @@ TEST(MessageConstruction, PoisonedStorageStartsWithEmptyDocumentsAndCompleteLayo
     std::destroy_at(message);
 }
 
+TEST(MessageTiming, HalfStepsAdvanceFadeRevealAndAutoClose) {
+    ClsMes message;
+    message.SetWindowMode(MES_WIN_BOTTOM);
+    message.fade = 0.5f;
+    message.fade_speed = 0.5f;
+    message.draw_speed = 2.0f;
+    message.draw_speed_def = 2.0f;
+    message.mes_no = 1;
+    message.char_num = 3;
+    message.tbl[0].code = 1;
+    message.tbl[0].wait = 1;
+    message.tbl[1].code = 2;
+    message.tbl[2].code = MES_CODE_END;
+
+    message.Step(0.5f, true);
+    EXPECT_FLOAT_EQ(message.fade, 0.75f);
+    EXPECT_FLOAT_EQ(message.page_time, 0.5f);
+    EXPECT_EQ(message.reveal_num, 0);
+
+    message.Step(0.5f, true);
+    EXPECT_EQ(message.reveal_num, 1);
+    EXPECT_FLOAT_EQ(message.wait, 1.0f);
+
+    message.Step(0.5f, true);
+    EXPECT_EQ(message.reveal_num, 1);
+    EXPECT_FLOAT_EQ(message.wait, 0.5f);
+
+    message.Step(0.5f, true);
+    EXPECT_EQ(message.reveal_num, 1);
+    EXPECT_FLOAT_EQ(message.wait, 0.0f);
+
+    message.Step(0.5f, true);
+    EXPECT_EQ(message.reveal_num, 2);
+
+    message.close_time = 1.0f;
+    message.Step(0.5f, true);
+    EXPECT_EQ(message.mes_no, 1);
+    message.Step(0.5f, true);
+    EXPECT_EQ(message.mes_no, -1);
+    EXPECT_FLOAT_EQ(message.fade, 0.0f);
+}
+
 TEST(MessageTable, RejectsMoreRowsOrPagesThanTheLayoutCanStore) {
     using Table = dc2::text::MessageTable;
     for (const auto [code, limit] : {
@@ -499,6 +543,26 @@ TEST(MessageLayout, DirectTextOverflowRollsBackTheWholeLayout) {
     text.push_back('A');
     EXPECT_EQ(message.MakeMesWinTbl(text.data()), 0);
     EXPECT_EQ(message.tbl_num, 0);
+}
+
+TEST(MessageLayout, DungeonNotificationStaysOpenForItsAuthoredDuration) {
+    AsciiFontState font_state;
+    ClsMes message;
+    MessageTaskManager queue;
+    queue.Initialize();
+    queue.mes = &message;
+    char text[] = "Obtained a key";
+    queue.Print(text, 4, 8, 0);
+    const int updates = 4 * (native60::Enabled() ? native60::authored_fields : 1);
+
+    for (int i = 0; i < updates - 1; ++i) {
+        queue.Step();
+        ASSERT_NE(queue.top, nullptr);
+        EXPECT_NE(message.open, 0);
+    }
+    queue.Step();
+    EXPECT_EQ(queue.top, nullptr);
+    EXPECT_EQ(message.open, 0);
 }
 
 TEST(MessageLayout, UnterminatedInlineCommentRejectsTheLayoutAtItsActualEnd) {

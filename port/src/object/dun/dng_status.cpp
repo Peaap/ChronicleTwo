@@ -17,6 +17,7 @@
 #include "event.hpp"
 #include "event_func.hpp"
 #include "font.hpp"
+#include "gfx/gfx.hpp"
 #include "mainloop.hpp"
 #include "maintex.hpp"
 #include "mapload.hpp"
@@ -34,6 +35,7 @@
 #include "scenesnd.hpp"
 #include "snd_seseq.hpp"
 #include "subgame.hpp"
+#include "text/menu_label.hpp"
 #include "userdata.hpp"
 
 /**
@@ -77,6 +79,21 @@ static float palanim_1222;
  *
  */
 static s8 init_1223;
+
+namespace {
+
+bool DrawStatusGlyph(CPreSprite &sprite, int x, int y, int height, char glyph) {
+    return dc2::text::DrawGaugeGlyph(sprite, {static_cast<float>(x), static_cast<float>(y), 12.0f,
+                                            static_cast<float>(height)}, glyph);
+}
+
+void DrawStatusSeparator(CPreSprite &sprite, int x, int y) {
+    if (!DrawStatusGlyph(sprite, x, y, 12, '/')) {
+        sprite.SetIRect(x, y, 12, 12, 0x78, 0xE8);
+    }
+}
+
+} // namespace
 
 void PrintV(int x, int y, int value, mgCTexture *texture, mgRect<int> rect, int digit_count,
             int right_align, int spacing, SP_RGBA *color) {
@@ -136,8 +153,14 @@ void PrintV(int x, int y, int value, mgCTexture *texture, mgRect<int> rect, int 
         x += spacing * (digit_count - shown);
     }
 
+    const bool status_digits = texture != nullptr && texture == TEX_SystenFrame && rect.left == 0 &&
+                               rect.top == 0xE8 && rect.right == 12;
     for (shown--; shown >= 0; shown--) {
-        sprite.SetIRect(x, y, rect.right, rect.bottom + 1, rect.left + rect.right * digits[shown], rect.top);
+        const int digit = digits[shown];
+        if (!status_digits || digit < 0 || digit > 9 ||
+            !DrawStatusGlyph(sprite, x, y, rect.bottom + 1, static_cast<char>('0' + digit))) {
+            sprite.SetIRect(x, y, rect.right, rect.bottom + 1, rect.left + rect.right * digit, rect.top);
+        }
         x += spacing;
     }
 
@@ -169,7 +192,10 @@ void DrawDrumCounter(int x, int y, int value) {
     sprite[0].Color(0x80, 0x80, 0x80, 0x80);
 
     for (index = 0; index < 5; index++) {
-        sprite[0].SetIRect(x, y, 12, 12, digit[index] * 12, 0xE8);
+        if (digit[index] < 0 || digit[index] > 9 ||
+            !DrawStatusGlyph(sprite[0], x, y, 12, static_cast<char>('0' + digit[index]))) {
+            sprite[0].SetIRect(x, y, 12, 12, digit[index] * 12, 0xE8);
+        }
         x += 15;
     }
 
@@ -336,7 +362,7 @@ void DrawMainUnitStatusBord(float rate) {
     sprite.Texture(TEX_SystenFrame);
     sprite.Color(0x80, 0x80, 0x80, 0x80);
     sprite.SetIRect(24, hp_y, 203, 21, 0, 0x8C);
-    sprite.SetIRect(212, hp_y + 14, 12, 12, 0x78, 0xE8);
+    DrawStatusSeparator(sprite, 212, hp_y + 14);
     sprite.SetIRect(48, hp_y + 18, 149, 47, 0xEC, 0);
     active_items = info->GetActiveItemInfo(0);
     sprite.Texture(TEX_DummyIcon1);
@@ -513,7 +539,7 @@ void DrawMainUnitStatusBord(float rate) {
     sprite.Begin(MG_PRIM_SPRITE);
     sprite.Color(color.r, color.g, color.b, color.a);
     sprite.SetIRect(weapon_x, weapon_y, 148, 50, 0xEC, 0x2E);
-    sprite.SetIRect(weapon_x + 64, weapon_y + 19, 12, 12, 0x78, 0xE8);
+    DrawStatusSeparator(sprite, weapon_x + 64, weapon_y + 19);
 
     if (weapon_no > 0) {
         sprite.Texture(TEX_DummyIcon2);
@@ -585,7 +611,7 @@ void DrawMainUnitStatusBord(float rate) {
     sprite.Begin(MG_PRIM_SPRITE);
     sprite.Color(color.r, color.g, color.b, color.a);
     sprite.SetIRect(second_weapon_x + 58, second_weapon_y + 9, 148, 50, 0xEC, 0x60);
-    sprite.SetIRect(second_weapon_x + 129, second_weapon_y + 28, 12, 12, 0x78, 0xE8);
+    DrawStatusSeparator(sprite, second_weapon_x + 129, second_weapon_y + 28);
 
     if (second_weapon_no > 0) {
         sprite.Texture(TEX_DummyIcon2);
@@ -661,6 +687,10 @@ void DrawMainUnitStatusBord(float rate) {
 }
 
 void DrawRoboUnitStatusBord(float rate) {
+    // Fuel stays at the left edge, EXP stays near center, and the weapon
+    // gauge follows the right edge. Keep their primitives in separate batches.
+    const gfx::UiAnchorScope panels({.left_until = 219.0f, .right_from = 319.0f,
+                                    .top_until = INFINITY, .bottom_from = -INFINITY, .scissor = true});
     int               color[4];
     CBattleCharaInfo *info = {};
     int               hp_max = {};
@@ -722,7 +752,6 @@ void DrawRoboUnitStatusBord(float rate) {
     }
 
     CPreSprite sprite;
-    CPreSprite spare;
     sprite.Initialize(nullptr, nullptr);
     sprite.Preset2D();
     sprite.Begin(MG_PRIM_SPRITE);
@@ -730,20 +759,27 @@ void DrawRoboUnitStatusBord(float rate) {
     sprite.Texture(TEX_SystenFrame);
     sprite.Color(0x80, 0x80, 0x80, 0x80);
     sprite.SetIRect(186, y + 8, 42, 22, 0xC0, 0);
-    sprite.SetIRect(219, y, 96, 46, 0x120, 0x92);
     sprite.SetIRect(16, y, 192, 42, 0, 0);
-    sprite.Color(color[0], color[1], color[2], 0x80);
-    sprite.SetIRect(320, y, 176, 40, 0, 0x2A);
-    sprite.Color(0x80, 0x80, 0x80, 0x80);
-    sprite.SetIRect(106, y + 20, 12, 12, 0x78, 0xE8);
-    sprite.Color(color[0], color[1], color[2], 0x80);
-    sprite.SetIRect(420, y + 18, 12, 12, 0x78, 0xE8);
+    DrawStatusSeparator(sprite, 106, y + 20);
     sprite.Texture(TEX_DummyIcon2);
     sprite.Color(0x80, 0x80, 0x80, 0x80);
     sprite.SetIStretch(22, y + 6, 28, 35, 0, 0, 31, 31);
+    sprite.End();
+
+    sprite.Begin(MG_PRIM_SPRITE);
+    sprite.Texture(TEX_SystenFrame);
+    sprite.Color(0x80, 0x80, 0x80, 0x80);
+    sprite.SetIRect(219, y, 96, 46, 0x120, 0x92);
+    sprite.End();
+
+    sprite.Begin(MG_PRIM_SPRITE);
+    sprite.Texture(TEX_SystenFrame);
+    sprite.Color(color[0], color[1], color[2], 0x80);
+    sprite.SetIRect(320, y, 176, 40, 0, 0x2A);
+    DrawStatusSeparator(sprite, 420, y + 18);
+    sprite.Texture(TEX_DummyIcon2);
     sprite.Color(color[0], color[1], color[2], 0x80);
     sprite.SetIStretch(460, y + 6, 28, 35, 32, 0, 31, 31);
-    sprite.Texture(TEX_SystenFrame);
     sprite.End();
     sprite.Initialize(nullptr, nullptr);
     sprite.Preset2D();
@@ -865,8 +901,8 @@ void DrawMonsterUnitStatusBord(float rate) {
     prim.Color(0x80, 0x80, 0x80, 0x80);
     prim.SetIRect(0x10, 8, 0xCA, 0x16, 0, 0x52);
     prim.SetIRect(0x12C, 8, 0xC8, 0x24, 0, 0x68);
-    prim.SetIRect(0xA2, 0x18, 0xC, 0xC, 0x78, 0xE8);
-    prim.SetIRect(0x177, 0x1D, 0xC, 0xC, 0x78, 0xE8);
+    DrawStatusSeparator(prim, 0xA2, 0x18);
+    DrawStatusSeparator(prim, 0x177, 0x1D);
     prim.End();
     prim.Initialize(nullptr, nullptr);
     prim.Preset2D();
@@ -975,7 +1011,6 @@ void DrawStatusBord();
 #include "dng_hud.hpp"
 #include "dng_main.hpp"
 #include "dng_status.hpp"
-#include "gfx/gfx.hpp"
 #include "quick_loadout.hpp"
 #include "render/renderer.hpp"
 #include "scenesnd.hpp"
@@ -984,7 +1019,7 @@ void DrawStatusBord();
 void DrawStatusBord() {
     // Draws a slot's new picture, if one is due, before the board's anchor applies to anything.
     PortQuickLoadoutPrepare();
-    gfx::UiAnchorScope anchor(gfx::UiAnchor::Side(-1, -1, true));
+    gfx::UiAnchorScope anchor(gfx::UiAnchor::Hud(-1, -1, true));
 
     float rate = NAN;
     int   chara = 0;

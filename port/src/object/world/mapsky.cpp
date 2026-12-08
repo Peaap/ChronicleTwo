@@ -1,5 +1,6 @@
 // clang-format off
 #include "platform/native_config.hpp"
+#include "asset_directory.hpp"
 #include "memory/tracked_copy.hpp"
 // clang-format on
 

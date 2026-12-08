@@ -1,0 +1,69 @@
+#pragma once
+
+namespace desktop_ui {
+
+enum class QuitResult { Pass, Consumed, Quit };
+
+struct QuitDialog {
+    bool visible = false;
+    bool open = false;
+    bool quit_selected = false;
+    bool draining = false;
+
+    QuitResult Step(bool enabled, bool released, bool request, bool confirm, bool cancel,
+                    int direction = 0, int clicked_choice = -1) {
+        visible = enabled;
+        if (!enabled) {
+            open = quit_selected = draining = false;
+            return QuitResult::Pass;
+        }
+        if (draining) {
+            draining = !released;
+            return QuitResult::Consumed;
+        }
+        if (!open) {
+            if (!request) {
+                return QuitResult::Pass;
+            }
+            open = true;
+            quit_selected = false;
+            return QuitResult::Consumed;
+        }
+        if (cancel) {
+            open = false;
+            draining = true;
+            return QuitResult::Consumed;
+        }
+        if (direction != 0) {
+            quit_selected = direction > 0;
+        }
+        if (clicked_choice >= 0) {
+            quit_selected = clicked_choice == 1;
+            confirm = true;
+        }
+        if (confirm) {
+            if (quit_selected) {
+                return QuitResult::Quit;
+            }
+            open = false;
+            draining = true;
+        }
+        return QuitResult::Consumed;
+    }
+};
+
+enum class SaveResult { None, Saved, Failed };
+
+struct SaveNotice {
+    SaveResult result = SaveResult::None;
+    double until = 0;
+
+    void Complete(bool success, double now) {
+        result = success ? SaveResult::Saved : SaveResult::Failed;
+        until = now + (success ? 3.0 : 8.0);
+    }
+
+    SaveResult At(double now) const { return now < until ? result : SaveResult::None; }
+};
+
+} // namespace desktop_ui

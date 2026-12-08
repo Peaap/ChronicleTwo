@@ -28,7 +28,7 @@
 
 namespace {
 
-// Loads a floor with game.more_monsters set as given, in an isolated save root.
+// Loads a floor at Normal or +50% density in an isolated save root.
 class MonsterMemory : public testing::TestWithParam<bool> {
 protected:
     void SetUp() override {
@@ -36,7 +36,7 @@ protected:
         // config.json sits beside the save root, so each test process owns the one it writes.
         PathsSetSaveRoot(root / "save");
         Config config;
-        config.more_monsters = GetParam();
+        config.monster_density = GetParam() ? MonsterDensity::ExtraHalf : MonsterDensity::Normal;
         ASSERT_TRUE(ConfigChange(config));
         ASSERT_TRUE(ConfigSave());
         ASSERT_TRUE(std::filesystem::exists(root / "config.json"));
@@ -188,6 +188,16 @@ TEST_P(MonsterMemory, ModelCopySizesItsSlotBeforeAllocatingScriptStacks) {
     int second_capacity = 0;
     copy_model(768, second_capacity);
     EXPECT_GT(second_capacity, first_capacity);
+
+    // A bomb or summoned enemy may reuse a slot that previously held a larger model.
+    slot.stReset();
+    int small_reuse_capacity = 0;
+    copy_model(512, small_reuse_capacity);
+    slot.stReset();
+    int medium_reuse_capacity = 0;
+    copy_model(640, medium_reuse_capacity);
+    EXPECT_EQ(small_reuse_capacity, second_capacity);
+    EXPECT_EQ(medium_reuse_capacity, second_capacity);
 }
 
 INSTANTIATE_TEST_SUITE_P(MoreMonsters, MonsterMemory, testing::Bool(),

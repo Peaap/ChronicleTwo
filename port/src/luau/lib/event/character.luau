@@ -499,12 +499,13 @@ function character.turn_to_angle(character_slot: any, target_angle: f32)
 	end
 	frame = 0.0
 	frame_count = 10.0
-	while frame <= frame_count do
-		blended_rotation = calc.interpolate(0.0, turn_angle, frame, frame_count)
+	local step = vm.step_fraction()
+	while frame < frame_count + 1.0 do
+		blended_rotation = calc.interpolate(0.0, turn_angle, math.min(frame, frame_count), frame_count)
 		blended_rotation = vm.f32(blended_rotation + start_rotation)
 		event.set_object_handle_rotation(0, 0.0, blended_rotation, 0.0)
-		frame = vm.f32(frame + 1.0)
-		vm.wait(1)
+		frame += step
+		vm.wait(1, true)
 	end
 	event.set_object_handle_rotation(0, 0.0, target_angle, 0.0)
 end
@@ -573,14 +574,15 @@ function character.turn_to_rotation(character_slot: any, target_rotation: f32)
 	end
 	frame = 0.0
 	frame_count = vm.f32(calc.absolute(rotation_delta) * 8.0)
-	while frame < frame_count do
-		rotation_y = calc.interpolate(0.0, rotation_delta, frame, frame_count)
+	local step = vm.step_fraction()
+	while frame < math.ceil(frame_count) do
+		rotation_y = calc.interpolate(0.0, rotation_delta, math.min(frame, frame_count), frame_count)
 		rotation_y = vm.f32(rotation_y + start_rotation)
 		event.set_character_rotation(character_slot, 0.0, rotation_y, 0.0)
-		frame = vm.f32(frame + 1.0)
-		vm.wait(1)
+		frame += step
+		vm.wait(1, true)
 	end
-	event.get_character_rotation(character_slot, 0.0, target_rotation, 0.0)
+	event.set_character_rotation(character_slot, 0.0, target_rotation, 0.0)
 	event.set_character_motion(character_slot, "立ち")
 end
 

@@ -18,7 +18,8 @@ function script.on_start()
 	local position_x: f32 = 0
 	local position_y: f32 = 0
 	local position_z: f32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	do
 		local out1, out2, out3 = effect.get_first_work_vector()
 		position_x = out1 or position_x
@@ -32,8 +33,8 @@ function script.on_start()
 	effect.set_effect_character_scale(1.5, 1.5, 1.5)
 	frame = 0
 	while frame < 20 do
-		frame = frame + 1
-		vm.wait()
+		frame += step
+		vm.wait(nil, true)
 	end
 end
 

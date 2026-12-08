@@ -1,8 +1,11 @@
 #include "common.h"
 #include "mw_runtime.h"
+#include "platform/event_clock.hpp"
+#include "platform/replay_timing.hpp"
 
 #include <libcdvd.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -65,6 +68,7 @@
 #include "mglib.hpp"
 #include "monster.hpp"
 #include "movie.hpp"
+#include "video/movie_playback.hpp"
 #include "nameregi.hpp"
 #include "nd_meswin.hpp"
 #include "nowload.hpp"
@@ -2374,7 +2378,7 @@ void CRaster::Initialize() {
     speed = 0.0f;
     pitch_step = 0.0f;
     pitch = 0.0f;
-    unk_20 = 0;
+    draw_phase = 0.0f;
     phase = 0.0f;
     frames = -1;
     frame = 0;
@@ -2472,17 +2476,17 @@ void CRaster::StopRaster(float target_amplitude, float target_speed, float targe
     state = RASTER_OFF;
 }
 
-void CRaster::StepRaster() {
+void CRaster::StepRaster(float elapsed) {
     switch (state) {
         case RASTER_START:
         case RASTER_STOP:
-            amplitude += amplitude_step;
+            amplitude += amplitude_step * elapsed;
 
             if (amplitude < 0.0f) {
                 amplitude = 0.0f;
             }
 
-            speed += speed_step;
+            speed += speed_step * elapsed;
 
             if (speed > PI) {
                 speed = PI;
@@ -2492,7 +2496,7 @@ void CRaster::StepRaster() {
                 speed = 0.0f;
             }
 
-            pitch += pitch_step;
+            pitch += pitch_step * elapsed;
 
             if (pitch > PI) {
                 pitch = PI;
@@ -2502,7 +2506,7 @@ void CRaster::StepRaster() {
                 pitch = 0.0f;
             }
 
-            frame++;
+            frame += elapsed;
 
             if (frame >= this->frames) {
                 frame = 0;
@@ -2521,6 +2525,10 @@ void CRaster::StepRaster() {
         case RASTER_ON:
         case RASTER_OFF:
             break;
+    }
+    draw_phase = phase;
+    if (state != RASTER_OFF) {
+        phase = mgAngleLimit(phase + speed * elapsed);
     }
 }
 
@@ -2542,7 +2550,7 @@ void CRaster::DrawRaster() {
         prim.AlphaBlendEnable(0);
         prim.ZMask(MG_Z_MASK_MASKED);
         prim.TextureMapEnable(1);
-        current_phase = phase;
+        current_phase = draw_phase;
         prim.Begin(MG_PRIM_SPRITE);
         prim.Texture(&screen);
         prim.Color(0x80, 0x80, 0x80, 0x80);
@@ -2574,8 +2582,6 @@ void CRaster::DrawRaster() {
         }
 
         prim.End();
-        phase += speed;
-        phase = mgAngleLimit(phase);
     }
 }
 
@@ -2591,10 +2597,20 @@ void CScreenEffect::Initialize() {
     mono_flash_interval = 0;
     mono_flash_frame = 0;
     mono_flash_no = 0;
+    mono_flash_draw_no = 0;
 }
 
-void CScreenEffect::Step() {
-    raster.StepRaster();
+void CScreenEffect::Step(float elapsed) {
+    raster.StepRaster(elapsed);
+    if (mono_flash != 0 && !LiveCaptureImage(mono_flash_texture[0], mono_flash_image[0]).empty() &&
+        !LiveCaptureImage(mono_flash_texture[1], mono_flash_image[1]).empty()) {
+        mono_flash_draw_no = mono_flash_no;
+        mono_flash_frame += elapsed;
+        if (mono_flash_frame >= mono_flash_interval) {
+            mono_flash_no ^= 1;
+            mono_flash_frame -= mono_flash_interval;
+        }
+    }
 }
 
 void CScreenEffect::Draw() {
@@ -2622,7 +2638,8 @@ void CScreenEffect::Draw() {
     if (mono_flash != 0) {
         if (!LiveCaptureImage(mono_flash_texture[0], mono_flash_image[0]).empty() &&
             !LiveCaptureImage(mono_flash_texture[1], mono_flash_image[1]).empty()) {
-            manager->ReloadTexture(mono_flash_texture[mono_flash_no]->block, (sceVif1Packet *) nullptr);
+            mgCTexture *texture = mono_flash_texture[mono_flash_draw_no];
+            manager->ReloadTexture(texture->block, (sceVif1Packet *) nullptr);
             mgCDrawPrim flash;
             flash.Initialize(nullptr, nullptr);
             flash.DepthTestEnable(0);
@@ -2631,19 +2648,13 @@ void CScreenEffect::Draw() {
             flash.ZMask(MG_Z_MASK_MASKED);
             flash.TextureMapEnable(1);
             flash.Begin(MG_PRIM_SPRITE);
-            flash.Texture(mono_flash_texture[mono_flash_no]);
+            flash.Texture(texture);
             flash.Color(0x80, 0x80, 0x80, 0x80);
             flash.TextureCrd(0, 0);
             flash.Vertex(-1, -1, 0);
             flash.TextureCrd(mgScreenWidth, mgScreenHeight);
             flash.Vertex(mgScreenWidth, mgScreenHeight, 0);
             flash.End();
-            mono_flash_frame++;
-
-            if (mono_flash_frame >= mono_flash_interval) {
-                mono_flash_no = ((mono_flash_no != 0) ^ 1) & 0xFF;
-                mono_flash_frame = 0;
-            }
         }
     }
 
@@ -2774,9 +2785,10 @@ void CScreenEffect::SetMonoFlashFlag(int enabled, int interval) {
         mono_flash = 0;
     }
 
-    mono_flash_interval = interval;
+    mono_flash_interval = std::max(1, interval);
     mono_flash_frame = 0;
     mono_flash_no = 0;
+    mono_flash_draw_no = 0;
 }
 
 void InitWorldCoord() {
@@ -3039,21 +3051,30 @@ void EdEventInit() {
     EventScreenEffect.Initialize();
 }
 
+void EventTimeStep() {
+    if (EdEventInfo.stopwatch_start != 0 && EdEventInfo.stopwatch_style == EVENT_STOPWATCH_STYLE_COUNTDOWN) {
+        const auto fields = std::llround(native60::SimulationStepSeconds() / native60::FieldSeconds);
+        EdEventInfo.stopwatch_limit = std::max<s64>(0, EdEventInfo.stopwatch_limit - fields);
+    }
+}
+
 void EventTimeDraw() {
     int        digit[10];
     int        glyph[32];
     CSaveData *save_data = GetSaveData();
 
     if (save_data != nullptr && EdEventInfo.stopwatch_start != 0) {
-        u64 elapsed = {};
-
+        const gfx::UiAnchorScope hud(gfx::UiAnchor::Hud());
+        u64 elapsed;
         if (EdEventInfo.stopwatch_style == EVENT_STOPWATCH_STYLE_COUNTDOWN) {
-            elapsed = EdEventInfo.stopwatch_limit - 2;
-            EdEventInfo.stopwatch_limit = elapsed;
-        } else if (EdEventInfo.stopwatch_limit != 0) {
-            elapsed = EdEventInfo.stopwatch_limit - (PAL_TIMING(save_data->play_time - EdEventInfo.stopwatch_start, (save_data->play_time - EdEventInfo.stopwatch_start) * 6 / 5));
+            elapsed = static_cast<u64>(std::max<s64>(0, EdEventInfo.stopwatch_limit));
         } else {
-            elapsed = PAL_TIMING(save_data->play_time - EdEventInfo.stopwatch_start, (save_data->play_time - EdEventInfo.stopwatch_start) * 6 / 5);
+            const u64 age = save_data->play_time - std::min<u64>(save_data->play_time, EdEventInfo.stopwatch_start);
+            elapsed = PAL_TIMING(age, age * 6 / 5);
+            if (EdEventInfo.stopwatch_limit > 0) {
+                const auto limit = static_cast<u64>(EdEventInfo.stopwatch_limit);
+                elapsed = limit - std::min(limit, elapsed);
+            }
         }
 
         if (0x57E40 <= elapsed) {
@@ -3395,7 +3416,6 @@ int EdEventFinish() {
 
 int EdEventStep() {
     int seq_no = {};
-    int hit_no = {};
 
     mgSetProjection(EdEventInfo.projection);
 
@@ -3409,22 +3429,26 @@ int EdEventStep() {
         sphida->Step();
     }
 
-    for (hit_no = 0; hit_no < EVENT_HIT_EFFECT_NUM; hit_no++) {
-        HitEffect[hit_no].Step();
-    }
+    EdEventStepVisuals();
+    ReadBG();
+    return true;
+}
 
+void EdEventStepVisuals() {
+    const bool inside_tick = event_clock::inside_tick;
+    event_clock::inside_tick = false;
+    for (auto &effect : HitEffect) {
+        effect.Step();
+    }
     if (auto *effect = GetSwordEffect()) {
-        effect->CreatPointList();
         effect->Step();
+        effect->CreatPointList();
     }
-
+    EventScreenEffect.Step(event_clock::StepFraction());
     if (auto *manager = GetEventEffectScript()) {
         manager->Step();
     }
-
-    EventScreenEffect.Step();
-    ReadBG();
-    return true;
+    event_clock::inside_tick = inside_tick;
 }
 
 void InitDramaScene() {
@@ -3628,7 +3652,7 @@ static int _GET_PADDOWN(dc2::script::RunArguments stack, int arg_count) {
         return false;
     }
 
-    SetStack(stack, GamePad__2.GetPadDown());
+    SetStack(stack, EventButtonsDown());
     return true;
 }
 
@@ -3642,7 +3666,7 @@ static int _GET_PADUP(dc2::script::RunArguments stack, int arg_count) {
         return false;
     }
 
-    SetStack(stack, GamePad__2.GetPadUp());
+    SetStack(stack, EventButtonsUp());
     return true;
 }
 
@@ -4528,6 +4552,9 @@ static int _SET_TB_STATUS(dc2::script::RunArguments stack) {
  *
  */
 static int _SET_TB_ANGLE(dc2::script::RunArguments stack) {
+    if (EventScene == nullptr) {
+        return false;
+    }
     DNG_BATTLE_AREA *area = &EventScene->battle_area;
 
     if (area == nullptr) {
@@ -4540,15 +4567,12 @@ static int _SET_TB_ANGLE(dc2::script::RunArguments stack) {
         return false;
     }
 
-    int           near_box = manager->near_box;
-    int           box_no = near_box;
-    CTreasureBox *box = &manager->box[box_no];
-
-    if (box == nullptr) {
+    const int box_no = manager->near_box;
+    if (box_no < 0 || box_no >= TREASURE_BOX_MAX) {
         return false;
     }
 
-    box->lid_open = dc2::script::RunFloat(stack);
+    manager->box[box_no].lid_open = dc2::script::RunFloat(stack);
     return true;
 }
 
@@ -4697,7 +4721,7 @@ int PlayEventMovie(std::string_view name) {
     int         font_block = {};
     mgCTexture *movie_texture = {};
     int         movie_block = {};
-    int         frame = {};
+    bool        first_frame = true;
 
     if (EventScene == nullptr || EventScene->event_texb_num <= 0) {
         return false;
@@ -4745,12 +4769,11 @@ int PlayEventMovie(std::string_view name) {
         }
     }
 
-    frame = 0;
-
     while (true) {
-        if (frame != 0) {
+        if (!first_frame) {
             mgBeginFrame(nullptr);
         }
+        first_frame = false;
 
         GamePad__2.UpDate();
 
@@ -4816,8 +4839,9 @@ int PlayEventMovie(std::string_view name) {
                 int         x{};
                 int         y{};
 
+                const auto caption_frame = MoviePortCaptionFrame();
                 for (i = 0; i < EVENT_CAPTION_NUM; i++) {
-                    const auto elapsed = static_cast<std::int64_t>(frame) - EdEventInfo.caption_start[i];
+                    const auto elapsed = caption_frame - EdEventInfo.caption_start[i];
                     if (elapsed >= 0 && elapsed <= static_cast<std::int64_t>(EdEventInfo.caption_frames[i])) {
                         std::string line(dc2::text::View(EdEventInfo.caption_text[i]));
                         font.CalcDrawWH(line.data(), &caption_width, &caption_height);
@@ -4837,7 +4861,6 @@ int PlayEventMovie(std::string_view name) {
         }
 
         mgEndFrame(nullptr);
-        frame++;
     }
 }
 
@@ -7524,47 +7547,26 @@ static int _GET_ITEM_NUM(dc2::script::RunArguments stack, int argc) {
  */
 static int _CHECK_BUTTON(dc2::script::RunArguments stack) {
     int button = dc2::script::RunInteger(stack++);
-    int pressed = 0;
-    int pad_down = GamePad__2.GetPadDown();
+    int mask = 0;
 
     switch (button) {
         case EVENT_BUTTON_CANCEL:
-            if (LanguageCode == LANG_JAPANESE) {
-                if (pad_down & PAD_CROSS) {
-                    pressed = 1;
-                }
-            } else if (pad_down & PAD_CIRCLE) {
-                pressed = 1;
-            }
-
+            mask = LanguageCode == LANG_JAPANESE ? PAD_CROSS : PAD_CIRCLE;
             break;
         case EVENT_BUTTON_CONFIRM:
-            if (LanguageCode == LANG_JAPANESE) {
-                if (pad_down & PAD_CIRCLE) {
-                    pressed = 1;
-                }
-            } else if (pad_down & PAD_CROSS) {
-                pressed = 1;
-            }
-
+            mask = LanguageCode == LANG_JAPANESE ? PAD_CIRCLE : PAD_CROSS;
             break;
         case EVENT_BUTTON_SQUARE:
-            if (pad_down & PAD_SQUARE) {
-                pressed = 1;
-            }
-
+            mask = PAD_SQUARE;
             break;
         case EVENT_BUTTON_SELECT:
-            if (pad_down & PAD_SELECT) {
-                pressed = 1;
-            }
-
+            mask = PAD_SELECT;
             break;
         default:
             return false;
     }
 
-    SetStack(stack, pressed);
+    SetStack(stack, EventButtonsDown(mask) != 0 ? 1 : 0);
     return true;
 }
 
@@ -15538,6 +15540,10 @@ static int _SPHIDA_SET_BALL_POS(dc2::script::RunArguments stack) {
     }
 
     sceVu0CopyVector(sphida->ball_pos, pos);
+    if (replay_timing::Scenario().starts_with("spheda")) {
+        std::fprintf(stderr, "timing spheda-ball %d %.6f %.6f %.6f %d\n", replay_timing::Elapsed(),
+                     pos[0], pos[1], pos[2], sphida->ball_col);
+    }
     return true;
 }
 
@@ -15644,6 +15650,9 @@ static int _SPHIDA_SET_PAR_COUNT(dc2::script::RunArguments stack) {
     }
 
     if (DebugFlag == 0) {
+        if (replay_timing::Scenario().starts_with("spheda")) {
+            std::fprintf(stderr, "timing spheda-par %d %d %d\n", replay_timing::Elapsed(), sphida->par_count, par_count);
+        }
         sphida->par_count = par_count;
     }
 
@@ -16107,6 +16116,12 @@ static int _SPHIDA_SET_SCORE(dc2::script::RunArguments stack) {
     int slot = dc2::script::RunInteger(stack++);
     int score = dc2::script::RunInteger(stack);
     sphida_data->SetHorlScore(score, slot);
+    if (replay_timing::Scenario().starts_with("spheda")) {
+        const int hole = slot == -1 ? sphida_data->GetNowHorl() : slot;
+        if (hole >= 0 && hole < SPHIDA_HOLE_MAX) {
+            std::fprintf(stderr, "timing spheda-score %d %d %d\n", replay_timing::Elapsed(), hole, sphida_data->GetHorlScore(hole));
+        }
+    }
     return true;
 }
 
@@ -16628,6 +16643,7 @@ static int _GET_PARTS_ORIGIN(dc2::script::RunArguments stack) {
  */
 static int _CTRLC_STEP(dc2::script::RunArguments, int) {
     CCameraControl *camera = GetCamera();
+    const event_clock::ScopedCameraStep step(native60::StepFraction());
     camera->Step(1);
     return true;
 }
@@ -16699,6 +16715,7 @@ static int _CTRLC_MOVE_CAMERA(dc2::script::RunArguments stack) {
         return false;
     }
 
+    const event_clock::ScopedCameraStep step(native60::StepFraction());
     camera->MoveCamera(&PadCtrl, chara_pos, polys, poly_count);
     return true;
 }
@@ -17399,7 +17416,7 @@ static int _DNG_GET_TIMER(dc2::script::RunArguments stack) {
         return false;
     }
 
-    SetStack(stack, dng_scene->timer);
+    SetStack(stack, static_cast<int>(dng_scene->timer));
     return true;
 }
 
@@ -17769,7 +17786,7 @@ static int _CHK_PAD_CTRL(dc2::script::RunArguments stack, int argc) {
     }
 
     int button = dc2::script::RunInteger(stack++);
-    SetStack(stack, PadCtrl.Btn(button));
+    SetStack(stack, EventPadButtonState(button));
     return true;
 }
 

@@ -355,21 +355,22 @@ local function play_train_rock_scene()
 		train_acceleration_z = 0.0
 		frame_counter = 0
 		while frame_counter < 240 do
+			local elapsed = vm.step_fraction()
 			event.set_object_sequence_position(4, train_x, train_y, train_z)
 			event.set_camera_sequence_look_at(train_x, train_y + 50.0, train_z)
-			train_x = vm.f32(train_x + train_velocity_x)
-			train_velocity_x = vm.f32(train_velocity_x + train_acceleration_x)
-			train_y = vm.f32(train_y + train_velocity_y)
-			train_velocity_y = vm.f32(train_velocity_y + train_acceleration_y)
-			train_z = vm.f32(train_z + train_velocity_z)
-			train_velocity_z = vm.f32(train_velocity_z + train_acceleration_z)
-			frame_counter = frame_counter + 1
+			train_x = vm.f32(train_x + elapsed * (train_velocity_x + 0.5 * (elapsed - 1) * train_acceleration_x))
+			train_velocity_x = vm.f32(train_velocity_x + elapsed * train_acceleration_x)
+			train_y = vm.f32(train_y + elapsed * (train_velocity_y + 0.5 * (elapsed - 1) * train_acceleration_y))
+			train_velocity_y = vm.f32(train_velocity_y + elapsed * train_acceleration_y)
+			train_z = vm.f32(train_z + elapsed * (train_velocity_z + 0.5 * (elapsed - 1) * train_acceleration_z))
+			train_velocity_z = vm.f32(train_velocity_z + elapsed * train_acceleration_z)
+			frame_counter = frame_counter + vm.step_fraction()
 			if frame_counter == 210 then
 				event.fade_out_music(30)
 				event.fade_out_screen(30)
 			end
 			step = 19
-			vm.wait(19)
+			vm.wait(19, true)
 		end
 	end, function(received: { any }): boolean
 		if step <= 1 then

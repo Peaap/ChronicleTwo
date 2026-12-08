@@ -22,7 +22,7 @@ function script.loop()
 	monster.create_effect_1("足水パシャ")
 	monster.set_effect_first_vector(-1, 0.0, 50.0, 0.0)
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 

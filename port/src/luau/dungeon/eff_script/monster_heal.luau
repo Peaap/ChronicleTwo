@@ -1,7 +1,7 @@
 --!strict
 --- Shows the healing effect on a character.
 
-local vm = require("@lib/vm")
+local timing = require("@lib/effect/timing")
 
 local script = {}
 
@@ -29,7 +29,7 @@ function script.on_start()
 			position_z = out3 or position_z
 		end
 		effect.set_effect_character_position(position_x, position_y, position_z)
-		vm.wait()
+		timing.wait_frames(1)
 	end
 end
 

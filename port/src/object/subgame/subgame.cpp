@@ -201,6 +201,8 @@ int sgExitSubGame() {
             result = sgExitFishing(&GameInfo);
             break;
         case SUBGAME_GYORACE:
+            result = sgExitGyoRace(&GameInfo);
+            break;
         case SUBGAME_BUGGY:
         case SUBGAME_UNUSED:
             break;

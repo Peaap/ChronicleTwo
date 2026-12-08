@@ -1,9 +1,11 @@
 #include "common.h"
 #include "mw_runtime.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <random>
 
 #include "actionchara.hpp"
 #include "cameracontrol.hpp"
@@ -16,6 +18,7 @@
 #include "log/game_output.hpp"
 #include "mainloop.hpp"
 #include "maintex.hpp"
+#include "map.hpp"
 #include "mapparts.hpp"
 #include "mdslist.hpp"
 #include "menuaqua.hpp"
@@ -30,6 +33,9 @@
 #include "nd_meswin.hpp"
 #include "object.hpp"
 #include "padcontrol.hpp"
+#include "platform/event_clock.hpp"
+#include "platform/config.hpp"
+#include "platform/replay_timing.hpp"
 #include "scene.hpp"
 #include "scenesnd.hpp"
 #include "snd_mngr.hpp"
@@ -37,7 +43,24 @@
 #include "subgame.hpp"
 #include "sysmes.hpp"
 #include "text/bounded.hpp"
+#include "text/lettering.hpp"
 #include "userdata.hpp"
+
+namespace {
+constexpr float kInsideLaneRadius = 190.0f;
+constexpr float kLaneSpacing = 14.0f;
+// Measured against the inner and outer walls of i03h05 at swimming depth.
+constexpr float kCourseStraightHalfLength = 340.0f;
+constexpr float kInnerWallRadius = 173.0f;
+constexpr float kOuterWallRadius = 275.0f;
+constexpr float kWallClearancePerScale = 17.0f;
+
+float RaceLaneRadius(float lane, float scale) {
+    const float clearance = kWallClearancePerScale * scale;
+    const float lane_radius = kInsideLaneRadius + kLaneSpacing * std::clamp(lane, 0.0f, float(GR_FISH_MAX - 1));
+    return std::clamp(lane_radius, kInnerWallRadius + clearance, kOuterWallRadius - clearance);
+}
+}
 
 /**
  *
@@ -160,7 +183,7 @@ float race_cnt;
  * Frame counter for the current race stage.
  *
  */
-int race_proc_cnt;
+float race_proc_cnt;
 
 /**
  *
@@ -237,7 +260,7 @@ static int effect_cnt;
  * Frames remaining before race commentary can advance.
  *
  */
-static int mes_count;
+static float mes_count;
 
 /**
  *
@@ -357,6 +380,8 @@ static CGameDataUsed *game_data[GR_FISH_MAX];
  *
  */
 static float old_ambient[4];
+static int previous_camera;
+static int race_fields;
 
 /**
  *
@@ -371,6 +396,20 @@ int sgInitGyoRace(SubGameInfo *info) {
     }
     mgCTextureManager *textures = {};
     CScene            *scene = info->scene;
+    const bool timing_replay = replay_timing::Scenario() == "fish-race";
+    std::minstd_rand fixture_random(1234);
+    std::uniform_real_distribution<float> unit_random(0.0f, 1.0f);
+    const auto random = [&] { return timing_replay ? unit_random(fixture_random) : mgRnd(); };
+    if (!OmakeFlag && !timing_replay && GetGyoRaceFish() == nullptr) {
+        return 0;
+    }
+    int camera_slot = 0;
+    while (camera_slot < scene->camera_num && scene->GetSceneCamera(camera_slot)->status != 0) {
+        ++camera_slot;
+    }
+    if (camera_slot == scene->camera_num) {
+        return 0;
+    }
     scene->AssignStack(5);
     mgCMemory *memory = scene->GetStack(5);
     if (memory == nullptr || memory->lock != 0) {
@@ -394,7 +433,10 @@ int sgInitGyoRace(SubGameInfo *info) {
     gyore_snd_id = sndLoadSound(SND_PORT_ENEMY, reinterpret_cast<unsigned int *>(buffer), memory);
     ChangeDir("/sg/gyo/");
     CGyoraceFishData fish_data{};
-    fish_data.LoadData(memory, buffer);
+    if (!fish_data.LoadData(memory, buffer)) {
+        ChangeDir(nullptr);
+        return 0;
+    }
     u_long128 *texture_buffer = BuffTextureData.stack;
     char       path[0x100];
     std::snprintf(path, sizeof(path), "gyore%d.mes", LanguageCode);
@@ -423,8 +465,10 @@ int sgInitGyoRace(SubGameInfo *info) {
     race_mode = GYORACE_MODE_READY;
     hero_no = 0;
     race_cnt = 0.0f;
+    race_fields = 0;
     race_proc_cnt = 75;
     old_cam_no = -1;
+    water_cam = false;
     mgGetAmbient(old_ambient);
     win_alpha = 128.0f;
     jyunkai_flg = false;
@@ -459,7 +503,7 @@ int sgInitGyoRace(SubGameInfo *info) {
             *item = race_fish;
 
             if (*item == nullptr) {
-                chosen[chosen_num] = race_rank[1] * 18 + static_cast<int>(17.0f * mgRnd());
+                chosen[chosen_num] = race_rank[1] * 18 + static_cast<int>(17.0f * random());
 
                 do {
                     int selection = {};
@@ -474,7 +518,7 @@ int sgInitGyoRace(SubGameInfo *info) {
                         break;
                     }
 
-                    chosen[chosen_num] = race_rank[1] * 18 + static_cast<int>(17.0f * mgRnd());
+                    chosen[chosen_num] = race_rank[1] * 18 + static_cast<int>(17.0f * random());
                 } while (1);
 
                 *item = fish_data.GetRaceFish(race_rank[0], chosen[chosen_num]);
@@ -482,9 +526,12 @@ int sgInitGyoRace(SubGameInfo *info) {
             }
         } else if (fish == 0) {
             game_data[fish] = GetGyoRaceFish();
+            if (timing_replay && game_data[fish] == nullptr) {
+                game_data[fish] = fish_data.GetRaceFish(race_rank[0], 0);
+            }
         } else {
             int selection = {};
-            chosen[chosen_num] = race_rank[1] * 18 + static_cast<int>(17.0f * mgRnd());
+            chosen[chosen_num] = race_rank[1] * 18 + static_cast<int>(17.0f * random());
 
             do {
                 for (selection = 0; selection < chosen_num; selection++) {
@@ -497,7 +544,7 @@ int sgInitGyoRace(SubGameInfo *info) {
                     break;
                 }
 
-                chosen[chosen_num] = race_rank[1] * 18 + static_cast<int>(17.0f * mgRnd());
+                chosen[chosen_num] = race_rank[1] * 18 + static_cast<int>(17.0f * random());
             } while (1);
 
             selection = chosen[chosen_num];
@@ -507,6 +554,10 @@ int sgInitGyoRace(SubGameInfo *info) {
             fish_inf[fish].fish_no = selection;
         }
 
+        if (game_data[fish] == nullptr) {
+            ChangeDir(nullptr);
+            return 0;
+        }
         fish++;
     } while (fish < GR_FISH_MAX);
 
@@ -533,7 +584,7 @@ int sgInitGyoRace(SubGameInfo *info) {
     int lane = 0;
 
     if (OmakeFlag == 0) {
-        lane = static_cast<int>(6.0f * mgRnd());
+        lane = static_cast<int>(6.0f * random());
 
         if (lane > GR_FISH_MAX - 1) {
             lane = GR_FISH_MAX - 1;
@@ -556,7 +607,7 @@ int sgInitGyoRace(SubGameInfo *info) {
         } else if (OmakeFlag != 0) {
             RaceInfo.fish[racer].tactics = GetOmakeGyoracerTactics(racer);
         } else {
-            RaceInfo.fish[racer].tactics = static_cast<int>(6.0f * mgRnd());
+            RaceInfo.fish[racer].tactics = static_cast<int>(6.0f * random());
 
             if (RaceInfo.fish[racer].tactics > 5) {
                 RaceInfo.fish[racer].tactics = 5;
@@ -622,7 +673,7 @@ int sgInitGyoRace(SubGameInfo *info) {
         item = &game_data[fish_index];
         int kind = (*item)->item_no - FISH_ITEM_BOUBOU;
 
-        if (kind < 0) {
+        if (kind < 0 || kind >= GR_FISH_KIND_NUM) {
             kind = GR_FISH_KIND_NUM - 1;
         }
 
@@ -636,24 +687,31 @@ int sgInitGyoRace(SubGameInfo *info) {
         state->second_lap = 0;
         state->lap_start = 0.0f;
         state->time = 0.0f;
+        state->lap_time[0] = 0.0f;
+        state->lap_time[1] = 0.0f;
         state->rank = 1;
         int *character_no = &state->chara_no;
         scene->LoadChara(state->chara_no, reinterpret_cast<unsigned int *>(buffer), "info", memory, memory, memory, CharaTexb, 0);
         scene->SetActive(SCENE_DATA_CHARA, *character_no);
         scene->SetCharaTexb(*character_no, CharaTexb);
         CCharacter2  *character = scene->GetCharacter(*character_no);
+        if (character == nullptr) {
+            ChangeDir(nullptr);
+            return 0;
+        }
         sceVu0FVECTOR position = {0.0f, -15.0f, 0.0f, 1.0f};
-        position[0] = 190.0f + 15.0f * static_cast<float>(progress->lane);
         position[2] = character->body_height / 4.0f;
         sceVu0FVECTOR   rotation = {0.0f, PI, 0.0f, 1.0f};
         BREEDFISH_USED *data = &(*item)->data.fish;
         CDataBreedFish *breed = GetBreedFishInfoData((*item)->item_no);
-        float           scale = static_cast<float>(data->size) / breed->size;
+        float           scale = breed != nullptr && breed->size > 0 ? static_cast<float>(data->size) / breed->size : 1.0f;
 
         if (!(scale <= 2.0f)) {
             scale = 2.0f;
         }
 
+        scale = std::max(0.0f, scale);
+        position[0] = RaceLaneRadius(static_cast<float>(progress->lane), scale);
         character->SetScale(scale, scale, scale);
         character->SetRotation(rotation);
         character->SetPosition(position);
@@ -685,10 +743,10 @@ int sgInitGyoRace(SubGameInfo *info) {
         ChangeDir(nullptr);
     }
 
-    camera_id = scene->AssignCamera(-1, &camera0, nullptr);
-    int id = camera_id;
-    scene->before_camera = scene->active_camera;
-    scene->active_camera = id;
+    previous_camera = scene->active_camera;
+    camera_id = scene->AssignCamera(camera_slot, &camera0, nullptr);
+    scene->before_camera = previous_camera;
+    scene->active_camera = camera_id;
     camera0.SetPos(225.0f, 38.0f, 168.0f);
     camera0.SetNextPos(225.0f, 38.0f, 168.0f);
     camera0.SetSpeed(0.0f, 0.0f);
@@ -699,8 +757,6 @@ int sgInitGyoRace(SubGameInfo *info) {
     scene->fade.FadeIn(30);
     return 1;
 }
-
-int sgLoopGyoRace(SubGameInfo *info);
 
 void AutoCam(SubGameInfo *info) {
     CScene      *scene = info->scene;
@@ -721,6 +777,8 @@ void AutoCam(SubGameInfo *info) {
 
         camera++;
     } while (camera < 5);
+
+    water_cam = cam_pos[cam_no][1] < 0.0f;
 
     if (old_cam_no != cam_no) {
         if (cam_pos[cam_no][1] < 0.0f) {
@@ -769,7 +827,6 @@ int sgCharaDrawGyoRace(SubGameInfo *info) {
         effect = &battle_effect[j];
 
         if (effect != nullptr) {
-            effect->Step();
             effect->Draw();
         }
 
@@ -803,7 +860,7 @@ static void DivSpriteScreen(mgCDrawPrim &prim) {
     int origin[4] = {mgScreenOffx << 4, mgScreenOffy << 4, 0, 0};
     screen_width = mgScreenWidth;
     int screen_height = mgScreenHeight;
-    strip_height = screen_height / 48;
+    strip_height = std::max(1, screen_height / 48);
     float step[4] = {0, 0, 0, 1};
     step[1] = static_cast<float>((strip_height / 3) << 4);
     float matrix[4][4];
@@ -846,12 +903,6 @@ static void DivSpriteScreen(mgCDrawPrim &prim) {
         x16 += width16;
     }
 
-    ras_off_1762 += 0.0004363323f;
-
-    if (!(ras_off_1762 <= TWO_PI)) {
-        ras_off_1762 = -TWO_PI;
-    }
-
     prim.EndPrim2();
 }
 
@@ -881,6 +932,93 @@ int sgEffectDrawGyoRace(SubGameInfo *info) {
     return 0;
 }
 
+namespace {
+constexpr dc2::text::LetteringStyle kRaceHudFont{
+    .typeface = dc2::font::Typeface::Board, .rim = 0.5f, .shadow_x = 0.4f, .shadow_y = 0.5f,
+    .shadow_floor = 0.8f, .fill = 245.0f, .dark = {14.0f, 22.0f, 34.0f},
+};
+
+bool DrawRaceHudPanel(mgCTexture *texture) {
+    constexpr std::string_view captions[][3] = {
+        {"position", "LAP 1:", "LAP 2:"}, {"position", "LAP 1:", "LAP 2:"},
+        {"Position", "TOUR 1 :", "TOUR 2 :"}, {"Platz", "RUNDE 1:", "RUNDE 2:"},
+        {"posizione", "GIR 1", "GIR 2"}, {"Posición", "VUELTA 1:", "VUELTA 2:"},
+        {"position", "LAP 1:", "LAP 2:"},
+    };
+    if (texture == nullptr || !ConfigGet().font_sharp || LanguageCode < 0 ||
+        LanguageCode >= static_cast<int>(std::size(captions))) {
+        return false;
+    }
+    const auto &text = captions[LanguageCode];
+    if (std::ranges::any_of(text, [](std::string_view label) {
+            return !dc2::text::HasLetteringGlyphs(kRaceHudFont.typeface, label);
+        })) {
+        return false;
+    }
+    mgCDrawPrim prim;
+    SetSpriteEnv(&prim, MENU_SPRITE_ENV_TEXTURE);
+    prim.Begin(MG_PRIM_SPRITE);
+    prim.Texture(texture);
+    prim.Color(0x80, 0x80, 0x80, 0x80);
+    const auto slice = [&](int x, int y, int width, int height, int u, int source_width) {
+        PrimQuad(&prim, mgRect<int>(0x15 + x, 0x13 + y, width, height), mgRect<int>(u, y, source_width, height));
+    };
+    // Both labelled regions sit in the flat portion of the race panel. Sample the next clean column for each.
+    slice(0, 0, 6, 84, 0, 6);
+    slice(6, 0, 12, 9, 6, 12);
+    slice(6, 9, 12, 65, 18, 1);
+    slice(6, 74, 12, 10, 6, 12);
+    slice(18, 0, 332, 84, 18, 332);
+    slice(350, 0, 98, 5, 350, 98);
+    slice(350, 5, 98, 70, 448, 1);
+    slice(350, 75, 98, 9, 350, 98);
+    slice(448, 0, 22, 84, 448, 22);
+
+    const auto draw = [&](std::string_view label, float x, float y, float em, float width) {
+        const float advance = dc2::text::LetteringAdvance(kRaceHudFont.typeface, label);
+        const float em_x = advance > 0.0f ? std::min(em, width / advance) : em;
+        dc2::text::DrawLettering(prim, kRaceHudFont, label, 21.0f + x, 19.0f + y, em_x, em, 1.0f, 1.0f);
+    };
+    prim.Color(0x87, 0x61, 0x21, 0x80);
+    for (int lane = 0; lane < 6; ++lane) {
+        const char digit = static_cast<char>('1' + lane);
+        draw({&digit, 1}, 8.0f, 21.0f + lane * 10, 10.0f, 9.0f);
+    }
+    draw(text[1], 352.0f, 55.0f, 13.0f, 49.0f);
+    draw(text[2], 354.0f, 71.0f, 13.0f, 49.0f);
+    prim.Color(0x54, 0x88, 0x9A, 0x80);
+    draw(text[0], 389.0f, 17.0f, 13.0f, 57.0f);
+    draw("/", 365.0f, 19.0f, 12.0f, 9.0f);
+    draw("'", 369.0f, 30.0f, 11.0f, 6.0f);
+    draw("\"", 402.0f, 30.0f, 11.0f, 8.0f);
+    for (int lap = 0; lap < 2; ++lap) {
+        draw("'", 409.0f + lap * 2, 52.0f + lap * 16, 10.0f, 6.0f);
+        draw("\"", 433.0f + lap * 2, 52.0f + lap * 16, 10.0f, 8.0f);
+    }
+    prim.End();
+    return true;
+}
+
+void DrawRaceHudGlyph(mgCTexture *texture, mgRect<int> area, mgRect<int> bitmap, int digit) {
+    if (ConfigGet().font_sharp && digit >= 0 && digit <= 10) {
+        mgCDrawPrim prim;
+        SetSpriteEnv(&prim, MENU_SPRITE_ENV_TEXTURE);
+        prim.Begin(MG_PRIM_SPRITE);
+        prim.Color(0x54, 0x88, 0x9A, 0x80);
+        const char glyph = digit < 10 ? static_cast<char>('0' + digit) : '-';
+        const float em = area.bottom * 0.9f;
+        const bool drawn = dc2::text::DrawLettering(prim, kRaceHudFont, {&glyph, 1}, area.left + area.right * 0.5f,
+                                                    area.top + area.bottom * 0.79f, em, em, 1.0f, 1.0f,
+                                                    dc2::text::LetteringAlign::InkCentre);
+        prim.End();
+        if (drawn) {
+            return;
+        }
+    }
+    PrimQuad(texture, area, bitmap, 0x80, 0x80, 0x80, 0x80);
+}
+} // namespace
+
 int sgSysDrawGyoRace(SubGameInfo *info) {
     static int         lap_inf[2][5];
     static int         lap_inf2[5];
@@ -906,18 +1044,11 @@ int sgSysDrawGyoRace(SubGameInfo *info) {
     mgCTextureManager *textures = &mgTexManager;
     scene = info->scene;
     textures->ReloadTexture(GetSystemMessage()->texture_block, (sceVif1Packet *) nullptr);
-    Jikkyou(info);
-    gyo_mes->Step();
-    gyo_mes->DrawMesWin();
-    win_alpha -= 0.5f;
-
-    if (win_alpha < 0.0f) {
-        win_alpha = 0.0f;
-    }
+    gyo_mes->DrawMesWin(false);
 
     textures->ReloadTexture(WindowTexb, (sceVif1Packet *) nullptr);
     wind_tex = textures->GetTexture("grt1", -1);
-    {
+    if (!DrawRaceHudPanel(wind_tex)) {
         mgRect<int> screen;
         mgRect<int> texture;
         screen.Set(0x15, 0x13, 0x1D6, 0x54);
@@ -975,35 +1106,35 @@ int sgSysDrawGyoRace(SubGameInfo *info) {
                 mgRect<int> texture;
                 screen.Set(k + 0x1A2, j + 0x41, 0xC, 0xC);
                 texture.Set(0x138, 0x62, 0xC, 0xC);
-                PrimQuad(wind_tex, screen, texture, 0x80, 0x80, 0x80, 0x80);
+                DrawRaceHudGlyph(wind_tex, screen, texture, 10);
             }
             {
                 mgRect<int> screen;
                 mgRect<int> texture;
                 screen.Set(k + 0x1B0, j + 0x41, 0xC, 0xC);
                 texture.Set(0x138, 0x62, 0xC, 0xC);
-                PrimQuad(wind_tex, screen, texture, 0x80, 0x80, 0x80, 0x80);
+                DrawRaceHudGlyph(wind_tex, screen, texture, 10);
             }
             {
                 mgRect<int> screen;
                 mgRect<int> texture;
                 screen.Set(k + 0x1BA, j + 0x41, 0xC, 0xC);
                 texture.Set(0x138, 0x62, 0xC, 0xC);
-                PrimQuad(wind_tex, screen, texture, 0x80, 0x80, 0x80, 0x80);
+                DrawRaceHudGlyph(wind_tex, screen, texture, 10);
             }
             {
                 mgRect<int> screen;
                 mgRect<int> texture;
                 screen.Set(k + 0x1C9, j + 0x41, 0xC, 0xC);
                 texture.Set(0x138, 0x62, 0xC, 0xC);
-                PrimQuad(wind_tex, screen, texture, 0x80, 0x80, 0x80, 0x80);
+                DrawRaceHudGlyph(wind_tex, screen, texture, 10);
             }
             {
                 mgRect<int> screen;
                 mgRect<int> texture;
                 screen.Set(k + 0x1D3, j + 0x41, 0xC, 0xC);
                 texture.Set(0x138, 0x62, 0xC, 0xC);
-                PrimQuad(wind_tex, screen, texture, 0x80, 0x80, 0x80, 0x80);
+                DrawRaceHudGlyph(wind_tex, screen, texture, 10);
             }
             row += 1;
             j += 0x10;
@@ -1015,42 +1146,42 @@ int sgSysDrawGyoRace(SubGameInfo *info) {
             mgRect<int> texture;
             screen.Set(0x1CB, 0x1B, 0x18, 0x20);
             texture.Set(0xA8, 0x54, 0x18, 0x20);
-            PrimQuad(wind_tex, screen, texture, 0x80, 0x80, 0x80, 0x80);
+            DrawRaceHudGlyph(wind_tex, screen, texture, 10);
         }
         {
             mgRect<int> screen;
             mgRect<int> texture;
             screen.Set(0x176, 0x2B, 0x10, 0xE);
             texture.Set(0x160, 0x54, 0x10, 0xE);
-            PrimQuad(wind_tex, screen, texture, 0x80, 0x80, 0x80, 0x80);
+            DrawRaceHudGlyph(wind_tex, screen, texture, 10);
         }
         {
             mgRect<int> screen;
             mgRect<int> texture;
             screen.Set(0x189, 0x2B, 0x10, 0xE);
             texture.Set(0x160, 0x54, 0x10, 0xE);
-            PrimQuad(wind_tex, screen, texture, 0x80, 0x80, 0x80, 0x80);
+            DrawRaceHudGlyph(wind_tex, screen, texture, 10);
         }
         {
             mgRect<int> screen;
             mgRect<int> texture;
             screen.Set(0x197, 0x2B, 0x10, 0xE);
             texture.Set(0x160, 0x54, 0x10, 0xE);
-            PrimQuad(wind_tex, screen, texture, 0x80, 0x80, 0x80, 0x80);
+            DrawRaceHudGlyph(wind_tex, screen, texture, 10);
         }
         {
             mgRect<int> screen;
             mgRect<int> texture;
             screen.Set(0x1AB, 0x2B, 0x10, 0xE);
             texture.Set(0x160, 0x54, 0x10, 0xE);
-            PrimQuad(wind_tex, screen, texture, 0x80, 0x80, 0x80, 0x80);
+            DrawRaceHudGlyph(wind_tex, screen, texture, 10);
         }
         {
             mgRect<int> screen;
             mgRect<int> texture;
             screen.Set(0x1B9, 0x2B, 0x10, 0xE);
             texture.Set(0x160, 0x54, 0x10, 0xE);
-            PrimQuad(wind_tex, screen, texture, 0x80, 0x80, 0x80, 0x80);
+            DrawRaceHudGlyph(wind_tex, screen, texture, 10);
         }
     } else {
         lap_frames = fish_inf[hero_no].lap_time[lap = fish_inf[hero_no].lap];
@@ -1075,35 +1206,35 @@ int sgSysDrawGyoRace(SubGameInfo *info) {
                     mgRect<int> texture;
                     screen.Set(lap_x + 0x1A2, lap_y + 0x41, 0xC, 0xC);
                     texture.Set(0x138, 0x62, 0xC, 0xC);
-                    PrimQuad(wind_tex, screen, texture, 0x80, 0x80, 0x80, 0x80);
+                    DrawRaceHudGlyph(wind_tex, screen, texture, 10);
                 }
                 {
                     mgRect<int> screen;
                     mgRect<int> texture;
                     screen.Set(lap_x + 0x1B0, lap_y + 0x41, 0xC, 0xC);
                     texture.Set(0x138, 0x62, 0xC, 0xC);
-                    PrimQuad(wind_tex, screen, texture, 0x80, 0x80, 0x80, 0x80);
+                    DrawRaceHudGlyph(wind_tex, screen, texture, 10);
                 }
                 {
                     mgRect<int> screen;
                     mgRect<int> texture;
                     screen.Set(lap_x + 0x1BA, lap_y + 0x41, 0xC, 0xC);
                     texture.Set(0x138, 0x62, 0xC, 0xC);
-                    PrimQuad(wind_tex, screen, texture, 0x80, 0x80, 0x80, 0x80);
+                    DrawRaceHudGlyph(wind_tex, screen, texture, 10);
                 }
                 {
                     mgRect<int> screen;
                     mgRect<int> texture;
                     screen.Set(lap_x + 0x1C9, lap_y + 0x41, 0xC, 0xC);
                     texture.Set(0x138, 0x62, 0xC, 0xC);
-                    PrimQuad(wind_tex, screen, texture, 0x80, 0x80, 0x80, 0x80);
+                    DrawRaceHudGlyph(wind_tex, screen, texture, 10);
                 }
                 {
                     mgRect<int> screen;
                     mgRect<int> texture;
                     screen.Set(lap_x + 0x1D3, lap_y + 0x41, 0xC, 0xC);
                     texture.Set(0x138, 0x62, 0xC, 0xC);
-                    PrimQuad(wind_tex, screen, texture, 0x80, 0x80, 0x80, 0x80);
+                    DrawRaceHudGlyph(wind_tex, screen, texture, 10);
                 }
             } else {
                 {
@@ -1111,35 +1242,35 @@ int sgSysDrawGyoRace(SubGameInfo *info) {
                     mgRect<int> texture;
                     screen.Set(lap_x + 0x1A2, lap_y + 0x41, 0xC, 0xC);
                     texture.Set((lap_inf[lap_no][0] * 12) + 0xC0, 0x62, 0xC, 0xC);
-                    PrimQuad(wind_tex, screen, texture, 0x80, 0x80, 0x80, 0x80);
+                    DrawRaceHudGlyph(wind_tex, screen, texture, lap_inf[lap_no][0]);
                 }
                 {
                     mgRect<int> screen;
                     mgRect<int> texture;
                     screen.Set(lap_x + 0x1B0, lap_y + 0x41, 0xC, 0xC);
                     texture.Set((lap_inf[lap_no][1] * 12) + 0xC0, 0x62, 0xC, 0xC);
-                    PrimQuad(wind_tex, screen, texture, 0x80, 0x80, 0x80, 0x80);
+                    DrawRaceHudGlyph(wind_tex, screen, texture, lap_inf[lap_no][1]);
                 }
                 {
                     mgRect<int> screen;
                     mgRect<int> texture;
                     screen.Set(lap_x + 0x1BA, lap_y + 0x41, 0xC, 0xC);
                     texture.Set((lap_inf[lap_no][2] * 12) + 0xC0, 0x62, 0xC, 0xC);
-                    PrimQuad(wind_tex, screen, texture, 0x80, 0x80, 0x80, 0x80);
+                    DrawRaceHudGlyph(wind_tex, screen, texture, lap_inf[lap_no][2]);
                 }
                 {
                     mgRect<int> screen;
                     mgRect<int> texture;
                     screen.Set(lap_x + 0x1C9, lap_y + 0x41, 0xC, 0xC);
                     texture.Set((lap_inf[lap_no][3] * 12) + 0xC0, 0x62, 0xC, 0xC);
-                    PrimQuad(wind_tex, screen, texture, 0x80, 0x80, 0x80, 0x80);
+                    DrawRaceHudGlyph(wind_tex, screen, texture, lap_inf[lap_no][3]);
                 }
                 {
                     mgRect<int> screen;
                     mgRect<int> texture;
                     screen.Set(lap_x + 0x1D3, lap_y + 0x41, 0xC, 0xC);
                     texture.Set((lap_inf[lap_no][4] * 12) + 0xC0, 0x62, 0xC, 0xC);
-                    PrimQuad(wind_tex, screen, texture, 0x80, 0x80, 0x80, 0x80);
+                    DrawRaceHudGlyph(wind_tex, screen, texture, lap_inf[lap_no][4]);
                 }
             }
 
@@ -1165,42 +1296,42 @@ int sgSysDrawGyoRace(SubGameInfo *info) {
             mgRect<int> texture;
             screen.Set(0x176, 0x2B, 0x10, 0xE);
             texture.Set((lap_inf2[0] * 16) + 0xC0, 0x54, 0x10, 0xE);
-            PrimQuad(wind_tex, screen, texture, 0x80, 0x80, 0x80, 0x80);
+            DrawRaceHudGlyph(wind_tex, screen, texture, lap_inf2[0]);
         }
         {
             mgRect<int> screen;
             mgRect<int> texture;
             screen.Set(0x189, 0x2B, 0x10, 0xE);
             texture.Set((lap_inf2[1] * 16) + 0xC0, 0x54, 0x10, 0xE);
-            PrimQuad(wind_tex, screen, texture, 0x80, 0x80, 0x80, 0x80);
+            DrawRaceHudGlyph(wind_tex, screen, texture, lap_inf2[1]);
         }
         {
             mgRect<int> screen;
             mgRect<int> texture;
             screen.Set(0x197, 0x2B, 0x10, 0xE);
             texture.Set((lap_inf2[2] * 16) + 0xC0, 0x54, 0x10, 0xE);
-            PrimQuad(wind_tex, screen, texture, 0x80, 0x80, 0x80, 0x80);
+            DrawRaceHudGlyph(wind_tex, screen, texture, lap_inf2[2]);
         }
         {
             mgRect<int> screen;
             mgRect<int> texture;
             screen.Set(0x1AB, 0x2B, 0x10, 0xE);
             texture.Set((lap_inf2[3] * 16) + 0xC0, 0x54, 0x10, 0xE);
-            PrimQuad(wind_tex, screen, texture, 0x80, 0x80, 0x80, 0x80);
+            DrawRaceHudGlyph(wind_tex, screen, texture, lap_inf2[3]);
         }
         {
             mgRect<int> screen;
             mgRect<int> texture;
             screen.Set(0x1B9, 0x2B, 0x10, 0xE);
             texture.Set((lap_inf2[4] * 16) + 0xC0, 0x54, 0x10, 0xE);
-            PrimQuad(wind_tex, screen, texture, 0x80, 0x80, 0x80, 0x80);
+            DrawRaceHudGlyph(wind_tex, screen, texture, lap_inf2[4]);
         }
         {
             mgRect<int> screen;
             mgRect<int> texture;
             screen.Set(0x1CB, 0x1B, 0x18, 0x20);
             texture.Set(fish_inf[hero_no].rank * 0x18, 0x54, 0x18, 0x20);
-            PrimQuad(wind_tex, screen, texture, 0x80, 0x80, 0x80, 0x80);
+            DrawRaceHudGlyph(wind_tex, screen, texture, fish_inf[hero_no].rank);
         }
     }
 
@@ -1214,14 +1345,14 @@ int sgSysDrawGyoRace(SubGameInfo *info) {
             mgRect<int> texture;
             screen.Set(0x178, 0x1C, 0xC, 0xC);
             texture.Set(0xD8, 0x62, 0xC, 0xC);
-            PrimQuad(wind_tex, screen, texture, 0x80, 0x80, 0x80, 0x80);
+            DrawRaceHudGlyph(wind_tex, screen, texture, 2);
         }
         {
             mgRect<int> screen;
             mgRect<int> texture;
             screen.Set(0x187, 0x1C, 0xC, 0xC);
             texture.Set(0xD8, 0x62, 0xC, 0xC);
-            PrimQuad(wind_tex, screen, texture, 0x80, 0x80, 0x80, 0x80);
+            DrawRaceHudGlyph(wind_tex, screen, texture, 2);
         }
     } else {
         {
@@ -1229,14 +1360,14 @@ int sgSysDrawGyoRace(SubGameInfo *info) {
             mgRect<int> texture;
             screen.Set(0x178, 0x1C, 0xC, 0xC);
             texture.Set((static_cast<int>(fish_inf[hero_no].lap) * 12) + 0xC0, 0x62, 0xC, 0xC);
-            PrimQuad(wind_tex, screen, texture, 0x80, 0x80, 0x80, 0x80);
+            DrawRaceHudGlyph(wind_tex, screen, texture, fish_inf[hero_no].lap);
         }
         {
             mgRect<int> screen;
             mgRect<int> texture;
             screen.Set(0x187, 0x1C, 0xC, 0xC);
             texture.Set(0xD8, 0x62, 0xC, 0xC);
-            PrimQuad(wind_tex, screen, texture, 0x80, 0x80, 0x80, 0x80);
+            DrawRaceHudGlyph(wind_tex, screen, texture, 2);
         }
     }
 
@@ -1264,11 +1395,7 @@ int Jikkyou(SubGameInfo *info) {
         return -1;
     }
 
-    mes_count--;
-
-    if (mes_count < 0) {
-        mes_count = 0;
-    }
+    mes_count = std::max(0.0f, mes_count - event_clock::StepFraction());
 
     if (mes_count > 0) {
         return -1;
@@ -1418,10 +1545,225 @@ int Jikkyou(SubGameInfo *info) {
  */
 mgCCamera camera0(8.0f);
 
-#include "common.h"
+namespace {
+constexpr float kFieldsPerRaceStep = 20.0f;
+constexpr float kLapDistance = 8.0f;
+constexpr float kFinishDistance = 2.0f * kLapDistance;
+constexpr float kGateFrames = 15.0f;
+constexpr float kFadeFrames = 20.0f;
+constexpr float kGoalViewFrames = 60.0f;
 
-#include "gyorace.hpp"
+void PlaceRacer(CCharacter2 &fish, const grRACE_PROGRESS &progress) {
+    // The start line bisects the eastern straight. The two bends occupy
+    // course phases 1–3 and 5–7, around the ends of the central island.
+    constexpr float straight = kCourseStraightHalfLength;
+    float scale[4]{};
+    fish.GetScale(scale);
+    const float radius = RaceLaneRadius(progress.lane_pos, scale[0]);
+    float phase = std::fmod(progress.pos, kLapDistance);
+    if (phase < 0.0f) {
+        phase += kLapDistance;
+    }
+    float x = radius;
+    float z = -phase * straight;
+    float yaw = PI;
+    if (phase >= 1.0f && phase < 3.0f) {
+        const float angle = (phase - 1.0f) * (PI / 2.0f);
+        x = radius * std::cos(angle);
+        z = -straight - radius * std::sin(angle);
+        yaw = PI + angle;
+    } else if (phase >= 3.0f && phase < 5.0f) {
+        x = -radius;
+        z = (phase - 4.0f) * straight;
+        yaw = 0.0f;
+    } else if (phase >= 5.0f && phase < 7.0f) {
+        const float angle = (phase - 5.0f) * (PI / 2.0f);
+        x = -radius * std::cos(angle);
+        z = straight + radius * std::sin(angle);
+        yaw = angle;
+    } else if (phase >= 7.0f) {
+        z = (kLapDistance - phase) * straight;
+    }
+    fish.SetPosition(x, -15.0f, z);
+    fish.SetRotation(0.0f, yaw, 0.0f);
+}
 
-int sgLoopGyoRace(SubGameInfo * /*info*/) {
-    Ps2Unimplemented(__func__, __FILE__, __LINE__);
+void TraceRaceTrack(CScene &scene) {
+    for (int i = 0; i < GR_FISH_MAX; ++i) {
+        if (auto *fish = scene.GetCharacter(fish_inf[i].chara_no)) {
+            float at[4]{}, scale[4]{};
+            fish->GetPosition(at);
+            fish->GetScale(scale);
+            const float turn = std::max(0.0f, std::fabs(at[2]) - kCourseStraightHalfLength);
+            const float radius = std::hypot(at[0], turn);
+            const float clearance = kWallClearancePerScale * scale[0];
+            std::fprintf(stderr, "timing fish-track %d %d %.4f %.4f\n", replay_timing::Elapsed(), i,
+                         radius - clearance - kInnerWallRadius, kOuterWallRadius - radius - clearance);
+        }
+    }
+}
+
+void UpdateRaceFish(CScene &scene, float previous_time, bool update_results) {
+    for (int i = 0; i < GR_FISH_MAX; ++i) {
+        grRACE_PROGRESS progress{};
+        if (!grGetFishProgress(&RaceInfo, i, race_cnt, &progress)) {
+            continue;
+        }
+        auto &fish = fish_inf[i];
+        if (auto *character = scene.GetCharacter(fish.chara_no)) {
+            PlaceRacer(*character, progress);
+        }
+        if (!update_results) {
+            continue;
+        }
+        if (fish.second_lap == 0 && progress.pos >= kLapDistance) {
+            const float previous_pos = old_prog[i].pos;
+            const float fraction = progress.pos > previous_pos
+                ? std::clamp((kLapDistance - previous_pos) / (progress.pos - previous_pos), 0.0f, 1.0f) : 0.0f;
+            fish.lap_start = std::lerp(previous_time, race_cnt, fraction) * kFieldsPerRaceStep;
+            fish.lap_time[0] = fish.lap_start;
+            fish.second_lap = 1;
+            fish.lap = 1;
+        }
+        const float goal = RaceInfo.goal_time[i];
+        const float time = goal > 0.0f ? std::min(race_cnt, goal) : race_cnt;
+        fish.time = time * kFieldsPerRaceStep;
+        fish.lap_time[fish.lap] = fish.time - fish.lap_start;
+        old_prog[i] = progress;
+    }
+
+    if (update_results) {
+        std::sort(fish_rank, fish_rank + GR_FISH_MAX, [](int left, int right) {
+            const float a = RaceInfo.goal_time[left];
+            const float b = RaceInfo.goal_time[right];
+            const bool left_finished = a > 0.0f && a <= race_cnt;
+            const bool right_finished = b > 0.0f && b <= race_cnt;
+            if (left_finished != right_finished) {
+                return left_finished;
+            }
+            if (left_finished && a != b) {
+                return a < b;
+            }
+            return old_prog[left].pos == old_prog[right].pos ? left < right : old_prog[left].pos > old_prog[right].pos;
+        });
+        for (int place = 0; place < GR_FISH_MAX; ++place) {
+            fish_inf[fish_rank[place]].rank = place + 1;
+        }
+    }
+}
+
+void StoreRaceResults() {
+    for (int place = 0; place < GR_FISH_MAX; ++place) {
+        const int entrant = fish_rank[place];
+        auto &result = fish_game_data[place];
+        dc2::text::Copy(result.name, dc2::text::View(RaceInfo.fish[entrant].name));
+        result.time = fish_inf[entrant].time;
+        result.fish_no = fish_inf[entrant].fish_no;
+        result.race_class = race_rank[0];
+    }
+    if (!OmakeFlag && GetGyoRaceFish() != nullptr) {
+        SetGyoRaceRanking(fish_inf[hero_no].rank - 1);
+    }
+}
+}
+
+int sgExitGyoRace(SubGameInfo *info) {
+    CScene &scene = *info->scene;
+    for (const auto &fish : fish_inf) {
+        scene.DeleteChara(fish.chara_no);
+    }
+    scene.active_camera = previous_camera;
+    scene.before_camera = previous_camera;
+    if (auto *slot = scene.GetSceneCamera(camera_id)) {
+        slot->Initialize();
+    }
+    scene.SetActive(SCENE_DATA_CHARA, 0);
+    mgSetAmbient(old_ambient);
+    water_cam = false;
+    sndSeAllStop(2);
+    return 1;
+}
+
+int sgLoopGyoRace(SubGameInfo *info) {
+    CScene &scene = *info->scene;
+    const float step = event_clock::StepFraction();
+    const float last_sample = static_cast<float>(std::max(0, std::min(time_max - 1, RaceInfo.step_max - 2)));
+    const bool timing_replay = replay_timing::Scenario() == "fish-race";
+    if (timing_replay) {
+        replay_timing::Ready();
+        std::fprintf(stderr, "timing fish-race %d %d %.6f %.6f\n", replay_timing::Elapsed(), race_mode, race_cnt, old_prog[0].pos);
+    }
+
+    switch (race_mode) {
+        case GYORACE_MODE_READY:
+            if ((race_proc_cnt -= step) <= 0.0f) {
+                race_mode = GYORACE_MODE_GATE_OPEN;
+                race_proc_cnt = kGateFrames;
+                if (auto *map = scene.GetMap(scene.active_map)) {
+                    if (auto *gate = map->GetParts("p03_i03h05")) {
+                        gate->Show(0);
+                    }
+                }
+            }
+            break;
+        case GYORACE_MODE_GATE_OPEN:
+            if ((race_proc_cnt -= step) <= 0.0f) {
+                race_mode = GYORACE_MODE_RACE;
+            }
+            break;
+        case GYORACE_MODE_RACE:
+        case GYORACE_MODE_FINISH: {
+            const float previous_time = race_cnt;
+            race_fields += std::lround(event_clock::StepSeconds() / native60::FieldSeconds);
+            race_cnt = std::min(last_sample, race_fields / kFieldsPerRaceStep);
+            UpdateRaceFish(scene, previous_time, true);
+            AutoCam(info);
+            const auto &last = old_prog[fish_rank[GR_FISH_MAX - 1]];
+            if (race_mode == GYORACE_MODE_RACE && (last.pos >= kFinishDistance || race_cnt >= last_sample)) {
+                StoreRaceResults();
+                race_mode = GYORACE_MODE_FINISH;
+                race_proc_cnt = kFadeFrames;
+                scene.fade.FadeOut(kFadeFrames, 0.0f, 0.0f, 0.0f);
+            } else if (race_mode == GYORACE_MODE_FINISH && (race_proc_cnt -= step) <= 0.0f) {
+                race_mode = GYORACE_MODE_GOAL_VIEW;
+                race_proc_cnt = kGoalViewFrames;
+                const float winner_time = RaceInfo.goal_time[fish_rank[0]];
+                if (winner_time > 0.0f) {
+                    race_cnt = std::min(last_sample, winner_time);
+                }
+                UpdateRaceFish(scene, race_cnt, false);
+                water_cam = false;
+                camera0.SetPos(380.0f, 115.0f, 114.0f);
+                camera0.SetNextPos(380.0f, 115.0f, 114.0f);
+                camera0.SetRef(228.0f, -10.0f, 0.0f);
+                camera0.SetNextRef(228.0f, -10.0f, 0.0f);
+                scene.fade.FadeIn(kFadeFrames);
+            }
+            break;
+        }
+        case GYORACE_MODE_GOAL_VIEW:
+            if ((race_proc_cnt -= step) <= 0.0f) {
+                race_mode = GYORACE_MODE_END;
+            }
+            break;
+        case GYORACE_MODE_END:
+            sgExitGyoRace(info);
+            scene.RunEvent(OmakeFlag ? 352 : 350, nullptr);
+            return 1;
+    }
+
+    for (const auto &fish : fish_inf) {
+        scene.StepChara(fish.chara_no);
+    }
+    if (timing_replay) {
+        TraceRaceTrack(scene);
+    }
+    Jikkyou(info);
+    gyo_mes->Step(step, true);
+    for (int i = 0; i < GYORACE_EFFECT_NUM; ++i) {
+        battle_effect[i].Step();
+    }
+    win_alpha = std::max(0.0f, win_alpha - 0.5f * step);
+    ras_off_1762 = std::fmod(ras_off_1762 + 0.0004363323f * step, TWO_PI);
+    return 0;
 }

@@ -22,7 +22,8 @@ function script.on_start()
 	local position_x: f32 = 0
 	local position_y: f32 = 0
 	local position_z: f32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	has_released_collision = 0
 	damage = 0
 	sound_id = 0
@@ -46,8 +47,8 @@ function script.on_start()
 			has_released_collision = 1
 			effect.delete_collision_primitive(-1)
 		end
-		frame = frame + 1
-		vm.wait()
+		frame += step
+		vm.wait(nil, true)
 	end
 	if has_released_collision == 0 then
 		effect.delete_collision_primitive(-1)

@@ -20,6 +20,7 @@ def main() -> int:
     parser.add_argument("--exe", type=Path, required=True)
     parser.add_argument("--work", type=Path, required=True)
     parser.add_argument("--case", choices=("georama", "quick-town", "quick-dungeon", "party-town", "party-dungeon", "monster-menu", "equip-dungeon", "weapon-view-dungeon"), default="georama")
+    parser.add_argument("--native60", action="store_true", help="Run at native 60 Hz with interpolation off.")
     args = parser.parse_args()
     source = Path(__file__).resolve().parents[2]
     data = Path(os.environ.get("DC2_DATA", "data")).resolve()
@@ -31,7 +32,10 @@ def main() -> int:
     run = Path(tempfile.mkdtemp(prefix=args.case + "-", dir=args.work.resolve()))
     save = run / "save"
     save.mkdir()
-    (run / "config.json").write_text(json.dumps({"game": {"debug_mode": False}}), encoding="utf-8")
+    (run / "config.json").write_text(json.dumps({
+        "game": {"debug_mode": False, "autosave": False},
+        "video": {"interpolation": False},
+    }), encoding="utf-8")
     pipeline_cache = args.work.resolve() / "pipeline_cache.bin"
     if pipeline_cache.is_file():
         shutil.copyfile(pipeline_cache, save / "pipeline_cache.bin")
@@ -67,10 +71,15 @@ def main() -> int:
         "monster-menu": ("event:26010", 2400,
                          "400 l3\n406\n900 triangle\n906\n970 down\n971\n1020 cross\n1026\n1200 up\n1206\n1250 cross\n1256\n1500 cross\n1506\n1650 cross\n1656\n1800 cross\n1806\n2000 up\n2100\n2150 cross\n2156\n"),
     }[args.case]
+    updates_per_step = 2 if args.native60 else 1
+    if args.native60:
+        script = re.sub(r"^\d+", lambda match: str(int(match[0]) * updates_per_step), script, flags=re.MULTILINE)
+        frames *= updates_per_step
     # The first dungeon R3 chord disables the jump's retail debug flag and mounts the ridepod.
     input_path.write_text(script, encoding="utf-8")
     env = {name: value for name, value in os.environ.items() if not name.startswith("DC2_")}
     env["DC2_AUDIO"] = "off"
+    env["DC2_NATIVE_60"] = "1" if args.native60 else "0"
     for name in ("HIDAPI", "RAWINPUT", "WGI", "DIRECTINPUT"):
         env["SDL_JOYSTICK_" + name] = "0"
     screenshot = run / "screen.png"
@@ -86,7 +95,7 @@ def main() -> int:
         command += ["--give", "21"]
     with args.exe.resolve().open("rb") as binary:
         binary_hash = hashlib.file_digest(binary, "sha256").hexdigest()
-    receipt = {"case": args.case, "binary_sha256": binary_hash, "command": command}
+    receipt = {"case": args.case, "native60": args.native60, "binary_sha256": binary_hash, "command": command}
     receipt_path = run / "result.json"
     receipt_path.write_text(json.dumps(receipt, indent=2), encoding="utf-8")
     log_path = run / "game.log"
@@ -127,7 +136,8 @@ def main() -> int:
         receipt["transitions"] = transitions
         receipt_path.write_text(json.dumps(receipt, indent=2), encoding="utf-8")
         if ([state for state, _ in transitions] != ["ready", "closed", "ready"] or
-                not 220 <= transitions[0][1] < 420 <= transitions[1][1] < 620 <= transitions[2][1] < 800):
+                not 220 <= transitions[0][1] / updates_per_step < 420 <= transitions[1][1] / updates_per_step
+                < 620 <= transitions[2][1] / updates_per_step < 800):
             raise AssertionError(f"expected menu open, close and reopen; got {transitions}; see {log_path}")
     else:
         loop = "town" if args.case.endswith("-town") else "dungeon"
@@ -144,7 +154,8 @@ def main() -> int:
         allowed_delay = 500 if kind in ("party", "monster") else 100
         if ([character for character, _, _ in transitions] != expected_characters or
                 not all(live for _, live, _ in transitions) or
-                not all(start <= frame < start + allowed_delay for start, (_, _, frame) in zip(expected_frames, transitions))):
+                not all(start <= frame / updates_per_step < start + allowed_delay
+                        for start, (_, _, frame) in zip(expected_frames, transitions))):
             raise AssertionError(f"expected completed live character sequence {expected_characters}; got {transitions}; see {log_path}")
     if f"frame {frames} written to" not in output:
         raise AssertionError(f"replay did not reach its final frame; see {log_path}")

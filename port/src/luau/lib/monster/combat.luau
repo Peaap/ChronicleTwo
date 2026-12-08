@@ -718,7 +718,7 @@ function combat.shoot_nose_bullets()
 			monster.set_effect_second_vector(-1, direction_x, direction_y, direction_z)
 			monster.set_effect_value(-1, 0, attack_power)
 		end
-		vm.wait()
+		vm.wait_authored_tick()
 		frame = frame + 1
 	end
 	timer.wait_frames(calc.pass_through(8))

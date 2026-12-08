@@ -99,12 +99,12 @@ local function settle_height_and_yaw(target_height: f32, target_yaw: f32, is_int
 			return 0
 		end
 		height_difference = vm.f32(target_height - pos_y)
-		if height_difference < -2.0 then
-			pos_y = vm.f32(pos_y - 2.0)
-		elseif height_difference < 2.0 then
+		local elapsed = vm.step_fraction()
+		local height_step = 2.0 * elapsed
+		if math.abs(height_difference) <= height_step then
 			pos_y = target_height
 		else
-			pos_y = vm.f32(pos_y + 2.0)
+			pos_y = vm.f32(pos_y + math.clamp(height_difference, -height_step, height_step))
 		end
 		monster.set_position(pos_x, pos_y, pos_z)
 		yaw_difference = vm.f32(target_yaw - yaw)
@@ -114,12 +114,11 @@ local function settle_height_and_yaw(target_height: f32, target_yaw: f32, is_int
 		if yaw_difference <= vm.f32(-3.1415927) then
 			yaw_difference = vm.f32(yaw_difference + vm.f32(6.2831855))
 		end
-		if yaw_difference < vm.f32(-0.05) then
-			yaw = vm.f32(yaw - vm.f32(0.05))
-		elseif yaw_difference < vm.f32(0.05) then
+		local yaw_step = vm.f32(0.05) * elapsed
+		if math.abs(yaw_difference) <= yaw_step then
 			yaw = target_yaw
 		else
-			yaw = vm.f32(yaw + vm.f32(0.05))
+			yaw = vm.f32(yaw + math.clamp(yaw_difference, -yaw_step, yaw_step))
 		end
 		if yaw > vm.f32(3.1415927) then
 			yaw = vm.f32(yaw - vm.f32(6.2831855))
@@ -129,7 +128,7 @@ local function settle_height_and_yaw(target_height: f32, target_yaw: f32, is_int
 		end
 		monster.set_rotation(rotation_x, yaw, rotation_z)
 		point_camera_at_arena_center()
-		vm.wait()
+		vm.wait(nil, true)
 	end
 	return 0
 end
@@ -170,7 +169,6 @@ local function attack_scale_powder()
 	local rotation_z: f32 = 0
 	local target_yaw: f32 = 0
 	local result: s32 = 0
-	local frame: s32 = 0
 	do
 		local out1, _, out3 = monster.get_target_position()
 		target_x = out1 or target_x
@@ -195,17 +193,13 @@ local function attack_scale_powder()
 	monster.set_motion("りんぷん")
 	monster.set_positional_sound(1)
 	play_butterfly_sound(6)
-	frame = 0
-	while frame < 120 do
-		if vm.imod(frame, 60) == 0 then
-			monster.create_effect_1("蝶りんぷん")
-			monster.set_effect_first_vector(-1, pos_x, pos_y, pos_z)
-			monster.set_effect_second_vector(-1, rotation_x, target_yaw, rotation_z)
-			monster.set_effect_value(-1, 0, 24)
-			monster.set_effect_target(-1, 0)
-		end
-		frame = frame + 1
-		vm.wait()
+	for _ = 1, 2 do
+		monster.create_effect_1("蝶りんぷん")
+		monster.set_effect_first_vector(-1, pos_x, pos_y, pos_z)
+		monster.set_effect_second_vector(-1, rotation_x, target_yaw, rotation_z)
+		monster.set_effect_value(-1, 0, 24)
+		monster.set_effect_target(-1, 0)
+		timer.wait_frames(60)
 	end
 	motion.wait_until_ended()
 	stop_butterfly_sound(6)
@@ -237,7 +231,6 @@ local function attack_rainbow_beam()
 	local emitter_x: f32 = 0
 	local emitter_y: f32 = 0
 	local emitter_z: f32 = 0
-	local frame: s32 = 0
 	local attack: s32 = 0
 	local value: s32 = 0
 	local vector: f32 = 0
@@ -294,29 +287,36 @@ local function attack_rainbow_beam()
 	end
 	monster.set_effect_first_vector(slot, emitter_x, emitter_y, emitter_z)
 	attack = monster.get_attack_power_1() or attack
-	frame = 0
-	while frame < 60 do
+	local elapsed = 0
+	local next_pillar = 2
+	local beam_finished = false
+	while elapsed < 60 do
 		value = monster.get_variable(8) or value
 		if value == 16 then
-			monster.finish_effect(slot)
+			if not beam_finished then
+				monster.finish_effect(slot)
+			end
 			stop_butterfly_sound(8)
 			monster.set_positional_sound(2)
 			return 5
 		end
-		vector = calc.interpolate(beam_start_x, beam_end_x, vm.f32(vm.fdiv(frame, 60)))
-		vector_2 = calc.interpolate(beam_start_y, beam_end_y, vm.f32(vm.fdiv(frame, 60)))
-		vector_3 = calc.interpolate(beam_start_z, beam_end_z, vm.f32(vm.fdiv(frame, 60)))
+		local progress = vm.f32(elapsed / 60)
+		vector = calc.interpolate(beam_start_x, beam_end_x, progress)
+		vector_2 = calc.interpolate(beam_start_y, beam_end_y, progress)
+		vector_3 = calc.interpolate(beam_start_z, beam_end_z, progress)
 		monster.set_effect_second_vector(slot, vector, vector_2, vector_3)
-		frame = frame + 1
-		if vm.imod(frame, 3) == 0 then
+		if elapsed >= next_pillar then
 			monster.create_effect_1("七色蝶の火柱")
 			monster.set_effect_first_vector(-1, vector, vector_2, vector_3)
 			monster.set_effect_value(-1, 0, attack)
+			next_pillar += 3
 		end
-		if frame == 44 then
+		if not beam_finished and elapsed >= 43 then
 			monster.finish_effect(slot)
+			beam_finished = true
 		end
-		vm.wait()
+		elapsed += vm.step_fraction()
+		vm.wait(nil, true)
 	end
 	stop_butterfly_sound(8)
 	monster.set_positional_sound(2)
@@ -342,6 +342,12 @@ local function attack_rainbow_beam()
 	return 1
 end
 
+--- Integrates the next-step speed ramp over an elapsed number of authored frames.
+local function orbit_ramp(elapsed: number): number
+	local steps = math.floor(elapsed)
+	return steps * (steps + 1) * 0.5 + (steps + 1) * (elapsed - steps)
+end
+
 --- Flies around the arena centre, speeding up and then slowing down, before choosing the next attack by distance to the player.
 local function circle_arena()
 	local pos_x: f32 = 0
@@ -349,10 +355,6 @@ local function circle_arena()
 	local orbit_angle: f32 = 0
 	local y: f32 = 0
 	local result: s32 = 0
-	local duration: s32 = 0
-	local elapsed: s32 = 0
-	local angular_speed: f32 = 0
-	local is_accelerating: s32 = 0
 	local x: f32 = 0
 	local z: f32 = 0
 	local value: s32 = 0
@@ -375,38 +377,23 @@ local function circle_arena()
 	if result == 5 then
 		return 5
 	end
-	duration = 90
-	elapsed = 0
-	angular_speed = 0.0
-	is_accelerating = 1
-	while true do
+	-- The authored speed first crosses 0.02 at step 41, cruises through
+	-- step 91, and then decelerates for another 41 steps.
+	local ramp_duration = 41
+	local cruise_end = 91
+	local elapsed = 0
+	local start_angle = orbit_angle
+	local acceleration = vm.f32(0.0005)
+	while elapsed < cruise_end + ramp_duration do
 		trigger_first_hit_event()
 		value = monster.get_variable(8) or value
 		if value == 16 then
 			return 5
 		end
-		if duration < elapsed then
-			is_accelerating = 0
-			if angular_speed <= 0.0 then
-				target_distance = monster.get_target_distance() or target_distance
-				if target_distance < 1000.0 then
-					return 6
-				else
-					return 2
-				end
-			end
-		end
-		x, z = get_point_on_circle(vm.f32(268.8), vm.f32(-322.4), orbit_angle, 800.0, x, z)
-		monster.set_position(x, 850.0, z)
-		monster.set_rotation(0.0, y, 0.0)
-		if is_accelerating ~= 0 then
-			if angular_speed < vm.f32(0.02) then
-				angular_speed = vm.f32(angular_speed + vm.f32(0.0005))
-			end
-		elseif 0 < angular_speed then
-			angular_speed = vm.f32(angular_speed - vm.f32(0.0005))
-		end
-		orbit_angle = vm.f32(orbit_angle + angular_speed)
+		local ramp_up = math.min(elapsed, ramp_duration)
+		local full_speed = math.max(0, elapsed - ramp_duration) * ramp_duration
+		local slow_down = orbit_ramp(math.max(0, elapsed - cruise_end))
+		orbit_angle = vm.f32(start_angle + acceleration * (orbit_ramp(ramp_up) + full_speed - slow_down))
 		if orbit_angle > vm.f32(3.1415927) then
 			orbit_angle = vm.f32(orbit_angle - vm.f32(6.2831855))
 		end
@@ -420,10 +407,19 @@ local function circle_arena()
 		if y <= vm.f32(-3.1415927) then
 			y = vm.f32(y + vm.f32(6.2831855))
 		end
-		vm.wait()
-		elapsed = vm.i32(elapsed + 1)
+		x, z = get_point_on_circle(vm.f32(268.8), vm.f32(-322.4), orbit_angle, 800.0, x, z)
+		monster.set_position(x, 850.0, z)
+		monster.set_rotation(0.0, y, 0.0)
+		elapsed += vm.step_fraction()
+		vm.wait(nil, true)
 	end
-	return 0
+	trigger_first_hit_event()
+	value = monster.get_variable(8) or value
+	if value == 16 then
+		return 5
+	end
+	target_distance = monster.get_target_distance() or target_distance
+	return if target_distance < 1000.0 then 6 else 2
 end
 
 --- Keeps the boss invisible until the butterflies are told to merge.
@@ -431,7 +427,7 @@ local function hide_until_merge()
 	local value: s32 = 0
 	monster.set_alpha(0.0)
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 		value = monster.get_variable(8) or value
 		if value == 9 then
 			return 3
@@ -449,6 +445,15 @@ local function set_camera_orbit(enabled: s32)
 		monster.set_camera_follow(1)
 		monster.set_pause_flags(6, 0)
 		is_camera_orbit_active = 0
+	end
+end
+
+local function update_camera_for_duration(duration: number)
+	local elapsed = 0
+	while elapsed < duration do
+		point_camera_at_arena_center()
+		elapsed += vm.step_fraction()
+		vm.wait(nil, true)
 	end
 end
 
@@ -487,17 +492,8 @@ local function walk_to_point(to: f32, to_3: f32)
 		end
 		relative_angle = sense.get_relative_angle_to_point(pos_x, pos_z, rotation_y, to, to_3)
 		if vm.f32(0.01) < relative_angle or relative_angle < vm.f32(-0.01) then
-			if 0 < relative_angle then
-				turn_step = relative_angle
-				if vm.f32(0.05) < turn_step then
-					turn_step = vm.f32(0.05)
-				end
-			else
-				turn_step = relative_angle
-				if turn_step < vm.f32(-0.05) then
-					turn_step = vm.f32(-0.05)
-				end
-			end
+			local max_turn = vm.f32(0.05) * vm.step_fraction()
+			turn_step = math.clamp(relative_angle, -max_turn, max_turn)
 		else
 			break
 		end
@@ -510,7 +506,7 @@ local function walk_to_point(to: f32, to_3: f32)
 		end
 		monster.set_rotation(rotation_x, y, rotation_z)
 		point_camera_at_arena_center()
-		vm.wait()
+		vm.wait(nil, true)
 	end
 	while true do
 		trigger_first_hit_event()
@@ -522,9 +518,10 @@ local function walk_to_point(to: f32, to_3: f32)
 		end
 		remaining_distance = monster.get_distance_between(pos_x_2, pos_y_2, pos_z_2, to, pos_y_2, to_3) or remaining_distance
 		if vm.f32(0.01) < remaining_distance then
-			if 5.0 <= remaining_distance then
+			local distance_step = 5.0 * vm.step_fraction()
+			if distance_step < remaining_distance then
 				move_angle = monster.get_arc_tangent(to - pos_x_2, to_3 - pos_z_2) or move_angle
-				step_x, step_z = calc.get_polar_offset(move_angle, 5.0, step_x, step_z)
+				step_x, step_z = calc.get_polar_offset(move_angle, distance_step, step_x, step_z)
 				x = vm.f32(pos_x_2 + step_x)
 				y_2 = pos_y_2
 				z = vm.f32(pos_z_2 + step_z)
@@ -538,13 +535,12 @@ local function walk_to_point(to: f32, to_3: f32)
 		end
 		monster.set_position(x, y_2, z)
 		point_camera_at_arena_center()
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 
 --- Fades the merged boss in at the arena centre once all butterflies have been defeated.
 local function merge_butterflies()
-	local frame: s32 = 0
 	local value: s32 = 0
 	local slot: s32 = 0
 	local value_2: f32 = 0
@@ -558,7 +554,7 @@ local function merge_butterflies()
 			break
 		else
 			point_camera_at_arena_center()
-			vm.wait()
+			vm.wait(nil, true)
 		end
 	end
 	set_camera_orbit(0)
@@ -568,22 +564,17 @@ local function merge_butterflies()
 	monster.request_event_script(513)
 	monster.set_positional_sound(1)
 	play_butterfly_sound(10)
-	frame = 0
-	while frame < 60 do
-		point_camera_at_arena_center()
-		vm.wait()
-		frame = frame + 1
-	end
+	update_camera_for_duration(60)
 	monster.set_position(268.8, 1050.0, -322.4)
 	monster.set_alpha(0.0)
 	monster.set_motion("合体")
-	frame = 0
-	while frame < 90 do
-		value_2 = calc.interpolate(0.0, 1.0, vm.f32(vm.fdiv(frame, 90)))
+	local elapsed = 0
+	while elapsed < 90 do
+		value_2 = calc.interpolate(0.0, 1.0, vm.f32(elapsed / 90))
 		monster.set_alpha(value_2)
 		point_camera_at_arena_center()
-		vm.wait()
-		frame = frame + 1
+		elapsed += vm.step_fraction()
+		vm.wait(nil, true)
 	end
 	monster.set_alpha(1.0)
 	monster.set_monster_attributes(1, 0)
@@ -601,7 +592,6 @@ local function scatter_into_butterflies()
 	local pos_z: f32 = 0
 	local angle_from_center: f32 = 0
 	local slot: s32 = 0
-	local frame: s32 = 0
 	local value: f32 = 0
 	local value_2: s32 = 0
 	do
@@ -621,13 +611,13 @@ local function scatter_into_butterflies()
 	monster.request_event_script(512)
 	monster.set_positional_sound(1)
 	play_butterfly_sound(9)
-	frame = 0
-	while frame < 90 do
-		frame = frame + 1
-		value = calc.interpolate(1.0, 0.0, vm.f32(vm.fdiv(frame, 90)))
+	local elapsed = 0
+	while elapsed < 90 do
+		elapsed += vm.step_fraction()
+		value = calc.interpolate(1.0, 0.0, vm.f32(math.min(elapsed, 90) / 90))
 		monster.set_alpha(value)
 		point_camera_at_arena_center()
-		vm.wait()
+		vm.wait(nil, true)
 	end
 	monster.set_monster_attributes(1, 1)
 	monster.set_alpha(0.0)
@@ -635,19 +625,14 @@ local function scatter_into_butterflies()
 	monster.finish_effect(slot)
 	monster.set_variable(8, 17)
 	monster.request_event_script(511)
-	frame = 0
-	while frame < 60 do
-		point_camera_at_arena_center()
-		vm.wait()
-		frame = frame + 1
-	end
+	update_camera_for_duration(60)
 	monster.set_variable(8, 1)
 	value_2 = monster.get_variable(18) or value_2
 	if value_2 == 0 then
 		point_camera_at_arena_center()
 		monster.set_variable(18, 1)
 		monster.request_event_script(502)
-		vm.wait()
+		timer.wait_frames(1)
 	end
 	set_camera_orbit(0)
 	monster.set_pause_flags(65536, 0)
@@ -750,7 +735,7 @@ function script.on_death() end
 --- Holds the boss still while it is caught.
 function script.on_caught()
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 
@@ -766,7 +751,7 @@ function script.on_land()
 			timer.wait_frames(30)
 			return 1
 		end
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 

@@ -2,6 +2,7 @@
 --- Water splash effect that sprays droplet and ripple sprites outward from the spawn position.
 
 local vm = require("@lib/vm")
+local timing = require("@lib/effect/timing")
 
 local script = {}
 
@@ -136,11 +137,7 @@ function script.on_start()
 		effect.set_sprite_scale_velocity(sprite_index, 0.04, 0.04)
 		sprite_index = sprite_index + 1
 	end
-	sprite_index = 0
-	while sprite_index < 30 do
-		sprite_index = sprite_index + 1
-		vm.wait()
-	end
+	timing.wait_frames(30)
 end
 
 --- Ends an effect.

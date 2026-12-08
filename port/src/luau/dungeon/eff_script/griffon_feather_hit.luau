@@ -1,7 +1,7 @@
 --!strict
 --- Plays the impact motion where a feather lands.
 
-local vm = require("@lib/vm")
+local timing = require("@lib/effect/timing")
 local motion = require("@lib/effect/motion")
 
 local script = {}
@@ -27,7 +27,7 @@ function script.on_start()
 	end
 	effect.set_effect_character_position(hit_x, hit_y, hit_z)
 	effect.set_effect_character_motion("ヒット", 6)
-	vm.wait()
+	timing.wait_frames(1)
 	motion.wait_until_finished()
 end
 

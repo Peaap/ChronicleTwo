@@ -50,7 +50,7 @@ function script.loop()
 	monster.set_mask_flags(2, 0)
 	monster.set_action_status(0)
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 		target_distance = monster.get_target_distance() or target_distance
 		if target_distance < 240.0 then
 			behavior.run_combat_loop()
@@ -74,7 +74,7 @@ function script.on_status_hit()
 	has_status_ailment = 1
 	while has_status_ailment ~= 0 do
 		has_status_ailment = monster.get_status_ailments(40) or has_status_ailment
-		vm.wait()
+		vm.wait(nil, true)
 	end
 	monster.set_motion("立ち")
 	state.do_nothing()
@@ -127,7 +127,7 @@ function script.on_dodge_1()
 	state.lock_and_reset_motion()
 	target_angle = monster.get_target_angle() or target_angle
 	monster.set_rotation(0.0, target_angle, 0.0)
-	vm.wait()
+	timer.wait_frames(1)
 	roll = monster.get_random(20) or roll
 	if roll < 20 then
 		monster.set_motion("歩き", 0.65, 0)
@@ -139,7 +139,7 @@ function script.on_dodge_1()
 	else
 		target_angle = monster.get_target_angle() or target_angle
 		monster.set_rotation(0.0, target_angle, 0.0)
-		vm.wait()
+		timer.wait_frames(1)
 		movement.step_backward_by_progress()
 		monster.set_motion("歩き", 0.65, 0)
 		movement.turn_toward_target_and_wait(4.0)
@@ -178,7 +178,7 @@ function script.on_death()
 		monster.request_event_script(504)
 	end
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 	death.play_effects()
 end
@@ -187,7 +187,7 @@ end
 function script.on_caught()
 	monster.set_motion("じたばた", -1, 4)
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 

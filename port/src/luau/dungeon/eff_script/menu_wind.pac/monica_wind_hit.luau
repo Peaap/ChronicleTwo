@@ -18,7 +18,8 @@ function script.on_start()
 	local offset_x: f32 = 0
 	local offset_y: f32 = 0
 	local offset_z: f32 = 0
-	local frame_count: s32 = 0
+	local step = vm.step_fraction()
+	local frame_count = 0
 	local texture_choice: s32 = 0
 	local sprite_index: s32 = 0
 	do
@@ -42,7 +43,7 @@ function script.on_start()
 	sprite_index = 0
 	frame_count = 0
 	while frame_count < 20 do
-		if vm.imod(frame_count, 1) == 0 then
+		if frame_count % 1 == 0 then
 			texture_choice = effect.get_random_number_int(100) or texture_choice
 			if vm.imod(texture_choice, 2) == 0 then
 				effect.set_sprite_texture_rect(sprite_index, 64.0, 0.0, 64.0, 64.0)
@@ -66,13 +67,13 @@ function script.on_start()
 				sprite_index = 0
 			end
 		end
-		frame_count = frame_count + 1
-		vm.wait()
+		frame_count += step
+		vm.wait(nil, true)
 	end
 	frame_count = 0
 	while frame_count < 10 do
-		frame_count = frame_count + 1
-		vm.wait()
+		frame_count += step
+		vm.wait(nil, true)
 	end
 end
 

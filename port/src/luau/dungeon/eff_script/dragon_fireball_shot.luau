@@ -28,7 +28,8 @@ function script.on_start()
 	local previous_y: f32 = 0
 	local previous_z: f32 = 0
 	local speed: f32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	local damage: s32 = 0
 	local hit_result: s32 = 0
 	local intersection_x: f32 = 0
@@ -78,7 +79,7 @@ function script.on_start()
 			effect.set_collision_primitive_damage(damage)
 		end
 		do
-			local out1, out2, out3 = effect.add_vectors(fireball_x, fireball_y, fireball_z, velocity_x, velocity_y, velocity_z)
+			local out1, out2, out3 = effect.add_vectors(fireball_x, fireball_y, fireball_z, velocity_x * step, velocity_y * step, velocity_z * step)
 			fireball_x = out1 or fireball_x
 			fireball_y = out2 or fireball_y
 			fireball_z = out3 or fireball_z
@@ -91,7 +92,7 @@ function script.on_start()
 		end
 		effect.set_effect_character_position(fireball_x, fireball_y, fireball_z)
 		effect.rotate_effect_character_toward(pitch, yaw, roll)
-		if frame > 4 then
+		if frame >= 5 then
 			effect.set_collision_primitive_shape(fireball_x, fireball_y, fireball_z, 12.0)
 		end
 		hit_result = effect.get_collision_primitive_hit_count() or hit_result
@@ -121,8 +122,8 @@ function script.on_start()
 					previous_y = out2 or previous_y
 					previous_z = out3 or previous_z
 				end
-				vm.wait()
-				frame = frame + 1
+				vm.wait(nil, true)
+				frame += step
 			end
 		end
 	end

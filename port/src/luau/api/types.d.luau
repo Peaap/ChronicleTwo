@@ -14,7 +14,10 @@ declare cmath: {
 }
 -- Machine state the host owns: whether the running script is skipping, the skip end, and the item the use item menu wrote.
 declare vmhost: {
+	authored_tick: () -> boolean,
 	skipping: () -> boolean,
 	skip_end: () -> boolean,
+	step_fraction: () -> number,
+	dialogue_auto_delay: (window: number, finished_voice: boolean) -> number?,
 	used_item: () -> number?,
 }

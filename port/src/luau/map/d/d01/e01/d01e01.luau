@@ -340,8 +340,8 @@ local function examine_water_channel()
 		end
 		player_y = vm.f32(player_y + 30.0)
 		event.set_camera_look_at(player_x, player_y, player_z)
-		i = i + 1
-		vm.wait(1)
+		i = i + vm.step_fraction()
+		vm.wait(1, true)
 	end
 	event.set_object_sequence_motion(0, "立ち")
 	message.set_window_mode(0, 1)
@@ -417,9 +417,9 @@ local function ask_and_run_out()
 				end
 				player_y = vm.f32(player_y + 30.0)
 				event.set_camera_look_at(player_x, player_y, player_z)
-				i = i + 1
+				i = i + vm.step_fraction()
 				at = 5
-				vm.wait(5)
+				vm.wait(5, true)
 			end
 		end
 		return 0

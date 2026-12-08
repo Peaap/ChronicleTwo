@@ -780,7 +780,7 @@ int _GET_ACUMU_PAD(dc2::script::RunArguments stack, int argc) {
     if (action_info.chara == nullptr) {
         return false;
     }
-    SetStack(stack, action_info.chara->acumu_pad);
+    SetStack(stack, static_cast<int>(action_info.chara->acumu_pad));
     return true;
 }
 

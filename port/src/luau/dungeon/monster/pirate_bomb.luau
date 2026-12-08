@@ -2,7 +2,17 @@
 --- Controls the pirate bomb, which is lobbed toward the player, pulses while its fuse burns and explodes on contact or when the fuse runs out.
 
 local vm = require("@lib/vm")
+local calc = require("@lib/monster/calc")
 local movement = require("@lib/monster/movement")
+local timer = require("@lib/monster/timer")
+
+local fuse_warning = 165.0
+local fuse_length = 195.0
+local pulse_cycle = 8.0
+
+local function crosses_time(elapsed: number, step: number, cue: number)
+	return elapsed >= cue and elapsed - step < cue
+end
 
 --- Detonates the bomb with the pirate bomb explosion effect at its position or the target position.
 local function on_death()
@@ -39,7 +49,7 @@ local function on_death()
 	monster.set_effect_value(-1, 0, attack)
 	monster.play_sound(8)
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 
@@ -53,7 +63,7 @@ function script.init()
 	monster.set_monster_attributes(1, 1)
 	monster.set_variable(0, 0)
 	monster.set_variable(1, 0)
-	monster.set_variable(2, 0)
+	monster.set_variable_float(2, 0.0)
 	monster.set_clip_distance(10000000.0)
 end
 
@@ -74,20 +84,15 @@ function script.loop()
 	local target_distance: f32 = 0
 	local horizontal_offset: f32 = 0
 	local vertical_offset: f32 = 0
-	local launch_speed: f32 = 0
-	local flight_time: f32 = 0
-	local launch_angle_radians: f32 = 0
-	local gravity: f32 = 0
-	local flight_frame: s32 = 0
+	local step = vm.step_fraction()
+	local flight_frame = 0.0
 	local character_number: s32 = 0
 	local horizontal_distance: f32 = 0
 	local pulse_scale: f32 = 0
-	local pulse_phase: f32 = 0
-	local fuse_elapsed_frames: s32 = 0
 	monster.set_mask_flags(1, 0)
 	monster.set_mask_flags(2, 0)
 	monster.set_action_status(0)
-	vm.wait()
+	timer.wait_frames(1)
 	do
 		local out1, out2, out3 = monster.get_target_position()
 		target_x = out1 or target_x
@@ -132,21 +137,15 @@ function script.loop()
 	end
 	monster.set_monster_attributes(4, 1)
 	monster.set_monster_attributes(16, 1)
-	launch_speed = 2.5
-	launch_angle_radians = vm.f32(0.3926991)
-	gravity = vm.f32(0.27)
 	monster.stop_moving()
-	flight_frame = 0
+	local origin_x, origin_y, origin_z = current_x, current_y, current_z
 	while flight_frame < 120 do
 		target_distance = monster.get_target_distance() or target_distance
 		if target_distance < 50.0 then
 			on_death()
 		end
-		flight_time = flight_frame
-		launch_speed = vm.f32(launch_speed - vm.f32(0.04))
-		horizontal_offset = vm.f32(vm.f32(launch_speed * vm.cos(launch_angle_radians)) * flight_time)
-		vertical_offset =
-			vm.f32(vm.f32(vm.f32(launch_speed * vm.sin(launch_angle_radians)) * flight_time) - vm.f32(vm.f32(vm.f32(gravity * flight_time) * flight_time) / 2.0))
+		local launch_speed = 2.5 - vm.f32(0.04) * (flight_frame + 1.0)
+		horizontal_offset, vertical_offset = calc.pirate_bomb_flight_offsets(flight_frame)
 		do
 			local out1, out2, out3 = monster.copy_vector(direction_x, direction_y, direction_z)
 			offset_x = out1 or offset_x
@@ -161,7 +160,7 @@ function script.loop()
 		end
 		offset_y = vm.f32(1.0 * vertical_offset)
 		do
-			local out1, out2, out3 = monster.add_vectors(current_x, current_y, current_z, offset_x, offset_y, offset_z)
+			local out1, out2, out3 = monster.add_vectors(origin_x, origin_y, origin_z, offset_x, offset_y, offset_z)
 			current_x = out1 or current_x
 			current_y = out2 or current_y
 			current_z = out3 or current_z
@@ -171,36 +170,33 @@ function script.loop()
 		elseif current_y < target_y then
 			break
 		else
-			if flight_frame == 5 then
+			if crosses_time(flight_frame, step, 5.0) then
 				monster.set_monster_attributes(16, 0)
 			end
 			monster.set_position(current_x, current_y, current_z)
-			vm.wait()
-			flight_frame = flight_frame + 1
+			vm.wait(nil, true)
+			flight_frame += step
 		end
 	end
 	monster.play_sound(6)
 	monster.set_monster_attributes(4, 0)
 	character_number = monster.get_character_number() or character_number
-	pulse_phase = 0.0
-	fuse_elapsed_frames = 0
-	while fuse_elapsed_frames < 195 do
-		if fuse_elapsed_frames >= 165 then
-			if fuse_elapsed_frames == 165 then
+	local fuse = monster.get_variable_float(2) or 0.0
+	while fuse < fuse_length do
+		if fuse >= fuse_warning then
+			if crosses_time(fuse, step, fuse_warning) then
 				monster.start_palette_pulse(128, 128, 255, 4, 30)
 			end
-			pulse_scale = vm.f32(vm.f32(vm.sin(pulse_phase) / 10.0) + 1.0)
-			pulse_phase = vm.f32(pulse_phase + vm.f32(0.4))
-			if pulse_phase >= vm.f32(3.1415927) then
+			local pulse = (fuse - fuse_warning) % pulse_cycle
+			pulse_scale = vm.f32(1.0 + vm.sin(pulse * vm.f32(0.4)) / 10.0)
+			if crosses_time(pulse, step, 7.0) then
 				monster.play_monster_sound(character_number, 7)
-				pulse_phase = 0.0
 			end
 			monster.set_scale(pulse_scale, pulse_scale, pulse_scale)
 		end
-		fuse_elapsed_frames = monster.get_variable(2) or fuse_elapsed_frames
-		fuse_elapsed_frames = vm.i32(fuse_elapsed_frames + 1)
-		monster.set_variable(2, fuse_elapsed_frames)
-		vm.wait()
+		fuse += step
+		monster.set_variable_float(2, fuse)
+		vm.wait(nil, true)
 	end
 	on_death()
 end
@@ -234,63 +230,43 @@ script.on_death = on_death
 
 --- Burns the fuse down with a flashing color while held, then explodes.
 function script.on_caught()
-	local color_red: f32 = 0
-	local color_green: f32 = 0
-	local color_blue: f32 = 0
-	local color_alpha: f32 = 0
-	local pulse_phase: f32 = 0
-	local fuse_elapsed_frames: s32 = 0
-	local character_number: s32 = 0
+	local step = vm.step_fraction()
+	local pulse = 0.0
 	monster.stop_moving()
 	monster.set_monster_attributes(4, 0)
 	monster.stop_palette_pulse()
 	monster.set_variable(1, 1)
-	pulse_phase = 0.0
-	fuse_elapsed_frames = 0
-	color_red = 128.0
-	color_green = 8.0
-	color_blue = 8.0
-	color_alpha = 128.0
-	print("kita-----------\n")
-	character_number = monster.get_character_number() or character_number
-	fuse_elapsed_frames = monster.get_variable(2) or fuse_elapsed_frames
-	while fuse_elapsed_frames < 195 do
-		if fuse_elapsed_frames >= 165 then
-			if fuse_elapsed_frames == 165 then
+	local character_number = monster.get_character_number() or 0
+	local fuse = monster.get_variable_float(2) or 0.0
+	while fuse < fuse_length do
+		if fuse >= fuse_warning then
+			if crosses_time(fuse, step, fuse_warning) then
 				monster.set_model_lighting(0)
 			end
-			color_red = 128.0
-			color_green = 128.0
-			color_blue = 128.0
-			if vm.imod(fuse_elapsed_frames, 6) == 0 then
-				monster.play_monster_sound(character_number, 7)
+			local color_red, color_green = 128.0, 128.0
+			local flash_frame = math.floor(fuse) % 6
+			if flash_frame == 0 then
+				local next_cue = math.floor(fuse)
+				if crosses_time(fuse, step, next_cue) then
+					monster.play_monster_sound(character_number, 7)
+				end
 				color_red = 196.0
-				color_green = 128.0
+			elseif flash_frame == 2 then
+				color_red, color_green = 172.0, 172.0
+			elseif flash_frame == 4 then
+				color_red, color_green = 168.0, 168.0
 			end
-			if vm.imod(fuse_elapsed_frames, 6) == 2 then
-				color_red = 172.0
-				color_green = 172.0
-			end
-			if vm.imod(fuse_elapsed_frames, 6) == 4 then
-				color_red = 168.0
-				color_green = 168.0
-			end
-			monster.set_model_color(color_red, color_green, color_blue, color_alpha)
-			pulse_phase = vm.f32(pulse_phase + vm.f32(0.4))
-			if pulse_phase >= vm.f32(3.1415927) then
+			monster.set_model_color(color_red, color_green, 128.0, 128.0)
+			if crosses_time(pulse, step, 7.0) then
 				monster.play_sound(7)
-				pulse_phase = 0.0
 			end
+			pulse = (pulse + step) % pulse_cycle
 		end
-		fuse_elapsed_frames = monster.get_variable(2) or fuse_elapsed_frames
-		fuse_elapsed_frames = vm.i32(fuse_elapsed_frames + 1)
-		monster.set_variable(2, fuse_elapsed_frames)
-		vm.wait()
+		fuse += step
+		monster.set_variable_float(2, fuse)
+		vm.wait(nil, true)
 	end
 	on_death()
-	while true do
-		vm.wait()
-	end
 end
 
 --- Explodes when the bomb lands after being thrown.

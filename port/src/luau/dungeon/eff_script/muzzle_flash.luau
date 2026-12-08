@@ -25,9 +25,10 @@ function script.on_start()
 	local color_a: f32 = 0
 	local variant: s32 = 0
 	local glow_alpha_step: f32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	local custom_glow_alpha_step: f32 = 0
-	local custom_frame: s32 = 0
+	local custom_frame = 0
 	do
 		local out1, out2, out3 = effect.get_first_work_vector()
 		work_vect1_x = out1 or work_vect1_x
@@ -70,15 +71,17 @@ function script.on_start()
 		frame = 0
 		while frame < 5 do
 			effect.set_sprite_scale(0, flash_scale, flash_scale)
-			flash_scale = vm.f32(flash_scale + vm.f32(0.1))
-			if frame == 2 then
-				effect.offset_sprite_color(1, 128.0, 108.0, 40.0, glow_alpha_step)
-			else
-				glow_alpha_step = 56.0
-				effect.offset_sprite_color(1, 128.0, 108.0, 40.0, -glow_alpha_step)
+			flash_scale = vm.f32(flash_scale + vm.f32(0.1 * step))
+			if frame % 1 == 0 then
+				if frame == 2 then
+					effect.offset_sprite_color(1, 128.0, 108.0, 40.0, glow_alpha_step)
+				else
+					glow_alpha_step = 56.0
+					effect.offset_sprite_color(1, 128.0, 108.0, 40.0, -glow_alpha_step)
+				end
 			end
-			frame = frame + 1
-			vm.wait()
+			frame += step
+			vm.wait(nil, true)
 		end
 	end
 	if variant == 1 then
@@ -93,14 +96,16 @@ function script.on_start()
 		custom_glow_alpha_step = 24.0
 		custom_frame = 0
 		while custom_frame < 5 do
-			if custom_frame == 2 then
-				effect.offset_sprite_color(1, color_r, color_g, color_b, custom_glow_alpha_step)
-			else
-				custom_glow_alpha_step = 56.0
-				effect.offset_sprite_color(1, color_r, color_g, color_b, -custom_glow_alpha_step)
+			if custom_frame % 1 == 0 then
+				if custom_frame == 2 then
+					effect.offset_sprite_color(1, color_r, color_g, color_b, custom_glow_alpha_step)
+				else
+					custom_glow_alpha_step = 56.0
+					effect.offset_sprite_color(1, color_r, color_g, color_b, -custom_glow_alpha_step)
+				end
 			end
-			custom_frame = custom_frame + 1
-			vm.wait()
+			custom_frame += step
+			vm.wait(nil, true)
 		end
 	end
 end

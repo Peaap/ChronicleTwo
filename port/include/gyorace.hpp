@@ -113,6 +113,7 @@ int sgInitGyoRace(SubGameInfo *info);
  * @size 0x1A30
  */
 int sgLoopGyoRace(SubGameInfo *info);
+int sgExitGyoRace(SubGameInfo *info);
 
 /**
  *
@@ -210,7 +211,7 @@ extern float race_cnt;
  * @address 0x37E7C0
  * @size 0x4
  */
-extern int race_proc_cnt;
+extern float race_proc_cnt;
 
 /**
  *

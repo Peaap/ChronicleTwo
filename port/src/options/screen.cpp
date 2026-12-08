@@ -2,9 +2,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 #include <string>
 #include <utility>
 
+#include "desktop_ui.hpp"
 #include "gamepad.hpp"
 #include "mainloop.hpp"
 #include "menu_mouse.hpp"
@@ -36,12 +38,40 @@ constexpr std::uint32_t kMouseRight = 2;
 
 Repeat        g_repeat;
 bool          g_tracking = false;
+bool          g_from_pause = false;
 bool          g_pointing = false;
 float         g_pointer_x = 0;
 float         g_pointer_y = 0;
 std::uint32_t g_buttons = 0;
 std::string   g_wait_source;
 bool          g_drain = false;
+
+// These settings configure resources created only when the renderer starts.
+struct StartupGraphics {
+    ConfigRenderThread render_thread;
+    gfx::DlssMode dlss;
+    bool ray_traced_shadows;
+    gfx::RayGiQuality ray_traced_gi;
+    bool ray_gi_auto_quality;
+    ConfigRayGiStyle ray_gi_style;
+
+    explicit StartupGraphics(const Config &config)
+        : render_thread(config.render_thread), dlss(config.dlss), ray_traced_shadows(config.ray_traced_shadows),
+          ray_traced_gi(config.ray_traced_gi), ray_gi_auto_quality(config.ray_gi_auto_quality),
+          ray_gi_style(config.ray_gi_style) {}
+
+    void Apply(Config &config) const {
+        config.render_thread = render_thread;
+        config.dlss = dlss;
+        config.ray_traced_shadows = ray_traced_shadows;
+        config.ray_traced_gi = ray_traced_gi;
+        config.ray_gi_auto_quality = ray_gi_auto_quality;
+        config.ray_gi_style = ray_gi_style;
+    }
+
+    bool operator==(const StartupGraphics &) const = default;
+};
+std::optional<StartupGraphics> g_pending_graphics;
 // Frames a controller capture has waited; a pad has no Escape, so waiting cancels it.
 int g_capture_frames = 0;
 
@@ -57,12 +87,39 @@ void Save(const Config &config) {
     g_screen.save_failed = !DisplayApply([&] { return ConfigChange(config); });
 }
 
-void Change(int direction) {
-    Config config = ConfigGet();
-    if (StepRow(CurrentRow(), config, direction)) {
-        Save(config);
-        MenuSePlay(SYSTEM_SE_CURSOR);
+bool ApplyGraphics() {
+    Save(GraphicsConfig());
+    if (g_screen.save_failed) {
+        return false;
     }
+    g_screen.graphics_restart_needed |= HasPendingGraphics();
+    g_pending_graphics.reset();
+    g_screen.graphics_saved = true;
+    MenuSePlay(SYSTEM_SE_DECIDE);
+    return true;
+}
+
+void Change(int direction) {
+    const auto &row = CurrentRow();
+    const bool stage = !kAppPage && (row.key == "video.render_thread" || row.key == "video.dlss" ||
+                                    row.key == "video.ray_traced_shadows" || row.key == "video.ray_traced_gi" ||
+                                    row.key.starts_with("video.ray_gi_"));
+    Config config = stage ? GraphicsConfig() : ConfigGet();
+    if (!StepRow(row, config, direction)) {
+        return;
+    }
+    if (stage) {
+        StartupGraphics next(config);
+        if (ConfigSaved() && next == StartupGraphics(ConfigGet())) {
+            g_pending_graphics.reset();
+        } else {
+            g_pending_graphics = next;
+        }
+    } else {
+        Save(config);
+    }
+    g_screen.graphics_saved = false;
+    MenuSePlay(SYSTEM_SE_CURSOR);
 }
 
 void BeginBinding() {
@@ -116,6 +173,14 @@ void Activate(const Hit &hit) {
         case HitKind::Back:
             Close();
             break;
+        case HitKind::ApplyGraphics:
+            ApplyGraphics();
+            break;
+        case HitKind::Restart:
+            g_screen.restart_dialog.Step(kGameRestart, false, true, false, false);
+            g_drain = true;
+            MenuSePlay(SYSTEM_SE_DECIDE);
+            break;
         case HitKind::ResetBinding: {
             Config config = ConfigGet();
             if (CurrentRow().pad) {
@@ -161,6 +226,16 @@ void Track(bool on) {
 
 bool Capturing() { return g_screen.binding >= 0 || !g_wait_source.empty(); }
 
+bool HasPendingGraphics() { return g_pending_graphics.has_value(); }
+
+Config GraphicsConfig() {
+    Config config = ConfigGet();
+    if (g_pending_graphics) {
+        g_pending_graphics->Apply(config);
+    }
+    return config;
+}
+
 bool Run() {
     auto       mouse = Pointer();
     const auto pressed_mouse = MenuMouseTake().clicked & ~g_buttons;
@@ -180,6 +255,32 @@ bool Run() {
     }
     const int cancel = LanguageCode > 0 ? PAD_CIRCLE : PAD_CROSS;
     const int confirm = LanguageCode > 0 ? PAD_CROSS : PAD_CIRCLE;
+    auto &dialog = g_screen.restart_dialog;
+    if (dialog.open) {
+        int choice = -1;
+        if (pressed_mouse & kMouseLeft) {
+            const auto point = PointerPosition();
+            const auto hit = HitTest(g_screen, point.x, point.y).kind;
+            if (hit == HitKind::CancelRestart || hit == HitKind::ConfirmRestart) {
+                choice = hit == HitKind::ConfirmRestart ? 1 : 0;
+            }
+        }
+        const auto result = dialog.Step(kGameRestart, held == 0 && mouse.buttons == 0, false,
+                                        (pressed & confirm) != 0, (pressed & cancel) != 0 || (pressed_mouse & kMouseRight),
+                                        (pressed & PAD_RIGHT) ? 1 : (pressed & PAD_LEFT) ? -1 : 0, choice);
+        if (result == desktop_ui::QuitResult::Quit) {
+            dialog = {};
+            g_drain = true;
+            if (ApplyGraphics()) {
+                desktop_ui::RequestRestart();
+            }
+        } else if (!dialog.open) {
+            MenuSePlay(SYSTEM_SE_CANCEL);
+            dialog = {};
+            g_drain = true;
+        }
+        return true;
+    }
     if (pressed_mouse & kMouseRight) {
         if (g_screen.binding >= 0) {
             g_screen.binding = -1;
@@ -260,6 +361,12 @@ bool Run() {
             } else {
                 Change(1);
             }
+        } else if ((pressed & PAD_SQUARE) && !kAppPage && g_screen.page == kGraphicsPage) {
+            Activate({.kind = HitKind::ApplyGraphics});
+            return true;
+        } else if ((pressed & PAD_TRIANGLE) && kGameRestart && g_screen.page == kGraphicsPage) {
+            Activate({.kind = HitKind::Restart});
+            return true;
         } else if ((pressed & PAD_SQUARE) && !CurrentRow().action.empty()) {
             Activate({.kind = HitKind::ResetBinding});
         }
@@ -331,6 +438,15 @@ View CurrentView(const State &state) {
 }
 
 Hit HitTest(const State &state, float x, float y) {
+    if (state.restart_dialog.open) {
+        if (Inside(x, y, kConfirmCancelX, kConfirmY, kConfirmCancelX + kConfirmWidth, kConfirmY + kActionHeight)) {
+            return {.kind = HitKind::CancelRestart};
+        }
+        if (Inside(x, y, kConfirmRestartX, kConfirmY, kConfirmRestartX + kConfirmWidth, kConfirmY + kActionHeight)) {
+            return {.kind = HitKind::ConfirmRestart};
+        }
+        return {};
+    }
     if (state.binding >= 0) {
         return Inside(x, y, kLeft, 343, kLeft + 105, 370) ? Hit{.kind = HitKind::Back} : Hit{};
     }
@@ -347,6 +463,14 @@ Hit HitTest(const State &state, float x, float y) {
     }
     if (BindingPage(state.page) && Inside(x, y, 272, 343, kRight, 370)) {
         return {.kind = HitKind::ResetBinding};
+    }
+    if (!kAppPage && state.page == kGraphicsPage) {
+        if (Inside(x, y, kApplyX, kActionY, kApplyX + kGraphicsActionWidth, kActionY + kActionHeight)) {
+            return {.kind = HitKind::ApplyGraphics};
+        }
+        if (kGameRestart && Inside(x, y, kRestartX, kActionY, kRestartX + kGraphicsActionWidth, kActionY + kActionHeight)) {
+            return {.kind = HitKind::Restart};
+        }
     }
     if (Inside(x, y, kLeft, kRowY, kRight, kRowY + kVisibleRows * kRowStep)) {
         int row = state.first[state.page] + static_cast<int>(y - kRowY) / kRowStep;
@@ -411,19 +535,33 @@ void Repeat::Reset(std::uint16_t held) {
     }
 }
 
+void OpenFromPause() { g_from_pause = true; }
+
+bool FromPauseMenu() { return g_from_pause; }
+
 } // namespace options
 
 int MenuOptionKey() {
     // The original menu still owns opening, saving retail options, closing and all pad behavior.
     // SELECT is unused by its KeyStep; L1/R1 keep their retail page-scroll meaning there.
     const bool ready = PortMenuOption->mode == MENU_ASK_MODE_NONE && GetMenuMainFrameEndFlag() != 0;
+    const bool entering = ready && !options::g_tracking;
     options::Track(ready);
+    if (ready && options::FromPauseMenu()) {
+        if (entering) {
+            options::Open();
+        } else if (!options::g_screen.open && !options::g_drain) {
+            PortMenuOption->BeginClose();
+            return 0;
+        }
+    }
     if (ready && options::Run()) {
         return 0;
     }
     const int finished = PortMenuOption->KeyStep();
     if (finished || PortMenuOption->mode == MENU_ASK_MODE_CLOSE) {
         options::Track(false);
+        options::g_from_pause = false;
     }
     return finished;
 }

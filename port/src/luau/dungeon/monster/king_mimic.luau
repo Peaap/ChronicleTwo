@@ -329,16 +329,16 @@ local function fight_while_calm()
 	local priority: s32 = 0
 	local rage_hits_left: s32 = 0
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 		behavior.try_face_transformed_player_plain_speed_3()
 		target_distance = monster.get_target_distance() or target_distance
 		if target_distance > 400.0 then
-			vm.wait()
+			vm.wait(nil, true)
 			return
 		end
 		rage_hits_left = vm.float_bits(monster.get_rage_hits_left()) or rage_hits_left
 		if rage_hits_left == 0 then
-			vm.wait()
+			vm.wait(nil, true)
 			return
 		end
 		priority = monster.get_priority() or priority
@@ -548,7 +548,7 @@ local function fight_while_enraged()
 	local circle_degrees: f32 = 0
 	monster.get_life_int()
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 		rage_hits_left = vm.float_bits(monster.get_rage_hits_left()) or rage_hits_left
 		if rage_hits_left > 0 then
 			return
@@ -628,7 +628,7 @@ function script.loop()
 	monster.set_mask_flags(2, 0)
 	monster.set_action_status(0)
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 		rage_hits_left = vm.float_bits(monster.get_rage_hits_left()) or rage_hits_left
 		if rage_hits_left > 0 then
 			behavior.try_face_transformed_player_plain_speed_3()
@@ -654,7 +654,7 @@ function script.on_status_hit()
 	has_status_ailment = 1
 	while has_status_ailment ~= 0 do
 		has_status_ailment = monster.get_status_ailments(40) or has_status_ailment
-		vm.wait()
+		vm.wait(nil, true)
 	end
 	monster.set_motion("立ち")
 	state.do_nothing()

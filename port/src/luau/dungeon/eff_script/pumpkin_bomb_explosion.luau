@@ -19,7 +19,8 @@ function script.on_start()
 	local blast_x: f32 = 0
 	local blast_y: f32 = 0
 	local blast_z: f32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	local hit_count: s32 = 0
 	local damage: s32 = 0
 	local is_damage_ended: s32 = 0
@@ -47,12 +48,12 @@ function script.on_start()
 				effect.delete_collision_primitive(-1)
 			end
 		end
-		if frame == 16 then
+		if is_damage_ended == 0 and frame >= 16 then
 			is_damage_ended = 1
 			effect.delete_collision_primitive(-1)
 		end
-		frame = frame + 1
-		vm.wait()
+		frame += step
+		vm.wait(nil, true)
 	end
 	motion.wait_until_finished()
 	if is_damage_ended == 0 then

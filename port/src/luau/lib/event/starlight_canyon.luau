@@ -18,8 +18,6 @@ function starlight_canyon.play_carried_exit_scene()
 	local world_y: f32 = 0
 	local world_z: f32 = 0
 	local world_rotation: f32 = 0
-	local velocity_y: f32 = 0
-	local velocity_z: f32 = 0
 	local frame: s32 = 0
 	event.initialize_event()
 	event.fade_out_screen(10)
@@ -44,13 +42,13 @@ function starlight_canyon.play_carried_exit_scene()
 	event.attach_object_handle_to_character(2, 13)
 	event.clear_object_sequence(2)
 	event.set_object_sequence_object(2, 2)
-	event.set_object_sequence_position(0, 0.0, 0.0, 90.0)
+	event.set_object_handle_position(0, 0.0, 0.0, 90.0)
 	event.set_object_sequence_rotation(0, 0.0, 0.0, 0.0)
 	event.set_object_sequence_motion(0, "持ち上げ停止", 4, -1.0, 1)
-	event.set_object_sequence_position(1, 0.0, 172.0, -192.0)
+	event.set_object_handle_position(1, 0.0, 172.0, -192.0)
 	event.set_object_sequence_rotation(1, 0.0, 0.0, 0.0)
 	event.set_object_sequence_motion(1, "肉つかみ", 4)
-	event.set_object_sequence_position(2, 0.0, 31.0, 90.0)
+	event.set_object_handle_position(2, 0.0, 31.0, 90.0)
 	event.set_object_sequence_rotation(2, 0.0, 3.14, 0.0)
 	event.play_sound_effect(sound_bank, 0)
 	event.set_character_visible(1, 0)
@@ -59,30 +57,35 @@ function starlight_canyon.play_carried_exit_scene()
 	event.set_camera_sequence_position(-43.92, 11.08, 211.68)
 	event.set_camera_sequence_look_at(-1.94, 50.04, 41.38)
 	event.fade_in_screen(30)
-	velocity_y = -6.0
-	velocity_z = 16.0
+	local field_step = vm.step_fraction()
+	local landing_decay = vm.f32(0.958)
+	local landing_z_step = vm.f32(3.8157895)
 	frame = 0
 	while frame < 76 do
-		event.add_object_sequence_position_offset(1, 0.0, velocity_y, 3.8157895)
-		velocity_y = vm.f32(velocity_y * vm.f32(0.958))
-		frame = frame + 1
-		vm.wait(2)
+		local sample = math.min(frame + 1.0, 76.0)
+		local drop = -6.0 * (1.0 - landing_decay ^ sample) / (1.0 - landing_decay)
+		event.set_object_handle_position(1, 0.0, vm.f32(172.0 + drop), vm.f32(-192.0 + landing_z_step * sample))
+		frame += field_step
+		vm.wait(2, true)
 	end
 	event.set_camera_sequence_position(-45.71, 26.34, 49.83)
 	event.set_camera_sequence_look_at(1.77, 54.14, 135.5)
 	event.fade_out_screen(30)
-	event.add_object_sequence_position_offset(1, 0.0, 0.0, -8.0)
-	velocity_y = vm.f32(0.14)
-	velocity_z = vm.f32(1.6)
+	local launch_y = 172.0 - 6.0 * (1.0 - landing_decay ^ 76.0) / (1.0 - landing_decay)
+	local launch_z = -200.0 + landing_z_step * 76.0
+	local takeoff_growth = vm.f32(1.06)
 	frame = 0
 	while frame < 30 do
-		event.add_object_sequence_position_offset(0, 0.0, velocity_y + vm.f32(0.6), velocity_z)
-		event.add_object_sequence_position_offset(1, 0.0, velocity_y, velocity_z)
-		event.add_object_sequence_position_offset(2, 0.0, velocity_y + vm.f32(0.6), velocity_z)
-		velocity_y = vm.f32(velocity_y * vm.f32(1.06))
-		velocity_z = vm.f32(velocity_z * vm.f32(1.06))
-		frame = frame + 1
-		vm.wait(3)
+		local sample = math.min(frame + 1.0, 30.0)
+		local growth = (takeoff_growth ^ sample - 1.0) / (takeoff_growth - 1.0)
+		local rise = vm.f32(0.14) * growth
+		local forward = vm.f32(1.6) * growth
+		local carried_rise = rise + vm.f32(0.6) * sample
+		event.set_object_handle_position(0, 0.0, vm.f32(carried_rise), vm.f32(90.0 + forward))
+		event.set_object_handle_position(1, 0.0, vm.f32(launch_y + rise), vm.f32(launch_z + forward))
+		event.set_object_handle_position(2, 0.0, vm.f32(31.0 + carried_rise), vm.f32(90.0 + forward))
+		frame += field_step
+		vm.wait(3, true)
 	end
 	event.delete_character(12)
 	event.delete_character(13)

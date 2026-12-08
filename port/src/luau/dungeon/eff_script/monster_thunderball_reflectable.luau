@@ -2,6 +2,7 @@
 --- Flies a thunder ball in a straight line from the caster and, if a guard reflects it, sends it back along the knockback direction until it hits something.
 
 local vm = require("@lib/vm")
+local timing = require("@lib/effect/timing")
 
 local script = {}
 
@@ -31,7 +32,8 @@ function script.on_start()
 	local knockback_x: f32 = 0
 	local knockback_y: f32 = 0
 	local knockback_z: f32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	local damage: s32 = 0
 	local was_reflected: s32 = 0
 	local hit_count: s32 = 0
@@ -83,7 +85,7 @@ function script.on_start()
 	frame = 0
 	while frame < 90 do
 		do
-			local out1, out2, out3 = effect.add_vectors(position_x, position_y, position_z, velocity_x, velocity_y, velocity_z)
+			local out1, out2, out3 = effect.add_vectors(position_x, position_y, position_z, velocity_x * step, velocity_y * step, velocity_z * step)
 			position_x = out1 or position_x
 			position_y = out2 or position_y
 			position_z = out3 or position_z
@@ -134,8 +136,8 @@ function script.on_start()
 						previous_y = out2 or previous_y
 						previous_z = out3 or previous_z
 					end
-					vm.wait()
-					frame = frame + 1
+					vm.wait(nil, true)
+					frame += step
 				end
 			end
 		end
@@ -147,7 +149,7 @@ function script.on_start()
 			was_reflected = 0
 		end
 	end
-	vm.wait()
+	timing.wait_frames(1)
 	if was_reflected > 0 then
 		effect.create_collision_primitive("雷弾２", 0)
 		effect.set_collision_primitive_damage(damage)
@@ -178,7 +180,7 @@ function script.on_start()
 				position_z = out3 or position_z
 			end
 			do
-				local out1, out2, out3 = effect.add_vectors(position_x, position_y, position_z, velocity_x, velocity_y, velocity_z)
+				local out1, out2, out3 = effect.add_vectors(position_x, position_y, position_z, velocity_x * step, velocity_y * step, velocity_z * step)
 				position_x = out1 or position_x
 				position_y = out2 or position_y
 				position_z = out3 or position_z
@@ -219,8 +221,8 @@ function script.on_start()
 						previous_y = out2 or previous_y
 						previous_z = out3 or previous_z
 					end
-					vm.wait()
-					frame = frame + 1
+					vm.wait(nil, true)
+					frame += step
 				end
 			end
 		end

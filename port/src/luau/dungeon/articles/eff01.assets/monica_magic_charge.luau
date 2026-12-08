@@ -2,6 +2,7 @@
 --- Shows a glowing charge-up effect tinted by the spell colour while Monica charges a spell.
 
 local vm = require("@lib/vm")
+local timing = require("@lib/effect/timing")
 
 local script = {}
 
@@ -17,7 +18,10 @@ function script.on_start()
 	local color_green: f32 = 0
 	local color_blue: f32 = 0
 	local pulse_scale: f32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local growth_step = if step == 1 then 1.0 / 24.0 else 1.0 - (23.0 / 24.0) ^ step
+	local pulse_lead = 1.0 - (23.0 / 24.0) ^ (1.0 - step)
+	local frame = 0
 	local pulse_index: s32 = 0
 	local random_angle: f32 = 0
 	do
@@ -67,10 +71,11 @@ function script.on_start()
 		end
 		effect.set_sprite_position(1, position_x, position_y, position_z, 2)
 		effect.set_sprite_position(3, position_x, position_y, position_z, 2)
-		pulse_scale = vm.f32(pulse_scale + vm.f32(vm.f32(3.0 - pulse_scale) / 24.0))
-		if vm.imod(frame, 2) == 0 then
+		pulse_scale = vm.f32(pulse_scale + vm.f32(vm.f32(3.0 - pulse_scale) * growth_step))
+		if frame % 2 == 0 then
+			local emission_scale = vm.f32(pulse_scale + vm.f32((3.0 - pulse_scale) * pulse_lead))
 			effect.set_sprite_position(0, position_x, position_y, position_z)
-			effect.set_sprite_scale(3 + pulse_index, pulse_scale, pulse_scale)
+			effect.set_sprite_scale(3 + pulse_index, emission_scale, emission_scale)
 			effect.ease_sprite_scale(3 + pulse_index, 0.2, 0.2, 4.0)
 			random_angle = effect.get_random_number(6.2831855) or random_angle
 			random_angle = vm.f32(random_angle - vm.f32(3.1415927))
@@ -80,11 +85,11 @@ function script.on_start()
 				pulse_index = 0
 			end
 		end
-		frame = frame + 1
+		frame += step
 		if frame >= 100 then
 			frame = 0
 		end
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 
@@ -96,7 +101,8 @@ function script.on_finish()
 	local color_red: f32 = 0
 	local color_green: f32 = 0
 	local color_blue: f32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	do
 		local out1, out2, out3 = effect.get_first_work_vector()
 		position_x = out1 or position_x
@@ -121,14 +127,14 @@ function script.on_finish()
 	effect.set_sprite_texture_rect(1, 128.0, 0.0, 128.0, 128.0)
 	effect.ease_sprite_scale(1, 3.0, 3.0, 2.0)
 	effect.ease_sprite_color(1, color_red, color_green, color_blue, 0.0, 3.0)
-	vm.wait()
+	timing.wait_frames(1)
 	effect.set_sprite_texture_rect(2, 0.0, 0.0, 128.0, 128.0)
 	effect.ease_sprite_scale(2, 1.5, 1.5, 3.0)
 	effect.ease_sprite_color(2, color_red, color_green, color_blue, 0.0, 4.0)
 	frame = 0
 	while frame < 30 do
-		frame = frame + 1
-		vm.wait()
+		frame += step
+		vm.wait(nil, true)
 	end
 end
 

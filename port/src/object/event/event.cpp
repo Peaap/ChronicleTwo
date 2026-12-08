@@ -1,4 +1,9 @@
 #include "common.h"
+#include "platform/native_60.hpp"
+#include "platform/replay_timing.hpp"
+#include "luau_runtime.hpp"
+#include "sphida.hpp"
+#include <array>
 
 #include <libvu0.h>
 #include <sifdev.h>
@@ -53,6 +58,20 @@ namespace {
  *
  */
 std::uint64_t event_script_generation = 0;
+
+constexpr int kDoorSoundFrame = 25;
+constexpr int kDoorFadeFrame = 30;
+constexpr int kDoorFinishedFrame = 61;
+float door_elapsed = -1.0f;
+
+// A coroutine can be waiting for part of an authored frame. A press or release
+// it did not read can still be observed on the next simulation field.
+int carried_down{};
+int carried_up{};
+int observed_down{};
+int observed_up{};
+std::array<bool, PAD_CTRL_BTN_MAX> observed_mapped{};
+bool reading_event_input{};
 
 } // namespace
 
@@ -135,7 +154,11 @@ void InitEvent(CScene *scene) {
 
 int RunEvent(int event_no, CScene *scene) {
     EventScene = scene;
+    door_elapsed = -1.0f;
     const auto generation = ++event_script_generation;
+    if (replay_timing::TracesEventCamera() && replay_timing::Elapsed() >= 0) {
+        std::fprintf(stderr, "timing cue %d event %d\n", replay_timing::Elapsed(), event_no);
+    }
     dc2::debug::ObserveHalloweenPreambleEvent(event_no, scene, nullptr, 0);
     const int result = EventScript.run(event_no);
     if (event_script_generation == generation && EventScript.prog != nullptr && !EventScript.end) {
@@ -185,7 +208,7 @@ int EventDoorLoop(int frame, int use_scene_se) {
         } else {
             character->SetMotion("\x83\x68\x83\x41\x8A\x4A\x82\xAF", 2);
         }
-    } else if (frame == 25) {
+    } else if (frame == kDoorSoundFrame) {
         u32 bank = EventScene->se_base_id;
 
         if (use_scene_se != 0) {
@@ -217,11 +240,11 @@ int EventDoorLoop(int frame, int use_scene_se) {
             sndSePlay(bank, effect, 0);
             EdEventInfo.door_type = 0;
         }
-    } else if (frame == 30) {
+    } else if (frame == kDoorFadeFrame) {
         EventScene->fade.FadeOut(30, 0.0f, 0.0f, 0.0f);
     }
 
-    if (frame > 60) {
+    if (frame >= kDoorFinishedFrame) {
         return 1;
     }
 
@@ -303,14 +326,18 @@ bool CheckEventSkip() {
     return EdEventInfo.skip_state != 0;
 }
 
-int EventLoop() {
-    /**
-     *
-     * Door-sequence frame counter while a scene event is active.
-     *
-     */
-    static int cnt;
+static void AdvanceEventDoor() {
+    const int previous_frame = door_elapsed < 0.0f ? -1 : static_cast<int>(door_elapsed);
+    door_elapsed = door_elapsed < 0.0f ? 0.0f : door_elapsed + native60::StepFraction();
+    const int frame = static_cast<int>(door_elapsed);
+    if (frame != previous_frame && EventDoorLoop(frame, 1)) {
+        door_elapsed = -1.0f;
+        EdEventInfo.command_mode = EVENT_COMMAND_RUN;
+        EdEventInfo.request = EVENT_REQUEST_NONE;
+    }
+}
 
+static int StepEventTimeline(bool authored_tick) {
     int        request = {};
     int        index = {};
     mgCMemory *buffer = {};
@@ -321,7 +348,7 @@ int EventLoop() {
         case EVENT_SKIP_NONE:
             break;
         case EVENT_SKIP_ENABLED:
-            if (EdEventInfo.skip_button == PAD_BTN_EVENT_SKIP_2 && PadCtrl.Btn(EdEventInfo.skip_button)) {
+            if (EdEventInfo.skip_button == PAD_BTN_EVENT_SKIP_2 && EventPadButtonState(EdEventInfo.skip_button)) {
                 SkipEventStart();
             }
 
@@ -346,16 +373,12 @@ int EventLoop() {
 
     SetCamWorldCoordGyaku(EventScene->GetCamera(EventScene->active_camera));
 
+    if (EdEventInfo.command_mode != EVENT_COMMAND_DOOR) {
+        door_elapsed = -1.0f;
+    }
     switch (EdEventInfo.command_mode) {
         case EVENT_COMMAND_DOOR:
-            if (EventDoorLoop(cnt, 1)) {
-                cnt = 0;
-                EdEventInfo.command_mode = EVENT_COMMAND_RUN;
-                EdEventInfo.request = EVENT_REQUEST_NONE;
-            } else {
-                cnt++;
-            }
-
+            AdvanceEventDoor();
             break;
         case EVENT_COMMAND_SUB_MODE:
             EdEventInfo.command_mode = EVENT_COMMAND_RUN;
@@ -366,8 +389,9 @@ int EventLoop() {
         case EVENT_COMMAND_UNK_2:
             break;
         default:
-            cnt = 0;
-            EventScript.resume();
+            if (!luau_runtime::ResumeOnField(&EventScript, native60::StepFraction(), authored_tick) && authored_tick) {
+                EventScript.resume();
+            }
             break;
     }
 
@@ -470,6 +494,128 @@ int EventLoop() {
 
     EdEventInfo.request = EVENT_REQUEST_NONE;
     return request;
+}
+
+static void TraceReplayCamera(int result) {
+    if (!replay_timing::TracesEventCamera()) return;
+    auto *camera = GetActiveCamera();
+    if (camera == nullptr) return;
+    float eye[4]{}, target[4]{};
+    camera->GetPos(eye);
+    camera->GetRef(target);
+    std::fprintf(stderr, "timing camera %d %llu %d %.6f %.6f %.6f %.6f %.6f %.6f\n",
+                 replay_timing::Elapsed(), static_cast<unsigned long long>(event_script_generation), result,
+                 eye[0], eye[1], eye[2], target[0], target[1], target[2]);
+    std::fprintf(stderr, "timing projection %d %.6f\n", replay_timing::Elapsed(), mgGetProjection());
+}
+
+int EventButtonsDown(int mask) {
+    int down = GamePad__2.GetPadDown();
+    if (reading_event_input) {
+        down |= carried_down;
+        observed_down |= down & mask;
+    }
+    return down & mask;
+}
+
+int EventButtonsUp() {
+    int up = GamePad__2.GetPadUp();
+    if (reading_event_input) {
+        up |= carried_up;
+        observed_up |= up;
+    }
+    return up;
+}
+
+int EventPadButtonState(int button) {
+    const int value = PadCtrl.Btn(button);
+    if (value != 0 && reading_event_input && button >= 0 && button < PAD_CTRL_BTN_MAX) {
+        const int config = PadCtrl.btn[button].config;
+        const int mask = config & 0xffff;
+        switch (config & PAD_CTRL_TRIGGER_MASK) {
+            case PAD_CTRL_TRIGGER_DOWN:
+                observed_down |= GamePad__2.GetPadDown() & mask;
+                observed_mapped[button] = true;
+                break;
+            case PAD_CTRL_TRIGGER_UP:
+                observed_up |= GamePad__2.GetPadUp() & mask;
+                observed_mapped[button] = true;
+                break;
+        }
+    }
+    return value;
+}
+
+int EventLoop() {
+    if (EventScene == nullptr) {
+        return EVENT_REQUEST_END;
+    }
+    if (!EventScript.end && EdEventInfo.skip_state != EVENT_SKIP_WAIT_SOUND) {
+        if (auto *sphida = GetSphidaPtr(); sphida && sphida->play_flag) {
+            sphida->pow_gage.Step();
+        }
+    }
+    if (replay_timing::TracesEventCamera()) replay_timing::Ready();
+    static const bool trace = std::getenv("DC2_EVENT_CLOCK_TRACE") != nullptr;
+    auto step = [](bool authored_tick) {
+        const int result = StepEventTimeline(authored_tick);
+        TraceReplayCamera(result);
+        if (trace) {
+            float eye[4]{};
+            if (auto *camera = GetActiveCamera()) {
+                camera->GetPos(eye);
+            }
+            std::fprintf(stderr, "event-clock %d %llu %d %d %.2f %.2f %.2f\n", mgGetVSyncCount(),
+                         static_cast<unsigned long long>(event_script_generation), EdEventInfo.command_mode,
+                         result, eye[0], eye[1], eye[2]);
+        }
+        return result;
+    };
+    if (native60::StepFraction() == 1.0f) {
+        return step(true);
+    }
+
+    // Preserve the cadence of fallback bytecode and intentionally aligned cues.
+    // The event state machine and all active sequence tracks run on either field.
+    static std::uint64_t generation{};
+    static bool authored_tick = true;
+    static std::array<int, PAD_CTRL_BTN_MAX> pending{};
+    if (generation != event_script_generation) {
+        generation = event_script_generation;
+        pending.fill(0);
+        carried_down = carried_up = 0;
+        // A replacement script inherits the current phase of the scene clock.
+    }
+    std::array<int, PAD_CTRL_BTN_MAX> original{};
+    for (int i = 0; i < PAD_CTRL_BTN_MAX; ++i) {
+        original[i] = PadCtrl.btn[i].value;
+        PadCtrl.btn[i].value |= pending[i];
+    }
+
+    const int down = GamePad__2.GetPadDown();
+    const int up = GamePad__2.GetPadUp();
+    observed_down = observed_up = 0;
+    observed_mapped.fill(false);
+    reading_event_input = true;
+    const int result = step(authored_tick);
+    reading_event_input = false;
+    authored_tick = !authored_tick;
+
+    carried_down = down & ~observed_down;
+    carried_up = up & ~observed_up;
+    for (int i = 0; i < PAD_CTRL_BTN_MAX; ++i) {
+        PadCtrl.btn[i].value = original[i];
+        const int config = PadCtrl.btn[i].config;
+        const int mask = config & 0xffff;
+        const int trigger = config & PAD_CTRL_TRIGGER_MASK;
+        const int physical = (trigger == PAD_CTRL_TRIGGER_UP ? up : down) & mask;
+        const int unread = (trigger == PAD_CTRL_TRIGGER_UP ? carried_up : carried_down) & mask;
+        const bool consumed = observed_mapped[i] || (physical != 0 && unread == 0);
+        pending[i] = (trigger == PAD_CTRL_TRIGGER_DOWN || trigger == PAD_CTRL_TRIGGER_UP) && !consumed
+                         ? original[i]
+                         : 0;
+    }
+    return result;
 }
 
 ClsMes *GetEventMessage(int index) {

@@ -44,7 +44,10 @@ function script.on_start()
 	local trail_x: f32 = 0
 	local trail_y: f32 = 0
 	local trail_z: f32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local launch_step = if step == 1 then 1.0 else 3.0 * (1.0 - (2.0 / 3.0) ^ step)
+	local turn_fraction = if step == 1 then 1.0 / 6.0 else 1.0 - (5.0 / 6.0) ^ step
+	local frame = 0
 	local sprite_index: s32 = 0
 	local hit_result: s32 = 0
 	local speed: f32 = 0
@@ -128,7 +131,7 @@ function script.on_start()
 			previous_z = out3 or previous_z
 		end
 		do
-			local out1, out2, out3 = effect.add_vectors(bolt_x, bolt_y, bolt_z, velocity_x, velocity_y, velocity_z)
+			local out1, out2, out3 = effect.add_vectors(bolt_x, bolt_y, bolt_z, velocity_x * launch_step, velocity_y * launch_step, velocity_z * launch_step)
 			bolt_x = out1 or bolt_x
 			bolt_y = out2 or bolt_y
 			bolt_z = out3 or bolt_z
@@ -157,21 +160,27 @@ function script.on_start()
 			segment_step_y = out2 or segment_step_y
 			segment_step_z = out3 or segment_step_z
 		end
-		effect.spread_sprite_positions(sprite_index, trail_x, trail_y, trail_z, segment_step_x, segment_step_y, segment_step_z, 0.0, 0.0, 0.0, 2)
-		effect.spread_sprite_colors(sprite_index, 128.0, 128.0, 128.0, 128.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 2)
-		effect.ease_sprite_color(sprite_index, 128.0, 128.0, 128.0, 0.0, 6.0, 2)
-		effect.spread_sprite_scales(sprite_index, 1.0 + vm.f32(1.0 * power), 1.0 + vm.f32(1.0 * power), 0.0, -0.04, 0.0, 0.0, 2)
+		local particles_per_step = 2 * step
+		-- The half-step sprite occupies the rear of the authored pair.
+		local rear_sprite = step < 1 and frame % 1 == 0
+		effect.spread_sprite_positions(sprite_index, trail_x, trail_y, trail_z, segment_step_x, segment_step_y, segment_step_z, 0.0, 0.0, 0.0, particles_per_step)
+		effect.spread_sprite_colors(sprite_index, 128.0, 128.0, 128.0, if rear_sprite then 127.0 else 128.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, particles_per_step)
+		effect.ease_sprite_color(sprite_index, 128.0, 128.0, 128.0, 0.0, 6.0, particles_per_step)
+		effect.spread_sprite_scales(sprite_index, 1.0 + vm.f32(1.0 * power), 1.0 + vm.f32(1.0 * power) - (if rear_sprite then 0.04 else 0.0), 0.0, -0.04, 0.0, 0.0, particles_per_step)
 		effect.ease_sprite_scale(
 			sprite_index,
 			vm.f32(0.2) + vm.f32(vm.f32(0.2) * power),
 			vm.f32(0.2) + vm.f32(vm.f32(0.2) * power),
 			4.0,
-			2
+			particles_per_step
 		)
-		effect.spread_sprite_rotations(sprite_index, spiral_angle, -0.6, 0.0, 2)
-		spiral_angle = vm.f32(spiral_angle + vm.f32(1.2))
-		spiral_angle = effect.wrap_angle(spiral_angle) or spiral_angle
-		sprite_index = sprite_index + 2
+		local sprite_angle = if rear_sprite then spiral_angle - 0.6 else spiral_angle
+		effect.spread_sprite_rotations(sprite_index, sprite_angle, -0.6, 0.0, particles_per_step)
+		if (frame + step) % 1 == 0 then
+			spiral_angle = vm.f32(spiral_angle + vm.f32(1.2))
+			spiral_angle = effect.wrap_angle(spiral_angle) or spiral_angle
+		end
+		sprite_index = sprite_index + particles_per_step
 		if sprite_index >= 20 then
 			sprite_index = 0
 		end
@@ -183,8 +192,8 @@ function script.on_start()
 			effect.set_effect_value_float(0, power)
 			break
 		else
-			frame = frame + 1
-			vm.wait()
+			frame += step
+			vm.wait(nil, true)
 		end
 	end
 	speed = 1.0
@@ -226,7 +235,7 @@ function script.on_start()
 			previous_z = out3 or previous_z
 		end
 		do
-			local out1, out2, out3 = effect.add_vectors(bolt_x, bolt_y, bolt_z, velocity_x, velocity_y, velocity_z)
+			local out1, out2, out3 = effect.add_vectors(bolt_x, bolt_y, bolt_z, velocity_x * step, velocity_y * step, velocity_z * step)
 			bolt_x = out1 or bolt_x
 			bolt_y = out2 or bolt_y
 			bolt_z = out3 or bolt_z
@@ -248,12 +257,12 @@ function script.on_start()
 		if is_angle_aligned == 0 then
 			target_pitch = vm.f32(target_pitch - bolt_pitch)
 			target_pitch = effect.wrap_angle(target_pitch) or target_pitch
-			target_pitch = vm.f32(target_pitch / 6.0)
+			target_pitch = vm.f32(target_pitch * turn_fraction)
 			bolt_pitch = vm.f32(bolt_pitch + target_pitch)
 			bolt_pitch = effect.wrap_angle(bolt_pitch) or bolt_pitch
 			target_yaw = vm.f32(target_yaw - bolt_yaw)
 			target_yaw = effect.wrap_angle(target_yaw) or target_yaw
-			target_yaw = vm.f32(target_yaw / 6.0)
+			target_yaw = vm.f32(target_yaw * turn_fraction)
 			bolt_yaw = vm.f32(bolt_yaw + target_yaw)
 			bolt_yaw = effect.wrap_angle(bolt_yaw) or bolt_yaw
 		end
@@ -297,21 +306,27 @@ function script.on_start()
 			segment_step_y = out2 or segment_step_y
 			segment_step_z = out3 or segment_step_z
 		end
-		effect.spread_sprite_positions(sprite_index, trail_x, trail_y, trail_z, segment_step_x, segment_step_y, segment_step_z, 0.0, 0.0, 0.0, 2)
-		effect.spread_sprite_colors(sprite_index, 128.0, 128.0, 128.0, 128.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 2)
-		effect.ease_sprite_color(sprite_index, 128.0, 128.0, 128.0, 0.0, 6.0, 2)
-		effect.spread_sprite_scales(sprite_index, 1.0 + vm.f32(1.0 * power), 1.0 + vm.f32(1.0 * power), 0.0, -0.04, 0.0, 0.0, 2)
+		local particles_per_step = 2 * step
+		-- The half-step sprite occupies the rear of the authored pair.
+		local rear_sprite = step < 1 and frame % 1 == 0
+		effect.spread_sprite_positions(sprite_index, trail_x, trail_y, trail_z, segment_step_x, segment_step_y, segment_step_z, 0.0, 0.0, 0.0, particles_per_step)
+		effect.spread_sprite_colors(sprite_index, 128.0, 128.0, 128.0, if rear_sprite then 127.0 else 128.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, particles_per_step)
+		effect.ease_sprite_color(sprite_index, 128.0, 128.0, 128.0, 0.0, 6.0, particles_per_step)
+		effect.spread_sprite_scales(sprite_index, 1.0 + vm.f32(1.0 * power), 1.0 + vm.f32(1.0 * power) - (if rear_sprite then 0.04 else 0.0), 0.0, -0.04, 0.0, 0.0, particles_per_step)
 		effect.ease_sprite_scale(
 			sprite_index,
 			vm.f32(0.2) + vm.f32(vm.f32(0.2) * power),
 			vm.f32(0.2) + vm.f32(vm.f32(0.2) * power),
 			4.0,
-			2
+			particles_per_step
 		)
-		effect.spread_sprite_rotations(sprite_index, spiral_angle, -0.6, 0.0, 2)
-		spiral_angle = vm.f32(spiral_angle + vm.f32(1.2))
-		spiral_angle = effect.wrap_angle(spiral_angle) or spiral_angle
-		sprite_index = sprite_index + 2
+		local sprite_angle = if rear_sprite then spiral_angle - 0.6 else spiral_angle
+		effect.spread_sprite_rotations(sprite_index, sprite_angle, -0.6, 0.0, particles_per_step)
+		if (frame + step) % 1 == 0 then
+			spiral_angle = vm.f32(spiral_angle + vm.f32(1.2))
+			spiral_angle = effect.wrap_angle(spiral_angle) or spiral_angle
+		end
+		sprite_index = sprite_index + particles_per_step
 		if sprite_index >= 20 then
 			sprite_index = 0
 		end
@@ -333,16 +348,16 @@ function script.on_start()
 				effect.set_effect_value_float(0, power)
 				break
 			else
-				frame = frame + 1
-				vm.wait()
+				frame += step
+				vm.wait(nil, true)
 			end
 		end
 	end
 	effect.delete_collision_primitive(-1)
 	frame = 0
 	while frame < 30 do
-		frame = frame + 1
-		vm.wait()
+		frame += step
+		vm.wait(nil, true)
 	end
 end
 

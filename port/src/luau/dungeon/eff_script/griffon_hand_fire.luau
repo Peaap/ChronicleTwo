@@ -102,6 +102,8 @@ function script.on_start()
 	effect.set_sprite_visible(0, 0, 160)
 	effect.set_sprite_position(0, 0.0, 0.0, 0.0, 160)
 	effect.set_sprite_color(0, 128.0, 128.0, 128.0, 0.0, 160)
+	local step = vm.step_fraction()
+	local frame = 0
 	while true do
 		for index = 0, 159 do
 			do
@@ -120,30 +122,33 @@ function script.on_start()
 				effect.set_sprite_visible(index, 0)
 			end
 		end
-		for i = 0, 3 do
-			if vm.imod(next_sprite_index, 2) == 0 then
-				do
-					local out1, out2, out3 = effect.get_scene_character_frame_position(owner_id, "dcol_r")
-					hand_x = out1 or hand_x
-					hand_y = out2 or hand_y
-					hand_z = out3 or hand_z
+		if frame % 1 == 0 then
+			for i = 0, 3 do
+				if vm.imod(next_sprite_index, 2) == 0 then
+					do
+						local out1, out2, out3 = effect.get_scene_character_frame_position(owner_id, "dcol_r")
+						hand_x = out1 or hand_x
+						hand_y = out2 or hand_y
+						hand_z = out3 or hand_z
+					end
 				end
-			end
-			if vm.imod(next_sprite_index, 2) == 1 then
-				do
-					local out1, out2, out3 = effect.get_scene_character_frame_position(owner_id, "dcol_l")
-					hand_x = out1 or hand_x
-					hand_y = out2 or hand_y
-					hand_z = out3 or hand_z
+				if vm.imod(next_sprite_index, 2) == 1 then
+					do
+						local out1, out2, out3 = effect.get_scene_character_frame_position(owner_id, "dcol_l")
+						hand_x = out1 or hand_x
+						hand_y = out2 or hand_y
+						hand_z = out3 or hand_z
+					end
 				end
-			end
-			spawn_flame_particle(next_sprite_index, hand_x, hand_y, hand_z)
-			next_sprite_index = next_sprite_index + 1
-			if next_sprite_index >= 160 then
-				next_sprite_index = 0
+				spawn_flame_particle(next_sprite_index, hand_x, hand_y, hand_z)
+				next_sprite_index = next_sprite_index + 1
+				if next_sprite_index >= 160 then
+					next_sprite_index = 0
+				end
 			end
 		end
-		vm.wait()
+		frame += step
+		vm.wait(nil, true)
 	end
 end
 

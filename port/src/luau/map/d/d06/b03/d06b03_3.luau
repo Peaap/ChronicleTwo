@@ -734,7 +734,7 @@ function script.show_game_over_screen()
 		if wait.get_button_state(0) ~= 0 then
 			break
 		else
-			vm.wait(7)
+			vm.wait(7, true)
 		end
 	end
 	debug_flag = event.get_debug_flag() or debug_flag

@@ -85,8 +85,8 @@ local function animate_mouth_during_voice(window: s32, frame_limit: any)
 		if was_audible == 1 and is_audible == 0 then
 			event.trigger_mouth_texture_animation(0)
 		end
-		vm.wait(1)
-		frame_count = vm.i32(frame_count + 1)
+		vm.wait(1, true)
+		frame_count = frame_count + vm.step_fraction()
 		if frame_limit ~= -1 then
 			if frame_limit <= frame_count then
 				is_running = 0
@@ -110,7 +110,7 @@ local function show_voiced_message_for(message_id: s32, frame_limit: s32)
 		if stream_open_state == 0 then
 			break
 		else
-			vm.wait(1)
+			vm.wait(1, true)
 		end
 	end
 	event.ready_voice_stream(1)
@@ -119,7 +119,7 @@ local function show_voiced_message_for(message_id: s32, frame_limit: s32)
 		if stream_open_state_2 == 0 then
 			break
 		else
-			vm.wait(2)
+			vm.wait(2, true)
 		end
 	end
 	event.open_message_window_2(0, message_id)
@@ -165,11 +165,11 @@ local function animate_mouth_until_advance(window: s32)
 		t0, advance_state = message.poll_advance(window, advance_state)
 		has_advanced = t0
 		if has_advanced ~= 0 then
-			frame_count = vm.i32(frame_count + 1)
+			frame_count = frame_count + vm.step_fraction()
 			break
 		else
-			vm.wait(1)
-			frame_count = vm.i32(frame_count + 1)
+			vm.wait(1, true)
+			frame_count = frame_count + vm.step_fraction()
 		end
 	end
 	if advance_state == 0 then
@@ -191,7 +191,7 @@ local function show_voiced_message(message_id: s32)
 		if stream_open_state == 0 then
 			break
 		else
-			vm.wait(1)
+			vm.wait(1, true)
 		end
 	end
 	event.ready_voice_stream(1)
@@ -200,7 +200,7 @@ local function show_voiced_message(message_id: s32)
 		if stream_open_state_2 == 0 then
 			break
 		else
-			vm.wait(2)
+			vm.wait(2, true)
 		end
 	end
 	event.open_message_window_2(0, message_id)
@@ -663,9 +663,9 @@ local function ask_to_leave_lighthouse()
 				end
 				character_y = vm.f32(character_y + 30.0)
 				event.set_camera_look_at(character_x, character_y, character_z)
-				index = index + 1
+				index = index + vm.step_fraction()
 				checkpoint = 4
-				vm.wait(4)
+				vm.wait(4, true)
 			end
 			event.set_object_handle_footstep_sound(0, -1)
 			event.reset_follow_camera(0)

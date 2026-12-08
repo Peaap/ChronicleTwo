@@ -15,6 +15,7 @@
 
 #include "assets/data_registry.hpp"
 #include "effscript.hpp"
+#include "log_capture.hpp"
 #include "luau_runtime.hpp"
 #include "mg_memory.hpp"
 #include "mg_texture.hpp"
@@ -22,6 +23,7 @@
 #include "native_document_fixture.hpp"
 #include "platform/datapacks.hpp"
 #include "platform/model_assets.hpp"
+#include "platform/native_60.hpp"
 #include "texture_source.hpp"
 
 TEST(NativeEffectPath, RejectsInsufficientOutputAndUnterminatedDefinitionNames) {
@@ -219,6 +221,34 @@ TEST_F(NativeEffectBase, ScriptOnlyEffectsKeepTheirUnmodeledSemanticsAndMissingS
     EXPECT_EQ(manager.base_num, 1);
 }
 
+TEST_F(NativeEffectBase, DeletingAnAlreadyRemovedCollisionPrimitiveSucceeds) {
+    const auto module = root / "scripts/dungeon/articles/eff01.assets/thrown_item.luau";
+    std::ofstream(module) << R"(
+        return {
+            on_start = function()
+                effect.delete_collision_primitive(-1)
+                effect.delete_collision_primitive(-1)
+            end,
+        }
+    )";
+    ASSERT_EQ(manager.BuildPack(26, Bundle(), nullptr, -1), 1);
+    std::vector<u_long128> work_storage(4096);
+    mgCMemory work;
+    work.SetHeapMem(work_storage.data(), static_cast<int>(work_storage.size()));
+    manager.SetWorkBuffer(&work);
+    auto *effect = manager.CreateEffSpt(26, 0, 0);
+    ASSERT_NE(effect, nullptr);
+    ASSERT_TRUE(effect->run.check_program(effect->prog_no));
+
+    auto *previous_manager = EffScriptMan;
+    CaptureLoggedStderr();
+    manager.Step();
+    const auto output = GetLoggedStderr();
+    EffScriptMan = previous_manager;
+    EXPECT_TRUE(output.empty()) << output;
+    EXPECT_EQ(manager.head, nullptr);
+}
+
 TEST_F(NativeEffectBase, DirectBufferBuildUsesItsActualGltfPathAndBoundedVmBytes) {
     DataReadRegisterAsset(bundle.data(), "dungeon/articles/eff01.assets/Explosion_s.gltf", bundle.size());
     std::string handle = luau_runtime::MakeHandle("dungeon/articles/eff01.assets/bomb_explosion");
@@ -254,4 +284,60 @@ TEST_F(NativeEffectBase, AbsentEmbeddedTextureSetFailsWithoutCommittingABase) {
     EXPECT_EQ(manager.base_num, 0);
     EXPECT_EQ(manager.texb_used, 0);
     EXPECT_EQ(manager.base[0], nullptr);
+}
+
+
+TEST(NativeEffectTiming, SpriteIntegratorMatchesAuthoredEndpointsAcrossFields) {
+    struct Restore {
+        int fields = native60::authored_fields;
+        CEffectScriptMan *manager = EffScriptMan;
+        ~Restore() {
+            native60::FieldsPerFrame(fields);
+            EffScriptMan = manager;
+        }
+    } restore;
+
+    _ES_SPRITE sprite{};
+    sprite.draw_flag = 1;
+    sprite.pos[0] = 2.0f;
+    sprite.velo_pos[0] = 10.0f;
+    sprite.acc_pos[0] = 4.0f;
+    sprite.rotz = 0.25f;
+    sprite.velo_rotz = 0.4f;
+    sprite.acc_rotz = 0.1f;
+    sprite.color[3] = 40.0f;
+    sprite.velo_col[3] = -8.0f;
+    sprite.acc_col[3] = 2.0f;
+    sprite.color_conv_div = 4.0f;
+    sprite.scale[0] = 2.0f;
+    sprite.velo_scl[0] = 4.0f;
+    sprite.acc_scl[0] = 2.0f;
+    sprite.scale_conv_div = 2.0f;
+    sprite.blink_speed = 0.5f;
+
+    _EFF_SCRIPT effect{};
+    effect.state = EFF_SPT_STATE_SCRIPT_PAUSE;
+    effect.run.end = 0;
+    effect.sprite = &sprite;
+    effect.sprite_num = 1;
+    CEffectScriptMan manager;
+    manager.head = &effect;
+    manager.tail = &effect;
+
+    const int fields_per_step = native60::FieldsPerFrame(2);
+    manager.Step();
+    if (fields_per_step == 1) {
+        EXPECT_FLOAT_EQ(sprite.pos[0], 6.5f);
+        EXPECT_FLOAT_EQ(sprite.velo_pos[0], 12.0f);
+        EXPECT_NEAR(sprite.blink_phase, 0.25f, 0.00001f);
+        manager.Step();
+    }
+
+    EXPECT_FLOAT_EQ(sprite.pos[0], 12.0f);
+    EXPECT_FLOAT_EQ(sprite.velo_pos[0], 14.0f);
+    EXPECT_NEAR(sprite.rotz, 0.65f, 0.00001f);
+    EXPECT_NEAR(sprite.color[3], 24.0f, 0.00001f);
+    EXPECT_FLOAT_EQ(sprite.velo_col[3], -6.0f);
+    EXPECT_NEAR(sprite.scale[0], 3.0f, 0.00001f);
+    EXPECT_NEAR(sprite.blink_phase, 0.5f, 0.00001f);
 }

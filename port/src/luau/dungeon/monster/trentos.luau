@@ -95,8 +95,8 @@ local function walk_toward_target(speed: f32, turn_speed_degrees: f32, stop_dist
 		target_angle = monster.get_target_angle() or target_angle
 		monster.move_toward_position(target_x, target_y - 20.0, target_z, speed, speed)
 		monster.turn_toward_angle(target_angle, turn_speed)
-		reaction.update_and_wait_frame()
-		frame_index = frame_index + 1
+		reaction.update_and_wait_frame(frame_index)
+		frame_index += vm.step_fraction()
 		movement.stop_turning()
 	end
 	monster.stop_moving()
@@ -357,7 +357,7 @@ local function fight_target()
 	local priority: s32 = 0
 	local rage_hits_left: s32 = 0
 	while true do
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 		target_distance = monster.get_target_distance() or target_distance
 		if target_distance > 600.0 then
 			monster.set_variable(0, 0)
@@ -392,7 +392,7 @@ local function wait_for_target_to_approach()
 	local target_distance: f32 = 0
 	local has_noticed: s32 = 0
 	monster.set_variable(0, 0)
-	reaction.update_and_wait_frame()
+	reaction.update_and_wait_frame(0)
 	target_distance = monster.get_target_distance() or target_distance
 	-- retail: monster.set_variable(0, value) does nothing, since its handler stores only an integer or a float
 	if target_distance < 320.0 and has_noticed == 0 then
@@ -502,7 +502,7 @@ function script.on_status_hit()
 	has_status = 1
 	while has_status ~= 0 do
 		has_status = monster.get_status_ailments(40) or has_status
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 	end
 	monster.set_motion("立ち")
 	state.do_nothing()
@@ -562,7 +562,7 @@ function script.on_death()
 	monster.request_event_script(600)
 	monster.spawn_death_effects()
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 	death.play_effects()
 end
@@ -571,7 +571,7 @@ end
 function script.on_caught()
 	monster.set_motion("じたばた", -1, 4)
 	while true do
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 	end
 end
 

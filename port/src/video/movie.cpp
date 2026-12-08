@@ -266,6 +266,10 @@ int64_t MoviePortClock() {
     return g_movie.elapsed;
 }
 
+int64_t MoviePortCaptionFrame() {
+    return MoviePortClock() / (90000 / 30);
+}
+
 bool MoviePortOverran(int64_t elapsed, int64_t length) {
     return length > 0 && elapsed > length && elapsed - length > kMoviePortOverrun;
 }

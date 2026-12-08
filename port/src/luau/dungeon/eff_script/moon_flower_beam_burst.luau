@@ -2,6 +2,7 @@
 --- Draws the bursting sparkle trails of the moon flower beam along eight animated grid bones.
 
 local vm = require("@lib/vm")
+local timing = require("@lib/effect/timing")
 
 local script = {}
 
@@ -71,7 +72,7 @@ function script.on_start()
 	effect.set_sprite_size(0, 50.0, 50.0, 1920)
 	effect.set_sprite_texture_rect(0, 1.0, 1.0, 62.0, 62.0, 1920)
 	effect.set_sprite_color(0, 128.0, 128.0, 128.0, 0.0, 1920)
-	vm.wait()
+	timing.wait_frames(1)
 	do
 		local out1, out2, out3 = effect.get_effect_character_frame_position("grid1--ba")
 		grid1_prev_x = out1 or grid1_prev_x
@@ -128,6 +129,7 @@ function script.on_start()
 	effect.set_effect_character_frame_visible("grid1_6--ba", 0, 0)
 	effect.set_effect_character_frame_visible("grid1_6_1--ba", 0, 0)
 	effect.set_effect_character_frame_visible("grid1_6_2--ba", 0, 0)
+	local particles_per_step = 8 * vm.step_fraction()
 	sprite_index = 0
 	while true do
 		for bone_index = 0, 7 do
@@ -250,12 +252,12 @@ function script.on_start()
 				step_z = out3 or step_z
 			end
 			do
-				local out1, out2, out3 = effect.divide_vector(step_x, step_y, step_z, 8)
+				local out1, out2, out3 = effect.divide_vector(step_x, step_y, step_z, particles_per_step)
 				step_x = out1 or step_x
 				step_y = out2 or step_y
 				step_z = out3 or step_z
 			end
-			for step_index = 0, 7 do
+			for step_index = 0, particles_per_step - 1 do
 				effect.set_sprite_position(sprite_index, current_x, current_y, current_z)
 				effect.set_sprite_color(sprite_index, 128.0, 128.0, 128.0, 128.0)
 				effect.ease_sprite_color(sprite_index, 128.0, 128.0, 128.0, 0.0, 10)
@@ -341,14 +343,10 @@ function script.on_start()
 		if motion_progress >= 1.0 then
 			break
 		else
-			vm.wait()
+			vm.wait(nil, true)
 		end
 	end
-	sprite_index = 0
-	while sprite_index < 30 do
-		sprite_index = sprite_index + 1
-		vm.wait()
-	end
+	timing.wait_frames(30)
 end
 
 --- Ends an effect.

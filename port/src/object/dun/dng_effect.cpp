@@ -1,4 +1,7 @@
+#include "platform/native_60.hpp"
 #include "common.h"
+#include "platform/event_clock.hpp"
+#include "platform/first_floor_trial.hpp"
 #include "mw_runtime.h"
 
 #include <algorithm>
@@ -25,7 +28,6 @@
 #include "mainloop.hpp"
 #include "maintex.hpp"
 #include "mapload.hpp"
-#include "menu_world.hpp"
 #include "menucommon.hpp"
 #include "mg_camera.hpp"
 #include "mg_drawenv.hpp"
@@ -214,10 +216,19 @@ void CChillAfterHit::SetPos(float *pos, float size, int strength) {
             p->spin = -p->spin;
         }
 
-        p->trail_num = -1;
+        p->trail_age = 0.0f;
         i++;
         p++;
     } while (i < CHILL_AFTER_HIT_PIECE_MAX);
+}
+
+// The original step applied damping before advancing position. Integrate the
+// shorter step so two half steps reach the same position and velocity.
+static float DampedTravelScale(float retention, float step_retention, float step) {
+    if (step == 1.0f || retention == 1.0f) {
+        return step;
+    }
+    return retention / step_retention * (1.0f - step_retention) / (1.0f - retention);
 }
 
 void CChillAfterHit::Step() {
@@ -226,39 +237,46 @@ void CChillAfterHit::Step() {
     CHILL_AFTER_HIT_PIECE *p = {};
 
     if (active != 0) {
+        const float step = event_clock::StepFraction();
+        const float spin_retention = std::pow(0.6f, step);
+        const float spin_travel = DampedTravelScale(0.6f, spin_retention, step) * spin_retention / 0.6f;
         any_alive = false;
         p = piece;
         i = 0;
 
         while (i < piece_num) {
             if (p->alpha > 0) {
-                sceVu0ScaleVector(p->velocity, p->velocity, p->damping);
+                const float authored_phase = p->trail_age - std::floor(p->trail_age);
+                const float retention = std::pow(p->damping, step);
+                sceVu0ScaleVector(p->velocity, p->velocity, retention);
                 p->velocity[3] = 1.0f;
 
-                if (mgDistVector(p->velocity) < 0.7f) {
+                const float remaining = 1.0f - authored_phase - step;
+                const float remaining_damping = remaining > 0.0f ? std::pow(p->damping, remaining) : 1.0f;
+                const float speed_at_authored_end = mgDistVector(p->velocity) * remaining_damping;
+                if (speed_at_authored_end < 0.7f) {
                     mgZeroVector(p->velocity);
                     p->move_time = 0;
                 }
 
-                if (p->trail_num <= 0) {
-                    p->trail_num += 1;
+                if (authored_phase == 0.0f) {
+                    for (int axis = 0; axis < 3; ++axis) {
+                        p->trail[axis] = p->pos[axis];
+                    }
                 }
-
-                p->trail[1][0] = p->trail[0][0];
-                p->trail[1][1] = p->trail[0][1];
-                p->trail[1][2] = p->trail[0][2];
-                p->trail[0][0] = p->pos[0];
-                p->trail[0][1] = p->pos[1];
-                p->trail[0][2] = p->pos[2];
+                p->trail_age += step;
 
                 if (0 < p->move_time) {
-                    sceVu0AddVector(p->pos, p->pos, p->velocity);
-                    p->move_time -= 1;
-                    p->angle = mgAngleLimit(p->angle + p->spin);
-                    p->spin *= 0.6f;
+                    const float travel = DampedTravelScale(p->damping, retention, step);
+                    for (int axis = 0; axis < 3; ++axis) {
+                        p->pos[axis] += p->velocity[axis] * travel;
+                    }
+                    p->move_time -= step;
+                    p->angle = mgAngleLimit(p->angle + p->spin * spin_travel);
+                    p->spin *= spin_retention;
                 } else {
-                    p->alpha -= p->fade_speed;
-                    p->pos[1] = p->pos[1] - 0.2f;
+                    p->alpha -= p->fade_speed * step;
+                    p->pos[1] -= 0.2f * step;
                 }
 
                 p->pos[3] = 1.0f;
@@ -348,7 +366,6 @@ void CChillAfterHit::Draw() {
         CPreSprite             prim;
         int                    quad[4][4];
         int                    trail_quad[4][4];
-        int                    j = {};
         int                    i = {};
         CHILL_AFTER_HIT_PIECE *p = {};
         int                   *rect = {};
@@ -374,12 +391,10 @@ void CChillAfterHit::Draw() {
                     prim.Begin(MG_PRIM_TRIANGLE_FAN);
                     prim.Texture(TEX_ExFx_ICE);
                     alpha = p->alpha;
-                    j = 0;
                     rect = chill_tex_rect_910[p->rect];
 
-                    while (j < p->trail_num) {
-
-                        trans_float_to_sceVector(vec, p->trail[j], 0);
+                    if (p->trail_age >= 2.0f) {
+                        trans_float_to_sceVector(vec, p->trail, 0);
                         size = p->size;
                         LocalTransWorldPrimPos(trail_quad, vec, size, size, p->angle);
                         prim.Color(0x80, 0x80, 0xB6, alpha);
@@ -394,8 +409,6 @@ void CChillAfterHit::Draw() {
                         prim.TextureCrd(rect[0], rect[1] + rect[2]);
                         prim.Vertex4(trail_quad[3]);
                         prim.Flush();
-                        alpha = alpha >> 1;
-                        j++;
                     }
 
                     prim.Color(0x80, 0x80, 0xB6, p->alpha);
@@ -433,7 +446,6 @@ void CChillAfterHit::Draw() {
 void CFireAfterHit::Initialize() {
     active = false;
     flame_num = 0;
-    time = 0;
     rate = 0.0f;
     memset(flame, 0, sizeof(flame));
     memset(trail, 0, sizeof(trail));
@@ -497,21 +509,29 @@ void CFireAfterHit::Step() {
     int                   spawned = {};
 
     if (active != 0) {
+        const float step = event_clock::StepFraction();
+        const float retention = std::pow(0.94f, step);
+        const float horizontal_travel = DampedTravelScale(0.94f, retention, step);
         any_alive = false;
         e = flame;
         i = 0;
 
         while (i < flame_num) {
             if (0 < e->delay) {
-                e->delay -= 1;
+                e->delay -= step;
+                any_alive = true;
             } else {
-
+                const float authored_phase = e->age - std::floor(e->age);
+                const bool emit_puff = e->age < 13.0f && authored_phase == 0.0f;
+                // A new puff starts at the flame's authored position and ages on the next tick.
+                const bool hold_newest_puff = e->age < 13.0f && authored_phase != 0.0f;
+                const int newest_puff = (e->trail_head + FIRE_AFTER_HIT_TRAIL_MAX - 1) % FIRE_AFTER_HIT_TRAIL_MAX;
                 row = trail[i];
                 spawned = false;
                 j = 0;
 
                 do {
-                    if (j == e->trail_head && !spawned && e->age < 13) {
+                    if (emit_puff && j == e->trail_head && !spawned) {
                         trans_float_to_sceVector(e->pos, row->pos, 1);
                         row->alpha = fptosi(0.5f * (128.0f - static_cast<float>(e->alpha))) + 32;
 
@@ -530,9 +550,9 @@ void CFireAfterHit::Step() {
                         if (e->trail_head >= FIRE_AFTER_HIT_TRAIL_MAX) {
                             e->trail_head = 0;
                         }
-                    } else {
-                        row->size += 0.2f;
-                        row->alpha -= 3;
+                    } else if (!hold_newest_puff || j != newest_puff) {
+                        row->size += 0.2f * step;
+                        row->alpha -= 3.0f * step;
 
                         if (row->alpha <= 0) {
                             row->alpha = 0;
@@ -549,28 +569,29 @@ void CFireAfterHit::Step() {
 
                 if (0 < e->alpha) {
                     any_alive = true;
-                    e->alpha -= e->fade_speed;
+                    e->alpha -= e->fade_speed * step;
                 }
 
-                e->velocity[0] *= 0.94f;
-                e->velocity[2] *= 0.94f;
-                e->velocity[1] -= 0.5f;
-
-                if (e->velocity[1] < -4.5f) {
-                    e->velocity[1] = -4.5f;
-                }
-
-                e->size *= 0.94f;
-                sceVu0AddVector(e->pos, e->pos, e->velocity);
+                e->velocity[0] *= retention;
+                e->velocity[2] *= retention;
+                const float previous_y_speed = e->velocity[1];
+                const float remaining = 1.0f - authored_phase;
+                const float target_y_speed = std::max(-4.5f, previous_y_speed - 0.5f * remaining);
+                e->velocity[1] += (target_y_speed - previous_y_speed) * (step / remaining);
+                // Account for the original step applying gravity before moving.
+                const float vertical_travel = e->velocity[1] * step
+                    + (e->velocity[1] - previous_y_speed) * (1.0f - step) * 0.5f;
+                e->size *= retention;
+                e->pos[0] += e->velocity[0] * horizontal_travel;
+                e->pos[1] += vertical_travel;
+                e->pos[2] += e->velocity[2] * horizontal_travel;
                 e->pos[3] = 1.0f;
-                e->age += 1;
+                e->age += step;
             }
 
             i++;
             e++;
         }
-
-        time += 1;
 
         if (!any_alive) {
             active = false;
@@ -768,6 +789,7 @@ void CTornado::Step() {
     int            i = {};
 
     if (active != 0) {
+        const float step = event_clock::StepFraction();
         p = piece;
 
         for (i = 0; i < TORNADO_PIECE_MAX; i++) {
@@ -776,20 +798,20 @@ void CTornado::Step() {
                 continue;
             }
 
-            p->pos[1] += p->rise;
-            p->angle += PI / 16.0f;
+            p->pos[1] += p->rise * step;
+            p->angle += (PI / 16.0f) * step;
             p->angle = mgAngleLimit(p->angle);
 
-            if (p->life < 10) {
-                p->scale += 0.2f;
-                p->alpha = p->alpha - 0.1f;
+            if (p->life <= 9.0f) {
+                p->scale += 0.2f * step;
+                p->alpha -= 0.1f * step;
 
                 if (p->alpha <= 0.0f) {
                     p->alpha = 0.0f;
                 }
             }
 
-            p->life = p->life - 1;
+            p->life -= step;
 
             if (p->life <= 0) {
                 live_num -= 1;
@@ -823,22 +845,15 @@ void CThunder::SetPos(float *pos, float width, float power) {
     }
 
     active = true;
-    live_num = THUNDER_SPARK_MAX;
+    atlas_elapsed = 0.0f;
     float span = 2.0f * width;
     frame.SetPosition(pos);
-    rate = power / 255.0f;
+    rate = std::clamp(power / 255.0f, 0.0f, 1.0f);
     live_num = fptosi(32.0f * rate) + 8;
     THUNDER_SPARK *bolt = spark;
 
-    for (int i = 0; i < THUNDER_SPARK_MAX; i += 8) {
-        bolt->life = 0.0f;
-        bolt->life = 0.0f;
-        bolt->life = 0.0f;
-        bolt->life = 0.0f;
-        bolt->life = 0.0f;
-        bolt->life = 0.0f;
-        bolt->life = 0.0f;
-        bolt->life = 0.0f;
+    for (auto &entry : spark) {
+        entry.life = 0.0f;
     }
 
     for (int i = 0; i < live_num; i++) {
@@ -945,6 +960,12 @@ void CThunder::Draw() {
 void CThunder::Step() {
     if (active != 0) {
         THUNDER_SPARK *bolt = spark;
+        const float step = event_clock::StepFraction();
+        atlas_elapsed += step;
+        const bool change_frame = atlas_elapsed >= 1.0f;
+        if (change_frame) {
+            atlas_elapsed -= 1.0f;
+        }
 
         if (live_num > 0) {
             for (int i = 0; i < THUNDER_SPARK_MAX; i++) {
@@ -953,19 +974,23 @@ void CThunder::Step() {
                     continue;
                 }
 
-                sceVu0AddVector(bolt->pos, bolt->pos, bolt->velocity);
-                bolt->frame = iRand(6);
-                bolt->angle += bolt->spin;
+                for (int axis = 0; axis < 3; ++axis) {
+                    bolt->pos[axis] += bolt->velocity[axis] * step;
+                }
+                if (change_frame) {
+                    bolt->frame = iRand(6);
+                }
+                bolt->angle += bolt->spin * step;
 
                 if (bolt->life < 10.0f) {
-                    bolt->scale -= 0.1f;
+                    bolt->scale -= 0.1f * step;
 
                     if (bolt->scale < 0.0f) {
                         bolt->scale = 0.0f;
                     }
                 }
 
-                bolt->life -= 1.0f;
+                bolt->life -= step;
 
                 if (bolt->life <= 0.0f) {
                     live_num--;
@@ -1053,7 +1078,7 @@ void CSparcEffect::Step() {
     if (state != SPARC_EFFECT_OFF) {
         switch (static_cast<s64>(state)) {
             case SPARC_EFFECT_FADE_IN:
-                alpha += alpha_max / 4.0f;
+                alpha += alpha_max * event_clock::StepFraction() / 4.0f;
 
                 if (!(alpha < alpha_max)) {
                     state = SPARC_EFFECT_FADE_OUT;
@@ -1061,7 +1086,7 @@ void CSparcEffect::Step() {
 
                 break;
             case SPARC_EFFECT_FADE_OUT:
-                alpha -= alpha_max / 8.0f;
+                alpha -= alpha_max * event_clock::StepFraction() / 8.0f;
 
                 if (alpha <= 0.0f) {
                     alpha = 0.0f;
@@ -1125,8 +1150,9 @@ int CMiniEffPrim::Step() {
     }
 
     if (state == MINI_EFF_PRIM_RISING) {
-        alpha -= 0.0625f;
-        pos[1] -= 0.5f;
+        const float step = event_clock::StepFraction();
+        alpha -= 0.0625f * step;
+        pos[1] -= 0.5f * step;
 
         if (alpha <= 0.0f) {
             state = MINI_EFF_PRIM_FREE;
@@ -1201,7 +1227,7 @@ void CPalletAnime::SetAnim(s16 red, s16 green, s16 blue, s16 pulse_num, s16 dura
 }
 
 int CPalletAnime::CreatPallet(float *out, float *base) {
-    if (duration <= 0) {
+    if (duration <= 0 || pulse_num <= 0) {
         return false;
     }
 
@@ -1211,8 +1237,7 @@ int CPalletAnime::CreatPallet(float *out, float *base) {
         return false;
     }
 
-    float ratio = static_cast<float>(elapsed % period);
-    ratio = ratio / static_cast<float>(period);
+    const float ratio = std::fmod(elapsed, static_cast<float>(period)) / period;
     float blend = sinf(PI * ratio);
     out[0] = base[0] + blend * (static_cast<float>(red) - base[0]);
     out[1] = base[1] + blend * (static_cast<float>(green) - base[1]);
@@ -1222,22 +1247,21 @@ int CPalletAnime::CreatPallet(float *out, float *base) {
 }
 
 void CPalletAnime::Step() {
-    s16 repeat_left = {};
+    if (duration <= 0) {
+        return;
+    }
 
-    if ((duration > 0) && (elapsed += 1, ((elapsed < duration) == 0))) {
-        repeat_left = repeats;
+    elapsed += PortFirstFloorHalfStep ? 0.5f : event_clock::StepFraction();
+    if (elapsed < duration) {
+        return;
+    }
 
-        if (repeat_left == -1) {
-            elapsed = 0;
-            return;
+    if (repeats == -1 || repeats > 0) {
+        elapsed -= duration;
+        if (repeats > 0) {
+            --repeats;
         }
-
-        if (repeat_left > 0) {
-            repeats = repeat_left - 1;
-            elapsed = 0;
-            return;
-        }
-
+    } else {
         duration = 0;
     }
 }
@@ -1251,7 +1275,7 @@ void CHealingEffectMan::Step() {
     if (active != 0) {
         switch (mode) {
             case HEALING_EFFECT_SPENT:
-                brightness += 0.033333335f;
+                brightness += 0.033333335f * event_clock::StepFraction();
 
                 if (!(brightness < 2.0f)) {
                     mode = HEALING_EFFECT_OFF;
@@ -1260,7 +1284,7 @@ void CHealingEffectMan::Step() {
 
                 break;
             case HEALING_EFFECT_RECHARGE:
-                brightness += 0.033333335f;
+                brightness += 0.033333335f * event_clock::StepFraction();
 
                 if (!(brightness < 1.0f)) {
                     mode = HEALING_EFFECT_IDLE;
@@ -1273,7 +1297,7 @@ void CHealingEffectMan::Step() {
         HEALING_LIGHT *particle = light;
 
         for (int i = 0; i < HEALING_LIGHT_MAX; i++, particle++) {
-            particle->angle += particle->spin;
+            particle->angle += particle->spin * native60::StepFraction();
 
             if (!(particle->angle <= PI)) {
                 particle->angle -= TWO_PI;
@@ -1283,7 +1307,7 @@ void CHealingEffectMan::Step() {
                 particle->angle += TWO_PI;
             }
 
-            particle->bob_phase += particle->bob_speed;
+            particle->bob_phase += particle->bob_speed * event_clock::StepFraction();
 
             if (!(particle->bob_phase <= PI)) {
                 particle->bob_phase -= TWO_PI;
@@ -1323,9 +1347,10 @@ void CSwordLuminous::Step() {
         return;
     }
 
+    const float step = event_clock::StepFraction();
     switch (mode) {
         case SWORD_LUMINOUS_FADE_IN:
-            fade += 0.0625f;
+            fade += 0.0625f * step;
 
             if (fade > 1.0f) {
                 fade = 1.0f;
@@ -1335,7 +1360,7 @@ void CSwordLuminous::Step() {
         case SWORD_LUMINOUS_ON:
             break;
         case SWORD_LUMINOUS_FADE_OUT:
-            fade -= 0.03125f;
+            fade -= 0.03125f * step;
 
             if (fade <= 0.0f) {
                 mode = SWORD_LUMINOUS_OFF;
@@ -1344,7 +1369,7 @@ void CSwordLuminous::Step() {
             break;
     }
 
-    pulse += 6.0f * DEG_TO_RAD;
+    pulse += 6.0f * DEG_TO_RAD * step;
 
     if (pulse > PI) {
         pulse -= PI;
@@ -1469,10 +1494,11 @@ void CSWordAfterImage::Step() {
         return;
     }
     if (active != 0) {
+        const float step = event_clock::StepFraction();
         int index = head_index;
 
         for (int i = 0; i < point_num; i++) {
-            life[index] -= 0.1f;
+            life[index] -= 0.1f * step;
 
             if (life[index] <= 0.0f) {
                 point_num--;
@@ -1680,29 +1706,29 @@ void CHitEffectImage::SethitEffect(float *hit_pos, float *hit_dir, float hit_spr
 void CHitEffectImage::Step() {
     if (live_num > 0) {
         BattleEffectPrim *spark = this->spark;
+        const float step = event_clock::StepFraction();
 
-        for (int i = 0; i < spark_num; i++) {
+        for (int i = 0; i < spark_num; i++, spark++) {
 
             if (spark->life > 0) {
                 float move[4];
-                sceVu0ScaleVectorXYZ(move, spark->velocity, spark->speed);
+                sceVu0ScaleVectorXYZ(move, spark->velocity, spark->speed * step);
                 spark->pos[0] += move[0];
                 spark->pos[1] += move[1];
                 spark->pos[2] += move[2];
-                spark->velocity[1] -= gravity;
+                spark->velocity[1] -= gravity * step;
 
                 if (!(spark->speed <= 0.0f)) {
-                    spark->speed -= spark->rate;
+                    spark->speed -= spark->rate * step;
                 }
 
-                spark->life--;
-                spark->alpha -= spark->alpha_step;
+                spark->life -= step;
+                spark->alpha -= spark->alpha_step * step;
 
                 if (spark->life <= 0) {
                     live_num--;
                 }
 
-                spark++;
             }
         }
     }
@@ -1881,8 +1907,9 @@ void CFlushEffect::Step() {
             follow->GetWorldPosition0(pos);
         }
 
-        size += grow;
-        alpha -= static_cast<short>(fade_speed);
+        const float step = event_clock::StepFraction();
+        size += grow * step;
+        alpha -= fade_speed * step;
 
         if (alpha <= 0) {
             alpha = 0;
@@ -1915,11 +1942,12 @@ void CPowerLine::CreatPrim() {
 void CPowerLine::Step() {
     if ((duration > 0 || live_num > 0) && source != nullptr) {
         BattleEffectPrim *streak = this->prim;
+        const float step = event_clock::StepFraction();
 
         for (int i = 0; i < prim_max; i++) {
             if (streak->life > 0) {
-                streak->pos[1] += streak->speed;
-                streak->life--;
+                streak->pos[1] += streak->speed * step;
+                streak->life -= step;
 
                 if (streak->life <= 0) {
                     live_num--;
@@ -1932,13 +1960,16 @@ void CPowerLine::Step() {
         source->GetPosition(pos);
 
         if (duration > 0 && elapsed < duration) {
-            elapsed++;
+            const bool emit_streak = fptosi(elapsed + step) > fptosi(elapsed);
+            elapsed += step;
 
             if (elapsed >= duration) {
                 duration = 0;
             }
 
-            CreatPrim();
+            if (emit_streak) {
+                CreatPrim();
+            }
         }
     }
 }
@@ -2058,20 +2089,23 @@ void CDeadEffect::CreatPrim(int kind) {
 void CDeadEffect::Step() {
     if (duration > 0 || live_num > 0) {
         BattleEffectPrim *spark = prim;
+        const float step = event_clock::StepFraction();
+        const float retention = std::pow(0.8f, step);
+        const float travel = (1.0f - retention) / (1.0f - 0.8f);
 
         for (int i = 0; i < prim_max; spark++, i++) {
             if (spark->life > 0) {
-                spark->pos[0] += spark->velocity[0];
-                spark->pos[1] += spark->velocity[1];
-                spark->pos[2] += spark->velocity[2];
-                spark->velocity[0] = spark->velocity[0] - 0.2f * spark->velocity[0];
-                spark->velocity[2] = spark->velocity[2] - 0.2f * spark->velocity[2];
+                spark->pos[0] += spark->velocity[0] * travel;
+                spark->pos[1] += spark->velocity[1] * step;
+                spark->pos[2] += spark->velocity[2] * travel;
+                spark->velocity[0] *= retention;
+                spark->velocity[2] *= retention;
 
                 if (spark->kind == DEAD_EFFECT_FLECK_GLITTER) {
-                    spark->size = spark->size - 0.01f;
+                    spark->size -= 0.01f * step;
                 }
 
-                spark->life = spark->life - 1;
+                spark->life -= step;
 
                 if (spark->life <= 0) {
                     live_num -= 1;
@@ -2079,21 +2113,19 @@ void CDeadEffect::Step() {
             }
         }
 
-        if (duration > 0) {
-            if (elapsed < duration) {
-                elapsed++;
+        if (duration > 0 && elapsed < duration) {
+            const int previous_interval = fptosi(elapsed);
+            elapsed += step;
 
-                if (elapsed >= duration) {
-                    duration = 0;
-                }
+            if (elapsed >= duration) {
+                duration = 0;
+            }
 
-                if (elapsed == 1) {
-                    int n = 0;
-
-                    do {
+            if (fptosi(elapsed) > previous_interval) {
+                if (previous_interval == 0) {
+                    for (int n = 0; n < 10; n++) {
                         CreatPrim(DEAD_EFFECT_FLECK_CLOUD);
-                        n += 1;
-                    } while (n < 10);
+                    }
                 }
 
                 CreatPrim(DEAD_EFFECT_FLECK_CLOUD);
@@ -2147,7 +2179,7 @@ void CDeadEffect::Draw() {
             v = 0x40;
             span = 0x1F;
 
-            if (fleck->life % 3 == 1) {
+            if (fptosi(std::ceil(fleck->life)) % 3 == 1) {
                 v = 0x60;
             }
         }
@@ -2235,6 +2267,7 @@ void CMapEffect_Sprite::Step(mgCCamera *camera) {
     float move[4];
 
     if (life > 0) {
+        const float step = event_clock::StepFraction();
         camera->GetPos(camera_pos);
         move[0] = target[0] - pos[0];
         move[1] = target[1] - pos[1];
@@ -2244,11 +2277,11 @@ void CMapEffect_Sprite::Step(mgCCamera *camera) {
         move[0] += (move[0] + direction[0]) / 16.0f;
         move[1] = move[1] + (move[1] + direction[1]) / 16.0f;
         move[2] = move[2] + (move[2] + direction[2]) / 16.0f;
-        sceVu0ScaleVectorXYZ(move, move, speed);
+        sceVu0ScaleVectorXYZ(move, move, speed * step);
         pos[0] += move[0];
         pos[1] += move[1];
         pos[2] += move[2];
-        bob_angle += 3.0f * DEG_TO_RAD;
+        bob_angle += 3.0f * DEG_TO_RAD * step;
 
         if (!(bob_angle <= PI)) {
             bob_angle -= TWO_PI;
@@ -2264,7 +2297,7 @@ void CMapEffect_Sprite::Step(mgCCamera *camera) {
             life = 0;
         }
 
-        life -= 1;
+        life = std::max(0.0f, life - step);
     }
 }
 
@@ -2400,8 +2433,8 @@ void CMapEffectsManeger::Step(mgCCamera *camera) {
     forward[3] = 1.0f;
     sceVu0Normalize(forward, forward);
 
-    if (spawn_wait > 0) {
-        spawn_wait--;
+    if (spawn_wait > 0.0f) {
+        spawn_wait -= event_clock::StepFraction();
     }
 
     live_num = 0;
@@ -2434,6 +2467,9 @@ void CMapEffectsManeger::Step(mgCCamera *camera) {
                     CMapEffect_Sprite *slot = &sprite[i];
                     slot->type = type;
                     spawn_wait = fptosi(1.0f + (5.0f * static_cast<float>(rand())) / 2.1474836e9f);
+                } else {
+                    // Offscreen candidates retry at the same cadence as an authored update.
+                    spawn_wait = 1.0f;
                 }
 
                 break;
@@ -2909,6 +2945,9 @@ void CWeaponElement::Init_Cold(float *center) {
 }
 
 void CWeaponElement::Step_Cold() {
+    const float step = event_clock::StepFraction();
+    const float authored_phase = frame_timer - std::floor(frame_timer);
+    const bool ends_authored_step = step == 1.0f || authored_phase == step;
     int dead = {};
     int i = {};
     int j = {};
@@ -2920,28 +2959,32 @@ void CWeaponElement::Step_Cold() {
         if (alpha[i] <= 0.0f) {
             dead += 1;
         } else {
-            offset[i][1] -= 0.2f + (0.6f * static_cast<float>(rand())) / 2.1474836e9f;
-            shrink[i] -= 0.01f;
+            // Reuse the same drift sample for both halves of an authored step.
+            if (authored_phase == 0.0f) {
+                velocity[i][1] = 0.2f + (0.6f * static_cast<float>(rand())) / 2.1474836e9f;
+            }
+            offset[i][1] -= velocity[i][1] * step;
+            shrink[i] -= 0.01f * step;
 
-            if (shrink[i] <= 0.0f) {
+            if (ends_authored_step && shrink[i] <= 0.0f) {
                 shrink[i] = 0.0f;
                 alpha[i] = 0.0f;
             }
 
-            if (frame_timer == 4) {
+            if (frame_timer == 4.0f) {
                 frame[i] = fptosi((5.0f * static_cast<float>(rand())) / 2.1474836e9f) * 0x30;
             }
 
             if (fading[i] != 0) {
-                alpha[i] -= 12.0f;
+                alpha[i] -= 12.0f * step;
 
                 if (alpha[i] <= 0.0f) {
                     alpha[i] = 0.0f;
                 }
             } else {
-                alpha[i] += 24.0f;
+                alpha[i] += 24.0f * step;
 
-                if (!(alpha[i] < 128.0f)) {
+                if (ends_authored_step && !(alpha[i] < 128.0f)) {
                     fading[i] = true;
                 }
             }
@@ -2950,15 +2993,15 @@ void CWeaponElement::Step_Cold() {
         i += 1;
     } while (i < WEAPON_ELEMENT_SPARK_MAX);
 
-    frame_timer -= 1;
+    frame_timer -= step;
 
-    if (frame_timer == 0) {
-        frame_timer = 4;
+    if (frame_timer <= 0.0f) {
+        frame_timer += 4.0f;
     }
 
-    if (spawn_budget > 0) {
-        spawn_budget -= 2;
-        spawn_delay -= 1;
+    if (ends_authored_step && spawn_budget > 0.0f) {
+        spawn_budget -= 2.0f;
+        spawn_delay -= 1.0f;
 
         if (spawn_delay <= 0) {
             for (j = 0; j < WEAPON_ELEMENT_SPARK_MAX; j++) {
@@ -2979,7 +3022,7 @@ void CWeaponElement::Step_Cold() {
         }
     }
 
-    if (dead >= WEAPON_ELEMENT_SPARK_MAX) {
+    if (ends_authored_step && dead >= WEAPON_ELEMENT_SPARK_MAX) {
         on = false;
     }
 }
@@ -3073,6 +3116,9 @@ void CWeaponElement::Init_Wind(float *center) {
 }
 
 void CWeaponElement::Step_Wind() {
+    const float step = event_clock::StepFraction();
+    const float authored_phase = frame_timer - std::floor(frame_timer);
+    const bool ends_authored_step = step == 1.0f || authored_phase == step;
     int dead = {};
     int i = {};
     int j = {};
@@ -3085,46 +3131,46 @@ void CWeaponElement::Step_Wind() {
             dead += 1;
         } else {
             if (fading[i] != 0) {
-                alpha[i] -= 4.0f;
+                alpha[i] -= 4.0f * step;
 
                 if (alpha[i] <= 0.0f) {
                     alpha[i] = 0.0f;
                 }
             } else {
-                alpha[i] += 32.0f;
+                alpha[i] += 32.0f * step;
 
-                if (!(alpha[i] < 128.0f)) {
+                if (ends_authored_step && !(alpha[i] < 128.0f)) {
                     fading[i] = true;
                 }
             }
 
-            if (frame_timer == 4) {
+            if (frame_timer == 4.0f) {
                 frame[i] = fptosi((5.0f * static_cast<float>(rand())) / 2.1474836e9f) * 0x30;
             }
 
-            spin[i] += spin_speed[i];
+            spin[i] += spin_speed[i] * step;
 
             if (!(spin[i] <= PI)) {
                 spin[i] -= TWO_PI;
             }
 
-            offset[i][0] += velocity[i][0];
-            offset[i][1] += 0.2f;
-            offset[i][2] += velocity[i][2];
+            offset[i][0] += velocity[i][0] * step;
+            offset[i][1] += 0.2f * step;
+            offset[i][2] += velocity[i][2] * step;
         }
 
         i += 1;
     } while (i < WEAPON_ELEMENT_SPARK_MAX);
 
-    frame_timer -= 1;
+    frame_timer -= step;
 
-    if (frame_timer == 0) {
-        frame_timer = 4;
+    if (frame_timer <= 0.0f) {
+        frame_timer += 4.0f;
     }
 
-    if (spawn_budget > 0) {
-        spawn_budget -= 1;
-        spawn_delay -= 1;
+    if (ends_authored_step && spawn_budget > 0.0f) {
+        spawn_budget -= 1.0f;
+        spawn_delay -= 1.0f;
 
         if (spawn_delay <= 0) {
             for (j = 0; j < WEAPON_ELEMENT_SPARK_MAX; j++) {
@@ -3151,7 +3197,7 @@ void CWeaponElement::Step_Wind() {
         }
     }
 
-    if (dead >= WEAPON_ELEMENT_SPARK_MAX) {
+    if (ends_authored_step && dead >= WEAPON_ELEMENT_SPARK_MAX) {
         on = false;
     }
 }
@@ -3251,6 +3297,9 @@ void CWeaponElement::Init_Fire(float *center) {
 }
 
 void CWeaponElement::Step_Fire() {
+    const float step = event_clock::StepFraction();
+    const float authored_phase = frame_timer - std::floor(frame_timer);
+    const bool ends_authored_step = step == 1.0f || authored_phase == step;
     int dead = {};
     int i = {};
     int j = {};
@@ -3262,28 +3311,32 @@ void CWeaponElement::Step_Fire() {
         if (alpha[i] <= 0.0f) {
             dead += 1;
         } else {
-            offset[i][1] += 0.02f + (1.2f * static_cast<float>(rand())) / 2.1474836e9f;
-            shrink[i] -= 0.01f;
+            // Reuse the same drift sample for both halves of an authored step.
+            if (authored_phase == 0.0f) {
+                velocity[i][1] = 0.02f + (1.2f * static_cast<float>(rand())) / 2.1474836e9f;
+            }
+            offset[i][1] += velocity[i][1] * step;
+            shrink[i] -= 0.01f * step;
 
-            if (shrink[i] <= 0.0f) {
+            if (ends_authored_step && shrink[i] <= 0.0f) {
                 shrink[i] = 0.0f;
                 alpha[i] = 0.0f;
             }
 
-            if (frame_timer == 4) {
+            if (frame_timer == 4.0f) {
                 frame[i] = fptosi((5.0f * static_cast<float>(rand())) / 2.1474836e9f) * 0x30;
             }
 
             if (fading[i] != 0) {
-                alpha[i] -= 8.0f;
+                alpha[i] -= 8.0f * step;
 
                 if (alpha[i] <= 0.0f) {
                     alpha[i] = 0.0f;
                 }
             } else {
-                alpha[i] += 16.0f;
+                alpha[i] += 16.0f * step;
 
-                if (!(alpha[i] < 128.0f)) {
+                if (ends_authored_step && !(alpha[i] < 128.0f)) {
                     fading[i] = true;
                 }
             }
@@ -3292,15 +3345,15 @@ void CWeaponElement::Step_Fire() {
         i += 1;
     } while (i < WEAPON_ELEMENT_SPARK_MAX);
 
-    frame_timer -= 1;
+    frame_timer -= step;
 
-    if (frame_timer == 0) {
-        frame_timer = 4;
+    if (frame_timer <= 0.0f) {
+        frame_timer += 4.0f;
     }
 
-    if (spawn_budget > 0) {
-        spawn_budget -= 1;
-        spawn_delay -= 1;
+    if (ends_authored_step && spawn_budget > 0.0f) {
+        spawn_budget -= 1.0f;
+        spawn_delay -= 1.0f;
 
         if (spawn_delay <= 0) {
             for (j = 0; j < WEAPON_ELEMENT_SPARK_MAX; j++) {
@@ -3321,7 +3374,7 @@ void CWeaponElement::Step_Fire() {
         }
     }
 
-    if (dead >= WEAPON_ELEMENT_SPARK_MAX) {
+    if (ends_authored_step && dead >= WEAPON_ELEMENT_SPARK_MAX) {
         on = false;
     }
 }
@@ -3423,6 +3476,7 @@ void CWeaponElement::Init_Thunder(float *center) {
 }
 
 void CWeaponElement::Step_Thunder() {
+    const float step = event_clock::StepFraction();
     int dead = {};
     int i = {};
     int j = {};
@@ -3433,11 +3487,11 @@ void CWeaponElement::Step_Thunder() {
         if (alpha[i] <= 0.0f) {
             dead += 1;
         } else {
-            offset[i][0] += velocity[i][0];
-            offset[i][1] += velocity[i][1];
-            offset[i][2] += velocity[i][2];
-            shrink[i] -= 0.01f;
-            alpha[i] -= 4.0f;
+            offset[i][0] += velocity[i][0] * step;
+            offset[i][1] += velocity[i][1] * step;
+            offset[i][2] += velocity[i][2] * step;
+            shrink[i] -= 0.01f * step;
+            alpha[i] -= 4.0f * step;
 
             if (alpha[i] <= 3.0f) {
                 alpha[i] = 0.0f;
@@ -3451,14 +3505,15 @@ void CWeaponElement::Step_Thunder() {
     }
 
     for (j = 0; j < bolt_count; j++) {
-        bolt_timer[j] -= 1;
+        const int previous_image = static_cast<int>(std::ceil(bolt_timer[j] / 3.0f));
+        bolt_timer[j] -= step;
 
         if (bolt_timer[j] <= 0) {
             bolt_head[j] = static_cast<int>((static_cast<float>(count) * static_cast<float>(rand())) / 2.1474836e9f);
             bolt_tail[j] = static_cast<int>((static_cast<float>(count) * static_cast<float>(rand())) / 2.1474836e9f);
             bolt_timer[j] = static_cast<int>((6.0f * static_cast<float>(rand())) / 2.1474836e9f) * 3 + 3;
             bolt_frame[j] = static_cast<int>((4.0f * static_cast<float>(rand())) / 2.1474836e9f);
-        } else if (bolt_timer[j] % 3 == 0) {
+        } else if (std::ceil(bolt_timer[j] / 3.0f) < previous_image) {
             bolt_frame[j] += 1;
 
             if (bolt_frame[j] >= 4) {
@@ -3574,6 +3629,7 @@ int CreatSmoothPass(std::span<sceVu0FVECTOR> out, std::span<const sceVu0FVECTOR>
 }
 
 float unitRotation(mgCFrame *frame, float target, float speed) {
+    const float step = event_clock::StepFraction();
     float rot[4];
     float diff = {};
     float abs_diff = {};
@@ -3596,17 +3652,17 @@ float unitRotation(mgCFrame *frame, float target, float speed) {
 
     if (!(diff <= 0.0f)) {
         if (diff <= PI) {
-            rot[1] += PI / (2.0f * speed);
+            rot[1] += step * PI / (2.0f * speed);
         } else {
-            rot[1] -= PI / speed;
+            rot[1] -= step * PI / speed;
         }
     }
 
     if (diff < 0.0f) {
         if (!(diff < -PI)) {
-            rot[1] -= PI / (2.0f * speed);
+            rot[1] -= step * PI / (2.0f * speed);
         } else {
-            rot[1] += PI / speed;
+            rot[1] += step * PI / speed;
         }
     }
 
@@ -3638,7 +3694,6 @@ float fRand(float limit) {
 }
 
 void CSwordLuminous::Draw() {
-    const menuworld::PlayerEffectScope scope(true);
     float                              tip_pos[4];
     float                              glow_pos[4];
     float                              step[4];
@@ -3687,7 +3742,6 @@ void CSwordLuminous::Draw() {
 }
 
 void CAfterWire::DrawWire(std::span<sceVu0FVECTOR> smooth) {
-    const menuworld::PlayerEffectScope scope(true);
     int                                vertex[4];
 
     if (mode != 0 && point_num >= 2) {
@@ -3719,6 +3773,7 @@ void CAfterWire::DrawWire(std::span<sceVu0FVECTOR> smooth) {
 }
 
 #include "common.h"
+#include "platform/event_clock.hpp"
 #include "mw_runtime.h"
 
 #include <cstdint>

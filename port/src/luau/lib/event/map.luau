@@ -163,6 +163,7 @@ function map.confirm_leave_area()
 			event.turn_object_sequence_toward(0, target_x, target_y, target_z, 10)
 			event.set_object_sequence_motion(0, "歩き")
 			i = 0
+			local camera_step = vm.step_fraction()
 			while i < 30 do
 				do
 					local out1, out2, out3 = event.get_character_position(0)
@@ -172,9 +173,9 @@ function map.confirm_leave_area()
 				end
 				character_y = vm.f32(character_y + 30.0)
 				event.set_camera_look_at(character_x, character_y, character_z)
-				i = i + 1
+				i += camera_step
 				resume_step = 7
-				vm.wait(7)
+				vm.wait(7, true)
 			end
 			event.set_object_handle_footstep_sound(0, -1)
 			event.reset_follow_camera(0)
@@ -289,6 +290,7 @@ function map.confirm_leave_area_variant()
 			event.turn_object_sequence_toward(0, target_x, target_y, target_z, 10)
 			event.set_object_sequence_motion(0, "歩き")
 			i = 0
+			local camera_step = vm.step_fraction()
 			while i < 30 do
 				do
 					local out1, out2, out3 = event.get_character_position(0)
@@ -298,9 +300,9 @@ function map.confirm_leave_area_variant()
 				end
 				character_y = vm.f32(character_y + 30.0)
 				event.set_camera_look_at(character_x, character_y, character_z)
-				i = i + 1
+				i += camera_step
 				resume_step = 7
-				vm.wait(7)
+				vm.wait(7, true)
 			end
 			event.set_object_handle_footstep_sound(0, -1)
 			event.reset_follow_camera(0)

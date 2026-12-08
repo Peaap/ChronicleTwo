@@ -327,6 +327,8 @@ public:
     s32                 choice;          /**< Choice the cursor is on. */
     s32                 cursor_jump{};   /**< Non-zero to put the cursor at its place at once rather than moving it. */
 
+    void BeginClose();
+
     /**
      *
      * Creates the option menu with its choices cleared.

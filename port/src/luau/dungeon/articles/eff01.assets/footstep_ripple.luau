@@ -25,7 +25,10 @@ function script.on_start()
 	local growth_y: f32 = 0
 	local growth_z: f32 = 0
 	local random_yaw: f32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local decay = 0.96 ^ step
+	local growth_step = if step == 1 then 1.0 else (1.0 - decay) / 0.04
+	local frame = 0
 	do
 		local out1, out2, out3 = effect.get_first_work_vector()
 		footstep_x = out1 or footstep_x
@@ -55,13 +58,13 @@ function script.on_start()
 	while frame < 55 do
 		effect.set_effect_character_scale(scale_x, scale_y, scale_z)
 		do
-			local out1, out2, out3 = effect.add_vectors(scale_x, scale_y, scale_z, growth_x, growth_y, growth_z)
+			local out1, out2, out3 = effect.add_vectors(scale_x, scale_y, scale_z, growth_x * growth_step, growth_y * growth_step, growth_z * growth_step)
 			scale_x = out1 or scale_x
 			scale_y = out2 or scale_y
 			scale_z = out3 or scale_z
 		end
 		do
-			local out1, out2, out3 = effect.scale_vector(growth_x, growth_y, growth_z, 0.96)
+			local out1, out2, out3 = effect.scale_vector(growth_x, growth_y, growth_z, decay)
 			growth_x = out1 or growth_x
 			growth_y = out2 or growth_y
 			growth_z = out3 or growth_z
@@ -69,8 +72,8 @@ function script.on_start()
 		if frame == 30 then
 			effect.set_effect_character_visible(0, 1, 0.04)
 		end
-		frame = frame + 1
-		vm.wait()
+		frame += step
+		vm.wait(nil, true)
 	end
 end
 

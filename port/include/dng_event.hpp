@@ -187,11 +187,11 @@ STATIC_ASSERT(sizeof(TRESURE_BOX_FLOOR_INFO) == 0x1A40C);
 class CStartupEpisodeTitle {
 public:
     s16     state;  /**< Stage of the title, an ::EpisodeTitleState. */
-    s16     wait;   /**< Frames the title stays on screen before it fades out. */
+    s16     width;  /**< Width of the frame, at least 154 pixels. */
+    float   elapsed; /**< Authored frames since the title opened. */
     float   alpha;  /**< Opacity of the frame, from 0 to 1. */
     float   reveal; /**< How much of the title's backing is uncovered, from 0 to 1. */
     float   slide;  /**< How far the title has slid into place, from 0 to 1. */
-    s16     width;  /**< Width of the frame, at least 154 pixels. */
     ClsMes *mes;    /**< Message window that writes the title. */
 
     /**
@@ -235,7 +235,6 @@ public:
     void Initialize();
 };
 
-STATIC_ASSERT(sizeof(CStartupEpisodeTitle) == 0x18);
 
 /**
  *
@@ -246,9 +245,9 @@ struct MESSAGE_TASK {
     char         *message;   /**< Text to show, pointing at text; NULL while the slot is free. */
     char          text[128]; /**< Copy of the text. */
     s8            priority;  /**< Messages with a lower value are shown first. */
-    s16           time;      /**< Frames the message has left on screen. */
-    s16           count;     /**< Frames the message has been on screen. */
+    bool          started;   /**< Whether the window has been opened for this message. */
     s16           slot;      /**< Window position slot given to the message window. */
+    float         time;      /**< Authored steps the message has left on screen. */
     MESSAGE_TASK *next;      /**< Next message in the queue. */
 };
 

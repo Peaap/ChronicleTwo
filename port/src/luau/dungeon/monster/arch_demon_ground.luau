@@ -31,7 +31,7 @@ local function on_death()
 	monster.set_motion("死亡とめ", 0)
 	monster.spawn_death_effects()
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 
@@ -47,7 +47,7 @@ end
 --- Checks for the death flag and waits one frame.
 local function check_death_and_wait_frame()
 	die_if_flagged()
-	vm.wait()
+	vm.wait(nil, true)
 end
 
 --- Waits until the monster faces a target angle or the frame limit passes, and returns the frames waited.
@@ -87,7 +87,7 @@ local function wait_until_facing(target_angle: f32, turn_speed: f32, max_frames:
 			break
 		else
 			check_death_and_wait_frame()
-			elapsed_frames = vm.f32(elapsed_frames + 1.0)
+			elapsed_frames = vm.f32(elapsed_frames + vm.step_fraction())
 		end
 	end
 	movement.stop_turning()
@@ -113,7 +113,8 @@ local function run_toward_target(speed: f32, turn_speed: f32, stop_distance: f32
 	local destination_x: f32 = 0
 	local destination_y: f32 = 0
 	local destination_z: f32 = 0
-	local frame_index: s32 = 0
+	local frame_index = 0
+	local step = vm.step_fraction()
 	turn_toward_target_and_wait(turn_speed)
 	turn_speed = calc.degrees_to_radians(turn_speed)
 	if turn_speed > vm.f32(3.1415927) then
@@ -173,7 +174,7 @@ local function run_toward_target(speed: f32, turn_speed: f32, stop_distance: f32
 		end
 		monster.move_toward_position(destination_x, position_y - 20.0, destination_z, speed, speed)
 		check_death_and_wait_frame()
-		frame_index = frame_index + 1
+		frame_index = frame_index + step
 		monster.stop_moving()
 		movement.stop_turning()
 	end
@@ -208,11 +209,12 @@ end
 
 --- Waits for a number of frames.
 local function wait_frames(frame_count: any)
-	local frame_index: s32 = 0
+	local frame_index = 0
+	local step = vm.step_fraction()
 	frame_index = 0
 	while frame_index < frame_count do
 		check_death_and_wait_frame()
-		frame_index = vm.i32(frame_index + 1)
+		frame_index = frame_index + step
 	end
 end
 
@@ -433,7 +435,8 @@ end
 
 --- Waits until the monster arrives, gets within range of the target or the frame limit passes, and reports which happened.
 local function wait_for_move_end(stop_distance: f32, max_frames: any)
-	local frame_index: s32 = 0
+	local frame_index = 0
+	local step = vm.step_fraction()
 	local arrived: s32 = 0
 	local target_distance: f32 = 0
 	frame_index = 0
@@ -454,7 +457,7 @@ local function wait_for_move_end(stop_distance: f32, max_frames: any)
 			monster.stop_moving()
 			return 1
 		end
-		frame_index = vm.i32(frame_index + 1)
+		frame_index = frame_index + step
 	end
 	return 0
 end
@@ -619,8 +622,9 @@ function script.loop()
 		monster.set_motion("落下", -1, 0)
 		monster.set_mask_flags(1, 1)
 		monster.set_mask_flags(2, 1)
-		for i = 0, 119 do
-			if i > 9 then
+		local step = vm.step_fraction()
+		for elapsed = 0, 120 - step, step do
+			if elapsed >= 10 then
 				height = monster.get_height_above_ground() or height
 				if height < 30.0 then
 					monster.set_motion("着地", -1, 6)

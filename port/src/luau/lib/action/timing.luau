@@ -5,11 +5,43 @@ local vm = require("@lib/vm")
 
 local timing = {}
 
---- Waits the given number of frames.
+local sword_program = -1
+local sword_progress = 0
+local sword_delta = 0
+
+--- Tracks samples within one swing. Restarted clips must never inherit the previous hit's phase.
+function timing.sample_sword_motion(program: s32, progress: f32)
+	sword_delta = if program == sword_program then math.max(0, progress - sword_progress) else 0
+	sword_program = program
+	sword_progress = progress
+end
+
+--- Integrates the portion of the current native field inside the lunge window.
+function timing.sword_impulse(progress: f32, first: f32, last: f32, speed: f32)
+	local fraction = vm.step_fraction()
+	if fraction < 1 and sword_delta > 0 then
+		local covered = math.min(progress, last) - math.max(progress - sword_delta, first)
+		if covered > 0 then
+			action.set_move_impulse(speed * math.min(1, covered / sword_delta), 0.0, 1)
+		end
+	elseif progress >= first and progress <= last then
+		action.set_move_impulse(speed, 0.0, 1)
+	end
+end
+
+--- Keeps the authored chain opening and accepts a slightly late buffered press at native cadence.
+function timing.sword_chain_window(progress: f32, first: f32, last: f32): boolean
+	local fraction = vm.step_fraction()
+	local grace = if fraction < 1 then 2 * sword_delta / fraction else 0
+	return progress >= first and progress <= math.min(1, last + grace)
+end
+
+--- Waits a duration measured in authored frames.
 function timing.wait_frames(frames: any)
-	while frames > 0 do
-		frames = frames - 1
+	local remaining = math.ceil(frames)
+	while remaining > 0 do
 		vm.wait()
+		remaining -= vm.step_fraction()
 	end
 end
 

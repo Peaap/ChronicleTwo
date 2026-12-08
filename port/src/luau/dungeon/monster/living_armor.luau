@@ -30,7 +30,7 @@ local function face_player_while_transformed(monster_kind: any)
 	local player_transform_id: s32 = 0
 	monster.set_motion("立ち", -1, 4)
 	while true do
-		timer.wait_one_frame()
+		vm.wait(nil, true)
 		player_transform_id = monster.get_player_transform_id() or player_transform_id
 		if player_transform_id == -1 then
 			break
@@ -201,17 +201,17 @@ local function fight_in_range()
 	local priority: s32 = 0
 	local rage_hits_left: s32 = 0
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 		monster.get_life()
 		react_to_player_transformation()
 		target_distance = monster.get_target_distance() or target_distance
 		if target_distance > 225.0 then
-			vm.wait()
+			vm.wait(nil, true)
 			return
 		end
 		rage_hits_left = vm.float_bits(monster.get_rage_hits_left()) or rage_hits_left
 		if rage_hits_left == 0 then
-			vm.wait()
+			vm.wait(nil, true)
 			return
 		end
 		priority = monster.get_priority() or priority
@@ -419,10 +419,10 @@ local function fight_while_enraged()
 	local roll: s32 = 0
 	monster.get_life()
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 		target_distance = monster.get_target_distance() or target_distance
 		if target_distance > 225.0 then
-			vm.wait()
+			vm.wait(nil, true)
 			return
 		end
 		priority = monster.get_priority() or priority
@@ -486,7 +486,7 @@ function script.loop()
 	monster.set_mask_flags(2, 0)
 	monster.set_action_status(0)
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 		rage_hits_left = vm.float_bits(monster.get_rage_hits_left()) or rage_hits_left
 		if rage_hits_left > 0 then
 			react_to_player_transformation()
@@ -512,7 +512,7 @@ function script.on_status_hit()
 	status_ailments = 1
 	while status_ailments ~= 0 do
 		status_ailments = monster.get_status_ailments(40) or status_ailments
-		vm.wait()
+		vm.wait(nil, true)
 	end
 	monster.set_motion("立ち")
 	state.do_nothing()

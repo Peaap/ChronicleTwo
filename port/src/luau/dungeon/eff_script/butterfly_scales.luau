@@ -27,7 +27,10 @@ function script.on_start()
 	local pos_z: f32 = 0
 	local value: s32 = 0
 	local target_id: s32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local rotation_error_x_step = if step == 1 then 1.0 / 30.0 else 1.0 - (29.0 / 30.0) ^ step
+	local rotation_error_y_step = if step == 1 then 1.0 / 60.0 else 1.0 - (59.0 / 60.0) ^ step
+	local frame = 0
 	local aim_x: f32 = 0
 	local aim_y: f32 = 0
 	local aim_z: f32 = 0
@@ -61,14 +64,14 @@ function script.on_start()
 	effect.set_effect_character_motion("ループ", -1.0, 4)
 	frame = 0
 	while frame < 300 do
-		if frame <= 6 then
+		if frame < 7 then
 			do
 				local out1, out2, out3 = effect.get_direction_vector(rotation_x, rotation_y, work_vect2_z)
 				aim_x = out1 or aim_x
 				aim_y = out2 or aim_y
 				aim_z = out3 or aim_z
 			end
-		elseif frame <= 30 then
+		elseif frame < 31 then
 			do
 				local out1, out2, out3 = effect.get_scene_character_position(0)
 				pos_x = out1 or pos_x
@@ -107,7 +110,7 @@ function script.on_start()
 			step_z = out3 or step_z
 		end
 		do
-			local out1, out2, out3 = effect.add_vectors(position_x, position_y, position_z, step_x, step_y, step_z)
+			local out1, out2, out3 = effect.add_vectors(position_x, position_y, position_z, step_x * step, step_y * step, step_z * step)
 			position_x = out1 or position_x
 			position_y = out2 or position_y
 			position_z = out3 or position_z
@@ -128,8 +131,8 @@ function script.on_start()
 		rotation_error_y = vm.f32(rotation_error_y - rotation_y)
 		rotation_error_x = effect.wrap_angle(rotation_error_x) or rotation_error_x
 		rotation_error_y = effect.wrap_angle(rotation_error_y) or rotation_error_y
-		rotation_error_x = vm.f32(rotation_error_x / 30.0)
-		rotation_error_y = vm.f32(rotation_error_y / 60.0)
+		rotation_error_x = vm.f32(rotation_error_x * rotation_error_x_step)
+		rotation_error_y = vm.f32(rotation_error_y * rotation_error_y_step)
 		rotation_x = vm.f32(rotation_x + rotation_error_x)
 		rotation_y = vm.f32(rotation_y + rotation_error_y)
 		rotation_x = effect.wrap_angle(rotation_x) or rotation_x
@@ -153,15 +156,15 @@ function script.on_start()
 				effect.set_effect_first_work_vector(position_x, position_y, position_z)
 				break
 			else
-				if vm.imod(frame, 6) == 0 then
+				if frame % 6 == 0 then
 					effect.delete_collision_primitive(-1)
 					effect.get_owner_character()
 					effect.create_collision_primitive("りんぷん")
 					effect.set_collision_primitive_damage(value)
-					effect.set_collision_primitive_shape(position_x, position_y, position_z, 20.0)
 				end
-				frame = frame + 1
-				vm.wait()
+				effect.set_collision_primitive_shape(position_x, position_y, position_z, 20.0)
+				frame += step
+				vm.wait(nil, true)
 			end
 		end
 	end
@@ -169,8 +172,8 @@ function script.on_start()
 	frame = 0
 	effect.set_effect_character_visible(0, 1, -3.0)
 	while frame < 30 do
-		frame = frame + 1
-		vm.wait()
+		frame += step
+		vm.wait(nil, true)
 	end
 end
 

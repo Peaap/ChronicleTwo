@@ -37,6 +37,7 @@
 #include "render/primitive_submission.hpp"
 #include "render/renderer.hpp"
 #include "render/visual_mesh.hpp"
+#include "render/shadow_mesh.hpp"
 #include "test_hooks.hpp"
 #include "visualmotion.hpp"
 #include "water.hpp"
@@ -2314,6 +2315,12 @@ int mgCVisualMDT::Draw(u_int *tag, float (*matrix)[4], mgCDrawManager *draw_mana
         return 0;
     }
 
+    if (dc2::render::ModelShadowActive()) {
+        dc2::render::DrawModelShadow(*this, matrix, *info,
+                                    (record.prog0.flags & gfx::kProg0Skinned) ? &record.palette : nullptr);
+        return 0;
+    }
+
     const void *object = mgVisualPortObject();
     if (object == nullptr) {
         object = this;
@@ -2349,13 +2356,8 @@ int mgCVisualMDT::Draw(u_int *tag, float (*matrix)[4], mgCDrawManager *draw_mana
         mgMaterial         *mat = material + group->material;
         gfx::TextureBinding binding = [&] {
             CT_PROFILE_ZONE("Resolve visual texture binding");
-            return mgPortBinding(mat->texture);
+            return VisualMaterialBinding(mat->texture);
         }();
-        // Set each material's CLAMP so a draw does not inherit another material's wrap mode.
-        if (mat->texture != nullptr) {
-            binding.wrap_u = mgPortWrapU(mat->texture->clamp_bits);
-            binding.wrap_v = mgPortWrapV(mat->texture->clamp_bits);
-        }
 
         GroupDraw draw;
         draw.mesh = record.mesh;

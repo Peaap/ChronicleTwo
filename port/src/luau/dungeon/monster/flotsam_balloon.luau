@@ -12,32 +12,19 @@ local timer = require("@lib/monster/timer")
 
 --- Moves the monster along a gravity arc between two positions over a set number of frames.
 local function arc_to_position(start_x: f32, start_y: f32, start_z: f32, end_x: f32, end_y: f32, end_z: f32, gravity: f32, frame_count: s32)
-	local frame: s32 = 0
-	local x: f32 = 0
-	local y: f32 = 0
-	local z: f32 = 0
-	local velocity_y: f32 = 0
-	frame = 0
+	local step = vm.step_fraction()
+	local frame = 0.0
+	local flight_frames = frame_count + 1
+	local velocity_y = (end_y - start_y) / flight_frames - gravity * flight_frames * 0.5
 	while frame < frame_count do
-		velocity_y = vm.f32(
-			vm.fdiv(
-				vm.f32(vm.f32(vm.f32(end_y - start_y) * 2.0) - vm.f32(vm.f32(gravity * vm.i32(frame_count + 1)) * vm.i32(frame_count + 1))),
-				vm.f32(vm.i32(frame_count + 1) * 2.0)
-			)
-		)
-		y = start_y
-		for i = 0, frame - 1 do
-			velocity_y = vm.f32(velocity_y + gravity)
-			y = vm.f32(y + velocity_y)
-		end
-		x = vm.f32(vm.f32(vm.fdiv(vm.f32(vm.f32(end_x - start_x) * frame), frame_count)) + start_x)
-		z = vm.f32(vm.f32(vm.fdiv(vm.f32(vm.f32(end_z - start_z) * frame), frame_count)) + start_z)
-		if y < end_y then
-			y = end_y
-		end
-		monster.set_position(x, y, z)
-		frame = frame + 1
-		vm.wait()
+		local progress = frame / frame_count
+		local x = start_x + (end_x - start_x) * progress
+		local z = start_z + (end_z - start_z) * progress
+		-- The authored arc applies gravity before moving on each step.
+		local y = start_y + velocity_y * frame + gravity * frame * (frame + 1.0) * 0.5
+		monster.set_position(vm.f32(x), vm.f32(math.max(y, end_y)), vm.f32(z))
+		vm.wait(nil, true)
+		frame += step
 	end
 end
 
@@ -90,7 +77,8 @@ end
 
 --- Drifts toward the target until it comes within range or a random frame budget runs out.
 local function drift_toward_target()
-	local frame_budget: s32 = 0
+	local step = vm.step_fraction()
+	local frame_budget = 0.0
 	local target_distance: f32 = 0
 	local pos_x: f32 = 0
 	local pos_y: f32 = 0
@@ -111,11 +99,11 @@ local function drift_toward_target()
 			end
 			movement.turn_toward_target(vm.f32(0.024543693))
 			monster.move_toward_position(pos_x, pos_y, pos_z, 0.9, 1.0)
-			frame_budget = vm.i32(frame_budget - 1)
+			frame_budget -= step
 			if frame_budget < 0 then
 				break
 			else
-				vm.wait()
+				vm.wait(nil, true)
 			end
 		end
 	end
@@ -129,11 +117,11 @@ local function wait_for_target_in_range(max_frames: any)
 		if target_distance <= 2400.0 then
 			break
 		else
-			max_frames = vm.wrap(max_frames - 1)
+			max_frames -= vm.step_fraction()
 			if max_frames < 0 then
 				break
 			else
-				vm.wait()
+				vm.wait(nil, true)
 			end
 		end
 	end
@@ -155,7 +143,7 @@ local function turn_to_face_target()
 			movement.stop_turning()
 			break
 		else
-			vm.wait()
+			vm.wait(nil, true)
 		end
 	end
 end
@@ -190,7 +178,7 @@ local function chase_target(situation_flags: s32)
 		end
 		movement.turn_toward_target(vm.f32(0.049087387))
 		monster.move_toward_position(pos_x, pos_y, pos_z, 1.8, 1.0)
-		vm.wait()
+		vm.wait(nil, true)
 	end
 	return 0
 end
@@ -317,7 +305,8 @@ function script.loop()
 		monster.set_motion("立ち")
 		situation_flags = get_situation_flags()
 		act_on_situation(situation_flags)
-		vm.wait()
+		-- Keep random idle decisions at their authored frequency.
+		timer.wait_frames(1)
 	end
 end
 
@@ -337,7 +326,7 @@ function script.on_knockdown()
 	monster.stop_moving()
 	movement.stop_turning()
 	movement.face_target_instantly()
-	vm.wait()
+	timer.wait_frames(1)
 	monster.set_motion("吹っ飛び", -1, 6)
 	monster.start_knockback(3.0, 0.05, 30)
 	motion.wait_until_finished()
@@ -373,7 +362,7 @@ function script.on_dodge_1()
 	monster.set_motion("避け", -1, 2)
 	target_angle = monster.get_target_angle() or target_angle
 	monster.set_rotation(0.0, target_angle, 0.0)
-	vm.wait()
+	timer.wait_frames(1)
 	monster.set_invulnerable_time(6)
 	timer.wait_frames(6)
 	do
@@ -423,7 +412,7 @@ function script.on_death()
 	motion.wait_until_finished()
 	monster.spawn_death_effects()
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 
@@ -431,7 +420,7 @@ end
 function script.on_caught()
 	monster.set_motion("じたばた", -1, 4)
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 

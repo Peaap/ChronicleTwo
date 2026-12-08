@@ -2,6 +2,7 @@
 --- Draws the glowing trail of the second moon flower beam bullet variant following its animated bullet bone.
 
 local vm = require("@lib/vm")
+local timing = require("@lib/effect/timing")
 
 local script = {}
 
@@ -54,14 +55,15 @@ function script.on_start()
 	effect.set_sprite_texture_rect(0, 1.0, 1.0, 62.0, 62.0, 120)
 	effect.set_sprite_color(0, 128.0, 128.0, 128.0, 0.0, 120)
 	effect.set_effect_character_frame_visible("tamab", 0, 1)
-	vm.wait()
+	timing.wait_frames(1)
 	do
 		local out1, out2, out3 = effect.get_effect_character_frame_position("tamab--ba")
 		bullet_x = out1 or bullet_x
 		bullet_y = out2 or bullet_y
 		bullet_z = out3 or bullet_z
 	end
-	vm.wait()
+	timing.wait_frames(1)
+	local particles_per_step = 4 * vm.step_fraction()
 	sprite_index = 0
 	while true do
 		do
@@ -89,7 +91,7 @@ function script.on_start()
 			step_z = out3 or step_z
 		end
 		do
-			local out1, out2, out3 = effect.divide_vector(step_x, step_y, step_z, 4)
+			local out1, out2, out3 = effect.divide_vector(step_x, step_y, step_z, particles_per_step)
 			step_x = out1 or step_x
 			step_y = out2 or step_y
 			step_z = out3 or step_z
@@ -100,7 +102,7 @@ function script.on_start()
 			trail_y = out2 or trail_y
 			trail_z = out3 or trail_z
 		end
-		for i = 0, 3 do
+		for i = 0, particles_per_step - 1 do
 			effect.set_sprite_position(sprite_index, trail_x, trail_y, trail_z)
 			effect.set_sprite_color(sprite_index, 128.0, 128.0, 128.0, 128.0)
 			effect.set_sprite_scale(sprite_index, 1.0, 1.0)
@@ -121,14 +123,10 @@ function script.on_start()
 		if motion_progress >= 1.0 then
 			break
 		else
-			vm.wait()
+			vm.wait(nil, true)
 		end
 	end
-	sprite_index = 0
-	while sprite_index < 30 do
-		sprite_index = sprite_index + 1
-		vm.wait()
-	end
+	timing.wait_frames(30)
 end
 
 --- Ends an effect.

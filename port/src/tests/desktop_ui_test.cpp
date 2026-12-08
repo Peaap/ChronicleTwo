@@ -1,0 +1,82 @@
+#include "desktop_ui_state.hpp"
+
+#ifdef CT_DESKTOP_UI_STANDALONE
+#include <cassert>
+#define EXPECT_EQ(a, b) assert((a) == (b))
+#define EXPECT_TRUE(a) assert(a)
+#define EXPECT_FALSE(a) assert(!(a))
+#define TEST(suite, name) void name()
+#else
+#include <gtest/gtest.h>
+#endif
+
+using namespace desktop_ui;
+
+TEST(DesktopUi, OpeningAndConfirmingDefaultsToCancel) {
+    QuitDialog dialog;
+    EXPECT_EQ(dialog.Step(true, false, true, true, false), QuitResult::Consumed);
+    EXPECT_TRUE(dialog.open);
+    EXPECT_FALSE(dialog.quit_selected);
+    EXPECT_EQ(dialog.Step(true, false, false, true, false), QuitResult::Consumed);
+    EXPECT_FALSE(dialog.open);
+    EXPECT_TRUE(dialog.draining);
+}
+
+TEST(DesktopUi, QuitRequiresAnExplicitChoiceAndConfirmation) {
+    QuitDialog dialog;
+    dialog.Step(true, false, true, false, false);
+    EXPECT_EQ(dialog.Step(true, true, false, false, false, 1), QuitResult::Consumed);
+    EXPECT_TRUE(dialog.open);
+    EXPECT_EQ(dialog.Step(true, false, false, true, false), QuitResult::Quit);
+}
+
+TEST(DesktopUi, CancelCannotCloseTheUnderlyingMenuWhileItsButtonIsHeld) {
+    QuitDialog dialog;
+    dialog.Step(true, false, true, false, false);
+    EXPECT_EQ(dialog.Step(true, false, false, false, true), QuitResult::Consumed);
+    EXPECT_EQ(dialog.Step(true, false, false, false, true), QuitResult::Consumed);
+    EXPECT_EQ(dialog.Step(true, true, false, false, false), QuitResult::Consumed);
+    EXPECT_EQ(dialog.Step(true, true, false, false, false), QuitResult::Pass);
+}
+
+TEST(DesktopUi, HiddenMenusCannotQuitAndClearOldSelection) {
+    QuitDialog dialog;
+    dialog.Step(true, false, true, false, false);
+    EXPECT_EQ(dialog.Step(false, false, true, true, false, 1, 1), QuitResult::Pass);
+    EXPECT_FALSE(dialog.open);
+    EXPECT_FALSE(dialog.visible);
+}
+
+TEST(DesktopUi, MouseCancelAndQuitRequireTheirOwnButtonHit) {
+    QuitDialog dialog;
+    dialog.Step(true, false, true, false, false);
+    EXPECT_EQ(dialog.Step(true, false, false, false, false, 0, 0), QuitResult::Consumed);
+    EXPECT_FALSE(dialog.open);
+    dialog.Step(true, true, false, false, false);
+    dialog.Step(true, false, true, false, false);
+    EXPECT_EQ(dialog.Step(true, false, false, false, false, 0, 1), QuitResult::Quit);
+}
+
+TEST(DesktopUi, AutosaveNoticeReportsActualOutcomeAndExpiresByTime) {
+    SaveNotice notice;
+    EXPECT_EQ(notice.At(1), SaveResult::None);
+    notice.Complete(true, 10);
+    EXPECT_EQ(notice.At(12.99), SaveResult::Saved);
+    EXPECT_EQ(notice.At(13), SaveResult::None);
+    notice.Complete(false, 20);
+    EXPECT_EQ(notice.At(27.99), SaveResult::Failed);
+    EXPECT_EQ(notice.At(28), SaveResult::None);
+    notice.Complete(true, 29);
+    EXPECT_EQ(notice.At(29), SaveResult::Saved);
+}
+
+#ifdef CT_DESKTOP_UI_STANDALONE
+int main() {
+    OpeningAndConfirmingDefaultsToCancel();
+    QuitRequiresAnExplicitChoiceAndConfirmation();
+    CancelCannotCloseTheUnderlyingMenuWhileItsButtonIsHeld();
+    HiddenMenusCannotQuitAndClearOldSelection();
+    MouseCancelAndQuitRequireTheirOwnButtonHit();
+    AutosaveNoticeReportsActualOutcomeAndExpiresByTime();
+}
+#endif

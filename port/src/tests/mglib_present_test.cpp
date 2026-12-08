@@ -95,7 +95,8 @@ std::optional<std::size_t> SystemFrameTextureSet(std::string &error) {
 
 class PresentRenderer {
 public:
-    PresentRenderer(int width, int height, gfx::RenderThreadMode render_thread = gfx::RenderThreadMode::Off) {
+    PresentRenderer(int width, int height, gfx::RenderThreadMode render_thread = gfx::RenderThreadMode::Off,
+                    bool scene_motion_inputs = false) {
         SetEnv("VK_LAYER_VALIDATE_SYNC", "1", 0);
         WindowConfig window{.width = width, .height = height, .headless = true};
         window.vulkan = false;
@@ -109,6 +110,8 @@ public:
         config.validation = true;
         config.offscreen = true;
         config.render_thread = render_thread;
+        config.scene_motion_inputs = scene_motion_inputs;
+        config.prog0_meshes = scene_motion_inputs;
         config.pipeline_cache = std::filesystem::temp_directory_path() / "dc_gfx_test" /
                                 ("mglib_present_" + std::to_string(ProcessId()) + ".bin");
         gfx::RendererInit(WindowHandle(), config);
@@ -123,6 +126,192 @@ public:
         EXPECT_EQ(gfx::ValidationMessageCount(), 0u);
     }
 };
+
+TEST(MglibPresent, SceneMotionUsesPreHudColorAndResetsOnCutsAndGaps) {
+    PresentRenderer renderer(80, 60, gfx::RenderThreadMode::Async, true);
+    std::array<float, 16> camera{};
+    camera[0] = camera[5] = camera[10] = camera[15] = 1.0f;
+    const uint8_t world[] = {32, 64, 96, 255};
+    const uint8_t hud[] = {128, 160, 192, 255};
+    const auto frame = [&](bool mark, bool cut = false, gfx::WorldScene scene = gfx::WorldScene::Dungeon) {
+        gfx::BeginRecording();
+        gfx::Clear(true, world, true, 0.5f);
+        if (cut) {
+            gfx::CutCameraInterpolation();
+        }
+        if (mark) {
+            gfx::MarkSceneBeforeHud(scene, {.world_to_clip = camera});
+        }
+        gfx::Clear(true, hud, true, 0.0f);
+        const auto list = gfx::EndRecording();
+        ASSERT_TRUE(gfx::RenderList(*list, 1.0f, {.canonical = true}));
+    };
+
+    gfx::SceneMotionReadback input;
+    frame(true);
+    ASSERT_TRUE(gfx::ReadbackSceneMotion(input));
+    EXPECT_TRUE(input.reset_history);
+    ASSERT_EQ(input.width, 80u);
+    ASSERT_EQ(input.height, 60u);
+    const size_t center = 30 * input.width + 40;
+    EXPECT_EQ(input.color[center * 4], world[0]);
+    EXPECT_EQ(input.motion[center][0], 0.0f);
+
+    std::vector<uint8_t> composited;
+    uint32_t width = 0;
+    uint32_t height = 0;
+    ASSERT_TRUE(gfx::ReadbackFrame(composited, width, height));
+    EXPECT_EQ(composited[center * 4], hud[0]);
+
+    gfx::BeginRecording(gfx::RecordingKind::Overlay);
+    const auto overlay = gfx::EndRecording();
+    ASSERT_TRUE(overlay);
+
+    camera[8] = 0.2f; // Horizontal shift is multiplied by the captured depth of 0.5.
+    camera[13] = -0.2f;
+    frame(true);
+    ASSERT_TRUE(gfx::ReadbackSceneMotion(input));
+    EXPECT_FALSE(input.reset_history);
+    EXPECT_NEAR(input.motion[center][0], -4.0f, 0.0001f);
+    EXPECT_NEAR(input.motion[center][1], 6.0f, 0.0001f);
+
+    camera[12] = 0.2f;
+    frame(true, true);
+    ASSERT_TRUE(gfx::ReadbackSceneMotion(input));
+    EXPECT_TRUE(input.reset_history);
+    EXPECT_EQ(input.motion[center][0], 0.0f);
+
+    frame(false);
+    EXPECT_FALSE(gfx::ReadbackSceneMotion(input));
+    frame(true);
+    ASSERT_TRUE(gfx::ReadbackSceneMotion(input));
+    EXPECT_TRUE(input.reset_history);
+
+    frame(true, false, gfx::WorldScene::Town);
+    ASSERT_TRUE(gfx::ReadbackSceneMotion(input));
+    EXPECT_TRUE(input.reset_history);
+    ASSERT_TRUE(gfx::SetRasterOptions({.height = 120}));
+    EXPECT_FALSE(gfx::ReadbackSceneMotion(input));
+    frame(true, false, gfx::WorldScene::Town);
+    ASSERT_TRUE(gfx::ReadbackSceneMotion(input));
+    EXPECT_TRUE(input.reset_history);
+    EXPECT_EQ(input.height, 120u);
+}
+
+TEST(MglibPresent, GraphicsRasterCanResizeAndRestoreTheOutputSize) {
+    PresentRenderer renderer(640, 480, gfx::RenderThreadMode::Async);
+    const auto check_size = [](uint32_t expected_width, uint32_t expected_height) {
+        std::vector<uint8_t> pixels;
+        uint32_t width = 0;
+        uint32_t height = 0;
+        ASSERT_TRUE(mgPortCanonicalReadColor(gfx::kMainTarget, pixels, width, height));
+        EXPECT_EQ(width, expected_width);
+        EXPECT_EQ(height, expected_height);
+    };
+
+    ASSERT_TRUE(gfx::SetRasterOptions({.height = 360, .smooth_scaling = true}));
+    check_size(480, 360);
+    ASSERT_TRUE(gfx::SetRasterOptions({.supersample = true}));
+    check_size(1280, 960);
+    ASSERT_TRUE(gfx::SetRasterOptions({}));
+    check_size(640, 480);
+}
+
+TEST(MglibPresent, SceneMotionTracksRigidAndSkinnedActorsAndAnEffectWithoutCameraMotion) {
+    PresentRenderer renderer(80, 60, gfx::RenderThreadMode::Off, true);
+    gfx::Vertex3D triangle[3]{};
+    triangle[0].position[0] = -0.4f;
+    triangle[1].position[0] = 0.4f;
+    triangle[0].position[1] = triangle[1].position[1] = -0.7f;
+    triangle[2].position[1] = -0.1f;
+    for (auto &vertex : triangle) {
+        vertex.position[2] = 0.8f;
+    }
+    const uint32_t indices[] = {0, 1, 2};
+    const auto mesh = gfx::CreateMesh(triangle, indices);
+    ASSERT_NE(mesh, gfx::kNullMesh);
+    gfx::Prog0Skin skin{};
+    skin.weight[0] = 1.0f;
+    gfx::Vertex3D packed_skin;
+    std::memcpy(&packed_skin, &skin, sizeof(skin));
+    gfx::Vertex3D skinned_vertices[] = {triangle[0], packed_skin, triangle[1], packed_skin, triangle[2], packed_skin};
+    const auto skinned = gfx::CreateMesh(skinned_vertices, indices);
+    ASSERT_NE(skinned, gfx::kNullMesh);
+    auto scene_transform = gfx::IdentityMeshTransform();
+    gfx::SceneCamera camera{};
+    std::copy_n(scene_transform.view, 16, camera.world_to_clip.begin());
+    const auto frame = [&](float x, float effect_offset) {
+        gfx::BeginRecording();
+        const uint8_t clear[] = {0, 0, 0, 255};
+        gfx::Clear(true, clear, true, 0.0f);
+        auto transform = gfx::IdentityMeshTransform();
+        transform.model[12] = x;
+        gfx::MeshConstants constants{};
+        std::copy_n(transform.model, 16, constants.mvp);
+        constants.diffuse[0] = constants.diffuse[3] = 1.0f;
+        gfx::DrawState state;
+        state.depth_test = gfx::DepthTest::GEqual;
+        state.depth_write = true;
+        gfx::SetInterpKey(1);
+        gfx::DrawMesh(mesh, 0, 3, constants, {}, state, &transform);
+
+        gfx::Prog0Palette palette{};
+        palette.bones[0][0][0] = palette.bones[0][1][1] = palette.bones[0][2][2] = 1.0f;
+        palette.bones[0][0][3] = -0.55f - x;
+        palette.bones[0][1][3] = 0.4f;
+        gfx::Prog0Constants lighting{};
+        lighting.flags = gfx::kProg0Unlit | gfx::kProg0Skinned;
+        std::fill_n(lighting.object_color, 4, 128.0f);
+        std::fill_n(lighting.diffuse, 4, 1.0f);
+        std::copy_n(scene_transform.model, 16, constants.mvp);
+        gfx::SetInterpKey(3);
+        gfx::DrawMeshProg0(skinned, 0, 3, constants, lighting, {}, state, &scene_transform, &palette);
+
+        gfx::Vertex2D effect[4]{};
+        const float xs[] = {160, 256, 256, 160};
+        const float ys[] = {300, 300, 395, 395};
+        for (size_t i = 0; i < 4; ++i) {
+            effect[i].x = xs[i] + effect_offset;
+            effect[i].y = ys[i];
+            effect[i].z = 0.75f;
+            std::fill_n(effect[i].color, 4, 255);
+        }
+        {
+            const gfx::Interp2DScope track({.key = 2, .generation = 1});
+            gfx::Draw2D(gfx::Primitive::Quads, effect, {}, state);
+        }
+        gfx::MarkSceneBeforeHud(gfx::WorldScene::Dungeon, camera);
+        return gfx::EndRecording();
+    };
+    const auto before = frame(0, 0);
+    ASSERT_TRUE(gfx::RenderList(*before, 1.0f, {.canonical = true}));
+    const auto moved = frame(0.25f, 64);
+    ASSERT_TRUE(gfx::RenderList(*moved, 1.0f, {.canonical = true}));
+    gfx::SceneMotionReadback scene;
+    ASSERT_TRUE(gfx::ReadbackSceneMotion(scene));
+    ASSERT_FALSE(scene.reset_history);
+    EXPECT_NEAR(scene.motion[17 * scene.width + 49][0], -10.0f, 0.001f);
+    EXPECT_NEAR(scene.motion[29 * scene.width + 8][0], 10.0f, 0.001f);
+    EXPECT_NEAR(scene.motion[42 * scene.width + 41][0], -10.0f, 0.001f);
+    EXPECT_FLOAT_EQ(scene.motion[56 * scene.width + 2][0], 0.0f);
+    gfx::DestroyMesh(mesh);
+    gfx::DestroyMesh(skinned);
+}
+
+TEST(MglibPresent, ScalesMenuAndHudIndependentlyOfInternalResolution) {
+    PresentRenderer renderer(640, 480);
+    gfx::SetFrameLayout({.ui_scale = 1.25f, .hud_scale = 0.75f});
+    const auto check_scales = [] {
+        const auto world = gfx::GetLogicalMapping(gfx::kMainTarget);
+        EXPECT_FLOAT_EQ(gfx::GetUiMapping(gfx::kMainTarget).scale_x, world.scale_x * 1.25f);
+        const gfx::UiAnchorScope hud(gfx::UiAnchor::Hud(1, -1, true));
+        const gfx::UiAnchorScope hud_side(gfx::UiAnchor::Side(-1, -1, true));
+        EXPECT_FLOAT_EQ(gfx::GetUiMapping(gfx::kMainTarget).scale_x, world.scale_x * 0.75f);
+    };
+    check_scales();
+    ASSERT_TRUE(gfx::SetRasterOptions({.height = 720}));
+    check_scales();
+}
 
 gfx::Vertex2D QuadCorner(float x, float y) {
     gfx::Vertex2D vertex = {};
@@ -1506,7 +1695,7 @@ TEST(TargetPresentation, RageMarkIdentitySurvivesMissingNeighbours) {
     // Finish one mark's real break animation, leaving its neighbours alive.
     gauge.gekirin[0].state = GEKIRIN_STATE_BREAK;
     gauge.gekirin[0].frame = 14;
-    gauge.gekirin[0].Step();
+    gauge.gekirin[0].Step(1.0f);
     ASSERT_EQ(gauge.gekirin[0].state, GEKIRIN_STATE_NONE);
     auto after = record(272);
     ASSERT_EQ(after.size(), 2u);
@@ -2296,14 +2485,20 @@ void CaptureRidepodWarning(bool wide) {
     uint32_t             height = 0;
     ASSERT_TRUE(mgPortCanonicalReadColor(gfx::kMainTarget, anchored, width, height));
     gfx::BeginRecording();
+    bool fuel_warning = false;
+    bool weapon_warning = false;
     for (auto entry : mgPortLastList()->entries) {
         if (auto *draw = std::get_if<gfx::detail::Draw2DEntry>(&entry)) {
-            EXPECT_EQ(draw->side.x, -1);
+            EXPECT_TRUE(draw->side.x == -1 || draw->side.x == 1);
+            fuel_warning |= draw->side.x == -1;
+            weapon_warning |= draw->side.x == 1;
             EXPECT_EQ(draw->side.y, -1);
             draw->side = {}; // Unanchored draws are the pixel reference.
         }
         gfx::detail::RecordEntry(std::move(entry));
     }
+    EXPECT_TRUE(fuel_warning);
+    EXPECT_TRUE(weapon_warning);
     auto reference = gfx::EndRecording();
     ASSERT_TRUE(gfx::RenderList(*reference, 1, gfx::RenderOptions{.canonical = true}));
     ASSERT_TRUE(gfx::ReadbackTexture(gfx::kPreviousFrame, old, width, height));

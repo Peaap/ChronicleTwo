@@ -780,8 +780,8 @@ function moon_flower_palace_boss_2.sink_spiral_rock()
 		event.swing_camera_control_to_angle(target_angle)
 		event.move_camera_control_with_pad(0)
 		event.step_camera_control()
-		index = index + 1
-		vm.wait(1)
+		index = index + vm.step_fraction()
+		vm.wait(1, true)
 	end
 	wait.background_load()
 	sound_bank = event.load_sound_effect_file_3(8, "snd2/sp/sp_049.sound.json") or sound_bank

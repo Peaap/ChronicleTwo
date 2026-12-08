@@ -3,6 +3,7 @@
 
 local vm = require("@lib/vm")
 local calc = require("@lib/monster/calc")
+local gaspard_movement = require("@lib/monster/gaspard_movement")
 local motion = require("@lib/monster/motion")
 local movement = require("@lib/monster/movement")
 local sense = require("@lib/monster/sense")
@@ -10,14 +11,8 @@ local timer = require("@lib/monster/timer")
 
 --- Performs the two-hit sword attack while turning toward the player.
 local function attack_double_slash()
-	local frame: s32 = 0
 	monster.set_motion("2連続攻撃", -1, 2)
-	frame = 0
-	while frame < 18 do
-		movement.turn_toward_target(vm.f32(0.19634955))
-		frame = frame + 1
-		vm.wait()
-	end
+	gaspard_movement.track_target(18)
 	motion.wait_until_finished()
 	monster.stop_moving()
 	monster.set_motion("立ち")
@@ -26,34 +21,9 @@ end
 
 --- Dashes at the player in short bursts while performing the mid-range sword attack.
 local function attack_mid_range_slash()
-	local remaining_distance: f32 = 0
-	local step_speed: f32 = 0
-	local pos_x: f32 = 0
-	local pos_y: f32 = 0
-	local pos_z: f32 = 0
-	local frame: s32 = 0
 	monster.set_motion("中距離攻撃", -1, 2)
 	timer.wait_frames(14)
-	frame = 0
-	while frame < 6 do
-		remaining_distance = monster.get_target_distance() or remaining_distance
-		remaining_distance = vm.f32(remaining_distance - 12.0)
-		if remaining_distance > 60.0 then
-			remaining_distance = 60.0
-		end
-		step_speed = vm.f32(remaining_distance / 10.0)
-		do
-			local out1, out2, out3 = monster.get_point_from_facing(0.0, remaining_distance)
-			pos_x = out1 or pos_x
-			pos_y = out2 or pos_y
-			pos_z = out3 or pos_z
-		end
-		monster.move_toward_position(pos_x, pos_y, pos_z, step_speed, step_speed)
-		movement.turn_toward_target(vm.f32(0.19634955))
-		remaining_distance = vm.f32(remaining_distance - step_speed)
-		frame = frame + 1
-		vm.wait()
-	end
+	gaspard_movement.lunge(6)
 	timer.wait_frames(4)
 	monster.stop_moving()
 	movement.stop_turning()
@@ -192,7 +162,7 @@ local function perform_moonsault()
 	monster.set_mask_flags(2, 0)
 	monster.stop_moving()
 	movement.stop_turning()
-	vm.wait()
+	timer.wait_frames(1)
 	target_distance = monster.get_target_distance() or target_distance
 	if target_distance < 40.0 then
 		monster.reset_motion()
@@ -230,7 +200,7 @@ local function perform_moonsault()
 		end
 		timer.wait_frames(10)
 		monster.set_motion("立ち", -1, 4)
-		vm.wait()
+		timer.wait_frames(1)
 		target_distance = monster.get_target_distance() or target_distance
 		if (if target_distance < 80.0 then sense.is_facing_target_degrees(0, 45.0) else 0) ~= 0 then
 			if target_distance < 50.0 then
@@ -271,7 +241,7 @@ local function run_to_target_and_attack()
 				monster.set_motion("立ち")
 				break
 			end
-			vm.wait()
+			vm.wait(nil, true)
 		end
 	end
 	roll = monster.get_random(100) or roll
@@ -298,7 +268,6 @@ local function back_step_and_cast()
 	local pos_x: f32 = 0
 	local pos_y: f32 = 0
 	local pos_z: f32 = 0
-	local frame: s32 = 0
 	local roll: s32 = 0
 	target_distance = monster.get_target_distance() or target_distance
 	if target_distance < 180.0 then
@@ -317,12 +286,7 @@ local function back_step_and_cast()
 		monster.set_motion("ステップ後", -1, 2)
 		timer.wait_frames(10)
 		monster.move_toward_position(destination_x, destination_y, destination_z, 8.0, 8.0)
-		frame = 0
-		while frame < 20 do
-			movement.turn_toward_target(vm.f32(0.19634955))
-			frame = frame + 1
-			vm.wait()
-		end
+		gaspard_movement.track_target(20)
 		monster.stop_moving()
 		movement.stop_turning()
 	elseif sense.is_facing_target_degrees(0, 90) == 0 then
@@ -347,7 +311,6 @@ local function reposition_around_arena_center()
 	local target_y: f32 = 0
 	local target_z: f32 = 0
 	local target_distance_from_center: f32 = 0
-	local step_distance: f32 = 0
 	local angle_from_center: f32 = 0
 	local target_angle_from_center: f32 = 0
 	local destination_x: f32 = 0
@@ -356,14 +319,6 @@ local function reposition_around_arena_center()
 	local life: f32 = 0
 	local angle: f32 = 0
 	local leap_radius: f32 = 0
-	local arc_step: f32 = 0
-	local leap_frame: s32 = 0
-	local x: f32 = 0
-	local y: f32 = 0
-	local z: f32 = 0
-	local vertical_velocity: f32 = 0
-	local circle_frame: s32 = 0
-	local destination_angle: f32 = 0
 	local roll: s32 = 0
 	do
 		local out1, out2, out3 = monster.get_position_3()
@@ -393,68 +348,21 @@ local function reposition_around_arena_center()
 		destination_x = vm.f32(vm.f32(vm.sin(angle) * leap_radius) + -2195.0)
 		destination_y = 488.0
 		destination_z = vm.f32(vm.f32(vm.cos(angle) * leap_radius) + -475.0)
-		leap_frame = 0
 		monster.reset_motion()
 		monster.set_motion("ムーンサルト", -1, 2)
 		timer.wait_frames(8)
 		monster.set_monster_attributes(53, 1)
 		monster.turn_toward_angle(angle_from_center, 0.19634955)
-		while leap_frame < 24 do
-			vertical_velocity = vm.f32(vm.f32(vm.f32(vm.f32(destination_y - pos_y) * 2.0) - -62.5) / 50.0)
-			y = pos_y
-			arc_step = 0
-			while arc_step < leap_frame do
-				vertical_velocity = vm.f32(vertical_velocity + vm.f32(-0.1))
-				y = vm.f32(y + vertical_velocity)
-				arc_step = vm.f32(arc_step + 1)
-			end
-			if y < destination_y then
-				y = destination_y
-			end
-			x = vm.f32(vm.f32(vm.f32(destination_x - pos_x) * vm.f32(leap_frame / 24.0)) + pos_x)
-			z = vm.f32(vm.f32(vm.f32(destination_z - pos_z) * vm.f32(leap_frame / 24.0)) + pos_z)
-			monster.set_position(x, y, z)
-			leap_frame = leap_frame + 1
-			vm.wait()
-		end
+		gaspard_movement.moonsault(pos_x, pos_y, pos_z, destination_x, destination_y, destination_z)
 		timer.wait_frames(28)
 		monster.set_monster_attributes(53, 0)
 		timer.wait_frames(10)
 		monster.set_motion("立ち", -1, 4)
-		vm.wait()
+		timer.wait_frames(1)
 	else
 		monster.set_motion("走り")
 		if target_distance_from_center < distance_from_center then
-			step_distance = vm.f32(vm.f32(300.0 - distance_from_center) / 60.0)
-			target_angle_from_center = vm.f32(target_angle_from_center - angle_from_center)
-			circle_frame = 0
-			while circle_frame < 60 do
-				if target_angle_from_center >= 0.0 then
-					angle_from_center = vm.f32(angle_from_center - vm.f32(0.05235988))
-				else
-					angle_from_center = vm.f32(angle_from_center + vm.f32(0.05235988))
-				end
-				angle_from_center = monster.wrap_angle(angle_from_center) or angle_from_center
-				distance_from_center = vm.f32(distance_from_center + step_distance)
-				destination_x = vm.f32(vm.f32(vm.sin(angle_from_center) * distance_from_center) + -2195.0)
-				destination_y = 488.0
-				destination_z = vm.f32(vm.f32(vm.cos(angle_from_center) * distance_from_center) + -475.0)
-				do
-					local out1, out2, out3 = monster.get_position_3()
-					pos_x = out1 or pos_x
-					pos_y = out2 or pos_y
-					pos_z = out3 or pos_z
-				end
-				destination_angle = monster.get_angle_between_positions(pos_x, pos_y, pos_z, destination_x, destination_y, destination_z) or destination_angle
-				if circle_frame < 56 then
-					monster.turn_toward_angle(destination_angle, 0.19634955)
-				else
-					movement.turn_toward_target(vm.f32(0.19634955))
-				end
-				monster.move_toward_position(destination_x, destination_y, destination_z, 6.8, 6.8)
-				circle_frame = circle_frame + 1
-				vm.wait()
-			end
+			gaspard_movement.run_around_arena(distance_from_center, angle_from_center, target_angle_from_center, pos_x, pos_y, pos_z)
 			timer.wait_frames(6)
 			monster.stop_moving()
 		else
@@ -494,7 +402,6 @@ local function sidestep_and_attack()
 	local sidestep_speed: f32 = 0
 	local side_roll: s32 = 0
 	local side_angle_degrees: s32 = 0
-	local frame: s32 = 0
 	local pos_x: f32 = 0
 	local pos_y: f32 = 0
 	local pos_z: f32 = 0
@@ -525,12 +432,7 @@ local function sidestep_and_attack()
 		sidestep_speed = monster.get_distance_between(sidestep_x, sidestep_y, sidestep_z, pos_x, pos_y, pos_z) or sidestep_speed
 		sidestep_speed = vm.f32(sidestep_speed / 10.0)
 		monster.move_toward_position(sidestep_x, sidestep_y, sidestep_z, sidestep_speed, sidestep_speed)
-		frame = 0
-		while frame < 13 do
-			movement.turn_toward_target(vm.f32(0.19634955))
-			frame = frame + 1
-			vm.wait()
-		end
+		gaspard_movement.track_target(13)
 		monster.stop_moving()
 		movement.stop_turning()
 	end
@@ -550,7 +452,7 @@ end
 
 --- Walks to the point behind the player as seen from the arena center, returning 1 when the player is far and 0 when in position.
 local function approach_far_side_of_target()
-	local idle_frames: s32 = 0
+	local idle_frames = 0.0
 	local pos_x: f32 = 0
 	local pos_y: f32 = 0
 	local pos_z: f32 = 0
@@ -603,11 +505,11 @@ local function approach_far_side_of_target()
 			if arrived ~= 0 then
 				monster.set_motion("立ち")
 			end
-			if idle_frames > 90 then
+			if idle_frames >= 91 then
 				return 0
 			end
-			idle_frames = idle_frames + 1
-			vm.wait()
+			idle_frames += vm.step_fraction()
+			vm.wait(nil, true)
 			continue
 		end
 		idle_frames = 0
@@ -619,26 +521,8 @@ local function approach_far_side_of_target()
 		movement.turn_toward_target(vm.f32(0.19634955))
 		target_angle_from_center = monster.get_angle_between_positions(pos_x, pos_y, pos_z, destination_x, destination_y, destination_z) or target_angle_from_center
 		target_angle_from_center = monster.wrap_angle(target_angle_from_center) or target_angle_from_center
-		if calc.compare_angles(vm.f32(facing_angle + vm.f32(1.5707964)), target_angle_from_center, vm.f32(0.7853982)) == 0 then
-			monster.set_motion("バトル歩き(左)")
-			vm.wait()
-			continue
-		end
-		if calc.compare_angles(vm.f32(facing_angle - vm.f32(1.5707964)), target_angle_from_center, vm.f32(0.7853982)) == 0 then
-			monster.set_motion("バトル歩き(右)")
-			vm.wait()
-			continue
-		end
-		if calc.compare_angles(facing_angle, target_angle_from_center, vm.f32(1.5707964)) == 0 then
-			monster.set_motion("バトル歩き(前)")
-			vm.wait()
-			continue
-		end
-		if calc.compare_angles(vm.f32(facing_angle + vm.f32(3.1415927)), target_angle_from_center, vm.f32(1.5707964)) == 0 then
-			monster.set_motion("バトル歩き(後)")
-			vm.wait()
-			continue
-		end
+		gaspard_movement.set_battle_walk_motion(facing_angle, target_angle_from_center)
+		vm.wait(nil, true)
 	end
 	return 0
 end
@@ -720,7 +604,7 @@ function script.loop()
 	monster.set_action_status(0)
 	while true do
 		choose_action(unused_state)
-		vm.wait()
+		timer.wait_frames(1)
 	end
 end
 
@@ -729,7 +613,7 @@ function script.on_damage()
 	monster.stop_moving()
 	movement.stop_turning()
 	movement.face_target_instantly()
-	vm.wait()
+	timer.wait_frames(1)
 	monster.set_motion("ダメージ", -1, 6)
 	monster.start_knockback(4.0, 0.0, 3)
 	timer.wait_frames(16)
@@ -740,7 +624,7 @@ function script.on_knockdown()
 	monster.stop_moving()
 	movement.stop_turning()
 	movement.face_target_instantly()
-	vm.wait()
+	timer.wait_frames(1)
 	monster.set_motion("吹っ飛び", -1, 6)
 	monster.start_knockback(5.0, 0.05, 20)
 	motion.wait_until_finished()
@@ -768,7 +652,7 @@ function script.on_guard()
 	monster.stop_moving()
 	movement.stop_turning()
 	movement.face_target_instantly()
-	vm.wait()
+	timer.wait_frames(1)
 	do
 		local out1, out2, out3 = monster.get_position_3()
 		pos_x = out1 or pos_x
@@ -812,7 +696,7 @@ function script.on_death()
 	timer.wait_frames(30)
 	monster.request_event_script(560)
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 

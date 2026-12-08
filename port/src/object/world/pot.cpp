@@ -1,5 +1,6 @@
 #include "common.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 
@@ -13,10 +14,20 @@
 #include "mg_drawenv.hpp"
 #include "mg_frame.hpp"
 #include "mg_math.hpp"
+#include "platform/event_clock.hpp"
 #include "pot.hpp"
 #include "scene.hpp"
 #include "scenesnd.hpp"
 #include "sound.hpp"
+
+static void ProjectPotFlight(float *next, const float *position, const float *velocity, const float *gravity, float elapsed) {
+    // Retain the move-then-accelerate trajectory at matching authored timestamps.
+    const float gravity_factor = 0.5f * elapsed * (elapsed - 1.0f);
+    for (int axis = 0; axis < 3; ++axis) {
+        next[axis] = position[axis] + velocity[axis] * elapsed + gravity[axis] * gravity_factor;
+    }
+    next[3] = 1.0f;
+}
 
 void CalcReflectionVector(float *incoming, float *surface, float *reflected) {
     float normal[4];
@@ -68,12 +79,9 @@ void CFragment::Step(CCPoly *polys, int poly_count) {
     float delta_z = {};
 
     if (active != 0) {
+        const float elapsed = event_clock::StepFraction();
         moved = 1;
-        next_position[0] = position[0] + velocity[0];
-        next_position[1] = position[1] + velocity[1];
-        next_position[2] = position[2] + velocity[2];
-        next_position[3] = 1.0f;
-        mgDistVector(velocity);
+        ProjectPotFlight(next_position, position, velocity, gravity, elapsed);
         hit = CheckHit(polys, poly_count, position, next_position, hit_position, moved, 4);
 
         if (0 <= hit) {
@@ -115,9 +123,9 @@ void CFragment::Step(CCPoly *polys, int poly_count) {
             position[1] = next_position[1];
             position[2] = next_position[2];
             position[3] = 1.0f;
-            velocity[0] += gravity[0];
-            velocity[1] += gravity[1];
-            velocity[2] += gravity[2];
+            velocity[0] += gravity[0] * elapsed;
+            velocity[1] += gravity[1] * elapsed;
+            velocity[2] += gravity[2] * elapsed;
             velocity[3] = 1.0f;
         } else {
             position[0] = hit_position[0];
@@ -172,7 +180,7 @@ void CBPot::Clash(float *hit_position, float *unused, float *normal) {
     int   i = {};
     int   direction_index = {};
     int   fragment_index = {};
-    timer = BPOT_BREAK_TIME;
+    timer = static_cast<float>(BPOT_BREAK_TIME);
     sceVu0CopyVector(position, hit_position);
 
     if (this->parts != nullptr) {
@@ -219,6 +227,10 @@ void CBPot::Step() {
     int       i = {};
     int       j = {};
 
+    if (timer <= 0.0f) {
+        return;
+    }
+
     if (timer > 1) {
         box.max[0] = 100.0f + position[0];
         box.min[0] = position[0] - 100.0f;
@@ -229,21 +241,24 @@ void CBPot::Step() {
         box.max[3] = 1.0f;
         box.min[3] = 1.0f;
         poly_count = GetMainScene()->GetColPoly(polys, box, 0x200);
-        timer--;
+        timer = std::max(1.0f, timer - event_clock::StepFraction());
 
         for (i = 0; i < fragment_num; i++) {
             fragment[i].Step(polys, poly_count);
         }
-    } else if (timer == 1) {
+    } else {
         if (this->parts != nullptr) {
             this->parts->Show(0);
         }
+        timer = 0.0f;
+        return;
     }
 
     fade = 1.0f;
 
-    if (timer < BPOT_FADE_TIME) {
-        fade = static_cast<float>(timer) / 30.0f;
+    const float fade_time = static_cast<float>(BPOT_FADE_TIME);
+    if (timer < fade_time) {
+        fade = timer / fade_time;
     }
 
     for (j = 0; j < fragment_num; j++) {
@@ -377,19 +392,16 @@ int CPot::FlyStep() {
         return POT_STEP_NONE;
     }
 
-    fly_time++;
+    const float elapsed = event_clock::StepFraction();
+    fly_time += elapsed;
 
-    if (fly_time >= POT_FLY_TIME_MAX) {
+    if (fly_time >= static_cast<float>(POT_FLY_TIME_MAX)) {
         Init(0);
         return POT_STEP_TIMEOUT;
     }
 
     int moved = 1;
-    next_position[0] = position[0] + velocity[0];
-    next_position[1] = position[1] + velocity[1];
-    next_position[2] = position[2] + velocity[2];
-    next_position[3] = 1.0f;
-    mgDistVector(velocity);
+    ProjectPotFlight(next_position, position, velocity, gravity, elapsed);
     CMapPiece *piece = parts->SearchPiece("rnd_obj01-a");
 
     if (piece != nullptr) {
@@ -441,9 +453,9 @@ int CPot::FlyStep() {
         position[1] = next_position[1];
         position[2] = next_position[2];
         position[3] = 1.0f;
-        velocity[0] += gravity[0];
-        velocity[1] += gravity[1];
-        velocity[2] += gravity[2];
+        velocity[0] += gravity[0] * elapsed;
+        velocity[1] += gravity[1] * elapsed;
+        velocity[2] += gravity[2] * elapsed;
         velocity[3] = 1.0f;
         parts->SetPosition(position);
         return POT_STEP_NONE;

@@ -511,7 +511,7 @@ function message.choose_option(window: s32, option_count: any, selected: any, bl
 				end
 				event.set_message_selection(window, selected)
 				resume_step = 4
-				vm.wait(4)
+				vm.wait(4, true)
 			end
 		end
 		message.close(window)
@@ -716,7 +716,7 @@ function message.play_voiced_window(voice_id: s32)
 		if stream_open_state == 0 then
 			break
 		else
-			vm.wait(1)
+			vm.wait(1, true)
 		end
 	end
 	event.ready_voice_stream(1)
@@ -725,7 +725,7 @@ function message.play_voiced_window(voice_id: s32)
 		if stream_open_state_2 == 0 then
 			break
 		else
-			vm.wait(2)
+			vm.wait(2, true)
 		end
 	end
 	message.open(0, -1, 8, 0, 0)
@@ -878,7 +878,7 @@ end
 --- Steps a message window while animating the mouth until it finishes or the frame limit passes, then closes it.
 function message.run_talking(window: any, max_frames: any)
 	local is_finished: s32 = 0
-	local frame_count: s32 = 0
+	local frame_count = 0
 	local resume_step: number = 0
 	return vm.guard(function()
 		event.set_message_button_prompt(window, 0)
@@ -888,12 +888,12 @@ function message.run_talking(window: any, max_frames: any)
 		while frame_count < max_frames do
 			is_finished = message.step(window, 0)
 			if is_finished ~= 0 then
-				frame_count = vm.i32(frame_count + 1)
+				frame_count = math.floor(frame_count) + 1
 				break
 			else
 				resume_step = 1
-				vm.wait(1)
-				frame_count = vm.i32(frame_count + 1)
+				vm.wait(1, true)
+				frame_count += vm.step_fraction()
 			end
 		end
 		event.reset_mouth_motions()
@@ -904,7 +904,7 @@ function message.run_talking(window: any, max_frames: any)
 		return
 	end, function(received: { any })
 		if resume_step <= 1 then
-			frame_count = frame_count + 1
+			frame_count = math.floor(frame_count) + 1
 			message.close_skipping(window)
 			return frame_count
 		end
@@ -915,7 +915,7 @@ end
 --- Steps a message window with mouth animation until it is dismissed or the frame limit passes, closes it and returns the frames used.
 function message.run_talking_for_frames(window: s32, frame_limit: any)
 	local step_result: s32 = 0
-	local frame_count: s32 = 0
+	local frame_count = 0
 	local progress_step: number = 0
 	return vm.guard(function()
 		event.set_message_button_prompt(window, 0)
@@ -925,12 +925,12 @@ function message.run_talking_for_frames(window: s32, frame_limit: any)
 		while frame_count < frame_limit do
 			step_result = message.step(window, 0)
 			if step_result ~= 0 then
-				frame_count = vm.i32(frame_count + 1)
+				frame_count = math.floor(frame_count) + 1
 				break
 			else
 				progress_step = 1
-				vm.wait(1)
-				frame_count = vm.i32(frame_count + 1)
+				vm.wait(1, true)
+				frame_count += vm.step_fraction()
 			end
 		end
 		event.reset_mouth_motions()
@@ -941,7 +941,7 @@ function message.run_talking_for_frames(window: s32, frame_limit: any)
 		return frame_count
 	end, function(received: { any })
 		if progress_step <= 1 then
-			frame_count = frame_count + 1
+			frame_count = math.floor(frame_count) + 1
 			message.close_skipping(window)
 			return frame_count
 		end
@@ -952,7 +952,7 @@ end
 --- Steps a message window with mouth animation until it is dismissed or the frame limit passes, closes it and returns the frames used.
 function message.run_talking_for_frames_primary(window: s32, frame_limit: any)
 	local step_result: s32 = 0
-	local frame_count: s32 = 0
+	local frame_count = 0
 	local progress_step: number = 0
 	return vm.guard(function()
 		event.set_message_button_prompt(window, 0)
@@ -962,12 +962,12 @@ function message.run_talking_for_frames_primary(window: s32, frame_limit: any)
 		while frame_count < frame_limit do
 			step_result = message.step(window, 0)
 			if step_result ~= 0 then
-				frame_count = vm.i32(frame_count + 1)
+				frame_count = math.floor(frame_count) + 1
 				break
 			else
 				progress_step = 1
-				vm.wait(1)
-				frame_count = vm.i32(frame_count + 1)
+				vm.wait(1, true)
+				frame_count += vm.step_fraction()
 			end
 		end
 		event.reset_mouth_motions()
@@ -978,7 +978,7 @@ function message.run_talking_for_frames_primary(window: s32, frame_limit: any)
 		return frame_count
 	end, function(received: { any })
 		if progress_step <= 1 then
-			frame_count = frame_count + 1
+			frame_count = math.floor(frame_count) + 1
 			message.close_skipping(window)
 			return frame_count
 		end
@@ -1014,7 +1014,7 @@ end
 --- Steps a message window while animating the mouth until it finishes or the frame limit passes, then closes it.
 function message.run_talking_variant(window: any, max_frames: any)
 	local is_finished: s32 = 0
-	local frame_count: s32 = 0
+	local frame_count = 0
 	local resume_step: number = 0
 	return vm.guard(function()
 		event.set_message_button_prompt(window, 0)
@@ -1024,12 +1024,12 @@ function message.run_talking_variant(window: any, max_frames: any)
 		while frame_count < max_frames do
 			is_finished = message.step(window, 0)
 			if is_finished ~= 0 then
-				frame_count = vm.i32(frame_count + 1)
+				frame_count = math.floor(frame_count) + 1
 				break
 			else
 				resume_step = 1
-				vm.wait(1)
-				frame_count = vm.i32(frame_count + 1)
+				vm.wait(1, true)
+				frame_count += vm.step_fraction()
 			end
 		end
 		event.reset_mouth_motions()
@@ -1040,7 +1040,7 @@ function message.run_talking_variant(window: any, max_frames: any)
 		return
 	end, function(received: { any })
 		if resume_step <= 1 then
-			frame_count = frame_count + 1
+			frame_count = math.floor(frame_count) + 1
 			message.close_skipping(window)
 			return frame_count
 		end
@@ -1157,7 +1157,7 @@ function message.select_option(window: s32, option_count: s32, selection: any, b
 				end
 				event.set_message_selection(window, selection)
 				resume_point = 4
-				vm.wait(4)
+				vm.wait(4, true)
 			end
 		end
 		message.close(window)
@@ -1820,7 +1820,7 @@ function message.show_voiced_for(voice_id: s32, duration: s32)
 		if stream_open_state == 0 then
 			break
 		else
-			vm.wait(1)
+			vm.wait(1, true)
 		end
 	end
 	event.ready_voice_stream(1)
@@ -1829,7 +1829,7 @@ function message.show_voiced_for(voice_id: s32, duration: s32)
 		if stream_open_state_2 == 0 then
 			break
 		else
-			vm.wait(2)
+			vm.wait(2, true)
 		end
 	end
 	event.open_message_window_2(0, voice_id)
@@ -1868,7 +1868,7 @@ function message.show_voiced_for_stopping(voice_id: s32, duration: s32)
 		if stream_open_state == 0 then
 			break
 		else
-			vm.wait(1)
+			vm.wait(1, true)
 		end
 	end
 	event.ready_voice_stream(1)
@@ -1877,7 +1877,7 @@ function message.show_voiced_for_stopping(voice_id: s32, duration: s32)
 		if stream_open_state_2 == 0 then
 			break
 		else
-			vm.wait(2)
+			vm.wait(2, true)
 		end
 	end
 	event.open_message_window_2(0, voice_id)
@@ -1906,7 +1906,7 @@ function message.show_voiced_line(voice_id: s32, max_frames: s32)
 		if open_state == 0 then
 			break
 		else
-			vm.wait(1)
+			vm.wait(1, true)
 		end
 	end
 	event.ready_voice_stream(1)
@@ -1915,7 +1915,7 @@ function message.show_voiced_line(voice_id: s32, max_frames: s32)
 		if ready_state == 0 then
 			break
 		else
-			vm.wait(2)
+			vm.wait(2, true)
 		end
 	end
 	event.open_message_window_2(0, voice_id)
@@ -1937,7 +1937,7 @@ function message.show_voiced_line_variant(voice_id: s32, max_frames: s32)
 		if open_state == 0 then
 			break
 		else
-			vm.wait(1)
+			vm.wait(1, true)
 		end
 	end
 	event.ready_voice_stream(1)
@@ -1946,7 +1946,7 @@ function message.show_voiced_line_variant(voice_id: s32, max_frames: s32)
 		if ready_state == 0 then
 			break
 		else
-			vm.wait(2)
+			vm.wait(2, true)
 		end
 	end
 	event.open_message_window_2(0, voice_id)
@@ -2937,10 +2937,28 @@ function message.talk_to_stella_villager()
 	end
 end
 
+-- Called only by waits for player-controlled dialogue. Timed captions and choices keep their own rules.
+local function poll_dialogue_auto(window: s32, elapsed: number, finished_voice: boolean): (s32, number)
+	local delay = vmhost.dialogue_auto_delay(window, finished_voice)
+	if delay == nil then
+		return 0, 0
+	end
+	elapsed += vm.step_fraction()
+	if elapsed < delay then
+		return 0, elapsed
+	end
+	if event.get_message_window_state(window) == 5 then
+		event.advance_message_page(window)
+		return 0, 0
+	end
+	return 1, 0
+end
+
 --- Waits for a message window's answer; returns the frames it waited and whether the expected answer was chosen.
 function message.wait_answer(window: any, answers: s32, chosen: s32)
 	local result: s32 = 0
-	local frames: s32 = 0
+	local frames = 0
+	local read_time = 0
 	local resume_step: number = 0
 	return vm.guard(function()
 		event.trigger_mouth_texture_animation(1)
@@ -2948,6 +2966,13 @@ function message.wait_answer(window: any, answers: s32, chosen: s32)
 		frames = 0
 		while true do
 			result = message.step(window, answers)
+			if result == 0 and answers == 0 then
+				if (event.is_voice_stream_playing() or 0) == 0 or (event.get_voice_stream_state(1) or 0) == 0 then
+					result, read_time = poll_dialogue_auto(window, read_time, false)
+				else
+					read_time = 0
+				end
+			end
 			if result ~= 0 then
 				chosen = 0
 				if answers == 1 and result == 2 then
@@ -2956,12 +2981,12 @@ function message.wait_answer(window: any, answers: s32, chosen: s32)
 				if answers == 2 and result == 3 then
 					chosen = 1
 				end
-				frames = vm.i32(frames + 1)
+				frames = math.floor(frames) + 1
 				break
 			else
 				resume_step = 1
-				vm.wait(1)
-				frames = vm.i32(frames + 1)
+				vm.wait(1, true)
+				frames += vm.step_fraction()
 			end
 		end
 		event.reset_mouth_motions()
@@ -2970,7 +2995,7 @@ function message.wait_answer(window: any, answers: s32, chosen: s32)
 		return frames, chosen
 	end, function(received: { any })
 		if resume_step <= 1 then
-			frames = frames + 1
+			frames = math.floor(frames) + 1
 			return frames, chosen
 		end
 		return nil, chosen
@@ -3010,7 +3035,7 @@ function message.wait_until_shown(window: s32)
 	local window_state: s32 = 0
 	window_state = event.get_message_window_state(window) or window_state
 	while window_state == 0 or window_state == 1 do
-		vm.wait(1)
+		vm.wait(1, true)
 		window_state = event.get_message_window_state(window) or window_state
 	end
 end
@@ -3019,7 +3044,7 @@ end
 function message.wait_voice(window: s32, duration: any, close_frame: any)
 	local voice_state: s32 = 0
 	local previous_voice_state: s32 = 0
-	local frame: s32 = 0
+	local frame = 0
 	local previous_audible: s32 = 0
 	local audible: s32 = 0
 	local running: s32 = 0
@@ -3047,14 +3072,15 @@ function message.wait_voice(window: s32, duration: any, close_frame: any)
 		if previous_audible == 1 and audible == 0 then
 			event.trigger_mouth_texture_animation(0)
 		end
-		vm.wait(1)
-		frame = vm.i32(frame + 1)
+		vm.wait(1, true)
+		local previous_frame = frame
+		frame += vm.step_fraction()
 		if duration ~= -1 then
 			if duration <= frame then
 				running = 0
 			end
 		end
-		if close_frame == frame then
+		if previous_frame < close_frame and close_frame <= frame then
 			message.close(window)
 		end
 	end
@@ -3081,19 +3107,22 @@ function message.wait_voice_or_button(window: s32)
 	local voice_state: s32 = 0
 	local previous_voice_state: s32 = 0
 	local finished: s32 = 0
-	local frame: s32 = 0
 	local previous_audible: s32 = 0
 	local audible: s32 = 0
+	local voiced = false
+	local read_time = 0
 	auto_advance = event.get_save_data_value(5) or auto_advance
 	event.trigger_mouth_texture_animation(1)
 	event.trigger_mouth_motion(0)
 	mouth_state = 0
-	frame = 0
 	previous_voice_state = event.get_voice_stream_state(1) or previous_voice_state
 	audible = 0
 	while true do
 		previous_voice_state = voice_state
 		voice_state = event.get_voice_stream_state(1) or voice_state
+		if voice_state ~= 0 then
+			voiced = true
+		end
 		if previous_voice_state ~= 0 and voice_state == 0 then
 			event.trigger_mouth_motion(2)
 			mouth_state = 2
@@ -3112,12 +3141,17 @@ function message.wait_voice_or_button(window: s32)
 		local button_result: s32
 		button_result, mouth_state = message.poll_advance(window, mouth_state)
 		finished = button_result
+		if finished == 0 then
+			if voice_state == 0 then
+				finished, read_time = poll_dialogue_auto(window, read_time, voiced)
+			else
+				read_time = 0
+			end
+		end
 		if finished ~= 0 then
-			frame = vm.i32(frame + 1)
 			break
 		else
-			vm.wait(1)
-			frame = vm.i32(frame + 1)
+			vm.wait(1, true)
 		end
 	end
 	if mouth_state == 0 then
@@ -3162,7 +3196,7 @@ end
 function message.wait_voice_stopping(window: s32, duration: any, close_frame: any)
 	local voice_state: s32 = 0
 	local previous_voice_state: s32 = 0
-	local frame: s32 = 0
+	local frame = 0
 	local previous_audible: s32 = 0
 	local audible: s32 = 0
 	local running: s32 = 0
@@ -3190,14 +3224,15 @@ function message.wait_voice_stopping(window: s32, duration: any, close_frame: an
 		if previous_audible == 1 and audible == 0 then
 			event.trigger_mouth_texture_animation(0)
 		end
-		vm.wait(1)
-		frame = vm.i32(frame + 1)
+		vm.wait(1, true)
+		local previous_frame = frame
+		frame += vm.step_fraction()
 		if duration ~= -1 then
 			if duration <= frame then
 				running = 0
 			end
 		end
-		if close_frame == frame then
+		if previous_frame < close_frame and close_frame <= frame then
 			message.close(window)
 		end
 	end

@@ -1,4 +1,6 @@
 #include "common.h"
+#include "platform/event_clock.hpp"
+#include "platform/native_60.hpp"
 #include "mw_runtime.h"
 
 #include <algorithm>
@@ -94,7 +96,7 @@ int CRipple::Step() {
         return 0;
     }
 
-    count++;
+    count += event_clock::StepFraction();
 
     if (count >= life) {
         active = 0;
@@ -234,12 +236,12 @@ int CParticle::Step() {
         return -1;
     }
 
-    speed[0] += accel[0];
-    speed[1] += accel[1];
-    speed[2] += accel[2];
-    pos[0] += speed[0];
-    pos[1] += speed[1];
-    pos[2] += speed[2];
+    const float elapsed = event_clock::StepFraction();
+    const float acceleration_factor = 0.5f * elapsed * (elapsed + 1.0f);
+    for (int axis = 0; axis < 3; ++axis) {
+        pos[axis] += speed[axis] * elapsed + accel[axis] * acceleration_factor;
+        speed[axis] += accel[axis] * elapsed;
+    }
     return 1;
 }
 
@@ -306,6 +308,7 @@ void CRainDrop::Birth(int drop_type) {
 
     active = 1;
     type = drop_type;
+    trail_age = 0.0f;
 
     if (1 == type) {
         float far_dist = 800.0f;
@@ -339,18 +342,22 @@ void CRainDrop::Birth(int drop_type) {
 }
 
 int CRainDrop::Step() {
-    int i = {};
-
     if (active == 0) {
         return 0;
     }
 
-    for (i = 7; i > 0; i--) {
-        sceVu0CopyVector(pos[i], pos[i - 1]);
+    const float elapsed = event_clock::StepFraction();
+    for (int axis = 0; axis < 3; ++axis) {
+        pos[0][axis] += speed[axis] * elapsed;
     }
-
-    sceVu0AddVector(pos[0], pos[0], speed);
-    pos[0][3] = 1.0f;
+    trail_age = std::min(trail_age + elapsed, static_cast<float>(RAIN_DROP_TRAIL_NUM - 1));
+    for (int i = 1; i < RAIN_DROP_TRAIL_NUM; ++i) {
+        const float trail_offset = std::min(trail_age, static_cast<float>(i));
+        for (int axis = 0; axis < 3; ++axis) {
+            pos[i][axis] = pos[0][axis] - speed[axis] * trail_offset;
+        }
+        pos[i][3] = 1.0f;
+    }
 
     if (pos[0][1] < -100.0f) {
         return -2;
@@ -404,6 +411,7 @@ void CRainDrop::Init() {
 
     active = 0;
     type = 0;
+    trail_age = 0.0f;
 
     for (i = 0; i < 8; i++) {
         InitVector(pos[i]);
@@ -478,7 +486,6 @@ void CRain::Start() {
 
 void CRain::Step() {
     int   i = {};
-    float landing[4];
     float hand_pos[4];
     float velocity[4];
     float splash_pos[4];
@@ -488,18 +495,19 @@ void CRain::Step() {
     }
 
     for (i = 0; i < RAIN_DROP_NUM; i++) {
-        if (drop[i].Step() == -1) {
-            sceVu0CopyVector(landing, drop[i].pos[0]);
-            landing[1] = 0.0f;
-            landing[3] = 1.0f;
-        } else if (drop[i].Step() == -2) {
+        int status = drop[i].Step();
+        // Near drops fall twice as fast until they reach the ground.
+        if (status == 1) {
+            status = drop[i].Step();
+        }
+        if (status == -2) {
             drop[i].active = 0;
             drop[i].Birth(RAIN_DROP_NEAR);
         }
     }
 
     for (i = 0; i < RAIN_FAR_DROP_NUM; i++) {
-        if (far_drop[i].Step() == -1) {
+        if (far_drop[i].Step() < 0) {
             far_drop[i].active = 0;
             far_drop[i].Birth(RAIN_DROP_FAR);
         }
@@ -2124,7 +2132,7 @@ void CScene::TimeStep(float frame_scale) {
 
     if (time_step != 0) {
         previous_time = time;
-        step = (time_speed * frame_scale);
+        step = time_speed * frame_scale * event_clock::StepFraction();
         AddTime(step);
 
         if (!(previous_time <= ((24.0f - step) - 0.1f)) && (time < (0.1f + step))) {
@@ -2175,6 +2183,7 @@ void CScene::SetNowSubMapNo(int now_sub_map_no) {
 }
 
 #include "common.h"
+#include "platform/event_clock.hpp"
 
 #include "mg_memory.hpp"
 #include "scene.hpp"

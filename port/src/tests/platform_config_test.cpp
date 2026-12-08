@@ -198,6 +198,21 @@ TEST_F(PlatformConfig, FullFileRoundTrips) {
     ASSERT_TRUE(SettingsGet() == expected);
 }
 
+TEST_F(PlatformConfig, MonsterDensityMigratesAndRoundTrips) {
+    const auto setting = [](std::string_view input, int density) {
+        const auto serialized = ConfigSerialize(ConfigParse(input));
+        EXPECT_NE(serialized.find("\"monster_density\": " + std::to_string(density)), std::string::npos);
+        EXPECT_EQ(serialized.find("\"more_monsters\""), std::string::npos);
+        EXPECT_EQ(ConfigSerialize(ConfigParse(serialized)), serialized);
+    };
+    setting("{}", 0);
+    setting(R"({"game":{"more_monsters":true}})", 1);
+    setting(R"({"game":{"more_monsters":false}})", 0);
+    setting(R"({"game":{"monster_density":2,"more_monsters":false}})", 2);
+    setting(R"({"game":{"monster_density":0,"more_monsters":true}})", 0);
+    setting(R"({"game":{"monster_density":9}})", 0);
+}
+
 TEST_F(PlatformConfig, TextFontIsSharpByDefaultAndRoundTrips) {
     EXPECT_TRUE(ConfigParse("").font_sharp);
     const Config original = ConfigParse(R"({"video":{"text_font":"original"}})");

@@ -521,6 +521,7 @@ local function ask_to_leave_for_veniccio()
 			event.turn_object_sequence_toward(0, step_x, step_y, step_z, 10)
 			event.set_object_sequence_motion(0, "歩き")
 			frame_index = 0
+			local camera_step = vm.step_fraction()
 			while frame_index < 30 do
 				do
 					local out1, out2, out3 = event.get_character_position(0)
@@ -530,9 +531,9 @@ local function ask_to_leave_for_veniccio()
 				end
 				character_y = vm.f32(character_y + 30.0)
 				event.set_camera_look_at(character_x, character_y, character_z)
-				frame_index = frame_index + 1
+				frame_index += camera_step
 				at = 4
-				vm.wait(4)
+				vm.wait(4, true)
 			end
 		end
 		return 0

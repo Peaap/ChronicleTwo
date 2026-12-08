@@ -21,14 +21,14 @@ end
 
 --- Interpolates the event projection linearly over the given number of frames.
 function channel_pump_room.interpolate_projection(start_projection: f32, end_projection: f32, frame_count: any, unused_3: any)
-	local frame: s32 = 0
-	local projection_step: any = 0
-	frame = 0
-	projection_step = vm.fdiv(vm.ftoi(vm.f32(end_projection - start_projection)), frame_count)
-	while frame < frame_count do
-		event.set_event_projection(start_projection + vm.wrap(projection_step * frame))
-		vm.wait(1)
-		frame = vm.i32(frame + 1)
+	local frame = 0
+	local elapsed = vm.step_fraction()
+	local projection_step = vm.fdiv(vm.ftoi(vm.f32(end_projection - start_projection)), frame_count)
+	while frame < math.ceil(frame_count) do
+		local sample = math.min(frame, frame_count)
+		event.set_event_projection(start_projection + vm.wrap(projection_step * sample))
+		vm.wait(1, true)
+		frame += elapsed
 	end
 end
 
@@ -279,8 +279,9 @@ function channel_pump_room.play_arrival_cutscene()
 		step = 20
 		vm.wait(20)
 		index = 0
+		local elapsed = vm.step_fraction()
 		while index < 180 do
-			if index == 50 then
+			if index >= 50 and index - elapsed < 50 then
 				event.set_object_handle_footstep_sound(0, 6)
 			end
 			do
@@ -291,8 +292,8 @@ function channel_pump_room.play_arrival_cutscene()
 			end
 			event.set_camera_sequence_look_at(character_x, character_y + 20.0, character_z)
 			step = 21
-			vm.wait(21)
-			index = index + 1
+			vm.wait(21, true)
+			index += elapsed
 		end
 		event.set_object_handle_footstep_sound(0, 2)
 		event.fade_in_screen(30)
@@ -311,12 +312,12 @@ function channel_pump_room.play_arrival_cutscene()
 				character_z = out3 or character_z
 			end
 			event.set_camera_sequence_look_at(character_x, character_y + 20, character_z)
-			if index == 40 then
+			if index >= 40 and index - elapsed < 40 then
 				event.play_sound_effect(sound_bank, 4)
 			end
 			step = 22
-			vm.wait(22)
-			index = index + 1
+			vm.wait(22, true)
+			index += elapsed
 		end
 		event.set_camera_sequence_position(10.57, 80.17, 211.98)
 		event.set_camera_sequence_look_at(-4.39, 74.32, 228.85)
@@ -1772,6 +1773,8 @@ function channel_pump_room.play_polcurse_flyaway(sound_bank: s32)
 	object.wait_until_done(1)
 	event.play_sound_effect(sound_bank, 2)
 	event.set_object_sequence_motion(3, "ウッキー", 4)
+	-- Give Flotsam's repeated gesture more time while he hangs below the pipe.
+	event.set_object_sequence_motion_step(3, 0.5)
 	event.set_mouth_texture_animations(3, "おこり口パク")
 	message.show_voiced(1080020)
 	event.reset_mouth_texture_animations()
@@ -2164,8 +2167,9 @@ function channel_pump_room.play_pump_room_intro_event()
 		section_index = 20
 		vm.wait(20)
 		index = 0
+		local elapsed = vm.step_fraction()
 		while index < 180 do
-			if index == 50 then
+			if index >= 50 and index - elapsed < 50 then
 				event.set_object_handle_footstep_sound(0, 6)
 			end
 			do
@@ -2176,8 +2180,8 @@ function channel_pump_room.play_pump_room_intro_event()
 			end
 			event.set_camera_sequence_look_at(character_x, character_y + 20.0, character_z)
 			section_index = 21
-			vm.wait(21)
-			index = index + 1
+			vm.wait(21, true)
+			index += elapsed
 		end
 		event.set_object_handle_footstep_sound(0, 2)
 		event.fade_in_screen(30)
@@ -2196,12 +2200,12 @@ function channel_pump_room.play_pump_room_intro_event()
 				character_z = out3 or character_z
 			end
 			event.set_camera_sequence_look_at(character_x, character_y + 20, character_z)
-			if index == 40 then
+			if index >= 40 and index - elapsed < 40 then
 				event.play_sound_effect(sound_bank, 4)
 			end
 			section_index = 22
-			vm.wait(22)
-			index = index + 1
+			vm.wait(22, true)
+			index += elapsed
 		end
 		event.set_camera_sequence_position(10.57, 80.17, 211.98)
 		event.set_camera_sequence_look_at(-4.39, 74.32, 228.85)
@@ -2776,14 +2780,15 @@ function channel_pump_room.play_pump_room_opening_event()
 		vm.wait(5)
 		frame_count = 40
 		frame = 1
+		local elapsed = vm.step_fraction()
 		projection_step = vm.f32(vm.fdiv(vm.f32(vm.f32(867.9) - start_projection), frame_count))
 		while frame < frame_count do
 			current_projection = vm.f32(projection_step * frame)
 			current_projection = vm.f32(start_projection + current_projection)
 			event.set_event_projection(current_projection)
 			section_index = 6
-			vm.wait(6)
-			frame = frame + 1
+			vm.wait(6, true)
+			frame += elapsed
 		end
 		event.set_event_projection(start_projection)
 		event.set_character_active(1, 10)
@@ -2962,8 +2967,8 @@ function channel_pump_room.play_pump_room_opening_event()
 			end
 			event.set_camera_sequence_look_at(steve_x, steve_y + 60.0, steve_z)
 			section_index = 27
-			vm.wait(27)
-			index = index + 1
+			vm.wait(27, true)
+			index += elapsed
 		end
 		event.set_character_active(1, 9)
 		event.clear_camera_sequence()
@@ -3023,17 +3028,17 @@ function channel_pump_room.play_pump_room_opening_event()
 		index = 0
 		while index < 75 do
 			section_index = 30
-			vm.wait(30)
-			if index < 55 then
-				if vm.imod(index, 4) == 0 then
+			vm.wait(30, true)
+			local previous_cue_frame = math.floor(index)
+			index += elapsed
+			if math.floor(index) > previous_cue_frame then
+				if previous_cue_frame < 55 and vm.imod(previous_cue_frame, 4) == 0 then
 					event.play_sound_effect(sound_bank, 7)
 					event.play_sound_effect(sound_bank, 8)
+				elseif previous_cue_frame == 57 then
+					event.play_sound_effect(sound_bank, 9)
 				end
 			end
-			if index == 57 then
-				event.play_sound_effect(sound_bank, 9)
-			end
-			index = index + 1
 		end
 		event.set_character_active(0, 15)
 		event.set_character_active(1, 16)
@@ -3790,14 +3795,15 @@ function channel_pump_room.play_pump_room_opening_event_variant()
 		vm.wait(5)
 		frame_count = 40
 		frame = 1
+		local elapsed = vm.step_fraction()
 		projection_step = vm.f32(vm.fdiv(vm.f32(vm.f32(867.9) - start_projection), frame_count))
 		while frame < frame_count do
 			current_projection = vm.f32(projection_step * frame)
 			current_projection = vm.f32(start_projection + current_projection)
 			event.set_event_projection(current_projection)
 			section_index = 6
-			vm.wait(6)
-			frame = frame + 1
+			vm.wait(6, true)
+			frame += elapsed
 		end
 		event.set_event_projection(start_projection)
 		event.set_character_active(1, 10)
@@ -3976,8 +3982,8 @@ function channel_pump_room.play_pump_room_opening_event_variant()
 			end
 			event.set_camera_sequence_look_at(steve_x, steve_y + 60.0, steve_z)
 			section_index = 27
-			vm.wait(27)
-			index = index + 1
+			vm.wait(27, true)
+			index += elapsed
 		end
 		event.set_character_active(1, 9)
 		event.clear_camera_sequence()
@@ -4037,17 +4043,17 @@ function channel_pump_room.play_pump_room_opening_event_variant()
 		index = 0
 		while index < 75 do
 			section_index = 30
-			vm.wait(30)
-			if index < 55 then
-				if vm.imod(index, 4) == 0 then
+			vm.wait(30, true)
+			local previous_cue_frame = math.floor(index)
+			index += elapsed
+			if math.floor(index) > previous_cue_frame then
+				if previous_cue_frame < 55 and vm.imod(previous_cue_frame, 4) == 0 then
 					event.play_sound_effect(sound_bank, 7)
 					event.play_sound_effect(sound_bank, 8)
+				elseif previous_cue_frame == 57 then
+					event.play_sound_effect(sound_bank, 9)
 				end
 			end
-			if index == 57 then
-				event.play_sound_effect(sound_bank, 9)
-			end
-			index = index + 1
 		end
 		event.set_character_active(0, 15)
 		event.set_character_active(1, 16)
@@ -4761,6 +4767,7 @@ function channel_pump_room.play_steve_jump_landing(sound_bank: s32)
 	event.jump_object_sequence(1, -378.73, 50.06, 32.39, -0.35, 31)
 	index = 0
 	wait.frames(2)
+	local elapsed = vm.step_fraction()
 	while index < 31 do
 		do
 			local out1, out2, out3 = event.get_character_position(9)
@@ -4769,8 +4776,8 @@ function channel_pump_room.play_steve_jump_landing(sound_bank: s32)
 			character_z = out3 or character_z
 		end
 		event.set_camera_sequence_look_at(character_x - 14.5, character_y + 17.0, character_z + vm.f32(21.3))
-		vm.wait(2)
-		index = index + 1
+		vm.wait(2, true)
+		index += elapsed
 	end
 	wait.frames(2)
 	do
@@ -4831,6 +4838,7 @@ function channel_pump_room.play_steve_jump_landing_variant(sound_bank: s32)
 	event.jump_object_sequence(1, -378.73, 50.06, 32.39, -0.35, 31)
 	index = 0
 	wait.for_frame_count(2)
+	local elapsed = vm.step_fraction()
 	while index < 31 do
 		do
 			local out1, out2, out3 = event.get_character_position(9)
@@ -4839,8 +4847,8 @@ function channel_pump_room.play_steve_jump_landing_variant(sound_bank: s32)
 			character_z = out3 or character_z
 		end
 		event.set_camera_sequence_look_at(character_x - 14.5, character_y + 17.0, character_z + vm.f32(21.3))
-		vm.wait(2)
-		index = index + 1
+		vm.wait(2, true)
+		index += elapsed
 	end
 	wait.for_frame_count(2)
 	do
@@ -4937,6 +4945,7 @@ function channel_pump_room.play_steve_walk_and_jump(sound_bank: s32)
 	event.jump_object_sequence(1, -378.73, 50.06, 32.39, -0.35, 31)
 	index = 0
 	wait.frames(2)
+	local elapsed = vm.step_fraction()
 	while index < 31 do
 		do
 			local out1, out2, out3 = event.get_character_position(9)
@@ -4945,8 +4954,8 @@ function channel_pump_room.play_steve_walk_and_jump(sound_bank: s32)
 			character_z = out3 or character_z
 		end
 		event.set_camera_sequence_look_at(character_x - 14.5, character_y + 17.0, character_z + vm.f32(21.3))
-		vm.wait(11)
-		index = index + 1
+		vm.wait(11, true)
+		index += elapsed
 	end
 	do
 		local out1, out2, out3 = event.get_character_position(9)
@@ -5043,6 +5052,7 @@ function channel_pump_room.play_steve_walk_and_jump_variant(sound_bank: s32)
 	event.jump_object_sequence(1, -378.73, 50.06, 32.39, -0.35, 31)
 	index = 0
 	wait.for_frame_count(2)
+	local elapsed = vm.step_fraction()
 	while index < 31 do
 		do
 			local out1, out2, out3 = event.get_character_position(9)
@@ -5051,8 +5061,8 @@ function channel_pump_room.play_steve_walk_and_jump_variant(sound_bank: s32)
 			character_z = out3 or character_z
 		end
 		event.set_camera_sequence_look_at(character_x - 14.5, character_y + 17.0, character_z + vm.f32(21.3))
-		vm.wait(11)
-		index = index + 1
+		vm.wait(11, true)
+		index += elapsed
 	end
 	do
 		local out1, out2, out3 = event.get_character_position(9)
@@ -5242,32 +5252,27 @@ end
 
 --- Steps the event projection from a start value to an end value over a number of frames.
 function channel_pump_room.tween_projection(start_projection: f32, end_projection: f32, frame_count: s32, unused_argument: any)
-	local frame: s32 = 0
-	local projection_step: s32 = 0
-	frame = 0
-	projection_step = vm.idiv(vm.ftoi(vm.f32(end_projection - start_projection)), frame_count)
+	if frame_count <= 0 then
+		return
+	end
+	local projection_step = vm.idiv(vm.ftoi(vm.f32(end_projection - start_projection)), frame_count)
+	local frame = 0.0
+	local step = vm.step_fraction()
 	while frame < frame_count do
-		event.set_event_projection(start_projection + vm.i32(projection_step * frame))
-		vm.wait(1)
-		frame = frame + 1
+		event.set_event_projection(start_projection + projection_step * frame)
+		vm.wait(1, true)
+		frame += step
 	end
 end
 
 --- Waits the given number of frames one at a time.
 function channel_pump_room.wait_for_frames(frame_count: any, unused_argument: any)
-	local frame: s32 = 0
-	frame = 0
-	while frame < frame_count do
-		vm.wait(1)
-		frame = vm.i32(frame + 1)
-	end
+	wait.frames(math.ceil(frame_count) - 1)
 end
 
 --- Waits the given number of frames one frame at a time.
 function channel_pump_room.wait_frame_loop(frame_count: s32, unused_1: any)
-	for frame = 0, frame_count - 1 do
-		vm.wait(1)
-	end
+	wait.frames(frame_count - 1)
 end
 
 return channel_pump_room

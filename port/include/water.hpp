@@ -30,7 +30,7 @@
 struct FireRasterParticle {
     sceVu0FVECTOR position{}; /**< Offset of the wisp from the point it rises above. */
     float         size{};     /**< Half-size of the screen patch the wisp distorts, shrinking as it rises. */
-    int           time{};     /**< Frames the wisp has risen for; also phases its sideways sway. */
+    float         time{};     /**< Authored frames elapsed, including fractional native updates. */
     int           life{};     /**< Frames the wisp lives for, or 0 while the slot is free. */
     int           unk_1c{};
 
@@ -52,7 +52,7 @@ STATIC_ASSERT(sizeof(FireRasterParticle) == 0x20);
 class CFireRaster {
 public:
     mgCTexture         texture;      /**< Copy of the frame-buffer texture the patches are cut from, with its alpha channel ignored. */
-    FireRasterParticle particle[20]; /**< Wisps of the effect, spawned one per step into a free slot. */
+    FireRasterParticle particle[20]; /**< Wisps of the effect, spawned at the authored emission rate into free slots. */
 
     /**
      *
@@ -103,9 +103,10 @@ public:
      * @size 0x5C
      */
     void Initialize();
-};
 
-STATIC_ASSERT(sizeof(CFireRaster) == 0x2F0);
+private:
+    float emission_time{}; /**< Time accumulated toward the next wisp, in authored steps. */
+};
 
 /**
  *

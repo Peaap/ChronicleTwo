@@ -318,6 +318,47 @@ struct WorldMap {
     }
 };
 
+TEST_P(MenuMouseMapInput, WorldMapVisualsAdvanceByFields) {
+    CWorldMapMenu single, paired;
+    mgCTexture texture{};
+    WMAP_AREA_DATA area{};
+    area.x = 230;
+    area.y = 150;
+    spi_wmaparea_tbl = &area;
+    spi_wmaparea_tblnum = 1;
+    for (auto *map : {&single, &paired}) {
+        map->map_type = 2;
+        map->map_tex = map->anim_tex = map->mark_tex = map->pulse_tex = map->cursor_tex = &texture;
+        map->cursor_view = true;
+    }
+
+    single.StepVisuals(1.0f);
+    EXPECT_FLOAT_EQ(single.cursor_pos[0], 45.0f);
+    EXPECT_FLOAT_EQ(single.cursor_pos[1], 33.75f);
+    EXPECT_NE(single.wave_x[1], paired.wave_x[1]);
+    single.StepVisuals(1.0f);
+    paired.StepVisuals(2.0f);
+    EXPECT_FLOAT_EQ(single.cursor_pos[0], paired.cursor_pos[0]);
+    EXPECT_FLOAT_EQ(single.cursor_pos[1], paired.cursor_pos[1]);
+    for (int i = 0; i < 48; ++i) {
+        single.StepVisuals(1.0f);
+        single.StepVisuals(1.0f);
+        paired.StepVisuals(2.0f);
+    }
+    EXPECT_NEAR(single.wave_x[118], paired.wave_x[118], 0.00002f);
+    EXPECT_NEAR(single.wave_y[118], paired.wave_y[118], 0.00002f);
+    EXPECT_NEAR(single.pulse_angle[0], paired.pulse_angle[0], 0.00002f);
+    EXPECT_FLOAT_EQ(single.blink_cnt, 8.0f);
+    EXPECT_FLOAT_EQ(single.blink_cnt, paired.blink_cnt);
+
+    single.map_type = 4;
+    single.cursor_reset = true;
+    single.StepVisuals(1.0f);
+    EXPECT_NEAR(single.float_angle, 0.02617994f, 0.000001f);
+    EXPECT_FLOAT_EQ(single.cursor_pos[0], 180.0f);
+    EXPECT_FLOAT_EQ(single.cursor_pos[1], 135.0f);
+}
+
 TEST_P(MenuMouseMapInput, WorldMapHoverSelectsAnAreaAndClickConfirmsOnlyOnAMark) {
     WorldMap world;
     auto    &map = world.map;

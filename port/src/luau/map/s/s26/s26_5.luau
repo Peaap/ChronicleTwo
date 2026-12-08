@@ -224,7 +224,7 @@ local function cutscene_geostone_explanation()
 		menu_value = 0
 		while menu_value == 0 do
 			resume_step = 8
-			vm.wait(8)
+			vm.wait(8, true)
 			menu_value = event.get_menu_value_2(8) or menu_value
 		end
 		event.set_menu_value(4)

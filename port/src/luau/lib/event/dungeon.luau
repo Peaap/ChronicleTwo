@@ -190,7 +190,7 @@ function dungeon.handle_defeat(revive_party: s32, voice_id: s32)
 					break
 				end
 				resume_step = 8
-				vm.wait(8)
+				vm.wait(8, true)
 			end
 		elseif playable_character == 3 then
 			partner_change_state = event.get_character_change_state(1) or partner_change_state
@@ -478,7 +478,7 @@ function dungeon.handle_defeat_with_dialogue(revive_party: s32, voice_id: s32)
 					break
 				end
 				resume_step = 8
-				vm.wait(8)
+				vm.wait(8, true)
 			end
 		elseif playable_character == 3 then
 			partner_change_state = event.get_character_change_state(1) or partner_change_state
@@ -684,6 +684,7 @@ function dungeon.play_finish_banner(camera_variant: s32)
 			event.set_event_sprite_position(0, 256, 206)
 			event.set_event_sprite_size(0, 228, 64)
 			event.set_event_sprite_texture_rect(0, 0, 0, 255, 64)
+			event.set_event_sprite_label(0, "dungeon_victory")
 			event.set_event_sprite_color(0, 128, 128, 128, 0)
 			event.set_event_sprite_scale(0, 5.0, 5.0)
 			event.set_event_sprite_draw_pass(0, 1)
@@ -695,6 +696,7 @@ function dungeon.play_finish_banner(camera_variant: s32)
 			event.set_event_sprite_position(0, 256, 206)
 			event.set_event_sprite_size(0, 512, 64)
 			event.set_event_sprite_texture_rect(0, 0, 0, 512, 64)
+			event.set_event_sprite_label(0, "dungeon_victory")
 			event.set_event_sprite_color(0, 128, 128, 128, 0)
 			event.set_event_sprite_scale(0, 5.0, 5.0)
 			event.set_event_sprite_draw_pass(0, 1)
@@ -810,6 +812,7 @@ function dungeon.play_max_victory(draw_pass: s32)
 			event.set_event_sprite_position(0, 256, 206)
 			event.set_event_sprite_size(0, 228, 64)
 			event.set_event_sprite_texture_rect(0, 0, 0, 255, 64)
+			event.set_event_sprite_label(0, "dungeon_victory")
 			event.set_event_sprite_color(0, 128, 128, 128, 0)
 			event.set_event_sprite_scale(0, 5.0, 5.0)
 			event.set_event_sprite_draw_pass(0, draw_pass)
@@ -821,6 +824,7 @@ function dungeon.play_max_victory(draw_pass: s32)
 			event.set_event_sprite_position(0, 256, 206)
 			event.set_event_sprite_size(0, 512, 64)
 			event.set_event_sprite_texture_rect(0, 0, 0, 512, 64)
+			event.set_event_sprite_label(0, "dungeon_victory")
 			event.set_event_sprite_color(0, 128, 128, 128, 0)
 			event.set_event_sprite_scale(0, 5.0, 5.0)
 			event.set_event_sprite_draw_pass(0, draw_pass)
@@ -966,6 +970,7 @@ function dungeon.play_monica_victory(draw_pass: s32)
 			event.set_event_sprite_position(0, 256, 206)
 			event.set_event_sprite_size(0, 228, 64)
 			event.set_event_sprite_texture_rect(0, 0, 0, 255, 64)
+			event.set_event_sprite_label(0, "dungeon_victory")
 			event.set_event_sprite_color(0, 128, 128, 128, 0)
 			event.set_event_sprite_scale(0, 5.0, 5.0)
 			event.set_event_sprite_draw_pass(0, draw_pass)
@@ -977,6 +982,7 @@ function dungeon.play_monica_victory(draw_pass: s32)
 			event.set_event_sprite_position(0, 256, 206)
 			event.set_event_sprite_size(0, 512, 64)
 			event.set_event_sprite_texture_rect(0, 0, 0, 512, 64)
+			event.set_event_sprite_label(0, "dungeon_victory")
 			event.set_event_sprite_color(0, 128, 128, 128, 0)
 			event.set_event_sprite_scale(0, 5.0, 5.0)
 			event.set_event_sprite_draw_pass(0, draw_pass)
@@ -1190,7 +1196,7 @@ function dungeon.run_defeat_sequence(revive: any, voice: any)
 					break
 				end
 				resume_step = 8
-				vm.wait(8)
+				vm.wait(8, true)
 			end
 		elseif playable_character == 3 then
 			change_state = event.get_character_change_state(1) or change_state
@@ -1473,7 +1479,7 @@ function dungeon.run_defeat_sequence_with_message(revive: any, voice: any)
 					break
 				end
 				resume_step = 8
-				vm.wait(8)
+				vm.wait(8, true)
 			end
 		elseif playable_character == 3 then
 			change_state = event.get_character_change_state(1) or change_state
@@ -1807,7 +1813,7 @@ function dungeon.talk_to_monster()
 		if loading_pending == 0 then
 			break
 		else
-			vm.wait(2)
+			vm.wait(2, true)
 		end
 	end
 	event.load_monster_talk_messages(0, 5)

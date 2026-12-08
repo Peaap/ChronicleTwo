@@ -22,7 +22,8 @@ function script.on_start()
 	local rotation_x: f32 = 0
 	local rotation_y: f32 = 0
 	local rotation_z: f32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	local damage: s32 = 0
 	do
 		local out1, out2, out3 = effect.get_first_work_vector()
@@ -57,8 +58,8 @@ function script.on_start()
 		if frame == 26 then
 			break
 		else
-			vm.wait()
-			frame = frame + 1
+			vm.wait(nil, true)
+			frame += step
 		end
 	end
 	effect.delete_collision_primitive(-1)

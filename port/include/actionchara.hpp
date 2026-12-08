@@ -241,7 +241,7 @@ struct ACTION_SW_EFFECT {
     s8                     length{};    /**< Maximum number of recorded positions drawn in the sword trail. */
     s8                     hold_time{}; /**< Steps before the sword trail begins fading. */
     s8                     fade_time{}; /**< Number of steps over which the after-image fades. */
-    s8                     wait{};      /**< Steps left before the after-image can start again. */
+    s8                     wait{};      /**< 60 Hz fields left before the after-image can start again. */
 };
 
 STATIC_ASSERT(sizeof(ACTION_SW_EFFECT) == 0x20);
@@ -343,11 +343,13 @@ STATIC_ASSERT(sizeof(ACTION_ACCUME) == 0x8);
  *
  */
 struct ACTION_SHAKE {
-    s16   time{};   /**< Steps left to shake. */
+    float time{};   /**< Authored steps left to shake. */
     float offset{}; /**< Height by which the character is moved this step. */
+    float target{}; /**< Height at the end of the current authored noise sample. */
+    float sample_remaining{}; /**< Authored time remaining in that sample. */
 };
 
-STATIC_ASSERT(sizeof(ACTION_SHAKE) == 0x8);
+STATIC_ASSERT(sizeof(ACTION_SHAKE) == 0x10);
 
 /**
  *
@@ -382,32 +384,32 @@ public:
     s16                                             unk_72a{-1};
     mgCFrame                                       *catch_frame{};               /**< Frame of the character that has caught this one. */
     s16                                             catch_state{};               /**< Whether another character holds this one, an ACTION_CATCH_STATE value. */
-    s16                                             no_hit_time{};               /**< Steps left before this character's body collides again. */
+    float                                           no_hit_time{};               /**< Authored steps left before this character's body collides again. */
     CPalletAnime                                    pallet[ACTION_PALLET_MAX]{}; /**< Colour flashes over the character's lighting; the first one playing is used. */
     s16                                             battle_stance{};             /**< Non-zero while the character holds its battle stance. */
     float                                           battle_stance_rate{};        /**< Blend amount of the character's battle stance. */
-    s16                                             shot_wait{};                 /**< Steps left before the character can shoot again. */
-    s32                                             muteki_time{};               /**< Steps left for which the character takes no damage. */
+    float                                           shot_wait{};                 /**< Authored steps left before the character can shoot again. */
+    float                                           muteki_time{};               /**< Authored steps left for which the character takes no damage. */
     s8                                              menu_flag{};                 /**< Nonzero while the character may open the menu. */
     s8                                              stand_flag{};                /**< Non-zero while the stick is not pushed. */
     s8                                              dir_gun{};                   /**< Non-zero when the action script has aimed the gun this step. */
     s16                                             target_no{-1};               /**< Scene character number of the lock-on target; -1 for none. */
     s16                                             lock_on{};                   /**< Non-zero while the character is locked on to its target. */
-    s32                                             murderous_time{};            /**< Steps left for the character's murderous value. */
+    float                                           murderous_time{};            /**< Authored steps left for the character's murderous value. */
     s32                                             murderous{};                 /**< Murderous value that the action script set. */
     s32                                             now_status{};                /**< Status that the action scripts of other characters read from this one. */
     ACTION_ACCELE                                   accele{};                    /**< How fast the character speeds up and moves. */
     sceVu0FVECTOR                                   add_vec{};                   /**< Direction of a movement added to the character's velocity. */
     float                                           add_speed{};                 /**< Speed of the added movement. */
     float                                           add_decel{};                 /**< Amount taken off the added movement's speed each step. */
-    s32                                             add_time{};                  /**< Steps left for the added movement; 0 for none. */
+    float                                           add_time{};                  /**< Authored steps left for added movement; 0 for none. */
     float                                           stick_angle{};               /**< Direction of the stick relative to the character. */
-    s32                                             stick_time{};                /**< Steps for which the stick has kept its direction. */
+    float                                           stick_time{};                /**< Authored steps for which the stick has kept its direction. */
     float                                           target_dot{};                /**< Cosine of the angle between the character's velocity and its target. */
     s32                                             unk_7c8{};
     ACCUME_EFFECT                                  *accume_effect{};                   /**< Charging effect that the character's weapon shows; NULL for none. */
     ACTION_ACCUME                                   accume{};                          /**< Frame that the charging effect gathers on. */
-    s32                                             acumu_pad{};                       /**< Steps for which the charge button has been held. */
+    float                                           acumu_pad{};                       /**< Authored steps for which the charge button has been held. */
     CEffectScriptMan                               *effect_man{};                      /**< Effect scripts that the character starts. */
     s8                                              throw_effect{-1};                  /**< Effect script of the item about to be thrown; below 0 for none. */
     ACTION_SW_EFFECT                                sw_effect[ACTION_SW_EFFECT_MAX]{}; /**< Sword after-images that the character's motions start. */
@@ -417,12 +419,12 @@ public:
     s8                                              damage_num{};                      /**< Number of damage entries entered. */
     s32                                             damage_req{};                      /**< Reaction that damage asks for, an ACTION_DAMAGE_REQ value. */
     s32                                             unk_be0{};
-    s32                                             unk_be4{};
-    s32                                             damage_time{};                    /**< Steps left before the character can be hit again. */
+    float                                           unk_be4{};
+    float                                           damage_time{};                    /**< Authored steps left before the character can be hit again. */
     s32                                             melee_hit{};                      /**< Non-zero after the character lands a melee hit. */
     s32                                             guard_flag{};                     /**< Nonzero while the character guards. */
     s8                                              stagger{};                        /**< Stagger built up from recent hits. */
-    s8                                              stagger_time{};                   /**< Steps left before the built-up stagger is cleared. */
+    float                                           stagger_time{};                   /**< Authored steps left before built-up stagger clears. */
     ACTION_SHAKE                                    shake{};                          /**< Shaking after a hit. */
     ACTION_OBJECT                                   object[ACTION_OBJECT_MAX]{};      /**< Frames that the action script refers to by number. */
     ACTION_BODY_COL                                 body_col[ACTION_BODY_COL_MAX]{};  /**< Body collision spheres of the character. */
@@ -430,7 +432,7 @@ public:
     float                                           blow_rate{};                      /**< Multiplier on the speed of a knock-back. */
     float                                           blow_speed{};                     /**< Speed of the knock-back. */
     float                                           blow_decel{};                     /**< Amount taken off the knock-back speed each step. */
-    s32                                             blow_time{};                      /**< Steps left for the knock-back; 0 for none. */
+    float                                           blow_time{};                      /**< Authored steps left for knockback; 0 for none. */
     ACTION_SOUND                                    sound[ACTION_SOUND_MAX]{};        /**< Sounds that the character's motions play. */
 
     /**
@@ -1095,5 +1097,3 @@ public:
 
     [[nodiscard]] virtual bool Copy(CActionChara &dest, mgCMemory *memory);
 };
-
-STATIC_ASSERT(sizeof(CActionChara) == 0x1030);

@@ -152,7 +152,7 @@ public:
     u8              unk_11C[0x14]{};
     sceVu0FVECTOR   paint_color{};       /**< Paint colour picked, each channel from 0.0 to 2.0, and alpha. */
     s32             town_no{};           /**< Town the menu edits, from 0 to 9. */
-    s32             start_wait{};        /**< Frames counted while the menu fades in. */
+    float           start_wait{};        /**< Authored frames counted while the menu fades in. */
     s32             view_mode{};         /**< Page the cursor is on. @see GeoramaViewMode. */
     s8              view_loaded{};       /**< Non-zero once a part has been shown on entering the menu. */
     s32             top{};               /**< First line shown of the open page's list. */
@@ -459,7 +459,7 @@ STATIC_ASSERT(sizeof(CMenuGeorama) == 0x1B900);
 class CRemovalMenu : public CBaseMenuClass {
 public:
     mgCMemory           data_stack{};                     /**< Memory of the menu's form data. */
-    s32                 exit_wait{};                      /**< Frames counted while the menu closes. */
+    float               exit_wait{};                      /**< Authored frames counted while the menu closes. */
     s32                 npc_list[REMOVAL_NPC_LIST_MAX]{}; /**< Villagers who can move into the house. */
     s32                 npc_num{};                        /**< Number of entries in npc_list. */
     s32                 place_no{};                       /**< Number of the placed house. */
@@ -470,7 +470,7 @@ public:
     CEditPartsInfo     *parts_info{};                     /**< Definition of the placed house. */
     CEditHouse         *house{};                          /**< Villagers of the placed house, or NULL. */
     s32                 model_state{};                    /**< Step of loading the villager model: 0 none, 1 asked for, 2 loading, 3 shown. */
-    s32                 model_wait{};                     /**< Frames left before the villager on the cursor is loaded. */
+    float               model_wait{};                     /**< Authored frames before the selected villager is loaded. */
     s32                 select_npc{};                     /**< Villager picked to move into the house. */
     s32                 unk_46C{};
     CActionChara        chara{};                             /**< Model of the villager on the cursor. */

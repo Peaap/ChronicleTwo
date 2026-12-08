@@ -72,7 +72,7 @@ end
 --- Holds the butterfly still while it is caught.
 function script.on_caught()
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 
@@ -88,7 +88,7 @@ function script.on_land()
 			timer.wait_frames(30)
 			return 1
 		end
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 

@@ -17,7 +17,8 @@ function script.init() end
 function script.on_start()
 	local owner_id: s32 = 0
 	local copy_index: s32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	local gun_x: f32 = 0
 	local gun_y: f32 = 0
 	local gun_z: f32 = 0
@@ -30,7 +31,7 @@ function script.on_start()
 	copy_index = 0
 	frame = 0
 	while true do
-		if vm.imod(frame, 15) == 0 then
+		if frame % 15 == 0 then
 			do
 				local out1, out2, out3 = effect.get_scene_character_frame_position(owner_id, "dcol00")
 				gun_x = out1 or gun_x
@@ -51,8 +52,8 @@ function script.on_start()
 				copy_index = 0
 			end
 		end
-		frame = vm.i32(frame + 1)
-		vm.wait()
+		frame += step
+		vm.wait(nil, true)
 	end
 end
 

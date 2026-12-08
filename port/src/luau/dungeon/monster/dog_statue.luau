@@ -201,7 +201,7 @@ local function fight_target_cautiously()
 	local priority: s32 = 0
 	local rage_hits_left: s32 = 0
 	while true do
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 		behavior.face_target_if_transformed_fast()
 		target_distance = monster.get_target_distance() or target_distance
 		if target_distance > 250.0 then
@@ -290,7 +290,7 @@ local function fight_target_enraged()
 	local target_angle: f32 = 0
 	local retreat_target_angle: f32 = 0
 	while true do
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 		target_distance = monster.get_target_distance() or target_distance
 		if target_distance > 250.0 then
 			reaction.update_and_wait_frame()
@@ -475,7 +475,7 @@ function script.on_status_hit()
 	ailments = 1
 	while ailments ~= 0 do
 		ailments = monster.get_status_ailments(40) or ailments
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 	end
 	monster.set_motion("立ち")
 	state.do_nothing()
@@ -562,7 +562,7 @@ end
 function script.on_caught()
 	monster.set_motion("じたばた", -1, 4)
 	while true do
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 	end
 end
 
@@ -588,7 +588,7 @@ function script.on_stun()
 	monster.set_motion("起き上がり", -1, 6)
 	motion.wait_until_finished_guarded()
 	reaction.stun_until_recovered()
-	reaction.update_and_wait_frame()
+	reaction.update_and_wait_frame(0)
 	target_distance = monster.get_target_distance() or target_distance
 	if target_distance > 90.0 then
 		monster.set_motion("ガードin", -1, 6)
@@ -598,7 +598,7 @@ function script.on_stun()
 	else
 		monster.set_motion("立ち", -1, 0)
 	end
-	reaction.update_and_wait_frame()
+	reaction.update_and_wait_frame(0)
 end
 
 return script

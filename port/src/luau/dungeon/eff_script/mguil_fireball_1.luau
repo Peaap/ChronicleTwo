@@ -39,7 +39,8 @@ function script.on_start()
 	local sin_curve: f32 = 0
 	local one_minus_cos_curve: f32 = 0
 	local character: s32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	local value: s32 = 0
 	local curved_x: f32 = 0
 	local curved_y: f32 = 0
@@ -113,6 +114,7 @@ function script.on_start()
 	sin_curve = vm.sin(work_vect2_z)
 	one_minus_cos_curve = vm.f32(1.0 - cos_curve)
 	frame = 0
+	local collision_active = true
 	while frame < 60 do
 		scale = vm.f32(vm.f32(work_vect2_x * cos_arc) * frame)
 		scale_2 =
@@ -179,8 +181,7 @@ function script.on_start()
 			curved_z = out3 or curved_z
 			hit_result = out4 or hit_result
 		end
-		if hit_result >= 0 and frame <= 52 then
-			effect.delete_collision_primitive(-1)
+		if hit_result >= 0 and frame < 53 then
 			effect.create_effect_1("Ｍギル火柱１")
 			effect.set_effect_first_work_vector(curved_x, curved_y, curved_z)
 			effect.set_effect_second_work_vector(rotation_x, rotation_y, rotation_z)
@@ -189,10 +190,11 @@ function script.on_start()
 		else
 			effect.set_effect_character_position(path_x, path_y, path_z)
 			effect.rotate_effect_character_toward(rotation_x, rotation_y, rotation_z)
-			effect.set_collision_primitive_shape(path_x, path_y, path_z, 10.0)
-			hit_result = effect.get_collision_primitive_hit_count() or hit_result
-			if hit_result > 0 then
-				effect.delete_collision_primitive(-1)
+			if collision_active then
+				effect.set_collision_primitive_shape(path_x, path_y, path_z, 10.0)
+				hit_result = effect.get_collision_primitive_hit_count() or hit_result
+			end
+			if collision_active and hit_result > 0 then
 				effect.create_effect_1("Ｍギル火柱１")
 				effect.set_effect_first_work_vector(path_x, path_y, path_z)
 				effect.set_effect_second_work_vector(rotation_x, rotation_y, rotation_z)
@@ -205,16 +207,19 @@ function script.on_start()
 					vector_y = out2 or vector_y
 					vector_z = out3 or vector_z
 				end
-				vm.wait()
-				frame = frame + 1
+				vm.wait(nil, true)
+				frame += step
 				if frame == 47 then
+					collision_active = false
 					effect.set_effect_character_visible(0, 1, -10.0)
 					effect.delete_collision_primitive(-1)
 				end
 			end
 		end
 	end
-	effect.delete_collision_primitive(-1)
+	if collision_active then
+		effect.delete_collision_primitive(-1)
+	end
 end
 
 --- Ends an effect.

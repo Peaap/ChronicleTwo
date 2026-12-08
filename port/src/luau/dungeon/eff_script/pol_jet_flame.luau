@@ -63,14 +63,16 @@ function script.on_start()
 		end
 		effect.set_effect_character_position(pos_x, pos_y, pos_z)
 		effect.rotate_effect_character_toward(pitch, yaw, roll)
-		vm.wait()
+		vm.wait(nil, true)
 		stop_flag = effect.get_script_value(0) or stop_flag
 		if stop_flag ~= 0 then
 			break
 		end
 	end
 	effect.set_effect_character_visible(0, 1, -3.0)
-	for i = 0, 29 do
+	local step = vm.step_fraction()
+	local elapsed = 0
+	while elapsed < 30 do
 		if is_right_jet ~= 0 then
 			do
 				local out1, out2, out3 = effect.get_scene_character_frame_position(user_id, "jet_r")
@@ -100,7 +102,8 @@ function script.on_start()
 		end
 		effect.set_effect_character_position(pos_x, pos_y, pos_z)
 		effect.rotate_effect_character_toward(pitch, yaw, roll)
-		vm.wait()
+		elapsed += step
+		vm.wait(nil, true)
 	end
 	effect.set_effect_character_visible(0, 0)
 end

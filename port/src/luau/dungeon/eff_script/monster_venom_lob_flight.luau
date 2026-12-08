@@ -35,7 +35,8 @@ function script.on_start()
 	local launch_angle: f32 = 0
 	local launch_speed: f32 = 0
 	local gravity: f32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	local hit_result: s32 = 0
 	local damage: s32 = 0
 	effect.get_owner_character()
@@ -147,8 +148,8 @@ function script.on_start()
 				effect.set_effect_first_work_vector(position_x, position_y, position_z)
 				break
 			else
-				vm.wait()
-				frame = frame + 1
+				vm.wait(nil, true)
+				frame += step
 			end
 		end
 	end

@@ -20,7 +20,8 @@ function script.on_start()
 	local position_x: f32 = 0
 	local position_y: f32 = 0
 	local position_z: f32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	do
 		local out1, out2, out3 = effect.get_first_work_vector()
 		position_x = out1 or position_x
@@ -38,11 +39,10 @@ function script.on_start()
 		if frame == 30 then
 			effect.delete_collision_primitive(-1)
 		end
-		frame = frame + 1
-		vm.wait()
+		frame += step
+		vm.wait(nil, true)
 	end
 	motion.wait_until_finished()
-	effect.delete_collision_primitive(-1)
 end
 
 --- Ends an effect.

@@ -191,7 +191,7 @@ public:
     int              unk_14{};
     std::bitset<128> hit_characters{}; /**< Scene character slots already struck
                                           by this primitive. */
-    int step_count{};                  /**< Steps since the primitive was set up. */
+    float step_count{};                /**< Authored steps since the primitive was set up. */
     int life{};                        /**< Steps after which the primitive is deleted, or -1 to last until
                                         deleted. */
     int       hit_num{};               /**< Number of hits that the primitive has dealt. */

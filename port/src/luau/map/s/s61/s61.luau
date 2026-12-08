@@ -427,7 +427,7 @@ function script.random_circle()
 			local _, out2, _ = event.get_character_rotation(13)
 			coin_angle = out2 or coin_angle
 		end
-		coin_angle = vm.f32(coin_angle + spin_speed)
+		coin_angle = vm.f32(coin_angle + spin_speed * vm.step_fraction())
 		coin_angle = event.wrap_angle(coin_angle) or coin_angle
 		event.set_character_rotation(13, 0.0, coin_angle, 0.0)
 		if step_count == 10 then
@@ -436,14 +436,14 @@ function script.random_circle()
 		if step_count == 30 then
 			minigame.show_stop_hint()
 		end
-		if (if step_count >= 30 then wait.get_button_state(0) else 0) ~= 0 or step_count > 300 then
+		if (if step_count >= 30 then wait.get_button_state(0) else 0) ~= 0 or step_count >= 301 then
 			event.stop_sound_effect(sound_bank, 0)
 			event.play_sound_effect(sound_bank, 3)
-			vm.wait(7)
+			vm.wait_authored_tick(7)
 			break
 		else
-			step_count = step_count + 1
-			vm.wait(8)
+			step_count = step_count + vm.step_fraction()
+			vm.wait(8, true)
 		end
 	end
 	message.close_second_window()
@@ -472,13 +472,13 @@ function script.random_circle()
 			local _, out2, _ = event.get_character_rotation(13)
 			coin_angle = out2 or coin_angle
 		end
-		coin_angle = vm.f32(coin_angle + spin_speed)
+		coin_angle = vm.f32(coin_angle + spin_speed * vm.step_fraction())
 		coin_angle = event.wrap_angle(coin_angle) or coin_angle
 		event.set_character_rotation(13, 0.0, coin_angle, 0.0)
-		vm.wait(9)
+		vm.wait(9, true)
 		if step_count >= minimum_spin_steps then
 			if spin_speed > vm.f32(0.08) then
-				spin_speed = vm.f32(spin_speed * vm.f32(0.9))
+				spin_speed = vm.f32(spin_speed * (vm.f32(0.9) ^ vm.step_fraction()))
 			end
 			angle = facing_angle
 			angle = event.wrap_angle(angle) or angle
@@ -495,7 +495,7 @@ function script.random_circle()
 				break
 			end
 		end
-		step_count = vm.i32(step_count + 1)
+		step_count = step_count + vm.step_fraction()
 	end
 	facing_angle = event.get_direction_angle(look_at_x, look_at_y, look_at_z, camera_x, camera_y, camera_z) or facing_angle
 	do
@@ -574,9 +574,9 @@ function script.random_circle()
 		event.play_sound_effect(sound_bank, 1)
 		while step_count < 30 do
 			event.set_dungeon_brightness_rate(brightness_rate)
-			brightness_rate = vm.f32(brightness_rate + vm.f32(0.03))
-			step_count = step_count + 1
-			vm.wait(13)
+			brightness_rate = vm.f32(brightness_rate + vm.f32(0.03) * vm.step_fraction())
+			step_count = step_count + vm.step_fraction()
+			vm.wait(13, true)
 		end
 		message.show_and_wait(0, 2310, 8, 0, 0)
 		effect_result = event.apply_random_circle_effect(effect_id) or effect_result
@@ -597,9 +597,9 @@ function script.random_circle()
 		event.play_sound_effect(sound_bank, 2)
 		while step_count < 30 do
 			event.set_dungeon_brightness_rate(brightness_rate)
-			brightness_rate = vm.f32(brightness_rate - vm.f32(0.03))
-			step_count = step_count + 1
-			vm.wait(19)
+			brightness_rate = vm.f32(brightness_rate - vm.f32(0.03) * vm.step_fraction())
+			step_count = step_count + vm.step_fraction()
+			vm.wait(19, true)
 		end
 		message.show_and_wait(0, 2320, 8, 0, 0)
 		effect_result = event.apply_random_circle_effect(effect_id) or effect_result

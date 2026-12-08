@@ -3,6 +3,20 @@
 #include <cmath>
 
 #include "sceneseq.hpp"
+#include "eventsprite.hpp"
+
+TEST(SplineEndpoint, RewardJumpEvaluatesFractionalTimeAndLandsAtTheTarget) {
+    float start[4]{0.0f, -2.5f, 0.0f, 1.0f};
+    float end[4]{0.0f, 17.0f, 0.0f, 1.0f};
+    float position[4]{};
+
+    CalcPosParabolicJump(position, start, end, -0.3f, 20.0f, 10.0f);
+    EXPECT_NEAR(position[1], 22.25f, 0.001f);
+    CalcPosParabolicJump(position, start, end, -0.3f, 20.0f, 10.5f);
+    EXPECT_NEAR(position[1], 22.7f, 0.001f);
+    CalcPosParabolicJump(position, start, end, -0.3f, 20.0f, 20.0f);
+    EXPECT_NEAR(position[1], end[1], 0.001f);
+}
 
 TEST(SplineEndpoint, TimedSamplingStopsAtTerminalKeyWithoutNaN) {
     float points[3][4] = {
@@ -40,6 +54,21 @@ TEST(SplineEndpoint, DistanceSamplingStopsAtTerminalKeyWithoutNaN) {
     EXPECT_TRUE(std::isfinite(spline.now_pos[1]));
     EXPECT_TRUE(std::isfinite(spline.now_pos[2]));
     EXPECT_EQ(spline.StepS(), 1);
+}
+
+TEST(SplineEndpoint, MidpointSampleLeavesAuthoredDistanceStepIntact) {
+    float points[2][4] = {{0, 0, 0, 1}, {10, 0, 0, 1}};
+    int frames[2] = {4, 0};
+    C3DSpline spline;
+    spline.SetUpSpline(points, frames, 2, 3.0f);
+
+    float between[4]{};
+    spline.SampleBetweenDistanceSteps(between);
+    EXPECT_GT(between[0], 0.0f);
+    EXPECT_LT(between[0], 3.0f);
+    EXPECT_FLOAT_EQ(spline.now_frame, 0.0f);
+    EXPECT_EQ(spline.StepS(), 0);
+    EXPECT_NEAR(spline.now_pos[0], 3.0f, 0.01f);
 }
 
 TEST(SplineEndpoint, CameraPathSetupProducesFiniteSpeedsAndFinishes) {

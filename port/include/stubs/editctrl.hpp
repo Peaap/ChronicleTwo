@@ -10,9 +10,9 @@ extern EditViewMode        ViewMode asm("EditCtrl_ViewMode");
 extern float               viewAngleH asm("EditCtrl_EyeHeading");
 extern float               viewAngleV asm("EditCtrl_EyeTilt");
 extern sceVu0FVECTOR       OldCameraPos asm("EditCtrl_SavedEye");
-extern int                 CharaFallFlag asm("EditCtrl_FallFlag");
+extern float               CharaFallFlag asm("EditCtrl_FallFlag");
 extern EditCharaMotionMode CharaMotionMode asm("EditCtrl_MotionMode");
-extern int                 CharaMotionModeCnt asm("EditCtrl_MotionCount");
+extern float               CharaMotionModeCnt asm("EditCtrl_MotionCount");
 extern int                 InitEyeViewFlag asm("EditCtrl_EyeInitialized");
 
 static void LadderControl(CScene *scene, CPadControl *pad);

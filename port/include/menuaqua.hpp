@@ -285,14 +285,15 @@ enum FISH_FOOD_STATE {
  *
  */
 struct AQUA_BUBBLE {
-    u8            pattern; /**< Row of the wobble tables while rising; steps left before vanishing while popping. */
+    u8            pattern; /**< Row of the wobble tables while rising. */
     u8            state;   /**< Stage of the bubble, an AQUA_BUBBLE_STATE value. */
     float         phase;   /**< Angle, in radians, of the bubble's side-to-side wobble. */
     float         drift_x; /**< Sideways drift along x added at the surface. */
     float         drift_z; /**< Sideways drift along z added at the surface. */
     sceVu0FVECTOR pos;     /**< World position of the bubble. */
     float         alpha;   /**< Alpha that the bubble draws with. */
-    u8            unk_24[0xC];
+    float         pop_time; /**< Time left before vanishing, in authored steps. */
+    u8            unk_28[8];
 };
 
 STATIC_ASSERT(sizeof(AQUA_BUBBLE) == 0x30);
@@ -412,14 +413,14 @@ enum AQUA_FISH_ACTION_PHASE {
 class CAquaFishActionParam {
 public:
     s16        phase;     /**< Stage of the action; in battles an AQUA_FISH_ACTION_PHASE value. */
-    s32        timer;     /**< Steps left in the stage. */
+    float      timer;     /**< Steps left in the stage. */
     s16        target_no; /**< Tank slot of the fish that the action is aimed at; below zero for none. */
     CAquaFish *target;    /**< Fish that the action is aimed at. */
     float      speed;     /**< Speed of the fish while it circles the tank. */
     float      max_speed; /**< Speed that speed builds up to. */
     u8         unk_18[0x18];
     float      decel;     /**< Factor that the fish's movement is scaled by each step while it slows. */
-    s32        hit_count; /**< Times the fish has bumped into others during the action. */
+    float      hit_count; /**< Accumulated contact time in authored steps, including battle bonuses. */
     u8         unk_38[0x8];
 
     /**
@@ -459,7 +460,7 @@ public:
     CAquaFish  *fish;    /**< Fish that the icon floats above; NULL for none. */
     mgCTexture *texture; /**< Texture of the icons. */
     u16         type;    /**< Icon shown, an AQUA_FISH_EFF value. */
-    s32         timer;   /**< Steps left to show the icon. */
+    float       timer;   /**< Authored steps left to show the icon. */
 
     /**
      *
@@ -528,11 +529,12 @@ class CAquaFish : public CCharacter2 {
 public:
     sceVu0FVECTOR        target_pos{};  /**< Point that the fish heads for. */
     sceVu0FVECTOR        move{};        /**< Distance that the fish moves this step. */
+    float                swim_displacement[3]{}; /**< Collision-resolved displacement for this simulation update. */
     sceVu0FVECTOR        target_rot{};  /**< Rotation that the fish turns towards. */
     sceVu0FVECTOR        turn{};        /**< x: angle of pitch turned each step; y: steps to turn the yaw to target_rot. */
     s16                  aqua_no{};     /**< Tank slot of the fish, the index of its icon and bubbles. */
     float                radius{};      /**< Size of the fish's body for collisions. */
-    s32                  think_timer{}; /**< Steps that the think mode has run or has left. */
+    float                think_timer{}; /**< Steps that the think mode has run or has left. */
     s16                  pair_no{};     /**< Tank slot of the fish chased in AQUA_FISH_THINK_LOVE_CHASE; -1 for none. */
     s16                  think_mode{};  /**< What the fish is doing, an AQUA_FISH_THINK value. */
     s16                  swim_mode{};   /**< Way of swimming, an AQUA_FISH_SWIM value. */
@@ -547,15 +549,16 @@ public:
     sceVu0FVECTOR  route[32]{};  /**< Points of the route of AQUA_FISH_SWIM_ROUTE. */
     s16            route_num{};  /**< Number of points in route. */
     s16            route_no{};   /**< Point of route that the fish heads for. */
-    s32            route_time{}; /**< Steps spent heading for the current point of route. */
-    u8             unk_918[0x8]{};
+    float          route_time{}; /**< Steps spent heading for the current point of route. */
+    float          hp_remainder{}; /**< Fractional HP change carried until it can reach the save data. */
+    u8             unk_91c[0x4]{};
     s16            eat_item{};     /**< Item number of the food that the fish has just eaten; 0 for none. */
     s8             swim_variant{}; /**< Swimming variant index that wraps after the eighth value. */
     u32            col_flags{};    /**< What the fish touched this step, AQUA_FISH_COL bits. */
-    s32            wall_time{};    /**< Steps that the fish has kept touching the walls while circling. */
-    s32            fatigue{};      /**< Fatigue built up by fighting. */
+    float          wall_time{};    /**< Steps that the fish has kept touching the walls while circling. */
+    float          fatigue{};      /**< Fatigue built up by fighting. */
     s32            fatigue_max{};  /**< Fatigue at which the fish stops fighting to rest. */
-    s32            flash_count{};  /**< Counter, from 0 to 24, of the brightening of a fish low on life. */
+    float          flash_count{};  /**< Counter, from 0 to 24, of the brightening of a fish low on life. */
     CGameDataUsed *data;           /**< Fish's data in the save; NULL for none. */
 
     /**
@@ -606,7 +609,9 @@ public:
      * @address 0x20F170
      * @size 0x40
      */
-    int AddFatigue(int amount);
+    float AddFatigue(float amount);
+
+    void AdvanceHp(float amount);
 
     /**
      *
@@ -686,7 +691,7 @@ public:
      * @address 0x20F960
      * @size 0x2D4
      */
-    void MoveActionRound();
+    void MoveActionRound(float elapsed);
 
     /**
      *
@@ -696,7 +701,7 @@ public:
      * @address 0x20FC40
      * @size 0x318
      */
-    void MoveActionBattle();
+    void MoveActionBattle(float elapsed);
 
     /**
      *
@@ -716,7 +721,7 @@ public:
      * @address 0x210610
      * @size 0x3F0
      */
-    int ParamStep();
+    int ParamStep(float elapsed);
 
     /**
      *
@@ -742,7 +747,7 @@ public:
     sceVu0FVECTOR spin{};     /**< Angle, in radians, that the food turns about x and z each step. */
     sceVu0FVECTOR pos{};      /**< Position of the food before its sway. */
     s16           item_no;    /**< Item number of the food. */
-    s32           fall_time;  /**< Steps that the food has fallen through the air. */
+    float         fall_time;  /**< Elapsed authored steps that the food has fallen through the air. */
     float         sway;       /**< Size of the food's side-to-side sway as it sinks. */
     float         sway_phase; /**< Angle, in radians, of the sway. */
     u8            state;      /**< Stage of the food, a FISH_FOOD_STATE value. */
@@ -821,7 +826,7 @@ public:
     ClsMes    *info_mes{};         /**< Window of information. */
     u8         info_draw{};        /**< Nonzero to draw info_mes. */
     ClsMes    *fish_mes{};         /**< Window about one fish, shown next to it. */
-    s32        fish_mes_time{};    /**< Steps left to show fish_mes. */
+    float      fish_mes_time{};    /**< Steps left to show fish_mes. */
     s32        unk_5c{};
     s32        unk_60{};
 
@@ -1025,12 +1030,13 @@ public:
     s16               food_tex_block{};                     /**< Texture block of the food's images. */
     s16               unk_326{};
     sceVu0FVECTOR     drop_pos{};  /**< Position that the food is held at before it drops. */
-    s32               food_time{}; /**< Steps left before dropped food is taken away. */
-    u8                unk_344[0x40]{};
+    float             food_time{}; /**< Steps left before dropped food is taken away. */
+    float             love_time{}; /**< Time spent in love_phase, in authored steps. */
+    u8                unk_348[0x3C]{};
     u8                drop_root_draw{};    /**< Nonzero to draw the line below the held food. */
     s16               reserve_tex_block{}; /**< Fifth texture block that the menu was given, kept but unused. */
     s16               love_phase{};        /**< Stage of the breeding or electric-food transition. @see AQUA_EVENT_PHASE */
-    s16               love_time{};         /**< Steps spent in love_phase. */
+    s16               unk_38a{};
     s16               love_tex_block{};    /**< Texture block of love_chara's images. */
     CCharacter2      *love_chara{};        /**< Effect shown when two fish pair; NULL outside the third aquarium. */
     mgCMemory         food_stack;          /**< Memory of the food's model. */
@@ -1113,7 +1119,7 @@ public:
      * @address 0x2164E0
      * @size 0xD0C
      */
-    void Thinking(int no);
+    void Thinking(int no, float elapsed);
 
     /**
      *
@@ -1123,7 +1129,7 @@ public:
      * @address 0x2171F0
      * @size 0x6F8
      */
-    int ColCheck(int no);
+    int ColCheck(int no, float elapsed);
 
     /**
      *

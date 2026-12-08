@@ -46,6 +46,8 @@ inline constexpr bool kConfigInterpolationDefault = true;
 /** Most extra shots game.spheda_handicap adds to a Spheda hole's par. */
 inline constexpr int kSphedaHandicapMax = 5;
 
+enum class MonsterDensity { Normal, ExtraHalf, Double };
+
 namespace gfx {
 enum class RayGiQuality : std::uint32_t;
 }
@@ -64,15 +66,21 @@ struct ConfigRayGiStyle {
 };
 
 struct Config : HostSettings {
+    bool               interpolation = kConfigInterpolationDefault;
+    ConfigRenderThread render_thread = ConfigRenderThread::Async;
     gfx::DlssMode      dlss = gfx::DlssMode::Off;
+    int                render_height = 0; /**< Internal vertical resolution. Zero follows the output. */
+    bool               supersampling = false;
+    bool               smooth_scaling = false;
+    int                anisotropy = 0;
+    bool               shadows = true;
     bool               ray_traced_shadows = false;
     gfx::RayGiQuality  ray_traced_gi{};
     bool               ray_gi_auto_quality = false;
     ConfigRayGiStyle   ray_gi_style;
-    bool               interpolation = kConfigInterpolationDefault;
-    ConfigRenderThread render_thread = ConfigRenderThread::Async;
     bool               debug_mode = false;
     bool               autosave = true;
+    bool               dialogue_auto_advance = false;
     // game.quick_loadout_title "plate": the quick loadout's title on a plate like the EXP gauge's, not on a bar.
     bool quick_loadout_plate = false;
     // game.skip_intro: boots past the Sony Computer Entertainment text, the copyright notice and the Level-5 logo.
@@ -83,13 +91,13 @@ struct Config : HostSettings {
     int spheda_handicap = 0;
     // game.floor_info_monsters: Triangle on a dungeon floor's information lists its monsters and their drops.
     bool floor_info_monsters = false;
-    // game.more_monsters: a dungeon floor holds up to 60 monsters instead of 24, and all of them in range show and act.
-    bool         more_monsters = false;
+    MonsterDensity monster_density = MonsterDensity::Normal; /**< Opening roster size on normal dungeon floors. */
     bool         transformation_stats = false; /**< Applies faster badge attack growth and Monica's defence when higher. */
     bool         transformation_exp = false;   /**< Doubles absorption earned by the active transformation badge. */
     bool         shared_badge_exp = false;     /**< Shares a quarter of Monica's absorption with other unlocked badges. */
     ConfigAspect aspect = ConfigAspect::Auto;
     float        ui_scale = 1.0f;
+    float        hud_scale = 0.0f; /**< Zero follows the menu scale. */
     bool         font_sharp = true;
     bool         mouse_fixed_look = true;
     float        menu_pointer_speed = 1.5f;        /**< Captured menu hand travel per mouse count in window pixels. */

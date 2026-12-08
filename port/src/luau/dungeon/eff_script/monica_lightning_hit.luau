@@ -2,6 +2,7 @@
 --- Monica's lightning magic impact with a flash, sparks and electric streaks.
 
 local vm = require("@lib/vm")
+local timing = require("@lib/effect/timing")
 
 local script = {}
 
@@ -149,7 +150,7 @@ function script.on_start()
 			streak_cycle = 0
 		end
 		index = index + 1
-		vm.wait()
+		timing.wait_frames(1)
 	end
 end
 

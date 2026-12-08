@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <format>
 #include <set>
 #include <string>
 #include <vector>
@@ -32,8 +33,20 @@ TEST(PcOptions, RequestedSettingsHaveUniqueRowsAndRoundTripTheirEdits) {
         "video.interpolation",
         "video.aspect",
         "video.ui_scale",
+        "video.hud_scale",
         "video.text_font",
         "video.show_fps",
+        "graphics.preset",
+        "video.render_height",
+        "video.supersampling",
+        "video.smooth_scaling",
+        "video.anisotropy",
+        "video.shadows",
+        "video.ray_traced_shadows",
+        "video.render_thread",
+#ifdef _WIN32
+        "video.dlss",
+#endif
         "audio.master_volume",
         "audio.soundtrack",
         "audio.dualsense_speaker",
@@ -59,7 +72,7 @@ TEST(PcOptions, RequestedSettingsHaveUniqueRowsAndRoundTripTheirEdits) {
         "game.auto_use_event_item",
         "game.spheda_handicap",
         "game.floor_info_monsters",
-        "game.more_monsters",
+        "game.monster_density",
         "game.debug_mode",
         "game.transformation_stats",
         "game.transformation_exp",
@@ -86,6 +99,82 @@ TEST(PcOptions, RequestedSettingsHaveUniqueRowsAndRoundTripTheirEdits) {
     }
 }
 
+TEST(PcOptions, GraphicsPresetLeavesTimingAndDisplayModeAlone) {
+    Config config;
+    config.interpolation = false;
+    config.max_fps = 60;
+    config.fullscreen = true;
+    config.dlss = gfx::DlssMode::Balanced;
+    config.ray_traced_shadows = true;
+    const auto &preset = Find("graphics.preset");
+    EXPECT_EQ(preset.value(config), "Original");
+    ASSERT_TRUE(options::StepRow(preset, config, 1));
+    EXPECT_EQ(preset.value(config), "Performance");
+    EXPECT_EQ(config.render_height, 480);
+    EXPECT_FALSE(config.shadows);
+    EXPECT_DOUBLE_EQ(config.max_fps, 60);
+    EXPECT_FALSE(config.interpolation);
+    EXPECT_TRUE(config.fullscreen);
+    EXPECT_EQ(config.dlss, gfx::DlssMode::Balanced);
+    EXPECT_TRUE(config.ray_traced_shadows);
+    ASSERT_TRUE(options::StepRow(Find("video.anisotropy"), config, 1));
+    EXPECT_EQ(preset.value(config), "Custom");
+    EXPECT_EQ(ConfigParse(ConfigSerialize(config)), config);
+}
+
+TEST(PcOptions, DlssModesRoundTripAndUnsupportedValuesDefaultToOff) {
+    struct Mode {
+        const char *key;
+        const char *label;
+        gfx::DlssMode value;
+    };
+    const Mode modes[] = {
+        {"off", "Off", gfx::DlssMode::Off},
+        {"quality", "Quality", gfx::DlssMode::Quality},
+        {"balanced", "Balanced", gfx::DlssMode::Balanced},
+        {"performance", "Performance", gfx::DlssMode::Performance},
+        {"dlaa", "DLAA", gfx::DlssMode::Dlaa},
+    };
+#ifdef _WIN32
+    const auto &row = Find("video.dlss");
+    Config menu;
+#endif
+    for (const auto &mode : modes) {
+        const auto saved = ConfigParse(std::format(R"({{"video":{{"dlss":"{}"}}}})", mode.key));
+        EXPECT_EQ(saved.dlss, mode.value);
+        EXPECT_EQ(ConfigParse(ConfigSerialize(saved)), saved);
+#ifdef _WIN32
+        EXPECT_EQ(row.value(menu), mode.label);
+        EXPECT_EQ(menu.dlss, mode.value);
+        EXPECT_TRUE(options::StepRow(row, menu, 1));
+#endif
+    }
+#ifdef _WIN32
+    EXPECT_EQ(menu.dlss, gfx::DlssMode::Off);
+    EXPECT_EQ(menu.interpolation, Config{}.interpolation);
+#endif
+    EXPECT_EQ(ConfigParse(R"({"video":{"dlss":"frame_generation"}})").dlss, gfx::DlssMode::Off);
+    EXPECT_EQ(ConfigParse(R"({"video":{"dlss":true}})").dlss, gfx::DlssMode::Off);
+}
+
+TEST(PcOptions, GraphicsConfigurationRejectsOutOfRangeRasterAndFiltering) {
+    const auto invalid = ConfigParse(R"({"video":{"render_height":4320,"anisotropy":3,"shadows":"no"}})");
+    EXPECT_EQ(invalid.render_height, 0);
+    EXPECT_EQ(invalid.anisotropy, 0);
+    EXPECT_TRUE(invalid.shadows);
+}
+
+TEST(PcOptions, HudScaleCanFollowMenusOrBeSetIndependently) {
+    Config config;
+    config.ui_scale = 1.25f;
+    const auto &row = Find("video.hud_scale");
+    EXPECT_EQ(row.value(config), "Match menus");
+    ASSERT_TRUE(options::StepRow(row, config, 1));
+    EXPECT_EQ(row.value(config), "50%");
+    EXPECT_EQ(config.ui_scale, 1.25f);
+    EXPECT_EQ(ConfigParse(ConfigSerialize(config)), config);
+}
+
 TEST(PcOptions, GamePageHoldsTheMonsterTransformationSettingsBeforeDebugMode) {
     const auto pages = options::Pages();
     EXPECT_EQ(static_cast<int>(pages.size()), options::kPages);
@@ -98,7 +187,7 @@ TEST(PcOptions, GamePageHoldsTheMonsterTransformationSettingsBeforeDebugMode) {
     }
     ASSERT_GE(keys.size(), 5u);
     const std::vector<std::string> tail(keys.end() - 5, keys.end());
-    EXPECT_EQ(tail, (std::vector<std::string>{"game.more_monsters", "game.transformation_stats", "game.transformation_exp", "game.shared_badge_exp", "game.debug_mode"}));
+    EXPECT_EQ(tail, (std::vector<std::string>{"game.monster_density", "game.transformation_stats", "game.transformation_exp", "game.shared_badge_exp", "game.debug_mode"}));
     for (std::size_t i = keys.size() - 4; i < keys.size() - 1; ++i) {
         const auto &row = game->rows[i];
         Config      config;
@@ -225,6 +314,23 @@ TEST(PcOptions, HitTestingUsesVisibleRowsAndHasNoDeadRowsOrOutOfBoundsHits) {
     EXPECT_EQ(options::HitTest(state, 100, 352).kind, options::HitKind::Back);
 }
 
+TEST(PcOptions, GraphicsActionsAndRestartConfirmationOnlyAcceptTheirOwnClicks) {
+    using namespace options;
+    if (kAppPage) {
+        GTEST_SKIP();
+    }
+    State state{.open = true};
+    EXPECT_EQ(HitTest(state, kApplyX + 1, kActionY + 1).kind, HitKind::ApplyGraphics);
+    EXPECT_EQ(HitTest(state, kRestartX + 1, kActionY + 1).kind, kGameRestart ? HitKind::Restart : HitKind::None);
+    state.page = 1;
+    EXPECT_EQ(HitTest(state, kApplyX + 1, kActionY + 1).kind, HitKind::None);
+    state.page = kGraphicsPage;
+    state.restart_dialog.open = true;
+    EXPECT_EQ(HitTest(state, kConfirmCancelX + 1, kConfirmY + 1).kind, HitKind::CancelRestart);
+    EXPECT_EQ(HitTest(state, kConfirmRestartX + 1, kConfirmY + 1).kind, HitKind::ConfirmRestart);
+    EXPECT_EQ(HitTest(state, kApplyX + 1, kActionY + 1).kind, HitKind::None);
+}
+
 TEST(PcOptions, PointerUsesUiScaleLetterboxingAndHighDpiMapping) {
     // 2560x1440 pixels in a 1280x720 window, UI 0.75, 4:3 logical image centered.
     gfx::LogicalMapping mapping{.scale_x = 2.8125f, .scale_y = 2.25f, .offset_x = 560, .offset_y = 180, .pixel_width = 2560, .pixel_height = 1440};
@@ -318,8 +424,11 @@ TEST(PcOptions, PromptsFollowBindingsAndControllerFamilyWithoutChangingPadAction
     Config config;
     config.glyph_device = ConfigGlyphDevice::Xbox;
     EXPECT_EQ(options::ButtonName("cross", config), "A");
+    EXPECT_EQ(options::ButtonName("triangle", config), "Y");
     config.glyph_device = ConfigGlyphDevice::Switch;
     EXPECT_EQ(options::ButtonName("cross", config), "B");
+    EXPECT_EQ(options::ButtonName("square", config), "Y");
+    EXPECT_EQ(options::ButtonName("triangle", config), "X");
     config.glyph_device = ConfigGlyphDevice::Keyboard;
     config.key_bindings = {
         {.action = "cross", .keys = {"K"}}
@@ -333,6 +442,7 @@ TEST(PcOptions, PromptsFollowBindingsAndControllerFamilyWithoutChangingPadAction
     EXPECT_EQ(InputApplyKeyboardMouse(pad, {}).buttons, kInputCross);
     config.glyphs_new = false;
     EXPECT_EQ(options::ButtonName("cross", config), "Cross");
+    EXPECT_EQ(options::ButtonName("triangle", config), "Triangle");
 }
 
 TEST(PcOptions, ControllerBindingsAreASetApartThatSwapsOnConflict) {

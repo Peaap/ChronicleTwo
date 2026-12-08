@@ -35,7 +35,7 @@ local function on_death()
 	end
 	timer.wait_frames(30)
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 
@@ -63,10 +63,10 @@ local function track_damage_and_check_death()
 	life = monster.get_variable(64) or life
 end
 
---- Checks the monster state and waits one frame.
+--- Checks hull damage and waits for the next simulation field.
 local function update_and_wait_frame()
 	track_damage_and_check_death()
-	vm.wait()
+	vm.wait(nil, true)
 end
 
 --- Counts the turrets still alive on each side of the ship.
@@ -138,6 +138,7 @@ end
 
 --- Moves the ship to a point with a speed that decays toward the end, then turns it to a final angle.
 local function sail_to_point_and_turn(destination_x: f32, destination_y: f32, destination_z: f32, start_speed: f32, max_frames: s32, final_angle: f32)
+	local step = vm.step_fraction()
 	local current_x: f32 = 0
 	local current_y: f32 = 0
 	local current_z: f32 = 0
@@ -153,7 +154,6 @@ local function sail_to_point_and_turn(destination_x: f32, destination_y: f32, de
 	local distance_to_destination: f32 = 0
 	local deceleration: f32 = 0
 	local speed: f32 = 0
-	local frame_index: s32 = 0
 	local current_rotation: f32 = 0
 	do
 		local out1, out2, out3 = monster.get_position_3()
@@ -188,10 +188,11 @@ local function sail_to_point_and_turn(destination_x: f32, destination_y: f32, de
 	speed = start_speed
 	distance_to_destination = monster.get_distance_between(destination_x, destination_y, destination_z, position_x, position_y, position_z) or distance_to_destination
 	deceleration = calc.get_acceleration(distance_to_destination, speed, vm.f32(vm.fdiv(vm.f32(distance_to_destination * vm.f32(1.9)), speed)), deceleration)
-	frame_index = 0
-	while frame_index < max_frames do
-		speed = vm.f32(speed + deceleration)
-		if speed < 0.0 then
+	for _ = 0, max_frames - step, step do
+		speed = vm.f32(speed + deceleration * step)
+		-- Subdivide the authored movement while keeping its end-of-step deceleration.
+		local step_speed = vm.f32(speed + deceleration * (1.0 - step) * 0.5)
+		if step_speed < 0.0 then
 			break
 		end
 		do
@@ -207,7 +208,7 @@ local function sail_to_point_and_turn(destination_x: f32, destination_y: f32, de
 			position_z = out3 or position_z
 		end
 		distance_to_destination = monster.get_distance_between(destination_x, destination_y, destination_z, position_x, position_y, position_z) or distance_to_destination
-		if distance_to_destination < speed then
+		if distance_to_destination < step_speed then
 			break
 		end
 		do
@@ -217,7 +218,7 @@ local function sail_to_point_and_turn(destination_x: f32, destination_y: f32, de
 			step_z = out3 or step_z
 		end
 		do
-			local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, speed)
+			local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, step_speed * step)
 			step_x = out1 or step_x
 			step_y = out2 or step_y
 			step_z = out3 or step_z
@@ -231,7 +232,6 @@ local function sail_to_point_and_turn(destination_x: f32, destination_y: f32, de
 		monster.set_position(current_x, current_y, current_z)
 		monster.turn_toward_angle(final_angle, 0.004363323)
 		update_and_wait_frame()
-		frame_index = frame_index + 1
 		movement.stop_turning()
 	end
 	while true do
@@ -292,7 +292,7 @@ local function wait_until_facing(target_angle: f32, turn_speed: f32, max_frames:
 		target_angle = vm.f32(target_angle + vm.f32(6.2831855))
 	end
 	turn_speed = calc.degrees_to_radians(turn_speed)
-	frame_limit = max_frames
+	frame_limit = math.ceil(max_frames)
 	if turn_speed < 3.0 then
 		angle_tolerance = calc.degrees_to_radians(3.0)
 	else
@@ -315,7 +315,7 @@ local function wait_until_facing(target_angle: f32, turn_speed: f32, max_frames:
 			break
 		else
 			update_and_wait_frame()
-			elapsed_frames = vm.f32(elapsed_frames + 1.0)
+			elapsed_frames = vm.f32(elapsed_frames + vm.step_fraction())
 		end
 	end
 	movement.stop_turning()
@@ -364,11 +364,9 @@ end
 
 --- Waits for a number of frames.
 local function wait_frames(frame_count: any)
-	local frame_index: s32 = 0
-	frame_index = 0
-	while frame_index < frame_count do
+	local step = vm.step_fraction()
+	for _ = 0, math.ceil(frame_count) - step, step do
 		update_and_wait_frame()
-		frame_index = vm.i32(frame_index + 1)
 	end
 end
 
@@ -382,7 +380,7 @@ local function sail_between_corners()
 	local look_z: f32 = 0
 	local facing_angle: f32 = 0
 	local route: s32 = 0
-	update_and_wait_frame()
+	wait_frames(1)
 	sail_to_far_point()
 	monster.set_variable(8, 1)
 	turn_broadside(vm.f32(0.004363323))
@@ -501,7 +499,7 @@ function script.loop()
 	monster.set_mask_flags(2, 0)
 	monster.set_action_status(0)
 	while true do
-		update_and_wait_frame()
+		wait_frames(1)
 		sail_between_corners()
 	end
 end

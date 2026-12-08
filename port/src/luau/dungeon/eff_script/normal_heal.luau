@@ -16,7 +16,7 @@ function script.init() end
 --- Spawns three orbiting orbs with sparkle and halo trails around the healed character and animates them upward.
 function script.on_start()
 	local target_id: s32 = 0
-	local frame: s32 = 0
+	local frame = 0
 	local value: s32 = 0
 	local sparkle_index: s32 = 0
 	local halo_index: s32 = 0
@@ -136,7 +136,8 @@ function script.on_start()
 	end
 	active_count = 0
 	while frame < 60 do
-		if frame > active_count * 7 and active_count < 3 then
+		local step = vm.step_fraction()
+		if frame >= active_count * 7 + 1 and active_count < 3 then
 			effect.set_sprite_visible(active_count, 1)
 			do
 				local out1, out2, out3 = effect.copy_vector(0.0, 0.0, 0.0)
@@ -158,24 +159,24 @@ function script.on_start()
 		end
 		value = 0
 		while value < active_count do
-			orbit_angles_degrees[value + 1] = vm.f32(orbit_angles_degrees[value + 1] + 11.0)
-			orbit_heights[value + 1] = vm.f32(orbit_heights[value + 1] + 2.5)
+			orbit_angles_degrees[value + 1] = vm.f32(orbit_angles_degrees[value + 1] + 11.0 * step)
+			orbit_heights[value + 1] = vm.f32(orbit_heights[value + 1] + 2.5 * step)
 			orb_x = vm.f32(
 				center_x + vm.f32(vm.sin(vm.f32(vm.f32(orbit_angles_degrees[value + 1] / 180.0) * vm.f32(3.1415927))) * orbit_radii[value + 1])
 			)
-			orb_y = vm.f32(center_y + vm.f32(orbit_heights[value + 1] * rise_speeds[value + 1]))
+			orb_y = vm.f32(center_y + vm.f32(orbit_heights[value + 1] * (rise_speeds[value + 1] + 0.05 * (1.0 - step))))
 			orb_z = vm.f32(
 				center_z + vm.f32(vm.cos(vm.f32(vm.f32(orbit_angles_degrees[value + 1] / 180.0) * vm.f32(3.1415927))) * orbit_radii[value + 1])
 			)
-			rise_speeds[value + 1] = vm.f32(rise_speeds[value + 1] - vm.f32(0.05))
+			rise_speeds[value + 1] = vm.f32(rise_speeds[value + 1] - vm.f32(0.05 * step))
 			effect.set_sprite_position(value, orb_x, orb_y, orb_z)
-			if frame > value * 7 + 8 then
+			if frame >= value * 7 + 9 then
 				effect.set_sprite_color_velocity(value, 0.0, 0.0, 0.0, 0.0)
-				effect.offset_sprite_color(value, 0.0, 0.0, 0.0, -7.0)
+				effect.offset_sprite_color(value, 0.0, 0.0, 0.0, -7.0 * step)
 			end
 			is_visible = effect.is_sprite_visible(value) or is_visible
 			if is_visible == 1 then
-				if sparkle_counts[value + 1] < 40 then
+				if frame % 1 == 0 and sparkle_counts[value + 1] < 40 then
 					effect.set_sprite_visible(vm.i32(3 + value * 20 * 2 + sparkle_counts[value + 1]), 1)
 					value_3 = effect.get_random_number(4.0) or value_3
 					effect.get_random_number(0.5)
@@ -204,16 +205,16 @@ function script.on_start()
 						pos_y = out2 or pos_y
 						pos_z = out3 or pos_z
 					end
-					pos_y = vm.f32(pos_y + -1.0)
+					pos_y = vm.f32(pos_y - step)
 					effect.set_sprite_position(sparkle_sprite, pos_x, pos_y, pos_z)
-					effect.offset_sprite_color(sparkle_sprite, 0.0, 0.0, 0.0, -5.0)
+					effect.offset_sprite_color(sparkle_sprite, 0.0, 0.0, 0.0, -5.0 * step)
 					sparkle_index = sparkle_index + 1
 				end
 			end
 			is_visible = effect.is_sprite_visible(value) or is_visible
 			is_visible = 1
 			if is_visible ~= 0 then
-				if halo_counts[value + 1] < 3 then
+				if frame % 1 == 0 and halo_counts[value + 1] < 3 then
 					new_halo_sprite = vm.i32(123 + value * 3 + halo_counts[value + 1])
 					effect.set_sprite_visible(new_halo_sprite, 1)
 					effect.set_sprite_position(new_halo_sprite, orb_x, orb_y, orb_z)
@@ -239,17 +240,17 @@ function script.on_start()
 							)
 					)
 					effect.set_sprite_position(halo_sprite, orb_x, orb_y, orb_z)
-					if frame > value * 7 + 12 then
+					if frame >= value * 7 + 13 then
 						effect.set_sprite_color_velocity(halo_sprite, 0.0, 0.0, 0.0, 0.0)
-						effect.offset_sprite_color(halo_sprite, 0.0, 0.0, 0.0, -2.0)
+						effect.offset_sprite_color(halo_sprite, 0.0, 0.0, 0.0, -2.0 * step)
 					end
 					halo_index = halo_index + 1
 				end
 			end
 			value = value + 1
 		end
-		vm.wait()
-		frame = frame + 1
+		vm.wait(nil, true)
+		frame += step
 	end
 end
 

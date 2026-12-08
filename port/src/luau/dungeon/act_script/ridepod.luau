@@ -5,7 +5,7 @@ local vm = require("@lib/vm")
 local timing = require("@lib/action/timing")
 
 local next_arm: s32 = 0
-local fire_counter: s32 = 0
+local fire_elapsed = 0.0
 
 --- Runs the robot's two-arm melee combo, advancing a hit when the attack button is pressed in the given timing windows.
 local function run_melee_combo(first_window_start: f32, first_window_end: f32, second_window_start: f32, second_window_end: f32)
@@ -91,6 +91,19 @@ local function run_alternating_arm_shot()
 	end
 end
 
+--- Fires once per authored interval and gives the final shot one interval before recovery.
+local function update_burst_fire(duration: number)
+	local previous = fire_elapsed
+	fire_elapsed += vm.step_fraction()
+	if previous < duration and math.floor(fire_elapsed) > math.floor(previous) then
+		action.fire_ridepod_weapon(0)
+	end
+	if fire_elapsed >= duration + 1.0 then
+		action.play_motion("攻撃１out", -1, 6, "arm")
+		action.set_program_value(110)
+	end
+end
+
 --- Winds up and fires the robot's weapon for a fixed number of frames.
 local function run_timed_burst_fire()
 	local prog: s32 = 0
@@ -108,19 +121,13 @@ local function run_timed_burst_fire()
 		status = action.get_motion_status("arm") or status
 		if status == 4 then
 			action.play_motion("攻撃１", -1, 0, "arm")
-			fire_counter = 30
+			fire_elapsed = 0.0
 			action.set_program_value(prog + 1)
 		end
 		return
 	end
 	if prog == 102 then
-		if fire_counter > 0 then
-			fire_counter = fire_counter - 1
-			action.fire_ridepod_weapon(0)
-		else
-			action.play_motion("攻撃１out", -1, 6, "arm")
-			action.set_program_value(110)
-		end
+		update_burst_fire(30.0)
 		return
 	end
 	if prog == 110 then
@@ -143,7 +150,7 @@ local function run_rapid_fire()
 	if prog == 100 then
 		action.play_motion("攻撃１", -1, 4, "arm")
 		action.set_program_value(101)
-		fire_counter = 0
+		fire_elapsed = 0.0
 		return
 	end
 	if prog == 101 then
@@ -151,9 +158,9 @@ local function run_rapid_fire()
 			action.set_program_value(0)
 			return
 		else
-			fire_counter = vm.i32(fire_counter + 1)
-			if fire_counter >= 3 then
-				fire_counter = 0
+			fire_elapsed += vm.step_fraction()
+			if fire_elapsed >= 3.0 then
+				fire_elapsed -= 3.0
 				action.fire_ridepod_weapon(0)
 			end
 		end
@@ -178,19 +185,13 @@ local function run_short_burst_fire()
 		status = action.get_motion_status("arm") or status
 		if status == 4 then
 			action.play_motion("攻撃１r", -1, 2, "arm")
-			fire_counter = 15
+			fire_elapsed = 0.0
 			action.set_program_value(prog + 1)
 		end
 		return
 	end
 	if prog == 102 then
-		if fire_counter > 0 then
-			fire_counter = fire_counter - 1
-			action.fire_ridepod_weapon(0)
-		else
-			action.play_motion("攻撃１out", -1, 6, "arm")
-			action.set_program_value(110)
-		end
+		update_burst_fire(15.0)
 		return
 	end
 	if prog == 110 then

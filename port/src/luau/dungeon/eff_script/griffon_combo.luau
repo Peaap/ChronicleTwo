@@ -1,7 +1,7 @@
 --!strict
 --- Plays the fourth attack motion as a combo strike at the target position.
 
-local vm = require("@lib/vm")
+local timing = require("@lib/effect/timing")
 local motion = require("@lib/effect/motion")
 
 local script = {}
@@ -37,7 +37,7 @@ function script.on_start()
 	effect.set_effect_character_position(position_x, position_y, position_z)
 	effect.rotate_effect_character_toward(rotation_x, rotation_y, rotation_z)
 	effect.set_effect_character_motion("攻撃４", -1, 6)
-	vm.wait()
+	timing.wait_frames(1)
 	motion.wait_until_finished()
 end
 

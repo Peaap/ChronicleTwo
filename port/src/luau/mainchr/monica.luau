@@ -27,19 +27,21 @@ local function perform_sword_combo_model_3()
 	local charge_steps: s32 = 0
 	local stick_alignment: f32 = 0
 	program_value = action.get_program_value() or program_value
+	if vm.step_fraction() < 1 then
+		action.set_move_impulse(0.0, 0.0, 0)
+	end
 	if program_value == 100 then
 		action.play_motion("5剣1", -1, 6)
 		motion_progress = action.get_motion_progress() or motion_progress
-		if motion_progress >= 0.0 and motion_progress <= vm.f32(0.3) then
-			action.set_move_impulse(0.8, 0.0, 1)
-		end
+		timing.sample_sword_motion(program_value, motion_progress)
+		timing.sword_impulse(motion_progress, 0.0, vm.f32(0.3), 0.8)
 		charge_steps = action.get_charge_steps() or charge_steps
 		if charge_steps > 10 then
 			action.reset_charge_steps()
 			action.set_program_value(1200)
 			return
 		end
-		if motion_progress >= vm.f32(0.35) and motion_progress <= vm.f32(0.7) then
+		if timing.sword_chain_window(motion_progress, vm.f32(0.35), vm.f32(0.7)) then
 			has_button_history = action.get_button_history() or has_button_history
 			if has_button_history ~= 0 then
 				action.play_motion("5剣2", -1, 6)
@@ -59,10 +61,9 @@ local function perform_sword_combo_model_3()
 	if program_value == 101 then
 		motion_status = action.get_motion_status() or motion_status
 		motion_progress = action.get_motion_progress() or motion_progress
-		if motion_progress >= 0.0 and motion_progress <= vm.f32(0.4) then
-			action.set_move_impulse(1.5, 0.0, 1)
-		end
-		if motion_progress >= 0.5 and motion_progress <= vm.f32(0.8) then
+		timing.sample_sword_motion(program_value, motion_progress)
+		timing.sword_impulse(motion_progress, 0.0, vm.f32(0.4), 1.5)
+		if timing.sword_chain_window(motion_progress, 0.5, vm.f32(0.8)) then
 			has_button_history = action.get_button_history() or has_button_history
 			if has_button_history ~= 0 then
 				stick_alignment = action.get_stick_facing_alignment() or stick_alignment
@@ -89,10 +90,9 @@ local function perform_sword_combo_model_3()
 	if program_value == 102 then
 		motion_status = action.get_motion_status() or motion_status
 		motion_progress = action.get_motion_progress() or motion_progress
-		if motion_progress >= 0.0 and motion_progress <= vm.f32(0.49) then
-			action.set_move_impulse(1.5, 0.0, 1)
-		end
-		if motion_progress >= vm.f32(0.45) and motion_progress <= vm.f32(0.72) then
+		timing.sample_sword_motion(program_value, motion_progress)
+		timing.sword_impulse(motion_progress, 0.0, vm.f32(0.49), 1.5)
+		if timing.sword_chain_window(motion_progress, vm.f32(0.45), vm.f32(0.72)) then
 			has_button_history = action.get_button_history() or has_button_history
 			if has_button_history ~= 0 then
 				action.play_motion("5剣4", -1, 6)
@@ -112,13 +112,10 @@ local function perform_sword_combo_model_3()
 	if program_value == 103 then
 		motion_status = action.get_motion_status() or motion_status
 		motion_progress = action.get_motion_progress() or motion_progress
-		if motion_progress >= 0.0 and motion_progress <= vm.f32(0.19) then
-			action.set_move_impulse(0.3, 0.0, 1)
-		end
-		if motion_progress >= vm.f32(0.22) and motion_progress <= vm.f32(0.77) then
-			action.set_move_impulse(1.0, 0.0, 1)
-		end
-		if motion_progress >= vm.f32(0.35) and motion_progress <= vm.f32(0.57) then
+		timing.sample_sword_motion(program_value, motion_progress)
+		timing.sword_impulse(motion_progress, 0.0, vm.f32(0.19), 0.3)
+		timing.sword_impulse(motion_progress, vm.f32(0.22), vm.f32(0.77), 1.0)
+		if timing.sword_chain_window(motion_progress, vm.f32(0.35), vm.f32(0.57)) then
 			has_button_history = action.get_button_history() or has_button_history
 			if has_button_history ~= 0 then
 				action.play_motion("5剣5", -1, 6)
@@ -137,12 +134,9 @@ local function perform_sword_combo_model_3()
 	end
 	if program_value == 104 then
 		motion_progress = action.get_motion_progress() or motion_progress
-		if motion_progress >= 0.0 and motion_progress <= 0.5 then
-			action.set_move_impulse(1.2, 0.0, 1)
-		end
-		if motion_progress >= vm.f32(0.66) and motion_progress <= 1.0 then
-			action.set_move_impulse(0.825, 0.0, 1)
-		end
+		timing.sample_sword_motion(program_value, motion_progress)
+		timing.sword_impulse(motion_progress, 0.0, 0.5, 1.2)
+		timing.sword_impulse(motion_progress, vm.f32(0.66), 1.0, 0.825)
 		motion_status = action.get_motion_status() or motion_status
 		if motion_status == 4 then
 			action.set_program_value(0)
@@ -152,9 +146,8 @@ local function perform_sword_combo_model_3()
 	if program_value == 105 then
 		motion_status = action.get_motion_status() or motion_status
 		motion_progress = action.get_motion_progress() or motion_progress
-		if motion_progress >= vm.f32(0.15) and motion_progress <= 0.5 then
-			action.set_move_impulse(1.8, 0.0, 1)
-		end
+		timing.sample_sword_motion(program_value, motion_progress)
+		timing.sword_impulse(motion_progress, vm.f32(0.15), 0.5, 1.8)
 		motion_status = action.get_motion_status() or motion_status
 		if motion_status == 4 then
 			action.set_program_value(0)

@@ -60,4 +60,15 @@ function calc.radians_to_degrees(radians: f32)
 	return vm.f32(vm.f32(radians * 180.0) / vm.f32(3.1415927))
 end
 
+--- Sums the displacement of the pirate bomb's original per-frame launch formula.
+function calc.pirate_bomb_flight_offsets(elapsed: number): (f32, f32)
+	local frame_sum = elapsed * (elapsed + 1.0) * 0.5
+	local frame_squared_sum = frame_sum * (2.0 * elapsed + 1.0) / 3.0
+	local deceleration = vm.f32(0.04)
+	local travel = (2.5 - deceleration) * frame_sum - deceleration * frame_squared_sum
+	local angle = vm.f32(0.3926991)
+	return vm.f32(travel * vm.cos(angle)),
+		vm.f32(travel * vm.sin(angle) - vm.f32(0.27) * frame_squared_sum * 0.5)
+end
+
 return calc

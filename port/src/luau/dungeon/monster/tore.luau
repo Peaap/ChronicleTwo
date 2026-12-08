@@ -39,12 +39,12 @@ end
 local function update_guard_and_wait_frame()
 	reaction.update_guard_state()
 	if reaction.is_guard_active() ~= 0 then
-		if reaction.tick_guard_timer() ~= 0 then
+		if reaction.tick_guard_timer(vm.step_fraction()) ~= 0 then
 			reaction.set_guard_active(0)
 		end
 	end
 	state.do_nothing()
-	vm.wait()
+	vm.wait(nil, true)
 end
 
 --- Waits until the monster faces the given rotation or runs out of frames and returns the frames used.

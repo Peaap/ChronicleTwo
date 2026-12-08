@@ -193,9 +193,9 @@ local function play_polcurse_flies_upward(se_id: s32)
 	event.add_object_sequence_path_point(3, -186.98, 388.24, -30.99)
 	event.add_object_sequence_path_point(3, -161.91, 455.92, -27.1)
 	event.start_object_sequence_path(3)
-	for frame_index = 0, 89 do
+	for frame_index = 0, 90 - vm.step_fraction(), vm.step_fraction() do
 		event.set_object_sequence_rotation(3, 0.0, -1.71, 0.0)
-		vm.wait(6)
+		vm.wait(6, true)
 	end
 	object.wait_until_done(3)
 	camera.wait_until_done()
@@ -235,7 +235,7 @@ local function show_ridepod_tutorial(sound_bank: any)
 	event.set_object_sequence_rotation(1, 0.0, 1.65, 0.0)
 	event.set_object_sequence_motion(1, "立ち（スティーブ）", 4)
 	wait.for_frame_count(30)
-	previous_window_mode = event.get_message_window_frame() or previous_window_mode
+	previous_window_mode = event.get_message_window_frame(0) or previous_window_mode
 	event.set_message_window_mode(0, 8)
 	event.open_message_window_2(
 		0,

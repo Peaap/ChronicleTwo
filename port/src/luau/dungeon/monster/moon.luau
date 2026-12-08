@@ -35,6 +35,7 @@ end
 
 --- Moves the moon steadily away from the origin and requests the cutscene event once the event timer runs out.
 function script.loop()
+	local step = vm.step_fraction()
 	local position_x: f32 = 0
 	local position_y: f32 = 0
 	local position_z: f32 = 0
@@ -96,7 +97,7 @@ function script.loop()
 		step_z = out3 or step_z
 	end
 	do
-		local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, scale)
+		local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, scale * step)
 		step_x = out1 or step_x
 		step_y = out2 or step_y
 		step_z = out3 or step_z
@@ -123,7 +124,7 @@ function script.loop()
 			monster.request_event_script(1201)
 		end
 		monster.set_position(position_x, position_y, position_z)
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 
@@ -165,7 +166,7 @@ function script.on_death() end
 --- Waits forever when caught.
 function script.on_caught()
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 

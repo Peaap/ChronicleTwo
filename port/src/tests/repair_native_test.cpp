@@ -22,6 +22,7 @@
 #include "platform/arena.hpp"
 #include "platform/datapacks.hpp"
 #include "platform/model_assets.hpp"
+#include "platform/native_60.hpp"
 #include "texture_source.hpp"
 
 namespace {
@@ -142,6 +143,69 @@ protected:
     }
 };
 } // namespace
+
+TEST(MenuEffectTiming, RepairSparksAndGeostoneProgressUseElapsedTime) {
+    const int saved_fields = native60::authored_fields;
+    const int fields_per_update = native60::FieldsPerFrame(2);
+    REPAIR_EFFECT_PARTICLE particle{};
+    particle.active = 1;
+    particle.alpha = 80.0f;
+    particle.vx = 4.0f;
+    CRepairEffect repair{};
+    repair.active = 1;
+    repair.particle_num = 1;
+    repair.particle = &particle;
+    repair.alpha = 100.0f;
+    InitMenuDl(nullptr, 8);
+    for (int field = fields_per_update; field <= 8; field += fields_per_update) {
+        const float elapsed = field * 0.5f;
+        repair.Step();
+        EXPECT_FLOAT_EQ(repair.alpha, 100.0f - 2.0f * elapsed);
+        EXPECT_FLOAT_EQ(particle.x, 4.0f * elapsed);
+        EXPECT_NEAR(particle.alpha, 80.0f - 1.7f * elapsed, 0.0001f);
+        EXPECT_EQ(StepMenuDl(static_cast<float>(fields_per_update)), field == 8);
+    }
+    InitMenuDl(nullptr, 0);
+    native60::FieldsPerFrame(saved_fields);
+}
+
+TEST(MenuEffectTiming, BurstMotionAndFlashPulsesMatchAuthoredTime) {
+    const int saved_fields = native60::authored_fields;
+    const int fields_per_update = native60::FieldsPerFrame(2);
+    MENU_EFFECT_INFO spark{};
+    spark.vx = 4.0f;
+    spark.vy = -3.0f;
+    spark.burst_alpha = 40.0f;
+    spark.fade_speed = 4.0f;
+    CMenuEffect burst;
+    burst.info = &spark;
+    burst.info_num = 1;
+    burst.type = MENU_EFFECT_TYPE_BURST;
+    burst.run = 1;
+
+    MENU_EFFECT_INFO pulse{};
+    pulse.half_w = pulse.half_h = 4.0f;
+    pulse.alpha = 32.0f;
+    CMenuEffect flash;
+    flash.info = &pulse;
+    flash.info_num = 1;
+    flash.type = MENU_EFFECT_TYPE_FLASH;
+    flash.run = 1;
+    for (int field = fields_per_update; field <= 8; field += fields_per_update) {
+        burst.Step();
+        flash.Step();
+        const float elapsed = field * 0.5f;
+        const int authored = field / 2;
+        const float fraction = elapsed - authored;
+        const float advanced = authored * (authored - 1) * 0.5f + authored * fraction;
+        EXPECT_FLOAT_EQ(spark.x, 4.0f * elapsed - advanced);
+        EXPECT_FLOAT_EQ(spark.y, -3.0f * elapsed + advanced);
+        EXPECT_FLOAT_EQ(spark.burst_alpha, 40.0f - 4.0f * elapsed);
+        EXPECT_FLOAT_EQ(pulse.half_w, 4.0f + (authored + 1) / 2);
+        EXPECT_FLOAT_EQ(pulse.alpha, 32.0f + (authored + 1) / 2);
+    }
+    native60::FieldsPerFrame(saved_fields);
+}
 
 TEST_F(NativeRepair, BackgroundBundleRegistersItsEmbeddedSpriteWithTheRetailSuffix) {
     manager.bg_load = true;

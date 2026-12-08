@@ -1,3 +1,5 @@
+#include "platform/native_60.hpp"
+#include "platform/replay_timing.hpp"
 #include <SDL3/SDL_platform.h>
 
 #include <algorithm>
@@ -24,6 +26,7 @@
 #include "audio_init.hpp"
 #include "crash/crash.hpp"
 #include "dataread.hpp"
+#include "desktop_ui.hpp"
 #include "exitcodes.hpp"
 #include "gfx/gfx.hpp"
 #include "identity.hpp"
@@ -57,6 +60,14 @@
 #include "switch_main.hpp"
 #endif
 
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#define RECT WindowsRect
+#include <windows.h>
+#undef RECT
+#endif
+
 namespace {
 
 constexpr float kLogicalWidth = 512.0f;
@@ -84,6 +95,7 @@ struct Options {
     bool                  screenshot_fps = false;
     std::filesystem::path screenshot;
     std::filesystem::path input;
+    bool                  input_fields = false;
     const char           *crash_test = nullptr; // hidden: --crash-test MODE[:early] (DC2_CRASH_TEST)
 };
 
@@ -187,6 +199,8 @@ Options ParseOptions(int argc, const char **argv) {
             options.screenshot_fps = true;
         } else if (arg == "--crash-test") {
             options.crash_test = OptionValue(argc, argv, i);
+        } else if (arg == "--input-fields") {
+            options.input_fields = true;
         } else if (arg == "--input") {
             options.input = PathsFromUtf8(OptionValue(argc, argv, i));
             if (options.input.empty()) {
@@ -195,6 +209,9 @@ Options ParseOptions(int argc, const char **argv) {
         } else {
             Usage(argv[0]);
         }
+    }
+    if (options.input_fields && (options.input.empty() || replay_timing::Scenario().empty())) {
+        Usage(argv[0]);
     }
     if (!options.screenshot.empty() && options.frames == 0) {
         Usage(argv[0]);
@@ -241,12 +258,20 @@ gfx::RenderThreadMode RenderThread(ConfigRenderThread mode) {
 
 gfx::FrameLayout Layout(const Config &config) {
 #ifdef __SWITCH__
-    return {.aspect = gfx::AspectMode::Fill, .ui_scale = config.ui_scale};
+    return {.aspect = gfx::AspectMode::Fill, .ui_scale = config.ui_scale, .hud_scale = config.hud_scale};
 #else
-    return {.aspect = config.aspect == ConfigAspect::Auto ? gfx::AspectMode::Fill : gfx::AspectMode::Letterbox, .ui_scale = config.ui_scale};
+    return {.aspect = config.aspect == ConfigAspect::Auto ? gfx::AspectMode::Fill : gfx::AspectMode::Letterbox,
+            .ui_scale = config.ui_scale, .hud_scale = config.hud_scale};
 #endif
 }
 
+gfx::RasterOptions RasterSettings(const Config &config) {
+    return {.height = static_cast<uint32_t>(config.render_height),
+            .supersample = config.supersampling, .smooth_scaling = config.smooth_scaling};
+}
+
+gfx::RasterOptions applied_raster;
+int applied_anisotropy = 0;
 gfx::DlssMode startup_dlss = gfx::DlssMode::Off;
 bool startup_ray_shadows = false;
 gfx::RayGiOptions startup_ray_gi;
@@ -350,7 +375,7 @@ gfx::DlssMode ResolveDlssMode([[maybe_unused]] gfx::DlssMode saved) {
 
 PresentSettings PresentSettingsFor(const Config &config, const Options &options) {
     PresentSettings settings{
-        .interpolation = config.interpolation && !GraphicsFlag("DLSS_INPUTS") &&
+        .interpolation = config.interpolation && !native60::Enabled() && !GraphicsFlag("DLSS_INPUTS") &&
                          startup_dlss == gfx::DlssMode::Off && !startup_ray_shadows && !startup_ray_gi.enabled,
         .max_fps = config.max_fps,
         .display_per_tick = options.display_per_tick,
@@ -360,7 +385,7 @@ PresentSettings PresentSettingsFor(const Config &config, const Options &options)
     };
 #ifdef __SWITCH__
     const char *canonical_only = std::getenv("DC2_SWITCH_CANONICAL_ONLY");
-    settings.interpolation = canonical_only == nullptr || std::string_view(canonical_only) != "1";
+    settings.interpolation = !native60::Enabled() && (canonical_only == nullptr || std::string_view(canonical_only) != "1");
     const char *hide_fps = std::getenv("DC2_SWITCH_HIDE_FPS");
     if (hide_fps != nullptr && std::string_view(hide_fps) == "1") {
         settings.show_fps = false;
@@ -409,14 +434,62 @@ void ShutdownWindow() {
     }
 }
 
+#ifdef _WIN32
+// Windows paths cannot contain quotes. Only backslashes at the closing quote need escaping.
+std::wstring QuoteRestartPath(const std::wstring &path) {
+    const auto last = path.find_last_not_of(L'\\');
+    const auto trailing = last == std::wstring::npos ? path.size() : path.size() - last - 1;
+    return L'"' + path + std::wstring(trailing, L'\\') + L'"';
+}
+
+void RelaunchIfRequested() {
+    if (!desktop_ui::RestartRequested()) {
+        return;
+    }
+    std::wstring exe(32768, L'\0');
+    const auto size = GetModuleFileNameW(nullptr, exe.data(), static_cast<DWORD>(exe.size()));
+    if (size > 0 && size < exe.size()) {
+        exe.resize(size);
+        // Reopen the same profile at the title, without replay or scene-jump arguments.
+        auto command = QuoteRestartPath(exe) + L" --data " + QuoteRestartPath(PathsDataRoot().native()) +
+                       L" --save " + QuoteRestartPath(PathsSaveRoot().native());
+        // An in-game restart uses the saved graphics selections, even after launching a diagnostic override.
+        SetEnvironmentVariableW(L"DC2_DLSS", nullptr);
+        SetEnvironmentVariableW(L"DC2_RTGI", nullptr);
+        SetEnvironmentVariableW(L"DC2_RTGI_DISTANCE", nullptr);
+        SetEnvironmentVariableW(L"DC2_RTGI_STRENGTH", nullptr);
+        SetEnvironmentVariableW(L"DC2_RTGI_VIEW", nullptr);
+        SetEnvironmentVariableW(L"DC2_RENDER_THREAD", nullptr);
+        SetEnvironmentVariableW(L"KZ_RENDER_THREAD", nullptr);
+        SetEnvironmentVariableW(L"DC2_JUMP", nullptr);
+        STARTUPINFOW startup{.cb = sizeof(STARTUPINFOW)};
+        PROCESS_INFORMATION process{};
+        if (CreateProcessW(exe.c_str(), command.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup, &process)) {
+            CloseHandle(process.hThread);
+            CloseHandle(process.hProcess);
+            return;
+        }
+    }
+    MessageBoxW(nullptr, L"Could not restart the game. Open it again to use your saved settings.",
+                L"Dark Chronicle", MB_OK | MB_ICONERROR);
+}
+#endif
+
 // A closed window ends the process here: the game has no stop request to ask its loop to return.
 void PumpHost() {
+    if (desktop_ui::RestartRequested()) {
+        CT_LOG_FILE_INFO("main: restarting after graphics settings change");
+        std::exit(kExitOk);
+    }
     if (!WindowPollEvents()) {
         std::exit(kExitOk);
     }
     DisplayPump();
     InputPoll();
-    InputScriptApply(mgPortFrameCount());
+    const int input_step = g_options.input_fields ? replay_timing::Elapsed() : mgPortFrameCount();
+    if (input_step >= 0) {
+        InputScriptApply(input_step);
+    }
 
     // SetFrameLayout recreates frame targets; it must not run inside a tick's recording.
     if (!gfx::InFrame()) {
@@ -424,6 +497,14 @@ void PumpHost() {
         SwitchUpdateDisplay(kLogicalHeight);
 #endif
         mgPortSetFrameLayout(Layout(ConfigGet()));
+        const auto raster = RasterSettings(ConfigGet());
+        if (raster != applied_raster && gfx::SetRasterOptions(raster)) {
+            applied_raster = raster;
+        }
+        if (ConfigGet().anisotropy != applied_anisotropy) {
+            applied_anisotropy = ConfigGet().anisotropy;
+            gfx::SetAnisotropy(applied_anisotropy);
+        }
     }
 }
 
@@ -485,6 +566,7 @@ void LogSessionHeader() {
     CT_LOG_FILE_INFO("session {}: Dark Chronicle {} ({} build, {}), data version {}", LogSessionId(), commit, build,
                      os, KAZAROV_DATA_VERSION);
     CT_LOG_FILE_INFO("session: data {}, saves {}", Redacted(PathsDataRoot()), Redacted(PathsSaveRoot()));
+    CT_LOG_FILE_INFO("session: update cadence {}", native60::Enabled() ? "native 60 Hz" : "authored cadence");
 }
 
 int Run(int argc, const char **argv) {
@@ -492,6 +574,10 @@ int Run(int argc, const char **argv) {
     argc = PathsConsumeArgs(argc, argv);
     g_options = ParseOptions(argc, argv);
     const Options &options = g_options;
+#ifdef _WIN32
+    // Register first so the renderer, window, audio and log have all shut down before relaunch.
+    std::atexit(RelaunchIfRequested);
+#endif
     LogInit({.headless = options.headless, .level_override = options.log_level ? options.log_level : SettingsEnv("LOG")});
     // The log remains available until every host service has stopped.
     std::atexit(LogShutdown);
@@ -533,6 +619,9 @@ int Run(int argc, const char **argv) {
         }
     }
     ConfigLoad();
+    startup_dlss = ResolveDlssMode(ConfigGet().dlss);
+    startup_ray_shadows = ConfigGet().ray_traced_shadows;
+    startup_ray_gi = ResolveRayGi(ConfigGet());
     CT_PROFILE_REFRESH();
     LogAttachFile(PathsSaveRoot(), ConfigGet().log);
     dc2::render::InitRayGiAreas(startup_ray_gi);
@@ -583,10 +672,8 @@ int Run(int argc, const char **argv) {
     renderer.pipeline_cache = PathsSaveRoot() / "pipeline_cache.bin";
     renderer.progress = ReportPipelineProgress;
     renderer.offscreen = offscreen;
-    startup_dlss = ResolveDlssMode(ConfigGet().dlss);
-    startup_ray_shadows = ConfigGet().ray_traced_shadows;
-    startup_ray_gi = ResolveRayGi(ConfigGet());
     renderer.layout = Layout(ConfigGet());
+    renderer.raster = RasterSettings(ConfigGet());
     renderer.dlss = startup_dlss;
     renderer.ray_traced_shadows = startup_ray_shadows;
     renderer.ray_gi = startup_ray_gi;
@@ -625,6 +712,9 @@ int Run(int argc, const char **argv) {
         gfx::SetFrameTimingEnabled(std::string_view(timing) == "1");
     }
     gfx::RendererInit(WindowHandle(), renderer);
+    applied_raster = renderer.raster;
+    applied_anisotropy = ConfigGet().anisotropy;
+    gfx::SetAnisotropy(applied_anisotropy);
 #ifdef __SWITCH__
     SwitchConfigureThreads();
 #endif

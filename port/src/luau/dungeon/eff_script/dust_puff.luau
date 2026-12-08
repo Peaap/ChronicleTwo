@@ -71,12 +71,13 @@ function script.on_start()
 		index = index + 1
 	end
 	puff_scale = 1.0
-	index = 0
-	while index < 30 do
+	local step = vm.step_fraction()
+	local elapsed = 0
+	while elapsed < 30 do
 		effect.set_sprite_scale(0, puff_scale, puff_scale, 8)
-		puff_scale = vm.f32(puff_scale + vm.f32(0.06))
-		index = index + 1
-		vm.wait()
+		puff_scale = vm.f32(puff_scale + vm.f32(0.06 * step))
+		elapsed += step
+		vm.wait(nil, true)
 	end
 end
 

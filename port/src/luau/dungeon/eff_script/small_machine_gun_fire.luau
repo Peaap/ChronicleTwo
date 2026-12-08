@@ -23,7 +23,8 @@ function script.on_start()
 	local shooter_rotation_z: f32 = 0
 	local stop_signal: s32 = 0
 	local shooter_id: s32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	stop_signal = 0
 	shooter_id = effect.get_script_value(1) or shooter_id
 	effect.set_effect_character_motion("連射", -1, 4)
@@ -47,8 +48,8 @@ function script.on_start()
 			end
 			effect.set_effect_character_position(shooter_x, shooter_y, shooter_z)
 			effect.rotate_effect_character_toward(shooter_rotation_x, shooter_rotation_y, shooter_rotation_z)
-			vm.wait()
-			frame = frame + 1
+			vm.wait(nil, true)
+			frame += step
 		end
 	end
 end

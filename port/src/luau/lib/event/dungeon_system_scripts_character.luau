@@ -105,15 +105,17 @@ function dungeon_system_scripts_character.face_each_other(player_slot: s32, npc_
 	end
 	frame = 0.0
 	frame_count = vm.f32(calc.max(calc.absolute(player_rotation_delta), calc.absolute(npc_rotation_delta)) * 8.0)
-	while frame < frame_count do
-		player_step_rotation = calc.interpolate(0.0, player_rotation_delta, frame, frame_count)
+	local step = vm.step_fraction()
+	while frame < math.ceil(frame_count) do
+		local sample = math.min(frame, frame_count)
+		player_step_rotation = calc.interpolate(0.0, player_rotation_delta, sample, frame_count)
 		player_step_rotation = vm.f32(player_step_rotation + player_start_rotation)
 		event.set_character_rotation(player_slot, 0.0, player_step_rotation, 0.0)
-		npc_step_rotation = calc.interpolate(0.0, npc_rotation_delta, frame, frame_count)
+		npc_step_rotation = calc.interpolate(0.0, npc_rotation_delta, sample, frame_count)
 		npc_step_rotation = vm.f32(npc_step_rotation + npc_start_rotation)
 		event.set_object_handle_rotation(0, 0.0, npc_step_rotation, 0.0)
-		frame = vm.f32(frame + 1.0)
-		vm.wait(1)
+		frame += step
+		vm.wait(1, true)
 	end
 	event.set_character_motion(player_slot, "立ち")
 	event.set_character_motion(npc_character, "会話")
@@ -152,12 +154,13 @@ function dungeon_system_scripts_character.turn_character_to_rotation(character: 
 	end
 	frame = 0.0
 	frame_count = 10.0
-	while frame <= frame_count do
-		step_rotation = calc.interpolate(0.0, rotation_delta, frame, frame_count)
+	local step = vm.step_fraction()
+	while frame < frame_count + 1.0 do
+		step_rotation = calc.interpolate(0.0, rotation_delta, math.min(frame, frame_count), frame_count)
 		step_rotation = vm.f32(step_rotation + start_rotation)
 		event.set_object_handle_rotation(0, 0.0, step_rotation, 0.0)
-		frame = vm.f32(frame + 1.0)
-		vm.wait(1)
+		frame += step
+		vm.wait(1, true)
 	end
 	event.set_object_handle_rotation(0, 0.0, target_rotation, 0.0)
 end

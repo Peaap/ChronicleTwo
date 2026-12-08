@@ -1,3 +1,4 @@
+#include "platform/event_clock.hpp"
 #include <limits>
 // clang-format off
 // Load JSON before legacy game headers define conflicting macros.
@@ -663,7 +664,13 @@ void MenuEnterIMG(int size, u8 *data, char *name) {
 }
 
 void CalcMenu1(float target, float *value, float divisor, float snap_range, int snap) {
-    *value += (target - *value) / divisor;
+    const float elapsed = event_clock::StepFraction();
+    if (elapsed == 1.0f || divisor <= 1.0f) {
+        *value += (target - *value) / divisor;
+    } else {
+        const float weight = 1.0f - std::pow(1.0f - 1.0f / divisor, elapsed);
+        *value += (target - *value) * weight;
+    }
 
     if (snap != 0 || static_cast<float>(abs(fptosi(target - *value))) < snap_range) {
         *value = target;
@@ -698,6 +705,7 @@ int CalcMenuAdd(float *cursor, float step, float limit) {
         return -1;
     }
 
+    step *= event_clock::StepFraction();
     *cursor += step;
 
     if ((step < 0.0f && *cursor < limit) || (step > 0.0f && *cursor > limit)) {
