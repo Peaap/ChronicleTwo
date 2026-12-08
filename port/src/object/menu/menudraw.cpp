@@ -1,6 +1,7 @@
 #include "menudraw.hpp"
 #include "mw_runtime.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
@@ -17,6 +18,7 @@
 #include "gamedata.hpp"
 #include "gfx/gfx.hpp"
 #include "inventmn.hpp"
+#include "stubs/inventmn.hpp"
 #include "mainloop.hpp"
 #include "memory/tracked_copy.hpp"
 #include "menuaqua.hpp"
@@ -33,7 +35,9 @@
 #include "mg_texture.hpp"
 #include "mglib.hpp"
 #include "nd_meswin.hpp"
+#include "platform/event_clock.hpp"
 #include "text/bounded.hpp"
+#include "text/menu_label.hpp"
 #include "userdata.hpp"
 
 /**
@@ -248,7 +252,6 @@ struct board_line_width {
  * Selects the number of digit places used by menu number drawing.
  *
  */
-static signed char MenuDrawNumberKeta;
 
 /**
  *
@@ -318,7 +321,7 @@ static int MenuDl_TotalSize;
  * Holds the processed size displayed by the Geostone download panel.
  *
  */
-static int MenuDl_ProcessSize;
+static float MenuDl_ProcessSize;
 
 /**
  *
@@ -664,10 +667,9 @@ void PushPrimRepeat(mgCDrawPrim *prim, float *positions, int *tex_coords, int co
 void MenuWindowHelp(mgCDrawPrim *prim, mgCTexture *texture, float x, float y, float width, float height,
                     short *table);
 
-static void SetMenuDrawNumberKeta(char value);
-
 int DrawMenuNumber(mgCDrawPrim *prim, int number, int align, mgRect<int> rect, mgRect<int> texture_rect, int step_x,
-                   int step_y);
+                   int step_y, int minimum_digits = -1, bool clock = false,
+                   dc2::text::MenuValueStyle style = dc2::text::MenuValueStyle::Default);
 
 void DrawRandamLine(mgCDrawPrim *prim, std::span<const int[2]> points, int smoothing, int count, std::span<const u8, 4> color);
 
@@ -1317,9 +1319,6 @@ void PushPrimRepeat(mgCDrawPrim *prim, float *positions, int *tex_coords, int co
 }
 
 void PrimQuad(mgCDrawPrim *prim, float x, float y, mgRect<int> cell) {
-    if (prim != nullptr && dc2::text::DrawTitleLettering(*prim, x, y, cell)) {
-        return;
-    }
     prim->TextureCrd(cell.left, cell.top);
     prim->Vertex(x, y, 0.0f);
     prim->TextureCrd(cell.left + cell.right, cell.top + cell.bottom);
@@ -1542,9 +1541,7 @@ void InitSpectolRasterTable(mgCMemory *memory) {
 void DrawOneItem(mgCDrawPrim *prim, mgRect<float> rect, int item, int mode, MENU_PARTS_EFFECT_STRUCT1 *effect, u8 *rgba,
                  int item_flag) {
     if (rect.top + rect.bottom >= 0.0f && mgScreenWidth - 1 >= rect.left) {
-        mgRect<int>        icon_uv(0, 0, 0, 0);
         mgCTextureManager *textures = &mgTexManager;
-        GetMenuItemIconTexGetXY(item, icon_uv);
         mgCTexture *tex = GetMenuItemIconTexInfo(item, mode);
 
         if (tex != nullptr) {
@@ -1562,16 +1559,9 @@ void DrawOneItem(mgCDrawPrim *prim, mgRect<float> rect, int item, int mode, MENU
                 effect[1].param[0]++;
             }
 
+            // GetMenuItemIconTexInfo points this at the source cell or the model texture.
             mgRect<int> uv(item_transtbl[use_trans_rect].left, item_transtbl[use_trans_rect].top,
                            item_transtbl[use_trans_rect].right, item_transtbl[use_trans_rect].bottom);
-            u_int       tbp = tex->tex0.value & 0x3FFF;
-            u_int       tbw = (tex->tex0.value >> 14) & 0x3F;
-            prim->Begin(MG_PRIM_POINT);
-            prim->Direct(SCE_GS_BITBLTBUF, SCE_GS_SET_BITBLTBUF(tbp, tbw, SCE_GS_PSMT8, tbp, tbw, SCE_GS_PSMT8));
-            prim->Direct(SCE_GS_TRXPOS, SCE_GS_SET_TRXPOS(icon_uv.left, icon_uv.top, uv.left, uv.top, 0));
-            prim->Direct(SCE_GS_TRXREG, SCE_GS_SET_TRXREG(icon_uv.right, icon_uv.bottom));
-            prim->Direct(SCE_GS_TRXDIR, SCE_GS_SET_TRXDIR(2));
-            prim->End();
             float right = rect.left + rect.right;
             float bottom = rect.top + rect.bottom;
             int   uv_right = uv.left + uv.right;
@@ -1579,15 +1569,24 @@ void DrawOneItem(mgCDrawPrim *prim, mgRect<float> rect, int item, int mode, MENU
 
             if (mode != MENU_ICON_MODE_SPECTRUM) {
                 SetSpriteEnv(prim, MENU_SPRITE_ENV_TEXTURE);
+                const auto logical = MgTextureLogicalExtent(tex->tex0_bits);
+                const bool enlarged = MgTexturePhysicalExtent(tex).width > logical.width;
+                prim->Bilinear(enlarged);
                 prim->Begin(MG_PRIM_SPRITE);
                 prim->Texture(tex);
 
+                // Keep linear samples inside this cell, including the sprite renderer's half-pixel shift.
+                const int inset = enlarged ? 12 : 0;
+                const int u0 = 16 * uv.left + inset;
+                const int v0 = 16 * uv.top + inset;
+                const int u1 = 16 * uv_right - inset;
+                const int v1 = 16 * uv_bottom - inset;
                 if (mode == MENU_ICON_MODE_NORMAL) {
                     mgRect<float> shadow(3.0f + rect.left, 3.0f + rect.top, rect.right, rect.bottom);
                     prim->Color(0, 0, 0, rgba[3] * 40 / 128);
-                    prim->TextureCrd(uv.left, uv.top);
+                    prim->TextureCrd4(u0, v0);
                     prim->Vertex(shadow.left, shadow.top, 0.0f);
-                    prim->TextureCrd(uv_right, uv_bottom);
+                    prim->TextureCrd4(u1, v1);
                     prim->Vertex(shadow.left + shadow.right, shadow.top + shadow.bottom, 0.0f);
                 }
 
@@ -1621,9 +1620,9 @@ void DrawOneItem(mgCDrawPrim *prim, mgRect<float> rect, int item, int mode, MENU
                     prim->Color(rgba[0], rgba[1], rgba[2], rgba[3]);
                 }
 
-                prim->TextureCrd(uv.left, uv.top);
+                prim->TextureCrd4(u0, v0);
                 prim->Vertex(rect.left, rect.top, 0.0f);
-                prim->TextureCrd(uv_right, uv_bottom);
+                prim->TextureCrd4(u1, v1);
                 prim->Vertex(right, bottom, 0.0f);
 
                 if (item >= 0xED && item < 0xF5) {
@@ -1644,9 +1643,9 @@ void DrawOneItem(mgCDrawPrim *prim, mgRect<float> rect, int item, int mode, MENU
 
                 if (mode == MENU_ICON_MODE_DIMMED) {
                     prim->Color(0x14, 0x14, 0x14, rgba[3] >> 2);
-                    prim->TextureCrd(uv.left, uv.top);
+                    prim->TextureCrd4(u0, v0);
                     prim->Vertex(rect.left, rect.top, 0.0f);
-                    prim->TextureCrd(uv_right, uv_bottom);
+                    prim->TextureCrd4(u1, v1);
                     prim->Vertex(right, bottom, 0.0f);
                 }
 
@@ -1704,6 +1703,7 @@ void DrawOneItem(mgCDrawPrim *prim, mgRect<float> rect, int item, int mode, MENU
             }
 
             prim->End();
+            prim->Bilinear(0);
 
             if (item_flag & MENU_ITEM_ICON_BUILD_UP) {
                 float mark_x = {};
@@ -1860,9 +1860,6 @@ void MenuPresentBoxView(int x, int y, int &tex_block, mgCTexture *tex, mgCTextur
  * Sets the minimum digit width used when drawing menu numbers.
  *
  */
-static void SetMenuDrawNumberKeta(char value) {
-    MenuDrawNumberKeta = value;
-}
 
 /**
  *
@@ -1878,12 +1875,16 @@ static inline T Ident(T value) { return value; }
  *
  */
 int DrawMenuNumber(mgCDrawPrim *prim, int number, int align, mgRect<int> rect, mgRect<int> texture_rect, int step_x,
-                   int step_y) {
+                   int step_y, int minimum_digits, bool clock, dc2::text::MenuValueStyle style) {
     int digits = GetNumberKeta(number);
     int digit_w = texture_rect.right;
     int x = rect.left;
     int y = rect.top;
-    int padding = MenuDrawNumberKeta;
+    int padding = minimum_digits;
+    const auto draw_digit = [&](mgRect<int> destination, int digit) {
+        return clock ? dc2::text::DrawClockDigit(*prim, destination, digit) :
+                       dc2::text::DrawMenuDigit(*prim, destination, digit, style);
+    };
 
     if (align == MENU_NUMBER_ALIGN_CENTER) {
         x = static_cast<int>(static_cast<float>(x) + 0.5f * static_cast<float>(step_x) * static_cast<float>(digits - 1));
@@ -1905,7 +1906,9 @@ int DrawMenuNumber(mgCDrawPrim *prim, int number, int align, mgRect<int> rect, m
         y -= step_y;
         src.Set(texture_rect.left + digit_w * (number % 10), texture_rect.top, digit_w, texture_rect.bottom);
         dst.Set(x, put_y, rect.right, rect.bottom);
-        PrimQuad(prim, dst, src);
+        if (!draw_digit(dst, number % 10)) {
+            PrimQuad(prim, dst, src);
+        }
         number /= 10;
         digits--;
         padding--;
@@ -1921,7 +1924,9 @@ int DrawMenuNumber(mgCDrawPrim *prim, int number, int align, mgRect<int> rect, m
         int bottom = texture_rect.bottom;
         src.Set(texture_rect.left, Ident(top), digit_w, Ident(bottom));
         dst.Set(x, put_y, rect.right, rect.bottom);
-        PrimQuad(prim, dst, src);
+        if (!draw_digit(dst, 0)) {
+            PrimQuad(prim, dst, src);
+        }
         padding--;
     }
 
@@ -1930,16 +1935,15 @@ int DrawMenuNumber(mgCDrawPrim *prim, int number, int align, mgRect<int> rect, m
 
 void PrimDrawNumber(mgCDrawPrim *prim, int number, int alignment, int x, int y,
                     mgRect<int> texture_rect, int spacing, int vertical_spacing) {
-    SetMenuDrawNumberKeta(-1);
     mgRect<int> rect(x, y, texture_rect.right, texture_rect.bottom);
     DrawMenuNumber(prim, number, alignment, rect, texture_rect, texture_rect.right + spacing, vertical_spacing);
 }
 
 void PrimDrawNumber2(mgCDrawPrim *prim, int number, int digit_count, int x, int y,
                      mgRect<int> texture_rect, int spacing, int vertical_spacing) {
-    SetMenuDrawNumberKeta(digit_count);
     mgRect<int> rect(x, y, texture_rect.right, texture_rect.bottom);
-    DrawMenuNumber(prim, number, MENU_NUMBER_ALIGN_RIGHT, rect, texture_rect, texture_rect.right + spacing, vertical_spacing);
+    DrawMenuNumber(prim, number, MENU_NUMBER_ALIGN_RIGHT, rect, texture_rect, texture_rect.right + spacing,
+                   vertical_spacing, static_cast<signed char>(digit_count));
 }
 
 void PrimFillRect4(mgCDrawPrim *prim, mgRect<float> rect, float *rgba0, float *rgba1, float *rgba2, float *rgba3) {
@@ -2088,7 +2092,7 @@ void InitMenuDl(mgCTexture *texture, int total_size) {
     MenuDl_ProcessSize = 0;
 }
 
-int StepMenuDl(int step) {
+int StepMenuDl(float step) {
     if (MenuDl_TotalSize <= 0) {
         return true;
     }
@@ -2368,7 +2372,11 @@ void CommonBoardDraw(float *pos, int &tex_block) {
     prim->Begin(MG_PRIM_SPRITE);
     prim->Texture(Tex_CommonBoard);
     prim->Color(0x80, 0x80, 0x80, 0x80);
-    PrimQuad(prim, mgRect<int>(static_cast<int>(title_x), top = static_cast<int>(title_y), title_uv.right, title_uv.bottom), title_uv);
+    top = static_cast<int>(title_y);
+    if (!dc2::text::DrawCraftingLabel(*prim, mgRect<float>(static_cast<int>(title_x), top, title_uv.right, title_uv.bottom),
+                                     dc2::text::CraftingLabel::RequiredItem)) {
+        PrimQuad(prim, mgRect<int>(static_cast<int>(title_x), top, title_uv.right, title_uv.bottom), title_uv);
+    }
     prim->End();
     float blink = 32.0f * sinf(0.05235988f * make_object_husoku_number_blink);
     int   blink_rgba[4] = {static_cast<int>(blink) + 0x80, 0x80 - static_cast<int>(blink), 0x80 - static_cast<int>(blink), 0x80};
@@ -2398,14 +2406,19 @@ void CommonBoardDraw(float *pos, int &tex_block) {
         PrimDrawNumber2(prim, line->num, 0, number_x, number_y = static_cast<int>(10.0f + line_top),
                         mgRect<int>(number_uv.uv[0][0], number_uv.uv[0][1], 10, 13), 0, 0);
         int times_x = static_cast<int>(x - GetNumberKeta(line->num) * 10 - 12.0f);
-        PrimQuad(prim, mgRect<int>(times_x, static_cast<int>(9.0f + line_top) + 1, 10, 12), mgRect<int>(0x14, 0x5C, 10, 12));
+        const int times_y = static_cast<int>(9.0f + line_top) + 1;
+        if (!dc2::text::DrawQuantityMark(*prim, mgRect<float>(times_x, times_y, 10, 12), false)) {
+            PrimQuad(prim, mgRect<int>(times_x, times_y, 10, 12), mgRect<int>(0x14, 0x5C, 10, 12));
+        }
 
         if (line->sub_num > 0) {
             prim->Color(blink_rgba[0], blink_rgba[1], blink_rgba[2], 0x80);
             PrimDrawNumber2(prim, line->sub_num, 0, times_x - 2, number_y,
                             mgRect<int>(number_uv.uv[1][0], number_uv.uv[1][1], 10, 13), 0, 0);
-            PrimQuad(prim, mgRect<int>(times_x - 14 - GetNumberKeta(line->sub_num) * 10, number_y, 10, 12),
-                     mgRect<int>(0x1E, 0x5C, 10, 12));
+            const int shortage_x = times_x - 14 - GetNumberKeta(line->sub_num) * 10;
+            if (!dc2::text::DrawQuantityMark(*prim, mgRect<float>(shortage_x, number_y, 10, 12), true)) {
+                PrimQuad(prim, mgRect<int>(shortage_x, number_y, 10, 12), mgRect<int>(0x1E, 0x5C, 10, 12));
+            }
             prim->Color(0x80, 0x80, 0x80, 0x80);
         }
 
@@ -2429,9 +2442,17 @@ void CommonBoardDraw(float *pos, int &tex_block) {
     mgRect<int> no_uv(0x44, 0x2E, 0x3C, 0x1A);
     int (*rgba)[4] = button_color.rgba[CommonBoardDrawInfo.make_cursor];
     prim->Color(rgba[0][0], rgba[0][1], rgba[0][2], rgba[0][3]);
-    PrimQuad(prim, mgRect<int>(static_cast<int>(MakeBoardDrawInfo[0]), static_cast<int>(MakeBoardDrawInfo[1]), yes_uv.right, yes_uv.bottom), yes_uv);
+    const mgRect<int> yes_at(static_cast<int>(MakeBoardDrawInfo[0]), static_cast<int>(MakeBoardDrawInfo[1]), yes_uv.right, yes_uv.bottom);
+    if (!dc2::text::DrawCraftingLabel(*prim, mgRect<float>(yes_at.left, yes_at.top, yes_at.right, yes_at.bottom),
+                                     dc2::text::CraftingLabel::Yes)) {
+        PrimQuad(prim, yes_at, yes_uv);
+    }
     prim->Color(rgba[1][0], rgba[1][1], rgba[1][2], rgba[1][3]);
-    PrimQuad(prim, mgRect<int>(static_cast<int>(MakeBoardDrawInfo[2]), static_cast<int>(MakeBoardDrawInfo[3]), no_uv.right, no_uv.bottom), no_uv);
+    const mgRect<int> no_at(static_cast<int>(MakeBoardDrawInfo[2]), static_cast<int>(MakeBoardDrawInfo[3]), no_uv.right, no_uv.bottom);
+    if (!dc2::text::DrawCraftingLabel(*prim, mgRect<float>(no_at.left, no_at.top, no_at.right, no_at.bottom),
+                                     dc2::text::CraftingLabel::No)) {
+        PrimQuad(prim, no_at, no_uv);
+    }
     int arrow_x = static_cast<int>(10.0f + pos[0] + MakeBoardDrawInfo[4] / 2.0f + MakeBoardDrawInfo[4] / 10.0f + 2.0f);
     int arrow_y = static_cast<int>(250.0f + pos[1]);
     prim->Color(0x80, 0x80, 0x80, 0x80);
@@ -4019,7 +4040,8 @@ void CMenuPosDataForm::MenuFormDrawNormal(int x, int y, float sway_x, float sway
                 prim->Begin(menu_prim_tbl[repeat][0]);
                 prim->Texture(tex);
 
-                if (part->shadow != 0) {
+                if (part->shadow != 0 &&
+                    (repeat != 0 || !dc2::text::MenuLetteringHasClockShadow(name, part->name))) {
                     prim->Color(0, 0, 0, color[3] / 3);
 
                     if (repeat == 0) {
@@ -4033,7 +4055,9 @@ void CMenuPosDataForm::MenuFormDrawNormal(int x, int y, float sway_x, float sway
                 prim->Color(color[0], color[1], color[2], color[3]);
 
                 if (repeat == 0) {
-                    PrimQuad(prim, put, uv);
+                    if (!dc2::text::DrawMenuFormLabel(*prim, put, uv, name, part->name)) {
+                        PrimQuad(prim, put, uv);
+                    }
                 } else if (repeat == 1) {
                     PushPrimRepeat(prim, putpostbl_3410, getpostbl_3411, menu_prim_tbl[repeat][1]);
                 }
@@ -4057,7 +4081,7 @@ void CMenuPosDataForm::MenuFormDrawNormal(int x, int y, float sway_x, float sway
                 prim->End();
                 break;
             case MENUFORMPARTS_DTYPE_NUMBER1:
-            case MENUFORMPARTS_DTYPE_NUMBER2:
+            case MENUFORMPARTS_DTYPE_NUMBER2: {
                 if (part->etc_info[2] == 1) {
                     if (part->etc_info[1] <= 1) {
                         break;
@@ -4071,34 +4095,34 @@ void CMenuPosDataForm::MenuFormDrawNormal(int x, int y, float sway_x, float sway
                 prim->Begin(MG_PRIM_SPRITE);
                 prim->Texture(tex);
 
-                if (part->shadow != 0) {
+                const bool sharp_clock = name != nullptr && std::string_view(name) == "timeboard" &&
+                                         dc2::text::UsesSharpClockText();
+                const int step_x = uv.right + static_cast<int>(part->w);
+                const int step_y = static_cast<int>(part->h);
+                const bool padded = part->dtype == MENUFORMPARTS_DTYPE_NUMBER2;
+                const int alignment = padded ? MENU_NUMBER_ALIGN_RIGHT : part->etc_info[0];
+                const int minimum_digits = padded ? static_cast<signed char>(part->etc_info[0]) : -1;
+                const auto style = static_cast<dc2::text::MenuValueStyle>(part->etc_info[3]);
+                if (part->shadow != 0 && !sharp_clock) {
                     s8 offset = part->shadow_offset;
                     horizontal_offset = offset;
                     int shadow_x = static_cast<int>(put.left + horizontal_offset);
                     int shadow_y = static_cast<int>(put.top + offset);
                     prim->Color(0, 0, 0, color[3] / 3);
 
-                    if (part->dtype == MENUFORMPARTS_DTYPE_NUMBER1) {
-                        PrimDrawNumber(prim, part->etc_info[1], part->etc_info[0], shadow_x, shadow_y, uv, static_cast<int>(part->w),
-                                       static_cast<int>(part->h));
-                    } else if (part->dtype == MENUFORMPARTS_DTYPE_NUMBER2) {
-                        PrimDrawNumber2(prim, part->etc_info[1], part->etc_info[0], shadow_x, shadow_y, uv, static_cast<int>(part->w),
-                                        static_cast<int>(part->h));
-                    }
+                    DrawMenuNumber(prim, part->etc_info[1], alignment, {shadow_x, shadow_y, uv.right, uv.bottom},
+                                   uv, step_x, step_y, minimum_digits, false, style);
                 }
 
                 prim->Color(color[0], color[1], color[2], color[3]);
 
-                if (part->dtype == MENUFORMPARTS_DTYPE_NUMBER1) {
-                    PrimDrawNumber(prim, part->etc_info[1], part->etc_info[0], static_cast<int>(put.left), static_cast<int>(put.top), uv,
-                                   static_cast<int>(part->w), static_cast<int>(part->h));
-                } else if (part->dtype == MENUFORMPARTS_DTYPE_NUMBER2) {
-                    PrimDrawNumber2(prim, part->etc_info[1], part->etc_info[0], static_cast<int>(put.left), static_cast<int>(put.top), uv,
-                                    static_cast<int>(part->w), static_cast<int>(part->h));
-                }
+                const mgRect<int> position(static_cast<int>(put.left), static_cast<int>(put.top), uv.right, uv.bottom);
+                DrawMenuNumber(prim, part->etc_info[1], alignment, position, uv, step_x, step_y, minimum_digits,
+                               sharp_clock, style);
 
                 prim->End();
                 break;
+            }
             case MENUFORMPARTS_DTYPE_WAKU_RECT:
                 put.right = part->w;
                 put.bottom = part->h;
@@ -5445,8 +5469,9 @@ void CRepairEffect::Step() {
     int                     i = {};
 
     if (active != 0) {
+        const float elapsed = event_clock::StepFraction();
         alive_count = 0;
-        alpha -= 2;
+        alpha -= 2.0f * elapsed;
 
         if (alpha < 0) {
             alpha = 0;
@@ -5456,10 +5481,10 @@ void CRepairEffect::Step() {
             p = &particle[i];
 
             if (p->active != 0) {
-                p->counter++;
-                p->x += p->vx;
-                p->y += 0.5f;
-                p->alpha -= 1.7f;
+                p->counter += elapsed;
+                p->x += p->vx * elapsed;
+                p->y += 0.5f * elapsed;
+                p->alpha -= 1.7f * elapsed;
 
                 if (p->alpha <= 0.0f) {
                     p->active = false;
@@ -5473,7 +5498,7 @@ void CRepairEffect::Step() {
             active = false;
         }
 
-        counter++;
+        counter += elapsed;
     }
 }
 
@@ -5487,7 +5512,7 @@ void CRepairEffect::Draw() {
         SetSpriteEnv(prim, MENU_SPRITE_ENV_ADD);
         prim->Begin(MG_PRIM_SPRITE);
         prim->Texture(tex);
-        prim->Color(0xC4, 0xC4, 0x80, alpha);
+        prim->Color(0xC4, 0xC4, 0x80, static_cast<int>(alpha));
         prim->TextureCrd(0x40, 0);
         prim->Vertex(x, y, 0);
         prim->TextureCrd(0x60, 0x20);
@@ -5956,7 +5981,7 @@ void CStarDust::Generate(int pos_x, int pos_y, int life_base, int life_range) {
 
 void CStarDust::Step() {
     if (active != 0) {
-        life -= 1;
+        life -= event_clock::StepFraction();
 
         if (life < 0) {
             active = false;
@@ -5965,17 +5990,11 @@ void CStarDust::Step() {
 }
 
 void CStarDust::Draw(mgCTexture *texture, int u, int v) {
-    short        remaining = {};
     int          alpha = {};
     mgCDrawPrim *prim = {};
 
     if ((active != 0) && (texture != nullptr)) {
-        remaining = life;
-        alpha = 0x80;
-
-        if (remaining < 8) {
-            alpha = remaining * 0x10;
-        }
+        alpha = fptosi(std::clamp(life * 16.0f, 0.0f, 128.0f));
 
         prim = GetMenuPrim();
         SetSpriteEnv(prim, MENU_SPRITE_ENV_ADD);
@@ -6499,6 +6518,8 @@ void CMenuEffect::PresetInfo(MENU_EFFECT_INFO *particle, int no, int initial) {
             particle->item_no = base_info[2];
             particle->shake = 8.0f;
             particle->shake_decay = 0.88f;
+            particle->x = particle->shake_target_x = base_info[0];
+            particle->y = particle->shake_target_y = base_info[1];
             break;
         case MENU_EFFECT_TYPE_SQUARE:
             particle->frame = 0.0f;
@@ -6634,11 +6655,20 @@ void CMenuEffect::PresetInfo(MENU_EFFECT_INFO *particle, int no, int initial) {
  */
 static inline int EffectType(CMenuEffect *effect) { return effect->type; }
 
+// Returns the authored frame reached during this update, or zero between frame boundaries.
+static int AdvanceMenuEffectFrame(float &frame, float elapsed) {
+    const int previous = static_cast<int>(frame);
+    frame += elapsed;
+    const int current = static_cast<int>(frame);
+    return current > previous ? current : 0;
+}
+
 void CMenuEffect::Step() {
     end = false;
 
     if (run != 0) {
         if (info != nullptr) {
+            const float elapsed = event_clock::StepFraction();
             MENU_EFFECT_INFO *particle = info;
             int               prev_type = EffectType(this);
             int               i = {};
@@ -6652,18 +6682,18 @@ void CMenuEffect::Step() {
                             float angle = PI / particle->period * particle->frame;
                             particle->x = base_info[0] + radius * cosf(angle);
                             particle->y = base_info[1] + radius * sinf(angle);
-                            particle->radius += particle->radius_speed;
-                            particle->alpha -= 8.0f;
+                            particle->radius += particle->radius_speed * elapsed;
+                            particle->alpha -= 8.0f * elapsed;
 
                             if (radius < 40.0f) {
-                                particle->alpha -= 20.0f;
+                                particle->alpha -= 20.0f * elapsed;
                             }
 
                             if (particle->alpha < 0.0f) {
                                 particle->alpha = 0.0f;
                             }
 
-                            particle->frame += 1.0f;
+                            particle->frame += elapsed;
 
                             if (particle->cycles > 1.0f && particle->radius < 3.0f) {
                                 particle->cycles -= 1.0f;
@@ -6691,7 +6721,7 @@ void CMenuEffect::Step() {
                             done = false;
                             drop->x = base_info[0] + drop->vx * drop->frame;
                             drop->y = base_info[1] + drop->vy * drop->frame + 0.25f * (drop->gravity * drop->frame);
-                            drop->frame++;
+                            drop->frame += elapsed;
                         }
                     }
 
@@ -6700,31 +6730,26 @@ void CMenuEffect::Step() {
                     }
 
                     break;
-                case MENU_EFFECT_TYPE_BURST:
+                case MENU_EFFECT_TYPE_BURST: {
+                    const bool authored_boundary = static_cast<int>(counter + elapsed) > static_cast<int>(counter);
                     for (i = 0; i < info_num; i++) {
                         MENU_EFFECT_INFO *spark = &info[i];
 
                         if (spark->burst_alpha > 0.0f) {
-                            spark->x += spark->vx;
-                            spark->y += spark->vy;
-
-                            if (spark->vx > 0.0f) {
-                                spark->vx -= 1.0f;
+                            spark->x += spark->vx * elapsed;
+                            spark->y += spark->vy * elapsed;
+                            if (authored_boundary) {
+                                for (float *speed : {&spark->vx, &spark->vy}) {
+                                    if (*speed > 0.0f) {
+                                        *speed -= 1.0f;
+                                    }
+                                    if (*speed < 0.0f) {
+                                        *speed += 1.0f;
+                                    }
+                                }
                             }
 
-                            if (spark->vx < 0.0f) {
-                                spark->vx += 1.0f;
-                            }
-
-                            if (spark->vy > 0.0f) {
-                                spark->vy -= 1.0f;
-                            }
-
-                            if (spark->vy < 0.0f) {
-                                spark->vy += 1.0f;
-                            }
-
-                            spark->burst_alpha -= spark->fade_speed;
+                            spark->burst_alpha -= spark->fade_speed * elapsed;
 
                             if (spark->burst_alpha < 0.0f) {
                                 spark->burst_alpha = 0.0f;
@@ -6739,34 +6764,35 @@ void CMenuEffect::Step() {
                     }
 
                     break;
+                }
                 case MENU_EFFECT_TYPE_FADE:
-                    alpha = 128 - counter * 3;
+                    alpha = static_cast<int>(128.0f - counter * 3.0f);
 
                     if (alpha < 0) {
                         alpha = 0;
                     }
 
                     break;
-                case MENU_EFFECT_TYPE_FLASH:
+                case MENU_EFFECT_TYPE_FLASH: {
                     particle->x = base_info[0] - particle->half_w;
                     particle->y = base_info[1] - particle->half_h;
                     particle->w = 2.0f * particle->half_w;
                     particle->h = 2.0f * particle->half_h;
-                    particle->frame++;
+                    const int authored_frame = AdvanceMenuEffectFrame(particle->frame, elapsed);
 
-                    if (particle->frame < 70.0f && static_cast<int>(particle->frame) % 2 != 0) {
+                    if (authored_frame > 0 && authored_frame < 70 && authored_frame % 2 != 0) {
                         particle->half_w += 1.0f;
                         particle->half_h += 1.0f;
                         particle->alpha += 1.0f;
-                    } else if (70.0f <= particle->frame && particle->frame < 112.0f &&
-                               static_cast<int>(particle->frame) % 4 == 0) {
+                    } else if (70 <= authored_frame && authored_frame < 112 && authored_frame % 4 == 0) {
                         particle->half_w += 2.0f;
                         particle->half_h += 2.0f;
                         particle->alpha += 5.0f;
-                    } else if (112.0f <= particle->frame) {
-                        particle->half_w -= 6.0f;
-                        particle->half_h -= 6.0f;
-                        particle->alpha -= 13.0f;
+                    } else if (particle->frame > 111.0f) {
+                        const float shrink = std::min(elapsed, particle->frame - 111.0f);
+                        particle->half_w -= 6.0f * shrink;
+                        particle->half_h -= 6.0f * shrink;
+                        particle->alpha -= 13.0f * shrink;
                     }
 
                     if (particle->alpha > 255.0f) {
@@ -6791,12 +6817,13 @@ void CMenuEffect::Step() {
                     }
 
                     break;
+                }
                 case MENU_EFFECT_TYPE_FUSION_SWIRL:
                 case MENU_EFFECT_TYPE_SWIRL: {
                     int faded = true;
 
                     for (i = 0; i < info_num; i++, particle++) {
-                        particle->alpha += particle->alpha_speed;
+                        particle->alpha += particle->alpha_speed * elapsed;
 
                         if (particle->alpha < 0.0f) {
                             particle->alpha = 0.0f;
@@ -6807,12 +6834,12 @@ void CMenuEffect::Step() {
                             float radius = particle->radius;
                             particle->x = base_info[0] + radius * cosf(angle);
                             particle->y = base_info[1] + radius * sinf(angle);
-                            int dx = particle->sway_x * sinf(PI * particle->frame / particle->sway_period);
+                            const float dx = particle->sway_x * sinf(PI * particle->frame / particle->sway_period);
                             particle->x += dx;
-                            int dy = particle->sway_y * sinf(PI * particle->frame / particle->sway_period);
+                            const float dy = particle->sway_y * sinf(PI * particle->frame / particle->sway_period);
                             particle->y += dy;
-                            particle->radius += particle->radius_speed;
-                            particle->frame += 1.0f;
+                            particle->radius += particle->radius_speed * elapsed;
+                            particle->frame += elapsed;
 
                             if (particle->cycles > 1.0f && particle->radius < 3.0f) {
                                 particle->cycles -= 1.0f;
@@ -6839,22 +6866,28 @@ void CMenuEffect::Step() {
                 }
                 case MENU_EFFECT_TYPE_STILL:
                     break;
-                case MENU_EFFECT_TYPE_FUSION_ITEM:
-                    particle->frame += 1.0f;
-                    particle->x = base_info[0] + particle->shake * sinf(GetRandF(TWO_PI));
-                    particle->y = base_info[1] + particle->shake * sinf(GetRandF(TWO_PI));
-
-                    if (static_cast<int>(particle->frame) % 2 != 0) {
+                case MENU_EFFECT_TYPE_FUSION_ITEM: {
+                    const float phase = std::fmod(particle->frame, 1.0f);
+                    if (phase == 0.0f) {
+                        particle->shake_target_x = base_info[0] + particle->shake * sinf(GetRandF(TWO_PI));
+                        particle->shake_target_y = base_info[1] + particle->shake * sinf(GetRandF(TWO_PI));
+                    }
+                    const float gain = std::min(1.0f, elapsed / (1.0f - phase));
+                    particle->x = std::lerp(particle->x, particle->shake_target_x, gain);
+                    particle->y = std::lerp(particle->y, particle->shake_target_y, gain);
+                    const int authored_frame = AdvanceMenuEffectFrame(particle->frame, elapsed);
+                    if (authored_frame % 2 != 0) {
                         particle->shake *= particle->shake_decay;
                     }
 
                     particle->red = particle->green = particle->blue = 200.0f;
                     break;
+                }
                 case MENU_EFFECT_TYPE_SQUARE:
                     for (i = 0; i < info_num; i++, particle++) {
-                        particle->frame++;
+                        const int authored_frame = AdvanceMenuEffectFrame(particle->frame, elapsed);
 
-                        if (static_cast<int>(particle->frame) % 2 != 0) {
+                        if (authored_frame % 2 != 0) {
                             particle->alpha += particle->alpha_speed;
                         }
 
@@ -6867,7 +6900,7 @@ void CMenuEffect::Step() {
                         }
 
                         if (particle->cycles > 0.0f) {
-                            if (static_cast<int>(particle->frame) % static_cast<int>(particle->interval) == 0) {
+                            if (authored_frame != 0 && authored_frame % static_cast<int>(particle->interval) == 0) {
                                 particle->half_size += particle->size_step;
 
                                 if (particle->half_size <= 0.0f) {
@@ -6894,12 +6927,12 @@ void CMenuEffect::Step() {
                     break;
                 case MENU_EFFECT_TYPE_SCATTER:
                     for (i = 0; i < info_num; i++, particle++) {
-                        particle->alpha += particle->alpha_speed;
+                        particle->alpha += particle->alpha_speed * elapsed;
 
                         if (particle->cycles > 0.0f) {
-                            particle->x += particle->vx;
-                            particle->y += particle->vy;
-                            particle->frame++;
+                            particle->x += particle->vx * elapsed;
+                            particle->y += particle->vy * elapsed;
+                            particle->frame += elapsed;
                             done = false;
 
                             if (particle->cycles > 1.0f && particle->alpha < 10.0f) {
@@ -6917,7 +6950,7 @@ void CMenuEffect::Step() {
                     int ended = 0;
 
                     for (i = 0; i < 1; i++, particle++) {
-                        particle->frame += 1.0f;
+                        particle->frame += elapsed;
                         particle->alpha = particle->peak_alpha * sinf(0.07853982f * particle->frame);
                         particle->x = base_info[0] - 16;
                         particle->y = base_info[1] - 12;
@@ -6940,10 +6973,12 @@ void CMenuEffect::Step() {
                     int ended = 0;
 
                     for (i = 0; i < info_num; i++, particle++) {
-                        particle->frame++;
+                        const int authored_frame = AdvanceMenuEffectFrame(particle->frame, elapsed);
+                        const bool sixth_frame = authored_frame != 0 && authored_frame % 6 == 0;
+                        const bool twelfth_frame = sixth_frame && authored_frame % 12 == 0;
 
                         if (particle->frame > 26.0f) {
-                            particle->piece_alpha -= 2.0f;
+                            particle->piece_alpha -= 2.0f * std::min(elapsed, particle->frame - 26.0f);
                         }
 
                         if (particle->piece_alpha < 0.0f) {
@@ -6952,10 +6987,10 @@ void CMenuEffect::Step() {
                         }
 
                         if (particle->y <= mgScreenHeight && particle->x <= mgScreenWidth) {
-                            particle->x += particle->piece_vx;
-                            particle->y += particle->piece_vy;
+                            particle->x += particle->piece_vx * elapsed;
+                            particle->y += particle->piece_vy * elapsed;
 
-                            if (static_cast<int>(particle->frame) % 6 == 0) {
+                            if (sixth_frame) {
                                 particle->piece_vx *= particle->damping;
                                 particle->piece_vy += particle->piece_gravity;
                             }
@@ -6983,20 +7018,20 @@ void CMenuEffect::Step() {
                             }
 
                             if (particle->floor_y < base_info[1]) {
-                                if (static_cast<int>(particle->frame) % 6 == 0) {
+                                if (sixth_frame) {
                                     particle->piece_gravity += 1.0f;
                                 }
-                            } else if (static_cast<int>(particle->frame) % 12 == 0) {
+                            } else if (twelfth_frame) {
                                 particle->piece_gravity += 1.0f;
                             }
 
-                            if (static_cast<int>(particle->frame) % 12 == 0) {
+                            if (twelfth_frame) {
                                 particle->piece_gravity += 1.0f;
                             }
                         }
                     }
 
-                    if (ended >= 48 && counter > 90) {
+                    if (ended >= 48 && counter >= 91.0f) {
                         type = MENU_EFFECT_TYPE_SPECTOL_GATHER;
                         PresetInfoAll(false);
                         tex = MenuPosData->icon_effect_tex;
@@ -7007,11 +7042,12 @@ void CMenuEffect::Step() {
                 }
                 case MENU_EFFECT_TYPE_SPECTOL_GATHER: {
                     int gathered = 0;
+                    const float converge = 1.0f - std::pow(8.0f / 9.0f, elapsed);
 
                     for (i = 0; i < info_num - 1; i++, particle++) {
-                        particle->frame += 1.0f;
-                        particle->x += (base_info[4] - particle->x) / 9.0f;
-                        particle->y += (base_info[5] - particle->y) / 9.0f;
+                        particle->frame += elapsed;
+                        particle->x = std::lerp(particle->x, static_cast<float>(base_info[4]), converge);
+                        particle->y = std::lerp(particle->y, static_cast<float>(base_info[5]), converge);
                         int fade = {};
 
                         if (abs(static_cast<int>(particle->x - base_info[4])) < 9 && abs(static_cast<int>(particle->y - base_info[5])) < 9) {
@@ -7024,7 +7060,7 @@ void CMenuEffect::Step() {
                             done = false;
                         }
 
-                        particle->piece_alpha += fade;
+                        particle->piece_alpha += fade * elapsed;
 
                         if (particle->piece_alpha < 0.0f) {
                             particle->piece_alpha = 0.0f;
@@ -7035,17 +7071,17 @@ void CMenuEffect::Step() {
                         }
                     }
 
-                    particle->frame++;
+                    const int authored_frame = AdvanceMenuEffectFrame(particle->frame, elapsed);
                     particle->x = base_info[4] - particle->ring_size;
                     particle->y = base_info[5] - particle->ring_size;
 
                     if (gathered < info_num * 14 / 15) {
-                        particle->ring_size += 2.0f;
+                        particle->ring_size += 2.0f * elapsed;
 
                         if (!(particle->ring_size < 30.0f)) {
                             particle->ring_size = 30.0f;
                         }
-                    } else if (static_cast<int>(particle->frame) % 2 == 0) {
+                    } else if (authored_frame != 0 && authored_frame % 2 == 0) {
                         particle->shrinking = 1.0f;
                         particle->ring_size -= 1.0f;
 
@@ -7068,7 +7104,7 @@ void CMenuEffect::Step() {
                 end = true;
             }
 
-            counter++;
+            counter += elapsed;
         }
     }
 }
@@ -7661,24 +7697,19 @@ void MenuReloadCLUT(int index) {
 }
 
 void DrawMenuFillBox(int alpha, int red, int green, int blue) {
-    if (!menuworld::FillWithBackdrop()) {
-        DrawMenuFillBox(0.0f, 0.0f, mgScreenWidth, mgScreenHeight, alpha, red, green, blue);
-    }
+    DrawMenuFillBox(0.0f, 0.0f, mgScreenWidth, mgScreenHeight, alpha, red, green, blue);
 }
 
 void MenuMainFrameModeSet(int mode, int restart) {
-    MainFrameModeSetCore(menuworld::FrameMode(mode), restart);
+    MainFrameModeSetCore(mode, restart);
 }
 
 void MenuMainFrameStep() {
     MainFrameStepCore();
-    menuworld::FrameStepped();
 }
 
 void MenuMainFrameImgDraw(int &tex_block) {
-    if (!menuworld::DrawOrbPicture()) {
-        MainFrameImageDrawCore(tex_block);
-    }
+    MainFrameImageDrawCore(tex_block);
 }
 
 void DrawMenuWakuRect(mgCTexture *texture, mgRect<float> rect, mgRect<int> uv,
@@ -7780,13 +7811,12 @@ int MenuCapture(int block, mgCMemory *stack, int draw) {
     mgEndFrame(nullptr);
     mgBeginFrame(nullptr);
 
-    const gfx::TextureHandle source = menuworld::TakeMenuGrab();
     if (MenuFrameTex != nullptr) {
         // Frame target: the window's sides past the logical frame are copied in and carried by the full-frame draw.
         const gfx::TextureHandle target = mgPortRenderTarget(MenuFrameTex, true);
         // Registered before the copy: until a target exists under its TBP0 the texture binds its stack image.
         // Linear at 2:1 samples each 2x2 block's midpoint, which is the box filter retail ran on the CPU.
-        gfx::BlitTexture(source, gfx::Rect{.x = 0, .y = 0, .w = mgScreenWidth, .h = mgScreenHeight}, target,
+        gfx::BlitTexture(gfx::kPreviousFrame, gfx::Rect{.x = 0, .y = 0, .w = mgScreenWidth, .h = mgScreenHeight}, target,
                          gfx::Rect{.x = 0, .y = 0, .w = half_w, .h = half_h}, gfx::Filter::Linear);
     }
 
@@ -8170,19 +8200,27 @@ void CMenuPosDataForm::MenuFormDraw(int &state) {
     if (MenuCommonInfo != nullptr && MenuCommonInfo->now_mode == MENU_MODE_CHARA_CHANGE) {
         MenuAlignCharacterSlot(*this);
     }
+    const bool invention_menu = CMenuInventPt != nullptr && MenuCommonInfo != nullptr &&
+        (MenuCommonInfo->now_mode == MENU_MODE_INVENT || MenuCommonInfo->now_mode == MENU_MODE_INVENT_DIRECT);
+    const bool idea_board = invention_menu &&
+        (this == CMenuInventPt->neta_board_form || this == CMenuInventPt->neta_memo_form);
+    if (idea_board && CMenuInventPt->mode == MENU_ASK_MODE_CREATE &&
+        CMenuInventPt->step == INVENT_CREATE_STEP_SHOW) {
+        return;
+    }
     // Retail parks unused panels outside its screen (SPECHECK at x=-260, the item description at
     // x=570, the invention card list at x=-262), which a wider window would show at its sides. A
     // part form wholly outside it is hidden; one with retail's sliver inside, the card list and a
     // parked message window (CDC2Mes::DrawMsg) draw clipped to it. A form that overlaps the
     // screen draws whole, so slides still cross the sides.
     const FormPlace place = PlaceForm(*this);
-    if (place == FormPlace::Outside || menuworld::HidesForm(*this)) {
+    if (place == FormPlace::Outside) {
         return;
     }
     // An item the mouse carries is drawn at the pointer, unmoved by the spread panels.
     float held_x = 0.0f;
     float held_y = 0.0f;
-    if (menuworld::ItemBackdrop() && this == MenuCommonInfo->cursor_form && MenuMouseHeldItemAt(held_x, held_y)) {
+    if (menuworld::ItemPage() && this == MenuCommonInfo->cursor_form && MenuMouseHeldItemAt(held_x, held_y)) {
         float tip_x = 0.0f;
         float tip_y = 0.0f;
         GetPutPosXY(const_cast<char *>("cursor0"), tip_x, tip_y);
@@ -8207,15 +8245,15 @@ void CMenuPosDataForm::MenuFormDraw(int &state) {
     if (const auto spread = menuworld::FormAnchor(*this)) {
         anchor.emplace(*spread);
     }
-    const mgPortScreenClipScope clip(place == FormPlace::Parked);
+    // Invention slides the idea board and its independent messages off the
+    // sides of the authored layout while showing a result.
+    const bool idea_text = invention_menu && (this == MenuMesForm[2] || this == MenuMesForm[7]);
+    const mgPortScreenClipScope clip(place == FormPlace::Parked || idea_board || idea_text);
     const CDC2Mes *const        saved_message = form_message;
     form_message = dtype == MENUFORM_DTYPE_MSGFORM && sub_no < std::size(MenuDCMsg) ? MenuDCMsg[sub_no] : nullptr;
     int draw_x = fptosi(x);
     int draw_y = fptosi(y);
-    {
-        const menuworld::CharacterFadeScope fade(*this);
-        MenuFormDraw(draw_x, draw_y, state);
-    }
+    MenuFormDraw(draw_x, draw_y, state);
     form_message = saved_message;
 }
 
@@ -8243,7 +8281,7 @@ void CentreItemTitle(CMenuPosDataForm &title) {
 // Retail moves the icons toward their resting places; the Item page keeps its title centred while it is open.
 int CMenuPosDataManage::StepMainMenuIconMove(int *icons, int select, int mode) {
     const int arrived = MoveMainMenuIconsCore(icons, select, mode);
-    if (select == MENU_MODE_ITEM && mode == kSelectedIconMove && menuworld::ItemBackdrop()) {
+    if (select == MENU_MODE_ITEM && mode == kSelectedIconMove && menuworld::ItemPage()) {
         if (CMenuPosDataForm *title = GetFormInfo(dc2::menu::MainIconName(MENU_MODE_ITEM).data()); title != nullptr) {
             CentreItemTitle(*title);
         }
@@ -8271,7 +8309,7 @@ void MenuCursorDraw(mgCTexture *texture, float *position, float rotation,
     const float c = std::cos(rotation);
     const float s = std::sin(rotation);
     // The Item page's hand always points the same way, whichever side of the spread it is on.
-    const bool mirrored = reverse != 0 && !menuworld::ItemBackdrop();
+    const bool mirrored = reverse != 0 && !menuworld::ItemPage();
     for (int i = 0; i < 4; ++i) {
         const float x = (i & 1 ? 40 : 0) * scale * (mirrored ? -1 : 1);
         const float y = (i & 2 ? 24 : 0) * scale;

@@ -1,3 +1,4 @@
+#include "platform/native_60.hpp"
 #include "common.h"
 
 #include <cstdio>
@@ -10,6 +11,7 @@
 #include "assets/data_registry.hpp"
 #include "charasetup.hpp"
 #include "dataread.hpp"
+#include "desktop_ui.hpp"
 #include "dngfloor.hpp"
 #include "dngmenu.hpp"
 #include "dynamicanime.hpp"
@@ -18,12 +20,14 @@
 #include "font.hpp"
 #include "gamedata.hpp"
 #include "gamepad.hpp"
+#include "gfx/gfx.hpp"
 #include "inventmn.hpp"
 #include "log/game_output.hpp"
 #include "mainloop.hpp"
 #include "map.hpp"
 #include "mapselect.hpp"
 #include "memcard.hpp"
+#include "menu_mouse.hpp"
 #include "memory/tracked_copy.hpp"
 #include "menu_world.hpp"
 #include "menuaqua.hpp"
@@ -44,7 +48,9 @@
 #include "mglib.hpp"
 #include "nameregi.hpp"
 #include "nowload.hpp"
+#include "options/screen.hpp"
 #include "pal_timing.hpp"
+#include "platform/config.hpp"
 #include "prespr.hpp"
 #include "render/texture_runtime.hpp"
 #include "savedata.hpp"
@@ -54,6 +60,7 @@
 #include "stubs/menumain.hpp"
 #include "sysmes.hpp"
 #include "text/bounded.hpp"
+#include "text/menu_label.hpp"
 #include "texture_source.hpp"
 #include "userdata.hpp"
 
@@ -894,7 +901,7 @@ void MenuMainImageDataEnter(int block) {
 }
 
 void SetMenuFrameRate(int value) {
-    mgFrameRate = value;
+    mgFrameRate = native60::FieldsPerFrame(value);
 }
 
 void SetMenuKeyCtrlEnv(int layout) {
@@ -1053,7 +1060,10 @@ void MenuMainDraw() {
         DrawMenuFillBox(0x80, 0, 0, 0);
         prim->offset_x = 0;
         prim->offset_y = 0;
-        menu_drawfunctbl[MenuCommonInfo->now_mode]();
+        {
+            const gfx::UiAnchorScope menu_layer({.layer = gfx::UiLayer::Menu});
+            menu_drawfunctbl[MenuCommonInfo->now_mode]();
+        }
 
         if (menu_debug_flag != 0) {
             MenuDebugModeDraw();
@@ -1253,6 +1263,7 @@ void MenuAreaBoardNameStep() {
         };
         names.name[0] = MenuAreaName;
         message = MenuDCMsg[1];
+        message->fuchi = ConfigGet().font_sharp ? FUCHI_SHADOW_BLACK : FUCHI_SHADOW_BLACK_WIDE;
         message->MakeMsg(0x32);
         message->SetMsgItemNo(names.name, 1);
         message->GetStrWidth(names.name[0]);
@@ -1714,8 +1725,76 @@ void CMenuInter::InitEnd() {
     MenuEtcInfo.tex = manager->GetTexture("mnmain", -1);
 }
 
+namespace {
+enum PauseDesktopRow { PausePcSettings, PauseQuit, PauseUpgrades, PauseDesktopRowCount };
+
+constexpr const char *kPauseDesktopLabels[][PauseDesktopRowCount] = {
+    {"PC Settings", "Quit to Desktop", "Upgrades"},
+    {"Options PC", "Quitter le jeu", "Améliorations"},
+    {"PC-Einstellungen", "Spiel beenden", "Verbesserungen"},
+    {"Opzioni PC", "Esci dal gioco", "Potenziamenti"},
+    {"Opciones de PC", "Salir del juego", "Mejoras"},
+};
+
+void DrawPauseDesktopRows(const CMenuInter &menu) {
+    if ((menu.step != MENU_INTER_STEP_SELECT && menu.step != MENU_INTER_STEP_MESSAGE) || menu.next_mode >= 0 ||
+        menu.RowCount() == menu.select_num) {
+        return;
+    }
+    const int language = LanguageCode >= LANG_ENGLISH && LanguageCode <= LANG_SPANISH ? LanguageCode - LANG_ENGLISH : 0;
+    ResetMenuScissor();
+    for (int i = menu.select_num; i < menu.RowCount(); ++i) {
+        const auto bounds = menu.RowBounds(i);
+        const char *label = kPauseDesktopLabels[language][i - menu.select_num];
+        const int shade = i == menu.select_no ? 148 : 128;
+        mgCDrawPrim prim;
+        SetSpriteEnv(&prim, MENU_SPRITE_ENV_TEXTURE);
+        prim.Begin(6);
+        prim.Color(shade, shade, shade, 128);
+        const bool drawn = dc2::text::DrawPauseMenuLabel(prim, label, bounds.x + 20, bounds.y + 20, bounds.w - 25);
+        prim.End();
+        if (!drawn) {
+            CFont font;
+            font.SetDrawSize(12, 19);
+            font.SetClearance(12, 19);
+            font.SetFuchi(FUCHI_SHADOW_BLACK);
+            font.SetColor(shade, shade, shade, 128);
+            font.DrawDirect(const_cast<char *>(label), static_cast<int>(bounds.x + 20), static_cast<int>(bounds.y + 2));
+        }
+    }
+}
+} // namespace
+
+int CMenuInter::RowCount() const {
+    return select_num + (desktop_ui::CanQuit() ? PauseDesktopRowCount : 0);
+}
+
+MenuMouseRect CMenuInter::RowBounds(int row) const {
+    if (row < 0 || row >= RowCount()) {
+        return {};
+    }
+    if (row < select_num) {
+        auto *form = MenuPosData->GetFormInfo(dc2::menu::MainIconName(mode_list[row]).data());
+        return form ? MenuMouseRect{.x = form->x - 20, .y = form->y - 4, .w = 190, .h = 30} : MenuMouseRect{};
+    }
+    return {.x = 36, .y = 338.0f + 31.0f * (row - select_num), .w = 177, .h = 28};
+}
+
 void CMenuInter::PushOk() {
-    int mode = mode_list[select_no];
+    if (select_no < 0 || select_no >= RowCount()) {
+        return;
+    }
+    if (select_no == select_num + PauseQuit) {
+        MenuSePlay(SYSTEM_SE_WINDOW);
+        desktop_ui::OpenQuit();
+        return;
+    }
+    if (select_no == select_num + PauseUpgrades) {
+        MenuSePlay(SYSTEM_SE_WINDOW);
+        desktop_ui::OpenUpgrades();
+        return;
+    }
+    int mode = select_no == select_num + PausePcSettings ? MENU_MODE_OPTION : mode_list[select_no];
     MenuCommonInfo->SetWakuType(-1);
     int show_message = false;
     int message_no = -1;
@@ -1868,11 +1947,17 @@ int CMenuInter::ReadBGTexture(int bg_no, int restart) {
 }
 
 int MenuInternSelectKey() {
+    if (desktop_ui::RunUpgrades(CMenuInterPt->step == MENU_INTER_STEP_SELECT && CMenuInterPt->next_mode < 0)) {
+        return 0;
+    }
+    if (desktop_ui::RunQuit(CMenuInterPt->step == MENU_INTER_STEP_SELECT && CMenuInterPt->next_mode < 0)) {
+        return 0;
+    }
+    const int old_select = CMenuInterPt->select_no;
     int  result = 0;
     int  select_key = MenuCommonInfo->CheckSelectKey();
     int  push = MenuCommonInfo->CheckPushButton();
-    int  old_select = CMenuInterPt->select_no;
-    char moved = false;
+    bool moved = old_select != CMenuInterPt->select_no;
 
     if (CMenuInterPt->step == MENU_INTER_STEP_MESSAGE) {
         select_key = 0;
@@ -1888,12 +1973,13 @@ int MenuInternSelectKey() {
         direction += 1;
     }
 
-    if (MenuKeySelectCheck(direction, &CMenuInterPt->select_no, nullptr, 0, CMenuInterPt->select_num, CMenuInterPt->select_num, MENU_CURSOR_LIMIT_WRAP) != 0 &&
+    const int row_count = CMenuInterPt->RowCount();
+    if (MenuKeySelectCheck(direction, &CMenuInterPt->select_no, nullptr, 0, row_count, row_count, MENU_CURSOR_LIMIT_WRAP) != 0 &&
         CMenuInterPt->step == MENU_INTER_STEP_SELECT) {
         moved = true;
         MenuSePlay(SYSTEM_SE_CURSOR);
-        CMenuInterPt->help_update = moved;
     }
+    CMenuInterPt->help_update |= moved;
 
     int *mode_list = CMenuInterPt->mode_list;
     int  closing = false;
@@ -1904,9 +1990,11 @@ int MenuInternSelectKey() {
 
     int mode = -1;
 
-    if (CMenuInterPt->select_no >= 0) {
-        mode = mode_list[CMenuInterPt->select_no];
+    const int selected = CMenuInterPt->select_no;
+    if (selected >= 0 && selected < CMenuInterPt->select_num) {
+        mode = mode_list[selected];
     }
+    const bool pc_settings = selected < row_count && selected == CMenuInterPt->select_num + PausePcSettings;
 
     int next_mode = CMenuInterPt->next_mode;
 
@@ -1918,16 +2006,13 @@ int MenuInternSelectKey() {
         MenuPosData->StepMainMenuIconMove(mode_list, mode, closing);
     }
 
-    CMenuPosDataForm *icon_form = MenuPosData->GetFormInfo(dc2::menu::MainIconName(mode).data());
-
     if (old_select != CMenuInterPt->select_no && abs(old_select - CMenuInterPt->select_no) > 1) {
         CMenuInterPt->cursor_jump = true;
     }
 
-    if (icon_form != nullptr) {
-        MovePoint pos = {0, 0};
-        pos.x = static_cast<int>(icon_form->x - 42.0f);
-        pos.y = static_cast<int>(icon_form->y);
+    const auto bounds = CMenuInterPt->RowBounds(selected);
+    if (bounds.w > 0) {
+        MovePoint pos = {static_cast<int>(bounds.x - 22), static_cast<int>(bounds.y + 4)};
         MenuCommonInfo->MenuPosStep(&pos.x, nullptr);
 
         if (CMenuInterPt->cursor_jump != 0) {
@@ -1939,8 +2024,7 @@ int MenuInternSelectKey() {
     MenuCommonInfo->SetWakuType(-1);
 
     if (CMenuInterPt->help_update != 0) {
-        if (CMenuInterPt->select_no >= 0) {
-            mode = mode_list[CMenuInterPt->select_no];
+        if (mode >= 0) {
             int message = mode + 10;
 
             if ((mode == MENU_MODE_INVENT && !HatumeiMenuOkFlag) || (mode == MENU_MODE_MANUAL && !ManualMenuOkFlag) ||
@@ -1985,8 +2069,8 @@ int MenuInternSelectKey() {
 
             break;
         default:
-            if (mode >= 0) {
-                CMenuInterPt->ReadBGTexture(mode, moved);
+            if (mode >= 0 || pc_settings) {
+                CMenuInterPt->ReadBGTexture(pc_settings ? MENU_MODE_OPTION : mode, moved);
                 next_mode = CMenuInterPt->next_mode;
 
                 if (next_mode >= 0 && CMenuInterPt->bg_read_step >= MENU_INTER_BG_READ_DONE) {
@@ -1996,6 +2080,9 @@ int MenuInternSelectKey() {
                         MenuMainStack_Next.Align64();
 
                         if (NextMenuInit(CMenuInterPt->next_mode, &MenuMainStack_Next, &MenuCommonInfo->tex_block[3]) != 0) {
+                            if (pc_settings && next_mode == MENU_MODE_OPTION) {
+                                options::OpenFromPause();
+                            }
                             if (CMenuInterPt->next_mode != MENU_MODE_DNG_TREE_MAP && CMenuInterPt->next_mode != MENU_MODE_WORLD_MOVE) {
                                 MenuSePlay(SYSTEM_SE_PAGE);
                             }
@@ -2028,9 +2115,13 @@ int MenuInternSelectKey() {
             }
 
             switch (push) {
-                case MENU_PUSH_BUTTON_DECIDE:
                 case MENU_PUSH_BUTTON_TRIANGLE:
                 case MENU_PUSH_BUTTON_SQUARE:
+                    if (mode >= 0) {
+                        CMenuInterPt->PushOk();
+                    }
+                    break;
+                case MENU_PUSH_BUTTON_DECIDE:
                     CMenuInterPt->PushOk();
                     break;
                 case MENU_PUSH_BUTTON_CANCEL:
@@ -2061,6 +2152,7 @@ int MenuInternSelectKey() {
 
 void MenuInternSelectDraw() {
     MenuPosData->FormDraw();
+    DrawPauseDesktopRows(*CMenuInterPt);
 
     if (MenuInterMesDrawFlag != 0 && MenuInterMes != nullptr) {
         mgTexManager.ReloadTexture(MenuArg.mes_tex_block, (sceVif1Packet *) nullptr);
@@ -2068,6 +2160,9 @@ void MenuInternSelectDraw() {
     }
 
     DrawMenuTopic();
+
+    desktop_ui::DrawQuit();
+    desktop_ui::DrawUpgrades();
 
     if (menu_debug_flag != 0) {
         DrawMenuFillBox(360.0f, 60.0f, static_cast<float>(mgScreenWidth - 360), 80.0f, 0x40, 0, 0, 0);
@@ -2798,7 +2893,5 @@ int MenuMainExit() {
 }
 
 void MenuWorldTrans() {
-    if (!menuworld::ViewMenuCharacter()) {
-        MenuWorldTransformCore();
-    }
+    MenuWorldTransformCore();
 }

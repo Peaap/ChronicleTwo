@@ -1,4 +1,5 @@
 #include "common.h"
+#include "asset_directory.hpp"
 #include "mw_runtime.h"
 
 #include <algorithm>
@@ -63,7 +64,10 @@
 #include "object/world/town_control.hpp"
 #include "pal_timing.hpp"
 #include "platform/arena.hpp"
+#include "platform/config.hpp"
+#include "platform/event_clock.hpp"
 #include "platform/game_loop_state.hpp"
+#include "platform/legacy_encoding.hpp"
 #include "platform/model_assets.hpp"
 #include "prespr.hpp"
 #include "quick_loadout.hpp"
@@ -76,6 +80,8 @@
 #include "swordeffect.hpp"
 #include "sysmes.hpp"
 #include "text/bounded.hpp"
+#include "text/lettering.hpp"
+#include "text/menu_label.hpp"
 #include "title.hpp"
 #include "userdata.hpp"
 
@@ -851,6 +857,94 @@ static short monster_load_id = -1;
  */
 CMenuChrCngMenu *ChrChangMenuPt;
 
+bool dc2::text::DrawCharacterFormLabel(mgCDrawPrim &prim, mgRect<float> put, const char *form_name,
+                                      const char *part_name) {
+    if (LanguageCode < LANG_JAPANESE || LanguageCode > LANG_SPANISH) {
+        return false;
+    }
+    constexpr LetteringStyle style = {
+        .typeface = dc2::font::Typeface::Menu, .rim = 0.9f, .shadow_x = 0.95f, .shadow_y = 1.1f,
+        .shadow_floor = 1.0f, .fill = 240.0f, .dark = {10.0f, 10.0f, 12.0f},
+    };
+    const std::string_view form(form_name), part(part_name);
+    constexpr std::string_view morph_form = "\x83\x82\x83\x93\x83\x58\x83\x5e\x81\x5b\x82\xd6\x82\xf1\x82\xb0";
+    constexpr std::string_view morph_stats = "\x83\x82\x83\x93\x83\x58\x83\x5e\x81\x5b\x83\x58\x83\x65\x81\x5b\x83\x5e\x83\x58";
+    if (form == morph_form || form == morph_stats) {
+        if (part == "\x82\xd6\x82\xf1\x82\xb0slu" || part == "\x8f\x6e\x97\xfbslu") {
+            return DrawGaugeGlyph(prim, put, '/');
+        }
+        constexpr std::string_view power[] = {"へんげパワー", "Monster Morph", "Monstromorphisme", "Monster-Morph",
+                                              "Mostrizzazione", "Monstruomorfosis"};
+        constexpr std::string_view experience[] = {"熟練度", "Experience", "Expérience", "Erfahrung", "Esperienza", "Experimentar"};
+        constexpr std::string_view morph_first[] = {"モンスターへんげ", "Monster", "Mutation en", "Monsterwandel",
+                                                    "Mutazione in", "Monstruo-"};
+        constexpr std::string_view morph_second[] = {"", "Transform", "monstre", "", "Mostro", "Morfosis"};
+        std::string_view label;
+        if (part == "\x82\xd6\x82\xf1\x82\xb0\x83\x70\x83\x8f\x81\x5b") {
+            label = power[LanguageCode];
+        } else if (part == "\x8f\x6e\x97\xfb\x93\x78") {
+            label = experience[LanguageCode];
+        } else if (part == morph_form) {
+            label = morph_first[LanguageCode];
+        } else if (part == "\x83\x82\x83\x93\x83\x58\x83\x5e\x81\x5b\x82\xd6\x82\xf1\x82\xb0\x32") {
+            label = morph_second[LanguageCode];
+        }
+        if (label.empty() || !HasLetteringGlyphs(style.typeface, label)) {
+            return false;
+        }
+        const float em = put.bottom * 0.93f;
+        return DrawLettering(prim, style, label, put.left + 0.5f, put.top + put.bottom * 0.79f,
+                             std::min(em, (put.right - 1.0f) / LetteringAdvance(style.typeface, label)),
+                             em, 1.0f, 1.0f);
+    }
+    if (form != "chr_bg") {
+        return false;
+    }
+    if (part == "slu0" || part == "slu1" || part == "slu2" || part == "sp_sl") {
+        return DrawGaugeGlyph(prim, put, '/');
+    }
+    if (!part.starts_with("fc") || part.size() < 7 ||
+        part.substr(3, 4) != "name" || part[2] < '0' || part[2] > '4') {
+        return false;
+    }
+    const auto suffix = part.substr(7);
+    if (suffix != "" && suffix != "sh" && suffix != "2" && suffix != "sh2") {
+        return false;
+    }
+
+    constexpr std::string_view names[][6] = {
+        {"ユリス", "Maximilian", "Maximilien", "Maximilian", "Maximilian", "Maximilian"},
+        {"モニカ", "Monica", "Monica", "Monica", "Monica", "Mónica"},
+        {"ライドポッド", "Ridepod", "Robomobil", "Ridepod", "Robomobile", "Ridepod"},
+        {"モンスターへんげ", "Monster Transform", "Mutation en monstre", "Monsterwandler",
+         "Mutazione in Mostro", "Monstruomorfosis"},
+    };
+    const auto index = part[2] - '0';
+    const bool npc = index == 4;
+    std::string npc_name;
+    std::string_view word;
+    if (npc) {
+        if (ChrChangMenuPt != nullptr && ChrChangMenuPt->face_chara >= 0) {
+            const char *name = GetNPCName(ChrChangMenuPt->face_chara);
+            if (name != nullptr) {
+                npc_name = legacy_encoding::ReadableText(name).value_or("");
+                word = npc_name;
+            }
+        }
+    } else {
+        word = names[index][LanguageCode];
+    }
+    if (word.empty() || !HasLetteringGlyphs(style.typeface, word)) {
+        return false;
+    }
+    const float em = put.bottom * 0.93f;
+    const float advance = LetteringAdvance(style.typeface, word);
+    const float x = put.left + (npc ? put.right * 0.5f : 0.5f);
+    return DrawLettering(prim, style, word, x, put.top + put.bottom * 0.79f,
+                         std::min(em, (put.right - 1.0f) / advance), em, 1.0f, 1.0f,
+                         npc ? LetteringAlign::InkCentre : LetteringAlign::Pen);
+}
+
 /**
  *
  * Non-zero after the party acquisition sound has played.
@@ -1178,7 +1272,7 @@ void CMenuChrCngMenu::EnterDataMenu(u_char *pack) {
         }
 
         for (i = 0; i < npc_data->ability_num; i++) {
-            form->SetNumber(tbl[i], npc_data->ability_cost[i]);
+            dc2::text::SetMenuValue(*form, tbl[i], npc_data->ability_cost[i], dc2::text::MenuValueStyle::ItemCount);
         }
 
         for (; i < CHR_CNG_NPC_COMMAND_NUM; i++) {
@@ -2616,6 +2710,7 @@ void CMenuChrCngMenu::CalcTex() {
     if (form == nullptr) {
         return;
     }
+    const float elapsed = event_clock::StepFraction();
 
     float *frame_top = GetMenuMainFrameLeftTopPos(0);
     int    x = static_cast<int>(frame_top[0] - 512.0f);
@@ -2662,7 +2757,7 @@ void CMenuChrCngMenu::CalcTex() {
         }
     }
 
-    cursor_wave += 0.0581776425f;
+    cursor_wave += 0.0581776425f * elapsed;
 
     if (!(cursor_wave < PI)) {
         cursor_wave -= TWO_PI;
@@ -2683,7 +2778,7 @@ void CMenuChrCngMenu::CalcTex() {
     if (star_fade == 0) {
         CalcMenuAdd(&star_alpha, 14.0f, 128.0f);
     } else if (star_fade == 1) {
-        star_angle += 0.06829549f;
+        star_angle += 0.06829549f * elapsed;
 
         if (CalcMenuAdd(&star_alpha, -14.0f, 0.0f)) {
             star_fade = 0;
@@ -2694,19 +2789,19 @@ void CMenuChrCngMenu::CalcTex() {
         CalcMenuAdd(&star_alpha, -28.0f, 0.0f);
     }
 
-    star_wave += 0.07853982f;
+    star_wave += 0.07853982f * elapsed;
 
     if (!(star_wave < TWO_PI)) {
         star_wave -= TWO_PI;
     }
 
-    star_pulse += 0.02617994f;
+    star_pulse += 0.02617994f * elapsed;
 
     if (!(star_pulse < TWO_PI)) {
         star_pulse -= TWO_PI;
     }
 
-    star_angle += 0.06283186f;
+    star_angle += 0.06283186f * elapsed;
 
     if (!(star_angle < PI)) {
         star_angle -= TWO_PI;
@@ -2719,6 +2814,8 @@ void CMenuChrCngMenu::CalcTex() {
     float center = 0.5f * star_size - 2.0f;
     float radius = 0.5625f * star_size;
     float angle = star_angle - 0.06981317f;
+    const bool emit = star_emit_time >= 1.0f;
+    star_emit_time += elapsed - (emit ? 1.0f : 0.0f);
 
     for (int half = 0; half < 2; half++) {
         int spawn = 2;
@@ -2727,9 +2824,9 @@ void CMenuChrCngMenu::CalcTex() {
             CHR_CNG_STAR *star = &this->star[i];
 
             if (0.0f < star->alpha) {
-                star->alpha -= 1.7f;
-                star->life -= 1.0f;
-            } else if ((0 < spawn && mode != MENU_ASK_MODE_CLOSE) || star_spawn) {
+                star->alpha -= 1.7f * elapsed;
+                star->life -= elapsed;
+            } else if (emit && ((0 < spawn && mode != MENU_ASK_MODE_CLOSE) || star_spawn)) {
                 star->life = 30.0f + GetRandF(8.0f);
                 float spread = radius * (0.95f + 0.1f * sinf(GetRandF(TWO_PI)));
                 star->x = center + spread * cosf(angle);
@@ -2739,7 +2836,7 @@ void CMenuChrCngMenu::CalcTex() {
             }
 
             if (mode == MENU_ASK_MODE_CLOSE || star_stop_wait > 0) {
-                star->alpha -= 14.0f;
+                star->alpha -= 14.0f * elapsed;
             }
         }
 
@@ -2747,7 +2844,7 @@ void CMenuChrCngMenu::CalcTex() {
     }
 
     if (star_stop_wait > 0) {
-        star_stop_wait--;
+        star_stop_wait = std::max(0.0f, star_stop_wait - elapsed);
     }
 
     if (npc_mes_form != nullptr && 0 < npc_no) {
@@ -2773,8 +2870,8 @@ void CMenuChrCngMenu::CalcTex() {
         SetMessagePositionNPCForm(npc_mes_form, MenuDCMsg[3]);
 
         if (party_info != nullptr && npc_data != nullptr) {
-            form->SetNumber("sp_n", party_info->point);
-            form->SetNumber("sp_m", npc_data->max_npc_point);
+            dc2::text::SetMenuValue(*form, "sp_n", party_info->point, dc2::text::MenuValueStyle::ItemCount);
+            dc2::text::SetMenuValue(*form, "sp_m", npc_data->max_npc_point, dc2::text::MenuValueStyle::ItemCount);
 
             if (point_gauge_part != nullptr) {
                 float rate = 0.0f;
@@ -3083,8 +3180,8 @@ void CMenuChrCngMenu::UpdataLife() {
     gauge[USER_CHARA_ROBO] = &MenuUserParam.robo->hp;
 
     do {
-        form->SetNumber(partt[i][0], GetDispVolumeForFloat(gauge[i]->now));
-        form->SetNumber(partt[i][1], fptosi(gauge[i]->max));
+        dc2::text::SetMenuValue(*form, partt[i][0], GetDispVolumeForFloat(gauge[i]->now), dc2::text::MenuValueStyle::ItemCount);
+        dc2::text::SetMenuValue(*form, partt[i][1], fptosi(gauge[i]->max), dc2::text::MenuValueStyle::ItemCount);
 
         if (gauge_part[i] != nullptr && gauge[i] != nullptr) {
             gauge_part[i]->w = GetDispVolumeForFloat(66.0f * gauge[i]->GetRate());
@@ -3784,10 +3881,19 @@ int MonsterEffectEnter(CScene *scene, u_long128 *buffer, int tex_block) {
     return 1;
 }
 
+static void StepMonsterPreview(CActionChara &model, bool authored_update) {
+    if (native60::Enabled()) {
+        const native60::ScopedSimulationScale half_speed(0.5f);
+        model.Step();
+    } else if (authored_update) {
+        model.Step();
+    }
+}
+
 int CMenuMosSelect::CheckLoadBGMonster() {
     switch (load_phase) {
         case MOS_SELECT_LOAD_WAIT: {
-            load_wait = load_wait - 1;
+            load_wait -= event_clock::StepFraction();
 
             if (load_wait > 0) {
                 break;
@@ -3888,9 +3994,9 @@ int CMenuMosSelect::CheckLoadBGMonster() {
     monster->GetPosition(model_pos);
 
     if (model_side == 0) {
-        model_pos[0] += (16.0f - model_pos[0]) / 4.0f;
+        CalcMenu1(16.0f, &model_pos[0], 4.0f, 0.0f, 0);
     } else if (model_side == 1) {
-        model_pos[0] += (-15.0f - model_pos[0]) / 4.0f;
+        CalcMenu1(-15.0f, &model_pos[0], 4.0f, 0.0f, 0);
     }
 
     monster->SetPosition(model_pos);
@@ -3899,10 +4005,7 @@ int CMenuMosSelect::CheckLoadBGMonster() {
         monster->Show(1, 1);
     }
 
-    if (skip_draw) {
-        monster->Step();
-    }
-
+    StepMonsterPreview(*monster, skip_draw);
     skip_draw ^= 1;
     return 0;
 }
@@ -4520,7 +4623,8 @@ int CMenuMosSelect::KeyStep() {
                             break;
                         }
                         case MOS_SELECT_STEP_CLASS_EFFECT: {
-                            change_wait++;
+                            const float elapsed = event_clock::StepFraction();
+                            change_wait += elapsed;
 
                             if (ReadBGSync() == 0 && !effect_show) {
                                 auto &inputs = MonsterClassChangeInputs();
@@ -4549,13 +4653,14 @@ int CMenuMosSelect::KeyStep() {
                             }
 
                             if (effect_show) {
-                                effect_frame++;
+                                const float before = effect_frame;
+                                effect_frame += elapsed;
 
                                 if (effect_frame >= 20) {
                                     effect.Step();
                                 }
 
-                                if (effect_frame == 10) {
+                                if (before < 10.0f && effect_frame >= 10.0f) {
                                     load_phase = MOS_SELECT_LOAD_WAIT;
                                     select_badge->class_level++;
                                     select_badge->monster_id = level_monster[select_monster_save];
@@ -4571,7 +4676,7 @@ int CMenuMosSelect::KeyStep() {
 
                             effect.GetNowFrame(nullptr);
 
-                            if (change_wait > PAL_TIMING(900, 1080) || (effect_show && effect.CheckMotionEnd(nullptr))) {
+                            if (change_wait >= PAL_TIMING(901, 1081) || (effect_show && effect.CheckMotionEnd(nullptr))) {
                                 effect_show = false;
                                 effect.Initialize(nullptr);
                                 step = MOS_SELECT_STEP_CLASS_DONE;
@@ -5005,11 +5110,11 @@ void MenuMonsterBoxDraw() {
     }
 
     if (MenuMosSelectPtr->info_win_show) {
-        MenuMosSelectPtr->info_win.Step();
+        MenuMosSelectPtr->info_win.Step(event_clock::StepFraction());
         MenuMosSelectPtr->info_win.DrawMesWin();
     }
 
-    if (MenuMosSelectPtr->effect_show && MenuMosSelectPtr->effect_frame > 20) {
+    if (MenuMosSelectPtr->effect_show && MenuMosSelectPtr->effect_frame >= 21.0f) {
         tex_manager->ReloadTexture(MenuMosSelectPtr->tex_block[2], (sceVif1Packet *) nullptr);
         CActionChara *effect = &MenuMosSelectPtr->effect;
         effect->DrawDirect();
@@ -6594,7 +6699,7 @@ int CMenuCostumeSel::KeyStep() {
 
     switch (mode) {
         case 1:
-            if (fade_end && load_wait > 15 && MenuCosutumeLoadPhase >= 4) {
+            if (fade_end && load_wait >= 16.0f && MenuCosutumeLoadPhase >= 4) {
                 MenuCommonInfo->key_enable = 1;
                 mode = 0;
                 step = -1;
@@ -6870,10 +6975,10 @@ int CMenuCostumeSel::KeyStep() {
 
             break;
         case 3:
-            load_wait++;
+            load_wait += event_clock::StepFraction();
             model->Step();
 
-            if (load_wait > 15) {
+            if (load_wait >= 16.0f) {
                 MenuCosutumeLoadPhase++;
                 model->Show(1, 1);
             }
@@ -6884,7 +6989,7 @@ int CMenuCostumeSel::KeyStep() {
             break;
     }
 
-    tile_scroll += 0.5f;
+    tile_scroll += 0.5f * event_clock::StepFraction();
 
     if (0.0f <= tile_scroll) {
         tile_scroll = -256.0f;
@@ -6945,7 +7050,59 @@ void CMenuCostumeSel::Draw() {
     mgCDrawPrim *prim = GetMenuPrim();
     DrawMenuTilePattern(prim, tile_tex, tile_scroll, tile_scroll, mgRect<int>(0x100, 0, 0x100, 0x100), 0,
                         tilergba);
-    PrimQuad(prim, tile_tex, 24.0f, 24.0f, mgRect<int>(0, 0xEA, 0xC8, 0x16), 0x80, 0x80, 0x80, 0x80);
+    constexpr dc2::text::LetteringStyle costume_style = {
+        .typeface = dc2::font::Typeface::Menu, .rim = 0.7f, .shadow_x = 0.7f, .shadow_y = 0.95f,
+        .shadow_floor = 1.0f, .fill = 239.0f, .dark = {14.0f, 12.0f, 14.0f},
+    };
+    enum class CostumeCaption { Title, Hat, Clothes, Shoes, Confirm, NoChange };
+    constexpr std::string_view lines[][6] = {
+        {"コスチュームセレクト", "Select Costume", "Sélection de la tenue", "Kleidung wählen", "Seleziona Tenuta", "Seleccionar Traje"},
+        {"ぼうし", "Hat", "Chapeau", "Kopf", "Testa", "Gorro"},
+        {"服", "Clothes", "Habits", "Körper", "Corpo", "Ropa"},
+        {"くつ", "Shoes", "Chaussures", "Füße", "Scarpe", "Zapatos"},
+        {"決定", "OK", "OK", "O.K.", "OK", "ACEPTAR"},
+        {"着替えずスタート", "No Change", "Pas de changement", "Nicht ändern", "Nessun Cambiamento", "No cambiar"},
+    };
+    const auto draw_costume_caption = [&](CostumeCaption caption, float x, float y, mgRect<int> source) {
+        std::string_view word;
+        if (ConfigGet().font_sharp && LanguageCode >= LANG_JAPANESE && LanguageCode <= LANG_SPANISH) {
+            word = lines[static_cast<int>(caption)][LanguageCode];
+        }
+        if (!dc2::text::HasLetteringGlyphs(costume_style.typeface, word)) {
+            PrimQuad(prim, x, y, source);
+            return;
+        }
+        const float advance = dc2::text::LetteringAdvance(costume_style.typeface, word);
+        constexpr float em = 18.0f;
+        if (caption == CostumeCaption::Title) {
+            dc2::text::DrawLettering(*prim, costume_style, word, x, y + 17.0f,
+                                    std::min(em, 195.0f / advance), em, 1.0f, 1.0f);
+            return;
+        }
+        const int width = caption == CostumeCaption::Confirm ? 89 : source.right;
+        const mgRect<int> ink(2, 2, width - 5, 22);
+        const int right = ink.left + ink.right;
+        const int bottom = ink.top + ink.bottom;
+        const auto draw = [&](int left, int top, int w, int h, bool fill = false) {
+            PrimQuad_f_(prim, {x + left, y + top, static_cast<float>(w), static_cast<float>(h)},
+                        fill ? mgRect_i_{source.left + width / 2, source.top + 22, 1, 1}
+                             : mgRect_i_{source.left + left, source.top + top, w, h});
+        };
+        draw(0, 0, source.right, ink.top);
+        draw(0, ink.top, ink.left, ink.bottom);
+        draw(right, ink.top, source.right - right, ink.bottom);
+        draw(0, bottom, source.right, source.bottom - bottom);
+        draw(ink.left, ink.top, ink.right, ink.bottom, true);
+        dc2::text::DrawLettering(*prim, costume_style, word, x + width * 0.5f, y + 18.0f,
+                                std::min(em, (width - 6.0f) / advance), em, 1.0f, 1.0f,
+                                dc2::text::LetteringAlign::InkCentre);
+    };
+    SetSpriteEnv(prim, MENU_SPRITE_ENV_TEXTURE);
+    prim->Begin(MG_PRIM_SPRITE);
+    prim->Texture(tile_tex);
+    prim->Color(0x80, 0x80, 0x80, 0x80);
+    draw_costume_caption(CostumeCaption::Title, 24.0f, 24.0f, mgRect<int>(0, 0xEA, 0xC8, 0x16));
+    prim->End();
 
     if (MenuCosutumeLoadPhase == 4) {
         tex_manager->ReloadTexture(tex_block[3], (sceVif1Packet *) nullptr);
@@ -6967,8 +7124,9 @@ void CMenuCostumeSel::Draw() {
 
     for (i = 0; i < COSTUME_LIST_NUM; i++) {
         int line_y = y + 0x1E;
+        const auto caption = static_cast<CostumeCaption>(static_cast<int>(CostumeCaption::Hat) + i);
         prim->Color(0, 0, 0, 0x30);
-        PrimQuad(prim, 50.0f, static_cast<float>(y + 4), label_rect);
+        draw_costume_caption(caption, 50.0f, static_cast<float>(y + 4), label_rect);
         PrimQuad(prim, 74.0f, static_cast<float>(line_y + 4), line_rect);
         float wave = 6.0f * sinf(line_wave[i]);
         wave = wave < 0.0f ? -wave : wave;
@@ -6987,7 +7145,7 @@ void CMenuCostumeSel::Draw() {
             prim->Color(0x80, 0x80, 0x80, 0x80);
         }
 
-        PrimQuad(prim, 46.0f, static_cast<float>(y), label_rect);
+        draw_costume_caption(caption, 46.0f, static_cast<float>(y), label_rect);
         PrimQuad(prim, 70.0f, static_cast<float>(line_y), line_rect);
         PrimQuad(prim, left_x, arrow_y, left_rect);
         PrimQuad(prim, right_x, arrow_y, right_rect);
@@ -7000,7 +7158,7 @@ void CMenuCostumeSel::Draw() {
 
     if (mode == MENU_ASK_MODE_NONE && (step == 0 || step == 3)) {
         prim->Color(0, 0, 0, 0x30);
-        PrimQuad(prim, 116.0f, static_cast<float>(chara_y + 4), chara_rect);
+        draw_costume_caption(CostumeCaption::Confirm, 116.0f, static_cast<float>(chara_y + 4), chara_rect);
 
         if (select == 3) {
             prim->Color(0xA4, 0xA4, 0xA4, 0x80);
@@ -7008,12 +7166,12 @@ void CMenuCostumeSel::Draw() {
             prim->Color(0x80, 0x80, 0x80, 0x80);
         }
 
-        PrimQuad(prim, 112.0f, static_cast<float>(chara_y), chara_rect);
+        draw_costume_caption(CostumeCaption::Confirm, 112.0f, static_cast<float>(chara_y), chara_rect);
 
         if (chara == USER_CHARA_MONICA) {
             mgRect<int> exit_rect(0, 0x9C, 0xAA, 0x1A);
             prim->Color(0, 0, 0, 0x30);
-            PrimQuad(prim, 78.0f, static_cast<float>(exit_y + 4), exit_rect);
+            draw_costume_caption(CostumeCaption::NoChange, 78.0f, static_cast<float>(exit_y + 4), exit_rect);
 
             if (select == 4) {
                 prim->Color(0xA4, 0xA4, 0xA4, 0x80);
@@ -7021,7 +7179,7 @@ void CMenuCostumeSel::Draw() {
                 prim->Color(0x80, 0x80, 0x80, 0x80);
             }
 
-            PrimQuad(prim, 74.0f, static_cast<float>(exit_y), exit_rect);
+            draw_costume_caption(CostumeCaption::NoChange, 74.0f, static_cast<float>(exit_y), exit_rect);
         }
     }
 
@@ -7483,24 +7641,48 @@ void CMosBookMenu::Draw() {
     prim->Begin(MG_PRIM_SPRITE);
     prim->Color(0x80, 0x80, 0x80, 0x80);
     prim->Texture(Tex_MBook);
-    PrimQuad(prim, 18.0f, 16.0f, mgRect<int>(0, 0, 0xA8, 0x16));
+    enum class Caption { Title, Reward, Weakness, Effective, Ineffective, Items, Habitat, Defeated };
+    constexpr std::string_view captions[][6] = {
+        {"モンスターメモ", "Monster Notes", "Cahier des monstres", "Monster-Notizen", "Blocchetto Mostri", "Notas sobre monstruos"},
+        {"もらえるABS/お金", "ABS/Gilda", "PA/Gilda", "ANS/Gilda", "ASS./Gilda", "ABS/Gildas"},
+        {"弱点", "Weaknesses", "Points faibles", "Schwächen", "Vulnerabilità", "Debilidades"},
+        {"きく武器", "Effective Weapons", "Armes efficaces", "Wirksame Waffen", "Armi Efficaci", "Armas eficaces"},
+        {"きかない武器", "Ineffective Weapons", "Armes inefficaces", "Wirkungslose Waffen", "Armi Inefficaci", "Armas ineficaces"},
+        {"持っているアイテム", "Item Inventory", "Inventaire des objets", "Gegenst.-Inventar", "Oggetto Inventario", "Inventario Objetos"},
+        {"生息地", "Habitat", "Habitat", "Lebensraum", "Habitat", "Hábitat"},
+        {"倒した数", "Number Beaten", "Monstres battus", "Besiegt", "Totale Colpiti", "Vencidos"},
+    };
+    constexpr dc2::text::LetteringStyle style = {
+        .typeface = dc2::font::Typeface::Menu, .rim = 0.9f, .shadow_x = 0.9f, .shadow_y = 1.0f,
+        .shadow_floor = 1.0f, .fill = 240.0f, .dark = {15.0f, 13.0f, 15.0f},
+    };
+    const auto draw_caption = [&](Caption caption, float x, float y, int atlas_y, int width, int height) {
+        if (ConfigGet().font_sharp && LanguageCode >= LANG_JAPANESE && LanguageCode <= LANG_SPANISH) {
+            const auto word = captions[static_cast<int>(caption)][LanguageCode];
+            if (dc2::text::HasLetteringGlyphs(style.typeface, word)) {
+                const float em = height * 0.9f;
+                const float advance = dc2::text::LetteringAdvance(style.typeface, word);
+                if (dc2::text::DrawLettering(*prim, style, word, x, y + height * 0.79f,
+                                            std::min(em, (width - 1.0f) / advance), em, 1.0f, 1.0f)) {
+                    return;
+                }
+            }
+        }
+        PrimQuad(prim, x, y, mgRect<int>(0, atlas_y, width, height));
+    };
+    draw_caption(Caption::Title, 18.0f, 16.0f, 0, 0xA8, 0x16);
     int base_x = put_under_offset[0][0] + 0x16;
     int base_y = put_under_offset[0][1] + 0x47;
-    PrimQuad(prim, static_cast<float>(base_x), static_cast<float>(put_under_offset[0][1] + 0x47), mgRect<int>(0, 0x82, 0xB0, 0x12));
+    draw_caption(Caption::Reward, static_cast<float>(base_x), static_cast<float>(base_y), 0x82, 0xB0, 0x12);
     PrimQuad(prim, static_cast<float>(base_x + 0xB), static_cast<float>(base_y + 0x19), mgRect<int>(0xC, 0x2C, 0xC, 0x10));
     PrimQuad(prim, static_cast<float>(base_x + 0x5E), static_cast<float>(base_y + 0x15), mgRect<int>(0xC, 0x16, 0x14, 0x16));
-    PrimQuad(prim, static_cast<float>(put_under_offset[2][0] + 0x16),
-             static_cast<float>(put_under_offset[2][1] + 0x47), mgRect<int>(0, 0x94, 0xB0, 0x12));
-    PrimQuad(prim, static_cast<float>(put_under_offset[4][0] + 0x16),
-             static_cast<float>(put_under_offset[4][1] + 0x47), mgRect<int>(0, 0xA6, 0xB0, 0x12));
-    PrimQuad(prim, static_cast<float>(put_under_offset[6][0] + 0x16),
-             static_cast<float>(put_under_offset[6][1] + 0x47), mgRect<int>(0, 0xB8, 0xB0, 0x12));
-    PrimQuad(prim, static_cast<float>(put_under_offset[8][0] + 0x16),
-             static_cast<float>(put_under_offset[8][1] + 0x47), mgRect<int>(0, 0xCA, 0xB0, 0x12));
-    PrimQuad(prim, static_cast<float>(put_under_offset[10][0] + 0x16),
-             static_cast<float>(put_under_offset[10][1] + 0x47), mgRect<int>(0, 0xDC, 0xB0, 0x12));
-    PrimQuad(prim, static_cast<float>(put_under_offset[12][0] + 0x16),
-             static_cast<float>(put_under_offset[12][1] + 0x47), mgRect<int>(0, 0xEE, 0xB0, 0x12));
+    constexpr Caption body[] = {Caption::Weakness, Caption::Effective, Caption::Ineffective, Caption::Items,
+                                Caption::Habitat, Caption::Defeated};
+    for (int i = 0; i < static_cast<int>(std::size(body)); ++i) {
+        const auto &offset = put_under_offset[(i + 1) * 2];
+        draw_caption(body[i], static_cast<float>(offset[0] + 0x16), static_cast<float>(offset[1] + 0x47),
+                     0x94 + i * 0x12, 0xB0, 0x12);
+    }
     int icon_x = put_under_offset[4][0] + 0x1D;
     int strong_y = put_under_offset[4][1] + 0x5C;
 
@@ -7532,7 +7714,7 @@ void CMosBookMenu::Draw() {
     camera.GetPos(eye);
     mgSetViewMatrix(view, eye);
 
-    if (monster != nullptr && load_phase == 4 && show_wait > 0x10) {
+    if (monster != nullptr && load_phase == 4 && show_wait >= 17.0f) {
         mgRect<int> scissor(0x20, 0x69, 0xE8, 0x135);
         SetMenuScissor(scissor);
         tex_manager->ReloadTexture(tex_block_no, (sceVif1Packet *) nullptr);
@@ -7718,9 +7900,9 @@ int CMosBookMenu::KeyStep() {
 
             break;
         case 2:
-            this->load_wait += 1;
+            this->load_wait += event_clock::StepFraction();
 
-            if (this->load_wait >= MOS_BOOK_LOAD_DELAY) {
+            if (this->load_wait >= static_cast<float>(MOS_BOOK_LOAD_DELAY)) {
                 StartReadBG();
 
                 this->stack.stClearUsed();
@@ -7755,20 +7937,18 @@ int CMosBookMenu::KeyStep() {
         case 4:
             this->skip_draw ^= 1;
 
-            if (this->skip_draw != 0) {
-                this->monster->Step();
-            }
+            StepMonsterPreview(*this->monster, this->skip_draw);
 
-            this->show_wait += 1;
+            this->show_wait += event_clock::StepFraction();
 
-            if (this->show_wait > MOS_BOOK_SHOW_WAIT_MAX) {
+            if (this->show_wait > static_cast<float>(MOS_BOOK_SHOW_WAIT_MAX)) {
                 this->show_wait = MOS_BOOK_SHOW_WAIT_MAX;
             }
 
             break;
     }
 
-    this->bg_scroll += 0.5f;
+    this->bg_scroll += 0.5f * event_clock::StepFraction();
 
     if (0.0f <= this->bg_scroll) {
         this->bg_scroll -= 256.0f;
@@ -8111,7 +8291,7 @@ struct alignas(16) ChangeSpark {
     float vel[4]; /**< Per-frame movement. */
     float size;   /**< Screen sprite size before twinkling. */
     float phase;  /**< Twinkle phase in radians. */
-    int   age;    /**< Frames since the star spawned. */
+    float age;    /**< Authored steps since the star spawned. */
     int   life;   /**< Frames the star lives. */
 };
 
@@ -8119,8 +8299,8 @@ ChangeSpark change_sparks[kChangeSparkMax];
 int         change_spark_count = 0;
 bool        change_fx_pending = false;
 int         change_fx_loop = -1;
-int         change_fade_frames = 0;
-int         change_spark_frames = 0;
+float       change_fade_frames = 0.0f;
+float       change_spark_frames = 0.0f;
 
 // Maximum synchronous loading steps before normal menu pacing resumes.
 constexpr int kQuickChangeMaxSteps = 256;
@@ -8331,24 +8511,26 @@ void SpawnChangeSpark(CActionChara *chara) {
 /**
  * Moves and ages the stars, dropping those that have expired.
  */
-void StepChangeSparks() {
+void StepChangeSparks(float elapsed) {
     int kept = 0;
+    const float drag = std::pow(kChangeSparkDrag, elapsed);
+    const float horizontal_travel = (1.0f - drag) / (1.0f - kChangeSparkDrag);
 
     for (int i = 0; i < change_spark_count; i++) {
         ChangeSpark &spark = change_sparks[i];
-        spark.age++;
+        spark.age += elapsed;
 
         if (spark.age >= spark.life) {
             continue;
         }
 
-        spark.pos[0] += spark.vel[0];
-        spark.pos[1] += spark.vel[1];
-        spark.pos[2] += spark.vel[2];
-        spark.vel[0] *= kChangeSparkDrag;
-        spark.vel[2] *= kChangeSparkDrag;
-        // +y is up.
-        spark.vel[1] -= kChangeSparkGravity;
+        spark.pos[0] += spark.vel[0] * horizontal_travel;
+        // Integrate the legacy velocity-first movement across fractional steps.
+        spark.pos[1] += elapsed * (spark.vel[1] - 0.5f * kChangeSparkGravity * (elapsed - 1.0f));
+        spark.pos[2] += spark.vel[2] * horizontal_travel;
+        spark.vel[0] *= drag;
+        spark.vel[2] *= drag;
+        spark.vel[1] -= kChangeSparkGravity * elapsed;
         change_sparks[kept++] = spark;
     }
 
@@ -8376,9 +8558,9 @@ void DrawChangeSparks(const sceVu0FVECTOR base) {
 
     for (int i = 0; i < change_spark_count; i++) {
         ChangeSpark  &spark = change_sparks[i];
-        const float   t = static_cast<float>(spark.age) / static_cast<float>(spark.life);
+        const float   t = spark.age / static_cast<float>(spark.life);
         const float   envelope = t < 0.08f ? t / 0.08f : std::min(1.0f, 2.0f - 2.0f * t);
-        const float   twinkle = 0.75f + 0.25f * sinf(spark.phase + 0.9f * static_cast<float>(spark.age));
+        const float   twinkle = 0.75f + 0.25f * sinf(spark.phase + 0.9f * spark.age);
         const int     alpha = static_cast<int>(static_cast<float>(kChangeSparkAlpha) * envelope * twinkle);
         const float   size = spark.size * twinkle;
         int           top_left[4];
@@ -8542,20 +8724,24 @@ void PortStepQuickChangeEffect() {
         change_spark_count = 0;
     }
 
-    if (change_fade_frames > 0) {
+    const float elapsed = event_clock::StepFraction();
+    if (change_fade_frames > 0.0f) {
         // The falling half of one white pulse, reapplied every frame so a character set up again still gets it.
         CPalletAnime &fade = chara->pallet[ACTION_PALLET_MAX - 1];
         fade.SetAnim(0xFF, 0xFF, 0xFF, 1, kChangeFadeFrames * 2, 0);
         fade.elapsed = kChangeFadeFrames * 2 - change_fade_frames;
-        change_fade_frames--;
+        change_fade_frames = std::max(0.0f, change_fade_frames - elapsed);
     }
 
-    StepChangeSparks();
+    StepChangeSparks(elapsed);
 
-    if (change_spark_frames > 0) {
-        change_spark_frames--;
+    if (change_spark_frames > 0.0f) {
+        const float before = change_spark_frames;
+        change_spark_frames = std::max(0.0f, before - elapsed);
+        const int previous = static_cast<int>((kChangeSparkFrames - before) * kChangeSparksPerFrame);
+        const int emitted = static_cast<int>((kChangeSparkFrames - change_spark_frames) * kChangeSparksPerFrame);
 
-        for (int i = 0; i < kChangeSparksPerFrame; i++) {
+        for (int i = previous; i < emitted; ++i) {
             SpawnChangeSpark(chara);
         }
     }

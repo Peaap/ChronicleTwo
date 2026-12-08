@@ -4,6 +4,8 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
+#include <filesystem>
 #include <limits>
 #include <map>
 #include <string>
@@ -21,6 +23,50 @@ namespace {
 
 constexpr char32_t kReplacement = 0xFFFD;
 constexpr int      kShiftSteps = 4; // the text is drawn at a quarter-pixel pen; its baseline at a whole pixel
+
+const ttffont::Face *FallbackFace(const ttffont::Face &primary, char32_t ch) {
+#ifdef _WIN32
+    if (ch >= 0x2E80 && ch <= 0xFFEF) {
+        struct SystemFace {
+            ttffont::Face face;
+            explicit SystemFace(const wchar_t *filename) {
+                if (const char *windows = std::getenv("WINDIR")) {
+                    const auto path = std::filesystem::path(windows) / L"Fonts" / filename;
+                    std::error_code error;
+                    if (std::filesystem::is_regular_file(path, error)) {
+                        face.Load(path);
+                    }
+                }
+            }
+        };
+        if (ch >= 0xAC00 && ch <= 0xD7AF) {
+            static const SystemFace korean(L"malgun.ttf");
+            return korean.face.Loaded() ? &korean.face : nullptr;
+        }
+        static const SystemFace japanese(L"msgothic.ttc");
+        return japanese.face.Loaded() ? &japanese.face : nullptr;
+    }
+#endif
+    const auto *message = dc2::font::FaceOf(dc2::font::Typeface::Message);
+    return message != &primary ? message : nullptr;
+}
+
+bool GlyphAdvance(const ttffont::Face &face, char32_t ch, float &advance) {
+    if (face.GetAdvance(ch, advance)) {
+        return true;
+    }
+    const auto *fallback = FallbackFace(face, ch);
+    return fallback && fallback->GetAdvance(ch, advance);
+}
+
+bool RenderGlyphWithFallback(const ttffont::Face &face, char32_t ch, float em_x, float em_y, float shift_x,
+                             std::vector<unsigned char> &alpha, int &width, int &height, int &x, int &y) {
+    if (face.RenderGlyph(ch, em_x, em_y, shift_x, 0.0f, alpha, width, height, x, y)) {
+        return true;
+    }
+    const auto *fallback = FallbackFace(face, ch);
+    return fallback && fallback->RenderGlyph(ch, em_x, em_y, shift_x, 0.0f, alpha, width, height, x, y);
+}
 
 struct Image {
     gfx::TextureHandle texture = gfx::kNullTexture;
@@ -75,8 +121,13 @@ const Image *GetImage(const ttffont::Face &face, const ImageKey &key) {
         const float    fraction = std::min(static_cast<float>(kShiftSteps - 1) / kShiftSteps,
                                            std::floor((pen - whole) * kShiftSteps) / kShiftSteps);
         Glyph          glyph;
-        if (face.RenderGlyph(c, em_x, em_y, fraction, 0.0f, glyph.alpha, glyph.w, glyph.h, glyph.x0, glyph.y0) &&
-            glyph.w > 0 && glyph.h > 0) {
+        const bool drawn = RenderGlyphWithFallback(face, c, em_x, em_y, fraction, glyph.alpha, glyph.w, glyph.h, glyph.x0, glyph.y0);
+        if (!drawn && c != U' ' && c != U'\u00a0' && c != U'\u3000') {
+            // A partial label can change its meaning. Let the caller retain the full fallback instead.
+            cache.emplace(key, image);
+            return nullptr;
+        }
+        if (drawn && glyph.w > 0 && glyph.h > 0) {
             glyph.x0 += static_cast<int>(whole);
             left = std::min(left, glyph.x0);
             top = std::min(top, glyph.y0);
@@ -85,7 +136,7 @@ const Image *GetImage(const ttffont::Face &face, const ImageKey &key) {
             glyphs.push_back(std::move(glyph));
         }
         float advance = 0.0f;
-        face.GetAdvance(c, advance);
+        GlyphAdvance(face, c, advance);
         pen += advance * em_x;
     }
     if (glyphs.empty()) {
@@ -219,15 +270,35 @@ float LetteringAdvance(dc2::font::Typeface typeface, std::string_view text) {
     float                total = 0.0f;
     for (std::size_t at = 0; face && at < text.size();) {
         float advance = 0.0f;
-        if (face->GetAdvance(NextCharacter(text, at), advance)) {
+        if (GlyphAdvance(*face, NextCharacter(text, at), advance)) {
             total += advance;
         }
     }
     return total;
 }
 
+bool HasLetteringGlyphs(dc2::font::Typeface typeface, std::string_view text) {
+    const auto *face = dc2::font::FaceOf(typeface);
+    if (!face || text.empty()) {
+        return false;
+    }
+    for (std::size_t at = 0; at < text.size();) {
+        float advance = 0.0f;
+        if (!GlyphAdvance(*face, NextCharacter(text, at), advance)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool RenderLetteringGlyph(dc2::font::Typeface typeface, char32_t codepoint, float em_x, float em_y, float shift_x,
+                          std::vector<unsigned char> &alpha, int &width, int &height, int &x, int &y) {
+    const auto *face = dc2::font::FaceOf(typeface);
+    return face && RenderGlyphWithFallback(*face, codepoint, em_x, em_y, shift_x, alpha, width, height, x, y);
+}
+
 bool DrawLettering(mgCDrawPrim &prim, const LetteringStyle &style, std::string_view text, float x, float base_y,
-                   float em_x, float em_y, float texel_x, float texel_y, LetteringAlign align) {
+                   float em_x, float em_y, float texel_x, float texel_y, LetteringAlign align, float gs_z) {
     const ttffont::Face *face = dc2::font::FaceOf(style.typeface);
     if (!face || text.empty() || !(em_x > 0) || !(em_y > 0) || !(texel_x > 0) || !(texel_y > 0)) {
         return false;
@@ -235,7 +306,7 @@ bool DrawLettering(mgCDrawPrim &prim, const LetteringStyle &style, std::string_v
     const float pen_x = align == LetteringAlign::Pen ? x : x - LetteringAdvance(style.typeface, text) * em_x * texel_x / 2;
 
     const std::uint8_t  none[4] = {};
-    const gfx::Vertex2D origin = mgPortPrimVertex(prim, pen_x, base_y, 0, 0, 0, none);
+    const gfx::Vertex2D origin = mgPortPrimVertex(prim, pen_x, base_y, gs_z, 0, 0, none);
     const gfx::Vertex2D step = mgPortPrimVertex(prim, pen_x + 1, base_y + 1, 0, 0, 0, none);
     const auto          mapping = gfx::GetUiMapping(mgPortCurrentTarget());
     const float         px_x = (step.x - origin.x) * mapping.scale_x; // target pixels a logical pixel

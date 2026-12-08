@@ -6,6 +6,7 @@
 
 #include "gamepad.hpp"
 #include "mainloop.hpp"
+#include "desktop_ui.hpp"
 #include "menu_mouse.hpp"
 #include "menu_mouse_floor.hpp"
 #include "menu_mouse_item.hpp"
@@ -37,13 +38,13 @@ extern unsigned char MouseTitleHDD asm("MenuMouse_TitleHDD");
 
 namespace {
 void RootMouse() {
-    if (!MouseInter || !MenuPosData || MouseInter->step != MENU_INTER_STEP_SELECT || MouseInter->next_mode >= 0) {
+    if (!MouseInter || !MenuPosData || MouseInter->step != MENU_INTER_STEP_SELECT || MouseInter->next_mode >= 0 ||
+        desktop_ui::UpgradesOpen()) {
         return;
     }
     std::vector<MenuMouseRect> rows;
-    for (int i = 0; i < MouseInter->select_num; ++i) {
-        auto *form = MenuPosData->GetFormInfo(dc2::menu::MainIconName(MouseInter->mode_list[i]).data());
-        rows.push_back(form ? MenuMouseRect{.x = form->x - 20, .y = form->y - 4, .w = 190, .h = 30} : MenuMouseRect{});
+    for (int i = 0; i < MouseInter->RowCount(); ++i) {
+        rows.push_back(MouseInter->RowBounds(i));
     }
     const int selected = MenuMouseRows(rows, MouseInter->select_no);
     if (selected != MouseInter->select_no) {
@@ -142,12 +143,14 @@ void TitleMouse() {
         return;
     }
     if (MouseTitlePhase == TITLE_PHASE_MENU) {
-        const int     count = MouseTitleHDD ? 5 : 4;
-        MenuMouseRect rows[5]{};
-        for (int i = 0; i < count; ++i) {
-            rows[i] = {.x = (mgScreenWidth - 210) * 0.5f, .y = static_cast<float>((MouseTitleHDD ? 76 : 100) + 58 * i), .w = 210, .h = 54};
+        const TitleMenuLayout layout{.has_installer = MouseTitleHDD != 0, .has_quit = desktop_ui::CanQuit()};
+        MenuMouseRect rows[TitleMenuLayout::MaxRows]{};
+        for (int i = 0; i < layout.Rows(); ++i) {
+            rows[i] = {.x = static_cast<float>(layout.Left(mgScreenWidth)), .y = static_cast<float>(layout.Top(i)),
+                       .w = TitleMenuLayout::Width, .h = TitleMenuLayout::Height};
         }
-        const int selected = MenuMouseRows({rows, static_cast<std::size_t>(count)}, MouseTitle->select);
+        const int selected = MenuMouseRows({rows, static_cast<std::size_t>(layout.Rows())}, MouseTitle->select);
+        MenuMouseLanguageClicks();
         if (selected != MouseTitle->select) {
             MouseTitle->select = selected;
             MouseTitle->idle_count = 0;

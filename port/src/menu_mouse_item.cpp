@@ -15,7 +15,9 @@
 #include "menudraw.hpp"
 #include "menumain.hpp"
 #include "menusys.hpp"
+#include "object/menu/inventory_browser.hpp"
 #include "mglib.hpp"
+#include "object/menu/weapon_build_up_layout.hpp"
 #include "render/renderer.hpp"
 #include "snd_mngr.hpp"
 #include "userdata.hpp"
@@ -376,6 +378,48 @@ void Question(CMenuItemInfo &menu, CMenuKeyFunc &keys, const Take &take) {
     if (!take.pointing) {
         return;
     }
+    if (menu.mode == MENU_ASK_MODE_EXTEND && menu.ask_para.ask_mode == MENU_ITEM_EXTEND_BUILD_UP) {
+        // The planner stays centered while the underlying weapon and item panels spread.
+        const auto &sample = MenuMouseTake();
+        namespace plan = weapon_build_up::layout;
+        const bool click = (take.pressed & 1) != 0;
+        if (menu.step == plan::menu_step) {
+            const bool tree = MenuWeaponPlanShowsTree();
+            const auto &previous = tree ? plan::tree_left_button : plan::previous_stage_button;
+            const auto &next = tree ? plan::tree_right_button : plan::next_stage_button;
+            if (click && plan::close_button.Contains(sample.x, sample.y)) {
+                synthetic = PAD_CIRCLE;
+            } else if (click && plan::toggle_view_button.Contains(sample.x, sample.y)) {
+                synthetic = PAD_TRIANGLE;
+            } else if (click && previous.Contains(sample.x, sample.y)) {
+                synthetic = PAD_LEFT;
+            } else if (click && next.Contains(sample.x, sample.y)) {
+                synthetic = PAD_RIGHT;
+            } else if (tree) {
+                if (plan::tree_view.Contains(sample.x, sample.y)) {
+                    if (take.wheel != 0) {
+                        synthetic = take.wheel > 0 ? PAD_UP : PAD_DOWN;
+                    } else if (click) {
+                        MenuSelectWeaponPlanTreeNode(sample.x, sample.y);
+                    }
+                }
+            } else if (plan::targets.Contains(sample.x, sample.y)) {
+                if (take.wheel != 0) {
+                    synthetic = take.wheel > 0 ? PAD_UP : PAD_DOWN;
+                } else if (click) {
+                    const int row = static_cast<int>((sample.y - plan::targets.y) / plan::target_row_height);
+                    if (row < plan::visible_targets) {
+                        MenuSelectWeaponPlanTargetRow(row);
+                    }
+                }
+            }
+            return;
+        }
+        if (menu.step == 0 && click && plan::open_button.Contains(sample.x, sample.y)) {
+            synthetic = PAD_SQUARE;
+            return;
+        }
+    }
     auto *quantity = keys.how_much_form;
     if (quantity && quantity->draw_flag) {
         // The quantity board repositions its parts above or below the hand.
@@ -572,6 +616,11 @@ void MenuMouseUpdate(CMenuKeyFunc &keys) {
     }
     if (menu.mode != MENU_ASK_MODE_NONE) {
         Question(menu, keys, take);
+        return;
+    }
+    const auto &browser_pointer = MenuMouseTake();
+    if (inventory_browser::Mouse(menu, browser_pointer.x, browser_pointer.y, take.pressed, take.wheel, synthetic)) {
+        gesture.Reset();
         return;
     }
     if (menu.key_arg_no < 0 || menu.key_arg_no >= ITEM_MENU_PANEL_NUM || !keys.key_arg || !menu.item_board_form) {

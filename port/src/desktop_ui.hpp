@@ -1,0 +1,21 @@
+#pragma once
+
+namespace desktop_ui {
+// The title and pause menus open this dialog from their Quit to Desktop rows.
+bool CanQuit();
+void OpenQuit();
+bool RunQuit(bool enabled);
+void DrawQuit();
+// The pause menu opens the permanent-upgrade journal as a modal.
+void OpenUpgrades();
+bool UpgradesOpen();
+bool RunUpgrades(bool enabled);
+void DrawUpgrades();
+void StepUpgradeNotice(bool in_game);
+// Requests an orderly shutdown followed by a new Windows game process.
+void RequestRestart();
+bool RestartRequested();
+// Called with the real synchronous autosave result; never claims an unwritten save succeeded.
+void AutosaveCompleted(bool success);
+void DrawAutosave();
+} // namespace desktop_ui

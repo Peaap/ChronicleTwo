@@ -17,13 +17,15 @@ namespace options {
 namespace {
 
 // {0, 0} is the desktop size.
-constexpr std::array<DisplayModeSize, 6> kPresetSizes{
+constexpr std::array<DisplayModeSize, 8> kPresetSizes{
     {{.width = 0, .height = 0},
      {.width = 800, .height = 600},
      {.width = 1024, .height = 768},
      {.width = 1280, .height = 720},
      {.width = 1280, .height = 960},
-     {.width = 1920, .height = 1080}}
+     {.width = 1920, .height = 1080},
+     {.width = 2560, .height = 1440},
+     {.width = 3840, .height = 2160}}
 };
 
 std::vector<DisplayModeSize> g_sizes(kPresetSizes.begin(), kPresetSizes.end());
@@ -82,6 +84,75 @@ Row VSync() {
     row.step = [](Config &c, int) {
         c.present_mode = c.present_mode == ConfigPresentMode::Fifo ? ConfigPresentMode::Immediate : ConfigPresentMode::Fifo;
     };
+    return row;
+}
+
+Row GraphicsPreset() {
+    struct Preset {
+        const char *name;
+        int height;
+        int anisotropy;
+        bool shadows;
+        bool supersampling;
+        bool smooth_scaling;
+    };
+    static constexpr Preset presets[] = {
+        {"Original", 0, 0, true, false, false},
+        {"Performance", 480, 0, false, false, true},
+        {"Balanced", 0, 4, true, false, true},
+        {"High", 1440, 8, true, false, true},
+        {"Ultra", 2160, 16, true, false, true},
+    };
+    const auto current = [](const Config &c) {
+        return std::ranges::find_if(presets, [&](const Preset &p) {
+            return c.render_height == p.height && c.anisotropy == p.anisotropy &&
+                   c.shadows == p.shadows && c.supersampling == p.supersampling &&
+                   c.smooth_scaling == p.smooth_scaling;
+        });
+    };
+    Row row{.key = "graphics.preset", .label = "Graphics preset",
+            .help = "Sets resolution, edge smoothing, texture filtering,\nand shadows together. Each can also be set below."};
+    row.value = [current](const Config &c) {
+        const auto *p = current(c);
+        return std::string(p == std::end(presets) ? "Custom" : p->name);
+    };
+    row.step = [current](Config &c, int direction) {
+        const auto *old = current(c);
+        const int count = static_cast<int>(std::size(presets));
+        const int index = old == std::end(presets) ? 2 : static_cast<int>(old - std::begin(presets));
+        const auto &p = presets[old == std::end(presets) ? index : (index + direction + count) % count];
+        c.render_height = p.height;
+        c.anisotropy = p.anisotropy;
+        c.shadows = p.shadows;
+        c.supersampling = p.supersampling;
+        c.smooth_scaling = p.smooth_scaling;
+    };
+    return row;
+}
+
+Row RenderResolution() {
+    auto row = Number<&Config::render_height>("video.render_height", "Render resolution",
+        "Internal drawing resolution. Auto follows the window.\nHigher values cost more GPU time.", {0, 360, 480, 720, 900, 1080, 1440, 2160});
+    row.value = [](const Config &c) {
+        return c.render_height == 0 ? std::string("Auto") : std::format("{}p", c.render_height);
+    };
+    return row;
+}
+
+Row TextureFiltering() {
+    auto row = Number<&Config::anisotropy>("video.anisotropy", "Texture filtering",
+        "Anisotropic filtering sharpens angled surfaces.\nThe GPU limits the supported amount.", {0, 2, 4, 8, 16});
+    row.value = [](const Config &c) {
+        return c.anisotropy == 0 ? std::string("Original") : std::format("{}x AF", c.anisotropy);
+    };
+    return row;
+}
+
+Row HudScale() {
+    auto row = Number<&Config::hud_scale>("video.hud_scale", "HUD scale",
+        "Resizes the status bars, timers and minimap.\nMatch menus follows Menu scale.", {0, 0.5, 0.65, 0.75, 0.85, 1, 1.1, 1.25, 1.5}, 100, "%");
+    const auto value = row.value;
+    row.value = [value](const Config &c) { return c.hud_scale == 0.0f ? std::string("Match menus") : value(c); };
     return row;
 }
 
@@ -307,11 +378,18 @@ bool PcOnly(std::string_view key) {
         "video.aspect",
         "video.max_fps",
 #endif
-        "video.ray_traced_shadows",
-        "video.ray_traced_gi",
         "video.fullscreen",
         "video.width",
         "video.vsync",
+        "graphics.preset",
+        "video.render_height",
+        "video.supersampling",
+        "video.smooth_scaling",
+        "video.anisotropy",
+        "video.shadows",
+        "video.ray_traced_shadows",
+        "video.ray_traced_gi",
+        "video.render_thread",
         "audio.dualsense_speaker",
         "audio.controller_volume",
         "input.mouse_sensitivity",
@@ -327,18 +405,29 @@ bool PcOnly(std::string_view key) {
 
 std::vector<Page> MakePages() {
     std::vector<Page> pages{
-        {.name = "Display",  .rows = {
+        {.name = "Graphics", .rows = {
                                 Choice<&Config::fullscreen>("video.fullscreen", "Window mode", "Applies immediately. Fullscreen uses the desktop.", {"Windowed", "Fullscreen"}),
                                 Resolution(),
                                 VSync(),
                                 Number<&Config::max_fps>("video.max_fps", "Frame cap", "Limits display frames, not game speed.", {0, 30, 50, 60, 75, 90, 100, 120, 144, 165, 180, 240, 360}, 1, " FPS"),
-                                Choice<&Config::interpolation>("video.interpolation", "Interpolation", "Smooths display frames between game ticks.", {"Off", "On"}),
+                                Choice<&Config::interpolation>("video.interpolation", "Interpolation", "Smooths display frames between game ticks.\nDLSS keeps interpolation off.", {"Off", "On"}),
                                 Choice<&Config::aspect>("video.aspect", "Aspect ratio", "Auto fills the window. 4:3 adds black side bars.", {"Auto", "4:3"}),
-                                Number<&Config::ui_scale>("video.ui_scale", "UI scale", "Scales menus and HUD. Large values can crop the UI.\nUse Left to reduce the scale if it no longer fits.", {0.5, 0.65, 0.75, 0.85, 1, 1.1, 1.25, 1.5}, 100, "%"),
+                                Number<&Config::ui_scale>("video.ui_scale", "Menu scale", "Resizes menus and dialogue. PC Settings fits inside\nthe screen so all controls stay reachable.", {0.5, 0.65, 0.75, 0.85, 1, 1.1, 1.25, 1.5}, 100, "%"),
+                                HudScale(),
                                 Choice<&Config::font_sharp>("video.text_font", "Text font", "Sharp draws the letters as outlines, clear at any\n"
                                                                                             "resolution, each spaced by its own width.",
                                                             {"Original", "Sharp"}),
+                                Choice<&Config::show_fps>("video.show_fps", "Show FPS", "Shows the display and tick rates in a window.", {"Off", "On"}),
+                                GraphicsPreset(),
+                                RenderResolution(),
+                                Choice<&Config::supersampling>("video.supersampling", "Anti-aliasing", "Supersampling doubles the raster dimensions,\nup to 2160p, then filters back to the display.", {"Off", "Supersample"}),
+                                TextureFiltering(),
+                                Choice<&Config::shadows>("video.shadows", "Projected shadows", "Toggles the projected shadows in towns and dungeons.", {"Off", "On"}),
+                                Choice<&Config::smooth_scaling>("video.smooth_scaling", "Output scaling filter", "Filters the final image when render and display sizes differ.\nSupersampling always uses the smooth filter.", {"Sharp", "Smooth"}),
+                                Choice<&Config::render_thread>("video.render_thread", "Render thread", "Async queues graphics work separately.\nChanges take effect after restarting the game.", {"Off", "Lockstep", "Async"}),
+#ifdef _WIN32
                                 Choice<&Config::dlss>("video.dlss", "NVIDIA DLSS", "RTX and restart required. DLAA uses full resolution.\nQuality/Balanced/Performance skip GI on outlined actors.", {"Off", "Quality", "Balanced", "Performance", "DLAA"}),
+#endif
                                 Choice<&Config::ray_traced_shadows>("video.ray_traced_shadows", "Ray-traced ambient occlusion", "Adds contact darkening in towns and dungeons.\nRequires Vulkan ray queries and a game restart.", {"Off", "On"}),
                                 Choice<&Config::ray_traced_gi>("video.ray_traced_gi", "Ray-traced GI", "Denoised diffuse bounce lighting.\nRequires Vulkan ray queries and a game restart.", {"Off", "Low", "Medium", "High"}),
                                 Choice<&Config::ray_gi_auto_quality>("video.ray_gi_auto_quality", "Automatic GI quality", "Adapts GI quality up to the selected preset.\nRequires a game restart.", {"Off", "On"}),
@@ -350,7 +439,6 @@ std::vector<Page> MakePages() {
                                 Number<&ConfigRayGiStyle::bands, &Config::ray_gi_style>("video.ray_gi_bands", "GI brightness bands", "Sets the number of brightness steps in bounced light.", {2, 3, 4, 5, 6}),
                                 Number<&ConfigRayGiStyle::softness, &Config::ray_gi_style>("video.ray_gi_softness", "GI band softness", "Softens the transitions between brightness bands.", {0, 0.07, 0.15, 0.25, 0.35, 0.49}, 100, "%"),
                                 Number<&ConfigRayGiStyle::contribution_cap, &Config::ray_gi_style>("video.ray_gi_contribution_cap", "GI brightness cap", "Limits how much bounced light can brighten the scene.", {0, 0.03, 0.06, 0.09, 0.12, 0.18, 0.25, 0.35, 0.5}, 100, "%"),
-                                Choice<&Config::show_fps>("video.show_fps", "Show FPS", "Shows the display and tick rates in a window.", {"Off", "On"}),
                             }  },
         {.name = "Audio",    .rows = {
                               Number<&Config::master_volume>("audio.master_volume", "Master volume", "Adjusts all sound, including music and movies.", {0, .05, .1, .15, .2, .25, .3, .35, .4, .45, .5, .55, .6, .65, .7, .75, .8, .85, .9, .95, 1}, 100, "%"),
@@ -382,7 +470,8 @@ std::vector<Page> MakePages() {
                              Choice<&Config::auto_use_event_item>("game.auto_use_event_item", "Auto-use event items", "An event that asks for one item you carry\nis handed it without the item picker.", {"Off", "On"}),
                              Choice<&Config::spheda_handicap>("game.spheda_handicap", "Spheda handicap", "Extra shots added to each Spheda hole's par.\nOff is the original game.", {"Off", "+1", "+2", "+3", "+4", "+5"}),
                              Choice<&Config::floor_info_monsters>("game.floor_info_monsters", "Floor monster list", "Triangle on a floor's info lists its monsters, drops and\ngate key carrier (spoilers). Off is the original game.", {"Off", "On"}),
-                             Choice<&Config::more_monsters>("game.more_monsters", "More monsters", "Floors hold up to 60 monsters instead of 24, and all of\nthem in range show and act. Applies from the next floor.", {"Off", "On"}),
+                             Choice<&Config::dialogue_auto_advance>("game.dialogue_auto_advance", "Dialogue auto-advance", "Continues dialogue after the voice or reading delay.\nChoices still wait for your input.", {"Off", "On"}),
+                             Choice<&Config::monster_density>("game.monster_density", "Monster Density", "Adds regular monsters where there is room.\nApplies from the next dungeon floor.", {"Normal", "+50%", "Double"}),
                              Choice<&Config::transformation_stats>("game.transformation_stats", "Transformation stats", "Monster attack grows twice as fast per level.\nMonica's defence is used when it is higher.", {"Off", "On"}),
                              Choice<&Config::transformation_exp>("game.transformation_exp", "Transformation EXP", "Monster badges gain twice the absorption\nwhile Monica is transformed.", {"Off", "On"}),
                              Choice<&Config::shared_badge_exp>("game.shared_badge_exp", "Shared badge EXP", "A quarter of Monica's absorption also goes\nto every other monster badge.", {"Off", "On"}),
@@ -581,6 +670,9 @@ std::string ButtonName(std::string_view action, const Config &config) {
         return xbox ? "X" : sw ? "Y"
                                : "Square";
     }
+    if (action == "triangle") {
+        return xbox ? "Y" : sw ? "X" : "Triangle";
+    }
     if (action == "select") {
         return sw ? "Minus" : xbox                           ? "View"
                           : device == ConfigGlyphDevice::Ps3 ? "Select"
@@ -593,6 +685,12 @@ std::string ButtonName(std::string_view action, const Config &config) {
     if (action == "r1") {
         return xbox ? "RB" : sw ? "R"
                                 : "R1";
+    }
+    if (action == "l2") {
+        return xbox ? "LT" : sw ? "ZL" : "L2";
+    }
+    if (action == "r2") {
+        return xbox ? "RT" : sw ? "ZR" : "R2";
     }
     return std::string(action);
 }

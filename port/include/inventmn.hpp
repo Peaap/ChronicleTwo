@@ -676,11 +676,11 @@ public:
     u8                    unk_355[3]{};
     float                 memo_scroll{}; /**< Vertical scroll of the idea notebook. */
     float                 memo_bar{};    /**< Position of the notebook scroll bar. */
-    int                   blink_count;   /**< Frames elapsed in the cursor blink cycle. */
+    float                 blink_count;   /**< Authored steps elapsed in the cursor blink cycle. */
     u8                    unk_364[0xC]{};
     float                 neta_color[4]{};                      /**< Colour of the frame of a photo showing an idea. */
     float                 scoop_color[4]{};                     /**< Colour of the frame of a photo showing a scoop. */
-    short                 neta_effect_time;                     /**< Steps elapsed after the idea star effect finishes. */
+    float                 neta_effect_time;                     /**< Authored steps elapsed after the idea star effect finishes. */
     short                 memo_sort_mode{};                     /**< Ordering selected for the idea notebook. */
     u_int                *create_sound_buffer;                  /**< Loaded sound data for the invention sequence. */
     mgCMemory             data_stack;                           /**< Memory the menu layout data is read into. */
@@ -700,8 +700,7 @@ public:
     int                   create_photo_neta[3]{};  /**< Idea identifiers associated with the selected photos. */
     int                   create_missing_slot;     /**< Slot of the idea missing from a partial recipe match. */
     char                  create_photo_name[32]{}; /**< Name displayed for the selected invention photo. */
-    s8                    blink_time;              /**< Step counter that alternates the missing idea highlight. */
-    u8                    unk_5b9[3]{};
+    float                 blink_time;              /**< Authored steps in the missing idea highlight cycle. */
     int                   neta_circle_snap;       /**< Snap state of the idea board selection circle. */
     float                 neta_flash_angle;       /**< Angle of the idea flash effect. */
     u8                    new_neta_photo[0x20]{}; /**< Non-zero for each carried photo whose idea the idea board confirmation teaches. */
@@ -714,11 +713,11 @@ public:
     float                 create_scale_in;     /**< Scale reached during the created item model's reveal. */
     s8                    create_load_state{}; /**< Stage of loading and playing the invention result, an INVENT_CREATE_LOAD. */
     u8                    unk_5fd[3]{};
-    int                   create_timer{};     /**< Countdown for opening and playing the invention jingle. */
+    float                 create_timer{};     /**< Authored steps until the next invention jingle cue. */
     short                 jingle_state{};     /**< Non-zero while the invention jingle plays during the result display. */
     short                 jingle_pending{};   /**< Non-zero until the result message appears during the jingle. */
-    short                 jingle_time{};      /**< Steps elapsed since the invention jingle began. */
-    short                 create_wait_time{}; /**< Steps remaining before the invention reveal can begin. */
+    float                 jingle_time{};      /**< Authored steps elapsed since the invention jingle began. */
+    float                 create_wait_time{}; /**< Authored steps remaining before the invention reveal can begin. */
     short                 neta_select_num;    /**< Number of ideas placed on the idea board. */
     u8                    unk_60e[2]{};
     int                   neta_select_index[3]{}; /**< Photo slot or notebook line of each idea on the board, or -1. */
@@ -738,8 +737,7 @@ public:
     short                 unk_642{};
     u8                    unk_644[4]{};
     float                 unk_648{};
-    s8                    arrow_count; /**< Animation frame of the selection arrow. */
-    u8                    unk_64d[3]{};
+    float                 arrow_count; /**< Authored steps in the selection arrow cycle. */
     float                 effect_sway;       /**< Horizontal sway of the creation effect. */
     float                 effect_bob;        /**< Vertical bob of the creation effect. */
     float                 effect_bob_angle;  /**< Phase of the creation effect bob. */
@@ -754,9 +752,10 @@ public:
     int                   download_base;                          /**< Bytes transferred before the current memory card operation began. */
     int                   album_save_mode{};                      /**< Whether the album memory card access loads or saves, an INVENT_ALBUM_SAVE_MODE. */
     float                 neta_effect_pos[INVENT_PHOTO_NUM][2]{}; /**< Screen position of each new idea's star effect. */
-    short                 neta_effect_alpha[INVENT_PHOTO_NUM]{};  /**< Alpha of each new idea's star effect. */
+    float                 neta_effect_alpha[INVENT_PHOTO_NUM]{};  /**< Alpha of each new idea's star effect. */
+    float                 neta_spawn_elapsed{1.0f};              /**< Authored steps accumulated toward the next star emission. */
     int                   gradation_mode;                         /**< Colour fade of the invention flash being run, an INVENT_GRADATION. */
-    int                   gradation_height;                       /**< Height reached by the invention flash colour gradient. */
+    float                 gradation_height;                       /**< Height reached by the invention flash colour gradient. */
     u8                    card_scroll_reset{};                    /**< Requests a reset of invention card scrolling. */
     u8                    photo_scroll_reset{};                   /**< Requests a reset of photo board scrolling. */
     u8                    cursor_snap{};                          /**< Requests an immediate move to the cursor target position. */

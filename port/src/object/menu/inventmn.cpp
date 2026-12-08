@@ -1,6 +1,7 @@
 #include <format>
 
 #include "text/bounded.hpp"
+#include "asset_directory.hpp"
 // clang-format off
 // Load JSON before legacy game headers define conflicting macros.
 #include "platform/native_config.hpp"
@@ -47,12 +48,101 @@
 #include "npccfg.hpp"
 #include "pal_timing.hpp"
 #include "platform/arena.hpp"
+#include "platform/event_clock.hpp"
+#include "render/renderer.hpp"
 #include "savedata.hpp"
 #include "scriptinterpreter.hpp"
 #include "snd_mngr.hpp"
 #include "sound.hpp"
 #include "stubs/inventmn.hpp"
-#include "text/bounded.hpp"
+#include "text/lettering.hpp"
+#include "text/menu_label.hpp"
+
+bool dc2::text::DrawInventionFormLabel(mgCDrawPrim &prim, mgRect<float> put, const char *form_name,
+                                      const char *part_name) {
+    const std::string_view form(form_name), part(part_name);
+    const bool board = form == "\x83\x6c\x83\x5e\x94\xc2";
+    if (board && part == "slu") {
+        return DrawGaugeGlyph(prim, put, '/');
+    }
+    if (LanguageCode < LANG_JAPANESE || LanguageCode > LANG_SPANISH) {
+        return false;
+    }
+
+    constexpr LetteringStyle style = {
+        .typeface = dc2::font::Typeface::Menu, .rim = 0.65f, .shadow_x = 0.7f, .shadow_y = 0.9f,
+        .shadow_floor = 1.0f, .fill = 234.0f, .dark = {15.0f, 12.0f, 11.0f},
+    };
+    constexpr std::string_view idea_names[] = {"発明のネタボード", "Idea Board", "Panneau Idées", "Reißbrett",
+                                               "Tavola Idee", "Tabla de ideas"};
+    constexpr std::string_view photo_names[] = {"写真リスト", "Photo List", "Liste de photos", "Foto-Liste",
+                                                "Lista Foto", "Lista de fotos"};
+    constexpr std::string_view album_names[] = {"アルバム", "Album", "Album", "Album", "Album", "Álbum"};
+    constexpr std::string_view buildable_names[] = {"つくれるもの", "Buildable Object", "Objets fabricables", "Objekte",
+                                                    "Oggetto Costruibile", "Inventos"};
+    constexpr std::string_view select_names[] = {"写真の選択", "Select Photo", "Sélection photo", "Foto wählen",
+                                                 "Seleziona Foto", "Seleccionar Foto"};
+    constexpr std::string_view confirm_names[] = {"写真のかくにん", "Confirm Picture", "Confirmer l’image",
+                                                  "Bild bestätigen", "Conferma Foto", "Confirmar Foto"};
+    const bool japanese = LanguageCode == LANG_JAPANESE;
+    std::string_view word;
+    mgRect<int> cell;
+    mgRect<int> ink;
+    if (board && (part == "pictTitle" || part == "title")) {
+        const bool photos = part == "pictTitle";
+        word = (photos ? photo_names : idea_names)[LanguageCode];
+        cell = japanese ? (photos ? mgRect<int>{278, 416, 94, 26} : mgRect<int>{278, 442, 134, 24})
+                        : (photos ? mgRect<int>{230, 442, 102, 24} : mgRect<int>{332, 442, 102, 24});
+        ink = {7, 4, cell.right - 13, cell.bottom - 11};
+    } else if (form == "Album_Big" && part == "plt") {
+        word = album_names[LanguageCode];
+        cell = {138, 322, 118, 24};
+        ink = {8, 4, 102, 14};
+    } else if (form == "\x83\x4a\x81\x5b\x83\x68\x83\x8a\x83\x58\x83\x67" && part == "index") {
+        word = buildable_names[LanguageCode];
+        cell = japanese ? mgRect<int>{412, 442, 100, 24} : mgRect<int>{246, 418, 150, 24};
+        ink = {7, 4, cell.right - 13, 13};
+    } else if (form == "\x83\x6c\x83\x5e\x92\xa0" && part == "0") {
+        word = select_names[LanguageCode];
+        cell = {288, 152, 224, 100};
+        ink = {90, 28, 112, 30};
+    } else if (form == "\x8e\xca\x90\x5e\x82\xcc\x8a\x6d\x94\x46\x83\x5e\x83\x43\x83\x67\x83\x8b" &&
+               part == "\x8e\xca\x90\x5e\x82\xcc\x8a\x6d\x94\x46") {
+        word = confirm_names[LanguageCode];
+        if (!HasLetteringGlyphs(style.typeface, word)) {
+            return false;
+        }
+        const float em = put.bottom * 0.89f;
+        return DrawLettering(prim, style, word, put.left + put.right * 0.5f, put.top + put.bottom * 0.78f,
+                             std::min(em, (put.right - 2.0f) / LetteringAdvance(style.typeface, word)), em,
+                             1.0f, 1.0f, LetteringAlign::InkCentre);
+    }
+    if (word.empty() || !HasLetteringGlyphs(style.typeface, word)) {
+        return false;
+    }
+
+    // Keep the original art around each title and use the flat interior color underneath the painted letters.
+    const float sx = put.right / cell.right;
+    const float sy = put.bottom / cell.bottom;
+    const int end_x = ink.left + ink.right;
+    const int end_y = ink.top + ink.bottom;
+    const auto draw = [&](int x, int y, int width, int height, bool fill = false) {
+        PrimQuad_f_(&prim, {put.left + x * sx, put.top + y * sy, width * sx, height * sy},
+                    fill ? mgRect_i_{cell.left + ink.left + ink.right / 2, cell.top + end_y, 1, 1}
+                         : mgRect_i_{cell.left + x, cell.top + y, width, height});
+    };
+    draw(0, 0, cell.right, ink.top);
+    draw(0, end_y, cell.right, cell.bottom - end_y);
+    draw(0, ink.top, ink.left, ink.bottom);
+    draw(end_x, ink.top, cell.right - end_x, ink.bottom);
+    draw(ink.left, ink.top, ink.right, ink.bottom, true);
+    const float em = ink.bottom * 1.18f;
+    const float advance = LetteringAdvance(style.typeface, word);
+    DrawLettering(prim, style, word, put.left + (ink.left + ink.right * 0.5f) * sx,
+                  put.top + (end_y - 1.0f) * sy, std::min(em, (ink.right - 3.0f) / advance), em,
+                  sx, sy, LetteringAlign::InkCentre);
+    return true;
+}
 
 /**
  *
@@ -1979,7 +2069,7 @@ void CMenuInvent::AttachFormInfo() {
     neta_memo_arrow = nullptr;
 
     if (neta_board_form != nullptr) {
-        neta_board_form->SetNumber("maxnum", INVENT_PHOTO_NUM);
+        dc2::text::SetMenuValue(*neta_board_form, "maxnum", INVENT_PHOTO_NUM, dc2::text::MenuValueStyle::ItemCount);
         neta_board_bar[0] = neta_board_form->GetPartInfo("bar0");
         neta_board_bar[1] = neta_board_form->GetPartInfo("bar1");
         neta_board_bar[2] = neta_board_form->GetPartInfo("bar2");
@@ -2573,37 +2663,42 @@ void CMenuInvent::GradationStep() {
         return;
     }
 
+    const auto extent = mgPortVisibleUiExtent(gfx::kMainTarget);
+    for (auto *name : invent_grade_fff) {
+        if (auto *part = invent_okeff_form->GetPartInfo(name)) {
+            const float left = std::min(0.0f, extent.left);
+            part->x = left - invent_okeff_form->x;
+            part->w = std::max(static_cast<float>(mgScreenWidth), extent.right) - left;
+        }
+    }
+
     int                 i = {};
     MENUFORMPARTS_TYPE *part = {};
-    int                 steps[3] = {30, 60, 90};
+    const float elapsed = event_clock::StepFraction();
 
     switch (gradation_mode) {
         case INVENT_GRADATION_GROW: {
-            int grown = false;
-
             for (i = 0; i < 2; i++) {
                 part = invent_okeff_form->GetPartInfo(invent_grade_fff[i]);
-
-                if (steps[2] >= gradation_height) {
+                if (part != nullptr) {
                     part->h = gradation_height;
 
                     if (i % 2 == 0) {
                         part->y = 224.0f - part->h;
                     }
 
-                    grown = true;
                 }
             }
-
-            if (grown) {
-                gradation_height += 4;
-            }
+            gradation_height = std::min(88.0f, gradation_height + 4.0f * elapsed);
 
             break;
         }
         case INVENT_GRADATION_COLOR:
             for (i = 0; i < 2; i++) {
                 part = invent_okeff_form->GetPartInfo(invent_grade_fff[i]);
+                if (part == nullptr) {
+                    continue;
+                }
                 int k = {};
                 int row = 0;
 
@@ -2615,25 +2710,11 @@ void CMenuInvent::GradationStep() {
                     MENU_PARTS_EFFECT_STRUCT1 *effect = &part->effect[j];
 
                     for (k = 0; k < 3; k++) {
-                        float now = effect->param[k];
-                        int   next = now;
-                        u_int target = invent_color_tbl[create_success][row][k];
-
-                        if (now < target) {
-                            next = now + 2.0f;
-                        } else if (!(now <= target)) {
-                            next = now - 2.0f;
-                        }
-
-                        if (next < 0) {
-                            next = 0;
-                        }
-
-                        if (next > 255) {
-                            next = 255;
-                        }
-
-                        effect->param[k] = next;
+                        const float now = effect->param[k];
+                        const float target = invent_color_tbl[create_success][row][k];
+                        const float max_step = 2.0f * elapsed;
+                        effect->param[k] = std::clamp(now + std::clamp(target - now, -max_step, max_step),
+                                                     0.0f, 255.0f);
                     }
 
                     row ^= 1;
@@ -2820,6 +2901,7 @@ int CMenuInvent::IsCreateObject(int mode, int keys) {
     mgCTextureManager *texture_manager = &mgTexManager;
     s16                state = this->step;
     s32                motion = {};
+    const float elapsed = event_clock::StepFraction();
 
     switch (state) {
         case INVENT_CREATE_STEP_ASK: {
@@ -2921,7 +3003,7 @@ int CMenuInvent::IsCreateObject(int mode, int keys) {
             break;
         }
         case INVENT_CREATE_STEP_WAIT_START:
-            this->create_wait_time--;
+            this->create_wait_time = std::max(0.0f, this->create_wait_time - elapsed);
 
             if (this->create_wait_time <= 0 && this->create_load_state > INVENT_CREATE_LOAD_MODEL_DONE) {
                 this->step++;
@@ -3040,7 +3122,8 @@ int CMenuInvent::IsCreateObject(int mode, int keys) {
 
                     switch (this->create_show_phase) {
                         case 0:
-                            if (CalcMenuAdd(&this->create_scale_in, 0.4f, this->create_scale_in) != 0) {
+                            this->create_scale_in = std::min(this->create_scale, this->create_scale_in + 0.4f * elapsed);
+                            if (this->create_scale_in >= this->create_scale) {
                                 this->create_show_phase = 1;
                                 this->create_spin_angle = 0.0f;
                                 this->create_wobble_amp = 0.4f * this->create_scale;
@@ -3056,7 +3139,7 @@ int CMenuInvent::IsCreateObject(int mode, int keys) {
 
                             if (menu_debug_flag != 0) {
                                 float move[4];
-                                float scale_step = -GamePad__2.GetRYf() / 8.0f;
+                                float scale_step = -GamePad__2.GetRYf() / 8.0f * elapsed;
                                 float move_x = {};
                                 float move_y = {};
                                 this->create_scale += scale_step;
@@ -3066,8 +3149,8 @@ int CMenuInvent::IsCreateObject(int mode, int keys) {
                                     scale[0] = 0.0f;
                                 }
 
-                                move_x = GamePad__2.GetLXf() / 10.0f;
-                                move_y = -GamePad__2.GetLYf() / 10.0f;
+                                move_x = GamePad__2.GetLXf() / 10.0f * elapsed;
+                                move_y = -GamePad__2.GetLYf() / 10.0f * elapsed;
                                 this->create_chara->GetPosition(move);
                                 move[0] += move_x;
                                 move[1] += move_y;
@@ -3078,7 +3161,7 @@ int CMenuInvent::IsCreateObject(int mode, int keys) {
                     }
 
                     this->create_chara->SetScale(scale[0], scale[0], scale[0]);
-                    AddRotationCharaY(this->create_chara, 0.01308997f);
+                    AddRotationCharaY(this->create_chara, 0.01308997f * elapsed);
                     this->create_chara->Step();
                 }
             }
@@ -3090,7 +3173,7 @@ int CMenuInvent::IsCreateObject(int mode, int keys) {
                     if (this->jingle_pending != 0) {
                         s16 jingle_length = sndtimetbl_2868[this->create_success];
 
-                        if (this->jingle_time > jingle_length / 2) {
+                        if (this->jingle_time >= jingle_length / 2 + 1) {
                             this->jingle_pending = false;
                             this->ExeScript("MSG_WARNING");
 
@@ -3116,9 +3199,9 @@ int CMenuInvent::IsCreateObject(int mode, int keys) {
                         }
                     }
 
-                    this->jingle_time++;
+                    this->jingle_time += elapsed;
 
-                    if (this->jingle_time > sndtimetbl_2868[this->create_success]) {
+                    if (this->jingle_time >= sndtimetbl_2868[this->create_success] + 1) {
                         MenuCommonInfo->FadeInMenuBGMVol(6);
                         this->jingle_state = false;
                     }
@@ -3128,7 +3211,7 @@ int CMenuInvent::IsCreateObject(int mode, int keys) {
 
             if (this->create_partial_match != 0) {
                 u32 color = {};
-                this->blink_time++;
+                this->blink_time += elapsed;
 
                 if (this->blink_time >= PAL_TIMING(0x32, 0x3c)) {
                     this->blink_time = 0;
@@ -3381,10 +3464,12 @@ int CMenuInvent::IsCreateObject(int mode, int keys) {
             }
 
             break;
-        case INVENT_CREATE_LOAD_JINGLE_OPEN:
-            this->create_timer--;
+        case INVENT_CREATE_LOAD_JINGLE_OPEN: {
+            const float before = this->create_timer;
+            this->create_timer -= elapsed;
 
-            if (this->create_timer == 0x28) {
+            constexpr float open_cue = 40.0f;
+            if (before > open_cue && this->create_timer <= open_cue) {
                 s32 wave = this->create_success;
 
                 if (wave == 1) {
@@ -3414,9 +3499,10 @@ int CMenuInvent::IsCreateObject(int mode, int keys) {
             }
 
             break;
+        }
         case INVENT_CREATE_LOAD_JINGLE_PLAY:
             s32 play_state = CSnd.StreamGetState(1);
-            this->create_timer--;
+            this->create_timer -= elapsed;
 
             if ((play_state & 0x8000) && this->create_timer <= 0) {
                 CSnd.StreamClose(1);
@@ -3464,8 +3550,8 @@ void CMenuInvent::CalcMakeBrd(int message_index) {
         }
 
         make_board.make_cursor = make_cursor;
-        CalcMenuAdd(&make_board.decrease_flash_frames, -1, 0);
-        CalcMenuAdd(&make_board.increase_flash_frames, -1, 0);
+        CalcMenuAdd(&make_board.decrease_flash_frames, -1.0f, 0.0f);
+        CalcMenuAdd(&make_board.increase_flash_frames, -1.0f, 0.0f);
         CalcCommonBrdDrawInfo(&makebrd_form->x, &make_board, MenuDCMsg[message_index]);
     }
 }
@@ -3733,20 +3819,20 @@ int CMenuInvent::IsMakeObject(int keys, int button) {
 }
 
 void CMenuInvent::CalcTex() {
+    const float elapsed = event_clock::StepFraction();
     if (bg_form != nullptr) {
         float *left_top = GetMenuMainFrameLeftTopPos(0);
         int    bg_pos[2] = {static_cast<int>(left_top[0]), static_cast<int>(left_top[1] - 480.0f)};
         bg_form->SetPos(bg_pos[0], bg_pos[1]);
     }
 
-    blink_count++;
-    blink_count %= PAL_TIMING(50, 60);
-
-    if (blink_count >= PAL_TIMING(180000, 216000)) {
-        blink_count = 0;
+    blink_count += elapsed;
+    constexpr float blink_period = PAL_TIMING(50.0f, 60.0f);
+    if (blink_count >= blink_period) {
+        blink_count -= blink_period;
     }
 
-    float wave = sinf(mgAngleLimit(PI * blink_count / PAL_TIMING(50.0f, 60.0f)));
+    float wave = sinf(PI * blink_count / blink_period);
     float shade = 128.0f + 64.0f * wave;
     neta_color[0] = shade;
     neta_color[1] = shade;
@@ -3760,7 +3846,7 @@ void CMenuInvent::CalcTex() {
         balloon->GetPutPosXY("o", center[0], center[1]);
 
         if (mode == MENU_ASK_MODE_CREATE && step > INVENT_CREATE_STEP_ASK && step < INVENT_CREATE_STEP_SHOW) {
-            neta_circle_radius -= 0.44444445f;
+            neta_circle_radius -= 0.44444445f * elapsed;
 
             if (neta_circle_radius < 0.0f) {
                 neta_circle_radius = 0.0f;
@@ -3775,7 +3861,7 @@ void CMenuInvent::CalcTex() {
             slot_angle = TWO_PI / neta_select_num;
         }
 
-        neta_circle_angle += PI / 60.0f;
+        neta_circle_angle += (PI / 60.0f) * elapsed;
 
         if (neta_circle_angle >= PI) {
             neta_circle_angle -= TWO_PI;
@@ -3810,7 +3896,7 @@ void CMenuInvent::CalcTex() {
                 }
 
                 if (neta_flash[i] != 0) {
-                    neta_flash_angle += PI / 40.0f;
+                    neta_flash_angle += (PI / 40.0f) * elapsed;
 
                     if (neta_flash_angle > PI) {
                         neta_flash_angle -= TWO_PI;
@@ -3887,7 +3973,7 @@ void CMenuInvent::CalcTex() {
         }
 
         if (mode != MENU_ASK_MODE_PHOTO_NETA) {
-            arrow_count++;
+            arrow_count += elapsed;
         }
 
         if (arrow_count >= PAL_TIMING(50, 60)) {
@@ -3899,7 +3985,7 @@ void CMenuInvent::CalcTex() {
             neta_board_arrow->y = neta_memo_arrow->y + 6.0f * sinf(PAL_TIMING(PI / 25.0f, PI / 30.0f) * arrow_count);
         }
 
-        neta_board_form->SetNumber("nownum", InventUserDataPtr->GetNowHavePictureNum());
+        dc2::text::SetMenuValue(*neta_board_form, "nownum", InventUserDataPtr->GetNowHavePictureNum(), dc2::text::MenuValueStyle::ItemCount);
     }
 
     if (album_big_form != nullptr && album_big_form->draw_flag != 0) {
@@ -3994,7 +4080,6 @@ void CMenuInvent::CalcTex() {
         case INVENT_MODE_THINK_ALBUM_BUTTON:
             if (chara != nullptr) {
                 float pos[4];
-                float move[4];
                 float scale[4];
                 chara->GetPosition(pos);
                 float *target = chara_pos;
@@ -4008,9 +4093,9 @@ void CMenuInvent::CalcTex() {
                         break;
                 }
 
-                sceVu0SubVector(move, target, pos);
-                sceVu0ScaleVectorXYZ(move, move, 0.25f);
-                sceVu0AddVector(pos, pos, move);
+                for (int i = 0; i < 3; ++i) {
+                    CalcMenu1(target[i], &pos[i], 4.0f, 0.0f, 0);
+                }
                 chara->SetPosition(pos);
                 pos[1] += 34.0f;
                 mgCFrame *frame = nullptr;
@@ -4030,7 +4115,7 @@ void CMenuInvent::CalcTex() {
                             scale[1] = 0.6f + 0.4f * bob;
                             frame->SetScale(scale);
                             frame->SetPosition(pos);
-                            effect_sway_angle += PI / 46.0f;
+                            effect_sway_angle += (PI / 46.0f) * elapsed;
 
                             if (effect_sway_angle >= PI) {
                                 effect_sway_angle -= TWO_PI;
@@ -4054,7 +4139,7 @@ void CMenuInvent::CalcTex() {
                             frame->SetPosition(pos);
                             float size = 0.6f + 0.2f * sinf(effect_bob_angle);
                             frame->SetScale(size, size, size);
-                            effect_bob_angle += PI / 36.0f;
+                            effect_bob_angle += (PI / 36.0f) * elapsed;
 
                             if (effect_bob_angle >= PI) {
                                 effect_bob_angle -= TWO_PI;
@@ -4533,6 +4618,7 @@ void CMenuInvent::PhotoNetaEnter(int index, int button) {
                 case MENU_PUSH_BUTTON_TRIANGLE:
                     if (answer == 0) {
                         neta_effect_time = 0;
+                        neta_spawn_elapsed = 1.0f;
                         InventInNetaEffectFlag = true;
                         ExeScript("\x83\x6c\x83\x5e\x93\x6f\x98\x5e\x8a\x4a\x8e\x6e");
                         MenuSePlay(0x20);
@@ -4554,15 +4640,11 @@ void CMenuInvent::PhotoNetaEnter(int index, int button) {
             break;
         }
         case INVENT_NETA_ENTER_EFFECT:
-            if (neta_effect_time == 0) {
-                if (CheckRunStarDust(InventInNetaEffect, InventInNetaEffectNum4) == 0) {
-                    neta_effect_time++;
-                }
-            } else {
-                neta_effect_time++;
+            if (neta_effect_time > 0.0f || CheckRunStarDust(InventInNetaEffect, InventInNetaEffectNum4) == 0) {
+                neta_effect_time += event_clock::StepFraction();
             }
 
-            if (neta_effect_time > PAL_TIMING(50, 60)) {
+            if (neta_effect_time >= PAL_TIMING(51, 61)) {
                 CheckPhotoFlag();
                 InventUserDataPtr->PhotoCheckEnd();
 
@@ -5775,6 +5857,10 @@ void MenuInventPictureBoardDraw(float *pos, int &tex_block, int alpha) {
 
     if (InventInNetaEffectFlag != 0) {
         float target[2] = {24.0f + pos[0], 26.0f + pos[1]};
+        const float elapsed = event_clock::StepFraction();
+        float &spawn_elapsed = CMenuInventPt->neta_spawn_elapsed;
+        const bool emit = spawn_elapsed >= 1.0f;
+        spawn_elapsed += elapsed - (emit ? 1.0f : 0.0f);
 
         for (int i = 0; i < InventInNetaEffectNum4; i++) {
             if (InventInNetaEffect[i].active != 0) {
@@ -5784,25 +5870,17 @@ void MenuInventPictureBoardDraw(float *pos, int &tex_block, int alpha) {
         }
 
         for (int i = 0; i < InventInNetaEffectNum; i++) {
-            short *effect_alpha = &CMenuInventPt->neta_effect_alpha[i];
+            float &effect_alpha = CMenuInventPt->neta_effect_alpha[i];
 
-            if (*effect_alpha > 0) {
+            if (effect_alpha > 0.0f) {
                 float *effect_pos = CMenuInventPt->neta_effect_pos[i];
-                float  dy = target[1] - effect_pos[1];
-                effect_pos[0] += (target[0] - effect_pos[0]) / 26.0f;
-                effect_pos[1] += dy / 12.0f;
-
-                if (dy < 0.0f) {
-                    dy = -dy;
-                }
+                const float dy = std::abs(target[1] - effect_pos[1]);
+                CalcMenu1(target[0], &effect_pos[0], 26.0f, 0.0f, 0);
+                CalcMenu1(target[1], &effect_pos[1], 12.0f, 0.0f, 0);
 
                 if (dy < 14.0f) {
-                    *effect_alpha -= 5;
-
-                    if (*effect_alpha < 0) {
-                        *effect_alpha = 0;
-                    }
-                } else {
+                    effect_alpha = std::max(0.0f, effect_alpha - 5.0f * elapsed);
+                } else if (emit) {
                     CStarDust *star = CheckNotRunStarDust(InventInNetaEffect, InventInNetaEffectNum4);
 
                     if (star != nullptr) {
@@ -5811,7 +5889,7 @@ void MenuInventPictureBoardDraw(float *pos, int &tex_block, int alpha) {
                     }
                 }
 
-                PictureMemoOne(effect_pos[0], effect_pos[1], CMenuInventPt->neta_effect_alpha[i]);
+                PictureMemoOne(effect_pos[0], effect_pos[1], static_cast<int>(effect_alpha));
             }
         }
     }
@@ -7143,7 +7221,8 @@ int MenuInventKey() {
             break;
         case MENU_ASK_MODE_CLOSE:
             if ((CMenuInventPt->photo_only == 0 && GetMenuMainFrameEndFlag() != 0) ||
-                (CMenuInventPt->photo_only == 1 && CalcMenuAdd(&CMenuInventPt->fade_alpha, -8, 0) != 0)) {
+                (CMenuInventPt->photo_only == 1 &&
+                 CalcMenuAdd(&CMenuInventPt->fade_alpha, fptosi(-8.0f * event_clock::StepFraction()), 0) != 0)) {
                 CMenuInventPt->ExitEnd();
                 result = 1;
 

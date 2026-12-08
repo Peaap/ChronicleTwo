@@ -2215,8 +2215,8 @@ public:
 
     float               robo_hp_drain{};      /**< Energy the ridepod loses each step. */
     float               monster_hp_drain{};   /**< Health a monster loses each step. */
-    s16                 regen_count{};        /**< Steps towards the next health regained. */
-    s16                 poison_count{};       /**< Steps towards the next health lost to poison. */
+    float               regen_count{};        /**< Steps towards the next health regained. */
+    float               poison_count{};       /**< Steps towards the next health lost to poison. */
     s16                 magic_sword_elem{};   /**< Element of Monica's charged magic sword, or -1. */
     s16                 magic_sword_num{};    /**< Number of magic sword charges. */
     s16                 magic_sword_pow[7]{}; /**< Strength of each magic sword charge. */
@@ -2233,6 +2233,10 @@ public:
     float               disp_hp{};          /**< Health shown, which follows the real health. */
     float               prev_hp_max{};      /**< Maximum health used by the previous gauge state. */
     float               prev_hp{};          /**< Health before the last change. */
+
+    // Saved countdowns still store whole authored steps. The battle view carries each partial step.
+    float status_fraction[USER_CHARA_ROBO + 1][4]{};
+    float monster_power_fraction[sizeof(CMonsterBox::monster) / sizeof(MOS_CHANGE_PARAM)]{};
 
     /**
      *
@@ -2623,7 +2627,6 @@ public:
     void Step();
 };
 
-STATIC_ASSERT(sizeof(CBattleCharaInfo) == 0x90);
 
 /**
  *

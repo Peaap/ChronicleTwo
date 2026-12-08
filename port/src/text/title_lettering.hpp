@@ -10,12 +10,17 @@ class mgCDrawPrim;
 
 namespace dc2::text {
 
-/**
- *
- * Draws a language or title menu button as a blank plate lettered in ChronicleTwoTitle in place of its painted cell.
- *
- */
-bool DrawTitleLettering(mgCDrawPrim &prim, float x, float y, mgRect<int> cell);
+enum class TitleButton { NewGame, Continue, Install, Options, Extras, FreeRace, SphedaPractice };
+bool DrawTitleButton(mgCDrawPrim &prim, float x, float y, TitleButton button);
+bool DrawTitleLanguage(mgCDrawPrim &prim, float x, float y, int language_index);
+bool DrawTitleStartPrompt(mgCDrawPrim &prim, float x, float y);
+bool DrawTitleLegalNotice(mgCDrawPrim &prim, float x, float y);
+bool DrawTitlePublisher(mgCDrawPrim &prim, float x, float y);
+bool DrawTitleTrialWarning(mgCDrawPrim &prim);
+
+// Draws a title plate using the existing menu atlas, with PC quit lettering.
+// Returns whether the lettering was drawn so the caller can provide a font fallback.
+bool DrawTitleQuitButton(mgCDrawPrim &prim, float x, float y);
 
 /**
  *

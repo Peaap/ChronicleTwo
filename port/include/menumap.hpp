@@ -186,7 +186,7 @@ public:
     float                   wave_y[WMAP_WAVE_LINE_NUM]{};    /**< Angle of the up-and-down wobble of each column of anim_tex. */
     float                   pulse_angle[2]{};                /**< Angles of the pulsing colour of the two copies of pulse_tex. */
     float                   float_angle;                     /**< Angle of the bobbing of anim_tex on the fourth world map. */
-    s32                     blink_cnt;                       /**< Frame of the 90-frame blink of the area marks. */
+    float                   blink_cnt;                       /**< Fields elapsed in the 90-field blink of the area marks. */
     dc2::text::MessageTable mes_data{};                      /**< Owned messages of the area and place names ("mapname.mes"). */
     dc2::text::MessageTable menu_mes_data{};                 /**< Owned messages of the main menu. */
     WMAP_AREA_DATA         *select_area;                     /**< Area whose place list is open. */
@@ -227,6 +227,7 @@ public:
      * @size 0x10D0
      */
     int KeyStep();
+    void StepVisuals(float fields);
 
     /**
      *

@@ -495,7 +495,8 @@ public:
     dc2::text::MessageTable mes_data{};       /**< Message data of the screen. */
     s16                     sub_menu;         /**< Screen opened over this one. @see CHR_CNG_SUB_MENU */
     s16                     sub_menu_next;    /**< Screen to open over this one once the fade ends. @see CHR_CNG_SUB_MENU */
-    int                     star_stop_wait{}; /**< Frames left while every sparkle fades out. */
+    float                   star_stop_wait{}; /**< Authored steps left while every sparkle fades out. */
+    float                   star_emit_time{1.0f}; /**< Authored steps accumulated toward the next sparkle emission. */
     s16                     star_spawn{};     /**< Non-zero to keep making sparkles while the screen closes. */
     s16                     star_fade;        /**< State of the ring: -1 none, 0 fading in, 1 fading out. */
     float                   star_x{};         /**< Screen x of the ring's corner. */
@@ -675,7 +676,7 @@ public:
     int                     set_cursor;                            /**< Non-zero to put the cursor on its place at once. */
     int                     level_num{};                           /**< Number of entries in level_monster. */
     int                     level_monster[MOS_SELECT_LEVEL_MAX]{}; /**< Monsters the badge can grow into. */
-    int                     change_wait;                           /**< Frames counted while the badge grows. */
+    float                   change_wait;                           /**< Authored steps counted while the badge grows. */
     int                     view_monster;                          /**< Monster to show, or -1 for none. */
     int                     pick_monster;                          /**< Monster picked to show. */
     int                     load_monster;                          /**< Monster whose model is loaded, or -1 for none. */
@@ -693,9 +694,9 @@ public:
     u_long128              *effect_data;  /**< File of the growth effect's model. */
     u32                    *effect_sound; /**< Sounds of the growth effect. */
     s16                     effect_show;  /**< Non-zero while the growth effect plays. */
-    s16                     effect_frame; /**< Frames the growth effect has played. */
+    float                   effect_frame; /**< Authored steps the growth effect has played. */
     s32                     unk_765C;
-    s16                     load_wait;  /**< Frames left before the shown monster's model is loaded. */
+    float                   load_wait;  /**< Authored steps left before the shown monster's model is loaded. */
     s16                     load_phase; /**< Step of loading the shown monster's model. @see MOS_SELECT_LOAD_PHASE */
 
     /**
@@ -793,7 +794,7 @@ public:
     int             cursor_show;    /**< Non-zero while the cursor is drawn. */
     int             change_chara;   /**< Non-zero while the other character is loading. */
     float           line_wave[3]{}; /**< Angle that bobs each costume line. */
-    int             load_wait;      /**< Frames counted while a costume loads. */
+    float           load_wait;      /**< Authored steps counted while a costume loads. */
     int             loading;        /**< Non-zero while a costume is loading. */
     int             wait_load;      /**< Non-zero while the screen waits for a load to end. */
     int             show_help;      /**< Non-zero while the help is drawn. */
@@ -876,8 +877,8 @@ public:
     s32               unk_1C8;
     s32               unk_1CC;
     int               load_phase;                                /**< Step of loading the monster's model. @see MOS_BOOK_LOAD_PHASE */
-    int               load_wait;                                 /**< Frames counted before the monster's model is loaded. */
-    int               show_wait;                                 /**< Frames the monster's model has been built, up to 20. */
+    float             load_wait;                                 /**< Authored steps counted before the monster's model is loaded. */
+    float             show_wait;                                 /**< Authored steps since the monster's model was built, up to 20. */
     s8                skip_draw;                                 /**< Toggled each frame to step the model every other frame. */
     int               select;                                    /**< Entry of list the cursor is on. */
     BASE_MONSTER_TBL *monster_info;                              /**< Definition of the monster shown. */

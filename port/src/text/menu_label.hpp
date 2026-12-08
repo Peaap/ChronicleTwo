@@ -6,6 +6,7 @@
 #include "mg_tanime.hpp"
 
 class mgCDrawPrim;
+class CMenuPosDataForm;
 
 namespace dc2::text {
 
@@ -19,19 +20,42 @@ enum class MenuLettering {
     Board, /**< The time board's words and figures. */
 };
 
-/**
- *
- * Letters a pause menu word or time board word in place of the menu atlas cell the prim is about to draw.
- *
- */
-bool DrawMenuLabel(mgCDrawPrim &prim, mgRect<float> put, mgRect<int> uv);
+bool DrawMenuFormLabel(mgCDrawPrim &prim, mgRect<float> put, mgRect<int> art, const char *form, const char *part);
+bool DrawInventoryFormLabel(mgCDrawPrim &prim, mgRect<float> put, const char *form, const char *part);
+bool DrawCharacterFormLabel(mgCDrawPrim &prim, mgRect<float> put, const char *form, const char *part);
+bool DrawInventionFormLabel(mgCDrawPrim &prim, mgRect<float> put, const char *form, const char *part);
+bool DrawGeoramaFormLabel(mgCDrawPrim &prim, mgRect<float> put, const char *form, const char *part);
 
-/**
- *
- * Letters the time board figure held by a cell of the menu atlas's digit strip.
- *
- */
-bool DrawMenuFigure(mgCDrawPrim &prim, mgRect<int> put, mgRect<int> uv);
+enum class MenuValueStyle { Default = 0, Price, ItemCount, Quantity, Gauge };
+enum class MenuTextAlign { Centre, Right, Left };
+
+void SetMenuValue(CMenuPosDataForm &form, char *field, int value, MenuValueStyle style);
+
+// Draws a value at the menu's layout anchor. Returns false when bitmap text is selected.
+bool DrawMenuValue(mgCDrawPrim &prim, int value, int x, int y, MenuValueStyle style, MenuTextAlign align);
+bool DrawMenuValue(mgCDrawPrim &prim, int value, int x, int y, MenuValueStyle style, MenuTextAlign align,
+                   int width, int height, int spacing, int vertical_spacing);
+bool DrawMenuCurrency(mgCDrawPrim &prim, mgRect<float> area, std::string_view text);
+enum class CraftingLabel { RequiredItem, Yes, No };
+bool DrawCraftingLabel(mgCDrawPrim &prim, mgRect<float> area, CraftingLabel label);
+bool DrawQuantityMark(mgCDrawPrim &prim, mgRect<float> area, bool shortage);
+enum class MapLabel { FloorInfo, Entrance, Exit, Boss, Next, Seal };
+bool DrawMapLabel(mgCDrawPrim &prim, mgRect<float> area, mgRect<int> art, MapLabel label);
+bool DrawMapTitle(mgCDrawPrim &prim, mgRect<float> area, int dungeon);
+bool DrawWorldMapTitle(mgCDrawPrim &prim, mgRect<float> area);
+
+// Draws a digit or slash into a gauge's original cell so its spacing and tint are preserved.
+bool DrawGaugeGlyph(mgCDrawPrim &prim, mgRect<float> put, char glyph);
+bool DrawMenuDigit(mgCDrawPrim &prim, mgRect<int> put, int digit);
+bool DrawMenuDigit(mgCDrawPrim &prim, mgRect<int> put, int digit, MenuValueStyle style);
+bool DrawClockDigit(mgCDrawPrim &prim, mgRect<int> put, int digit);
+bool UsesSharpClockText();
+
+// The replacement clock lettering already draws one shadow for each cell.
+bool MenuLetteringHasClockShadow(const char *form, const char *part);
+
+// Sets an additional pause menu word in the same lettering as its atlas words.
+bool DrawPauseMenuLabel(mgCDrawPrim &prim, std::string_view text, float x, float baseline, float max_width);
 
 /**
  *

@@ -341,13 +341,13 @@ public:
     s32                      unk_1f4{};
     MES_WIN_TBL              tbl[MES_WIN_TBL_MAX]{};             /**< Laid-out characters of the message. */
     s32                      tbl_num{};                          /**< Entries of tbl in use. */
-    s32                      scroll_y{};                         /**< Distance the text has scrolled by. */
+    float                    scroll_y{};                         /**< Distance the text has scrolled by. */
     s32                      scroll_goal{};                      /**< Distance the text is scrolling to. */
     s32                      scroll_speed{};                     /**< Distance the text scrolls by each frame. */
     u32                      def_color{};                        /**< Packed RGBA colour the text starts in. */
     u32                      color{};                            /**< Packed RGBA colour of the next character laid out. */
-    s32                      wait{};                             /**< Frames left before the next character is revealed. */
-    s32                      page_time{};                        /**< Frames the window has been drawn since the page began. */
+    float                    wait{};                             /**< Frames left before the next character is revealed. */
+    float                    page_time{};                        /**< Authored steps the page has been visible. */
     s32                      page_auto_time{};                   /**< Frames a page shows for before turning by itself. */
     s32                      mes_no{};                           /**< Message the window holds; -1 for none, -2 for a string. */
     const char              *text_ptr{};                         /**< Current message text. */
@@ -384,7 +384,7 @@ public:
     s32                      voice_on{};                         /**< Non-zero to play the voice sound as characters are revealed. */
     s32                      voice_type{};                       /**< Voice sound to play, set by the voice codes. */
     s32                      voice_cnt{};                        /**< Voice sounds played so far. */
-    s32                      close_time{};                       /**< Frames left before the window closes by itself; zero for none. */
+    float                    close_time{};                       /**< Frames left before the window closes by itself; zero for none. */
     s32                      texture_block{};                    /**< Texture block reloaded before the message window is drawn. */
     s32                      scissor_on{};                       /**< Non-zero to clip the text to scissor. */
     RECT                     scissor{};                          /**< Screen rectangle the text is clipped to. */
@@ -662,7 +662,7 @@ public:
      * @address 0x153EF0
      * @size 0x310
      */
-    void StepNormal();
+    void StepNormal(float elapsed = 1.0f);
 
     /**
      *
@@ -672,7 +672,7 @@ public:
      * @address 0x154200
      * @size 0x270
      */
-    void Step();
+    void Step(float elapsed = 1.0f, bool advance_page_timer = false);
 
     /**
      *
@@ -713,7 +713,7 @@ public:
      * @address 0x1547B0
      * @size 0x230
      */
-    void MyTextureMake();
+    void MyTextureMake(float elapsed = 1.0f);
 
     /**
      *
@@ -1122,7 +1122,7 @@ public:
      * @address 0x15BEB0
      * @size 0xB80
      */
-    void DrawMesWin();
+    void DrawMesWin(bool advance_page_timer = true);
 
     void SetItemMes(int index, int mes) {
         if (index >= 0 && index < MES_ITEM_MAX) {

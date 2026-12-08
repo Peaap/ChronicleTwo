@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -78,12 +79,27 @@ void Help(const std::string &help) {
     }
 }
 
+void DrawRestartDialog(const Hit &hit) {
+    const bool restart = g_screen.restart_dialog.quit_selected;
+    Plate(99, 169, 314, 122, true);
+    Text("Restart Game?", 116, 179, 280, true, 17);
+    Text("Graphics settings will be saved.", 116, 207, 280, false, 13);
+    Text("Progress since your last game save will be lost.", 116, 225, 280, false, 12);
+    Plate(kConfirmCancelX, kConfirmY, kConfirmWidth, kActionHeight, !restart || hit.kind == HitKind::CancelRestart);
+    Plate(kConfirmRestartX, kConfirmY, kConfirmWidth, kActionHeight, restart || hit.kind == HitKind::ConfirmRestart);
+    Text("Cancel", kConfirmCancelX + 7, kConfirmY + 4, kConfirmWidth - 14, false, 14);
+    Text("Restart Game", kConfirmRestartX + 7, kConfirmY + 4, kConfirmWidth - 14, false, 14);
+}
+
 } // namespace
 
 void Draw() {
     // Retail owns the textured background, gold frame, title and transitions. Cover only its
     // contents while on the PC page; no form or message state is rewritten.
     ResetMenuScissor();
+    if (FromPauseMenu() && !g_screen.open) {
+        return;
+    }
     const auto &config = ConfigGet();
     const auto  point = PointerPosition();
     const auto  hit = Pointing() ? HitTest(g_screen, point.x, point.y) : Hit{};
@@ -102,6 +118,11 @@ void Draw() {
         // The original scrollbar remains a useful track, with this page's own thumb and count.
         Fill(446, 98, 5, 225, 16, 13, 9);
         const auto &page = Pages()[g_screen.page];
+        const bool graphics = !kAppPage && g_screen.page == kGraphicsPage;
+        std::optional<Config> pending;
+        if (graphics && HasPendingGraphics()) {
+            pending = GraphicsConfig();
+        }
         const int   count = static_cast<int>(page.rows.size());
         const int   first = g_screen.first[g_screen.page];
         const int   shown = std::min(kVisibleRows, count);
@@ -130,7 +151,7 @@ void Draw() {
             if (g_screen.binding == row) {
                 value = item.pad ? "Press a button..." : "Press a key...";
             } else {
-                value = item.value(config);
+                value = item.value(pending ? *pending : config);
             }
             Text(value, kValueX + 15, y + 2, kRight - kValueX - 29, selected, 14);
             if (selected && item.step) {
@@ -141,13 +162,30 @@ void Draw() {
         Text(std::format("{}-{} of {}", first + 1, std::min(first + kVisibleRows, count), count),
              332, 314, 103, false, 12);
         Plate(kLeft, 343, 105, 27, hit.kind == HitKind::Back);
-        Text(g_screen.binding >= 0 ? "Cancel capture" : "Back to Options", kLeft + 5, 348, 96, false, 12);
+        Text(g_screen.binding >= 0 ? "Cancel capture" : FromPauseMenu() ? "Back to Pause" : "Back to Options",
+             kLeft + 5, 348, 96, false, 12);
+        if (graphics) {
+            Plate(kApplyX, kActionY, kGraphicsActionWidth, kActionHeight, hit.kind == HitKind::ApplyGraphics);
+            Text(ButtonName("square", config) + ": Save & Apply", kApplyX + 5, kActionY + 5,
+                 kGraphicsActionWidth - 10, false, 11);
+            if (kGameRestart) {
+                Plate(kRestartX, kActionY, kGraphicsActionWidth, kActionHeight, hit.kind == HitKind::Restart);
+                Text(ButtonName("triangle", config) + ": Restart Game", kRestartX + 5, kActionY + 5,
+                     kGraphicsActionWidth - 10, false, 11);
+            }
+            if (pending) {
+                Text("Unsaved graphics changes", kLeft, 315, 240, true, 12);
+            } else if (g_screen.graphics_saved) {
+                Text(g_screen.graphics_restart_needed ? "Settings saved. Restart to apply." : "Settings saved.",
+                     kLeft, 315, 240, true, 12);
+            }
+        }
         if (BindingPage(g_screen.page) && g_screen.binding < 0) {
             Plate(272, 343, kRight - 272, 27, hit.kind == HitKind::ResetBinding);
             Text(ButtonName("square", config) + ": Restore binding", 278, 348, kRight - 284, false, 12);
         }
         if (g_screen.save_failed) {
-            Help("Could not save config.json. Settings work this session.\nCheck the folder above the saves; change a setting to retry.");
+            Help("Could not save config.json.\nCheck the folder above the saves and try again.");
         } else if (DisplayGetWarning() != DisplayWarning::None) {
             Help("The display could not apply that mode.\nThe setting shows the mode the window kept.");
         } else if (g_screen.binding >= 0 && g_screen.page == kPadBindingsPage) {
@@ -161,6 +199,9 @@ void Draw() {
         const auto *const cancel = LanguageCode > 0 ? "circle" : "cross";
         const std::string shortcuts = g_screen.binding >= 0 ? "Escape: Cancel capture" : ButtonName("l1", config) + "/" + ButtonName("r1", config) + ": Page   " + ButtonName(confirm, config) + ": Change   " + ButtonName(cancel, config) + ": Back";
         Text(shortcuts, 53, 432, 404, true, 12);
+        if (g_screen.restart_dialog.open) {
+            DrawRestartDialog(hit);
+        }
     }
 }
 

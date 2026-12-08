@@ -64,9 +64,9 @@ constexpr auto kPositive = [](auto value) { return value > 0; };
 constexpr auto kNonNegative = [](auto value) { return value >= 0; };
 constexpr auto kUnit = [](auto value) { return value >= 0 && value <= 1; };
 
-constexpr const char *kDlssModeNames[] = {"off", "quality", "balanced", "performance", "dlaa"};
 constexpr const char *kPresentModeNames[] = {"fifo", "mailbox", "immediate"};
 constexpr const char *kRenderThreadNames[] = {"off", "lockstep", "async"};
+constexpr const char *kDlssModeNames[] = {"off", "quality", "balanced", "performance", "dlaa"};
 constexpr const char *kRayGiQualityNames[] = {"off", "low", "medium", "high"};
 constexpr const char *kAspectNames[] = {"auto", "4:3"};
 constexpr const char *kFpsDetailNames[] = {"fps", "ticks", "all"};
@@ -251,11 +251,19 @@ bool Apply(Config &config, std::string_view name, const Json &value) {
     if (name == "game.autosave") {
         return ReadBool(value, config.autosave);
     }
+    if (name == "game.dialogue_auto_advance") {
+        return ReadBool(value, config.dialogue_auto_advance);
+    }
     if (name == "game.floor_info_monsters") {
         return ReadBool(value, config.floor_info_monsters);
     }
-    if (name == "game.more_monsters") {
-        return ReadBool(value, config.more_monsters);
+    if (name == "game.monster_density") {
+        int density = 0;
+        if (!ReadInt(value, density) || density < 0 || density > static_cast<int>(MonsterDensity::Double)) {
+            return false;
+        }
+        config.monster_density = static_cast<MonsterDensity>(density);
+        return true;
     }
     if (name == "game.transformation_stats") {
         return ReadBool(value, config.transformation_stats);
@@ -300,8 +308,40 @@ bool Apply(Config &config, std::string_view name, const Json &value) {
         s.present_mode = mode == ConfigPresentMode::Fifo ? ConfigPresentMode::Fifo : ConfigPresentMode::Immediate;
         return true;
     }
+    if (name == "video.interpolation") {
+        return ReadBool(value, config.interpolation);
+    }
+    if (name == "video.render_thread") {
+        return ReadEnum(value, kRenderThreadNames, config.render_thread);
+    }
     if (name == "video.dlss") {
         return ReadEnum(value, kDlssModeNames, config.dlss);
+    }
+    if (name == "video.render_height") {
+        int height = 0;
+        if (!ReadInt(value, height) || (height != 0 && (height < 240 || height > 2160))) {
+            return false;
+        }
+        config.render_height = height;
+        return true;
+    }
+    if (name == "video.supersampling") {
+        return ReadBool(value, config.supersampling);
+    }
+    if (name == "video.smooth_scaling") {
+        return ReadBool(value, config.smooth_scaling);
+    }
+    if (name == "video.anisotropy") {
+        int samples = 0;
+        if (!ReadInt(value, samples) ||
+            (samples != 0 && samples != 2 && samples != 4 && samples != 8 && samples != 16)) {
+            return false;
+        }
+        config.anisotropy = samples;
+        return true;
+    }
+    if (name == "video.shadows") {
+        return ReadBool(value, config.shadows);
     }
     if (name == "video.ray_traced_shadows") {
         return ReadBool(value, config.ray_traced_shadows);
@@ -348,12 +388,6 @@ bool Apply(Config &config, std::string_view name, const Json &value) {
     if (name == "video.ray_gi_contribution_cap") {
         return ReadNumber(value, gi_style.contribution_cap, [](float n) { return n >= 0.0f && n <= 0.5f; });
     }
-    if (name == "video.interpolation") {
-        return ReadBool(value, config.interpolation);
-    }
-    if (name == "video.render_thread") {
-        return ReadEnum(value, kRenderThreadNames, config.render_thread);
-    }
     if (name == "video.max_fps") {
         if (!ReadNumber(value, s.max_fps, kNonNegative)) {
             return false;
@@ -377,6 +411,11 @@ bool Apply(Config &config, std::string_view name, const Json &value) {
     }
     if (name == "video.ui_scale") {
         return ReadNumber(value, config.ui_scale, [](float scale) { return scale >= 0.25f && scale <= 4.0f; });
+    }
+    if (name == "video.hud_scale") {
+        return ReadNumber(value, config.hud_scale, [](float scale) {
+            return scale == 0.0f || (scale >= 0.25f && scale <= 4.0f);
+        });
     }
     if (name == "video.text_font") {
         return ReadChoice(value, "original", "sharp", config.font_sharp);
@@ -590,7 +629,20 @@ Config ConfigParse(std::string_view text) {
             Ignore(section, keys);
             continue;
         }
+        if (section == "game") {
+            if (const auto legacy = keys.find("more_monsters"); legacy != keys.end()) {
+                bool enabled = false;
+                if (ReadBool(*legacy, enabled)) {
+                    config.monster_density = enabled ? MonsterDensity::ExtraHalf : MonsterDensity::Normal;
+                } else {
+                    Ignore("game.more_monsters", *legacy);
+                }
+            }
+        }
         for (const auto &[key, value] : keys.items()) {
+            if (section == "game" && key == "more_monsters") {
+                continue;
+            }
             std::string name = section + "." + key;
             if (!Apply(config, name, value)) {
                 Ignore(name, value);
@@ -613,17 +665,25 @@ std::string ConfigSerialize(const Config &config) {
     Json root;
     root["game"]["debug_mode"] = config.debug_mode;
     root["game"]["autosave"] = config.autosave;
+    root["game"]["dialogue_auto_advance"] = config.dialogue_auto_advance;
     root["game"]["quick_loadout_title"] = config.quick_loadout_plate ? "plate" : "bar";
     root["game"]["skip_intro"] = config.skip_intro;
     root["game"]["auto_use_event_item"] = config.auto_use_event_item;
     root["game"]["spheda_handicap"] = config.spheda_handicap;
     root["game"]["floor_info_monsters"] = config.floor_info_monsters;
-    root["game"]["more_monsters"] = config.more_monsters;
+    root["game"]["monster_density"] = static_cast<int>(config.monster_density);
     root["game"]["transformation_stats"] = config.transformation_stats;
     root["game"]["transformation_exp"] = config.transformation_exp;
     root["game"]["shared_badge_exp"] = config.shared_badge_exp;
     root["video"]["vsync"] = s.present_mode == ConfigPresentMode::Fifo;
+    root["video"]["interpolation"] = config.interpolation;
+    root["video"]["render_thread"] = kRenderThreadNames[static_cast<std::size_t>(config.render_thread)];
     root["video"]["dlss"] = kDlssModeNames[static_cast<std::size_t>(config.dlss)];
+    root["video"]["render_height"] = config.render_height;
+    root["video"]["supersampling"] = config.supersampling;
+    root["video"]["smooth_scaling"] = config.smooth_scaling;
+    root["video"]["anisotropy"] = config.anisotropy;
+    root["video"]["shadows"] = config.shadows;
     root["video"]["ray_traced_shadows"] = config.ray_traced_shadows;
     root["video"]["ray_traced_gi"] = kRayGiQualityNames[static_cast<std::size_t>(config.ray_traced_gi)];
     root["video"]["ray_gi_auto_quality"] = config.ray_gi_auto_quality;
@@ -636,14 +696,13 @@ std::string ConfigSerialize(const Config &config) {
     root["video"]["ray_gi_bands"] = gi_style.bands;
     root["video"]["ray_gi_softness"] = Shortest(gi_style.softness);
     root["video"]["ray_gi_contribution_cap"] = Shortest(gi_style.contribution_cap);
-    root["video"]["interpolation"] = config.interpolation;
-    root["video"]["render_thread"] = kRenderThreadNames[static_cast<std::size_t>(config.render_thread)];
     root["video"]["max_fps"] = s.max_fps;
     root["video"]["width"] = s.window_width;
     root["video"]["height"] = s.window_height;
     root["video"]["fullscreen"] = s.fullscreen;
     root["video"]["aspect"] = kAspectNames[static_cast<std::size_t>(config.aspect)];
     root["video"]["ui_scale"] = Shortest(config.ui_scale);
+    root["video"]["hud_scale"] = Shortest(config.hud_scale);
     root["video"]["text_font"] = config.font_sharp ? "sharp" : "original";
     root["video"]["show_fps"] = s.show_fps;
     root["video"]["fps_detail"] = kFpsDetailNames[static_cast<std::size_t>(s.fps_detail)];

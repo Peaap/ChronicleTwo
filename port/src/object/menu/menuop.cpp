@@ -1,4 +1,5 @@
 #include "common.h"
+#include "asset_directory.hpp"
 #include "mw_runtime.h"
 
 #include <cstddef>
@@ -1228,6 +1229,22 @@ void CManualMenu::CalcCursorPosition() {
     }
 }
 
+void CMenuOption::BeginClose() {
+    mode = MENU_ASK_MODE_CLOSE;
+    dc2::memory::CopyTrackedBytes(MenuConfigPtr, &config, sizeof(config));
+    MenuCommonInfo->SetMoveMethod(-1);
+    MenuCommonInfo->SetWakuType(-1);
+
+    if (MenuArg.open_type == MENU_OPEN_OPTION) {
+        CBaseMenuClass::ExeScript("PREEND_T");
+    } else {
+        MenuMainFrameModeSet(MENU_MAIN_FRAME_RETURN_UP, false);
+        ReturnMenuIntern(0);
+        MenuCommonInfo->SetWakuType(-1);
+        CBaseMenuClass::ExeScript("PREEND");
+    }
+}
+
 int CMenuOption::KeyStep() {
     int finished = {};
     int move_type = {};
@@ -1369,20 +1386,7 @@ int CMenuOption::KeyStep() {
                     UpdateOptionForm();
                     break;
                 case MENU_PUSH_BUTTON_CANCEL:
-                    mode = MENU_ASK_MODE_CLOSE;
-                    dc2::memory::CopyTrackedBytes(MenuConfigPtr, &config, sizeof(config));
-                    MenuCommonInfo->SetMoveMethod(-1);
-                    MenuCommonInfo->SetWakuType(-1);
-
-                    if (MenuArg.open_type == MENU_OPEN_OPTION) {
-                        CBaseMenuClass::ExeScript("PREEND_T");
-                    } else {
-                        MenuMainFrameModeSet(MENU_MAIN_FRAME_RETURN_UP, false);
-                        ReturnMenuIntern(0);
-                        MenuCommonInfo->SetWakuType(-1);
-                        CBaseMenuClass::ExeScript("PREEND");
-                    }
-
+                    BeginClose();
                     break;
             }
 
