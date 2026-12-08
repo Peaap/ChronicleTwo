@@ -53,10 +53,11 @@ Updated 2026-12-08 (housekeeping).
 - **Working branch: `pc-port`** in both repos. It holds the GI phase commits, then the PC port work that used to be uncommitted, split by area: Luau 60 Hz timing, engine timing and tools, desktop UI with Save & Apply, gameplay features, tests and docs. Commits in between may not build on their own; the branch tip does.
 - Remotes: `origin` is upstream TheMoonPeople (fetch only in practice). `private` is the user's private GitHub repos `Peaap/ChronicleTwo` and `Peaap/Kazarov`, and is the default push remote. `.gitmodules` on `pc-port` points Kazarov at the private repo.
 - Old `rtgi-phase2-local`..`rtgi-phase5-local` and the backup `pc-port-wip-2026-12-08` branches are kept and pushed. There is no phase 1 branch in ChronicleTwo.
-- Clean checkout of `pc-port` verified: builds, and 184 focused tests pass (GI, PC options, desktop UI, timing, Luau, new features). Requirements found on the way:
-  - The build folder path must not contain spaces: the generated `cargo-freshness.cmd` fails under `DC2 prot`. The normal build avoids it through the junctions in `Documents\Codex\2026-12-05\...\work`.
-  - NRD is off by default and the local `configure_ct_build.ps1` doesn't enable it. Pass `-DKZ_PORT_NRD=ON` plus `KZ_PORT_NRD_ROOT`, `KZ_PORT_NRD_LIBRARY` and `KZ_PORT_NRD_SHADERMAKE_LIBRARY` from `ct-build-deps/nrd-4.18.0`. Without it `GfxGpuRayGi.RedWallBleedsOntoNeutralReceiver` fails instead of skipping.
-  - `configure_ct_build.ps1 -Fresh` breaks under Windows PowerShell 5.1 (cmake receives `-` and `f`).
+- Clean checkout of `pc-port` verified from a folder with a space in its path (`DC2 prot\ct-clean-src`): configure with `-Fresh`, build with NRD, and 184 focused tests pass (GI, PC options, desktop UI, timing, Luau, new features). Fixed on the way:
+  - Spaced build paths: Cargo's freshness wrapper is now a compiled launcher (`tools/dc2data/cargo-freshness-launcher.cpp`) instead of a batch file, and only native Windows hosts use it, not Linux cross builds.
+  - NRD: the local `configure_ct_build.ps1` now passes `KZ_PORT_NRD=ON` with the prebuilt `ct-build-deps/nrd-4.18.0`. In builds without NRD, `GfxGpuRayGi.RedWallBleedsOntoNeutralReceiver` skips its Phase 5 checks instead of failing.
+  - `configure_ct_build.ps1 -Fresh` works again (PowerShell 5.1 had split `--fresh` into characters).
+- The existing `ct-native-build` is still configured through the junctions in `Documents\Codex\2026-12-05\...\work`. It doesn't need them any more, but switching it to the `DC2 prot` path means a `-Fresh` reconfigure and a full rebuild.
 
 ## Open issues
 
@@ -69,7 +70,7 @@ Updated 2026-12-08 (housekeeping).
 
 ## Next tasks, in order
 
-1. **Housekeeping.** Done 2026-12-08, except the foliage popping check (user, by eye). Save & Apply shares a commit with the desktop UI it depends on. Follow-ups: fix the space-in-path build failure, enable NRD in the local configure script, and make the GI GPU test skip when NRD isn't built.
+1. **Housekeeping.** Done 2026-12-08, except the foliage popping check (user, by eye). Save & Apply shares a commit with the desktop UI it depends on. The build follow-ups it found (spaced paths, NRD in the configure script, `-Fresh`, the NRD test skip) are fixed.
 2. **Emitter tuning.** Tag lit windows and other large glowing surfaces as area emitters, starting with the window in `palm-lamp-comparison.png`. Add an `emitter_strength` multiplier to `areas.json` and global settings, applied only to emitters and point lights, with its own cap. Capture the lantern spot at 1×, 2×, 4× and report wall and pavement RGB change.
 3. **CI for the cross-build.** Check the existing workflows; draft a change only if needed, and don't push without the user's approval.
 4. **Sun and moon phase** (only after the user playtests). Current directional light per frame in hit shading, time-of-day sky on ray miss, one shadow ray toward the sun/moon from bounce hits (High-only if costly), NRD history reset on time skips, and a day/night screenshot pair.
