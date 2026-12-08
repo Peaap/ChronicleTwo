@@ -21,13 +21,25 @@ if(WIN32 AND CMAKE_GENERATOR STREQUAL "Ninja" AND NOT ct_cargo_profile)
     endif()
     set_property(TARGET kazarov_core PROPERTY ARCHIVE_OUTPUT_DIRECTORY
         "${CMAKE_BINARY_DIR}/cargo/${ct_workspace}_${ct_workspace_hash}/${Rust_CARGO_TARGET}/${ct_cargo_profile}")
-    if(MINGW AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+    # The launcher runs on the build host, so only native Windows builds use it, not
+    # cross builds from Linux (where WIN32 and MINGW describe the target).
+    if(CMAKE_HOST_WIN32 AND MINGW AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
         # Corrosion invokes Cargo on every build. Gate the locked library invocation
         # with Cargo's dependency file and keep passing through other Cargo commands.
+        # A compiled launcher replaces a batch wrapper, which fails in folders with spaces.
         find_package(Python3 REQUIRED COMPONENTS Interpreter)
-        configure_file(cargo-freshness.cmd.in cargo-freshness.cmd @ONLY)
+        file(TO_CMAKE_PATH "${Python3_EXECUTABLE}" ct_freshness_python)
+        file(TO_CMAKE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cargo-freshness.py" ct_freshness_script)
+        file(TO_CMAKE_PATH "${_CORROSION_CARGO}" ct_freshness_cargo)
+        configure_file(cargo-freshness-paths.h.in cargo-freshness-paths.h @ONLY)
+        add_executable(ct_cargo_freshness ${CMAKE_CURRENT_SOURCE_DIR}/cargo-freshness-launcher.cpp)
+        target_include_directories(ct_cargo_freshness PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
+        target_compile_options(ct_cargo_freshness PRIVATE -fno-exceptions -fno-rtti)
+        set_target_properties(ct_cargo_freshness PROPERTIES OUTPUT_NAME cargo-freshness
+            RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR} CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
         set_property(TARGET kazarov_core PROPERTY INTERFACE_CORROSION_CARGO
-            "${CMAKE_CURRENT_BINARY_DIR}/cargo-freshness.cmd")
+            "${CMAKE_CURRENT_BINARY_DIR}/cargo-freshness${CMAKE_EXECUTABLE_SUFFIX}")
+        add_dependencies(_cargo-build_kazarov_core ct_cargo_freshness)
     endif()
 endif()
 
