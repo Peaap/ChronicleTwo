@@ -48,14 +48,20 @@ Reports and captures: `../outputs/rtgi-phase-4/` and `../outputs/rtgi-phase-5/`.
 
 ## Branch state
 
-- Local branches `rtgi-phase1-local` through `rtgi-phase5-local` in both ChronicleTwo and `tools/kazarov`. Latest: ChronicleTwo `e3314df0`, Kazarov `ff2006b`. Nothing is pushed.
-- Pre-existing **Save & Apply** menu edits are uncommitted in the working tree. They are not part of GI. Don't commit them with GI work, and don't discard them.
-- A clean-checkout build hasn't been verified since Phase 2.
+Updated 2026-12-08 (housekeeping).
+
+- **Working branch: `pc-port`** in both repos. It holds the GI phase commits, then the PC port work that used to be uncommitted, split by area: Luau 60 Hz timing, engine timing and tools, desktop UI with Save & Apply, gameplay features, tests and docs. Commits in between may not build on their own; the branch tip does.
+- Remotes: `origin` is upstream TheMoonPeople (fetch only in practice). `private` is the user's private GitHub repos `Peaap/ChronicleTwo` and `Peaap/Kazarov`, and is the default push remote. `.gitmodules` on `pc-port` points Kazarov at the private repo.
+- Old `rtgi-phase2-local`..`rtgi-phase5-local` and the backup `pc-port-wip-2026-12-08` branches are kept and pushed. There is no phase 1 branch in ChronicleTwo.
+- Clean checkout of `pc-port` verified: builds, and 184 focused tests pass (GI, PC options, desktop UI, timing, Luau, new features). Requirements found on the way:
+  - The build folder path must not contain spaces: the generated `cargo-freshness.cmd` fails under `DC2 prot`. The normal build avoids it through the junctions in `Documents\Codex\2026-12-05\...\work`.
+  - NRD is off by default and the local `configure_ct_build.ps1` doesn't enable it. Pass `-DKZ_PORT_NRD=ON` plus `KZ_PORT_NRD_ROOT`, `KZ_PORT_NRD_LIBRARY` and `KZ_PORT_NRD_SHADERMAKE_LIBRARY` from `ct-build-deps/nrd-4.18.0`. Without it `GfxGpuRayGi.RedWallBleedsOntoNeutralReceiver` fails instead of skipping.
+  - `configure_ct_build.ps1 -Fresh` breaks under Windows PowerShell 5.1 (cmake receives `-` and `f`).
 
 ## Open issues
 
 1. **Lanterns are nearly invisible.** Emitter-only difference is at most 3 RGB levels. In `../outputs/rtgi-phase-5/palm-lamp-comparison.png`, only the small sconce is tagged; the large lit window next to it is not tagged at all. There is no emitter-specific strength setting; `areas.json` only overrides `max_distance`.
-2. **Strange Tree Medium** measured 58.5 FPS before the 128-unit near-camera cutout limit and was never re-timed. Also check whether the cutoff makes foliage bounce pop.
+2. **Strange Tree** re-timed 2026-12-08 with the cutout limit: Low, Medium and High each held 60.00 FPS over 5 s (300/300 frames presented, 1080p DLAA, NRD on, standing still at the `dungeon:1:2` jump point). Logs in `../outputs/rtgi-housekeeping/`. High uses distance 44 there, the same as Medium, because of the `dungeon:1` area rule. Still open: whether the cutoff makes foliage bounce pop while moving; the user checks this by eye.
 3. **Docker cross-build unverified.** The user keeps CPU virtualization disabled, so Docker/WSL2 can't run locally. Don't try to enable it. `.github/workflows/` has `linux.yml` and `windows.yml`; check whether CI already covers the cross-build.
 4. **Scaled DLSS** (Quality/Balanced/Performance): outlined bodies don't receive GI. Documented in Display help. Accepted for now.
 5. **Sun and moon not modeled properly.** No time-of-day sky color on ray miss, no directional shadow ray for bounce, no history reset on time skips. Planned as a later phase.
@@ -63,7 +69,7 @@ Reports and captures: `../outputs/rtgi-phase-4/` and `../outputs/rtgi-phase-5/`.
 
 ## Next tasks, in order
 
-1. **Housekeeping.** Consolidate the phase branches into one clean branch per repo, with Save & Apply in its own separate commit. Build and run focused tests from a clean checkout. Re-time Strange Tree Low/Medium/High (5 s each, 1080p DLAA) with the cutout limit, and check for foliage bounce popping.
+1. **Housekeeping.** Done 2026-12-08, except the foliage popping check (user, by eye). Save & Apply shares a commit with the desktop UI it depends on. Follow-ups: fix the space-in-path build failure, enable NRD in the local configure script, and make the GI GPU test skip when NRD isn't built.
 2. **Emitter tuning.** Tag lit windows and other large glowing surfaces as area emitters, starting with the window in `palm-lamp-comparison.png`. Add an `emitter_strength` multiplier to `areas.json` and global settings, applied only to emitters and point lights, with its own cap. Capture the lantern spot at 1×, 2×, 4× and report wall and pavement RGB change.
 3. **CI for the cross-build.** Check the existing workflows; draft a change only if needed, and don't push without the user's approval.
 4. **Sun and moon phase** (only after the user playtests). Current directional light per frame in hit shading, time-of-day sky on ray miss, one shadow ray toward the sun/moon from bounce hits (High-only if costly), NRD history reset on time skips, and a day/night screenshot pair.
