@@ -36,6 +36,7 @@
 #include "platform/arena_usage.hpp"
 #include "platform/datapacks.hpp"
 #include "platform/model_assets.hpp"
+#include "platform/native_60.hpp"
 #include "stubs/editmenu.hpp"
 
 namespace {
@@ -498,6 +499,25 @@ TEST(CharacterMetadata,
     for (std::size_t index = 0; index < 2 * sizeof(u_long128); ++index) {
         EXPECT_EQ(guard[index], 0x5a);
     }
+}
+
+TEST(CharacterMotionTiming, MotionSoundCooldownExpiresAfterTheAuthoredInterval) {
+    const int original_fields = native60::authored_fields;
+    const int fields_per_update = native60::FieldsPerFrame(2);
+    CCharacter2 character;
+    CHRINFO_SE cue{};
+    cue.wait = 2.0f;
+    character.now_set = 0;
+    character.se_list[0] = &cue;
+    character.se_num[0] = 1;
+    character.sound_info.se_positional = CHARA_SE_POSITIONAL_CHAINED;
+    for (int field = fields_per_update; field <= 4; field += fields_per_update) {
+        character.SePlay();
+        EXPECT_FLOAT_EQ(cue.wait, 2.0f - 0.5f * field);
+    }
+    character.se_list[0] = nullptr;
+    character.se_num[0] = 0;
+    native60::FieldsPerFrame(original_fields);
 }
 
 TEST(CharacterMetadata, SoundEntriesDoNotAdvancePastTheirDeclaredCount) {

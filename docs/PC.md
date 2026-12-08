@@ -38,7 +38,7 @@ CI images pin their base-image digests and Ubuntu package snapshot. Rust comes f
 .\run.bat windows-x64
 ```
 
-`build.bat` and `run.bat` start `tools/windows/kazarov.ps1` directly in one PowerShell process. That script builds into `port/build/<configuration>` and delegates PS2/Linux/macOS configurations to Kazarov. The first Windows run uses Docker Desktop's Linux engine to export the `windows-bundle` target in `tools/ci/Dockerfile` into `.kazarov/windows`. The bundle includes llvm-mingw 20260922, Ninja 1.13.2, CMake 4.4.5, Python 3.14, ccache 4.14.2, SDL3 3.4.18, glslang 16.6.0, the Vulkan 1.4.363.0 headers and redistributable loader, Rust 1.99.0 for the llvm-mingw UCRT target, cxxbridge-cmd 1.0.205, Corrosion 0.6.1, and the pinned CMake dependency sources. Docker cross-compiles FFmpeg 9.0.2 from Kazarov's pinned LGPL configuration instead of using expiring third-party autobuild assets. Every downloaded archive is verified against its SHA-256 before extraction. `windows-x64` is a Debug build; `windows-x64-release` (and `windows`) is Release.
+`build.bat` and `run.bat` start `tools/windows/kazarov.ps1` directly in one PowerShell process. That script builds into `port/build/<configuration>` and delegates PS2/Linux/macOS configurations to Kazarov. The first Windows run uses Docker Desktop's Linux engine to export the `windows-bundle` target in `tools/ci/Dockerfile` into `.kazarov/windows`. The bundle includes llvm-mingw 20260922, Ninja 1.13.2, CMake 4.4.5, Python 3.14, ccache 4.14.2, SDL3 3.4.22, glslang 16.7.0, the Vulkan 1.4.370 headers and app-local loader, Rust 1.99.0 for the llvm-mingw UCRT target, cxxbridge-cmd 1.0.205, Corrosion 0.6.1, and the pinned CMake dependency sources. Docker cross-compiles FFmpeg 9.0.2 from Kazarov's pinned LGPL configuration instead of using expiring third-party autobuild assets. Every downloaded archive is verified against its SHA-256 before extraction. `windows-x64` is a Debug build; `windows-x64-release` (and `windows`) is Release.
 
 Once installed, dependencies are reused without invoking Docker. Bundle invalidation tracks dependency names, URLs and checksums, the Docker recipe/context filter and FFmpeg's version, checksum, licence and configure flags; unrelated CMake target, option, source-list and host FFmpeg helper edits do not invalidate it. Missing required tools trigger repair. `REBUILD_DEPS=1` explicitly refreshes the bundle; a verified archive already recorded as installed is not unpacked again unless required files are missing. The semantic fingerprint replaces the previous whole-file fingerprint, requiring one refresh when upgrading an existing checkout.
 
@@ -712,9 +712,11 @@ Writes are atomic: the file is written as `config.json.tmp` and renamed over `co
 | `game.spheda_handicap` | int | 0 | 0 to 5 | extra shots added to each Spheda hole's par as it is laid out; see "Spheda handicap" |
 | `game.skip_intro` | bool | false | | boot past the Sony Computer Entertainment text, the copyright notice and the Level-5 logo to the title screen |
 | `game.floor_info_monsters` | bool | false | | Triangle on a dungeon floor's information lists its monsters (spoilers); see "Floor monster list" |
-| `game.more_monsters` | bool | false | | a dungeon floor holds up to 60 monsters instead of 24, and every monster in range shows and acts; see "Dungeon monster limit" |
+| `game.monster_density` | int | 0 | 0 to 2 | Normal, +50%, or Double the regular opening spawns. Applies from the next dungeon floor. |
 | `video.vsync` | bool | true | true, false | V-Sync: FIFO presentation when on, immediate when off. An older `video.present_mode` is read as on for `fifo` and off otherwise |
 | `video.interpolation` | bool | true (false on iOS) | | interpolate display frames between ticks |
+| `video.dlss` | string | off | off, quality, balanced, performance, dlaa | NVIDIA DLSS on supported Windows RTX systems. Changes apply after restarting. DLSS keeps presentation interpolation off. DLAA runs at full resolution. `DC2_DLSS=1` forces Quality and `DC2_DLSS=0` forces Off for the current launch. |
+| `video.ray_traced_shadows` | bool | false | | Adds ray-traced contact shadows to supported town and dungeon scenes. Requires Vulkan ray queries and a game restart. |
 | `video.render_thread` | string | async | off, lockstep, async | `async` (default) renders and presents display frames on a separate render thread while the game ticks, and follows the mouse between ticks so the menu pointer and the fixed-camera look move at the display rate; `off` runs everything on the game thread; `lockstep` runs device work on a worker while the caller waits; `DC2_RENDER_THREAD` overrides it; headless and screenshot runs always use `off`; applies at startup |
 | `video.max_fps` | number | 0 | 0 or more | display frame cap; 0 is unlimited |
 | `video.width` | int | 0 | 0 or more | window width; 0 is the monitor's |
@@ -804,7 +806,7 @@ The **PC SETTINGS** entry and the page are drawn at the UI scale, or smaller whe
 | Display | Windowed/fullscreen, resolution, FIFO/mailbox/immediate, frame cap, interpolation, auto/4:3 aspect, UI scale, original/sharp text font, FPS counter |
 | Audio | Master volume and PS2/custom soundtrack |
 | Controls | Mouse sensitivity, Y inversion and capture; menu pointer speed and acceleration; stick sensitivity and X/Y inversion; button symbols and glyph style |
-| Game | Autosave, quick loadout title, skip intro, auto-use event items, floor monster list, more monsters, transformation stats, transformation EXP, shared badge EXP and debug mode |
+| Game | Autosave, quick loadout title, skip intro, auto-use event items, floor monster list, monster density, transformation stats, transformation EXP, shared badge EXP and debug mode |
 | Keyboard | Keyboard and mouse bindings for pad buttons, movement, look, walking, FPS, developer and mode debug menus, and quick loadout |
 | Gamepad | Controller bindings for pad buttons, FPS, developer and mode debug menus, gyro hold and quick loadout |
 
@@ -1261,11 +1263,9 @@ the Monster Transform class-change list uses it as well.
 `tools/input/item-build-up-mouse.input` (`--jump town:10 --fast-load`, 1920x1080)
 opens the Battle Wrench's two targets; its comments give capture frames.
 
-### Item page over the paused world
+### Item page backdrop
 
-The town and dungeon main menus capture the exact field frame at the pause instant (`port/src/menu_world.cpp`). The renderer replays that frame's recorded draws once with the player removed, and the same frame is then drawn in full. The playerless copy leaves out the player's meshes, shadow and outline, the effects the player owns, and the town's exit markers. Subgame menus retain retail behavior.
-
-Entering Items runs the native orb close. The orb shows the scene dissolving as it converges on the backdrop, and the retail bg16 background fades. Returning to the root menu uses the native open. The menu character is framed on the left, its feet above the name and centred on the HP bar, and fades in after the orb closes. The Item title is centred, and on the town and dungeon menus the quick-select slots sit higher.
+The town and dungeon pause menus show the captured field in the orb. Entering Items slides the original brown frame left and reveals the purple backdrop behind the character preview. Backing out slides the frame right to the root pause menu.
 
 The Item panels spread across a centred 16:9 area (`gfx::UiAnchor::max_aspect`): panels left of the bag board anchor to the left edge and the rest to the right. Only depthless 2D follows an anchor, so under any UI anchor `SetSpriteEnv` (`port/src/object/menu/menudraw.cpp`) draws retail's depth-tested colour boxes depthless; otherwise the Ridepod's fuel gauge fill stayed at its 4:3 place and showed as a dark bar past the gauge. A form with a part as wide as the screen, such as the dimmer behind Spectrumise's result (`SPEFADE`), is left unanchored (`menuworld::ScreenWideForm`), so it keeps retail's depth test and still covers both sides. The cursor follows one continuous offset across the split, stays hidden until the panels settle, and is never mirrored. Mouse hit tests map the pointer back to the retail layout. The debug item browser ignores the spread.
 
@@ -1435,18 +1435,16 @@ The list is drawn on the materials list's board, opaque and up to 12 rows tall. 
 mode and pages from Deathtrap's materials to its monsters; their comments give capture frames. Both need the setting
 on in the `config.json` beside the save root.
 
-### Dungeon monster limit
+### Dungeon monster density
 
-Retail keeps 24 monster slots, scene characters `DNG_CHARA_SLOT_MONSTER` (24) to 47, and only the five nearest
-monsters (`CMonsterMan::priority_limit`) show and act; `CActiveMonster::CheckView` fades the rest out and `ThinkHost`
-skips them. The port's mirror of `monster.hpp` raises `MONSTER_ACTIVE_MAX` to 60, so the slots run to scene character
-83 of 128. `CMonsterMan::Initialize` reads `game.more_monsters` once per floor through `PortMonsterLatchLimits`
-(`port/src/object/dun/monster.cpp`): off, the floor uses 24 slots and a priority limit of 5, exactly as retail; on, it uses all 60
-and every monster in range shows and acts. Unit fixups hold `AutoSetMonster`'s spawn count,
-`CMonsterMan::SearchActiveMonsterBlock` and the event scene's slot memory to that limit, and `PrepareMonsterMemory`
-(`port/src/object/dun/dng_event.cpp`) carves script memory only for the slots in use. A floor's placement list holds at most 32
-monsters (`MONSTER_LOCATE_MAX`), so the setting raises a floor's opening count to at most 32; the remaining slots take
-monsters spawned later.
+Normal uses the authored roster, 24 active slots, and a priority limit of five nearby monsters. +50% and Double open
+60 slots and let more enemies in range show and act. On regular dungeon floors, these settings add copies of ordinary
+enemies after the authored placements. The game rounds the +50% bonus up. Bonus spawns need a safe position away from
+the entrance and other enemies, so cramped floors can end up below the target. Treasure mimics and authored gate keys
+follow the floor's original placement data. The floor information menu lists the authored roster.
+
+The game reads the density once during floor setup. Older `game.more_monsters` settings migrate from On to +50%
+and from Off to Normal. An explicit `game.monster_density` takes precedence.
 
 ### Event handles across a map change
 
@@ -1629,7 +1627,7 @@ No packet is built or sent, so there are no packet buffers. `mgInitVif1Packet` a
 
 - The GS evaluates a sprite's UV at integer pixel positions and a nearest filter takes `floor(u)`; the GPU samples at pixel centres of an upscaled window. For nearest-filtered UV sprites, `AssembleSprite` (`port/src/render/mg_drawprim.cpp`) therefore maps the quad onto exactly the texels the GS reads (`mgPortSpriteTexelSpan`) and adds `kMgPortNearestTexelBias` (1/64 texel) so a sample exactly on a texel boundary takes the texel after it, as the GS does. This keeps the font's one-texel-wider UV rects (`set2DSpriteEasyFont`) from bleeding the next glyph, and 1:1 background tiles from showing a black seam at 2.5x. Linear-filtered UV sprites subtract half a destination pixel times the UV slope from both corners, so their samples also correspond to the GS integer pixel locations rather than Vulkan pixel centres. This handles stretched and flipped sprites without identifying textures or changing atlas rectangles. TME/FST-off draws keep their UVs. `MgDrawPrim.*` checks the slopes; `MgDrawPrimRender.LinearAtlasCellsKeepTopOutlinesWithoutSamplingTheNextCell` checks RGBA and indexed atlas cells at 2.5x. The bilinear sampler's half-texel footprint is separate from this pixel-location correction.
 - The versatile dialog backing (`FillRect`, `port/src/object/menu/nd_meswin.cpp`) extends one pixel above and left of its requested rectangle while retaining its right and bottom edges, covering the gaiji frame opening with one translucent quad at fractional display scales. The selected-line dialog (`DrawVersatileWin_3`) measures its upper side from the window's top-side position rather than its height, keeping the backing continuous down to the selected band. Collapsed sections are omitted during window animation. Geometry tests cover these bounds and opacity; `MgDrawPrimRender.HelpWindowTranslucentTilesHaveContinuousCoverage` checks the tiled help background at 2.5x.
-- Item-page panel anchors use their inward action destinations, so the bag, character panels and their contents retain their sides during entry and exit. Shared root-menu icons, area/time boards and area text retain their original coordinates throughout the transition back to the root menu. The paused world dissolves into the returning menu background with an eased blend synchronized to the closing frame animation; presentation interpolation also blends between its logic ticks.
+- Item-page panel anchors use their inward action destinations, so the bag, character panels and their contents retain their sides during entry and exit. Shared root-menu icons, area/time boards and area text retain their original coordinates throughout the transition back to the root menu.
 - The English PAL Characters layout leaves Monica's grey slot at its original vertical position and height despite moving and stretching her portrait for PAL. `MenuAlignCharacterSlot` (`port/src/object/menu/menudraw.cpp`) corrects that specific legacy rectangle to match the other PAL layouts; the correction applies only when the original mismatched dimensions are present.
 - The menu background tile grid (`DrawMenuTilePattern`, `port/src/object/menu/menudraw.cpp`) starts at or left of x = -256 and runs to 256 past the right edge, with rows reaching 256 past the bottom, so 16:9 and 9:16 windows show no uncovered flank. The 4:3 letterbox clips the extra tiles, so the canonical image is unchanged; `port/src/tests/menudraw_tile_test.cpp` covers the column range.
 

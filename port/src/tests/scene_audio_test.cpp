@@ -67,12 +67,12 @@ TEST_F(SceneAudio, DirectTablesPreserveMapRoutingAndResolveReverbOverrides) {
     const auto &route = scene->snd_file[0];
     EXPECT_EQ(route.id, 1000);
     EXPECT_EQ(scene->GetDefBgmNo(1000), 12);
-    EXPECT_EQ(route.se_base, -2);
+    EXPECT_EQ(route.se_base, SND_FILE_NO_KEEP);
     EXPECT_EQ(route.se_battle, 3);
     EXPECT_EQ(route.se_env, 8);
     EXPECT_EQ(route.env_bgm, -1);
     EXPECT_EQ(route.env_vol, 91);
-    EXPECT_EQ(route.se_src[0], -2);
+    EXPECT_EQ(route.se_src[0], SND_FILE_NO_KEEP);
     EXPECT_EQ(route.se_src[7], -1);
     EXPECT_EQ(route.reverb_type, 4);
     EXPECT_EQ(route.reverb_depth, 23);

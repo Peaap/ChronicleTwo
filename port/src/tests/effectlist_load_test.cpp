@@ -12,10 +12,12 @@
 
 #include "assets/data_registry.hpp"
 #include "dataread.hpp"
+#include "effect.hpp"
 #include "effectlist.hpp"
 #include "mg_memory.hpp"
 #include "mglib.hpp"
 #include "platform/datapacks.hpp"
+#include "platform/native_60.hpp"
 #include "platform/paths.hpp"
 #include "platform/texture_catalog.hpp"
 
@@ -118,4 +120,74 @@ TEST(EffectListLoad, RejectsEmitterScriptsWhoseParticlePoolExceedsTheArena) {
     DataReadIndex(previous);
     std::error_code error;
     fs::remove_all(base, error);
+}
+
+TEST(NativeEffectTiming, ParticleMotionAndAtlasFramesUseElapsedTime) {
+    mgCTexture texture;
+    EFFECT_PARAM initial;
+    InitEffectParam(&initial);
+    initial.texture = &texture;
+    initial.life = 4;
+    initial.pos[0] = 3.0f;
+    initial.velo[0] = 6.0f;
+    initial.velo_mul[0] = 0.81f;
+    initial.acc[0] = 2.0f;
+    initial.acc_mul[0] = 0.64f;
+    initial.svelo[1] = 0.5f;
+    initial.tex_get_type = 1;
+    initial.tex_frame = 1;
+
+    CEffect authored;
+    CEffect native;
+    CEffect menu;
+    authored.SetEffect(&initial);
+    native.SetEffect(&initial);
+    menu.SetEffect(&initial);
+    const auto advance = [](CEffect &effect, float elapsed) {
+        const native60::ScopedSimulationScale scale(elapsed / native60::StepFraction());
+        effect.Step(1);
+    };
+    advance(authored, 1.0f);
+    advance(native, 0.5f);
+    advance(menu, 0.25f);
+    EXPECT_GT(menu.pos[0], initial.pos[0]);
+    EXPECT_LT(menu.pos[0], native.pos[0]);
+    EXPECT_LT(native.pos[0], authored.pos[0]);
+    advance(native, 0.5f);
+    for (int field = 1; field < 4; ++field) advance(menu, 0.25f);
+    for (const auto *particle : {&native, &menu}) {
+        EXPECT_NEAR(particle->pos[0], authored.pos[0], 0.0001f);
+        EXPECT_NEAR(particle->param.velo[0], authored.param.velo[0], 0.0001f);
+        EXPECT_NEAR(particle->param.acc[0], authored.param.acc[0], 0.0001f);
+        EXPECT_FLOAT_EQ(particle->scale[1], authored.scale[1]);
+        EXPECT_EQ(particle->tex_index, 0);
+    }
+
+    advance(native, 0.5f);
+    EXPECT_EQ(native.tex_index, 0);
+    advance(native, 0.5f);
+    EXPECT_EQ(native.tex_index, 1);
+}
+
+TEST(NativeEffectTiming, ParticleEmitterSpawnsOncePerAuthoredRepeatInterval) {
+    mgCTexture texture;
+    std::array<CEffect, 4> particles;
+    CEffectCtrl emitter;
+    emitter.texture = &texture;
+    emitter.entry = 1;
+    emitter.num = 1;
+    emitter.count = 8;
+    emitter.repeat = 1;
+    emitter.repeat_wait = emitter.repeat_wait_now = 1;
+    emitter.tex_get_type = 1;
+    emitter.Run();
+
+    const native60::ScopedSimulationScale half_step(0.5f / native60::StepFraction());
+    for (int field = 1; field <= 4; ++field) {
+        emitter.Ctrl(particles.data(), static_cast<int>(particles.size()));
+        EXPECT_EQ(emitter.repeat_cnt, field / 2);
+    }
+    EXPECT_NE(particles[0].active, 0);
+    EXPECT_NE(particles[1].active, 0);
+    EXPECT_EQ(particles[2].active, 0);
 }

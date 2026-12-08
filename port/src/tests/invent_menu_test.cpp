@@ -15,12 +15,15 @@
 #include "inventmn.hpp"
 #include "menuchr.hpp"
 #include "menucls1.hpp"
+#include "menucommon.hpp"
 #include "menudraw.hpp"
 #include "menumain.hpp"
+#include "menusys.hpp"
 #include "mg_memory.hpp"
 #include "mg_texture.hpp"
 #include "mglib.hpp"
 #include "platform/datapacks.hpp"
+#include "platform/native_60.hpp"
 #include "platform/paths.hpp"
 #include "scoped_global_object.hpp"
 #include "stubs/inventmn.hpp"
@@ -116,6 +119,65 @@ TEST(InventMenu, PendingPhotoPageDoesNotFinishCharacterLoadingBeforeItsFormsExis
     MenuActionChara[0] = nullptr;
 }
 } // namespace
+
+TEST(InventMenu, ThinkingAndJingleUseElapsedTime) {
+    dc2::test::ScopedGlobalObject<MenuCommonInfo> keys;
+    auto menu = std::make_unique<CMenuInvent>();
+    menu->mode = MENU_ASK_MODE_CREATE;
+    menu->step = INVENT_CREATE_STEP_WAIT_START;
+    menu->create_wait_time = 124.0f;
+    menu->create_load_state = INVENT_CREATE_LOAD_DONE;
+    const int updates_per_step = native60::Enabled() ? native60::authored_fields : 1;
+    for (int i = 1; i < 124 * updates_per_step; ++i) {
+        menu->IsCreateObject(menu->mode, 0);
+        ASSERT_EQ(menu->step, INVENT_CREATE_STEP_WAIT_START);
+    }
+    menu->IsCreateObject(menu->mode, 0);
+    EXPECT_EQ(menu->step, INVENT_CREATE_STEP_SHOW_READY);
+
+    menu->step = INVENT_CREATE_STEP_SHOW;
+    menu->create_partial_match = 0;
+    menu->create_success = false;
+    menu->jingle_state = true;
+    menu->jingle_pending = false;
+    for (int i = 1; i < 211 * updates_per_step; ++i) {
+        menu->IsCreateObject(menu->mode, 0);
+        ASSERT_TRUE(menu->jingle_state);
+    }
+    menu->IsCreateObject(menu->mode, 0);
+    EXPECT_FALSE(menu->jingle_state);
+}
+
+TEST(InventMenu, ScrollCoversTheSameDistanceAcrossCadences) {
+    float position = 0.0f;
+    const int updates_per_step = native60::Enabled() ? native60::authored_fields : 1;
+    for (int i = 0; i < updates_per_step; ++i) {
+        const float previous = position;
+        CalcMenu1(100.0f, &position, 4.0f, 0.0f, 0);
+        EXPECT_GT(position, previous);
+    }
+    EXPECT_NEAR(position, 25.0f, 0.0001f);
+}
+
+TEST(InventMenu, InventionModelGrowsToItsConfiguredScale) {
+    auto menu = std::make_unique<CMenuInvent>();
+    CActionChara model;
+    model.Initialize(nullptr);
+    menu->mode = MENU_ASK_MODE_CREATE;
+    menu->step = INVENT_CREATE_STEP_SHOW;
+    menu->create_load_state = INVENT_CREATE_LOAD_DONE;
+    menu->create_success = true;
+    menu->create_partial_match = 0;
+    menu->create_chara = &model;
+    menu->create_scale = 1.2f;
+    const int updates_per_step = native60::Enabled() ? native60::authored_fields : 1;
+
+    for (int i = 1; i <= 3 * updates_per_step; ++i) {
+        menu->IsCreateObject(menu->mode, 0);
+        EXPECT_NEAR(menu->create_scale_in, 0.4f * i / updates_per_step, 0.0001f);
+    }
+    EXPECT_EQ(menu->create_show_phase, 1);
+}
 
 TEST(InventMenu, LoadsNativeFolderFormsAndRecipesBeforeAttachingThePhotoCharacter) {
     std::vector<u_long128> storage(4096);

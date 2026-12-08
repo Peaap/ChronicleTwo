@@ -16,6 +16,7 @@
 #include "character.hpp"
 #include "dataread.hpp"
 #include "fishing.hpp"
+#include "fishingobj.hpp"
 #include "mainloop.hpp"
 #include "menuaqua.hpp"
 #include "mg_frame.hpp"
@@ -26,6 +27,7 @@
 #include "nd_meswin.hpp"
 #include "platform/arena.hpp"
 #include "platform/datapacks.hpp"
+#include "platform/native_60.hpp"
 #include "platform/game_loop_state.hpp"
 #include "platform/model_assets.hpp"
 #include "savedata.hpp"
@@ -208,6 +210,25 @@ TEST_F(NativeFishTexture, ElectricOrUnmappedFishPreserveTheirNativeTexture) {
     EXPECT_EQ(texture->width, 2);
 }
 
+TEST(FishingTiming, TackleTravelAndWaterDragMatchAfterTwoFields) {
+    const int saved_fields = native60::authored_fields;
+    const int fields_per_update = native60::FieldsPerFrame(2);
+    CFishObj flying;
+    CFishObj submerged;
+    flying.point_num = 1;
+    submerged.point_num = 1;
+    flying.point[0].velo[0] = 10.0f;
+    submerged.point[0].velo[0] = 10.0f;
+    submerged.point[0].pos[1] = -10.0f;
+    for (int fields = fields_per_update; fields <= 2; fields += fields_per_update) {
+        flying.MovePoint();
+        submerged.FloatPoint(0.0f);
+        EXPECT_FLOAT_EQ(flying.point[0].pos[0], 5.0f * fields);
+    }
+    EXPECT_NEAR(submerged.point[0].velo[0], 1.0f, 0.00001f);
+    native60::FieldsPerFrame(saved_fields);
+}
+
 TEST(AquariumMemory, BubbleCountsRejectNegativeAndOversizedAllocationsBeforeWriting) {
     std::array<u_long128, 8> storage{};
     std::memset(storage.data(), 0xA5, sizeof(storage));
@@ -224,6 +245,74 @@ TEST(AquariumMemory, BubbleCountsRejectNegativeAndOversizedAllocationsBeforeWrit
         EXPECT_EQ(memory.stack_used, 0);
         EXPECT_EQ(storage, original);
     }
+}
+
+TEST(AquariumTiming, FallingFoodMovesEveryUpdateAtTheSameSpeed) {
+    const int saved_fields = native60::authored_fields;
+    const int fields_per_update = native60::FieldsPerFrame(2);
+    CFishFood food;
+    float drop[4] = {0.0f, 61.0f, 0.0f, 1.0f};
+    food.SetDropPosition(drop);
+    food.Drop();
+    float previous_height = drop[1];
+    for (int fields = fields_per_update; fields <= 12; fields += fields_per_update) {
+        food.Step();
+        EXPECT_LT(food.pos[1], previous_height);
+        previous_height = food.pos[1];
+    }
+    EXPECT_FLOAT_EQ(food.pos[1], 55.75f);
+    native60::FieldsPerFrame(saved_fields);
+}
+
+TEST(AquariumTiming, FoodEntersWaterOnTheUpdateWhereItCrossesTheSurface) {
+    const int saved_fields = native60::authored_fields;
+    native60::FieldsPerFrame(2);
+    CFishFood food;
+    float drop[4] = {0.0f, 48.05f, 0.0f, 1.0f};
+    food.SetDropPosition(drop);
+    food.Drop();
+    food.Step();
+    EXPECT_EQ(food.state, FISH_FOOD_ENTER);
+    food.Step();
+    EXPECT_EQ(food.state, FISH_FOOD_SINK);
+    native60::FieldsPerFrame(saved_fields);
+}
+
+TEST(AquariumTiming, BattleDamageAccumulatesWithoutRoundingAwayHalfSteps) {
+    CAquaFish fish;
+    CGameDataUsed item{};
+    item.used_type = USED_ITEM_TYPE_FISH;
+    item.data.fish.hp = 100;
+    fish.data = &item;
+    fish.AdvanceHp(0.5f);
+    fish.AdvanceHp(-0.5f);
+    EXPECT_EQ(item.data.fish.hp, 100);
+    fish.AdvanceHp(-0.5f);
+    EXPECT_EQ(item.data.fish.hp, 99);
+    fish.AdvanceHp(0.5f);
+    fish.AdvanceHp(0.5f);
+    EXPECT_EQ(item.data.fish.hp, 100);
+    fish.data = nullptr;
+}
+
+TEST(AquariumTiming, EffectLifetimeAndCursorTravelUseElapsedTime) {
+    const int saved_fields = native60::authored_fields;
+    const int fields_per_update = native60::FieldsPerFrame(2);
+    CAquaFish fish;
+    CAquaFishEff effect{};
+    effect.fish = &fish;
+    effect.type = AQUA_FISH_EFF_GROW;
+    effect.timer = 3.0f;
+    CAquaMes menu{};
+    menu.cursor_snap = false;
+    menu.cursor_target[0] = 12.0f;
+    for (int fields = fields_per_update; fields <= 4; fields += fields_per_update) {
+        effect.Step();
+        menu.Step();
+    }
+    EXPECT_FLOAT_EQ(effect.timer, 1.0f);
+    EXPECT_NEAR(menu.cursor_pos[0], 12.0f * (1.0f - 4.0f / 9.0f), 0.0001f);
+    native60::FieldsPerFrame(saved_fields);
 }
 
 TEST(AquariumMemory, BubbleStorageUsesHostSizeAndRejectsInvalidParticleIndices) {

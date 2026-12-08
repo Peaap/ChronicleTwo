@@ -824,9 +824,11 @@ TEST(MovieGlue, RealTimeClockRunsFromPlayNotFromTheLastTick) {
     movie->Play(texture);
     movie->SwitchThread();
     EXPECT_EQ(MoviePortClock(), 0);
+    EXPECT_EQ(MoviePortCaptionFrame(), 0);
     g_fake_now += std::chrono::milliseconds(40);
     movie->SwitchThread();
     EXPECT_EQ(MoviePortClock(), 3600);
+    EXPECT_EQ(MoviePortCaptionFrame(), 1);
     EXPECT_EQ(movie->EndCheck(), 0);
     // The third picture's 40 ms end at 0.12 s.
     g_fake_now += std::chrono::milliseconds(79);
@@ -834,6 +836,7 @@ TEST(MovieGlue, RealTimeClockRunsFromPlayNotFromTheLastTick) {
     g_fake_now += std::chrono::milliseconds(1);
     EXPECT_EQ(movie->EndCheck(), 1);
     EXPECT_EQ(MoviePortClock(), 10800);
+    EXPECT_EQ(MoviePortCaptionFrame(), 3);
     movie->Term();
 }
 

@@ -15,6 +15,7 @@
 #include "mg_memory.hpp"
 #include "npccfg.hpp"
 #include "platform/datapacks.hpp"
+#include "platform/native_60.hpp"
 #include "quest.hpp"
 #include "villagermngr.hpp"
 #include "vlgr_info.hpp"
@@ -369,6 +370,27 @@ TEST_F(NativeConfigLoaders, OversizedPlaceAndVillagerFilesAllocateTheirNativeTab
     EXPECT_EQ(schedule[18].prog_info[0].place[1][VLGR_TIME_NOON], last);
     EXPECT_EQ(schedule[18].prog_info[0].place[1][VLGR_TIME_NIGHT], first);
     EXPECT_LT(memory.stack_used * 16, 0x19000);
+}
+
+TEST(VillagerTiming, RouteTravelUsesTheSameDistancePerSecond) {
+    const int saved_fields = native60::authored_fields;
+    const int fields_per_update = native60::FieldsPerFrame(2);
+    CVillagerMngr manager;
+    CVillagerPlaceInfo place;
+    CVillagerPlaceInfo::Node destination{};
+    destination.type = VLGR_ROUTE_MOVE;
+    destination.pos[0] = 300.0f;
+    place.route = &destination;
+    place.move_speed = 2.0f;
+    manager.data_num = 1;
+    manager.data[0].vlgr_id = 0;
+    manager.data[0].place = &place;
+
+    for (int fields = fields_per_update; fields <= 60; fields += fields_per_update) {
+        manager.Step();
+        EXPECT_FLOAT_EQ(manager.data[0].pos[0], static_cast<float>(fields));
+    }
+    native60::FieldsPerFrame(saved_fields);
 }
 
 TEST_F(NativeConfigLoaders, VillagerSchedulesFollowTheRetailCallbacks) {

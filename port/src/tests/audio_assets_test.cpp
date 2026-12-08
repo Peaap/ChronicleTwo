@@ -309,6 +309,45 @@ TEST_F(AudioAssetsTest, DirectBundleLoadsExplicitDependenciesAndInvalidOverlayFa
     CSnd.Exit();
 }
 
+TEST_F(AudioAssetsTest, CharacterCuesSurviveEquipmentArenaReset) {
+    nlohmann::json config{
+        {"schema_version", 1}, {"kind", "sound_config"}, {"entry_count", 2},
+        {"entries", {{{"filename", "KeyOn"}, {"program", 5}, {"key", 60}, {"flag", false}},
+                     {{"filename", "KeyOn"}, {"program", 24}, {"key", 60}, {"flag", false}}}},
+        {"reverb", nlohmann::json::array()}
+    };
+    Document("sound/player-volume.json", {
+        {"schema_version", 1}, {"kind", "sound_volume"},
+        {"entries", {{{"index", 0}, {"volume", 91}}, {{"index", 1}, {"volume", 83}}}},
+        {"reverb", nlohmann::json::array()}
+    }, 1);
+    const auto bundle = nlohmann::json{
+        {"schema_version", 1}, {"kind", "sound_bundle"}, {"bank", nullptr},
+        {"sequences", nlohmann::json::array()}, {"effect_sequences", nlohmann::json::array()},
+        {"config", "sound/player-config.json"}, {"volume", "sound/player-volume.json"}
+    }.dump();
+    alignas(16) u_long128 storage[256];
+    mgCMemory equipment;
+    equipment.stSetBuffer(storage, 256);
+    sndInitMngr();
+    // Reuse bank zero for a smaller load, then grow it within its old allocation.
+    for (int entry_count : {32, 2, 12}) {
+        SCOPED_TRACE(entry_count);
+        config["entry_count"] = entry_count;
+        Document("sound/player-config.json", config, 0);
+        const auto id = SoundLoadBundleData(SND_PORT_CHARA, std::as_bytes(std::span(bundle)), &equipment);
+        ASSERT_NE(id, static_cast<unsigned>(-1));
+        EXPECT_EQ(sndGetSeDefVol(id, 0), 91);
+        EXPECT_EQ(sndGetSeDefVol(id, 1), 83);
+
+        equipment.stReset();
+        EXPECT_EQ(sndGetSeDefVol(id, 0), 91);
+        EXPECT_EQ(sndGetSeDefVol(id, 1), 83);
+        sndInitPort(SND_PORT_CHARA);
+    }
+    CSnd.Exit();
+}
+
 TEST_F(AudioAssetsTest, WaveOverrideWinsAndMalformedReplacementFallsBack) {
     const auto base = dc::test::SampleFile(48000);
     fs::copy_file(base, root / "data/sound/test.wav");

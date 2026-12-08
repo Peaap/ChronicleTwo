@@ -594,6 +594,28 @@ TEST(SoundMemory, LoopingPoolValidatesRequestNarrowingAndOutputPointer) {
     EXPECT_EQ(loops.Entries()[0].se_id, UINT_MAX);
 }
 
+TEST(SoundTiming, LoopKeepaliveUsesElapsedAuthoredSteps) {
+    // Exercise the keepalive without depending on a loaded sound bank.
+    constexpr u32 test_sound = 0x7F000000;
+    for (const float elapsed_steps : {1.0f, 0.5f}) {
+        alignas(16) u_long128 storage[16]{};
+        mgCMemory             memory;
+        memory.stSetBuffer(storage, 16);
+        CLoopSeMngr loops;
+        ASSERT_TRUE(loops.Create(1, &memory));
+        ASSERT_TRUE(loops.SeLoopPlayStop(test_sound, 0, 2, 0));
+
+        const auto &entry = loops.Entries()[0];
+        for (float elapsed = elapsed_steps; elapsed <= 2.0f; elapsed += elapsed_steps) {
+            loops.Step(elapsed_steps);
+            EXPECT_EQ(entry.se_id, test_sound);
+            EXPECT_FLOAT_EQ(entry.count, elapsed);
+        }
+        loops.Step(elapsed_steps);
+        EXPECT_EQ(entry.se_id, UINT_MAX);
+    }
+}
+
 TEST(SoundMemory, LoopingPoolHeapLeaseSurvivesAnotherFreeAndRejectsItsOwnReusedBlock) {
     alignas(16) u_long128 storage[64]{};
     mgCMemory             memory;

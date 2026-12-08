@@ -17,6 +17,7 @@
 #include "padcontrol.hpp"
 #include "photo.hpp"
 #include "platform/clock.hpp"
+#include "platform/native_60.hpp"
 #include "platform/window.hpp"
 #include "render/primitive_submission.hpp"
 #include "render/renderer.hpp"
@@ -109,6 +110,44 @@ void DrawHalves() {
 }
 
 } // namespace
+
+TEST(Photo, ZoomPreviewAndShutterAdvanceAtTheAuthoredRate) {
+    const int original_fields = native60::authored_fields;
+    const int fields_per_update = native60::FieldsPerFrame(2);
+    const auto saved_mode = TakePhotoMode;
+    auto *saved_work = WorkTex;
+    const auto saved_zoom = AddProj;
+    const auto saved_preview = ShowTakePhotoCnt;
+    const auto saved_shutter = ShutterAnmCnt;
+    auto photos = std::make_unique<CInventUserData>();
+    CPadControl pad{};
+    pad.analog[PAD_ANALOG_RIGHT_Y].value = 0.5f;
+
+    WorkTex = nullptr;
+    TakePhotoMode = TAKE_PHOTO_AIM;
+    AddProj = 0.0f;
+    ShowTakePhotoCnt = 1.0f;
+    for (int field = fields_per_update; field <= 2; field += fields_per_update) {
+        LoopTakePhoto(&pad, photos.get());
+        EXPECT_FLOAT_EQ(AddProj, -2.5f * field);
+        EXPECT_FLOAT_EQ(ShowTakePhotoCnt, 1.0f - 0.5f * field);
+    }
+
+    TakePhotoMode = TAKE_PHOTO_AFTERSHOT;
+    ShutterAnmCnt = 9.0f;
+    for (int field = fields_per_update; field <= 18; field += fields_per_update) {
+        LoopTakePhoto(&pad, photos.get());
+        EXPECT_EQ(TakePhotoMode, field < 18 ? TAKE_PHOTO_AFTERSHOT : TAKE_PHOTO_AIM);
+        EXPECT_FLOAT_EQ(ShutterAnmCnt, 9.0f - 0.5f * field);
+    }
+
+    TakePhotoMode = saved_mode;
+    WorkTex = saved_work;
+    AddProj = saved_zoom;
+    ShowTakePhotoCnt = saved_preview;
+    ShutterAnmCnt = saved_shutter;
+    native60::FieldsPerFrame(original_fields);
+}
 
 TEST(Photo, ShutterSpriteCapturesTheFrame) {
     PhotoRenderer renderer;

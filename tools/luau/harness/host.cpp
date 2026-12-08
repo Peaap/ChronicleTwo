@@ -340,7 +340,7 @@ int run(int argc, char **argv) {
     lua_pushcfunction(lua, lua_cosf, "cosf");
     lua_setfield(lua, -2, "cosf");
     lua_setglobal(lua, "cmath");
-    lua_createtable(lua, 0, 5);
+    lua_createtable(lua, 0, 7);
     lua_pushcfunction(lua, lua_skipping, "skipping");
     lua_setfield(lua, -2, "skipping");
     lua_pushcfunction(lua, lua_skip_end, "skip_end");
@@ -351,6 +351,19 @@ int run(int argc, char **argv) {
     lua_setfield(lua, -2, "skip_end_count");
     lua_pushcfunction(lua, lua_vmhost_reset, "reset");
     lua_setfield(lua, -2, "reset");
+    lua_pushcfunction(lua, [](lua_State *vm) {
+        // The retail reference advances one authored step on each resume.
+        lua_pushnumber(vm, 1.0);
+        return 1;
+    }, "step_fraction");
+    lua_setfield(lua, -2, "step_fraction");
+    lua_pushcfunction(lua, [](lua_State *) { return 0; }, "dialogue_auto_delay");
+    lua_setfield(lua, -2, "dialogue_auto_delay");
+    lua_pushcfunction(lua, [](lua_State *vm) {
+        lua_pushboolean(vm, true);
+        return 1;
+    }, "authored_tick");
+    lua_setfield(lua, -2, "authored_tick");
     lua_setglobal(lua, "vmhost");
 
     int exit_code = 0;

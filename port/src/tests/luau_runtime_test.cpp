@@ -24,8 +24,10 @@
 #include "luau_runtime.hpp"
 #include "menumain.hpp"
 #include "monster.hpp"
+#include "scenesnd.hpp"
 #include "native_script_program.hpp"
 #include "platform/arena.hpp"
+#include "platform/native_60.hpp"
 #include "runscript.hpp"
 #include "runscript_opcodes.hpp"
 #include "scoped_global_object.hpp"
@@ -549,7 +551,132 @@ TEST_F(LuauRuntime, RunWaitResumeEnd) {
     EXPECT_EQ(calls.size(), 3u);
 }
 
+TEST_F(LuauRuntime, OnlyFieldWaitsResumeBetweenAuthoredTicks) {
+    {
+        std::ofstream output(root / "facade" / "field_wait.luau");
+        output << R"(
+            local vm = require("@lib/vm")
+            return {
+                [200] = function()
+                    vm.wait(1, true)
+                    vm.wait(2)
+                    return 42
+                end,
+            }
+        )";
+    }
+    Loaded loaded("facade/field_wait");
+    ASSERT_EQ(loaded.script.run(200), 1);
+
+    luau_runtime::ResumeField(&loaded.script);
+    EXPECT_FALSE(loaded.script.end);
+    luau_runtime::ResumeField(&loaded.script);
+    EXPECT_FALSE(loaded.script.end);
+
+    loaded.script.resume();
+    EXPECT_TRUE(loaded.script.end);
+    EXPECT_EQ(loaded.script.result, 42);
+}
+
+TEST_F(LuauRuntime, FieldSchedulingKeepsLegacyDurationsAndExplicitCueTicks) {
+    std::ofstream(root / "facade" / "mixed_timing.luau") << R"(
+        local vm = require("@lib/vm")
+        return {
+            [200] = function()
+                vm.wait(nil, true)
+                if vm.authored_tick_due() then
+                    return -1
+                end
+                vm.wait()
+                if not vm.authored_tick_due() then
+                    return -2
+                end
+                vm.wait_authored_tick()
+                return 42
+            end,
+        }
+    )";
+    Loaded loaded("facade/mixed_timing");
+    ASSERT_EQ(loaded.script.run(200), 1);
+
+    for (const bool authored : {false, false, true, false}) {
+        EXPECT_TRUE(luau_runtime::ResumeOnField(&loaded.script, 0.5f, authored));
+        ASSERT_FALSE(loaded.script.end);
+    }
+    EXPECT_TRUE(luau_runtime::ResumeOnField(&loaded.script, 0.5f, true));
+    EXPECT_TRUE(loaded.script.end);
+    EXPECT_EQ(loaded.script.result, 42);
+}
+
+TEST_F(LuauRuntime, MonsterDurationWaitsUseSimulationFieldsAndKeepTheirLength) {
+    const auto module = root / "lib" / "monster" / "timer.luau";
+    std::filesystem::create_directories(module.parent_path());
+    std::filesystem::copy_file(std::filesystem::path(CT_LUAU_SOURCE_DIR) / "lib" / "monster" / "timer.luau", module,
+                               std::filesystem::copy_options::overwrite_existing);
+    {
+        std::ofstream output(root / "facade" / "monster_duration.luau");
+        output << R"(
+            local timer = require("@lib/monster/timer")
+            return {
+                [200] = function()
+                    timer.wait_for_frames(1)
+                    timer.wait_frames_countdown(1.5)
+                    timer.wait_frames_counted(1)
+                    return 42
+                end,
+            }
+        )";
+    }
+    Loaded loaded("facade/monster_duration");
+    struct RestoreCadence {
+        int fields = native60::authored_fields;
+        ~RestoreCadence() { native60::FieldsPerFrame(fields); }
+    } restore;
+    const int fields_per_step = native60::FieldsPerFrame(2);
+    ASSERT_EQ(loaded.script.run(200), 1);
+
+    for (int field = fields_per_step; field <= 8; field += fields_per_step) {
+        EXPECT_FALSE(loaded.script.end) << "before field " << field;
+        luau_runtime::ResumeField(&loaded.script);
+    }
+    EXPECT_TRUE(loaded.script.end);
+    EXPECT_EQ(loaded.script.result, 42);
+}
+
+TEST_F(LuauRuntime, SphedaGravityIntegratesTheSameImpulseAtBothCadences) {
+    std::filesystem::create_directories(root / "lib" / "event");
+    std::filesystem::copy_file(std::filesystem::path(CT_LUAU_SOURCE_DIR) / "lib" / "event" / "minigame.luau",
+                               root / "lib" / "event" / "minigame.luau");
+    {
+        std::ofstream output(root / "facade" / "spheda_step.luau");
+        output << R"(
+            local minigame = require("@lib/event/minigame")
+            local function impulse(step)
+                local velocity = 0
+                for elapsed = 0, 30 - step, step do
+                    velocity += minigame.sphida_gravity_delta(-0.0045, elapsed, step)
+                end
+                return velocity
+            end
+            return {
+                [200] = function()
+                    return math.abs(impulse(0.5) - impulse(1.0)) < 0.00001 and 42 or -1
+                end,
+            }
+        )";
+    }
+    Loaded loaded("facade/spheda_step");
+    EXPECT_EQ(loaded.script.run(200), 0);
+    EXPECT_EQ(loaded.script.result, 42);
+}
+
 TEST_F(LuauRuntime, MonsterWithoutStunProgramResumesSuspendedBehaviorAfterStun) {
+    // This test drives authored script ticks manually without advancing the renderer frame counter.
+    struct RestoreCadence {
+        int fields = native60::authored_fields;
+        ~RestoreCadence() { native60::FieldsPerFrame(fields); }
+    } restore;
+    native60::FieldsPerFrame(1);
     auto  monster_owner = std::make_shared<CActiveMonster>();
     auto &monster = *monster_owner;
     // The manager outgrows an AddressSanitizer stack frame, so it lives on the heap.
@@ -1288,4 +1415,86 @@ TEST_F(LuauRuntime, AReusedControllerCannotReviveItsInstanceWhileTheSeparateStac
     EXPECT_FALSE(luau_runtime::Owns(script));
     memory.Free(controller_token);
     memory.Free(stack_token);
+}
+
+TEST_F(LuauRuntime, EventDurationWaitsPreserveLengthAndSkipBoundaries) {
+    const auto module = root / "lib" / "event" / "wait.luau";
+    std::filesystem::create_directories(module.parent_path());
+    std::filesystem::copy_file(std::filesystem::path(CT_LUAU_SOURCE_DIR) / "lib" / "event" / "wait.luau", module,
+                               std::filesystem::copy_options::overwrite_existing);
+    {
+        std::ofstream output(root / "facade" / "event_duration.luau");
+        output << R"(
+            local vm = require("@lib/vm")
+            local wait = require("@lib/event/wait")
+            return {
+                [200] = function()
+                    wait.frames(2.5)
+                    wait.for_frame_count(0)
+                    wait.frames(-0.25)
+                    return 42
+                end,
+                [201] = function()
+                    vm.section(function()
+                        wait.frames(1000)
+                    end)
+                    return 17
+                end,
+            }
+        )";
+    }
+    Loaded loaded("facade/event_duration");
+    struct RestoreCadence {
+        int fields = native60::authored_fields;
+        ~RestoreCadence() { native60::FieldsPerFrame(fields); }
+    } restore;
+    const int fields_per_step = native60::FieldsPerFrame(2);
+    ASSERT_EQ(loaded.script.run(200), 1);
+    for (int field = fields_per_step; field <= 8; field += fields_per_step) {
+        EXPECT_FALSE(loaded.script.end) << "before field " << field;
+        luau_runtime::ResumeField(&loaded.script);
+    }
+    EXPECT_TRUE(loaded.script.end);
+    EXPECT_EQ(loaded.script.result, 42);
+
+    ASSERT_EQ(loaded.script.run(201), 1);
+    loaded.script.skip();
+    EXPECT_EQ(loaded.script.skip_end_count, 1);
+    EXPECT_FALSE(loaded.script.end);
+    luau_runtime::ResumeField(&loaded.script);
+    EXPECT_FALSE(loaded.script.end);
+    loaded.script.resume();
+    EXPECT_TRUE(loaded.script.end);
+    EXPECT_EQ(loaded.script.result, 17);
+}
+
+TEST(MonsterTiming, StatusTimersAndQuakeAdvanceAcrossHalfSteps) {
+    CActiveMonster monster{};
+    monster.status.attr = MONSTER_STATUS_STONE | MONSTER_STATUS_SLOW | MONSTER_STATUS_POISON;
+    monster.status.grey_time = 1.0f;
+    monster.status.slow_time = 2.0f;
+    monster.status.poison_count = 119.0f;
+    monster.life = 0;
+
+    monster.CheckStatusAttr(0.5f);
+    EXPECT_FLOAT_EQ(monster.status.grey_time, 0.5f);
+    EXPECT_FLOAT_EQ(monster.status.slow_time, 1.5f);
+    EXPECT_FLOAT_EQ(monster.status.poison_count, 119.5f);
+
+    monster.CheckStatusAttr(0.5f);
+    EXPECT_EQ(monster.status.attr & MONSTER_STATUS_STONE, 0u);
+    EXPECT_NE(monster.status.attr & MONSTER_STATUS_SLOW, 0u);
+    EXPECT_FLOAT_EQ(monster.status.poison_count, 0.0f);
+
+    monster.CheckStatusAttr(1.0f);
+    EXPECT_EQ(monster.status.attr & MONSTER_STATUS_SLOW, 0u);
+
+    DNG_BATTLE_AREA battle{};
+    battle.quake_power = 2.0f;
+    for (const auto [count, expected] : {std::pair{2.0f, -2.0f}, {1.5f, 0.0f}, {1.0f, 2.0f}, {0.0f, 0.0f}}) {
+        battle.quake_count = count;
+        float offset = 0.0f;
+        battle.ApplyQuake(&offset);
+        EXPECT_NEAR(offset, expected, 0.00001f);
+    }
 }
