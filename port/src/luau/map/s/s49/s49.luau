@@ -395,10 +395,10 @@ local function play_door_scene()
 			event.set_message_window_option(0, 6, 0, ramp_value)
 			event.set_message_window_option(0, 6, 1, 0)
 			event.set_message_window_option(0, 6, 2, 0)
-			ramp_value = vm.f32(ramp_value + vm.f32(3.2))
-			index = index + 1
+			ramp_value = vm.f32(ramp_value + vm.f32(3.2) * vm.step_fraction())
+			index = index + vm.step_fraction()
 			resume_point = 14
-			vm.wait(14)
+			vm.wait(14, true)
 		end
 		resume_point = 15
 		wait.for_frame_count(30)
@@ -408,10 +408,10 @@ local function play_door_scene()
 			event.set_message_window_option(0, 6, 0, 128)
 			event.set_message_window_option(0, 6, 1, ramp_value)
 			event.set_message_window_option(0, 6, 2, 0)
-			ramp_value = vm.f32(ramp_value + vm.f32(4.266667))
-			index = index + 1
+			ramp_value = vm.f32(ramp_value + vm.f32(4.266667) * vm.step_fraction())
+			index = index + vm.step_fraction()
 			resume_point = 16
-			vm.wait(16)
+			vm.wait(16, true)
 		end
 		resume_point = 17
 		wait.for_frame_count(30)
@@ -421,10 +421,10 @@ local function play_door_scene()
 			event.set_message_window_option(0, 6, 0, 128)
 			event.set_message_window_option(0, 6, 1, 128)
 			event.set_message_window_option(0, 6, 2, ramp_value)
-			ramp_value = vm.f32(ramp_value + vm.f32(4.266667))
-			index = index + 1
+			ramp_value = vm.f32(ramp_value + vm.f32(4.266667) * vm.step_fraction())
+			index = index + vm.step_fraction()
 			resume_point = 18
-			vm.wait(18)
+			vm.wait(18, true)
 		end
 		resume_point = 19
 		wait.for_frame_count(60)
@@ -445,10 +445,10 @@ local function play_door_scene()
 				event.play_voice_stream(1)
 			end
 			event.set_message_window_option(0, 6, 0, ramp_value)
-			ramp_value = vm.f32(ramp_value + vm.f32(1.4222223))
-			index = index + 1
+			ramp_value = vm.f32(ramp_value + vm.f32(1.4222223) * vm.step_fraction())
+			index = index + vm.step_fraction()
 			resume_point = 22
-			vm.wait(22)
+			vm.wait(22, true)
 		end
 		event.set_message_window_option(0, 6, 0, 128)
 		resume_point = 23

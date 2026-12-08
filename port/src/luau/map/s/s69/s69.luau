@@ -600,9 +600,9 @@ function script.random_circle()
 		event.play_sound_effect(sound_bank, 1)
 		while frame_counter < 30 do
 			event.set_dungeon_brightness_rate(bright_rate)
-			bright_rate = vm.f32(bright_rate + vm.f32(0.03))
-			frame_counter = frame_counter + 1
-			vm.wait(13)
+			bright_rate = vm.f32(bright_rate + vm.f32(0.03) * vm.step_fraction())
+			frame_counter = frame_counter + vm.step_fraction()
+			vm.wait(13, true)
 		end
 		message.show_and_wait(0, 2310, 8, 0, 0)
 		result = event.apply_random_circle_effect(effect_id) or result
@@ -623,9 +623,9 @@ function script.random_circle()
 		event.play_sound_effect(sound_bank, 2)
 		while frame_counter < 30 do
 			event.set_dungeon_brightness_rate(bright_rate)
-			bright_rate = vm.f32(bright_rate - vm.f32(0.03))
-			frame_counter = frame_counter + 1
-			vm.wait(19)
+			bright_rate = vm.f32(bright_rate - vm.f32(0.03) * vm.step_fraction())
+			frame_counter = frame_counter + vm.step_fraction()
+			vm.wait(19, true)
 		end
 		message.show_and_wait(0, 2320, 8, 0, 0)
 		result = event.apply_random_circle_effect(effect_id) or result

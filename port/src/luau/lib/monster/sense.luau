@@ -311,6 +311,8 @@ function sense.search_for_player()
 	monster.stop_sound(1, 0, "飛行")
 	searching = 1
 	while searching ~= 0 do
+		local step_fraction = vm.step_fraction()
+		local yaw_limit = vm.f32(0.025) * step_fraction
 		do
 			local out1, _, out3 = monster.get_status_ailments()
 			player_x = out1 or player_x
@@ -327,17 +329,7 @@ function sense.search_for_player()
 			monster.stop_sound(1, 1, "ハッケーン！")
 			angle_offset = sense.get_facing_offset_to_point(position_x, position_z, facing_angle, player_x, player_z)
 			if angle_offset < vm.f32(-0.005) or vm.f32(0.005) < angle_offset then
-				if 0 < angle_offset then
-					turn_step = angle_offset
-					if vm.f32(0.025) < turn_step then
-						turn_step = vm.f32(0.025)
-					end
-				else
-					turn_step = angle_offset
-					if turn_step < vm.f32(-0.025) then
-						turn_step = vm.f32(-0.025)
-					end
-				end
+				turn_step = math.clamp(angle_offset, -yaw_limit, yaw_limit)
 			else
 				turn_step = 0.0
 				searching = 0
@@ -345,28 +337,14 @@ function sense.search_for_player()
 		else
 			monster.stop_sound(1, 1, "いないよぅ～")
 			home_angle_offset = sense.get_facing_offset_to_point(position_x, position_z, facing_angle, vm.f32(268.8), vm.f32(-322.4))
-			if true then
-				if 0 < home_angle_offset then
-					turn_step = home_angle_offset
-					if vm.f32(0.025) < turn_step then
-						turn_step = vm.f32(0.025)
-					end
-				else
-					turn_step = home_angle_offset
-					if turn_step < vm.f32(-0.025) then
-						turn_step = vm.f32(-0.025)
-					end
-				end
-			else
-				turn_step = 0.0
-			end
+			turn_step = math.clamp(home_angle_offset, -yaw_limit, yaw_limit)
 		end
 		new_y = 800.0
-		step_x = vm.f32(vm.sin(vm.f32(facing_angle + turn_step)) * 1.0)
-		step_z = vm.f32(vm.cos(vm.f32(facing_angle + turn_step)) * 1.0)
+		new_angle = vm.f32(facing_angle + turn_step)
+		step_x = vm.f32(vm.sin(new_angle) * step_fraction)
+		step_z = vm.f32(vm.cos(new_angle) * step_fraction)
 		new_x = vm.f32(position_x + step_x)
 		new_z = vm.f32(position_z + step_z)
-		new_angle = vm.f32(facing_angle + turn_step)
 		if new_angle > vm.f32(3.1415927) then
 			new_angle = vm.f32(new_angle - vm.f32(6.2831855))
 		end
@@ -379,7 +357,7 @@ function sense.search_for_player()
 			rotation_z = out2 or rotation_z
 		end
 		monster.is_save_flag_set(rotation_x, new_angle, rotation_z)
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 
@@ -415,8 +393,9 @@ end
 
 --- Waits up to the given frames and returns 1 as soon as the monster faces the target from within range or the target closes in quickly, otherwise 0.
 function sense.wait_for_target_engagement(distance: f32, half_angle_degrees: f32, close_distance: f32, min_target_speed: f32, frames: s32)
-	for i = 0, frames - 1 do
-		timer.wait_frame()
+	local step = vm.step_fraction()
+	for elapsed = 0, frames - step, step do
+		timer.wait_frame(elapsed)
 		if sense.is_target_threatening(distance, half_angle_degrees, close_distance, min_target_speed) == 1 then
 			return 1
 		end
@@ -426,11 +405,12 @@ end
 
 --- Waits up to a number of frames until the target is within a distance and in front of the monster, returning 1 when it is.
 function sense.wait_for_target_in_cone(distance: f32, angle_degrees: f32, max_frames: s32)
-	for i = 0, max_frames - 1 do
+	local step = vm.step_fraction()
+	for elapsed = 0, max_frames - step, step do
 		monster.get_rotation()
 		monster.get_target_distance()
 		monster.get_target_angle()
-		timer.wait_frame_with_reaction()
+		timer.wait_frame_with_reaction(elapsed)
 		if sense.is_target_in_front(distance, angle_degrees) == 1 then
 			return 1
 		end
@@ -440,8 +420,9 @@ end
 
 --- Waits up to a number of frames until the target is in front or fast and near, returning 1 when it is.
 function sense.wait_for_target_in_cone_or_approaching(distance: f32, angle_degrees: f32, near_distance: f32, approach_speed: f32, max_frames: s32)
-	for i = 0, max_frames - 1 do
-		timer.wait_frame_with_reaction()
+	local step = vm.step_fraction()
+	for elapsed = 0, max_frames - step, step do
+		timer.wait_frame_with_reaction(elapsed)
 		if sense.is_target_threatening(distance, angle_degrees, near_distance, approach_speed) == 1 then
 			return 1
 		end
@@ -451,11 +432,10 @@ end
 
 --- Waits up to a frame limit until the target is within a distance and inside a half-angle in front of the monster, returning 1 when it is and 0 otherwise.
 function sense.wait_until_target_in_arc(max_distance: f32, half_angle_degrees: f32, max_frames: s32)
-	for i = 0, max_frames - 1 do
-		monster.get_rotation()
-		monster.get_target_distance()
-		monster.get_target_angle()
-		timer.wait_one_frame()
+	local elapsed = 0
+	while elapsed < max_frames do
+		vm.wait(nil, true)
+		elapsed += vm.step_fraction()
 		if sense.is_target_in_front(max_distance, half_angle_degrees) == 1 then
 			return 1
 		end
@@ -465,11 +445,12 @@ end
 
 --- Waits up to a frame limit until the target is within a distance and inside a half-angle in front of the monster, updating model lighting.
 function sense.wait_until_target_in_arc_with_lighting(max_distance: f32, half_angle_degrees: f32, max_frames: s32)
-	for i = 0, max_frames - 1 do
+	local step = vm.step_fraction()
+	for elapsed = 0, max_frames - step, step do
 		monster.get_rotation()
 		monster.get_target_distance()
 		monster.get_target_angle()
-		timer.wait_frame_with_lighting()
+		timer.wait_frame_with_lighting(elapsed)
 		if sense.is_target_in_front(max_distance, half_angle_degrees) == 1 then
 			return 1
 		end
@@ -479,11 +460,12 @@ end
 
 --- Waits up to a number of frames for the target to be in front, returning 1 when it is.
 function sense.wait_until_target_in_front(range: f32, arc_degrees: f32, frames: s32)
-	for i = 0, frames - 1 do
+	local step = vm.step_fraction()
+	for elapsed = 0, frames - step, step do
 		monster.get_rotation()
 		monster.get_target_distance()
 		monster.get_target_angle()
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(elapsed)
 		if sense.is_target_in_front(range, arc_degrees) == 1 then
 			return 1
 		end
@@ -493,11 +475,12 @@ end
 
 --- Waits up to the given frames and returns 1 as soon as the target is within range and in front of the monster. It updates the lighting each frame.
 function sense.wait_until_target_in_front_updating_lighting(distance: f32, half_angle_degrees: f32, frames: s32)
-	for i = 0, frames - 1 do
+	local step = vm.step_fraction()
+	for elapsed = 0, frames - step, step do
 		monster.get_rotation()
 		monster.get_target_distance()
 		monster.get_target_angle()
-		timer.wait_frame()
+		timer.wait_frame(elapsed)
 		if sense.is_target_in_front(distance, half_angle_degrees) == 1 then
 			return 1
 		end
@@ -510,11 +493,11 @@ function sense.wait_until_target_near()
 	local target_distance: f32 = 0
 	while true do
 		monster.set_motion("立ち", -1, 0)
-		vm.wait()
+		vm.wait(nil, true)
 		behavior.try_face_transformed_player_plain_speed_4()
 		target_distance = monster.get_target_distance() or target_distance
 		if target_distance < 280.0 then
-			vm.wait()
+			vm.wait(nil, true)
 			return
 		end
 	end
@@ -522,8 +505,10 @@ end
 
 --- Waits up to a frame limit until the target is threatening, returning 1 when it is.
 function sense.wait_until_target_threatening(attack_range: f32, half_angle_degrees: f32, close_range: f32, min_target_speed: f32, max_frames: s32)
-	for i = 0, max_frames - 1 do
-		timer.wait_one_frame()
+	local elapsed = 0
+	while elapsed < max_frames do
+		vm.wait(nil, true)
+		elapsed += vm.step_fraction()
 		if sense.is_target_threatening(attack_range, half_angle_degrees, close_range, min_target_speed) == 1 then
 			return 1
 		end
@@ -533,8 +518,9 @@ end
 
 --- Waits up to a frame limit until the target is threatening, updating the guard state each frame and returning 1 when it is.
 function sense.wait_until_target_threatening_guarded(attack_range: f32, half_angle_degrees: f32, close_range: f32, min_target_speed: f32, max_frames: s32)
-	for i = 0, max_frames - 1 do
-		reaction.update_and_wait_frame()
+	local step = vm.step_fraction()
+	for elapsed = 0, max_frames - step, step do
+		reaction.update_and_wait_frame(elapsed)
 		if sense.is_target_threatening(attack_range, half_angle_degrees, close_range, min_target_speed) == 1 then
 			return 1
 		end
@@ -544,8 +530,9 @@ end
 
 --- Waits up to a frame limit until the target is threatening, updating model lighting and returning 1 when it is.
 function sense.wait_until_target_threatening_with_lighting(attack_range: f32, half_angle_degrees: f32, close_range: f32, min_target_speed: f32, max_frames: s32)
-	for i = 0, max_frames - 1 do
-		timer.wait_frame_with_lighting()
+	local step = vm.step_fraction()
+	for elapsed = 0, max_frames - step, step do
+		timer.wait_frame_with_lighting(elapsed)
 		if sense.is_target_threatening(attack_range, half_angle_degrees, close_range, min_target_speed) == 1 then
 			return 1
 		end

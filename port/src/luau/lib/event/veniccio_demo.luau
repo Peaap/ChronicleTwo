@@ -473,8 +473,11 @@ function veniccio_demo.play_noon_battleship_flyover()
 	start_z = vm.f32(-1259.23)
 	end_z = vm.f32(-3259.23)
 	frame = 0
+	local step = vm.step_fraction()
+	local camera_started = false
 	while frame < 450 do
-		if frame == 113 then
+		if not camera_started and frame >= 113 then
+			camera_started = true
 			event.move_camera_sequence(2075.95, 6.11, 103.27002, 1963.45, 50.0, -9.22998, 337)
 		end
 		ship_x = calc.interpolate(start_x, end_x, frame, 450)
@@ -493,8 +496,8 @@ function veniccio_demo.play_noon_battleship_flyover()
 		end
 		event.set_object_handle_position(2, ship_x, ship_y, ship_z)
 		event.set_object_handle_rotation(2, ship_pitch, 2.3561945, ship_roll)
-		frame = frame + 1
-		vm.wait(1)
+		frame += step
+		vm.wait(1, true)
 	end
 	wait.frames(150)
 	event.delete_character_extension_packs(0)

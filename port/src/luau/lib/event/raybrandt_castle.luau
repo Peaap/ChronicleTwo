@@ -715,12 +715,13 @@ function raybrandt_castle.play_time_gate_scene()
 		scale_acceleration = vm.f32(-0.002)
 		index = 0
 		while index < 20 do
-			scale = vm.f32(scale + scale_speed)
-			scale_speed = vm.f32(scale_speed + scale_acceleration)
+			local step = vm.step_fraction()
+			scale = vm.f32(scale + scale_speed * step + scale_acceleration * step * (step - 1.0) * 0.5)
+			scale_speed = vm.f32(scale_speed + scale_acceleration * step)
 			event.set_character_scale(9, scale, scale, scale)
-			index = index + 1
+			index += step
 			resume_point = 20
-			vm.wait(20)
+			vm.wait(20, true)
 		end
 		resume_point = 21
 		wait.frames(30)

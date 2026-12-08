@@ -11,9 +11,8 @@ local function idle_sway()
 	monster.set_motion("待機", -1, 4)
 	while true do
 		state.do_nothing()
-		vm.wait()
+		vm.wait(nil, true)
 	end
-	motion.wait_until_ended()
 end
 
 --- Spawns pollen and asks the fight to continue once the pistil has taken its final hit.
@@ -47,7 +46,7 @@ local function rise_and_sway_after_hit()
 	monster.set_motion("ゆれる", -1, 4)
 	release_pollen_if_ready()
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 		value = monster.get_variable(17) or value
 		if value == 0 then
 			break
@@ -135,7 +134,7 @@ script.on_death = rise_and_sway_after_hit
 --- Holds the pistil still while it is caught.
 function script.on_caught()
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 
@@ -151,7 +150,7 @@ function script.on_land()
 			timer.wait_frames(30)
 			return 1
 		end
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 

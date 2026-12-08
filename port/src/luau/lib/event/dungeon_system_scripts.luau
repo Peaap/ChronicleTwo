@@ -12,35 +12,12 @@ local dungeon_system_scripts = {}
 
 --- Fades the dungeon status bar out when show is 0 and in otherwise over a number of frames.
 function dungeon_system_scripts.fade_status_bar(show: s32, frames: s32)
-	local alpha: f32 = 0
-	local i: s32 = 0
-	if frames == 0 then
-		frames = 1
+	if frames < 0 then
+		return
 	end
-	i = 0
-	if show == 0 then
-		alpha = 1.0
-		while i < frames do
-			alpha = vm.f32(alpha - vm.f32(vm.fdiv(1.0, frames)))
-			if alpha < 0.0 then
-				alpha = 0.0
-			end
-			event.show_dungeon_status_bar(alpha)
-			i = i + 1
-			vm.wait(1)
-		end
-	else
-		alpha = 0.0
-		while i < frames do
-			alpha = vm.f32(alpha + vm.f32(vm.fdiv(1.0, frames)))
-			if alpha > 1.0 then
-				alpha = 1.0
-			end
-			event.show_dungeon_status_bar(alpha)
-			i = i + 1
-			vm.wait(2)
-		end
-	end
+	frames = math.max(frames, 1)
+	event.show_dungeon_status_bar(show, vm.fdiv(1.0, frames))
+	wait.frames(frames - 1)
 end
 
 --- Returns the pressed buttons that match a button mask.
@@ -79,10 +56,7 @@ function dungeon_system_scripts.play_treasure_get(item_id: s32)
 	event.start_background_file_loads_3(item_id, 1, "effect/itemget.gltf")
 	event.set_nearest_treasure_box_lid_open(0.0)
 	event.set_nearest_treasure_box_state(2)
-	event.clear_camera_sequence()
-	event.set_camera_sequence_position(0.0, 29.0, 57.0)
-	event.set_camera_sequence_look_at(0.0, 10.0, 0.0)
-	event.move_camera_sequence(0.0, 22.27, 41.0, 0.0, 14.27, 0.0, 80)
+	inventory.set_chest_reward_camera()
 	wait.for_frame_count(15)
 	dungeon_system_scripts_item.open_treasure_lid(0)
 	wait.for_frame_count(5)
@@ -106,11 +80,7 @@ function dungeon_system_scripts.play_treasure_get(item_id: s32)
 	event.set_object_handle_rotation(0, 0.0, 0.0, 0.0)
 	event.clear_object_sequence(0)
 	event.set_object_sequence_object(0, 0)
-	event.set_object_sequence_position(0, 0.0, -5.0, 0.0)
-	event.delay_object_sequence_position_track(0, 4)
-	event.jump_object_sequence(0, 0.0, 17.0, 0.0, -0.3, 20)
-	event.jump_object_sequence(0, 0.0, 17.0, 0.0, -0.4, 8)
-	event.jump_object_sequence(0, 0.0, 17.0, 0.0, -0.2, 5)
+	inventory.queue_chest_reward_hop(-5.0)
 	lid_open = inventory.open_treasure_box_lid(lid_open)
 	camera.wait_until_done()
 	dungeon_system_scripts_message.show_item_obtained(item_id, 1)

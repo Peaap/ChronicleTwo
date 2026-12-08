@@ -42,7 +42,8 @@ function script.on_start()
 	local target_x: f32 = 0
 	local target_y: f32 = 0
 	local target_z: f32 = 0
-	local frame: s32 = 0
+	local frame = 0
+	local step = vm.step_fraction()
 	local owner_id: s32 = 0
 	local is_released: s32 = 0
 	local damage: s32 = 0
@@ -67,6 +68,10 @@ function script.on_start()
 	homing_weight = effect.get_script_value_float(4) or homing_weight
 	straight_frames = effect.get_script_value(5) or straight_frames
 	homing_end_frame = effect.get_script_value(6) or homing_end_frame
+	local steering_weight = homing_weight
+	if step < 1.0 and homing_weight >= 0.0 and homing_weight <= 1.0 then
+		steering_weight = 1.0 - (1.0 - homing_weight) ^ step
+	end
 	owner_id = effect.get_owner_character() or owner_id
 	effect.set_effect_character_motion("発射前", 4)
 	effect.set_effect_character_visible(1, 1, 0.5)
@@ -89,7 +94,7 @@ function script.on_start()
 		if is_released ~= 0 then
 			break
 		else
-			vm.wait()
+			vm.wait(nil, true)
 		end
 	end
 	attack_type = 0
@@ -176,8 +181,8 @@ function script.on_start()
 	end
 	frame = 0
 	while frame < 150 do
-		speed = vm.f32(speed + acceleration)
-		if straight_frames > 0 or frame > homing_end_frame then
+		speed = vm.f32(speed + acceleration * step)
+		if straight_frames > 0 or frame >= homing_end_frame + 1 then
 			if straight_frames > 0 then
 				do
 					local out1, out2, out3 = effect.copy_vector(direction_x, direction_y, direction_z)
@@ -186,12 +191,12 @@ function script.on_start()
 					step_z = out3 or step_z
 				end
 				do
-					local out1, out2, out3 = effect.scale_vector(step_x, step_y, step_z, speed)
+					local out1, out2, out3 = effect.scale_vector(step_x, step_y, step_z, (speed + acceleration * (1.0 - step) * 0.5) * step)
 					step_x = out1 or step_x
 					step_y = out2 or step_y
 					step_z = out3 or step_z
 				end
-				straight_frames = straight_frames - 1
+				straight_frames = straight_frames - step
 			else
 				do
 					local out1, out2, out3 = effect.copy_vector(steer_x, steer_y, steer_z)
@@ -200,14 +205,13 @@ function script.on_start()
 					step_z = out3 or step_z
 				end
 				do
-					local out1, out2, out3 = effect.scale_vector(step_x, step_y, step_z, speed)
+					local out1, out2, out3 = effect.scale_vector(step_x, step_y, step_z, (speed + acceleration * (1.0 - step) * 0.5) * step)
 					step_x = out1 or step_x
 					step_y = out2 or step_y
 					step_z = out3 or step_z
 				end
 			end
 		else
-			print("kita-----------------\n")
 			do
 				local out1, out2, out3 = effect.get_scene_character_position(0)
 				target_x = out1 or target_x
@@ -224,13 +228,13 @@ function script.on_start()
 				to_target_z = out3 or to_target_z
 			end
 			do
-				local out1, out2, out3 = effect.scale_vector(to_target_x, to_target_y, to_target_z, homing_weight)
+				local out1, out2, out3 = effect.scale_vector(to_target_x, to_target_y, to_target_z, steering_weight)
 				to_target_x = out1 or to_target_x
 				to_target_y = out2 or to_target_y
 				to_target_z = out3 or to_target_z
 			end
 			do
-				local out1, out2, out3 = effect.scale_vector(steer_x, steer_y, steer_z, 1.0 - homing_weight)
+				local out1, out2, out3 = effect.scale_vector(steer_x, steer_y, steer_z, 1.0 - steering_weight)
 				steer_x = out1 or steer_x
 				steer_y = out2 or steer_y
 				steer_z = out3 or steer_z
@@ -254,7 +258,7 @@ function script.on_start()
 				step_z = out3 or step_z
 			end
 			do
-				local out1, out2, out3 = effect.scale_vector(step_x, step_y, step_z, speed)
+				local out1, out2, out3 = effect.scale_vector(step_x, step_y, step_z, (speed + acceleration * (1.0 - step) * 0.5) * step)
 				step_x = out1 or step_x
 				step_y = out2 or step_y
 				step_z = out3 or step_z
@@ -302,8 +306,8 @@ function script.on_start()
 					previous_y = out2 or previous_y
 					previous_z = out3 or previous_z
 				end
-				vm.wait()
-				frame = frame + 1
+				vm.wait(nil, true)
+				frame = frame + step
 			end
 		end
 	end
@@ -312,8 +316,8 @@ function script.on_start()
 		frame = 0
 		effect.set_effect_character_visible(0, 1, -0.5)
 		while frame < 60 do
-			vm.wait()
-			frame = frame + 1
+			vm.wait(nil, true)
+			frame = frame + step
 		end
 	end
 	effect.set_effect_character_visible(0, 0)

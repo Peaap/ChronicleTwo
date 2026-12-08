@@ -65,9 +65,11 @@ function script.loop()
 	while true do
 		request_timeout_event()
 		sense.store_target_range_flags()
-		combat.choose_next_attack()
-		combat.run_selected_attack()
-		vm.wait()
+		if vm.authored_tick_due() then
+			combat.choose_next_attack()
+			combat.run_selected_attack()
+		end
+		vm.wait(nil, true)
 	end
 end
 

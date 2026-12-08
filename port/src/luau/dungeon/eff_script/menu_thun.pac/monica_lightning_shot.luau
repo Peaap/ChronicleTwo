@@ -46,7 +46,10 @@ function script.on_start()
 	local jitter_x: f32 = 0
 	local jitter_y: f32 = 0
 	local jitter_z: f32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local launch_step = if step == 1 then 1.0 else 3.0 * (1.0 - (2.0 / 3.0) ^ step)
+	local turn_fraction = if step == 1 then 1.0 / 6.0 else 1.0 - (5.0 / 6.0) ^ step
+	local frame = 0
 	local sprite_cursor: s32 = 0
 	local burst_index: s32 = 0
 	local random_roll: s32 = 0
@@ -132,7 +135,7 @@ function script.on_start()
 			previous_z = out3 or previous_z
 		end
 		do
-			local out1, out2, out3 = effect.add_vectors(bolt_x, bolt_y, bolt_z, step_x, step_y, step_z)
+			local out1, out2, out3 = effect.add_vectors(bolt_x, bolt_y, bolt_z, step_x * launch_step, step_y * launch_step, step_z * launch_step)
 			bolt_x = out1 or bolt_x
 			bolt_y = out2 or bolt_y
 			bolt_z = out3 or bolt_z
@@ -163,44 +166,47 @@ function script.on_start()
 		end
 		effect.set_sprite_position(0, current_x, current_y, current_z)
 		effect.set_sprite_color(0, 128.0, 128.0, 128.0, 128.0)
-		effect.spread_sprite_positions(sprite_cursor, current_x, current_y, current_z, trail_x, trail_y, trail_z, 0.0, 0.0, 0.0, 4)
-		effect.set_sprite_color(sprite_cursor, 128.0, 128.0, 128.0, 64.0, 4)
-		effect.ease_sprite_color(sprite_cursor, 128.0, 128.0, 128.0, -64.0, 6.0, 4)
-		effect.set_sprite_blinking(sprite_cursor, 0.0, 0.0, 0.0, 64.0, 1.5707964, 4)
-		effect.set_sprite_scale(sprite_cursor, 1.0 + vm.f32(1.0 * power_scale), 1.0 + vm.f32(1.0 * power_scale), 4)
-		effect.ease_sprite_scale(
-			sprite_cursor,
-			vm.f32(0.2) + vm.f32(vm.f32(0.2) * power_scale),
-			vm.f32(0.2) + vm.f32(vm.f32(0.2) * power_scale),
-			4.0,
-			4
-		)
-		burst_index = 0
-		while burst_index < 4 do
-			random_roll = effect.get_random_number_int(100) or random_roll
-			if vm.imod(random_roll, 2) == 0 then
-				effect.set_sprite_texture_rect(sprite_cursor + burst_index, 16.0, 96.0, 32.0, 32.0)
-				effect.set_sprite_size(sprite_cursor + burst_index, 20.0, 20.0)
-			else
-				random_roll = effect.get_random_number_int(4) or random_roll
-				effect.set_sprite_texture_rect(sprite_cursor + burst_index, vm.i32(vm.i32(random_roll * 20) + 48), 0, 20, 128)
-				effect.set_sprite_size(sprite_cursor + burst_index, 4.0, 25.6)
-				jitter_x = effect.get_random_number(6.2831855) or jitter_x
-				jitter_x = vm.f32(jitter_x - vm.f32(3.1415927))
-				effect.set_sprite_rotation(sprite_cursor + burst_index, jitter_x)
+		-- Keep trail emission at its authored density.
+		if (frame + step) % 1 == 0 then
+			effect.spread_sprite_positions(sprite_cursor, current_x, current_y, current_z, trail_x, trail_y, trail_z, 0.0, 0.0, 0.0, 4)
+			effect.set_sprite_color(sprite_cursor, 128.0, 128.0, 128.0, 64.0, 4)
+			effect.ease_sprite_color(sprite_cursor, 128.0, 128.0, 128.0, -64.0, 6.0, 4)
+			effect.set_sprite_blinking(sprite_cursor, 0.0, 0.0, 0.0, 64.0, 1.5707964, 4)
+			effect.set_sprite_scale(sprite_cursor, 1.0 + vm.f32(1.0 * power_scale), 1.0 + vm.f32(1.0 * power_scale), 4)
+			effect.ease_sprite_scale(
+				sprite_cursor,
+				vm.f32(0.2) + vm.f32(vm.f32(0.2) * power_scale),
+				vm.f32(0.2) + vm.f32(vm.f32(0.2) * power_scale),
+				4.0,
+				4
+			)
+			burst_index = 0
+			while burst_index < 4 do
+				random_roll = effect.get_random_number_int(100) or random_roll
+				if vm.imod(random_roll, 2) == 0 then
+					effect.set_sprite_texture_rect(sprite_cursor + burst_index, 16.0, 96.0, 32.0, 32.0)
+					effect.set_sprite_size(sprite_cursor + burst_index, 20.0, 20.0)
+				else
+					random_roll = effect.get_random_number_int(4) or random_roll
+					effect.set_sprite_texture_rect(sprite_cursor + burst_index, vm.i32(vm.i32(random_roll * 20) + 48), 0, 20, 128)
+					effect.set_sprite_size(sprite_cursor + burst_index, 4.0, 25.6)
+					jitter_x = effect.get_random_number(6.2831855) or jitter_x
+					jitter_x = vm.f32(jitter_x - vm.f32(3.1415927))
+					effect.set_sprite_rotation(sprite_cursor + burst_index, jitter_x)
+				end
+				jitter_x = effect.get_random_number(4.0 + vm.f32(4.0 * power_scale)) or jitter_x
+				jitter_x = vm.f32(jitter_x - vm.f32(vm.f32(4.0 + vm.f32(4.0 * power_scale)) / 2.0))
+				jitter_y = effect.get_random_number(4.0 + vm.f32(4.0 * power_scale)) or jitter_y
+				jitter_y = vm.f32(jitter_y - vm.f32(vm.f32(4.0 + vm.f32(4.0 * power_scale)) / 2.0))
+				jitter_z = effect.get_random_number(4.0 + vm.f32(4.0 * power_scale)) or jitter_z
+				jitter_z = vm.f32(jitter_z - vm.f32(vm.f32(4.0 + vm.f32(4.0 * power_scale)) / 2.0))
+				effect.offset_sprite_position(sprite_cursor + burst_index, jitter_x, jitter_y, jitter_z)
+				burst_index = burst_index + 1
 			end
-			jitter_x = effect.get_random_number(4.0 + vm.f32(4.0 * power_scale)) or jitter_x
-			jitter_x = vm.f32(jitter_x - vm.f32(vm.f32(4.0 + vm.f32(4.0 * power_scale)) / 2.0))
-			jitter_y = effect.get_random_number(4.0 + vm.f32(4.0 * power_scale)) or jitter_y
-			jitter_y = vm.f32(jitter_y - vm.f32(vm.f32(4.0 + vm.f32(4.0 * power_scale)) / 2.0))
-			jitter_z = effect.get_random_number(4.0 + vm.f32(4.0 * power_scale)) or jitter_z
-			jitter_z = vm.f32(jitter_z - vm.f32(vm.f32(4.0 + vm.f32(4.0 * power_scale)) / 2.0))
-			effect.offset_sprite_position(sprite_cursor + burst_index, jitter_x, jitter_y, jitter_z)
-			burst_index = burst_index + 1
-		end
-		sprite_cursor = sprite_cursor + 4
-		if sprite_cursor >= 40 then
-			sprite_cursor = 1
+			sprite_cursor = sprite_cursor + 4
+			if sprite_cursor >= 40 then
+				sprite_cursor = 1
+			end
 		end
 		effect.set_collision_primitive_shape(bolt_x, bolt_y, bolt_z, 10.0)
 		hit_result = effect.get_collision_primitive_hit_count() or hit_result
@@ -210,8 +216,8 @@ function script.on_start()
 			effect.set_effect_value_float(0, power_scale)
 			break
 		else
-			frame = frame + 1
-			vm.wait()
+			frame += step
+			vm.wait(nil, true)
 		end
 	end
 	step_length = 1.0
@@ -253,7 +259,7 @@ function script.on_start()
 			previous_z = out3 or previous_z
 		end
 		do
-			local out1, out2, out3 = effect.add_vectors(bolt_x, bolt_y, bolt_z, step_x, step_y, step_z)
+			local out1, out2, out3 = effect.add_vectors(bolt_x, bolt_y, bolt_z, step_x * step, step_y * step, step_z * step)
 			bolt_x = out1 or bolt_x
 			bolt_y = out2 or bolt_y
 			bolt_z = out3 or bolt_z
@@ -275,12 +281,12 @@ function script.on_start()
 		if is_aligned == 0 then
 			target_yaw = vm.f32(target_yaw - bolt_yaw)
 			target_yaw = effect.wrap_angle(target_yaw) or target_yaw
-			target_yaw = vm.f32(target_yaw / 6.0)
+			target_yaw = vm.f32(target_yaw * turn_fraction)
 			bolt_yaw = vm.f32(bolt_yaw + target_yaw)
 			bolt_yaw = effect.wrap_angle(bolt_yaw) or bolt_yaw
 			target_pitch = vm.f32(target_pitch - bolt_pitch)
 			target_pitch = effect.wrap_angle(target_pitch) or target_pitch
-			target_pitch = vm.f32(target_pitch / 6.0)
+			target_pitch = vm.f32(target_pitch * turn_fraction)
 			bolt_pitch = vm.f32(bolt_pitch + target_pitch)
 			bolt_pitch = effect.wrap_angle(bolt_pitch) or bolt_pitch
 		end
@@ -326,44 +332,47 @@ function script.on_start()
 		end
 		effect.spread_sprite_positions(0, current_x, current_y, current_z, -trail_x, -trail_y, -trail_z, 0.0, 0.0, 0.0, 1)
 		effect.set_sprite_color(0, 128.0, 128.0, 128.0, 128.0, 1)
-		effect.spread_sprite_positions(sprite_cursor, current_x, current_y, current_z, trail_x, trail_y, trail_z, 0.0, 0.0, 0.0, 4)
-		effect.set_sprite_color(sprite_cursor, 128.0, 128.0, 128.0, 64.0, 4)
-		effect.ease_sprite_color(sprite_cursor, 128.0, 128.0, 128.0, -64.0, 6.0, 4)
-		effect.set_sprite_blinking(sprite_cursor, 0.0, 0.0, 0.0, 64.0, 1.5707964, 4)
-		effect.set_sprite_scale(sprite_cursor, 1.0 + vm.f32(1.0 * power_scale), 1.0 + vm.f32(1.0 * power_scale), 4)
-		effect.ease_sprite_scale(
-			sprite_cursor,
-			vm.f32(0.2) + vm.f32(vm.f32(0.2) * power_scale),
-			vm.f32(0.2) + vm.f32(vm.f32(0.2) * power_scale),
-			4.0,
-			4
-		)
-		burst_index = 0
-		while burst_index < 4 do
-			random_roll = effect.get_random_number_int(100) or random_roll
-			if vm.imod(random_roll, 3) == 0 then
-				effect.set_sprite_texture_rect(sprite_cursor + burst_index, 16.0, 96.0, 32.0, 32.0)
-				effect.set_sprite_size(sprite_cursor + burst_index, 20.0, 20.0)
-			else
-				random_roll = effect.get_random_number_int(4) or random_roll
-				effect.set_sprite_texture_rect(sprite_cursor + burst_index, vm.i32(vm.i32(random_roll * 20) + 48), 0, 20, 128)
-				effect.set_sprite_size(sprite_cursor + burst_index, 4.0, 25.6)
-				jitter_x = effect.get_random_number(6.2831855) or jitter_x
-				jitter_x = vm.f32(jitter_x - vm.f32(3.1415927))
-				effect.set_sprite_rotation(sprite_cursor + burst_index, jitter_x)
+		-- Keep trail emission at its authored density.
+		if (frame + step) % 1 == 0 then
+			effect.spread_sprite_positions(sprite_cursor, current_x, current_y, current_z, trail_x, trail_y, trail_z, 0.0, 0.0, 0.0, 4)
+			effect.set_sprite_color(sprite_cursor, 128.0, 128.0, 128.0, 64.0, 4)
+			effect.ease_sprite_color(sprite_cursor, 128.0, 128.0, 128.0, -64.0, 6.0, 4)
+			effect.set_sprite_blinking(sprite_cursor, 0.0, 0.0, 0.0, 64.0, 1.5707964, 4)
+			effect.set_sprite_scale(sprite_cursor, 1.0 + vm.f32(1.0 * power_scale), 1.0 + vm.f32(1.0 * power_scale), 4)
+			effect.ease_sprite_scale(
+				sprite_cursor,
+				vm.f32(0.2) + vm.f32(vm.f32(0.2) * power_scale),
+				vm.f32(0.2) + vm.f32(vm.f32(0.2) * power_scale),
+				4.0,
+				4
+			)
+			burst_index = 0
+			while burst_index < 4 do
+				random_roll = effect.get_random_number_int(100) or random_roll
+				if vm.imod(random_roll, 3) == 0 then
+					effect.set_sprite_texture_rect(sprite_cursor + burst_index, 16.0, 96.0, 32.0, 32.0)
+					effect.set_sprite_size(sprite_cursor + burst_index, 20.0, 20.0)
+				else
+					random_roll = effect.get_random_number_int(4) or random_roll
+					effect.set_sprite_texture_rect(sprite_cursor + burst_index, vm.i32(vm.i32(random_roll * 20) + 48), 0, 20, 128)
+					effect.set_sprite_size(sprite_cursor + burst_index, 4.0, 25.6)
+					jitter_x = effect.get_random_number(6.2831855) or jitter_x
+					jitter_x = vm.f32(jitter_x - vm.f32(3.1415927))
+					effect.set_sprite_rotation(sprite_cursor + burst_index, jitter_x)
+				end
+				jitter_x = effect.get_random_number(4.0 + vm.f32(4.0 * power_scale)) or jitter_x
+				jitter_x = vm.f32(jitter_x - vm.f32(vm.f32(4.0 + vm.f32(4.0 * power_scale)) / 2.0))
+				jitter_y = effect.get_random_number(4.0 + vm.f32(4.0 * power_scale)) or jitter_y
+				jitter_y = vm.f32(jitter_y - vm.f32(vm.f32(4.0 + vm.f32(4.0 * power_scale)) / 2.0))
+				jitter_z = effect.get_random_number(4.0 + vm.f32(4.0 * power_scale)) or jitter_z
+				jitter_z = vm.f32(jitter_z - vm.f32(vm.f32(4.0 + vm.f32(4.0 * power_scale)) / 2.0))
+				effect.offset_sprite_position(sprite_cursor + burst_index, jitter_x, jitter_y, jitter_z)
+				burst_index = burst_index + 1
 			end
-			jitter_x = effect.get_random_number(4.0 + vm.f32(4.0 * power_scale)) or jitter_x
-			jitter_x = vm.f32(jitter_x - vm.f32(vm.f32(4.0 + vm.f32(4.0 * power_scale)) / 2.0))
-			jitter_y = effect.get_random_number(4.0 + vm.f32(4.0 * power_scale)) or jitter_y
-			jitter_y = vm.f32(jitter_y - vm.f32(vm.f32(4.0 + vm.f32(4.0 * power_scale)) / 2.0))
-			jitter_z = effect.get_random_number(4.0 + vm.f32(4.0 * power_scale)) or jitter_z
-			jitter_z = vm.f32(jitter_z - vm.f32(vm.f32(4.0 + vm.f32(4.0 * power_scale)) / 2.0))
-			effect.offset_sprite_position(sprite_cursor + burst_index, jitter_x, jitter_y, jitter_z)
-			burst_index = burst_index + 1
-		end
-		sprite_cursor = sprite_cursor + 4
-		if sprite_cursor >= 40 then
-			sprite_cursor = 1
+			sprite_cursor = sprite_cursor + 4
+			if sprite_cursor >= 40 then
+				sprite_cursor = 1
+			end
 		end
 		do
 			local _, _, _, out4 = effect.get_intersection_point_11(4, previous_x, previous_y, previous_z, bolt_x, bolt_y, bolt_z)
@@ -383,8 +392,8 @@ function script.on_start()
 				effect.set_effect_value_float(0, power_scale)
 				break
 			else
-				frame = frame + 1
-				vm.wait()
+				frame += step
+				vm.wait(nil, true)
 			end
 		end
 	end
@@ -392,8 +401,8 @@ function script.on_start()
 	effect.set_sprite_visible(0, 0)
 	frame = 0
 	while frame < 10 do
-		frame = frame + 1
-		vm.wait()
+		frame += step
+		vm.wait(nil, true)
 	end
 end
 

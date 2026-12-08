@@ -23,8 +23,9 @@ local function apply_default_clip_distance()
 	end
 end
 
---- Flies toward a position at a fixed step per frame, hovering above the ground, and returns 1 on arrival or the blocking result when the path is obstructed.
+--- Flies toward a position at a fixed speed, hovering above the ground, and reports arrival or obstruction.
 local function fly_to_position(target_x: f32, target_y: f32, target_z: f32, step_speed: f32, arrival_margin: f32, hover_height: f32, max_frames: any)
+	local step = vm.step_fraction()
 	local current_x: f32 = 0
 	local current_y: f32 = 0
 	local current_z: f32 = 0
@@ -35,7 +36,6 @@ local function fly_to_position(target_x: f32, target_y: f32, target_z: f32, step
 	local ground_height: f32 = 0
 	local distance_to_target: f32 = 0
 	local height_above_ground: f32 = 0
-	local frame: s32 = 0
 	local blocked_result: s32 = 0
 	do
 		local out1, out2, out3 = monster.get_position_3()
@@ -64,15 +64,14 @@ local function fly_to_position(target_x: f32, target_y: f32, target_z: f32, step
 		step_z = out3 or step_z
 	end
 	do
-		local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, step_speed)
+		local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, step_speed * step)
 		step_x = out1 or step_x
 		step_y = out2 or step_y
 		step_z = out3 or step_z
 	end
 	monster.copy_vector(target_x, target_y, target_z)
 	heading_radians = monster.get_angle_to_position(current_x + step_x, current_y + step_y, current_z + step_z) or heading_radians
-	frame = 0
-	while frame < max_frames do
+	for _ = 0, math.ceil(max_frames) - step, step do
 		do
 			local out1, out2, out3 = monster.add_vectors(current_x, current_y, current_z, step_x, step_y, step_z)
 			current_x = out1 or current_x
@@ -94,8 +93,7 @@ local function fly_to_position(target_x: f32, target_y: f32, target_z: f32, step
 		end
 		monster.set_position(current_x, current_y, current_z)
 		monster.copy_vector(current_x, current_y, current_z)
-		timer.wait_one_frame()
-		frame = vm.i32(frame + 1)
+		vm.wait(nil, true)
 	end
 	return 0
 end
@@ -113,7 +111,7 @@ local function hover_while_player_transformed(monster_kind: any)
 	end
 	fly_to_position(position_x, 25.0, position_z, 0.875, 10.0, 5.0, 150)
 	while true do
-		timer.wait_one_frame()
+		vm.wait(nil, true)
 		player_transform_id = monster.get_player_transform_id() or player_transform_id
 		if player_transform_id == -1 then
 			break
@@ -186,6 +184,7 @@ end
 
 --- Turns toward the player and flies straight at the player's position until close, blocked or out of frames.
 local function fly_straight_at_target(step_speed: f32, turn_speed: f32, arrival_margin: f32, hover_height: f32, max_frames: s32)
+	local step = vm.step_fraction()
 	local target_x: f32 = 0
 	local target_y: f32 = 0
 	local target_z: f32 = 0
@@ -242,7 +241,7 @@ local function fly_straight_at_target(step_speed: f32, turn_speed: f32, arrival_
 		step_z = out3 or step_z
 	end
 	do
-		local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, step_speed)
+		local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, step_speed * step)
 		step_x = out1 or step_x
 		step_y = out2 or step_y
 		step_z = out3 or step_z
@@ -251,7 +250,7 @@ local function fly_straight_at_target(step_speed: f32, turn_speed: f32, arrival_
 		local _, out2, _ = monster.get_rotation()
 		yaw_radians = out2 or yaw_radians
 	end
-	for frame = 0, max_frames - 1 do
+	for _ = 0, max_frames - step, step do
 		do
 			local out1, out2, out3 = monster.add_vectors(current_x, current_y, current_z, step_x, step_y, step_z)
 			current_x = out1 or current_x
@@ -273,7 +272,7 @@ local function fly_straight_at_target(step_speed: f32, turn_speed: f32, arrival_
 			return
 		end
 		monster.set_position(current_x, current_y, current_z)
-		timer.wait_one_frame()
+		vm.wait(nil, true)
 	end
 end
 
@@ -365,7 +364,7 @@ local function swoop_attack()
 		position_z = out3 or position_z
 	end
 	monster.set_rotation(0.0, heading_radians, 0.0)
-	vm.wait()
+	vm.wait_authored_tick()
 	heading_radians = vm.f32(heading_radians + vm.f32(3.1415927))
 	if heading_radians > vm.f32(3.1415927) then
 		heading_radians = vm.f32(heading_radians - vm.f32(6.2831855))
@@ -839,7 +838,7 @@ function script.loop()
 	monster.set_mask_flags(2, 0)
 	monster.set_action_status(0)
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 		rage_hits_left = vm.float_bits(monster.get_rage_hits_left()) or rage_hits_left
 		if rage_hits_left > 0 then
 			horizontal_distance = sense.get_horizontal_target_distance(horizontal_distance)
@@ -865,7 +864,7 @@ function script.on_status_hit()
 	status_ailments = 1
 	while status_ailments ~= 0 do
 		status_ailments = monster.get_status_ailments(40) or status_ailments
-		vm.wait()
+		vm.wait(nil, true)
 	end
 	monster.set_motion("立ち")
 	state.do_nothing()
@@ -917,7 +916,7 @@ end
 function script.on_caught()
 	monster.set_motion("じたばた", -1, 4)
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 

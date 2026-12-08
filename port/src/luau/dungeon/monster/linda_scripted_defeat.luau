@@ -53,9 +53,11 @@ function script.loop()
 	monster.set_motion("立ち")
 	while true do
 		sense.store_target_range_flags()
-		combat.choose_next_attack()
-		combat.run_selected_attack()
-		vm.wait()
+		if vm.authored_tick_due() then
+			combat.choose_next_attack()
+			combat.run_selected_attack()
+		end
+		vm.wait(nil, true)
 	end
 end
 
@@ -112,11 +114,11 @@ function script.on_death()
 	monster.set_mask_flags(1, 1)
 	monster.set_mask_flags(2, 1)
 	monster.start_death()
-	vm.wait()
+	vm.wait_authored_tick()
 	monster.request_event_script(502)
-	vm.wait()
+	vm.wait_authored_tick()
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 

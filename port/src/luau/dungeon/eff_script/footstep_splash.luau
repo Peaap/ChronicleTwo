@@ -2,6 +2,7 @@
 --- Splashes droplets and spray when a character steps in shallow water.
 
 local vm = require("@lib/vm")
+local timing = require("@lib/effect/timing")
 
 local script = {}
 
@@ -136,11 +137,7 @@ function script.on_start()
 		effect.set_sprite_scale_velocity(index, 0.04, 0.04)
 		index = index + 1
 	end
-	index = 0
-	while index < 30 do
-		index = index + 1
-		vm.wait()
-	end
+	timing.wait_frames(30)
 end
 
 --- Ends an effect.

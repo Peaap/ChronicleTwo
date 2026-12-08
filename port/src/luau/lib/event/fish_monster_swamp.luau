@@ -637,7 +637,8 @@ function fish_monster_swamp.walk_to_map_exit()
 		event.set_object_sequence_motion(0, "歩き", 4, -1.0, 1)
 		event.rotate_object_sequence(0, 0.0, 1.59, 0.0, 15)
 		event.move_object_sequence(0, x, y, z, 45)
-		for i = 0, 44 do
+		local elapsed = vm.step_fraction()
+		for frame = 0, 45 - elapsed, elapsed do
 			do
 				local out1, out2, out3 = event.get_character_position(0)
 				x = out1 or x
@@ -646,7 +647,7 @@ function fish_monster_swamp.walk_to_map_exit()
 			end
 			event.set_camera_sequence_look_at(x, y + 30.0, z)
 			step = 3
-			vm.wait(3)
+			vm.wait(3, true)
 		end
 		event.set_object_sequence_motion(0, "立ち", 4, -1.0, 1)
 		return 0

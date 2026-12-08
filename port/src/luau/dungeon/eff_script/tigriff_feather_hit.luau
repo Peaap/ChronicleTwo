@@ -1,7 +1,7 @@
 --!strict
 --- Impact effect of a thrown Tigriff feather.
 
-local vm = require("@lib/vm")
+local timing = require("@lib/effect/timing")
 
 local script = {}
 
@@ -27,7 +27,7 @@ function script.on_start()
 	effect.set_effect_character_motion("ヒット", 6)
 	effect.set_effect_character_position(hit_x, hit_y, hit_z)
 	for i = 0, 21 do
-		vm.wait()
+		timing.wait_frames(1)
 	end
 end
 

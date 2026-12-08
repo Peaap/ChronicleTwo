@@ -85,7 +85,7 @@ end
 function sound.wait_voice_stream_ready(stream: s32)
 	local stream_open_state: s32 = 0
 	while true do
-		vm.wait(1)
+		vm.wait(1, true)
 		stream_open_state = event.get_voice_stream_open_state() or stream_open_state
 		if stream_open_state == 0 then
 			break
@@ -93,7 +93,7 @@ function sound.wait_voice_stream_ready(stream: s32)
 	end
 	event.ready_voice_stream(stream)
 	while true do
-		vm.wait(2)
+		vm.wait(2, true)
 		stream_open_state = event.get_voice_stream_open_state() or stream_open_state
 		if stream_open_state == 0 then
 			break
@@ -104,14 +104,14 @@ end
 --- Waits until a voice stream is ready to play; returns the frames it waited.
 function sound.wait_voice_stream_ready_counting(stream: s32)
 	local stream_open_state: s32 = 0
-	local frames: s32 = 0
+	local frames = 0
 	local resume_step: number = 0
 	return vm.guard(function()
 		frames = 0
 		while true do
 			resume_step = 1
-			vm.wait(1)
-			frames = vm.i32(frames + 1)
+			vm.wait(1, true)
+			frames += vm.step_fraction()
 			stream_open_state = event.get_voice_stream_open_state() or stream_open_state
 			if stream_open_state == 0 then
 				break
@@ -120,21 +120,21 @@ function sound.wait_voice_stream_ready_counting(stream: s32)
 		event.ready_voice_stream(stream)
 		while true do
 			resume_step = 2
-			vm.wait(2)
-			frames = vm.i32(frames + 1)
+			vm.wait(2, true)
+			frames += vm.step_fraction()
 			stream_open_state = event.get_voice_stream_open_state() or stream_open_state
 			if stream_open_state == 0 then
 				break
 			end
 		end
-		return frames
+		return math.ceil(frames)
 	end, function(received: { any })
 		if resume_step <= 2 then
 			if resume_step <= 1 then
 				frames = frames + 1
 			end
 			frames = frames + 1
-			return frames
+			return math.ceil(frames)
 		end
 		return nil
 	end)

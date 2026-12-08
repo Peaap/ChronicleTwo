@@ -20,7 +20,8 @@ function script.on_start()
 	local position_z: f32 = 0
 	local motion_progress: f32 = 0
 	local damage: s32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	local hit_count: s32 = 0
 	do
 		local out1, out2, out3 = effect.get_first_work_vector()
@@ -35,38 +36,25 @@ function script.on_start()
 	effect.create_collision_primitive("吹っ飛び攻撃")
 	effect.set_collision_primitive_damage(damage)
 	effect.set_collision_primitive_shape(position_x, position_y, position_z, 25.0)
+	local collision_active = true
 	while frame < 56 do
 		motion_progress = effect.get_effect_character_motion_progress() or motion_progress
 		if motion_progress > vm.f32(0.966) then
-			effect.delete_collision_primitive(-1)
-			return
-		end
-		hit_count = effect.get_collision_primitive_hit_count() or hit_count
-		if hit_count > 0 then
-			effect.delete_collision_primitive(-1)
 			break
-		else
-			if frame == 48 then
+		end
+		if collision_active then
+			hit_count = effect.get_collision_primitive_hit_count() or hit_count
+			if hit_count > 0 or frame == 48 then
+				collision_active = false
 				effect.delete_collision_primitive(-1)
 			end
-			vm.wait()
-			frame = frame + 1
 		end
+		vm.wait(nil, true)
+		frame += step
 	end
-	effect.delete_collision_primitive(-1)
-	while frame < 56 do
-		motion_progress = effect.get_effect_character_motion_progress() or motion_progress
-		if motion_progress > vm.f32(0.966) then
-			effect.delete_collision_primitive(-1)
-			return
-		end
-		if frame == 48 then
-			effect.delete_collision_primitive(-1)
-		end
-		vm.wait()
-		frame = frame + 1
+	if collision_active then
+		effect.delete_collision_primitive(-1)
 	end
-	effect.delete_collision_primitive(-1)
 end
 
 --- Ends an effect.

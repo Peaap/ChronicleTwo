@@ -1,7 +1,7 @@
 --!strict
 --- Plays the looping charge motion at the start of a sonic wave.
 
-local vm = require("@lib/vm")
+local timing = require("@lib/effect/timing")
 
 local script = {}
 
@@ -37,7 +37,7 @@ function script.on_start()
 	effect.rotate_effect_character_toward(rotation_x, rotation_y, rotation_z)
 	effect.set_effect_character_motion("ループ", -1, 6)
 	for frame = 0, 16 do
-		vm.wait()
+		timing.wait_frames(1)
 	end
 end
 

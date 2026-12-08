@@ -212,14 +212,15 @@ local function play_train_departure_scene()
 		position_z = -2600.0
 		velocity_z = -16.0
 		acceleration_z = vm.f32(-0.6)
+		local field_step = vm.step_fraction()
 		while frame_index < 60 do
-			event.set_object_sequence_position(0, 0.0, 70.0, position_z)
-			event.set_object_sequence_position(15, 0.0, 70.0, position_z)
-			position_z = vm.f32(position_z + velocity_z)
-			velocity_z = vm.f32(velocity_z + acceleration_z)
-			frame_index = frame_index + 1
+			local accel_weight = frame_index * (frame_index - 1.0) * 0.5
+			local z = vm.f32(position_z + velocity_z * frame_index + acceleration_z * accel_weight)
+			event.set_object_handle_position(0, 0.0, 70.0, z)
+			event.set_object_handle_position(15, 0.0, 70.0, z)
+			frame_index += field_step
 			checkpoint = 12
-			vm.wait(12)
+			vm.wait(12, true)
 		end
 		checkpoint = 13
 		object.wait_until_done(0)
@@ -235,15 +236,14 @@ local function play_train_departure_scene()
 		acceleration_z = -2.5
 		frame_index = 0
 		while frame_index < 20 do
-			event.set_object_sequence_position(0, 0.0, position_y, position_z)
-			event.set_object_sequence_position(15, 0.0, position_y, position_z)
-			position_y = vm.f32(position_y + velocity_y)
-			velocity_y = vm.f32(velocity_y + acceleration_y)
-			position_z = vm.f32(position_z + velocity_z)
-			velocity_z = vm.f32(velocity_z + acceleration_z)
-			frame_index = frame_index + 1
+			local accel_weight = frame_index * (frame_index - 1.0) * 0.5
+			local y = vm.f32(position_y + velocity_y * frame_index + acceleration_y * accel_weight)
+			local z = vm.f32(position_z + velocity_z * frame_index + acceleration_z * accel_weight)
+			event.set_object_handle_position(0, 0.0, y, z)
+			event.set_object_handle_position(15, 0.0, y, z)
+			frame_index += field_step
 			checkpoint = 14
-			vm.wait(14)
+			vm.wait(14, true)
 		end
 		event.set_camera_sequence_position(-563.64, 740.88, -4153.64)
 		event.set_camera_sequence_look_at(-529.67, 727.31, -4239.53)
@@ -266,21 +266,19 @@ local function play_train_departure_scene()
 		acceleration_z = vm.f32(-1.6666666)
 		frame_index = 0
 		while frame_index < 110 do
-			if frame_index == 30 then
+			if frame_index >= 30 and frame_index - field_step < 30 then
 				event.set_character_active(1, 34)
 				event.set_character_visible(34, 1, 1, 0.016666668)
 			end
-			event.set_object_sequence_position(0, position_x, position_y, position_z)
-			event.set_object_sequence_position(16, position_x, position_y + 80.0, position_z)
-			position_x = vm.f32(position_x + velocity_x)
-			velocity_x = vm.f32(velocity_x + acceleration_x)
-			position_y = vm.f32(position_y + velocity_y)
-			velocity_y = vm.f32(velocity_y + acceleration_y)
-			position_z = vm.f32(position_z + velocity_z)
-			velocity_z = vm.f32(velocity_z + acceleration_z)
-			frame_index = frame_index + 1
+			local accel_weight = frame_index * (frame_index - 1.0) * 0.5
+			local x = vm.f32(position_x + velocity_x * frame_index + acceleration_x * accel_weight)
+			local y = vm.f32(position_y + velocity_y * frame_index + acceleration_y * accel_weight)
+			local z = vm.f32(position_z + velocity_z * frame_index + acceleration_z * accel_weight)
+			event.set_object_handle_position(0, x, y, z)
+			event.set_object_handle_position(16, x, y + 80.0, z)
+			frame_index += field_step
 			checkpoint = 15
-			vm.wait(15)
+			vm.wait(15, true)
 		end
 		event.fade_out_screen(10)
 		checkpoint = 16

@@ -691,17 +691,17 @@ local function play_opening_chase_cutscene()
 		fall_speed = 2.0
 		while fall_frame < 30 do
 			at = 52
-			vm.wait(52)
+			vm.wait(52, true)
 			do
 				local out1, out2, out3 = event.get_character_position(12)
 				x = out1 or x
 				y = out2 or y
 				z = out3 or z
 			end
-			fall_speed = vm.f32(fall_speed + vm.f32(0.1))
-			y = vm.f32(y - fall_speed)
+			fall_speed = vm.f32(fall_speed + vm.f32(0.1) * vm.step_fraction())
+			y = vm.f32(y - vm.step_fraction() * (fall_speed + 0.5 * (1 - vm.step_fraction()) * vm.f32(0.1)))
 			event.set_character_position(12, x, y, z)
-			fall_frame = fall_frame + 1
+			fall_frame = fall_frame + vm.step_fraction()
 		end
 		event.play_object_sequence_sound(0, sound_bank, 20)
 		event.set_camera_sequence_position(305.23, 330.85, 172.41)

@@ -2,6 +2,7 @@
 --- Shows water droplets and spray thrown up by a footstep in water.
 
 local vm = require("@lib/vm")
+local timing = require("@lib/effect/timing")
 
 local script = {}
 
@@ -136,11 +137,7 @@ function script.on_start()
 		effect.set_sprite_scale_velocity(i, 0.04, 0.04)
 		i = i + 1
 	end
-	i = 0
-	while i < 30 do
-		i = i + 1
-		vm.wait()
-	end
+	timing.wait_frames(30)
 end
 
 --- Ends an effect.

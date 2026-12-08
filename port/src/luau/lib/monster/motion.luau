@@ -44,14 +44,7 @@ end
 
 --- Waits until the current motion finishes.
 function motion.wait_until_complete()
-	local finished: s32 = 0
-	while true do
-		timer.wait_one_frame()
-		finished = monster.is_motion_finished() or finished
-		if finished ~= 0 then
-			return
-		end
-	end
+	motion.wait_until_finished()
 end
 
 --- Waits until the motion status reports the ended state.
@@ -59,7 +52,7 @@ function motion.wait_until_ended()
 	local status: s32 = 0
 	status = monster.get_motion_status() or status
 	while status ~= 4 do
-		vm.wait()
+		vm.wait(nil, true)
 		status = monster.get_motion_status() or status
 	end
 end
@@ -68,7 +61,7 @@ end
 function motion.wait_until_finished()
 	local finished: s32 = 0
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 		finished = monster.is_motion_finished() or finished
 		if finished ~= 0 then
 			return
@@ -84,7 +77,7 @@ function motion.wait_until_finished_facing_target(turn_speed_degrees: f32)
 	while true do
 		target_angle = monster.get_target_angle() or target_angle
 		monster.turn_toward_angle(target_angle, turn_speed_degrees)
-		timer.wait_one_frame()
+		vm.wait(nil, true)
 		finished = monster.is_motion_finished() or finished
 		if finished ~= 0 then
 			movement.stop_turning()
@@ -97,11 +90,13 @@ end
 function motion.wait_until_finished_facing_target_guarded(turn_speed_degrees: f32)
 	local target_angle: f32 = 0
 	local finished: s32 = 0
+	local elapsed = 0
 	turn_speed_degrees = calc.degrees_to_radians(turn_speed_degrees)
 	while true do
 		target_angle = monster.get_target_angle() or target_angle
 		monster.turn_toward_angle(target_angle, turn_speed_degrees)
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(elapsed)
+		elapsed += vm.step_fraction()
 		finished = monster.is_motion_finished() or finished
 		if finished ~= 0 then
 			movement.stop_turning()
@@ -113,8 +108,10 @@ end
 --- Waits until the current motion has finished while updating the guard state.
 function motion.wait_until_finished_guarded()
 	local finished: s32 = 0
+	local elapsed = 0
 	while true do
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(elapsed)
+		elapsed += vm.step_fraction()
 		finished = monster.is_motion_finished() or finished
 		if finished ~= 0 then
 			return
@@ -126,7 +123,7 @@ end
 function motion.wait_until_finished_updating_lighting()
 	local finished: s32 = 0
 	while true do
-		timer.wait_frame()
+		timer.wait_frame(0)
 		finished = monster.is_motion_finished() or finished
 		if finished ~= 0 then
 			return
@@ -137,8 +134,10 @@ end
 --- Waits until the current motion finishes, updating the guard state and model lighting each frame.
 function motion.wait_until_finished_with_lighting()
 	local finished: s32 = 0
+	local elapsed = 0
 	while true do
-		timer.wait_frame_with_lighting()
+		timer.wait_frame_with_lighting(elapsed)
+		elapsed += vm.step_fraction()
 		finished = monster.is_motion_finished() or finished
 		if finished ~= 0 then
 			return
@@ -149,8 +148,10 @@ end
 --- Waits frame by frame, with reaction checks, until the current motion finishes.
 function motion.wait_until_finished_with_reaction()
 	local finished: s32 = 0
+	local elapsed = 0
 	while true do
-		timer.wait_frame_with_reaction()
+		timer.wait_frame_with_reaction(elapsed)
+		elapsed += vm.step_fraction()
 		finished = monster.is_motion_finished() or finished
 		if finished ~= 0 then
 			return
@@ -161,14 +162,14 @@ end
 --- Waits until the motion reaches a progress point within a tolerance or finishes.
 function motion.wait_until_progress(progress: f32, tolerance: f32)
 	local current_progress: f32 = 0
-	local frames: s32 = 0
 	local finished: s32 = 0
+	local elapsed = 0
 	if tolerance == -1.0 then
 		tolerance = vm.f32(0.03)
 	end
-	frames = 0
 	while true do
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(elapsed)
+		elapsed += vm.step_fraction()
 		current_progress = monster.get_motion_progress() or current_progress
 		if current_progress < vm.f32(progress + tolerance) and current_progress > vm.f32(progress - tolerance) then
 			break
@@ -176,8 +177,6 @@ function motion.wait_until_progress(progress: f32, tolerance: f32)
 			finished = monster.is_motion_finished() or finished
 			if finished ~= 0 then
 				break
-			else
-				frames = vm.i32(frames + 1)
 			end
 		end
 	end
@@ -205,7 +204,7 @@ function motion.wait_until_progress_facing_target(turn_speed_degrees: f32, progr
 		if current_progress < vm.f32(progress + tolerance) and current_progress > vm.f32(progress - tolerance) then
 			break
 		else
-			timer.wait_one_frame()
+			vm.wait(nil, true)
 		end
 	end
 	movement.stop_turning()
@@ -214,14 +213,12 @@ end
 --- Waits until the motion progress is within a tolerance (0.03 when -1) of a progress value or the motion finishes.
 function motion.wait_until_progress_reached(progress: f32, tolerance: f32)
 	local current_progress: f32 = 0
-	local frame_count: s32 = 0
 	local finished: s32 = 0
 	if tolerance == -1.0 then
 		tolerance = vm.f32(0.03)
 	end
-	frame_count = 0
 	while true do
-		timer.wait_one_frame()
+		vm.wait(nil, true)
 		current_progress = monster.get_motion_progress() or current_progress
 		if current_progress < vm.f32(progress + tolerance) and current_progress > vm.f32(progress - tolerance) then
 			break
@@ -229,8 +226,6 @@ function motion.wait_until_progress_reached(progress: f32, tolerance: f32)
 			finished = monster.is_motion_finished() or finished
 			if finished ~= 0 then
 				break
-			else
-				frame_count = vm.i32(frame_count + 1)
 			end
 		end
 	end
@@ -239,14 +234,12 @@ end
 --- Waits until the current motion's progress is within a tolerance of the given value or the motion finishes. It updates the lighting each frame.
 function motion.wait_until_progress_updating_lighting(progress: f32, tolerance: f32)
 	local current_progress: f32 = 0
-	local frame_count: s32 = 0
 	local finished: s32 = 0
 	if tolerance == -1.0 then
 		tolerance = vm.f32(0.03)
 	end
-	frame_count = 0
 	while true do
-		timer.wait_frame()
+		timer.wait_frame(0)
 		current_progress = monster.get_motion_progress() or current_progress
 		if current_progress < vm.f32(progress + tolerance) and current_progress > vm.f32(progress - tolerance) then
 			break
@@ -254,8 +247,6 @@ function motion.wait_until_progress_updating_lighting(progress: f32, tolerance: 
 			finished = monster.is_motion_finished() or finished
 			if finished ~= 0 then
 				break
-			else
-				frame_count = vm.i32(frame_count + 1)
 			end
 		end
 	end

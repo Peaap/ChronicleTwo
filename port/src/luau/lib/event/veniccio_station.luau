@@ -63,6 +63,7 @@ function veniccio_station.confirm_leave_station()
 			event.turn_object_sequence_toward(0, target_x, target_y, target_z, 10)
 			event.set_object_sequence_motion(0, "歩き")
 			i = 0
+			local camera_step = vm.step_fraction()
 			while i < 30 do
 				do
 					local out1, out2, out3 = event.get_character_position(0)
@@ -72,9 +73,9 @@ function veniccio_station.confirm_leave_station()
 				end
 				y = vm.f32(y + 30.0)
 				event.set_camera_look_at(x, y, z)
-				i = i + 1
+				i += camera_step
 				resume_step = 4
-				vm.wait(4)
+				vm.wait(4, true)
 			end
 		end
 		return 0
@@ -754,6 +755,7 @@ function veniccio_station.run_into_station()
 	event.fade_in_screen(30)
 	event.move_object_sequence(0, -1918.94, 29.22, -379.73, 30)
 	i = 0
+	local camera_step = vm.step_fraction()
 	while i < 30 do
 		do
 			local out1, out2, out3 = event.get_character_position(0)
@@ -763,8 +765,8 @@ function veniccio_station.run_into_station()
 		end
 		look_at_y = vm.f32(look_at_y + 30.0)
 		event.set_camera_look_at(character_x, look_at_y, character_z)
-		i = i + 1
-		vm.wait(1)
+		i += camera_step
+		vm.wait(1, true)
 	end
 end
 

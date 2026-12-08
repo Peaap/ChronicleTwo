@@ -60,7 +60,7 @@ function script.on_status_hit()
 	ailments = 1
 	while ailments ~= 0 do
 		ailments = monster.get_status_ailments(40) or ailments
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 	end
 	monster.set_motion("立ち")
 	state.do_nothing()

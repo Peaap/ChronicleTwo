@@ -41,7 +41,7 @@ function script.loop()
 	monster.set_mask_flags(2, 0)
 	monster.set_action_status(0)
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 
@@ -99,7 +99,7 @@ function script.on_death()
 	monster.set_action_status(1)
 	monster.spawn_death_effects()
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 

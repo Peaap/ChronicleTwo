@@ -18,7 +18,8 @@ function script.on_start()
 	local gust_x: f32 = 0
 	local gust_y: f32 = 0
 	local gust_z: f32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	local texture_roll: s32 = 0
 	local sprite_index: s32 = 0
 	do
@@ -47,7 +48,7 @@ function script.on_start()
 	sprite_index = 0
 	frame = 0
 	while frame < 20 do
-		if vm.imod(frame, 1) == 0 then
+		if frame % 1 == 0 then
 			texture_roll = effect.get_random_number_int(100) or texture_roll
 			if vm.imod(texture_roll, 2) == 0 then
 				effect.set_sprite_texture_rect(sprite_index, 64.0, 0.0, 64.0, 64.0)
@@ -71,13 +72,13 @@ function script.on_start()
 				sprite_index = 0
 			end
 		end
-		frame = frame + 1
-		vm.wait()
+		frame += step
+		vm.wait(nil, true)
 	end
 	frame = 0
 	while frame < 10 do
-		frame = frame + 1
-		vm.wait()
+		frame += step
+		vm.wait(nil, true)
 	end
 end
 

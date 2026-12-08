@@ -1870,9 +1870,9 @@ local function confirm_leave_valley()
 					end
 					player_y = vm.f32(player_y + 30.0)
 					event.set_camera_look_at(player_x, player_y, player_z)
-					i = i + 1
+					i = i + vm.step_fraction()
 					step = 6
-					vm.wait(6)
+					vm.wait(6, true)
 				end
 				event.reset_follow_camera(0)
 				event.finish_event()
@@ -1906,9 +1906,9 @@ local function confirm_leave_valley()
 				end
 				blocked_player_y = vm.f32(blocked_player_y + 30.0)
 				event.set_camera_look_at(blocked_player_x, blocked_player_y, blocked_player_z)
-				blocked_index = blocked_index + 1
+				blocked_index = blocked_index + vm.step_fraction()
 				step = 7
-				vm.wait(7)
+				vm.wait(7, true)
 			end
 			event.reset_follow_camera(0)
 			speaking_character = event.get_playable_character() or speaking_character

@@ -55,7 +55,8 @@ function sindain.ask_and_leave_or_walk_back()
 		event.set_object_sequence_motion(0, "歩き", 4, -1.0, 1)
 		event.rotate_object_sequence(0, 0.0, -3.01, 0.0, 15)
 		event.move_object_sequence(0, x, y, z, 45)
-		for i = 0, 44 do
+		local camera_step = vm.step_fraction()
+		for i = 0, 45 - camera_step, camera_step do
 			do
 				local out1, out2, out3 = event.get_character_position(0)
 				x = out1 or x
@@ -64,7 +65,7 @@ function sindain.ask_and_leave_or_walk_back()
 			end
 			event.set_camera_sequence_look_at(x, y + 30.0, z)
 			resume_point = 4
-			vm.wait(4)
+			vm.wait(4, true)
 		end
 		event.set_object_sequence_motion(0, "立ち", 4, -1.0, 1)
 		return 0
@@ -203,9 +204,6 @@ function sindain.play_toryon_tree_planting_scene()
 	local tree_x: f32 = 0
 	local tree_z: f32 = 0
 	local spin_frame: s32 = 0
-	local spin_angle: f32 = 0
-	local angle_delta: f32 = 0
-	local phase: f32 = 0
 	event.initialize_event()
 	event.assign_memory_stack(4)
 	event.clear_memory_stack(4)
@@ -327,18 +325,21 @@ function sindain.play_toryon_tree_planting_scene()
 	event.queue_object_sequence_next_motion(2, "ピース", 6)
 	event.queue_object_sequence_next_motion(2, "ピースL", 4)
 	spin_frame = 0
-	spin_angle = vm.f32(-2.9)
-	phase = 0
+	local field_step = vm.step_fraction()
+	local spin_phase = vm.f32(0.04619989)
+	local initial_cosine = vm.cos(spin_phase * 0.5)
+	local scale = vm.f32(0.3) / (2.0 * vm.sin(spin_phase * 0.5))
 	while spin_frame < 68 do
-		phase = vm.f32(phase + vm.f32(0.04619989))
-		angle_delta = vm.f32(vm.sin(phase) * vm.f32(0.3))
-		spin_angle = vm.f32(spin_angle + angle_delta)
-		spin_angle = event.wrap_angle(spin_angle) or spin_angle
-		event.set_character_rotation(9, 0.0, spin_angle, 0.0)
-		spin_frame = spin_frame + 1
-		vm.wait(14)
+		-- Sum the authored angular increments without changing the accumulated turn at whole frames.
+		local sample = math.min(spin_frame + 1.0, 68.0)
+		local accumulated_angle = scale * (initial_cosine - vm.cos((sample + 0.5) * spin_phase))
+		local rotation = vm.f32(vm.f32(-2.9) + accumulated_angle)
+		rotation = event.wrap_angle(rotation) or rotation
+		event.set_character_rotation(9, 0.0, rotation, 0.0)
+		spin_frame += field_step
+		vm.wait(14, true)
 	end
-	vm.wait(15)
+	wait.frames(0)
 	wait.until_button_pressed(64)
 	event.delete_character_extension_packs(0)
 	event.delete_character(8)

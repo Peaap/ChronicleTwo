@@ -166,7 +166,7 @@ local function play_ending_movie()
 				break
 			else
 				at = 4
-				vm.wait(4)
+				vm.wait(4, true)
 			end
 		end
 		event.fade_out_screen(30)

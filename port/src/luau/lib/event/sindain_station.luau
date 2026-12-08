@@ -71,7 +71,8 @@ function sindain_station.confirm_exit_to_dungeon()
 		z = vm.f32(z + vm.f32(30.0 * vm.cos(angle)))
 		event.rotate_object_sequence(0, rotation_x, angle, rotation_z, 15)
 		event.move_object_sequence(0, x, y, z, 45)
-		for i = 0, 44 do
+		local camera_step = vm.step_fraction()
+		for i = 0, 45 - camera_step, camera_step do
 			do
 				local out1, out2, out3 = event.get_character_position(0)
 				x = out1 or x
@@ -80,7 +81,7 @@ function sindain_station.confirm_exit_to_dungeon()
 			end
 			event.set_camera_sequence_look_at(x, y + 30.0, z)
 			checkpoint = 4
-			vm.wait(4)
+			vm.wait(4, true)
 		end
 		return 0
 	end, function(received: { any })
@@ -155,7 +156,8 @@ function sindain_station.confirm_exit_to_map()
 		event.set_object_sequence_motion(0, "歩き", 4, -1.0, 1)
 		event.rotate_object_sequence(0, 0.0, 1.57, 0.0, 15)
 		event.move_object_sequence(0, x, y, z, 45)
-		for i = 0, 44 do
+		local camera_step = vm.step_fraction()
+		for i = 0, 45 - camera_step, camera_step do
 			do
 				local out1, out2, out3 = event.get_character_position(0)
 				x = out1 or x
@@ -164,7 +166,7 @@ function sindain_station.confirm_exit_to_map()
 			end
 			event.set_camera_sequence_look_at(x, y + 30.0, z)
 			checkpoint = 4
-			vm.wait(4)
+			vm.wait(4, true)
 		end
 		event.set_object_sequence_motion(0, "立ち", 4, -1.0, 1)
 		return 0

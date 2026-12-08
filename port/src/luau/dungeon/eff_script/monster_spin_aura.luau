@@ -19,7 +19,8 @@ function script.on_start()
 	local position_y: f32 = 0
 	local position_z: f32 = 0
 	local scale: f32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	local duration_frames: s32 = 0
 	local owner_id: s32 = 0
 	scale = 0.0
@@ -41,14 +42,14 @@ function script.on_start()
 			position_z = out3 or position_z
 		end
 		effect.set_effect_character_position(position_x, position_y, position_z)
-		vm.wait()
-		frame = frame + 1
+		vm.wait(nil, true)
+		frame += step
 	end
 	effect.set_effect_character_visible(0, 1, -0.1)
 	frame = 0
 	while frame < 15 do
-		vm.wait()
-		frame = frame + 1
+		vm.wait(nil, true)
+		frame += step
 	end
 end
 

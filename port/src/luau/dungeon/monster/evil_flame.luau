@@ -49,44 +49,31 @@ local function on_death()
 	end
 	monster.create_monster(513, 0.0, -100.0, 0.0)
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 
 --- Moves the flame along a gravity arc from a start point to an end point over a number of frames.
 local function arc_to_point(start_x: f32, start_y: f32, start_z: f32, end_x: f32, end_y: f32, end_z: f32, gravity: f32, frame_count: s32)
-	local frame_index: s32 = 0
-	local has_passed_end_height: s32 = 0
-	local x: f32 = 0
-	local y: f32 = 0
-	local z: f32 = 0
-	local vertical_velocity: f32 = 0
-	frame_index = 0
-	has_passed_end_height = 0
-	while frame_index < frame_count do
-		vertical_velocity = vm.f32(
-			vm.fdiv(
-				vm.f32(vm.f32(vm.f32(end_y - start_y) * 2.0) - vm.f32(vm.f32(gravity * vm.i32(frame_count + 1)) * vm.i32(frame_count + 1))),
-				vm.f32(vm.i32(frame_count + 1) * 2.0)
-			)
-		)
-		y = start_y
-		for i = 0, frame_index - 1 do
-			vertical_velocity = vm.f32(vertical_velocity + gravity)
-			y = vm.f32(y + vertical_velocity)
+	local step = vm.step_fraction()
+	local arc_frames = frame_count + 1
+	local initial_velocity = vm.fdiv(
+		vm.f32(vm.f32(vm.f32(end_y - start_y) * 2.0) - vm.f32(vm.f32(gravity * arc_frames) * arc_frames)),
+		vm.f32(arc_frames * 2.0)
+	)
+	local has_passed_end_height = false
+	for elapsed = 0, frame_count - step, step do
+		-- Sum the original gravity-before-motion integration at the current simulation time.
+		local height = vm.f32(start_y + initial_velocity * elapsed + gravity * elapsed * (elapsed + 1.0) * 0.5)
+		local x = vm.f32(vm.fdiv(vm.f32(vm.f32(end_x - start_x) * elapsed), frame_count) + start_x)
+		local z = vm.f32(vm.fdiv(vm.f32(vm.f32(end_z - start_z) * elapsed), frame_count) + start_z)
+		if has_passed_end_height then
+			height = math.max(end_y, height)
+		elseif height > end_y then
+			has_passed_end_height = true
 		end
-		x = vm.f32(vm.f32(vm.fdiv(vm.f32(vm.f32(end_x - start_x) * frame_index), frame_count)) + start_x)
-		z = vm.f32(vm.f32(vm.fdiv(vm.f32(vm.f32(end_z - start_z) * frame_index), frame_count)) + start_z)
-		if has_passed_end_height == 1 then
-			if y < end_y then
-				y = end_y
-			end
-		elseif y > end_y then
-			has_passed_end_height = 1
-		end
-		monster.set_position(x, y, z)
-		frame_index = frame_index + 1
-		vm.wait()
+		monster.set_position(x, height, z)
+		vm.wait(nil, true)
 	end
 end
 
@@ -169,7 +156,7 @@ local function wander_near_center()
 	has_arrived = monster.is_move_finished() or has_arrived
 	while has_arrived == 0 do
 		monster.turn_toward_angle(center_angle, 0.034906585)
-		vm.wait()
+		vm.wait(nil, true)
 		has_arrived = monster.is_move_finished() or has_arrived
 	end
 	monster.set_motion("立ち")
@@ -238,7 +225,7 @@ function script.loop()
 	local slot_angle: f32 = 0
 	has_started = monster.get_variable(5) or has_started
 	if has_started == 0 then
-		vm.wait()
+		vm.wait_authored_tick()
 		monster.set_variable(5, 1)
 		monster.set_monster_attributes(12, 1)
 		monster.set_invulnerable_time(30)
@@ -285,9 +272,11 @@ function script.loop()
 	monster.set_motion("立ち")
 	while true do
 		update_distance_flags()
-		choose_next_behavior()
-		run_current_behavior()
-		vm.wait()
+		if vm.authored_tick_due() then
+			choose_next_behavior()
+			run_current_behavior()
+		end
+		vm.wait(nil, true)
 	end
 end
 
@@ -314,7 +303,7 @@ function script.on_knockdown()
 	monster.stop_moving()
 	movement.stop_turning()
 	movement.face_target_instantly()
-	vm.wait()
+	vm.wait_authored_tick()
 	monster.start_knockback(5.0, 0.05, 10)
 	monster.set_motion("吹っ飛び", -1, 6)
 	motion.wait_until_finished()
@@ -350,7 +339,7 @@ script.on_death = on_death
 function script.on_caught()
 	monster.set_motion("じたばた", -1, 4)
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 

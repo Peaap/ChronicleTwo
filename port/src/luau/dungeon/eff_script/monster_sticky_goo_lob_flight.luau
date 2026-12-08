@@ -30,7 +30,8 @@ function script.on_start()
 	local previous_x: f32 = 0
 	local previous_y: f32 = 0
 	local previous_z: f32 = 0
-	local frame: s32 = 0
+	local frame = 0
+	local step = vm.step_fraction()
 	local damage: s32 = 0
 	local forward_distance: f32 = 0
 	local height_offset: f32 = 0
@@ -88,9 +89,11 @@ function script.on_start()
 	effect.set_collision_primitive_damage(damage)
 	frame = 0
 	while frame < 60 do
-		forward_distance = vm.f32(vm.f32(1.5 * vm.cos(0.0)) * frame)
+		-- Split each interval of the authored ballistic path over its native updates.
+		local sample = math.floor(frame)
+		forward_distance = vm.f32(vm.f32(1.5 * vm.cos(0.0)) * sample)
 		height_offset = vm.f32(
-			vm.f32(vm.f32(1.5 * vm.sin(0.0)) * frame) - vm.f32(vm.f32(vm.f32(vm.f32(0.025) * frame) * frame) / 2)
+			vm.f32(vm.f32(1.5 * vm.sin(0.0)) * sample) - vm.f32(vm.f32(vm.f32(vm.f32(0.025) * sample) * sample) / 2)
 		)
 		do
 			local out1, out2, out3 = effect.copy_vector(direction_x, direction_y, direction_z)
@@ -118,7 +121,7 @@ function script.on_start()
 			previous_z = out3 or previous_z
 		end
 		do
-			local out1, out2, out3 = effect.add_vectors(position_x, position_y, position_z, velocity_x, velocity_y, velocity_z)
+			local out1, out2, out3 = effect.add_vectors(position_x, position_y, position_z, velocity_x * step, velocity_y * step, velocity_z * step)
 			position_x = out1 or position_x
 			position_y = out2 or position_y
 			position_z = out3 or position_z
@@ -170,8 +173,8 @@ function script.on_start()
 				effect.set_effect_second_work_vector(pitch, yaw, roll)
 				break
 			else
-				vm.wait()
-				frame = frame + 1
+				vm.wait(nil, true)
+				frame += step
 			end
 		end
 	end

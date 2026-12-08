@@ -151,9 +151,9 @@ local function play_ark_shadow_scene()
 			event.set_character_model_color(32, brightness, brightness, brightness, 128.0)
 			event.set_character_model_color(33, brightness, brightness, brightness, 128.0)
 			event.set_character_model_color(3, brightness, brightness, brightness, 128.0)
-			index = index + 1
+			index = index + vm.step_fraction()
 			progress = 4
-			vm.wait(4)
+			vm.wait(4, true)
 		end
 		event.play_sound_effect(sound_bank, 1)
 		event.set_object_sequence_motion(0, "上向く", 6)

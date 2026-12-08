@@ -26,7 +26,7 @@ local function wait_for_flock_start()
 		if value ~= 0 and value ~= 8 and value ~= 16 then
 			break
 		else
-			vm.wait()
+			vm.wait(nil, true)
 		end
 	end
 end
@@ -62,7 +62,7 @@ end
 --- Flies toward a position while turning and climbing, returning the state to continue with.
 local function fly_to_position(target: f32, target_2: f32, target_3: f32, ignores_merge: s32, invulnerable_frames: s32)
 	local result: s32 = 0
-	local frame_count: s32 = 0
+	local elapsed = 0
 	local is_flying: s32 = 0
 	local pos_x: f32 = 0
 	local pos_y: f32 = 0
@@ -81,7 +81,6 @@ local function fly_to_position(target: f32, target_2: f32, target_3: f32, ignore
 	local y_2: f32 = 0
 	local value: s32 = 0
 	local target_distance: f32 = 0
-	frame_count = 0
 	is_flying = 1
 	while is_flying ~= 0 do
 		do
@@ -95,34 +94,11 @@ local function fly_to_position(target: f32, target_2: f32, target_3: f32, ignore
 			yaw = out2 or yaw
 		end
 		relative_angle = sense.get_relative_angle_to_point(pos_x, pos_z, yaw, target, target_3)
-		if true then
-			if 0 < relative_angle then
-				turn_step = relative_angle
-				if vm.f32(0.05) < turn_step then
-					turn_step = vm.f32(0.05)
-				end
-			else
-				turn_step = relative_angle
-				if turn_step < vm.f32(-0.05) then
-					turn_step = vm.f32(-0.05)
-				end
-			end
-		else
-			turn_step = 0.0
-		end
-		step_x, step_z = calc.get_polar_offset(vm.f32(yaw + turn_step), 5.0, step_x, step_z)
-		if pos_y == target_2 then
-			climb_step = 0.0
-		else
-			climb_step = vm.f32(target_2 - pos_y)
-			if pos_y < target_2 then
-				if climb_step > 1.0 then
-					climb_step = 1.0
-				end
-			elseif climb_step < -1.0 then
-				climb_step = -1.0
-			end
-		end
+		local step_fraction = vm.step_fraction()
+		local yaw_limit = vm.f32(0.05) * step_fraction
+		turn_step = math.clamp(relative_angle, -yaw_limit, yaw_limit)
+		step_x, step_z = calc.get_polar_offset(vm.f32(yaw + turn_step), 5.0 * step_fraction, step_x, step_z)
+		climb_step = math.clamp(vm.f32(target_2 - pos_y), -step_fraction, step_fraction)
 		x = vm.f32(pos_x + step_x)
 		y = vm.f32(pos_y + climb_step)
 		z = vm.f32(pos_z + step_z)
@@ -140,11 +116,12 @@ local function fly_to_position(target: f32, target_2: f32, target_3: f32, ignore
 			y_2 = vm.f32(y_2 + vm.f32(6.2831855))
 		end
 		monster.set_rotation(rotation_x, y_2, rotation_z)
-		vm.wait()
-		frame_count = vm.i32(frame_count + 1)
-		if frame_count == invulnerable_frames then
+		vm.wait(nil, true)
+		local next_time = elapsed + step_fraction
+		if elapsed < invulnerable_frames and next_time >= invulnerable_frames then
 			monster.set_scene_character_status(32, 0)
 		end
+		elapsed = next_time
 		value = monster.get_variable(8) or value
 		if value == 0 then
 			is_flying = 0
@@ -256,17 +233,8 @@ local function fly_toward_point(to: f32, to_2: f32, to_3: f32, ignores_merge: s3
 		end
 		relative_angle = sense.get_relative_angle_to_point(pos_x, pos_z, yaw, to, to_3)
 		if vm.f32(0.01) < relative_angle or relative_angle < vm.f32(-0.01) then
-			if 0 < relative_angle then
-				turn_step = relative_angle
-				if vm.f32(0.05) < turn_step then
-					turn_step = vm.f32(0.05)
-				end
-			else
-				turn_step = relative_angle
-				if turn_step < vm.f32(-0.05) then
-					turn_step = vm.f32(-0.05)
-				end
-			end
+			local yaw_limit = vm.f32(0.05) * vm.step_fraction()
+			turn_step = math.clamp(relative_angle, -yaw_limit, yaw_limit)
 		else
 			break
 		end
@@ -278,7 +246,7 @@ local function fly_toward_point(to: f32, to_2: f32, to_3: f32, ignores_merge: s3
 			y = vm.f32(y + vm.f32(6.2831855))
 		end
 		monster.set_rotation(rotation_x, y, rotation_z)
-		vm.wait()
+		vm.wait(nil, true)
 	end
 	while true do
 		value_2 = monster.get_variable(8) or value_2
@@ -298,14 +266,14 @@ local function fly_toward_point(to: f32, to_2: f32, to_3: f32, ignores_merge: s3
 			pos_z_2 = out3 or pos_z_2
 		end
 		do
-			local out1, out2, out3, out4 = monster.get_next_move_position(pos_x_2, pos_y_2, pos_z_2, to, to_2, to_3, 5.0)
+			local out1, out2, out3, out4 = monster.get_next_move_position(pos_x_2, pos_y_2, pos_z_2, to, to_2, to_3, 5.0 * vm.step_fraction())
 			next_x = out1 or next_x
 			next_y = out2 or next_y
 			next_z = out3 or next_z
 			result = out4 or result
 		end
 		monster.set_position(next_x, next_y, next_z)
-		vm.wait()
+		vm.wait(nil, true)
 		if result ~= 0 then
 			return 6
 		end
@@ -354,7 +322,7 @@ local function launch_sticky_attack()
 	else
 		monster.set_variable(8, vm.i32(value + 1))
 		while value ~= 0 do
-			vm.wait()
+			vm.wait(nil, true)
 			value = monster.get_variable(8) or value
 		end
 	end
@@ -426,7 +394,7 @@ local function hover_until_threatened()
 		if value == 9 then
 			return 3
 		end
-		vm.wait()
+		vm.wait(nil, true)
 	end
 	return 0
 end
@@ -487,7 +455,7 @@ local function dash_to_free_slot()
 	if value == 1 then
 		monster.set_variable(18, 2)
 		monster.request_event_script(503)
-		vm.wait()
+		timer.wait_frames(1)
 	end
 	monster.set_scene_character_status(32, 1)
 	monster.set_motion("急ぎ飛行")
@@ -517,10 +485,6 @@ local function rise_after_defeat()
 	local pos_x: f32 = 0
 	local pos_y: f32 = 0
 	local pos_z: f32 = 0
-	local frame: s32 = 0
-	local x: f32 = 0
-	local y: f32 = 0
-	local z: f32 = 0
 	monster.set_monster_attributes(1, 1)
 	monster.set_monster_attributes(32, 1)
 	monster.set_motion("ダメージ", -1, 6)
@@ -533,14 +497,12 @@ local function rise_after_defeat()
 		pos_y = out2 or pos_y
 		pos_z = out3 or pos_z
 	end
-	frame = 0
-	while frame < 120 do
-		x = pos_x
-		y = calc.interpolate(pos_y, 1050.0, vm.f32(vm.fdiv(frame, 120)))
-		z = pos_z
-		monster.set_position(x, y, z)
-		frame = frame + 1
-		vm.wait()
+	local elapsed = 0
+	while elapsed < 120 do
+		local y = calc.interpolate(pos_y, 1050.0, vm.f32(elapsed / 120))
+		monster.set_position(pos_x, y, pos_z)
+		elapsed += vm.step_fraction()
+		vm.wait(nil, true)
 	end
 end
 
@@ -564,7 +526,7 @@ local function wait_for_revival()
 		if value == 9 then
 			return 1
 		end
-		vm.wait()
+		vm.wait(nil, true)
 	end
 	return 0
 end
@@ -661,7 +623,7 @@ function script.on_death()
 			monster.request_event_script(501)
 			monster.set_camera_mode(0)
 			while true do
-				vm.wait()
+				vm.wait(nil, true)
 			end
 		else
 			set_slot_state(vm.i32(monster_id - 501), 0)
@@ -672,7 +634,7 @@ function script.on_death()
 				behavior_state = 3
 			else
 				while true do
-					vm.wait()
+					vm.wait(nil, true)
 				end
 			end
 		end
@@ -683,12 +645,12 @@ function script.on_death()
 		if value_2 == 3 then
 			monster.set_variable(18, 4)
 			monster.request_event_script(505)
-			vm.wait()
+			timer.wait_frames(1)
 		end
 		if value_2 == 2 then
 			monster.set_variable(18, 3)
 			monster.request_event_script(504)
-			vm.wait()
+			timer.wait_frames(1)
 		end
 		behavior_state = 3
 	end
@@ -697,7 +659,7 @@ end
 --- Holds the butterfly still while it is caught.
 function script.on_caught()
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 
@@ -713,7 +675,7 @@ function script.on_land()
 			timer.wait_frames(30)
 			return 1
 		end
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 

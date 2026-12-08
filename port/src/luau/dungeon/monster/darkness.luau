@@ -34,7 +34,7 @@ local function face_target_while_player_transformed(monster_kind: any)
 	local transform_id: s32 = 0
 	monster.set_motion("立ち", -1, 4)
 	while true do
-		timer.wait_frame_with_lighting()
+		timer.wait_frame_with_lighting(0)
 		transform_id = monster.get_player_transform_id() or transform_id
 		if transform_id == -1 then
 			break
@@ -151,7 +151,7 @@ local function turn_toward_target_until_motion_finishes(rot_speed: f32)
 	while true do
 		target_angle = monster.get_target_angle() or target_angle
 		monster.turn_toward_angle(target_angle, rot_speed)
-		timer.wait_frame_with_lighting()
+		timer.wait_frame_with_lighting(0)
 		is_finished = monster.is_motion_finished() or is_finished
 		if is_finished ~= 0 then
 			movement.stop_turning()
@@ -251,7 +251,7 @@ local function approach_target(move_speed: f32, rot_speed: f32, stop_distance: f
 	local vector_x: f32 = 0
 	local vector_y: f32 = 0
 	local vector_z: f32 = 0
-	local i: s32 = 0
+	local elapsed = 0
 	movement.turn_toward_target_and_wait_with_lighting(rot_speed)
 	rot_speed = calc.degrees_to_radians(rot_speed)
 	if rot_speed > vm.f32(3.1415927) then
@@ -260,8 +260,7 @@ local function approach_target(move_speed: f32, rot_speed: f32, stop_distance: f
 	if rot_speed <= vm.f32(-3.1415927) then
 		rot_speed = vm.f32(rot_speed + vm.f32(6.2831855))
 	end
-	i = 0
-	while i < max_frames do
+	while elapsed < max_frames do
 		target_distance = monster.get_target_distance() or target_distance
 		if target_distance < stop_distance then
 			movement.stop_turning()
@@ -310,8 +309,8 @@ local function approach_target(move_speed: f32, rot_speed: f32, stop_distance: f
 			vector_z = out3 or vector_z
 		end
 		monster.move_toward_position(vector_x, position_y - 20.0, vector_z, move_speed, move_speed)
-		timer.wait_frame_with_lighting()
-		i = i + 1
+		timer.wait_frame_with_lighting(elapsed)
+		elapsed += vm.step_fraction()
 		monster.stop_moving()
 		movement.stop_turning()
 	end
@@ -640,7 +639,7 @@ local function fight_target_cautiously()
 	local priority: s32 = 0
 	local rage_hits_left: s32 = 0
 	while true do
-		timer.wait_frame_with_lighting()
+		timer.wait_frame_with_lighting(0)
 		face_target_if_player_transformed()
 		target_distance = monster.get_target_distance() or target_distance
 		if target_distance > 250.0 then
@@ -978,7 +977,7 @@ local function fight_target_enraged()
 	local current_distance: f32 = 0
 	monster.get_life_int()
 	while true do
-		timer.wait_frame_with_lighting()
+		timer.wait_frame_with_lighting(0)
 		target_distance = monster.get_target_distance() or target_distance
 		rage_hits_left = vm.float_bits(monster.get_rage_hits_left()) or rage_hits_left
 		if rage_hits_left > 0 then
@@ -1124,7 +1123,7 @@ function script.on_status_hit()
 	ailments = 1
 	while ailments ~= 0 do
 		ailments = monster.get_status_ailments(40) or ailments
-		timer.wait_frame_with_lighting()
+		timer.wait_frame_with_lighting(0)
 	end
 	monster.set_motion("立ち")
 	state.do_nothing()

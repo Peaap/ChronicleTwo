@@ -410,16 +410,16 @@ local function fight_with_rage_hits_left()
 	local monster_priority: s32 = 0
 	local rage_hits_left: s32 = 0
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 		behavior.try_face_transformed_player_plain_speed_3()
 		target_distance = monster.get_target_distance() or target_distance
 		if target_distance > 300.0 then
-			vm.wait()
+			vm.wait(nil, true)
 			return
 		end
 		rage_hits_left = vm.float_bits(monster.get_rage_hits_left()) or rage_hits_left
 		if rage_hits_left == 0 then
-			vm.wait()
+			vm.wait(nil, true)
 			return
 		end
 		monster_priority = monster.get_priority() or monster_priority
@@ -641,14 +641,14 @@ local function fight_without_rage_hits_left()
 	local point_y: f32 = 0
 	local point_z: f32 = 0
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 		rage_hits_left = vm.float_bits(monster.get_rage_hits_left()) or rage_hits_left
 		if rage_hits_left > 0 then
 			return
 		end
 		target_distance = monster.get_target_distance() or target_distance
 		if target_distance > 300.0 then
-			vm.wait()
+			vm.wait(nil, true)
 			return
 		end
 		monster_priority = monster.get_priority() or monster_priority
@@ -714,7 +714,7 @@ local function fight_without_rage_hits_left()
 				aim_and_fire_rifle(15)
 			end
 		end
-		vm.wait()
+		vm.wait_authored_tick()
 	end
 end
 
@@ -751,7 +751,7 @@ function script.loop()
 	monster.set_mask_flags(2, 0)
 	monster.set_action_status(0)
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 		rage_hits_left = vm.float_bits(monster.get_rage_hits_left()) or rage_hits_left
 		if rage_hits_left > 0 then
 			behavior.try_face_transformed_player_plain_speed_3()
@@ -777,7 +777,7 @@ function script.on_status_hit()
 	ailments = 1
 	while ailments ~= 0 do
 		ailments = monster.get_status_ailments(40) or ailments
-		vm.wait()
+		vm.wait(nil, true)
 	end
 	monster.set_motion("立ち")
 	state.do_nothing()
@@ -839,7 +839,7 @@ function script.on_guard()
 			monster.set_monster_attributes(32, 0)
 			monster.set_mask_flags(2, 0)
 			movement.face_target_instantly()
-			vm.wait()
+			vm.wait_authored_tick()
 			motion.wait_until_finished()
 			monster.set_motion("避け攻撃", -1, 6)
 			motion.wait_until_finished()
@@ -865,7 +865,7 @@ function script.on_dodge_1()
 	timer.wait_frames(calc.pass_through(10))
 	monster.set_monster_attributes(32, 0)
 	movement.face_target_instantly()
-	vm.wait()
+	vm.wait_authored_tick()
 	motion.wait_until_finished()
 	roll = monster.get_random(100) or roll
 	if roll > 5 then
@@ -890,7 +890,7 @@ function script.on_dodge_2()
 	timer.wait_frames(calc.pass_through(10))
 	monster.set_monster_attributes(32, 0)
 	movement.face_target_instantly()
-	vm.wait()
+	vm.wait_authored_tick()
 	motion.wait_until_finished()
 	monster.set_motion("避け戻り", -1, 6)
 	motion.wait_until_finished()
@@ -910,7 +910,7 @@ end
 function script.on_caught()
 	monster.set_motion("じたばた", -1, 4)
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 

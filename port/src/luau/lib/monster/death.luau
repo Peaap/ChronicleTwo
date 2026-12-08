@@ -33,7 +33,7 @@ end
 function death.play_effects()
 	monster.spawn_death_effects()
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 
@@ -41,14 +41,14 @@ end
 function death.play_effects_variant()
 	monster.call_command(142) -- retail: command 142 is not registered
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 
 --- Starts the death sequence, turns the flying attributes off and plays the damage motion until the monster lands, for up to 900 frames.
 function death.start_death_and_fall()
-	local frame: s32 = 0
 	local height: f32 = 0
+	local step = vm.step_fraction()
 	monster.stop_moving()
 	movement.stop_turning()
 	monster.start_death()
@@ -56,15 +56,12 @@ function death.start_death_and_fall()
 	monster.set_monster_attributes(256, 0)
 	monster.set_monster_attributes(8, 0)
 	monster.set_motion("ダメージ", -1, 0)
-	frame = 0
-	while frame < 900 do
-		vm.wait()
+	for _ = 0, 900 - step, step do
+		vm.wait(nil, true)
 		monster.get_position_3()
 		height = monster.get_height_above_ground() or height
 		if height <= 0.0 then
 			break
-		else
-			frame = frame + 1
 		end
 	end
 end

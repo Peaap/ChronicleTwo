@@ -197,9 +197,12 @@ function script.on_start()
 	effect.set_sprite_position(15, 0.0, 0.0, 0.0, 1)
 	effect.set_sprite_acceleration(15, 0.0, 0.0, 0.0, 1)
 	effect.set_sprite_color(15, color_red, color_green, color_blue, alpha, 1)
+	local step = vm.step_fraction()
+	local elapsed = 0
 	next_spark_index = 0
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
+		elapsed += step
 		do
 			local out1, out2, out3 = effect.get_scene_character_position(owner_id)
 			owner_x = out1 or owner_x
@@ -237,7 +240,7 @@ function script.on_start()
 			end
 		end
 		status = effect.get_script_value(7) or status
-		if status == 0 then
+		if status == 0 or elapsed % 1 ~= 0 then
 			continue
 		end
 		launch_spark_toward_character(next_spark_index, target_id, owner_x, owner_y, owner_z)
@@ -300,7 +303,12 @@ function script.on_finish()
 	effect.set_sprite_color_velocity(15, 0.0, 0.0, 0.0, 2.0)
 	effect.set_sprite_scale(15, 1.0, 1.0, 1.0)
 	effect.set_sprite_scale_velocity(15, 0.1, 0.0)
-	for frame = 0, 89 do
+	local step = vm.step_fraction()
+	local frame = 0
+	while frame < 90 do
+		if frame == 45 then
+			effect.set_sprite_scale_velocity(15, -0.1, 0.8)
+		end
 		index = 0
 		while index < 15 do
 			do
@@ -314,9 +322,6 @@ function script.on_finish()
 				effect.set_sprite_visible(index, 0)
 			end
 			index = index + 1
-			if frame == 45 then
-				effect.set_sprite_scale_velocity(15, -0.1, 0.8)
-			end
 			do
 				local out1, out2, out3, out4 = effect.get_sprite_color(15)
 				color_red = out1 or color_red
@@ -329,7 +334,8 @@ function script.on_finish()
 				effect.set_sprite_color_velocity(15, 0.0, 0.0, 0.0, -2.0)
 			end
 		end
-		vm.wait()
+		frame += step
+		vm.wait(nil, true)
 	end
 end
 

@@ -1,7 +1,7 @@
 --!strict
 --- Shows the wind ball impact effect at the hit position.
 
-local vm = require("@lib/vm")
+local timing = require("@lib/effect/timing")
 local motion = require("@lib/effect/motion")
 
 local script = {}
@@ -31,7 +31,7 @@ function script.on_start()
 	effect.rotate_effect_character_toward(0.0, 0.0, 0.0)
 	effect.set_effect_character_scale(1.5, 1.5, 1.5)
 	effect.set_effect_character_motion("風弾（ヒット）", -1, 6)
-	vm.wait()
+	timing.wait_frames(1)
 	motion.wait_until_finished()
 end
 

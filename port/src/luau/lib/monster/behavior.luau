@@ -172,7 +172,7 @@ end
 --- Randomly spits poison at the target, idles until the target is in front, or turns toward the target and plays the fidget motion.
 function behavior.choose_spit_or_idle()
 	local roll: s32 = 0
-	vm.wait()
+	vm.wait_authored_tick()
 	roll = monster.get_random(100) or roll
 	if roll < 50 then
 		monster.set_motion("立ち", -1, 0)
@@ -510,7 +510,7 @@ function behavior.face_target_while_transformed_fast(monster_kind: any)
 	local transform_id: s32 = 0
 	monster.set_motion("立ち", -1, 4)
 	while true do
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 		transform_id = monster.get_player_transform_id() or transform_id
 		if transform_id == -1 then
 			break
@@ -529,7 +529,7 @@ function behavior.face_target_while_transformed_medium(monster_kind: any)
 	local transform_id: s32 = 0
 	monster.set_motion("立ち", -1, 4)
 	while true do
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 		transform_id = monster.get_player_transform_id() or transform_id
 		if transform_id == -1 then
 			break
@@ -548,7 +548,7 @@ function behavior.face_target_while_transformed_slow(monster_kind: any)
 	local transform_id: s32 = 0
 	monster.set_motion("立ち", -1, 4)
 	while true do
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 		transform_id = monster.get_player_transform_id() or transform_id
 		if transform_id == -1 then
 			break
@@ -605,7 +605,7 @@ function behavior.face_transformed_player_speed_4(monster_kind: any)
 	local player_transform_id: s32 = 0
 	monster.set_motion("立ち", -1, 4)
 	while true do
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 		player_transform_id = monster.get_player_transform_id() or player_transform_id
 		if player_transform_id == -1 then
 			break
@@ -624,7 +624,7 @@ function behavior.face_transformed_player_speed_4_5(monster_kind: any)
 	local player_transform_id: s32 = 0
 	monster.set_motion("立ち", -1, 4)
 	while true do
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 		player_transform_id = monster.get_player_transform_id() or player_transform_id
 		if player_transform_id == -1 then
 			break
@@ -643,7 +643,7 @@ function behavior.face_transformed_player_speed_5(monster_kind: any)
 	local player_transform_id: s32 = 0
 	monster.set_motion("立ち", -1, 4)
 	while true do
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 		player_transform_id = monster.get_player_transform_id() or player_transform_id
 		if player_transform_id == -1 then
 			break
@@ -888,15 +888,15 @@ function behavior.run_combat_loop()
 	local priority: s32 = 0
 	local rage_hits_left: s32 = 0
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 		target_distance = monster.get_target_distance() or target_distance
 		if target_distance > 240.0 then
-			vm.wait()
+			vm.wait(nil, true)
 			return
 		end
 		rage_hits_left = vm.float_bits(monster.get_rage_hits_left()) or rage_hits_left
 		if rage_hits_left == 0 then
-			vm.wait()
+			vm.wait(nil, true)
 			return
 		end
 		priority = monster.get_priority() or priority
@@ -911,7 +911,7 @@ function behavior.run_combat_loop()
 		else
 			behavior.act_close_range()
 		end
-		vm.wait()
+		vm.wait_authored_tick()
 	end
 end
 
@@ -1011,18 +1011,17 @@ end
 
 --- Walks or turns according to where the target is until it is within 80 units, or until a random time passes and the target is within a 200 degree arc, then clears the queued attacks and stops moving.
 function behavior.wander_until_near_target()
-	local frame: s32 = 0
+	local elapsed = 0
 	local wander_frames: s32 = 0
 	local target_distance: f32 = 0
 	local position_x: f32 = 0
 	local position_y: f32 = 0
 	local position_z: f32 = 0
-	frame = 0
 	wander_frames = monster.get_random(60) or wander_frames
 	wander_frames = vm.i32(wander_frames + 40)
 	while true do
 		target_distance = monster.get_target_distance() or target_distance
-		if (if target_distance <= 80.0 then 1 else if frame >= wander_frames then sense.is_facing_target_degrees(180, 200) else 0) ~= 0 then
+		if (if target_distance <= 80.0 then 1 else if elapsed >= wander_frames then sense.is_facing_target_degrees(180, 200) else 0) ~= 0 then
 			state.clear_variables_1_to_4()
 			movement.stop_turning()
 			monster.stop_moving()
@@ -1043,8 +1042,8 @@ function behavior.wander_until_near_target()
 		end
 		movement.turn_toward_target(vm.f32(0.017453292))
 		monster.move_toward_position(position_x, position_y, position_z, 1.6, 1.0)
-		frame = vm.i32(frame + 1)
-		vm.wait()
+		elapsed += vm.step_fraction()
+		vm.wait(nil, true)
 	end
 end
 

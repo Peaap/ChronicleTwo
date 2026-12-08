@@ -36,7 +36,9 @@ function script.on_start()
 	local previous_x: f32 = 0
 	local previous_y: f32 = 0
 	local previous_z: f32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local turn_fraction = if step == 1 then 1.0 / 6.0 else 1.0 - (5.0 / 6.0) ^ step
+	local frame = 0
 	local target_pitch: f32 = 0
 	local target_yaw: f32 = 0
 	local angle_mismatch: s32 = 0
@@ -159,7 +161,7 @@ function script.on_start()
 			previous_z = out3 or previous_z
 		end
 		do
-			local out1, out2, out3 = effect.add_vectors(bolt_x, bolt_y, bolt_z, velocity_x, velocity_y, velocity_z)
+			local out1, out2, out3 = effect.add_vectors(bolt_x, bolt_y, bolt_z, velocity_x * step, velocity_y * step, velocity_z * step)
 			bolt_x = out1 or bolt_x
 			bolt_y = out2 or bolt_y
 			bolt_z = out3 or bolt_z
@@ -181,12 +183,12 @@ function script.on_start()
 		if angle_mismatch == 0 then
 			target_pitch = vm.f32(target_pitch - pitch)
 			target_pitch = effect.wrap_angle(target_pitch) or target_pitch
-			target_pitch = vm.f32(target_pitch / 6.0)
+			target_pitch = vm.f32(target_pitch * turn_fraction)
 			pitch = vm.f32(pitch + target_pitch)
 			pitch = effect.wrap_angle(pitch) or pitch
 			target_yaw = vm.f32(target_yaw - yaw)
 			target_yaw = effect.wrap_angle(target_yaw) or target_yaw
-			target_yaw = vm.f32(target_yaw / 6.0)
+			target_yaw = vm.f32(target_yaw * turn_fraction)
 			yaw = vm.f32(yaw + target_yaw)
 			yaw = effect.wrap_angle(yaw) or yaw
 		end
@@ -231,48 +233,51 @@ function script.on_start()
 		effect.set_sprite_color(0, 128.0, 128.0, 128.0, 128.0, 4)
 		effect.ease_sprite_color(0, 128.0, 128.0, 128.0, 0.0, 4.0, 4)
 		effect.spread_sprite_scales(0, 1.5 + vm.f32(1.5 * charge_ratio), 1.5 + vm.f32(1.5 * charge_ratio), 0.1, 0.1, 0.0, 0.0, 4)
-		effect.set_sprite_blend_mode(sprite_index, 2, 2)
-		effect.set_sprite_texture_rect(sprite_index, 0.0, 0.0, 64.0, 64.0, 2)
-		effect.spread_sprite_positions(sprite_index, sprite_origin_x, sprite_origin_y, sprite_origin_z, half_step_x, half_step_y, half_step_z, 0.0, 0.0, 0.0, 2)
-		effect.set_sprite_color(sprite_index, 128.0, 128.0, 128.0, 128.0, 2)
-		effect.ease_sprite_color(sprite_index, 128.0, 128.0, 128.0, 0.0, 4.0, 2)
-		effect.set_sprite_scale(sprite_index, 1.0 + vm.f32(1.0 * charge_ratio), 1.0 + vm.f32(1.0 * charge_ratio), 2)
-		effect.set_sprite_blend_mode(sprite_index + 2, 3, 2)
-		effect.set_sprite_texture_rect(sprite_index + 2, 64.0, 64.0, 64.0, 64.0, 2)
-		do
-			local out1, out2, out3 = effect.scale_vector(half_step_x, half_step_y, half_step_z, 2.0)
-			half_step_x = out1 or half_step_x
-			half_step_y = out2 or half_step_y
-			half_step_z = out3 or half_step_z
-		end
-		do
-			local out1, out2, out3 = effect.add_vectors(sprite_origin_x, sprite_origin_y, sprite_origin_z, half_step_x, half_step_y, half_step_z)
-			sprite_origin_x = out1 or sprite_origin_x
-			sprite_origin_y = out2 or sprite_origin_y
-			sprite_origin_z = out3 or sprite_origin_z
-		end
-		effect.spread_sprite_positions(sprite_index + 2, sprite_origin_x, sprite_origin_y, sprite_origin_z, half_step_x, half_step_y, half_step_z, 0.0, 0.0, 0.0, 2)
-		effect.set_sprite_color(sprite_index + 2, 128.0, 128.0, 128.0, 32.0, 2)
-		effect.ease_sprite_color(sprite_index + 2, 128.0, 128.0, 128.0, 0.0, 4.0, 2)
-		effect.set_sprite_scale(sprite_index + 2, 1.0 + vm.f32(1.0 * charge_ratio), 1.0 + vm.f32(1.0 * charge_ratio), 2)
-		for i = 0, 3 do
-			scratch_value = effect.get_random_number(3.1415927) or scratch_value
-			scratch_value = vm.f32(vm.f32(scratch_value + 2.0) + vm.f32(2.0 * charge_ratio))
-			effect.ease_sprite_scale(sprite_index + i, scratch_value, scratch_value, 4.0)
-			scratch_value = effect.get_random_number(6.2831855) or scratch_value
-			scratch_value = vm.f32(scratch_value - vm.f32(3.1415927))
-			effect.set_sprite_rotation(sprite_index + i, scratch_value)
-			scratch_value = effect.get_random_number(1.0 + vm.f32(1.0 * charge_ratio)) or scratch_value
-			scratch_value = vm.f32(scratch_value - vm.f32(vm.f32(1.0 + vm.f32(1.0 * charge_ratio)) / 2.0))
-			sprite_velocity_y = effect.get_random_number(1.0 + vm.f32(1.0 * charge_ratio)) or sprite_velocity_y
-			sprite_velocity_y = vm.f32(sprite_velocity_y - vm.f32(vm.f32(1.0 + vm.f32(1.0 * charge_ratio)) / 2.0))
-			sprite_velocity_z = effect.get_random_number(1.0 + vm.f32(1.0 * charge_ratio)) or sprite_velocity_z
-			sprite_velocity_z = vm.f32(sprite_velocity_z - vm.f32(vm.f32(1.0 + vm.f32(1.0 * charge_ratio)) / 2.0))
-			effect.set_sprite_velocity(sprite_index + i, scratch_value, sprite_velocity_y, sprite_velocity_z)
-		end
-		sprite_index = sprite_index + 4
-		if sprite_index >= 52 then
-			sprite_index = 4
+		-- Keep trail emission at its authored density.
+		if (frame + step) % 1 == 0 then
+			effect.set_sprite_blend_mode(sprite_index, 2, 2)
+			effect.set_sprite_texture_rect(sprite_index, 0.0, 0.0, 64.0, 64.0, 2)
+			effect.spread_sprite_positions(sprite_index, sprite_origin_x, sprite_origin_y, sprite_origin_z, half_step_x, half_step_y, half_step_z, 0.0, 0.0, 0.0, 2)
+			effect.set_sprite_color(sprite_index, 128.0, 128.0, 128.0, 128.0, 2)
+			effect.ease_sprite_color(sprite_index, 128.0, 128.0, 128.0, 0.0, 4.0, 2)
+			effect.set_sprite_scale(sprite_index, 1.0 + vm.f32(1.0 * charge_ratio), 1.0 + vm.f32(1.0 * charge_ratio), 2)
+			effect.set_sprite_blend_mode(sprite_index + 2, 3, 2)
+			effect.set_sprite_texture_rect(sprite_index + 2, 64.0, 64.0, 64.0, 64.0, 2)
+			do
+				local out1, out2, out3 = effect.scale_vector(half_step_x, half_step_y, half_step_z, 2.0)
+				half_step_x = out1 or half_step_x
+				half_step_y = out2 or half_step_y
+				half_step_z = out3 or half_step_z
+			end
+			do
+				local out1, out2, out3 = effect.add_vectors(sprite_origin_x, sprite_origin_y, sprite_origin_z, half_step_x, half_step_y, half_step_z)
+				sprite_origin_x = out1 or sprite_origin_x
+				sprite_origin_y = out2 or sprite_origin_y
+				sprite_origin_z = out3 or sprite_origin_z
+			end
+			effect.spread_sprite_positions(sprite_index + 2, sprite_origin_x, sprite_origin_y, sprite_origin_z, half_step_x, half_step_y, half_step_z, 0.0, 0.0, 0.0, 2)
+			effect.set_sprite_color(sprite_index + 2, 128.0, 128.0, 128.0, 32.0, 2)
+			effect.ease_sprite_color(sprite_index + 2, 128.0, 128.0, 128.0, 0.0, 4.0, 2)
+			effect.set_sprite_scale(sprite_index + 2, 1.0 + vm.f32(1.0 * charge_ratio), 1.0 + vm.f32(1.0 * charge_ratio), 2)
+			for i = 0, 3 do
+				scratch_value = effect.get_random_number(3.1415927) or scratch_value
+				scratch_value = vm.f32(vm.f32(scratch_value + 2.0) + vm.f32(2.0 * charge_ratio))
+				effect.ease_sprite_scale(sprite_index + i, scratch_value, scratch_value, 4.0)
+				scratch_value = effect.get_random_number(6.2831855) or scratch_value
+				scratch_value = vm.f32(scratch_value - vm.f32(3.1415927))
+				effect.set_sprite_rotation(sprite_index + i, scratch_value)
+				scratch_value = effect.get_random_number(1.0 + vm.f32(1.0 * charge_ratio)) or scratch_value
+				scratch_value = vm.f32(scratch_value - vm.f32(vm.f32(1.0 + vm.f32(1.0 * charge_ratio)) / 2.0))
+				sprite_velocity_y = effect.get_random_number(1.0 + vm.f32(1.0 * charge_ratio)) or sprite_velocity_y
+				sprite_velocity_y = vm.f32(sprite_velocity_y - vm.f32(vm.f32(1.0 + vm.f32(1.0 * charge_ratio)) / 2.0))
+				sprite_velocity_z = effect.get_random_number(1.0 + vm.f32(1.0 * charge_ratio)) or sprite_velocity_z
+				sprite_velocity_z = vm.f32(sprite_velocity_z - vm.f32(vm.f32(1.0 + vm.f32(1.0 * charge_ratio)) / 2.0))
+				effect.set_sprite_velocity(sprite_index + i, scratch_value, sprite_velocity_y, sprite_velocity_z)
+			end
+			sprite_index = sprite_index + 4
+			if sprite_index >= 52 then
+				sprite_index = 4
+			end
 		end
 		do
 			local _, _, _, out4 = effect.get_intersection_point_11(4, previous_x, previous_y, previous_z, bolt_x, bolt_y, bolt_z)
@@ -292,16 +297,16 @@ function script.on_start()
 				effect.set_effect_value_float(0, charge_ratio)
 				break
 			else
-				frame = frame + 1
-				vm.wait()
+				frame += step
+				vm.wait(nil, true)
 			end
 		end
 	end
 	effect.delete_collision_primitive(-1)
 	frame = 0
 	while frame < 20 do
-		frame = frame + 1
-		vm.wait()
+		frame += step
+		vm.wait(nil, true)
 	end
 end
 

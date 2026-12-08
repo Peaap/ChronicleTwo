@@ -31,6 +31,7 @@ end
 
 --- Flies toward a point at a hover height above the ground until it arrives, is blocked or runs out of frames.
 local function fly_to_point(target_x: f32, target_y: f32, target_z: f32, speed: f32, arrival_distance: f32, hover_height: f32, max_frames: s32)
+	local step = vm.step_fraction()
 	local position_x: f32 = 0
 	local position_y: f32 = 0
 	local position_z: f32 = 0
@@ -69,14 +70,14 @@ local function fly_to_point(target_x: f32, target_y: f32, target_z: f32, speed: 
 		direction_z = out3 or direction_z
 	end
 	do
-		local out1, out2, out3 = monster.scale_vector(direction_x, direction_y, direction_z, speed)
+		local out1, out2, out3 = monster.scale_vector(direction_x, direction_y, direction_z, speed * step)
 		direction_x = out1 or direction_x
 		direction_y = out2 or direction_y
 		direction_z = out3 or direction_z
 	end
 	monster.copy_vector(target_x, target_y, target_z)
 	target_angle = monster.get_angle_to_position(position_x + direction_x, position_y + direction_y, position_z + direction_z) or target_angle
-	for frame = 0, max_frames - 1 do
+	for elapsed = 0, max_frames - step, step do
 		do
 			local out1, out2, out3 = monster.add_vectors(position_x, position_y, position_z, direction_x, direction_y, direction_z)
 			position_x = out1 or position_x
@@ -98,7 +99,7 @@ local function fly_to_point(target_x: f32, target_y: f32, target_z: f32, speed: 
 		end
 		monster.set_position(position_x, position_y, position_z)
 		monster.copy_vector(position_x, position_y, position_z)
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(elapsed)
 	end
 	return 0
 end
@@ -116,7 +117,7 @@ local function wait_while_player_transformed(monster_kind: any)
 	end
 	fly_to_point(pos_x, 25.0, pos_z, 0.875, 10.0, 5.0, 150)
 	while true do
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 		chara_id = monster.get_player_transform_id() or chara_id
 		if chara_id == -1 then
 			break
@@ -143,6 +144,7 @@ end
 
 --- Flies toward the target's position at a hover height, optionally tilting to face it.
 local function chase_target(speed: f32, turn_speed: any, arrival_distance: f32, hover_height: f32, tilt_toward_target: s32, max_frames: s32)
+	local step = vm.step_fraction()
 	local target_x: f32 = 0
 	local target_y: f32 = 0
 	local target_z: f32 = 0
@@ -165,7 +167,7 @@ local function chase_target(speed: f32, turn_speed: any, arrival_distance: f32, 
 		position_y = out2 or position_y
 		position_z = out3 or position_z
 	end
-	for frame = 0, max_frames - 1 do
+	for elapsed = 0, max_frames - step, step do
 		do
 			local out1, out2, out3 = monster.get_target_position()
 			target_x = out1 or target_x
@@ -193,7 +195,7 @@ local function chase_target(speed: f32, turn_speed: any, arrival_distance: f32, 
 			direction_z = out3 or direction_z
 		end
 		do
-			local out1, out2, out3 = monster.scale_vector(direction_x, direction_y, direction_z, speed)
+			local out1, out2, out3 = monster.scale_vector(direction_x, direction_y, direction_z, speed * step)
 			direction_x = out1 or direction_x
 			direction_y = out2 or direction_y
 			direction_z = out3 or direction_z
@@ -230,7 +232,7 @@ local function chase_target(speed: f32, turn_speed: any, arrival_distance: f32, 
 		else
 			monster.set_rotation(0.0, rotation_y, 0.0)
 		end
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(elapsed)
 	end
 end
 
@@ -1078,7 +1080,7 @@ function script.on_status_hit()
 	ailment_flags = 1
 	while ailment_flags ~= 0 do
 		ailment_flags = monster.get_status_ailments(40) or ailment_flags
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 	end
 	monster.set_motion("前立ち")
 	state.do_nothing()
@@ -1146,7 +1148,7 @@ function script.on_caught()
 	state.stop_flying_and_reset_motion()
 	monster.set_motion("じたばた", -1, 4)
 	while true do
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 	end
 	timer.wait_forever_guarded()
 end

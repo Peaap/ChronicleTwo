@@ -30,7 +30,8 @@ function script.on_start()
 	local previous_x: f32 = 0
 	local previous_y: f32 = 0
 	local previous_z: f32 = 0
-	local frame: s32 = 0
+	local frame = 0
+	local step = vm.step_fraction()
 	local damage: s32 = 0
 	local was_reflected: s32 = 0
 	local speed: f32 = 0
@@ -87,8 +88,10 @@ function script.on_start()
 	vertical_step = vm.f32(0.3)
 	speed = 5.0
 	frame = 0
+	local armed = false
 	while frame < 100 do
-		if frame == 5 then
+		if not armed and frame >= 5 then
+			armed = true
 			effect.create_collision_primitive("ねば攻撃")
 			effect.set_collision_primitive_damage(damage)
 		end
@@ -100,16 +103,18 @@ function script.on_start()
 			velocity_z = out3 or velocity_z
 		end
 		do
-			local out1, out2, out3 = effect.scale_vector(velocity_x, velocity_y, velocity_z, speed)
+			local out1, out2, out3 = effect.scale_vector(velocity_x, velocity_y, velocity_z, speed + 0.0025 * (1.0 - step))
 			velocity_x = out1 or velocity_x
 			velocity_y = out2 or velocity_y
 			velocity_z = out3 or velocity_z
 		end
-		velocity_y = vm.f32(previous_velocity_y + vertical_step)
-		if velocity_y > vm.f32(2.2) then
+		local gravity = vertical_step
+		velocity_y = vm.f32(previous_velocity_y + gravity * step)
+		local next_frame = frame + step
+		if next_frame == math.floor(next_frame) and velocity_y > vm.f32(2.2) then
 			vertical_step = vm.f32(-0.65)
 		end
-		speed = vm.f32(speed - vm.f32(0.005))
+		speed = vm.f32(speed - vm.f32(0.005) * step)
 		do
 			local out1, out2, out3 = effect.copy_vector(position_x, position_y, position_z)
 			previous_x = out1 or previous_x
@@ -117,7 +122,10 @@ function script.on_start()
 			previous_z = out3 or previous_z
 		end
 		do
-			local out1, out2, out3 = effect.add_vectors(position_x, position_y, position_z, velocity_x, velocity_y, velocity_z)
+			local out1, out2, out3 = effect.add_vectors(
+				position_x, position_y, position_z, velocity_x * step,
+				(velocity_y + gravity * (1.0 - step) * 0.5) * step, velocity_z * step
+			)
 			position_x = out1 or position_x
 			position_y = out2 or position_y
 			position_z = out3 or position_z
@@ -128,7 +136,7 @@ function script.on_start()
 			yaw = out2 or yaw
 			roll = out3 or roll
 		end
-		if frame > 5 then
+		if frame >= 6 then
 			do
 				local out1, _, _, _ = effect.get_collision_primitive_knockback()
 				was_reflected = out1 or was_reflected
@@ -154,7 +162,7 @@ function script.on_start()
 			effect.set_effect_first_work_vector(impact_x, impact_y + 1.0, impact_z)
 			break
 		else
-			if frame > 5 then
+			if frame >= 6 then
 				hit_count = effect.get_collision_primitive_hit_count() or hit_count
 				if hit_count > 0 then
 					effect.create_effect_1("ねばねばＨ")
@@ -164,11 +172,11 @@ function script.on_start()
 			end
 			effect.set_effect_character_position(position_x, position_y, position_z)
 			effect.rotate_effect_character_toward(pitch, yaw, roll)
-			if frame > 5 then
+			if frame >= 6 then
 				effect.set_collision_primitive_shape(position_x, position_y, position_z, 8.400001)
 			end
-			vm.wait()
-			frame = frame + 1
+			vm.wait(nil, true)
+			frame += step
 		end
 	end
 	effect.delete_collision_primitive(-1)

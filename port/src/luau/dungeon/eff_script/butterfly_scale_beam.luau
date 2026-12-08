@@ -24,7 +24,10 @@ function script.on_start()
 	local work_vect2_z: f32 = 0
 	local value: s32 = 0
 	local target_id: s32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local rotation_error_x_step = if step == 1 then 1.0 / 30.0 else 1.0 - (29.0 / 30.0) ^ step
+	local rotation_error_y_step = if step == 1 then 1.0 / 60.0 else 1.0 - (59.0 / 60.0) ^ step
+	local frame = 0
 	local sprite_cursor: s32 = 0
 	local step_x: f32 = 0
 	local step_y: f32 = 0
@@ -79,7 +82,7 @@ function script.on_start()
 			step_z = out3 or step_z
 		end
 		do
-			local out1, out2, out3 = effect.add_vectors(head_x, head_y, head_z, step_x, step_y, step_z)
+			local out1, out2, out3 = effect.add_vectors(head_x, head_y, head_z, step_x * step, step_y * step, step_z * step)
 			head_x = out1 or head_x
 			head_y = out2 or head_y
 			head_z = out3 or head_z
@@ -100,79 +103,82 @@ function script.on_start()
 		rotation_error_y = vm.f32(rotation_error_y - rotation_y)
 		rotation_error_x = effect.wrap_angle(rotation_error_x) or rotation_error_x
 		rotation_error_y = effect.wrap_angle(rotation_error_y) or rotation_error_y
-		rotation_error_x = vm.f32(rotation_error_x / 30.0)
-		rotation_error_y = vm.f32(rotation_error_y / 60.0)
+		rotation_error_x = vm.f32(rotation_error_x * rotation_error_x_step)
+		rotation_error_y = vm.f32(rotation_error_y * rotation_error_y_step)
 		rotation_x = vm.f32(rotation_x + rotation_error_x)
 		rotation_y = vm.f32(rotation_y + rotation_error_y)
 		rotation_x = effect.wrap_angle(rotation_x) or rotation_x
 		rotation_y = effect.wrap_angle(rotation_y) or rotation_y
-		axis_index = 0
-		while axis_index < 3 do
-			particle_offset[axis_index + 1] = effect.get_random_number(30.0) or particle_offset[axis_index + 1]
-			particle_offset[axis_index + 1] = vm.f32(particle_offset[axis_index + 1] - 15.0)
-			axis_index = axis_index + 1
+		if (frame + step) % 1 == 0 then
+			axis_index = 0
+			while axis_index < 3 do
+				particle_offset[axis_index + 1] = effect.get_random_number(30.0) or particle_offset[axis_index + 1]
+				particle_offset[axis_index + 1] = vm.f32(particle_offset[axis_index + 1] - 15.0)
+				axis_index = axis_index + 1
+			end
+			axis_index = 0
+			while axis_index < 3 do
+				particle_velocity[axis_index + 1] = effect.get_random_number(30.0) or particle_velocity[axis_index + 1]
+				particle_velocity[axis_index + 1] = vm.f32(particle_velocity[axis_index + 1] - 15.0)
+				axis_index = axis_index + 1
+			end
+			do
+				local out1, out2, out3 = effect.subtract_vectors(particle_velocity[1], particle_velocity[2], particle_velocity[3], particle_offset[1], particle_offset[2], particle_offset[3])
+				particle_velocity[1] = out1 or particle_velocity[1]
+				particle_velocity[2] = out2 or particle_velocity[2]
+				particle_velocity[3] = out3 or particle_velocity[3]
+			end
+			velocity_length = effect.get_vector_length(particle_velocity[1], particle_velocity[2], particle_velocity[3]) or velocity_length
+			do
+				local out1, out2, out3 = effect.divide_vector(particle_velocity[1], particle_velocity[2], particle_velocity[3], velocity_length)
+				particle_velocity[1] = out1 or particle_velocity[1]
+				particle_velocity[2] = out2 or particle_velocity[2]
+				particle_velocity[3] = out3 or particle_velocity[3]
+			end
+			do
+				local out1, out2, out3 = effect.add_vectors(particle_offset[1], particle_offset[2], particle_offset[3], head_x, head_y, head_z)
+				particle_offset[1] = out1 or particle_offset[1]
+				particle_offset[2] = out2 or particle_offset[2]
+				particle_offset[3] = out3 or particle_offset[3]
+			end
+			effect.set_sprite_position(sprite_cursor, particle_offset[1], particle_offset[2], particle_offset[3])
+			value_2 = effect.get_random_number_int(7) or value_2
+			effect.set_sprite_texture_rect(
+				sprite_cursor,
+				vm.i32(vm.i32(vm.imod(value_2, 2) * 64) + 1),
+				vm.i32(vm.i32(vm.idiv(value_2, 2) * 64) + 1),
+				62.0,
+				62.0
+			)
+			effect.set_sprite_color(sprite_cursor, 128.0, 128.0, 128.0, 0.0)
+			value_3 = effect.get_random_number(2.0) or value_3
+			value_3 = vm.f32(1.0 - vm.f32(value_3 / 10.0))
+			effect.set_sprite_scale(sprite_cursor, value_3, value_3)
+			effect.set_sprite_velocity(sprite_cursor, particle_velocity[1], particle_velocity[2], particle_velocity[3])
+			effect.set_sprite_angular_velocity(sprite_cursor, 0.19634955)
+			effect.set_sprite_color_velocity(sprite_cursor, 0.0, 0.0, 0.0, 24.0)
+			effect.set_sprite_color_acceleration(sprite_cursor, 0.0, 0.0, 0.0, -1.8)
+			sprite_cursor = sprite_cursor + 1
+			if sprite_cursor >= 30 then
+				sprite_cursor = 0
+			end
 		end
-		axis_index = 0
-		while axis_index < 3 do
-			particle_velocity[axis_index + 1] = effect.get_random_number(30.0) or particle_velocity[axis_index + 1]
-			particle_velocity[axis_index + 1] = vm.f32(particle_velocity[axis_index + 1] - 15.0)
-			axis_index = axis_index + 1
-		end
-		do
-			local out1, out2, out3 = effect.subtract_vectors(particle_velocity[1], particle_velocity[2], particle_velocity[3], particle_offset[1], particle_offset[2], particle_offset[3])
-			particle_velocity[1] = out1 or particle_velocity[1]
-			particle_velocity[2] = out2 or particle_velocity[2]
-			particle_velocity[3] = out3 or particle_velocity[3]
-		end
-		velocity_length = effect.get_vector_length(particle_velocity[1], particle_velocity[2], particle_velocity[3]) or velocity_length
-		do
-			local out1, out2, out3 = effect.divide_vector(particle_velocity[1], particle_velocity[2], particle_velocity[3], velocity_length)
-			particle_velocity[1] = out1 or particle_velocity[1]
-			particle_velocity[2] = out2 or particle_velocity[2]
-			particle_velocity[3] = out3 or particle_velocity[3]
-		end
-		do
-			local out1, out2, out3 = effect.add_vectors(particle_offset[1], particle_offset[2], particle_offset[3], head_x, head_y, head_z)
-			particle_offset[1] = out1 or particle_offset[1]
-			particle_offset[2] = out2 or particle_offset[2]
-			particle_offset[3] = out3 or particle_offset[3]
-		end
-		effect.set_sprite_position(sprite_cursor, particle_offset[1], particle_offset[2], particle_offset[3])
-		value_2 = effect.get_random_number_int(7) or value_2
-		effect.set_sprite_texture_rect(
-			sprite_cursor,
-			vm.i32(vm.i32(vm.imod(value_2, 2) * 64) + 1),
-			vm.i32(vm.i32(vm.idiv(value_2, 2) * 64) + 1),
-			62.0,
-			62.0
-		)
-		effect.set_sprite_color(sprite_cursor, 128.0, 128.0, 128.0, 0.0)
-		value_3 = effect.get_random_number(2.0) or value_3
-		value_3 = vm.f32(1.0 - vm.f32(value_3 / 10.0))
-		effect.set_sprite_scale(sprite_cursor, value_3, value_3)
-		effect.set_sprite_velocity(sprite_cursor, particle_velocity[1], particle_velocity[2], particle_velocity[3])
-		effect.set_sprite_angular_velocity(sprite_cursor, 0.19634955)
-		effect.set_sprite_color_velocity(sprite_cursor, 0.0, 0.0, 0.0, 24.0)
-		effect.set_sprite_color_acceleration(sprite_cursor, 0.0, 0.0, 0.0, -1.8)
-		sprite_cursor = sprite_cursor + 1
-		if sprite_cursor >= 30 then
-			sprite_cursor = 0
-		end
-		if vm.imod(frame, 6) == 0 then
+
+		if frame % 6 == 0 then
 			effect.delete_collision_primitive(-1)
 			effect.get_owner_character()
 			effect.create_collision_primitive("りんぷん")
 			effect.set_collision_primitive_damage(value)
-			effect.set_collision_primitive_shape(head_x, head_y, head_z, 20.0)
 		end
-		frame = frame + 1
-		vm.wait()
+		effect.set_collision_primitive_shape(head_x, head_y, head_z, 20.0)
+		frame += step
+		vm.wait(nil, true)
 	end
 	effect.delete_collision_primitive(-1)
 	frame = 0
 	while frame < 30 do
-		frame = frame + 1
-		vm.wait()
+		frame += step
+		vm.wait(nil, true)
 	end
 end
 

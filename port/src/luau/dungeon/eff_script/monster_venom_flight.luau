@@ -30,7 +30,8 @@ function script.on_start()
 	local previous_x: f32 = 0
 	local previous_y: f32 = 0
 	local previous_z: f32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	local damage: s32 = 0
 	local speed: f32 = 0
 	local vertical_step: f32 = 0
@@ -91,24 +92,27 @@ function script.on_start()
 			effect.create_collision_primitive("毒液２")
 			effect.set_collision_primitive_damage(damage)
 		end
-		previous_velocity_y = velocity_y
-		do
-			local out1, out2, out3 = effect.copy_vector(direction_x, direction_y, direction_z)
-			velocity_x = out1 or velocity_x
-			velocity_y = out2 or velocity_y
-			velocity_z = out3 or velocity_z
+		-- Retain the authored velocity and threshold through each split step.
+		if frame % 1 == 0 then
+			previous_velocity_y = velocity_y
+			do
+				local out1, out2, out3 = effect.copy_vector(direction_x, direction_y, direction_z)
+				velocity_x = out1 or velocity_x
+				velocity_y = out2 or velocity_y
+				velocity_z = out3 or velocity_z
+			end
+			do
+				local out1, out2, out3 = effect.scale_vector(velocity_x, velocity_y, velocity_z, speed)
+				velocity_x = out1 or velocity_x
+				velocity_y = out2 or velocity_y
+				velocity_z = out3 or velocity_z
+			end
+			velocity_y = vm.f32(previous_velocity_y + vertical_step)
+			if velocity_y > vm.f32(2.2) then
+				vertical_step = vm.f32(-0.65)
+			end
+			speed = vm.f32(speed - vm.f32(0.005))
 		end
-		do
-			local out1, out2, out3 = effect.scale_vector(velocity_x, velocity_y, velocity_z, speed)
-			velocity_x = out1 or velocity_x
-			velocity_y = out2 or velocity_y
-			velocity_z = out3 or velocity_z
-		end
-		velocity_y = vm.f32(previous_velocity_y + vertical_step)
-		if velocity_y > vm.f32(2.2) then
-			vertical_step = vm.f32(-0.65)
-		end
-		speed = vm.f32(speed - vm.f32(0.005))
 		do
 			local out1, out2, out3 = effect.copy_vector(position_x, position_y, position_z)
 			previous_x = out1 or previous_x
@@ -116,7 +120,7 @@ function script.on_start()
 			previous_z = out3 or previous_z
 		end
 		do
-			local out1, out2, out3 = effect.add_vectors(position_x, position_y, position_z, velocity_x, velocity_y, velocity_z)
+			local out1, out2, out3 = effect.add_vectors(position_x, position_y, position_z, velocity_x * step, velocity_y * step, velocity_z * step)
 			position_x = out1 or position_x
 			position_y = out2 or position_y
 			position_z = out3 or position_z
@@ -140,7 +144,7 @@ function script.on_start()
 			effect.set_effect_first_work_vector(wall_hit_x, wall_hit_y + 1.0, wall_hit_z)
 			break
 		else
-			if frame > 5 then
+			if frame >= 6 then
 				hit_count = effect.get_collision_primitive_hit_count() or hit_count
 				if hit_count > 0 then
 					effect.create_effect_1("毒液H")
@@ -150,11 +154,11 @@ function script.on_start()
 			end
 			effect.set_effect_character_position(position_x, position_y, position_z)
 			effect.rotate_effect_character_toward(rotation_x, rotation_y, rotation_z)
-			if frame > 5 then
+			if frame >= 6 then
 				effect.set_collision_primitive_shape(position_x, position_y, position_z, 6.0)
 			end
-			vm.wait()
-			frame = frame + 1
+			vm.wait(nil, true)
+			frame += step
 		end
 	end
 	effect.delete_collision_primitive(-1)

@@ -140,7 +140,7 @@ function script.on_start()
 		end
 		timing.wait_frames(3)
 		tick = vm.i32(tick + 1)
-		vm.wait()
+		timing.wait_frames(1)
 	end
 	effect.set_sprite_visible(0, 0, 181)
 end

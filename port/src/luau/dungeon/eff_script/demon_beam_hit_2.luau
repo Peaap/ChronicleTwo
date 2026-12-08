@@ -53,13 +53,13 @@ function script.on_start()
 		if value_2 ~= 0 then
 			break
 		else
-			vm.wait()
+			vm.wait(nil, true)
 		end
 	end
 	effect.delete_collision_primitive(-1)
 	effect.set_effect_character_motion("攻撃２戻り", 6)
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 		do
 			local out1, out2, out3 = effect.get_first_work_vector()
 			work_vect1_x = out1 or work_vect1_x

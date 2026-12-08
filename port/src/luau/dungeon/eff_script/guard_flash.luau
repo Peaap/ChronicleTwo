@@ -21,11 +21,12 @@ function script.on_start()
 	local variant: s32 = 0
 	local core_scale: f32 = 0
 	local halo_scale: f32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	local outer_scale: f32 = 0
 	local middle_scale: f32 = 0
 	local inner_scale: f32 = 0
-	local shrink_frame: s32 = 0
+	local shrink_frame = 0
 	do
 		local out1, out2, out3 = effect.get_first_work_vector()
 		work_vect1_x = out1 or work_vect1_x
@@ -60,18 +61,18 @@ function script.on_start()
 		core_scale = 1.0
 		halo_scale = 1.0
 		frame = 0
-		while frame <= 36 do
+		while frame < 37 do
 			effect.set_sprite_scale(0, core_scale, core_scale)
 			effect.set_sprite_scale(1, halo_scale, halo_scale)
-			core_scale = vm.f32(core_scale + vm.f32(0.03))
+			core_scale = vm.f32(core_scale + vm.f32(0.03 * step))
 			if frame == 4 then
 				effect.set_sprite_visible(1, 1)
 			end
-			if frame > 4 then
-				halo_scale = vm.f32(halo_scale + vm.f32(0.02))
+			if frame >= 5 then
+				halo_scale = vm.f32(halo_scale + vm.f32(0.02 * step))
 			end
-			frame = frame + 1
-			vm.wait()
+			frame += step
+			vm.wait(nil, true)
 		end
 	end
 	if variant == 1 then
@@ -108,22 +109,22 @@ function script.on_start()
 		effect.set_sprite_visible(0, 0)
 		effect.set_sprite_angular_velocity(1, 0.03)
 		effect.set_sprite_angular_acceleration(1, 0.015, 0.015, 0.015)
-		while shrink_frame <= 36 do
+		while shrink_frame <= 10 do
 			effect.set_sprite_scale(0, outer_scale, outer_scale)
 			effect.set_sprite_scale(1, middle_scale, middle_scale)
 			effect.set_sprite_scale(2, inner_scale, inner_scale)
-			outer_scale = vm.f32(outer_scale - vm.f32(0.02))
+			outer_scale = vm.f32(outer_scale - vm.f32(0.02 * step))
 			if shrink_frame == 0 then
 				effect.set_sprite_visible(1, 1)
 			end
-			if shrink_frame > 0 then
-				middle_scale = vm.f32(middle_scale - vm.f32(0.04))
+			if shrink_frame >= 1 then
+				middle_scale = vm.f32(middle_scale - vm.f32(0.04 * step))
 			end
-			if middle_scale <= vm.f32(0.6) then
+			if shrink_frame == 10 then
 				break
 			end
-			shrink_frame = vm.i32(shrink_frame + 1)
-			vm.wait()
+			shrink_frame += step
+			vm.wait(nil, true)
 		end
 	end
 end

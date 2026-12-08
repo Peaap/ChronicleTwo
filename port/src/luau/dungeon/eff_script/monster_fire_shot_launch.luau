@@ -1,7 +1,7 @@
 --!strict
 --- Shows the muzzle flash when a monster fires a fire shot.
 
-local vm = require("@lib/vm")
+local timing = require("@lib/effect/timing")
 
 local script = {}
 
@@ -40,7 +40,7 @@ function script.on_start()
 	effect.set_effect_character_motion("火炎弾（発射）", 6)
 	effect.set_effect_character_visible(1, 1, 0.1)
 	for i = 0, 23 do
-		vm.wait()
+		timing.wait_frames(1)
 	end
 	effect.set_effect_character_visible(0, 0)
 end

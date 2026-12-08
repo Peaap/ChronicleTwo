@@ -245,7 +245,8 @@ function palm_brinks_m06.play_halloween_jump_scene()
 		step = 12
 		camera.wait_until_done()
 		event.set_camera_sequence_position(1736.02, 386.45, 2011.23)
-		for var1_i = 0, 29 do
+		local step_fraction = vm.step_fraction()
+		for var1_i = 0, 30 - step_fraction, step_fraction do
 			do
 				local out1, out2, out3 = event.get_character_position(12)
 				halloween_x = out1 or halloween_x
@@ -254,7 +255,7 @@ function palm_brinks_m06.play_halloween_jump_scene()
 			end
 			event.set_camera_sequence_look_at(halloween_x, halloween_y + 20.0, halloween_z)
 			step = 13
-			vm.wait(13)
+			vm.wait(13, true)
 		end
 		event.shake_camera_sequence(0.0, 6.0, 0.0, 25)
 		step = 14

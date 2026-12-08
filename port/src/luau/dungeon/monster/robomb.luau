@@ -3,32 +3,22 @@
 
 local vm = require("@lib/vm")
 local movement = require("@lib/monster/movement")
+local timer = require("@lib/monster/timer")
 
 --- Moves the monster along a gravity arc between two positions over a number of frames.
 local function fly_along_arc(start_x: f32, start_y: f32, start_z: f32, end_x: f32, end_y: f32, end_z: f32, gravity: f32, frame_count: f32)
-	local frame: s32 = 0
-	local x: f32 = 0
-	local y: f32 = 0
-	local z: f32 = 0
-	local vertical_velocity: f32 = 0
-	frame = 0
-	while frame < frame_count do
-		vertical_velocity = vm.f32(
-			vm.fdiv(vm.f32(vm.f32(vm.f32(end_y - start_y) * 2.0) - vm.f32(vm.f32(gravity * frame_count) * frame_count)), vm.f32(frame_count * 2.0))
-		)
-		y = start_y
-		for i = 0, frame - 1 do
-			vertical_velocity = vm.f32(vertical_velocity + gravity)
-			y = vm.f32(y + vertical_velocity)
-		end
-		x = vm.f32(vm.f32(vm.fdiv(vm.f32(vm.f32(end_x - start_x) * frame), frame_count)) + start_x)
-		z = vm.f32(vm.f32(vm.fdiv(vm.f32(vm.f32(end_z - start_z) * frame), frame_count)) + start_z)
-		if y < end_y then
-			y = end_y
-		end
+	local duration = math.ceil(frame_count)
+	local step = vm.step_fraction()
+	local initial_velocity = vm.f32((end_y - start_y) / frame_count - gravity * frame_count / 2.0)
+	for elapsed = 0, duration - step, step do
+		-- Gravity is applied before the first displacement. Landing continues from the last authored pose.
+		local time = math.min(elapsed, duration - 1)
+		local progress = time / frame_count
+		local x = vm.f32(start_x + (end_x - start_x) * progress)
+		local y = vm.f32(math.max(end_y, start_y + initial_velocity * time + gravity * time * (time + 1.0) / 2.0))
+		local z = vm.f32(start_z + (end_z - start_z) * progress)
 		monster.set_position(x, y, z)
-		frame = vm.i32(frame + 1)
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 
@@ -61,7 +51,7 @@ local function on_death()
 	end
 	monster.play_sound(8)
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 
@@ -94,13 +84,10 @@ function script.loop()
 	local offset_z: f32 = 0
 	local gravity: f32 = 0
 	local flight_frames: f32 = 0
-	local pulse_scale: f32 = 0
-	local pulse_phase: f32 = 0
-	local frame: s32 = 0
 	monster.set_mask_flags(1, 0)
 	monster.set_mask_flags(2, 0)
 	monster.set_action_status(0)
-	vm.wait()
+	timer.wait_frames(1)
 	launch_state = monster.get_variable(0) or launch_state
 	if launch_state == 0 then
 		monster.set_variable(0, 1)
@@ -150,23 +137,18 @@ function script.loop()
 		landing_y = vm.f32(3.2)
 		monster.move_toward_position(landing_x, landing_y, landing_z, 3.2, 3.2)
 	end
-	pulse_phase = 0.0
-	frame = 0
-	while frame < 80 do
-		if frame >= 50 then
-			if frame == 50 then
-				monster.start_palette_pulse(128, 128, 255, 4, 30)
-			end
-			pulse_scale = vm.f32(vm.f32(vm.sin(pulse_phase) / 10.0) + 1.0)
-			pulse_phase = vm.f32(pulse_phase + vm.f32(0.4))
-			if pulse_phase >= vm.f32(3.1415927) then
-				monster.play_sound(7)
-				pulse_phase = 0.0
-			end
-			monster.set_scale(pulse_scale, pulse_scale, pulse_scale)
+	timer.wait_frames(50)
+	monster.start_palette_pulse(128, 128, 255, 4, 30)
+	local step = vm.step_fraction()
+	for elapsed = 0, 30 - step, step do
+		-- The pulse resets after eight authored steps, with the beep on the last step.
+		local phase = elapsed % 8
+		if phase == 7 then
+			monster.play_sound(7)
 		end
-		frame = frame + 1
-		vm.wait()
+		local scale = vm.f32(math.sin(phase * 0.4) / 10.0 + 1.0)
+		monster.set_scale(scale, scale, scale)
+		vm.wait(nil, true)
 	end
 	on_death()
 end
@@ -206,7 +188,7 @@ function script.on_caught()
 	monster.stop_palette_pulse()
 	monster.set_variable(1, 1)
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 

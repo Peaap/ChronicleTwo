@@ -45,11 +45,14 @@ function script.on_start()
 		effect.set_collision_primitive_shape(position_x, position_y, position_z, 30.0)
 		effect.set_collision_primitive_damage(damage)
 	end
-	for frame = 0, 19 do
+	local step = vm.step_fraction()
+	local frame = 0
+	while frame < 20 do
 		if frame == 16 then
 			effect.delete_collision_primitive(-1)
 		end
-		vm.wait()
+		vm.wait(nil, true)
+		frame += step
 	end
 	motion.wait_until_finished()
 end

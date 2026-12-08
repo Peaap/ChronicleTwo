@@ -20,7 +20,8 @@ function script.on_start()
 	local pos_z: f32 = 0
 	local value: f32 = 0
 	local angle: f32 = 0
-	local tick: s32 = 0
+	local step = vm.step_fraction()
+	local tick = 0
 	local sprite_cursor: s32 = 0
 	local value_2: f32 = 0
 	local value_3: f32 = 0
@@ -51,7 +52,7 @@ function script.on_start()
 	tick = 0
 	sprite_cursor = 0
 	while true do
-		if vm.imod(tick, 4) == 0 then
+		if tick % 4 == 0 then
 			effect.set_sprite_position(sprite_cursor, pos_x, pos_y, pos_z)
 			effect.set_sprite_velocity(sprite_cursor, 0.0, 0.8, 0.0)
 			value_2 = effect.get_random_number(0.01) or value_2
@@ -74,11 +75,11 @@ function script.on_start()
 				sprite_cursor = 0
 			end
 		end
-		tick = tick + 1
+		tick += step
 		if tick >= 20 then
 			tick = 0
 		end
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 

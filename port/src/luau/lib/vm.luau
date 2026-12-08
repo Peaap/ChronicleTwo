@@ -28,14 +28,33 @@ end
 -- Suspends the script until the engine resumes it on the next frame. In skip mode a wait raises instead of suspending,
 -- and a script that was suspended here when skip mode began raises as soon as it resumes. Waits of event scripts carry
 -- their number.
-function vm.wait(site: number?): ()
+function vm.wait(site: number?, simulation_field: boolean?): ()
     if site ~= nil and vmhost.skipping() then
         error(skipped(site), 0)
     end
-    coroutine.yield()
+    if simulation_field then
+        coroutine.yield("dc2-next-simulation-field")
+    else
+        coroutine.yield()
+    end
     if site ~= nil and vmhost.skipping() then
         error(skipped(site), 0)
     end
+end
+
+function vm.step_fraction(): number
+    return vmhost.step_fraction()
+end
+
+function vm.authored_tick_due(): boolean
+    return vmhost.authored_tick()
+end
+
+-- Keeps a one-shot cue or a random roll on the shared authored tick.
+function vm.wait_authored_tick(site: number?): ()
+    repeat
+        vm.wait(site, true)
+    until vm.authored_tick_due()
 end
 
 -- The metatable of what a skip function hands back when a call it made in skip mode was resumed normally.

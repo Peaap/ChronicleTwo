@@ -23,7 +23,8 @@ function script.on_start()
 	local rotation_z: f32 = 0
 	local value: f32 = 0
 	local user_id: s32 = 0
-	local frame: s32 = 0
+	local frame = 0
+	local step = vm.step_fraction()
 	value = 0.0
 	value = effect.get_script_value_float(0) or value
 	effect.set_effect_character_scale(value, value, value)
@@ -44,8 +45,8 @@ function script.on_start()
 			pos_z = out3 or pos_z
 		end
 		effect.set_effect_character_position(pos_x, pos_y, pos_z)
-		vm.wait()
-		frame = frame + 1
+		vm.wait(nil, true)
+		frame += step
 	end
 end
 

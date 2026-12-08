@@ -1,7 +1,7 @@
 --!strict
 --- The magma splash shown where Mguil's attack lands.
 
-local vm = require("@lib/vm")
+local timing = require("@lib/effect/timing")
 local motion = require("@lib/effect/motion")
 
 local script = {}
@@ -30,7 +30,7 @@ function script.on_start()
 	effect.set_effect_character_motion_speed(0.1)
 	effect.set_effect_character_motion("マグマしぶき", -1, 6)
 	effect.set_effect_character_motion_speed(0.1)
-	vm.wait()
+	timing.wait_frames(1)
 	motion.wait_until_finished()
 end
 

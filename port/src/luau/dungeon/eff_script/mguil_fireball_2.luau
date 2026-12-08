@@ -79,7 +79,8 @@ function script.on_start()
 	local cos_angle: f32 = 0
 	local sin_angle: f32 = 0
 	local one_minus_cos: f32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	local result: s32 = 0
 	local target_id: s32 = 0
 	local value: s32 = 0
@@ -196,6 +197,8 @@ function script.on_start()
 	effect.set_sprite_position(0, 0.0, 0.0, 0.0, 160)
 	sprite_cursor = 0
 	frame = 0
+	local ember_previous_x, ember_previous_y, ember_previous_z = position_x, position_y, position_z
+	local steering_weight = if step == 1 then work_vect2_y else 1.0 - (1.0 - math.clamp(work_vect2_y, 0.0, 1.0)) ^ step
 	while frame < 90 do
 		if target_id == 1 then
 			do
@@ -215,13 +218,13 @@ function script.on_start()
 			target_direction_z = out3 or target_direction_z
 		end
 		do
-			local out1, out2, out3 = effect.scale_vector(target_direction_x, target_direction_y, target_direction_z, work_vect2_y * 100.0)
+			local out1, out2, out3 = effect.scale_vector(target_direction_x, target_direction_y, target_direction_z, steering_weight * 100.0)
 			target_direction_x = out1 or target_direction_x
 			target_direction_y = out2 or target_direction_y
 			target_direction_z = out3 or target_direction_z
 		end
 		do
-			local out1, out2, out3 = effect.scale_vector(heading_x, heading_y, heading_z, vm.f32(1.0 - work_vect2_y) * 100.0)
+			local out1, out2, out3 = effect.scale_vector(heading_x, heading_y, heading_z, vm.f32(1.0 - steering_weight) * 100.0)
 			heading_x = out1 or heading_x
 			heading_y = out2 or heading_y
 			heading_z = out3 or heading_z
@@ -251,12 +254,12 @@ function script.on_start()
 			step_z = out3 or step_z
 		end
 		do
-			local out1, out2, out3 = effect.add_vectors(position_x, position_y, position_z, step_x, step_y, step_z)
+			local out1, out2, out3 = effect.add_vectors(position_x, position_y, position_z, step_x * step, step_y * step, step_z * step)
 			position_x = out1 or position_x
 			position_y = out2 or position_y
 			position_z = out3 or position_z
 		end
-		if frame > 10 then
+		if frame >= 11 then
 			do
 				local out1, out2, out3, out4 = effect.get_intersection_point_11(4, previous_x, previous_y, previous_z, position_x, position_y, position_z)
 				rotation_x = out1 or rotation_x
@@ -264,14 +267,13 @@ function script.on_start()
 				rotation_z = out3 or rotation_z
 				result = out4 or result
 			end
-			if result >= 0 and frame <= 82 then
+			if result >= 0 and frame < 83 then
 				do
 					local out1, out2, out3 = effect.get_effect_character_rotation_toward(position_x, position_y, position_z)
 					previous_x = out1 or previous_x
 					previous_y = out2 or previous_y
 					previous_z = out3 or previous_z
 				end
-				effect.delete_collision_primitive(-1)
 				effect.create_effect_1("Ｍギル火柱１")
 				effect.set_effect_first_work_vector(rotation_x, rotation_y, rotation_z)
 				effect.set_effect_second_work_vector(previous_x, previous_y, previous_z)
@@ -288,7 +290,9 @@ function script.on_start()
 		end
 		effect.set_effect_character_position(position_x, position_y, position_z)
 		effect.rotate_effect_character_toward(rotation_x, rotation_y, rotation_z)
-		effect.set_collision_primitive_shape(step_x, step_y, step_z, 10.0)
+		if hitbox_deleted == 0 then
+			effect.set_collision_primitive_shape(position_x, position_y, position_z, 10.0)
+		end
 		for sprite_index = 0, 159 do
 			result = effect.is_sprite_visible(sprite_index) or result
 			if result == 1 then
@@ -308,12 +312,15 @@ function script.on_start()
 						rotation_y = out2 or rotation_y
 						rotation_z = out3 or rotation_z
 					end
-					rotation_y = vm.f32(rotation_y - vm.f32(-0.8))
+					rotation_y = vm.f32(rotation_y - vm.f32(-0.8 * step))
 					effect.set_sprite_position(sprite_index, rotation_x, rotation_y, rotation_z)
 				end
 			end
 		end
-		sprite_cursor = spawn_ember_sprites(sprite_cursor, position_x, position_y, position_z, previous_x, previous_y, previous_z)
+		if (frame + step) % 1 == 0 then
+			sprite_cursor = spawn_ember_sprites(sprite_cursor, position_x, position_y, position_z, ember_previous_x, ember_previous_y, ember_previous_z)
+			ember_previous_x, ember_previous_y, ember_previous_z = position_x, position_y, position_z
+		end
 		if frame == 77 then
 			effect.set_effect_character_visible(0, 1, -10.0)
 			hitbox_deleted = 1
@@ -325,13 +332,13 @@ function script.on_start()
 			previous_y = out2 or previous_y
 			previous_z = out3 or previous_z
 		end
-		frame = frame + 1
-		vm.wait()
+		frame += step
+		vm.wait(nil, true)
 	end
 	frame = 0
 	while frame < 16 do
-		vm.wait()
-		frame = frame + 1
+		vm.wait(nil, true)
+		frame += step
 	end
 	if hitbox_deleted == 0 then
 		effect.delete_collision_primitive(-1)

@@ -43,7 +43,8 @@ function script.on_start()
 	local acceleration: f32 = 0
 	local homing_strength: f32 = 0
 	local curve_angle: f32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	local damage: s32 = 0
 	local targets_character: s32 = 0
 	local is_in_flight: s32 = 0
@@ -165,9 +166,16 @@ function script.on_start()
 		previous_y = out2 or previous_y
 		previous_z = out3 or previous_z
 	end
+	local steering = homing_strength
+	if step ~= 1 and homing_strength >= 0.0 and homing_strength <= 1.0 then
+		steering = 1.0 - (1.0 - homing_strength) ^ step
+	elseif step ~= 1 then
+		steering = homing_strength * step
+	end
 	frame = 0
 	while frame < lifetime do
-		speed = vm.f32(speed + acceleration)
+		local travel = step * (speed + acceleration * (1.0 + step) * 0.5)
+		speed = vm.f32(speed + acceleration * step)
 		if targets_character ~= 0 then
 			do
 				local out1, out2, out3 = effect.get_scene_character_position(target_id)
@@ -187,13 +195,13 @@ function script.on_start()
 				to_target_z = out3 or to_target_z
 			end
 			do
-				local out1, out2, out3 = effect.scale_vector(to_target_x, to_target_y, to_target_z, homing_strength)
+				local out1, out2, out3 = effect.scale_vector(to_target_x, to_target_y, to_target_z, steering)
 				to_target_x = out1 or to_target_x
 				to_target_y = out2 or to_target_y
 				to_target_z = out3 or to_target_z
 			end
 			do
-				local out1, out2, out3 = effect.scale_vector(direction_x, direction_y, direction_z, 1.0 - homing_strength)
+				local out1, out2, out3 = effect.scale_vector(direction_x, direction_y, direction_z, 1.0 - steering)
 				direction_x = out1 or direction_x
 				direction_y = out2 or direction_y
 				direction_z = out3 or direction_z
@@ -217,7 +225,7 @@ function script.on_start()
 				velocity_z = out3 or velocity_z
 			end
 			do
-				local out1, out2, out3 = effect.scale_vector(velocity_x, velocity_y, velocity_z, speed)
+				local out1, out2, out3 = effect.scale_vector(velocity_x, velocity_y, velocity_z, travel)
 				velocity_x = out1 or velocity_x
 				velocity_y = out2 or velocity_y
 				velocity_z = out3 or velocity_z
@@ -230,7 +238,7 @@ function script.on_start()
 				velocity_z = out3 or velocity_z
 			end
 			do
-				local out1, out2, out3 = effect.scale_vector(velocity_x, velocity_y, velocity_z, speed)
+				local out1, out2, out3 = effect.scale_vector(velocity_x, velocity_y, velocity_z, travel)
 				velocity_x = out1 or velocity_x
 				velocity_y = out2 or velocity_y
 				velocity_z = out3 or velocity_z
@@ -255,7 +263,7 @@ function script.on_start()
 			effect.set_effect_first_work_vector(previous_x, previous_y, previous_z)
 			break
 		else
-			if frame > 10 then
+			if frame >= 11 then
 				do
 					local out1, out2, out3, out4 =
 						effect.get_intersection_point_11(4, previous_x, previous_y, previous_z, position_x, position_y, position_z)
@@ -281,8 +289,8 @@ function script.on_start()
 				previous_y = out2 or previous_y
 				previous_z = out3 or previous_z
 			end
-			vm.wait()
-			frame = frame + 1
+			vm.wait(nil, true)
+			frame += step
 		end
 	end
 	effect.delete_collision_primitive(-1)
@@ -290,8 +298,8 @@ function script.on_start()
 		frame = 0
 		effect.set_effect_character_visible(0, 1, -0.5)
 		while frame < 30 do
-			vm.wait()
-			frame = frame + 1
+			vm.wait(nil, true)
+			frame += step
 		end
 	end
 	effect.set_effect_character_visible(0, 0)

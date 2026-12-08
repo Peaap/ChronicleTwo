@@ -90,6 +90,8 @@ local function wait_for_turn(target_degrees: f32, turn_speed_degrees: f32, max_f
 	turn_speed_degrees = calc.degrees_to_radians(turn_speed_degrees)
 	expected_frames = get_turn_step_count(target_degrees, turn_speed_degrees)
 	elapsed_frames = 0.0
+	expected_frames = math.ceil(expected_frames)
+	max_frames = math.ceil(max_frames)
 	while elapsed_frames < expected_frames do
 		do
 			local out1, _ = monster.get_pause_flags(unused_yaw) -- retail: argument 1 passes a reference where the handler reads a value, the low bits of the variable's address; the variable's value is passed
@@ -101,8 +103,8 @@ local function wait_for_turn(target_degrees: f32, turn_speed_degrees: f32, max_f
 		elseif elapsed_frames >= max_frames then
 			break
 		else
-			vm.wait()
-			elapsed_frames = vm.f32(elapsed_frames + 1.0)
+			vm.wait(nil, true)
+			elapsed_frames += vm.step_fraction()
 		end
 	end
 	monster.apply_reserved_image()
@@ -129,7 +131,7 @@ local function wait_until_near_or_interrupted(near_distance: f32, max_frames: an
 			return 1
 		end
 		if player_status == 0 then
-			vm.wait()
+			vm.wait_authored_tick()
 		else
 			monster.apply_reserved_image()
 			return 2
@@ -185,7 +187,7 @@ local function idle_until_target_near(near_distance: f32, unused_angle: any, max
 		if target_distance < near_distance then
 			return
 		end
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 
@@ -230,10 +232,10 @@ end
 local function strafe_while_target_far()
 	local target_distance: f32 = 0
 	while true do
-		vm.wait()
+		vm.wait_authored_tick()
 		monster.call_command(59, target_distance) -- retail: the handler rejects 1 arguments
 		if target_distance < 175.0 then
-			vm.wait()
+			vm.wait_authored_tick()
 			return
 		end
 		strafe_or_idle()
@@ -394,7 +396,7 @@ end
 local function wait_until_motion_finished()
 	local is_finished: s32 = 0
 	while true do
-		vm.wait()
+		vm.wait_authored_tick()
 		monster.call_command(101, is_finished) -- retail: the handler rejects 1 arguments
 		if is_finished ~= 0 then
 			return
@@ -508,15 +510,15 @@ local function fight_target()
 	local priority: s32 = 0
 	local rage_hits_left: s32 = 0
 	while true do
-		vm.wait()
+		vm.wait_authored_tick()
 		monster.call_command(59, target_distance) -- retail: the handler rejects 1 arguments
 		if target_distance > 175.0 then
-			vm.wait()
+			vm.wait_authored_tick()
 			return
 		end
 		monster.call_command(157, rage_hits_left) -- retail: command 157 is not registered
 		if rage_hits_left == 0 then
-			vm.wait()
+			vm.wait_authored_tick()
 			return
 		end
 		monster.call_command(159, priority) -- retail: command 159 is not registered
@@ -552,7 +554,7 @@ local function begin_knockdown_reaction()
 	monster.apply_reserved_image()
 	stop_turning()
 	hold_current_facing()
-	vm.wait()
+	vm.wait_authored_tick()
 end
 
 --- Clears the pending motion and stops turning before the guard reaction.
@@ -572,7 +574,7 @@ end
 local function play_death_effects()
 	monster.call_command(154) -- retail: command 154 is not registered
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 
@@ -598,7 +600,7 @@ local function wait_until_move_finished()
 	steps_remaining = monster.move_toward_position() or steps_remaining
 	while steps_remaining > 0 do
 		steps_remaining = monster.move_toward_position() or steps_remaining
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 
@@ -632,7 +634,7 @@ function script.loop()
 	while true do
 		strafe_while_target_far()
 		fight_target()
-		vm.wait()
+		vm.wait_authored_tick()
 	end
 end
 
@@ -716,7 +718,7 @@ function script.on_death()
 	wait_until_motion_finished()
 	monster.call_command(154) -- retail: command 154 is not registered
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 	play_death_effects()
 end
@@ -725,7 +727,7 @@ end
 function script.on_caught()
 	monster.call_command(100, "じたばた", -1, 4) -- retail: the handler rejects 3 arguments
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 

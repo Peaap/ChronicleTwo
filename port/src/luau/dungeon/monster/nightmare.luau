@@ -213,10 +213,10 @@ local function fight_target_in_range()
 	local target_distance: f32 = 0
 	local priority: s32 = 0
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 		target_distance = monster.get_target_distance() or target_distance
 		if target_distance > 99999.0 then
-			vm.wait()
+			vm.wait(nil, true)
 			return
 		end
 		priority = monster.get_priority() or priority
@@ -268,7 +268,7 @@ function script.loop()
 	monster.set_action_status(0)
 	monster.get_rage_hits_left()
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 		target_distance = monster.get_target_distance() or target_distance
 		if target_distance < 99999.0 then
 			fight_target_in_range()
@@ -291,7 +291,7 @@ function script.on_status_hit()
 	ailments = 1
 	while ailments ~= 0 do
 		ailments = monster.get_status_ailments(40) or ailments
-		vm.wait()
+		vm.wait(nil, true)
 	end
 	monster.set_motion("立ち")
 	state.do_nothing()
@@ -365,7 +365,7 @@ function script.on_death()
 	timer.wait_frames(30)
 	monster.request_event_script(501)
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 	death.play_effects()
 end

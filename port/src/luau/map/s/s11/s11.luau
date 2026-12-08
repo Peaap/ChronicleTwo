@@ -514,26 +514,30 @@ local function play_hologram_device_cutscene()
 		event.fade_in_screen(30)
 		event.rotate_object_sequence_eased(4, 0.0, -1.57, 0.0, 60, 2, 1.0)
 		i = 0
+		local field_step = vm.step_fraction()
+		local approach_x = 1.0 - (23.0 / 24.0) ^ field_step
+		local approach_yz = 1.0 - (15.0 / 16.0) ^ field_step
 		while i < 90 do
 			resume_step = 5
-			vm.wait(5)
+			vm.wait(5, true)
 			do
 				local out1, out2, out3 = event.get_object_handle_position(4)
 				pos_x = out1 or pos_x
 				pos_y = out2 or pos_y
 				pos_z = out3 or pos_z
 			end
-			pos_x = vm.f32(pos_x + vm.f32(vm.f32(-790.0 - pos_x) / 24.0))
-			pos_y = vm.f32(pos_y + vm.f32(vm.f32(-254.5 - pos_y) / 16.0))
-			pos_z = vm.f32(pos_z + vm.f32(vm.f32(vm.f32(3348.1) - pos_z) / 16.0))
+			pos_x = vm.f32(pos_x + vm.f32(vm.f32(-790.0 - pos_x) * approach_x))
+			pos_y = vm.f32(pos_y + vm.f32(vm.f32(-254.5 - pos_y) * approach_yz))
+			pos_z = vm.f32(pos_z + vm.f32(vm.f32(vm.f32(3348.1) - pos_z) * approach_yz))
 			event.set_object_handle_position(4, pos_x, pos_y, pos_z)
 			event.set_camera_sequence_look_at(pos_x, pos_y, pos_z)
-			i = i + 1
+			i += field_step
 		end
 		event.move_object_sequence_eased(4, -790.0, -254.5, 3348.1, 30, 2, 1.0)
 		event.move_camera_sequence_look_at(0.0, 102.15, 3577.24, 60)
 		event.rotate_object_sequence(4, 0.0, -1.57, 0.0, 30)
-		bounce_amplitude = 2.0
+		local bounce_decay = 29.0 / 30.0
+		local previous_bounce = 0.0
 		i = 0
 		while i < 30 do
 			do
@@ -542,16 +546,15 @@ local function play_hologram_device_cutscene()
 				pos_y = out2 or pos_y
 				pos_z = out3 or pos_z
 			end
-			if vm.imod(i, 2) == 0 then
-				pos_y = vm.f32(pos_y + bounce_amplitude)
-			else
-				pos_y = vm.f32(pos_y - bounce_amplitude)
-			end
-			bounce_amplitude = vm.f32(bounce_amplitude - vm.f32(bounce_amplitude / 30.0))
+			-- Apply only the change in the cumulative bounce on top of the train's eased position track.
+			local phase = math.min(i + 1.0, 30.0)
+			local bounce = 2.0 * (1.0 - bounce_decay ^ phase * vm.cos(math.pi * phase)) / (1.0 + bounce_decay)
+			pos_y = vm.f32(pos_y + vm.f32(bounce - previous_bounce))
+			previous_bounce = bounce
 			event.set_object_handle_position(4, pos_x, pos_y, pos_z)
-			i = i + 1
+			i += field_step
 			resume_step = 6
-			vm.wait(6)
+			vm.wait(6, true)
 		end
 		resume_step = 7
 		object.wait_until_done(4)

@@ -37,7 +37,8 @@ local function face_monster_for_frames(monster_id: s32, rot_speed: f32, frames: 
 	local angle_to_monster: f32 = 0
 	print("id=", monster_id, "-----------------\n")
 	rot_speed = vm.f32(vm.f32(rot_speed / 180.0) * vm.f32(3.1415927))
-	for frame = 0, frames - 1 do
+	local step = vm.step_fraction()
+	for elapsed = 0, frames - step, step do
 		do
 			local out1, out2, out3 = monster.get_monster_position(monster_id)
 			monster_x = out1 or monster_x
@@ -46,7 +47,7 @@ local function face_monster_for_frames(monster_id: s32, rot_speed: f32, frames: 
 		end
 		angle_to_monster = monster.get_angle_to_position(monster_x, monster_y, monster_z) or angle_to_monster
 		monster.turn_toward_angle(angle_to_monster, rot_speed)
-		vm.wait()
+		vm.wait(nil, true)
 	end
 	movement.stop_turning()
 end
@@ -58,6 +59,7 @@ local function face_monster_until_progress(monster_id: s32, rot_speed: f32, prog
 	local monster_z: f32 = 0
 	local angle_to_monster: f32 = 0
 	local motion_progress: f32 = 0
+	local elapsed = 0
 	if tolerance == -1.0 then
 		tolerance = vm.f32(0.05)
 	end
@@ -75,7 +77,8 @@ local function face_monster_until_progress(monster_id: s32, rot_speed: f32, prog
 		if motion_progress < vm.f32(progress + tolerance) and motion_progress > vm.f32(progress - tolerance) then
 			break
 		else
-			timer.wait_frame_with_reaction()
+			timer.wait_frame_with_reaction(elapsed)
+			elapsed += vm.step_fraction()
 		end
 	end
 	movement.stop_turning()
@@ -84,14 +87,14 @@ end
 --- Waits until the current motion reaches a progress point or finishes.
 local function wait_until_progress(progress: f32, tolerance: f32)
 	local motion_progress: f32 = 0
-	local frames_waited: s32 = 0
+	local elapsed = 0
 	local motion_finished: s32 = 0
 	if tolerance == -1.0 then
 		tolerance = vm.f32(0.03)
 	end
-	frames_waited = 0
 	while true do
-		timer.wait_frame_with_reaction()
+		timer.wait_frame_with_reaction(elapsed)
+		elapsed += vm.step_fraction()
 		motion_progress = monster.get_motion_progress() or motion_progress
 		if motion_progress < vm.f32(progress + tolerance) and motion_progress > vm.f32(progress - tolerance) then
 			break
@@ -99,8 +102,6 @@ local function wait_until_progress(progress: f32, tolerance: f32)
 			motion_finished = monster.is_motion_finished() or motion_finished
 			if motion_finished ~= 0 then
 				break
-			else
-				frames_waited = vm.i32(frames_waited + 1)
 			end
 		end
 	end
@@ -242,7 +243,7 @@ local function face_target_while_player_transformed(monster_kind: any)
 	local chara_id: s32 = 0
 	monster.set_motion("立ち", -1, 4)
 	while true do
-		timer.wait_frame_with_reaction()
+		timer.wait_frame_with_reaction(0)
 		chara_id = monster.get_player_transform_id() or chara_id
 		if chara_id == -1 then
 			break
@@ -297,6 +298,7 @@ end
 local function face_target_until_progress(turn_speed_degrees: f32, progress: f32, tolerance: f32)
 	local target_angle: f32 = 0
 	local motion_progress: f32 = 0
+	local elapsed = 0
 	local rot_speed: f32 = 0
 	if tolerance == -1.0 then
 		tolerance = vm.f32(0.05)
@@ -315,7 +317,8 @@ local function face_target_until_progress(turn_speed_degrees: f32, progress: f32
 		if motion_progress < vm.f32(progress + tolerance) and motion_progress > vm.f32(progress - tolerance) then
 			break
 		else
-			timer.wait_frame_with_reaction()
+			timer.wait_frame_with_reaction(elapsed)
+			elapsed += vm.step_fraction()
 		end
 	end
 	movement.stop_turning()
@@ -601,7 +604,7 @@ local function fight_with_rage_hits()
 	local priority: s32 = 0
 	local gekirin: s32 = 0
 	while true do
-		timer.wait_frame_with_reaction()
+		timer.wait_frame_with_reaction(0)
 		heal_wounded_monster()
 		monster.get_life()
 		wait_out_player_transformation()
@@ -846,7 +849,7 @@ local function fight_without_rage_hits()
 	local gekirin: s32 = 0
 	monster.get_life()
 	while true do
-		timer.wait_frame_with_reaction()
+		timer.wait_frame_with_reaction(0)
 		gekirin = vm.float_bits(monster.get_rage_hits_left()) or gekirin
 		if gekirin > 0 then
 			return
@@ -980,7 +983,7 @@ function script.on_status_hit()
 	ailment_flags = 1
 	while ailment_flags ~= 0 do
 		ailment_flags = monster.get_status_ailments(40) or ailment_flags
-		timer.wait_frame_with_reaction()
+		timer.wait_frame_with_reaction(0)
 	end
 	monster.set_motion("立ち")
 	state.do_nothing()

@@ -68,7 +68,7 @@ local function approach_target(move_speed: f32, rot_speed: f32, stop_distance: f
 	local pos_y: f32 = 0
 	local target_distance: f32 = 0
 	local target_angle: f32 = 0
-	local frame: s32 = 0
+	local elapsed = 0
 	movement.turn_toward_target_and_wait(rot_speed)
 	rot_speed = calc.degrees_to_radians(rot_speed)
 	if rot_speed > vm.f32(3.1415927) then
@@ -77,8 +77,7 @@ local function approach_target(move_speed: f32, rot_speed: f32, stop_distance: f
 	if rot_speed <= vm.f32(-3.1415927) then
 		rot_speed = vm.f32(rot_speed + vm.f32(6.2831855))
 	end
-	frame = 0
-	while frame < max_frames do
+	while elapsed < max_frames do
 		if sense.is_facing_target_with_whole_offset(0, 20) ~= 0 then
 			monster.set_motion("歩き")
 		elseif sense.is_facing_target_with_whole_offset(90, 180) ~= 0 then
@@ -105,8 +104,8 @@ local function approach_target(move_speed: f32, rot_speed: f32, stop_distance: f
 		end
 		monster.get_rotation()
 		monster.move_toward_position(target_x, pos_y - 20.0, target_z, move_speed, move_speed)
-		timer.wait_one_frame()
-		frame = frame + 1
+		vm.wait(nil, true)
+		elapsed += vm.step_fraction()
 		monster.stop_moving()
 		movement.stop_turning()
 	end
@@ -275,16 +274,16 @@ local function fight_target_in_range()
 	local priority: s32 = 0
 	local gekirin: s32 = 0
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 		monster.get_life()
 		target_distance = monster.get_target_distance() or target_distance
 		if target_distance > 280.0 then
-			vm.wait()
+			vm.wait(nil, true)
 			return
 		end
 		gekirin = vm.float_bits(monster.get_rage_hits_left()) or gekirin
 		if gekirin == 0 then
-			vm.wait()
+			vm.wait(nil, true)
 			return
 		end
 		priority = monster.get_priority() or priority
@@ -333,7 +332,7 @@ function script.loop()
 	monster.set_action_status(0)
 	monster.set_motion("立ち", -1, 0)
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 		target_distance = monster.get_target_distance() or target_distance
 		if target_distance < 280.0 then
 			fight_target_in_range()
@@ -357,7 +356,7 @@ function script.on_status_hit()
 	ailments = 1
 	while ailments ~= 0 do
 		ailments = monster.get_status_ailments(40) or ailments
-		vm.wait()
+		vm.wait(nil, true)
 	end
 	monster.set_motion("立ち")
 	state.do_nothing()
@@ -410,7 +409,7 @@ function script.on_death()
 	camera.reset_mode()
 	monster.request_event_script(500)
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 	death.play_effects()
 end

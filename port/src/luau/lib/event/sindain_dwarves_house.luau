@@ -16,7 +16,7 @@ function sindain_dwarves_house.play_voiced_message(message_id: s32, duration_fra
 		if open_state == 0 then
 			break
 		else
-			vm.wait(1)
+			vm.wait(1, true)
 		end
 	end
 	event.ready_voice_stream(1)
@@ -25,7 +25,7 @@ function sindain_dwarves_house.play_voiced_message(message_id: s32, duration_fra
 		if ready_state == 0 then
 			break
 		else
-			vm.wait(2)
+			vm.wait(2, true)
 		end
 	end
 	event.open_message_window_2(0, message_id)
@@ -47,7 +47,7 @@ function sindain_dwarves_house.play_voiced_message_closing_at(message_id: s32, d
 		if open_state == 0 then
 			break
 		else
-			vm.wait(1)
+			vm.wait(1, true)
 		end
 	end
 	event.ready_voice_stream(1)
@@ -56,7 +56,7 @@ function sindain_dwarves_house.play_voiced_message_closing_at(message_id: s32, d
 		if ready_state == 0 then
 			break
 		else
-			vm.wait(2)
+			vm.wait(2, true)
 		end
 	end
 	event.open_message_window_2(0, message_id)

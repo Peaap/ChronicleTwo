@@ -21,7 +21,9 @@ function script.on_start()
 	local step_x: f32 = 0
 	local step_y: f32 = 0
 	local step_z: f32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local position_step = if step == 1 then 1.0 else 2.0 * (1.0 - 0.5 ^ step)
+	local frame = 0
 	local random_angle: f32 = 0
 	local radius: f32 = 0
 	local height_offset: f32 = 0
@@ -82,42 +84,44 @@ function script.on_start()
 			step_z = out3 or step_z
 		end
 		do
-			local out1, out2, out3 = effect.add_vectors(effect_x, effect_y, effect_z, step_x, step_y, step_z)
+			local out1, out2, out3 = effect.add_vectors(effect_x, effect_y, effect_z, step_x * position_step, step_y * position_step, step_z * position_step)
 			effect_x = out1 or effect_x
 			effect_y = out2 or effect_y
 			effect_z = out3 or effect_z
 		end
 		effect.set_effect_character_position(effect_x, effect_y, effect_z)
-		random_angle = effect.get_random_number(6.2831855) or random_angle
-		random_angle = vm.f32(random_angle - vm.f32(3.1415927))
-		radius = effect.get_random_number(2.0) or radius
-		radius = vm.f32(radius + vm.f32(6.0 + vm.f32(6.0 * charge_ratio)))
-		height_offset = effect.get_random_number(10.0 + vm.f32(10.0 * charge_ratio)) or height_offset
-		height_offset = vm.f32(height_offset - vm.f32(vm.f32(10.0 + vm.f32(10.0 * charge_ratio)) / 2.0))
-		sprite_x = vm.f32(vm.f32(vm.sin(random_angle) * radius) + effect_x)
-		sprite_y = vm.f32(height_offset + effect_y)
-		sprite_z = vm.f32(vm.f32(vm.cos(random_angle) * radius) + effect_z)
-		effect.set_sprite_position(frame, sprite_x, sprite_y, sprite_z)
-		effect.set_sprite_color(frame, 128.0, 128.0, 128.0, 92.0)
-		effect.ease_sprite_color(frame, 128.0, 128.0, 128.0, 0.0, 8.0)
-		effect.set_sprite_scale(frame, 2.0 + vm.f32(2.0 * charge_ratio), 2.0 + vm.f32(2.0 * charge_ratio))
-		effect.ease_sprite_scale(frame, 4.0 + vm.f32(4.0 * charge_ratio), 4.0 + vm.f32(4.0 * charge_ratio), 6.0)
-		random_angle = effect.get_random_number(6.2831855) or random_angle
-		random_angle = vm.f32(random_angle - vm.f32(3.1415927))
-		effect.set_sprite_rotation(frame, random_angle)
-		frame = frame + 1
-		vm.wait()
+		if frame % 1 == 0 then
+			random_angle = effect.get_random_number(6.2831855) or random_angle
+			random_angle = vm.f32(random_angle - vm.f32(3.1415927))
+			radius = effect.get_random_number(2.0) or radius
+			radius = vm.f32(radius + vm.f32(6.0 + vm.f32(6.0 * charge_ratio)))
+			height_offset = effect.get_random_number(10.0 + vm.f32(10.0 * charge_ratio)) or height_offset
+			height_offset = vm.f32(height_offset - vm.f32(vm.f32(10.0 + vm.f32(10.0 * charge_ratio)) / 2.0))
+			sprite_x = vm.f32(vm.f32(vm.sin(random_angle) * radius) + effect_x)
+			sprite_y = vm.f32(height_offset + effect_y)
+			sprite_z = vm.f32(vm.f32(vm.cos(random_angle) * radius) + effect_z)
+			effect.set_sprite_position(frame, sprite_x, sprite_y, sprite_z)
+			effect.set_sprite_color(frame, 128.0, 128.0, 128.0, 92.0)
+			effect.ease_sprite_color(frame, 128.0, 128.0, 128.0, 0.0, 8.0)
+			effect.set_sprite_scale(frame, 2.0 + vm.f32(2.0 * charge_ratio), 2.0 + vm.f32(2.0 * charge_ratio))
+			effect.ease_sprite_scale(frame, 4.0 + vm.f32(4.0 * charge_ratio), 4.0 + vm.f32(4.0 * charge_ratio), 6.0)
+			random_angle = effect.get_random_number(6.2831855) or random_angle
+			random_angle = vm.f32(random_angle - vm.f32(3.1415927))
+			effect.set_sprite_rotation(frame, random_angle)
+		end
+		frame += step
+		vm.wait(nil, true)
 	end
 	frame = 0
 	while frame < 10 do
-		frame = frame + 1
-		vm.wait()
+		frame += step
+		vm.wait(nil, true)
 	end
 	effect.set_effect_character_visible(0, 1, 0.2)
 	frame = 0
 	while frame < 5 do
-		frame = frame + 1
-		vm.wait()
+		frame += step
+		vm.wait(nil, true)
 	end
 end
 

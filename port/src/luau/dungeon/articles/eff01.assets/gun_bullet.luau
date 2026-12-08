@@ -2,6 +2,7 @@
 --- Flies a gun bullet with a sprite streak until it hits a wall or character, then fades the streak.
 
 local vm = require("@lib/vm")
+local timing = require("@lib/effect/timing")
 
 local script = {}
 
@@ -35,7 +36,8 @@ function script.on_start()
 	local streak_z: f32 = 0
 	local intensity: f32 = 0
 	local hit_character: s32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	local hit_result: s32 = 0
 	hit_character = 0
 	do
@@ -66,7 +68,7 @@ function script.on_start()
 			previous_z = out3 or previous_z
 		end
 		do
-			local out1, out2, out3 = effect.add_vectors(bullet_x, bullet_y, bullet_z, velocity_x, velocity_y, velocity_z)
+			local out1, out2, out3 = effect.add_vectors(bullet_x, bullet_y, bullet_z, velocity_x * step, velocity_y * step, velocity_z * step)
 			bullet_x = out1 or bullet_x
 			bullet_y = out2 or bullet_y
 			bullet_z = out3 or bullet_z
@@ -139,8 +141,8 @@ function script.on_start()
 			hit_character = 1
 			break
 		else
-			frame = frame + 1
-			vm.wait()
+			frame += step
+			vm.wait(nil, true)
 		end
 	end
 	effect.delete_collision_primitive(-1)
@@ -148,11 +150,11 @@ function script.on_start()
 		return
 	end
 	intensity = 128.0
-	vm.wait()
+	timing.wait_frames(1)
 	frame = 0
 	while frame < 6 do
 		do
-			local out1, out2, out3 = effect.add_vectors(bullet_x, bullet_y, bullet_z, velocity_x, velocity_y, velocity_z)
+			local out1, out2, out3 = effect.add_vectors(bullet_x, bullet_y, bullet_z, velocity_x * step, velocity_y * step, velocity_z * step)
 			bullet_x = out1 or bullet_x
 			bullet_y = out2 or bullet_y
 			bullet_z = out3 or bullet_z
@@ -177,9 +179,9 @@ function script.on_start()
 		end
 		effect.spread_sprite_positions(0, bullet_x, bullet_y, bullet_z, streak_x, streak_y, streak_z, 0.0, 0.0, 0.0, 16)
 		effect.spread_sprite_colors(0, intensity, intensity, intensity, intensity, 0.0, 0.0, 0.0, -10.0, 0.0, 0.0, 0.0, 0.0, 16)
-		intensity = vm.f32(intensity - vm.f32(21.333334))
-		frame = frame + 1
-		vm.wait()
+		intensity = vm.f32(intensity - vm.f32(21.333334 * step))
+		frame += step
+		vm.wait(nil, true)
 	end
 end
 

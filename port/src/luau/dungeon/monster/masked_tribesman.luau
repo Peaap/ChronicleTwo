@@ -59,12 +59,12 @@ end
 local function tick_guard_and_wait_frame()
 	reaction.update_guard_state()
 	if reaction.is_guard_active() ~= 0 then
-		if reaction.tick_guard_timer() ~= 0 then
+		if reaction.tick_guard_timer(vm.step_fraction()) ~= 0 then
 			reaction.set_guard_active(0)
 		end
 	end
 	update_defense_rate_by_facing()
-	vm.wait()
+	vm.wait(nil, true)
 end
 
 --- Waits until the monster's heading matches the requested heading or the frame limit passes, returning the frames used.

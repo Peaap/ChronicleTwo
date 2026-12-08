@@ -36,7 +36,7 @@ function script.on_start()
 			warp_z = out3 or warp_z
 		end
 		effect.set_effect_character_position(warp_x, warp_y + 8.0, warp_z)
-		vm.wait()
+		vm.wait(nil, true)
 	end
 	effect.delete_collision_primitive(-1)
 end

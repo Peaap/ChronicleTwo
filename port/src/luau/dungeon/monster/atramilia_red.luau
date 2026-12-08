@@ -12,7 +12,8 @@ local timer = require("@lib/monster/timer")
 --- Moves the orb to a point above its owner over 60 frames and marks the rise as done.
 local function rise_above_owner()
 	local value: s32 = 0
-	local frame: s32 = 0
+	local frame = 0.0
+	local step = vm.step_fraction()
 	local owner_x: f32 = 0
 	local owner_y: f32 = 0
 	local owner_z: f32 = 0
@@ -64,7 +65,7 @@ local function rise_above_owner()
 		step_z = out3 or step_z
 	end
 	do
-		local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, scale)
+		local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, scale * step)
 		step_x = out1 or step_x
 		step_y = out2 or step_y
 		step_z = out3 or step_z
@@ -78,15 +79,16 @@ local function rise_above_owner()
 			position_z = out3 or position_z
 		end
 		monster.set_position(position_x, position_y, position_z)
-		vm.wait()
-		frame = frame + 1
+		vm.wait(nil, true)
+		frame += step
 	end
 	monster.set_variable(27, 2)
 end
 
 --- Moves the orb to its starting point on the orbit ring around itself over 45 frames.
 local function drift_to_orbit_start()
-	local frame: s32 = 0
+	local frame = 0.0
+	local step = vm.step_fraction()
 	local position_x: f32 = 0
 	local position_y: f32 = 0
 	local position_z: f32 = 0
@@ -129,7 +131,7 @@ local function drift_to_orbit_start()
 		step_z = out3 or step_z
 	end
 	do
-		local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, scale)
+		local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, scale * step)
 		step_x = out1 or step_x
 		step_y = out2 or step_y
 		step_z = out3 or step_z
@@ -143,8 +145,8 @@ local function drift_to_orbit_start()
 			position_z = out3 or position_z
 		end
 		monster.set_position(position_x, position_y, position_z)
-		vm.wait()
-		frame = frame + 1
+		vm.wait(nil, true)
+		frame += step
 	end
 	monster.set_variable(27, 16)
 end
@@ -184,13 +186,16 @@ local function circle_owner_with_light()
 	center_y = vm.f32(owner_y + 100.0)
 	center_z = owner_z
 	rot_y = 0.0
-	for frame = 0, 149 do
-		rot_y = vm.f32(rot_y + vm.f32(0.19634955))
+	local step = vm.step_fraction()
+	local elapsed = 0.0
+	while elapsed < 150.0 do
+		rot_y = vm.f32(rot_y + vm.f32(0.19634955) * step)
 		owner_x = vm.f32(center_x + vm.f32(vm.sin(rot_y) * 30.0))
 		owner_y = center_y
 		owner_z = vm.f32(center_z + vm.f32(vm.cos(rot_y) * 30.0))
 		monster.set_position(owner_x, owner_y, owner_z)
-		vm.wait()
+		vm.wait(nil, true)
+		elapsed += step
 	end
 	monster.finish_effect(slot)
 	monster.set_variable(27, 64)
@@ -199,7 +204,8 @@ end
 --- Flies the orb to its orbit position around the owner over 60 frames using the stored orbit angles.
 local function fly_to_owner_orbit()
 	local value: s32 = 0
-	local frame: s32 = 0
+	local frame = 0.0
+	local step = vm.step_fraction()
 	local owner_x: f32 = 0
 	local owner_y: f32 = 0
 	local owner_z: f32 = 0
@@ -267,7 +273,7 @@ local function fly_to_owner_orbit()
 		step_z = out3 or step_z
 	end
 	do
-		local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, scale)
+		local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, scale * step)
 		step_x = out1 or step_x
 		step_y = out2 or step_y
 		step_z = out3 or step_z
@@ -281,8 +287,8 @@ local function fly_to_owner_orbit()
 			position_z = out3 or position_z
 		end
 		monster.set_position(position_x, position_y, position_z)
-		vm.wait()
-		frame = frame + 1
+		vm.wait(nil, true)
+		frame += step
 	end
 end
 
@@ -363,6 +369,7 @@ function script.loop()
 	local value_2: s32 = 0
 	local sway_angle: f32 = 0
 	local sway_speed: f32 = 0
+	local step = vm.step_fraction()
 	monster.set_mask_flags(1, 1)
 	monster.set_mask_flags(2, 1)
 	monster.set_action_status(0)
@@ -392,7 +399,7 @@ function script.loop()
 			sway_angle = 0.0
 			sway_speed = vm.f32(0.0002)
 		end
-		sway_angle = vm.f32(sway_angle + sway_speed)
+		sway_angle = vm.f32(sway_angle + sway_speed * step)
 		if sway_angle > vm.f32(0.09817477) then
 			sway_angle = vm.f32(0.09817477)
 			sway_speed = vm.f32(sway_speed * -1.0)
@@ -401,8 +408,8 @@ function script.loop()
 			sway_angle = vm.f32(-0.09817477)
 			sway_speed = vm.f32(sway_speed * -1.0)
 		end
-		advance_orbit(sway_angle)
-		vm.wait()
+		advance_orbit(vm.f32(sway_angle * step))
+		vm.wait(nil, true)
 	end
 end
 
@@ -447,7 +454,7 @@ function script.on_death()
 	monster.set_motion("死に", -1, 4)
 	monster.spawn_death_effects()
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 	death.play_effects()
 end
@@ -456,7 +463,7 @@ end
 function script.on_caught()
 	monster.set_motion("じたばた", -1, 4)
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 

@@ -18,10 +18,10 @@ function script.on_start()
 	local work_vect1_x: f32 = 0
 	local work_vect1_y: f32 = 0
 	local work_vect1_z: f32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	local value: s32 = 0
 	local hit_num: s32 = 0
-	local has_hit: s32 = 0
 	local value_2: s32 = 0
 	local check_motion_end: s32 = 0
 	do
@@ -41,42 +41,30 @@ function script.on_start()
 	effect.set_collision_primitive_damage(value)
 	effect.set_collision_primitive_shape(work_vect1_x, work_vect1_y, work_vect1_z, 25.0)
 	effect.play_character_sound(value_2, 9)
-	has_hit = 0
 	frame = 0
+	local collision_active = true
 	while frame < 25 do
-		if frame >= 10 then
-			if has_hit == 0 then
-				hit_num = effect.get_collision_primitive_hit_count() or hit_num
-				if hit_num > 0 then
-					if has_hit == 0 then
-						has_hit = 1
-						effect.delete_collision_primitive(-1)
-					end
-				end
-			end
-		end
 		if frame == 10 then
 			effect.delete_collision_primitive(-1)
 			effect.create_collision_primitive("攻撃弱")
 			effect.set_collision_primitive_damage(value)
 			effect.set_collision_primitive_shape(work_vect1_x, work_vect1_y, work_vect1_z, 30.0)
-		end
-		if frame == 20 then
-			if has_hit == 0 then
-				has_hit = 1
+		elseif frame > 10 and collision_active then
+			hit_num = effect.get_collision_primitive_hit_count() or hit_num
+			if hit_num > 0 or frame == 20 then
+				collision_active = false
 				effect.delete_collision_primitive(-1)
 			end
 		end
-		frame = frame + 1
-		vm.wait()
+		frame += step
+		vm.wait(nil, true)
 	end
 	check_motion_end = 0
 	while check_motion_end == 0 do
-		vm.wait()
+		vm.wait(nil, true)
 		check_motion_end = effect.is_effect_character_motion_finished() or check_motion_end
 	end
-	if has_hit == 0 then
-		has_hit = 1
+	if collision_active then
 		effect.delete_collision_primitive(-1)
 	end
 end

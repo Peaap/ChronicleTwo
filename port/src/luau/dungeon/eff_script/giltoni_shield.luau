@@ -2,6 +2,7 @@
 --- Shows the shield barrier of Giltoni, playing its raise motion then holding it before fading.
 
 local vm = require("@lib/vm")
+local timing = require("@lib/effect/timing")
 local motion = require("@lib/effect/motion")
 
 local script = {}
@@ -22,7 +23,8 @@ function script.on_start()
 	local work_vect2_x: f32 = 0
 	local work_vect2_y: f32 = 0
 	local work_vect2_z: f32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	do
 		local out1, out2, out3 = effect.get_first_work_vector()
 		work_vect1_x = out1 or work_vect1_x
@@ -38,19 +40,19 @@ function script.on_start()
 	effect.set_effect_character_position(work_vect1_x, work_vect1_y, work_vect1_z)
 	effect.rotate_effect_character_toward(work_vect2_x, work_vect2_y, work_vect2_z)
 	effect.set_effect_character_motion("発動", -1, 6)
-	vm.wait()
+	timing.wait_frames(1)
 	motion.wait_until_finished()
 	effect.set_effect_character_motion("ループ")
 	frame = 0
 	while frame < 30 do
-		frame = frame + 1
-		vm.wait()
+		frame += step
+		vm.wait(nil, true)
 	end
 	effect.set_effect_character_visible(0, 1, 0.04)
 	frame = 0
 	while frame < 25 do
-		frame = frame + 1
-		vm.wait()
+		frame += step
+		vm.wait(nil, true)
 	end
 end
 

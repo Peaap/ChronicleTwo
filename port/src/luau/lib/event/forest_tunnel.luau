@@ -207,9 +207,11 @@ function forest_tunnel.play_buggy_chase_cutscene()
 		event.rotate_object_sequence_eased(3, 0.0, -0.46, 0.0, 6, 0, 1.0)
 		event.rotate_object_sequence_eased(3, 0.0, 0.46, 0.0, 10, 0, 1.0)
 		event.rotate_object_sequence_eased(3, 0.0, 0.0, 0.0, 10, 0, 1.0)
-		sway_angle = 0.0
 		frame_count = 0
+		local elapsed = vm.step_fraction()
+		local sway_per_frame = vm.f32(0.15707964)
 		while frame_count < 40 do
+			sway_angle = vm.f32(frame_count * sway_per_frame)
 			do
 				local out1, out2, out3 = event.get_character_position(34)
 				sway_x = out1 or sway_x
@@ -218,11 +220,9 @@ function forest_tunnel.play_buggy_chase_cutscene()
 			end
 			sway_x = vm.f32(vm.f32(vm.sin(sway_angle) * 30.0) + 240.0)
 			event.set_character_position(34, sway_x, sway_y, sway_z)
-			sway_angle = vm.f32(sway_angle + vm.f32(0.15707964))
-			sway_angle = event.wrap_angle(sway_angle) or sway_angle
-			frame_count = frame_count + 1
+			frame_count += elapsed
 			checkpoint = 8
-			vm.wait(8)
+			vm.wait(8, true)
 		end
 		event.set_camera_sequence_position(235.72, 76.51, -605.47)
 		event.set_camera_sequence_look_at(235.07, 76.26, -631.38)
@@ -453,22 +453,17 @@ function forest_tunnel.play_buggy_chase_cutscene()
 		event.set_event_sprite_draw_pass(0, 1)
 		event.set_object_sequence_color(9, 128, 128, 128, 128, 30)
 		frame_count = 0
-		telop_scale = 6.0
-		telop_scale_speed = 0.0
 		telop_scale_acceleration = vm.f32(0.01)
-		while true do
-			telop_scale = vm.f32(telop_scale - telop_scale_speed)
-			telop_scale_speed = vm.f32(telop_scale_speed + telop_scale_acceleration)
-			if telop_scale < 1.0 then
-				event.set_object_sequence_scale(9, 1.0, 1.0, 1.0)
-				break
-			else
-				event.set_object_sequence_scale(9, telop_scale, telop_scale, telop_scale)
-				frame_count = vm.i32(frame_count + 1)
-				checkpoint = 38
-				vm.wait(38)
-			end
+		-- The authored contraction clamps to scale 1 at its 32nd step.
+		while frame_count < 32 do
+			local contraction = telop_scale_acceleration * frame_count * (frame_count + 1.0) * 0.5
+			telop_scale = vm.f32(math.max(6.0 - contraction, 1.0))
+			event.set_object_sequence_scale(9, telop_scale, telop_scale, telop_scale)
+			frame_count += elapsed
+			checkpoint = 38
+			vm.wait(38, true)
 		end
+		event.set_object_sequence_scale(9, 1.0, 1.0, 1.0)
 		checkpoint = 39
 		wait.frames(vm.i32(70 - frame_count))
 		event.fade_out_screen(10)
@@ -1332,7 +1327,7 @@ function forest_tunnel.play_monica_fire_magic_cutscene()
 			event.set_effect_first_vector(item_x, item_y, item_z)
 			event.set_effect_target(36)
 			checkpoint = 62
-			vm.wait(62)
+			wait.frames(0)
 			event.finish_effect(32, charge_effect)
 			checkpoint = 63
 			wait.frames(12)
@@ -1352,7 +1347,7 @@ function forest_tunnel.play_monica_fire_magic_cutscene()
 			event.set_effect_first_vector(item_x, item_y, item_z)
 			event.set_effect_target(36)
 			checkpoint = 64
-			vm.wait(64)
+			wait.frames(0)
 			event.finish_effect(32, charge_effect)
 			checkpoint = 65
 			wait.frames(12)

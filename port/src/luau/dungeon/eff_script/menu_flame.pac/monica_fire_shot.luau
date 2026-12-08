@@ -36,7 +36,9 @@ function script.on_start()
 	local previous_x: f32 = 0
 	local previous_y: f32 = 0
 	local previous_z: f32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local turn_fraction = if step == 1 then 1.0 / 6.0 else 1.0 - (5.0 / 6.0) ^ step
+	local frame = 0
 	local desired_pitch: f32 = 0
 	local desired_yaw: f32 = 0
 	local is_yaw_aligned: s32 = 0
@@ -159,7 +161,7 @@ function script.on_start()
 			previous_z = out3 or previous_z
 		end
 		do
-			local out1, out2, out3 = effect.add_vectors(fireball_x, fireball_y, fireball_z, velocity_x, velocity_y, velocity_z)
+			local out1, out2, out3 = effect.add_vectors(fireball_x, fireball_y, fireball_z, velocity_x * step, velocity_y * step, velocity_z * step)
 			fireball_x = out1 or fireball_x
 			fireball_y = out2 or fireball_y
 			fireball_z = out3 or fireball_z
@@ -181,12 +183,12 @@ function script.on_start()
 		if is_yaw_aligned == 0 then
 			desired_pitch = vm.f32(desired_pitch - heading_pitch)
 			desired_pitch = effect.wrap_angle(desired_pitch) or desired_pitch
-			desired_pitch = vm.f32(desired_pitch / 6.0)
+			desired_pitch = vm.f32(desired_pitch * turn_fraction)
 			heading_pitch = vm.f32(heading_pitch + desired_pitch)
 			heading_pitch = effect.wrap_angle(heading_pitch) or heading_pitch
 			desired_yaw = vm.f32(desired_yaw - heading_yaw)
 			desired_yaw = effect.wrap_angle(desired_yaw) or desired_yaw
-			desired_yaw = vm.f32(desired_yaw / 6.0)
+			desired_yaw = vm.f32(desired_yaw * turn_fraction)
 			heading_yaw = vm.f32(heading_yaw + desired_yaw)
 			heading_yaw = effect.wrap_angle(heading_yaw) or heading_yaw
 		end
@@ -231,48 +233,51 @@ function script.on_start()
 		effect.set_sprite_color(0, 128.0, 128.0, 128.0, 128.0, 4)
 		effect.ease_sprite_color(0, 128.0, 128.0, 128.0, 0.0, 4.0, 4)
 		effect.spread_sprite_scales(0, 1.5 + vm.f32(1.5 * charge_level), 1.5 + vm.f32(1.5 * charge_level), 0.1, 0.1, 0.0, 0.0, 4)
-		effect.set_sprite_blend_mode(trail_sprite_index, 2, 2)
-		effect.set_sprite_texture_rect(trail_sprite_index, 0.0, 0.0, 64.0, 64.0, 2)
-		effect.spread_sprite_positions(trail_sprite_index, trail_x, trail_y, trail_z, segment_x, segment_y, segment_z, 0.0, 0.0, 0.0, 2)
-		effect.set_sprite_color(trail_sprite_index, 128.0, 128.0, 128.0, 128.0, 2)
-		effect.ease_sprite_color(trail_sprite_index, 128.0, 128.0, 128.0, 0.0, 4.0, 2)
-		effect.set_sprite_scale(trail_sprite_index, 1.0 + vm.f32(1.0 * charge_level), 1.0 + vm.f32(1.0 * charge_level), 2)
-		effect.set_sprite_blend_mode(trail_sprite_index + 2, 3, 2)
-		effect.set_sprite_texture_rect(trail_sprite_index + 2, 64.0, 64.0, 64.0, 64.0, 2)
-		do
-			local out1, out2, out3 = effect.scale_vector(segment_x, segment_y, segment_z, 2.0)
-			segment_x = out1 or segment_x
-			segment_y = out2 or segment_y
-			segment_z = out3 or segment_z
-		end
-		do
-			local out1, out2, out3 = effect.add_vectors(trail_x, trail_y, trail_z, segment_x, segment_y, segment_z)
-			trail_x = out1 or trail_x
-			trail_y = out2 or trail_y
-			trail_z = out3 or trail_z
-		end
-		effect.spread_sprite_positions(trail_sprite_index + 2, trail_x, trail_y, trail_z, segment_x, segment_y, segment_z, 0.0, 0.0, 0.0, 2)
-		effect.set_sprite_color(trail_sprite_index + 2, 128.0, 128.0, 128.0, 32.0, 2)
-		effect.ease_sprite_color(trail_sprite_index + 2, 128.0, 128.0, 128.0, 0.0, 4.0, 2)
-		effect.set_sprite_scale(trail_sprite_index + 2, 1.0 + vm.f32(1.0 * charge_level), 1.0 + vm.f32(1.0 * charge_level), 2)
-		for index = 0, 3 do
-			random_value = effect.get_random_number(3.1415927) or random_value
-			random_value = vm.f32(vm.f32(random_value + 2.0) + vm.f32(2.0 * charge_level))
-			effect.ease_sprite_scale(trail_sprite_index + index, random_value, random_value, 4.0)
-			random_value = effect.get_random_number(6.2831855) or random_value
-			random_value = vm.f32(random_value - vm.f32(3.1415927))
-			effect.set_sprite_rotation(trail_sprite_index + index, random_value)
-			random_value = effect.get_random_number(1.0 + vm.f32(1.0 * charge_level)) or random_value
-			random_value = vm.f32(random_value - vm.f32(vm.f32(1.0 + vm.f32(1.0 * charge_level)) / 2.0))
-			random_offset_y = effect.get_random_number(1.0 + vm.f32(1.0 * charge_level)) or random_offset_y
-			random_offset_y = vm.f32(random_offset_y - vm.f32(vm.f32(1.0 + vm.f32(1.0 * charge_level)) / 2.0))
-			random_offset_z = effect.get_random_number(1.0 + vm.f32(1.0 * charge_level)) or random_offset_z
-			random_offset_z = vm.f32(random_offset_z - vm.f32(vm.f32(1.0 + vm.f32(1.0 * charge_level)) / 2.0))
-			effect.set_sprite_velocity(trail_sprite_index + index, random_value, random_offset_y, random_offset_z)
-		end
-		trail_sprite_index = trail_sprite_index + 4
-		if trail_sprite_index >= 52 then
-			trail_sprite_index = 4
+		-- Keep trail emission at its authored density.
+		if (frame + step) % 1 == 0 then
+			effect.set_sprite_blend_mode(trail_sprite_index, 2, 2)
+			effect.set_sprite_texture_rect(trail_sprite_index, 0.0, 0.0, 64.0, 64.0, 2)
+			effect.spread_sprite_positions(trail_sprite_index, trail_x, trail_y, trail_z, segment_x, segment_y, segment_z, 0.0, 0.0, 0.0, 2)
+			effect.set_sprite_color(trail_sprite_index, 128.0, 128.0, 128.0, 128.0, 2)
+			effect.ease_sprite_color(trail_sprite_index, 128.0, 128.0, 128.0, 0.0, 4.0, 2)
+			effect.set_sprite_scale(trail_sprite_index, 1.0 + vm.f32(1.0 * charge_level), 1.0 + vm.f32(1.0 * charge_level), 2)
+			effect.set_sprite_blend_mode(trail_sprite_index + 2, 3, 2)
+			effect.set_sprite_texture_rect(trail_sprite_index + 2, 64.0, 64.0, 64.0, 64.0, 2)
+			do
+				local out1, out2, out3 = effect.scale_vector(segment_x, segment_y, segment_z, 2.0)
+				segment_x = out1 or segment_x
+				segment_y = out2 or segment_y
+				segment_z = out3 or segment_z
+			end
+			do
+				local out1, out2, out3 = effect.add_vectors(trail_x, trail_y, trail_z, segment_x, segment_y, segment_z)
+				trail_x = out1 or trail_x
+				trail_y = out2 or trail_y
+				trail_z = out3 or trail_z
+			end
+			effect.spread_sprite_positions(trail_sprite_index + 2, trail_x, trail_y, trail_z, segment_x, segment_y, segment_z, 0.0, 0.0, 0.0, 2)
+			effect.set_sprite_color(trail_sprite_index + 2, 128.0, 128.0, 128.0, 32.0, 2)
+			effect.ease_sprite_color(trail_sprite_index + 2, 128.0, 128.0, 128.0, 0.0, 4.0, 2)
+			effect.set_sprite_scale(trail_sprite_index + 2, 1.0 + vm.f32(1.0 * charge_level), 1.0 + vm.f32(1.0 * charge_level), 2)
+			for index = 0, 3 do
+				random_value = effect.get_random_number(3.1415927) or random_value
+				random_value = vm.f32(vm.f32(random_value + 2.0) + vm.f32(2.0 * charge_level))
+				effect.ease_sprite_scale(trail_sprite_index + index, random_value, random_value, 4.0)
+				random_value = effect.get_random_number(6.2831855) or random_value
+				random_value = vm.f32(random_value - vm.f32(3.1415927))
+				effect.set_sprite_rotation(trail_sprite_index + index, random_value)
+				random_value = effect.get_random_number(1.0 + vm.f32(1.0 * charge_level)) or random_value
+				random_value = vm.f32(random_value - vm.f32(vm.f32(1.0 + vm.f32(1.0 * charge_level)) / 2.0))
+				random_offset_y = effect.get_random_number(1.0 + vm.f32(1.0 * charge_level)) or random_offset_y
+				random_offset_y = vm.f32(random_offset_y - vm.f32(vm.f32(1.0 + vm.f32(1.0 * charge_level)) / 2.0))
+				random_offset_z = effect.get_random_number(1.0 + vm.f32(1.0 * charge_level)) or random_offset_z
+				random_offset_z = vm.f32(random_offset_z - vm.f32(vm.f32(1.0 + vm.f32(1.0 * charge_level)) / 2.0))
+				effect.set_sprite_velocity(trail_sprite_index + index, random_value, random_offset_y, random_offset_z)
+			end
+			trail_sprite_index = trail_sprite_index + 4
+			if trail_sprite_index >= 52 then
+				trail_sprite_index = 4
+			end
 		end
 		do
 			local _, _, _, out4 = effect.get_intersection_point_11(4, previous_x, previous_y, previous_z, fireball_x, fireball_y, fireball_z)
@@ -292,16 +297,16 @@ function script.on_start()
 				effect.set_effect_value_float(0, charge_level)
 				break
 			else
-				frame = frame + 1
-				vm.wait()
+				frame += step
+				vm.wait(nil, true)
 			end
 		end
 	end
 	effect.delete_collision_primitive(-1)
 	frame = 0
 	while frame < 20 do
-		frame = frame + 1
-		vm.wait()
+		frame += step
+		vm.wait(nil, true)
 	end
 end
 

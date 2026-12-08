@@ -21,7 +21,8 @@ function script.on_start()
 	local owner_rotation_x: f32 = 0
 	local owner_rotation_y: f32 = 0
 	local owner_rotation_z: f32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	local owner_id: s32 = 0
 	effect.set_effect_character_motion("発動", -1, 6)
 	owner_id = effect.get_owner_character() or owner_id
@@ -41,8 +42,8 @@ function script.on_start()
 	effect.set_effect_character_position(owner_x, owner_y, owner_z)
 	effect.rotate_effect_character_toward(owner_rotation_x, owner_rotation_y, owner_rotation_z)
 	while frame < 24 do
-		frame = frame + 1
-		vm.wait()
+		frame += step
+		vm.wait(nil, true)
 	end
 	do
 		local out1, out2, out3 = effect.get_scene_character_position(owner_id)
@@ -59,8 +60,8 @@ function script.on_start()
 	effect.set_effect_character_position(owner_x, owner_y, owner_z)
 	effect.rotate_effect_character_toward(owner_rotation_x, owner_rotation_y, owner_rotation_z)
 	while frame < 68 do
-		frame = frame + 1
-		vm.wait()
+		frame += step
+		vm.wait(nil, true)
 	end
 end
 

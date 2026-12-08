@@ -2,6 +2,7 @@
 --- The stream of droplets that Shigu spits from its mouth.
 
 local vm = require("@lib/vm")
+local timing = require("@lib/effect/timing")
 
 --- Launches one spit sprite from a random point around the mouth along a direction.
 local function spawn_spit_sprite(sprite_index: s32, origin_x: f32, origin_y: f32, origin_z: f32, direction_x: f32, direction_y: f32, direction_z: f32)
@@ -99,6 +100,8 @@ function script.on_start()
 	effect.get_script_value(0)
 	value = effect.get_script_value_float(1) or value
 	sprite_cursor = 0
+	local step = vm.step_fraction()
+	local elapsed = 0
 	while true do
 		do
 			local out1, out2, out3 = effect.get_scene_character_frame_position(user_id, "sakana")
@@ -150,44 +153,43 @@ function script.on_start()
 			end
 			index = index + 1
 		end
-		index = 0
-		while index < 2 do
-			value_4 = 0.0
-			value_3 = 0.0
-			value_4 = effect.get_random_number(5.0) or value_4
-			value_3 = effect.get_random_number(6.2831855) or value_3
-			value_4 = vm.f32(value_4 + 12.0)
-			spawn_spit_sprite(
-				sprite_cursor,
-				pos_x,
-				pos_y,
-				pos_z,
-				vm.f32(mouth_direction_x + vm.f32(vm.sin(value_3) * value_4)),
-				mouth_direction_y,
-				vm.f32(mouth_direction_z + vm.f32(vm.cos(value_3) * value_4))
-			)
-			sprite_cursor = sprite_cursor + 1
-			if sprite_cursor >= 600 then
-				sprite_cursor = 0
+		if elapsed % 1 == 0 then
+			index = 0
+			while index < 2 do
+				value_4 = 0.0
+				value_3 = 0.0
+				value_4 = effect.get_random_number(5.0) or value_4
+				value_3 = effect.get_random_number(6.2831855) or value_3
+				value_4 = vm.f32(value_4 + 12.0)
+				spawn_spit_sprite(
+					sprite_cursor,
+					pos_x,
+					pos_y,
+					pos_z,
+					vm.f32(mouth_direction_x + vm.f32(vm.sin(value_3) * value_4)),
+					mouth_direction_y,
+					vm.f32(mouth_direction_z + vm.f32(vm.cos(value_3) * value_4))
+				)
+				sprite_cursor = sprite_cursor + 1
+				if sprite_cursor >= 600 then
+					sprite_cursor = 0
+				end
+				index = index + 1
 			end
-			index = index + 1
 		end
 		state_flag = effect.get_script_value(3) or state_flag
 		if state_flag == 1 then
 			break
 		else
 			effect.get_scene_character_frame_position(user_id, "ef_null")
-			vm.wait()
+			elapsed += step
+			vm.wait(nil, true)
 		end
 	end
 	effect.set_sprite_color_velocity(0, 0.0, 0.0, 0.0, -1.4, 600)
 	effect.set_sprite_velocity(0, 0.0, -0.5, 0.0, 600)
 	effect.set_sprite_scale_velocity(0, -0.01, -0.01, -0.01, 600)
-	index = 0
-	while index < 90 do
-		vm.wait()
-		index = index + 1
-	end
+	timing.wait_frames(90)
 end
 
 --- Slows down the remaining sprites and waits for them to fade out.
@@ -195,9 +197,7 @@ function script.on_finish()
 	effect.set_sprite_color_velocity(0, 0.0, 0.0, 0.0, -0.2, 600)
 	effect.set_sprite_velocity(0, 0.0, 0.0, 0.0, 600)
 	effect.set_sprite_scale_velocity(0, 0.0, 0.0, 0.0, 600)
-	for frame = 0, 89 do
-		vm.wait()
-	end
+	timing.wait_frames(90)
 end
 
 return script

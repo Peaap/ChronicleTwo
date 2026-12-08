@@ -35,7 +35,7 @@ local function fly_toward_position(target_x: f32, target_y: f32, target_z: f32, 
 	local ground_height: f32 = 0
 	local remaining_distance: f32 = 0
 	local height_above_ground: f32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
 	local blocked_result: s32 = 0
 	do
 		local out1, out2, out3 = monster.get_position_3()
@@ -65,15 +65,14 @@ local function fly_toward_position(target_x: f32, target_y: f32, target_z: f32, 
 		step_z = out3 or step_z
 	end
 	do
-		local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, speed)
+		local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, speed * step)
 		step_x = out1 or step_x
 		step_y = out2 or step_y
 		step_z = out3 or step_z
 	end
 	monster.copy_vector(target_x, target_y, target_z)
 	travel_angle = monster.get_angle_to_position(pos_x + step_x, pos_y + step_y, pos_z + step_z) or travel_angle
-	frame = 0
-	while frame < max_frames do
+	for elapsed = 0, math.ceil(max_frames) - step, step do
 		do
 			local out1, out2, out3 = monster.add_vectors(pos_x, pos_y, pos_z, step_x, step_y, step_z)
 			pos_x = out1 or pos_x
@@ -97,8 +96,7 @@ local function fly_toward_position(target_x: f32, target_y: f32, target_z: f32, 
 		end
 		monster.set_position(pos_x, pos_y, pos_z)
 		monster.copy_vector(pos_x, pos_y, pos_z)
-		timer.wait_one_frame()
-		frame = vm.i32(frame + 1)
+		vm.wait(nil, true)
 	end
 	return 0
 end
@@ -116,7 +114,7 @@ local function hover_while_player_transformed(monster_kind: any)
 	end
 	fly_toward_position(pos_x, 25.0, pos_z, 0.875, 10.0, 5.0, 150)
 	while true do
-		timer.wait_one_frame()
+		vm.wait(nil, true)
 		transform_id = monster.get_player_transform_id() or transform_id
 		if transform_id == -1 then
 			break
@@ -190,6 +188,7 @@ end
 
 --- Flies toward the target at a height above the ground until close or blocked.
 local function fly_toward_target(speed: f32, turn_speed: f32, arrival_margin: f32, height_offset: f32, max_frames: s32)
+	local step = vm.step_fraction()
 	local target_x: f32 = 0
 	local target_y: f32 = 0
 	local target_z: f32 = 0
@@ -247,7 +246,7 @@ local function fly_toward_target(speed: f32, turn_speed: f32, arrival_margin: f3
 		step_z = out3 or step_z
 	end
 	do
-		local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, speed)
+		local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, speed * step)
 		step_x = out1 or step_x
 		step_y = out2 or step_y
 		step_z = out3 or step_z
@@ -256,7 +255,7 @@ local function fly_toward_target(speed: f32, turn_speed: f32, arrival_margin: f3
 		local _, out2, _ = monster.get_rotation()
 		facing_angle = out2 or facing_angle
 	end
-	for index = 0, max_frames - 1 do
+	for elapsed = 0, max_frames - step, step do
 		do
 			local out1, out2, out3 = monster.add_vectors(pos_x, pos_y, pos_z, step_x, step_y, step_z)
 			pos_x = out1 or pos_x
@@ -278,7 +277,7 @@ local function fly_toward_target(speed: f32, turn_speed: f32, arrival_margin: f3
 			return
 		end
 		monster.set_position(pos_x, pos_y, pos_z)
-		timer.wait_one_frame()
+		vm.wait(nil, true)
 	end
 end
 
@@ -370,7 +369,7 @@ local function dive_attack()
 		pos_z = out3 or pos_z
 	end
 	monster.set_rotation(0.0, target_angle, 0.0)
-	vm.wait()
+	vm.wait_authored_tick()
 	target_angle = vm.f32(target_angle + vm.f32(3.1415927))
 	if target_angle > vm.f32(3.1415927) then
 		target_angle = vm.f32(target_angle - vm.f32(6.2831855))
@@ -811,7 +810,7 @@ local function fall_to_ground_dying()
 	monster.set_monster_attributes(8, 0)
 	monster.set_motion("ダメージ", -1, 0)
 	while true do
-		timer.wait_one_frame()
+		vm.wait(nil, true)
 		monster.get_position_3()
 		height_above_ground = monster.get_height_above_ground() or height_above_ground
 		if height_above_ground <= 0.0 then
@@ -856,7 +855,7 @@ function script.loop()
 	monster.set_mask_flags(2, 0)
 	monster.set_action_status(0)
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 		rage_hits_left = vm.float_bits(monster.get_rage_hits_left()) or rage_hits_left
 		if rage_hits_left > 0 then
 			horizontal_distance = sense.get_horizontal_target_distance(horizontal_distance)
@@ -882,7 +881,7 @@ function script.on_status_hit()
 	status_ailments = 1
 	while status_ailments ~= 0 do
 		status_ailments = monster.get_status_ailments(40) or status_ailments
-		vm.wait()
+		vm.wait(nil, true)
 	end
 	monster.set_motion("立ち")
 	state.do_nothing()
@@ -931,7 +930,7 @@ function script.on_death()
 	monster.set_monster_attributes(8, 0)
 	monster.set_motion("落下", -1, 0)
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 		monster.get_position_3()
 		height_above_ground = monster.get_height_above_ground() or height_above_ground
 		if height_above_ground <= 0.0 then
@@ -942,7 +941,7 @@ function script.on_death()
 	motion.wait_until_finished()
 	monster.spawn_death_effects()
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 	death.play_death_effects_forever()
 end
@@ -951,7 +950,7 @@ end
 function script.on_caught()
 	monster.set_motion("じたばた", -1, 4)
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 

@@ -547,7 +547,7 @@ function palm_brinks_shop_house.play_corridor_departure_scene(se_id: s32)
 	local current_projection: f32 = 0
 	event.set_camera_sequence_position(-120.59, 12.3, -121.56)
 	event.set_camera_sequence_look_at(-121.3, 14.64, -178.67)
-	event.get_event_projection(projection)
+	projection = event.get_event_projection() or projection
 	event.set_event_projection(478.9)
 	event.set_character_active(1, 0)
 	event.set_object_sequence_position(0, -128.93, -12.49, -206.0)
@@ -589,14 +589,12 @@ function palm_brinks_shop_house.play_corridor_departure_scene(se_id: s32)
 	projection_range = vm.f32(132.00003)
 	frame_count = 120.0
 	projection_step = vm.f32(vm.fdiv(projection_range, frame_count))
-	while true do
-		current_projection = vm.f32(vm.f32(478.9) + vm.f32(projection_step * frame_index))
+	local step = vm.step_fraction()
+	while frame_index < frame_count + 1.0 do
+		current_projection = vm.f32(vm.f32(478.9) + vm.f32(projection_step * math.min(frame_index, frame_count)))
 		event.set_event_projection(current_projection)
-		vm.wait(4)
-		frame_index = vm.f32(frame_index + 1.0)
-		if frame_index > frame_count then
-			break
-		end
+		vm.wait(4, true)
+		frame_index += step
 	end
 	event.set_event_projection(projection)
 end
@@ -684,15 +682,13 @@ function palm_brinks_shop_house.play_corridor_exit_scene(se_id: s32)
 	frame_count = 150.0
 	frame_index = 1.0
 	projection_step = vm.f32(vm.fdiv(vm.f32(107.00003), frame_count))
-	while true do
-		current_projection = vm.f32(projection_step * frame_index)
+	local step = vm.step_fraction()
+	while frame_index < frame_count + 1.0 do
+		current_projection = vm.f32(projection_step * math.min(frame_index, frame_count))
 		current_projection = vm.f32(vm.f32(417.9) + current_projection)
 		event.set_event_projection(current_projection)
-		vm.wait(7)
-		frame_index = vm.f32(frame_index + 1.0)
-		if frame_index > frame_count then
-			break
-		end
+		vm.wait(7, true)
+		frame_index += step
 	end
 	object.wait_until_done(0)
 	object.wait_until_done(1)
@@ -1161,7 +1157,7 @@ function palm_brinks_shop_house.show_voiced_message(message_id: s32, character_s
 		if open_state == 0 then
 			break
 		else
-			vm.wait(1)
+			vm.wait(1, true)
 		end
 	end
 	event.ready_voice_stream(1)
@@ -1170,7 +1166,7 @@ function palm_brinks_shop_house.show_voiced_message(message_id: s32, character_s
 		if ready_state == 0 then
 			break
 		else
-			vm.wait(2)
+			vm.wait(2, true)
 		end
 	end
 	event.open_message_window_2(0, message_id)

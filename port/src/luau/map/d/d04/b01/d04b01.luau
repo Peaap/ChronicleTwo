@@ -672,8 +672,10 @@ local function play_boss_introduction_scene()
 		event.set_object_sequence_motion(2, "演奏1", 4)
 		event.move_object_sequence_eased(2, 600.0, 900.0, 850.0, 60, 2, 0.5)
 		event.move_object_sequence_eased(3, 600.0, 900.0, 850.0, 60, 2, 0.5)
-		vertical_speed = 0.0
+		local field_step = vm.step_fraction()
 		vertical_acceleration = vm.f32(-0.35)
+		local recovery_acceleration = vm.f32(-vertical_acceleration * vm.f32(2.2))
+		local previous_drop = 0.0
 		i = 0
 		while i < 70 do
 			do
@@ -682,17 +684,19 @@ local function play_boss_introduction_scene()
 				y = out2 or y
 				z = out3 or z
 			end
-			y = vm.f32(y + vertical_speed)
-			if i < 50 then
-				vertical_speed = vm.f32(vertical_speed + vertical_acceleration)
-			else
-				vertical_speed = vm.f32(vertical_speed - vm.f32(vertical_acceleration * vm.f32(2.2)))
-			end
+			-- Only apply this field's change in the authored fall on top of the object sequence.
+			local sample = math.min(i + 1.0, 70.0)
+			local fall = math.min(sample, 50.0)
+			local recovery = sample - fall
+			local drop = vertical_acceleration * (fall * (fall - 1.0) * 0.5 + fall * recovery)
+			drop += recovery_acceleration * recovery * (recovery - 1.0) * 0.5
+			y = vm.f32(y + vm.f32(drop - previous_drop))
+			previous_drop = drop
 			event.set_object_handle_position(2, x, y, z)
 			event.set_object_handle_position(3, x, y, z)
-			i = i + 1
+			i += field_step
 			step = 14
-			vm.wait(14)
+			vm.wait(14, true)
 		end
 		event.play_sound_effect(sound_effect_bank, 5)
 		event.set_event_sprite_draw_pass(0, 1)
@@ -2989,8 +2993,8 @@ local function converse_with_villager(villager_slot: s32)
 		villager_step_yaw = calc.interpolate(0.0, villager_turn, turn_step, turn_step_total)
 		villager_step_yaw = vm.f32(villager_step_yaw + villager_yaw)
 		event.set_character_rotation(villager_slot, 0.0, villager_step_yaw, 0.0)
-		turn_step = vm.f32(turn_step + 1.0)
-		vm.wait(1)
+		turn_step = turn_step + vm.step_fraction()
+		vm.wait(1, true)
 	end
 	event.set_character_rotation(player_slot, 0.0, player_target_yaw, 0.0)
 	event.set_character_motion(player_slot, "立ち")

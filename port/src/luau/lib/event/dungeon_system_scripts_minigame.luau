@@ -5,6 +5,7 @@ local vm = require("@lib/vm")
 local dungeon_system_scripts = vm.module("@lib/event/dungeon_system_scripts")
 local dungeon_system_scripts_message = vm.module("@lib/event/dungeon_system_scripts_message")
 local map = vm.module("@lib/event/map")
+local minigame = vm.module("@lib/event/minigame")
 local visual_effect = vm.module("@lib/event/visual_effect")
 local wait = vm.module("@lib/event/wait")
 
@@ -54,6 +55,7 @@ function dungeon_system_scripts_minigame.draw_shot_guide(yaw: f32, pitch_degrees
 	if minimap_value == 0 then
 		event.set_event_sprite_type(31, 0)
 		event.set_event_sprite_texture_rect(31, 308, 146, 204, 30)
+		event.set_event_sprite_label(31, "spheda_map_help")
 		event.set_event_sprite_draw_pass(31, 1)
 		event.set_event_sprite_size(31, 204, 30)
 		event.set_event_sprite_position(31, 120, 30)
@@ -392,6 +394,7 @@ function dungeon_system_scripts_minigame.run_aim_phase(aim_angle: f32, pitch_deg
 	local current_y: f32 = 0
 	local current_z: f32 = 0
 	local resume_step: number = 0
+	local step = vm.step_fraction()
 	return vm.guard(function()
 		idle_timer = 60
 		ready_pose_timer = 76
@@ -407,7 +410,7 @@ function dungeon_system_scripts_minigame.run_aim_phase(aim_angle: f32, pitch_deg
 		event.set_follow_camera_following(1)
 		event.set_camera_control_enabled(1)
 		event.set_camera_rotation_cancel_mask(43)
-		event.set_camera_speed(6.0)
+		event.set_camera_speed(minigame.sphida_camera_speed(6.0, step))
 		event.set_follow_camera_offset(0.0, 0.0, 0.0)
 		event.set_follow_camera_target(start_x, start_y + 20.0, start_z)
 		event.set_follow_camera_height(0.0)
@@ -438,10 +441,10 @@ function dungeon_system_scripts_minigame.run_aim_phase(aim_angle: f32, pitch_deg
 						current_y,
 						current_z,
 						vm.f32(rotation_y + vm.f32(1.5707964)),
-						vm.f32(vm.f32(rotation_y - vm.f32(stick_x / 32.0)) + vm.f32(1.5707964))
+						vm.f32(vm.f32(rotation_y - vm.f32(stick_x / 32.0 * step)) + vm.f32(1.5707964))
 					) == 1
 				then
-					rotation_y = vm.f32(rotation_y - vm.f32(stick_x / 32.0))
+					rotation_y = vm.f32(rotation_y - vm.f32(stick_x / 32.0 * step))
 				else
 					stick_x = 0.0
 				end
@@ -459,12 +462,12 @@ function dungeon_system_scripts_minigame.run_aim_phase(aim_angle: f32, pitch_deg
 				elseif ready_pose_timer <= 0 then
 					event.set_character_motion(0, "かまえ")
 				else
-					ready_pose_timer = ready_pose_timer - 1
+					ready_pose_timer = ready_pose_timer - step
 				end
-				idle_timer = idle_timer - 1
+				idle_timer = idle_timer - step
 			end
 			new_pitch = pitch_degrees
-			new_pitch = vm.f32(new_pitch + stick_y)
+			new_pitch = vm.f32(new_pitch + stick_y * step)
 			if new_pitch <= 5.0 then
 				new_pitch = 5.0
 			end
@@ -489,12 +492,16 @@ function dungeon_system_scripts_minigame.run_aim_phase(aim_angle: f32, pitch_deg
 				break
 			else
 				resume_step = 1
-				vm.wait(1)
+				vm.wait(1, true)
 			end
 		end
 		visual_effect.hide_all_sprites()
 		resume_step = 2
-		vm.wait(2)
+		local settle = 1.0
+		while settle > 0.0 do
+			vm.wait(2, true)
+			settle -= step
+		end
 		return result, aim_angle, pitch_degrees
 	end, function(received: { any })
 		if resume_step <= 2 then
@@ -543,7 +550,7 @@ function dungeon_system_scripts_minigame.run_shot_power_gauge(power: f32, unused
 			if dungeon_system_scripts.get_pressed_buttons(32) ~= 0 then
 				event.advance_sphida_power_gauge()
 				resume_step = 1
-				vm.wait(1)
+				vm.wait(1, true)
 				gauge_result = event.get_sphida_power_gauge_result() or gauge_result
 				if marker_slot == 0 or gauge_result ~= -10 then
 					event.play_sound_effect(sound_effect_id, 0)
@@ -569,7 +576,7 @@ function dungeon_system_scripts_minigame.run_shot_power_gauge(power: f32, unused
 				end
 			else
 				resume_step = 2
-				vm.wait(2)
+				vm.wait(2, true)
 			end
 			gauge_result = event.get_sphida_power_gauge_result() or gauge_result
 		end

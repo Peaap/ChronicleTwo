@@ -279,15 +279,17 @@ function cutscene.face_each_other(character_slot: s32, other_slot: any, set_came
 	end
 	frame = 0.0
 	frame_count = vm.f32(calc.max(calc.absolute(turn_angle), calc.absolute(other_turn_angle)) * 8.0)
-	while frame < frame_count do
-		blended_rotation = calc.interpolate(0.0, turn_angle, frame, frame_count)
+	local elapsed = vm.step_fraction()
+	while frame < math.ceil(frame_count) do
+		local sample = math.min(frame, frame_count)
+		blended_rotation = calc.interpolate(0.0, turn_angle, sample, frame_count)
 		blended_rotation = vm.f32(blended_rotation + start_rotation)
 		event.set_character_rotation(character_slot, 0.0, blended_rotation, 0.0)
-		other_blended_rotation = calc.interpolate(0.0, other_turn_angle, frame, frame_count)
+		other_blended_rotation = calc.interpolate(0.0, other_turn_angle, sample, frame_count)
 		other_blended_rotation = vm.f32(other_blended_rotation + other_start_rotation)
 		event.set_character_rotation(other_slot, 0.0, other_blended_rotation, 0.0)
-		frame = vm.f32(frame + 1.0)
-		vm.wait(1)
+		frame += elapsed
+		vm.wait(1, true)
 	end
 	event.set_character_rotation(character_slot, 0.0, angle_to_other, 0.0)
 	event.set_character_motion(character_slot, "立ち")
@@ -378,15 +380,17 @@ function cutscene.face_each_other_with_camera_flag(first_character: s32, second_
 	end
 	step = 0.0
 	step_count = vm.f32(calc.max(calc.absolute(first_delta), calc.absolute(second_delta)) * 8.0)
-	while step < step_count do
-		first_step_rotation = calc.interpolate(0.0, first_delta, step, step_count)
+	local elapsed = vm.step_fraction()
+	while step < math.ceil(step_count) do
+		local sample = math.min(step, step_count)
+		first_step_rotation = calc.interpolate(0.0, first_delta, sample, step_count)
 		first_step_rotation = vm.f32(first_step_rotation + first_start_angle)
 		event.set_character_rotation(first_character, 0.0, first_step_rotation, 0.0)
-		second_step_rotation = calc.interpolate(0.0, second_delta, step, step_count)
+		second_step_rotation = calc.interpolate(0.0, second_delta, sample, step_count)
 		second_step_rotation = vm.f32(second_step_rotation + second_start_angle)
 		event.set_character_rotation(second_character, 0.0, second_step_rotation, 0.0)
-		step = vm.f32(step + 1.0)
-		vm.wait(1)
+		step += elapsed
+		vm.wait(1, true)
 	end
 	event.set_character_rotation(first_character, 0.0, first_look_angle, 0.0)
 	event.set_character_motion(first_character, "立ち")

@@ -34,7 +34,8 @@ function script.on_start()
 	local acceleration: f32 = 0
 	local homing_weight: f32 = 0
 	local steer_angle: f32 = 0
-	local frame: s32 = 0
+	local frame = 0
+	local step = vm.step_fraction()
 	local owner_id: s32 = 0
 	local is_released: s32 = 0
 	local tracks_player: s32 = 0
@@ -63,6 +64,10 @@ function script.on_start()
 	tracks_player = effect.get_script_value(4) or tracks_player
 	homing_weight = effect.get_script_value_float(5) or homing_weight
 	steer_angle = effect.get_script_value_float(6) or steer_angle
+	local steering_weight = homing_weight
+	if step < 1.0 and homing_weight >= 0.0 and homing_weight <= 1.0 then
+		steering_weight = 1.0 - (1.0 - homing_weight) ^ step
+	end
 	owner_id = effect.get_owner_character() or owner_id
 	effect.set_effect_character_motion("発射前", 4)
 	effect.set_effect_character_visible(1, 1, 0.5)
@@ -85,7 +90,7 @@ function script.on_start()
 		if is_released ~= 0 then
 			break
 		else
-			vm.wait()
+			vm.wait(nil, true)
 		end
 	end
 	effect.create_collision_primitive("通常攻撃")
@@ -116,7 +121,7 @@ function script.on_start()
 	has_hit = 0
 	frame = 0
 	while frame < 9 do
-		speed = vm.f32(speed + acceleration)
+		speed = vm.f32(speed + acceleration * step)
 		do
 			local out1, out2, out3 = effect.copy_vector(direction_x, direction_y, direction_z)
 			step_x = out1 or step_x
@@ -124,7 +129,7 @@ function script.on_start()
 			step_z = out3 or step_z
 		end
 		do
-			local out1, out2, out3 = effect.scale_vector(step_x, step_y, step_z, speed)
+			local out1, out2, out3 = effect.scale_vector(step_x, step_y, step_z, (speed + acceleration * (1.0 - step) * 0.5) * step)
 			step_x = out1 or step_x
 			step_y = out2 or step_y
 			step_z = out3 or step_z
@@ -156,8 +161,8 @@ function script.on_start()
 					previous_y = out2 or previous_y
 					previous_z = out3 or previous_z
 				end
-				vm.wait()
-				frame = frame + 1
+				vm.wait(nil, true)
+				frame = frame + step
 			end
 		end
 	end
@@ -198,7 +203,7 @@ function script.on_start()
 		heading_z = vm.f32(vm.f32(to_target_x * -vm.sin(steer_angle)) + vm.f32(to_target_z * vm.cos(steer_angle)))
 		frame = 0
 		while frame < 60 do
-			speed = vm.f32(speed + acceleration)
+			speed = vm.f32(speed + acceleration * step)
 			if tracks_player ~= 0 then
 				do
 					local out1, out2, out3 = effect.get_scene_character_position(0)
@@ -217,13 +222,13 @@ function script.on_start()
 				to_target_z = out3 or to_target_z
 			end
 			do
-				local out1, out2, out3 = effect.scale_vector(to_target_x, to_target_y, to_target_z, homing_weight)
+				local out1, out2, out3 = effect.scale_vector(to_target_x, to_target_y, to_target_z, steering_weight)
 				to_target_x = out1 or to_target_x
 				to_target_y = out2 or to_target_y
 				to_target_z = out3 or to_target_z
 			end
 			do
-				local out1, out2, out3 = effect.scale_vector(heading_x, heading_y, heading_z, 1.0 - homing_weight)
+				local out1, out2, out3 = effect.scale_vector(heading_x, heading_y, heading_z, 1.0 - steering_weight)
 				heading_x = out1 or heading_x
 				heading_y = out2 or heading_y
 				heading_z = out3 or heading_z
@@ -247,7 +252,7 @@ function script.on_start()
 				step_z = out3 or step_z
 			end
 			do
-				local out1, out2, out3 = effect.scale_vector(step_x, step_y, step_z, speed)
+				local out1, out2, out3 = effect.scale_vector(step_x, step_y, step_z, (speed + acceleration * (1.0 - step) * 0.5) * step)
 				step_x = out1 or step_x
 				step_y = out2 or step_y
 				step_z = out3 or step_z
@@ -294,16 +299,16 @@ function script.on_start()
 				previous_y = out2 or previous_y
 				previous_z = out3 or previous_z
 			end
-			vm.wait()
-			frame = frame + 1
+			vm.wait(nil, true)
+			frame = frame + step
 		end
 	end
 	effect.delete_collision_primitive(-1)
 	frame = 0
 	effect.set_effect_character_visible(0, 1, -3.0)
 	while frame < 15 do
-		vm.wait()
-		frame = frame + 1
+		vm.wait(nil, true)
+		frame = frame + step
 	end
 	effect.set_effect_character_visible(0, 0)
 end

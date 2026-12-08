@@ -129,8 +129,8 @@ local function animate_voiced_message(window_number: s32, frame_limit: s32, clos
 		if previous_loudness == 1 and loud == 0 then
 			event.trigger_mouth_texture_animation(0)
 		end
-		vm.wait(1)
-		frame_count = vm.i32(frame_count + 1)
+		vm.wait(1, true)
+		frame_count = frame_count + vm.step_fraction()
 		if frame_limit ~= -1 then
 			if frame_limit <= frame_count then
 				is_running = 0
@@ -162,7 +162,7 @@ local function play_voiced_message(voice_number: s32, duration: s32)
 		if stream_open_state == 0 then
 			break
 		else
-			vm.wait(1)
+			vm.wait(1, true)
 		end
 	end
 	event.ready_voice_stream(1)
@@ -171,7 +171,7 @@ local function play_voiced_message(voice_number: s32, duration: s32)
 		if stream_open_state_2 == 0 then
 			break
 		else
-			vm.wait(2)
+			vm.wait(2, true)
 		end
 	end
 	event.open_message_window_2(0, voice_number)
@@ -193,7 +193,7 @@ local function play_voiced_message_closing_early(voice_number: s32, frame_limit:
 		if stream_open_state == 0 then
 			break
 		else
-			vm.wait(1)
+			vm.wait(1, true)
 		end
 	end
 	event.ready_voice_stream(1)
@@ -202,7 +202,7 @@ local function play_voiced_message_closing_early(voice_number: s32, frame_limit:
 		if stream_open_state_2 == 0 then
 			break
 		else
-			vm.wait(2)
+			vm.wait(2, true)
 		end
 	end
 	event.open_message_window_2(0, voice_number)

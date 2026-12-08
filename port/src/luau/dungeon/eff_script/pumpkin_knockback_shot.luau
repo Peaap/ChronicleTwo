@@ -30,7 +30,8 @@ function script.on_start()
 	local previous_x: f32 = 0
 	local previous_y: f32 = 0
 	local previous_z: f32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	local damage: s32 = 0
 	local forward_distance: f32 = 0
 	local arc_height: f32 = 0
@@ -87,9 +88,11 @@ function script.on_start()
 	effect.set_collision_primitive_damage(damage)
 	frame = 0
 	while frame < 60 do
-		forward_distance = vm.f32(vm.f32(1.5 * vm.cos(0.0)) * frame)
+		-- Split each authored displacement across native updates.
+		local authored_frame = math.floor(frame)
+		forward_distance = vm.f32(vm.f32(1.5 * vm.cos(0.0)) * authored_frame)
 		arc_height = vm.f32(
-			vm.f32(vm.f32(1.5 * vm.sin(0.0)) * frame) - vm.f32(vm.f32(vm.f32(vm.f32(0.025) * frame) * frame) / 2)
+			vm.f32(vm.f32(1.5 * vm.sin(0.0)) * authored_frame) - vm.f32(vm.f32(vm.f32(vm.f32(0.025) * authored_frame) * authored_frame) / 2)
 		)
 		do
 			local out1, out2, out3 = effect.copy_vector(direction_x, direction_y, direction_z)
@@ -117,7 +120,7 @@ function script.on_start()
 			previous_z = out3 or previous_z
 		end
 		do
-			local out1, out2, out3 = effect.add_vectors(projectile_x, projectile_y, projectile_z, velocity_x, velocity_y, velocity_z)
+			local out1, out2, out3 = effect.add_vectors(projectile_x, projectile_y, projectile_z, velocity_x * step, velocity_y * step, velocity_z * step)
 			projectile_x = out1 or projectile_x
 			projectile_y = out2 or projectile_y
 			projectile_z = out3 or projectile_z
@@ -171,8 +174,8 @@ function script.on_start()
 				effect.set_effect_second_work_vector(rotation_x, rotation_y, rotation_z)
 				break
 			else
-				vm.wait()
-				frame = frame + 1
+				vm.wait(nil, true)
+				frame += step
 			end
 		end
 	end

@@ -39,7 +39,8 @@ function script.on_start()
 	local cos_elevation: f32 = 0
 	local sin_elevation: f32 = 0
 	local work_vect2_x: f32 = 0
-	local frame: f32 = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	local work_vect2_y: f32 = 0
 	local work_vect2_z: f32 = 0
 	local value: f32 = 0
@@ -113,9 +114,9 @@ function script.on_start()
 		vector_y = out2 or vector_y
 		vector_z = out3 or vector_z
 	end
-	while frame < vm.f32(15.0 + work_vect2_x) do
+	while frame < math.ceil(vm.f32(15.0 + work_vect2_x)) do
 		do
-			local out1, out2, out3 = effect.add_vectors(position_x, position_y, position_z, velocity_x, velocity_y, velocity_z)
+			local out1, out2, out3 = effect.add_vectors(position_x, position_y, position_z, velocity_x * step, velocity_y * step, velocity_z * step)
 			position_x = out1 or position_x
 			position_y = out2 or position_y
 			position_z = out3 or position_z
@@ -128,10 +129,14 @@ function script.on_start()
 		end
 		effect.set_effect_character_position(position_x, position_y, position_z)
 		effect.rotate_effect_character_toward(pitch, yaw, roll)
-		if frame > 1.0 then
+		if frame + step >= 3 and (frame + step) % 1 == 0 then
 			effect.create_effect_1("Ｍギル火の粉")
 			effect.set_effect_first_work_vector(position_x, position_y, position_z)
-			effect.set_effect_second_work_vector(vector_x, vector_y, vector_z)
+			effect.set_effect_second_work_vector(
+				vector_x - velocity_x * (1.0 - step),
+				vector_y - velocity_y * (1.0 - step),
+				vector_z - velocity_z * (1.0 - step)
+			)
 		end
 		do
 			local out1, out2, out3 = effect.copy_vector(position_x, position_y, position_z)
@@ -139,8 +144,8 @@ function script.on_start()
 			vector_y = out2 or vector_y
 			vector_z = out3 or vector_z
 		end
-		vm.wait()
-		frame = vm.f32(frame + 1.0)
+		vm.wait(nil, true)
+		frame += step
 	end
 	value_3 = effect.get_script_value(0) or value_3
 	effect.create_collision_primitive("Ｍギル火柱１")
@@ -201,7 +206,7 @@ function script.on_start()
 	frame = 0
 	while frame < 60.0 do
 		do
-			local out1, out2, out3 = effect.add_vectors(position_x, position_y, position_z, velocity_x, velocity_y, velocity_z)
+			local out1, out2, out3 = effect.add_vectors(position_x, position_y, position_z, velocity_x * step, velocity_y * step, velocity_z * step)
 			position_x = out1 or position_x
 			position_y = out2 or position_y
 			position_z = out3 or position_z
@@ -215,7 +220,6 @@ function script.on_start()
 			hit_result = out4 or hit_result
 		end
 		if hit_result >= 0 then
-			effect.delete_collision_primitive(-1)
 			effect.create_effect_1("Ｍギル火柱１")
 			effect.set_effect_first_work_vector(hit_x, hit_y, hit_z)
 			effect.set_effect_second_work_vector(pitch, yaw, roll)
@@ -231,18 +235,24 @@ function script.on_start()
 			end
 			effect.set_effect_character_position(position_x, position_y, position_z)
 			effect.rotate_effect_character_toward(pitch, yaw, roll)
-			effect.set_collision_primitive_shape(velocity_x, velocity_y, velocity_z, value)
-			effect.create_effect_1("Ｍギル火の粉")
-			effect.set_effect_first_work_vector(position_x, position_y, position_z)
-			effect.set_effect_second_work_vector(vector_x, vector_y, vector_z)
+			effect.set_collision_primitive_shape(position_x, position_y, position_z, value)
+			if (frame + step) % 1 == 0 then
+				effect.create_effect_1("Ｍギル火の粉")
+				effect.set_effect_first_work_vector(position_x, position_y, position_z)
+				effect.set_effect_second_work_vector(
+					vector_x - velocity_x * (1.0 - step),
+					vector_y - velocity_y * (1.0 - step),
+					vector_z - velocity_z * (1.0 - step)
+				)
+			end
 			do
 				local out1, out2, out3 = effect.copy_vector(position_x, position_y, position_z)
 				vector_x = out1 or vector_x
 				vector_y = out2 or vector_y
 				vector_z = out3 or vector_z
 			end
-			vm.wait()
-			frame = vm.f32(frame + 1.0)
+			vm.wait(nil, true)
+			frame += step
 		end
 	end
 	effect.delete_collision_primitive(-1)

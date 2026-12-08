@@ -147,7 +147,7 @@ function state.lock_and_face_target_variant()
 	monster.call_command(72) -- retail: the handler rejects 0 arguments
 	movement.hold_current_facing_variant()
 	movement.face_target_instantly_variant()
-	vm.wait()
+	vm.wait_authored_tick()
 end
 
 --- Locks the monster's masks, resets its motion, halts its turning and stops it moving.
@@ -324,7 +324,7 @@ end
 function state.wait_until_alive()
 	local life: s32 = 0
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 		life = monster.get_life_int() or life
 		if life ~= 0 then
 			return

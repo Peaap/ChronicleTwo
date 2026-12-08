@@ -53,6 +53,7 @@ function moon_flower_palace_field.confirm_and_walk_forward()
 			event.turn_object_sequence_toward(0, target_x, target_y, target_z, 10)
 			event.set_object_sequence_motion(0, "歩き")
 			i = 0
+			local camera_step = vm.step_fraction()
 			while i < 30 do
 				do
 					local out1, out2, out3 = event.get_character_position(0)
@@ -62,9 +63,9 @@ function moon_flower_palace_field.confirm_and_walk_forward()
 				end
 				y = vm.f32(y + 30.0)
 				event.set_camera_look_at(x, y, z)
-				i = i + 1
+				i += camera_step
 				checkpoint = 3
-				vm.wait(3)
+				vm.wait(3, true)
 			end
 		end
 		return 0
@@ -363,13 +364,14 @@ function moon_flower_palace_field.play_red_time_gate_departure()
 	end_angle = event.get_arc_tangent(379.87, -334.77) or end_angle
 	radius = event.get_distance_between(-1909.39, 0.0, 395.66, -1989.26, 0.0, 580.43) or radius
 	frame = 0
+	local step = vm.step_fraction()
 	while frame < 180 do
 		angle = calc.interpolate(start_angle, end_angle, frame, 180)
 		offset_x = vm.f32(vm.sin(angle) * radius)
 		offset_z = vm.f32(vm.cos(angle) * radius)
 		event.set_camera_sequence_look_at(offset_x - vm.f32(1989.26), 98.92, offset_z + vm.f32(580.43))
-		frame = frame + 1
-		vm.wait(2)
+		frame += step
+		vm.wait(2, true)
 	end
 	event.set_time_of_day(0.0)
 	event.set_time_of_day_advancing(0)
@@ -387,14 +389,15 @@ function moon_flower_palace_field.play_red_time_gate_departure()
 	look_y_acceleration, look_y_velocity = moon_flower_palace_field.solve_ease_in_motion(vm.f32(vm.f32(330.93) - look_y), 1.8359375, 360, look_y_acceleration, look_y_velocity)
 	frame = 0
 	while frame < 360 do
-		camera_z = vm.f32(camera_z + camera_z_velocity)
-		camera_z_velocity = vm.f32(camera_z_velocity + camera_z_acceleration)
-		event.set_camera_sequence_position(0.0, 18.37, camera_z)
-		look_y = vm.f32(look_y + look_y_velocity)
-		look_y_velocity = vm.f32(look_y_velocity + look_y_acceleration)
-		event.set_camera_sequence_look_at(0.0, look_y, -316.49)
-		frame = frame + 1
-		vm.wait(3)
+		-- The authored loop emits its first integrated sample immediately.
+		local sample = math.min(frame + 1.0, 360.0)
+		local acceleration_weight = sample * (sample - 1.0) * 0.5
+		local z = vm.f32(camera_z + camera_z_velocity * sample + camera_z_acceleration * acceleration_weight)
+		event.set_camera_sequence_position(0.0, 18.37, z)
+		local y = vm.f32(look_y + look_y_velocity * sample + look_y_acceleration * acceleration_weight)
+		event.set_camera_sequence_look_at(0.0, y, -316.49)
+		frame += step
+		vm.wait(3, true)
 	end
 	wait.frames(300)
 	event.delete_character_extension_packs(0)

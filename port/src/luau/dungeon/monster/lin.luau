@@ -94,14 +94,14 @@ end
 --- Requests the event script that plays when a monster is very close.
 local function request_close_monster_event()
 	monster.request_event_script(520)
-	vm.wait()
+	vm.wait_authored_tick()
 end
 
 --- Waits until the rotation is within a tolerance of an angle.
 local function wait_until_facing(target_angle: f32, tolerance: f32)
 	local rotation_y: f32 = 0
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 		do
 			local _, out2, _ = monster.get_rotation()
 			rotation_y = out2 or rotation_y
@@ -152,7 +152,7 @@ local function perform_reaction()
 	end
 	if reaction == 5 then
 		monster.set_motion("驚く", -1, 2)
-		vm.wait()
+		vm.wait_authored_tick()
 		motion.wait_until_ended()
 	end
 	if reaction == 6 then
@@ -194,9 +194,11 @@ function script.loop()
 	monster.set_motion("おびえ立ち")
 	while true do
 		update_situation_flags()
-		choose_reaction()
-		perform_reaction()
-		vm.wait()
+		if vm.authored_tick_due() then
+			choose_reaction()
+			perform_reaction()
+		end
+		vm.wait(nil, true)
 	end
 end
 
@@ -227,7 +229,7 @@ function script.on_death()
 	motion.wait_until_finished()
 	monster.spawn_death_effects()
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 

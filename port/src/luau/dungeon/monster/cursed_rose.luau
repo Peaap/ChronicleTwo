@@ -27,7 +27,7 @@ end
 --- Spits poison at the player, waits for the player to be in range or fidgets.
 local function act_at_long_range()
 	local roll: s32 = 0
-	vm.wait()
+	vm.wait_authored_tick()
 	roll = monster.get_random(100) or roll
 	if roll < 50 then
 		monster.set_motion("立ち", -1, 0)
@@ -51,7 +51,7 @@ end
 --- Spits poison at the player, strikes or fidgets at medium range.
 local function act_at_mid_range()
 	local roll: s32 = 0
-	vm.wait()
+	vm.wait_authored_tick()
 	roll = monster.get_random(100) or roll
 	if roll < 50 then
 		monster.set_motion("立ち", -1, 0)
@@ -104,16 +104,16 @@ local function fight_in_range()
 	local priority: s32 = 0
 	local rage_hits_left: s32 = 0
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 		behavior.try_face_transformed_player_plain_speed_4()
 		target_distance = monster.get_target_distance() or target_distance
 		if target_distance > 280.0 then
-			vm.wait()
+			vm.wait(nil, true)
 			return
 		end
 		rage_hits_left = vm.float_bits(monster.get_rage_hits_left()) or rage_hits_left
 		if rage_hits_left == 0 then
-			vm.wait()
+			vm.wait(nil, true)
 			return
 		end
 		priority = monster.get_priority() or priority
@@ -128,7 +128,7 @@ local function fight_in_range()
 		else
 			act_at_close_range()
 		end
-		vm.wait()
+		vm.wait_authored_tick()
 	end
 end
 
@@ -139,10 +139,10 @@ local function fight_while_enraged()
 	local roll: s32 = 0
 	local strike_target_distance: f32 = 0
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 		target_distance = monster.get_target_distance() or target_distance
 		if target_distance > 280.0 then
-			vm.wait()
+			vm.wait(nil, true)
 			return
 		end
 		priority = monster.get_priority() or priority
@@ -215,7 +215,7 @@ function script.loop()
 	monster.set_action_status(0)
 	monster.set_monster_attributes(128, 1)
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 		rage_hits_left = vm.float_bits(monster.get_rage_hits_left()) or rage_hits_left
 		if rage_hits_left > 0 then
 			behavior.try_face_transformed_player_plain_speed_4()
@@ -237,7 +237,7 @@ function script.on_status_hit()
 	status_ailments = 1
 	while status_ailments ~= 0 do
 		status_ailments = monster.get_status_ailments(40) or status_ailments
-		vm.wait()
+		vm.wait(nil, true)
 	end
 	monster.set_motion("立ち")
 	state.do_nothing()

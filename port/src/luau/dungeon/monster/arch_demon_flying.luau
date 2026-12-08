@@ -162,54 +162,41 @@ local function update_phase_change()
 	end
 end
 
---- Tints the model for a short flash after each phase change and applies the matching texture at the end.
+--- Samples the authored phase flash at the current simulation time.
+local flash_intensity = { 140, 128, 160, 140, 160, 128, 140, 128 }
+
+local function flash_colour_at(frame: number): number
+	return flash_intensity[math.min(math.floor(frame / 2) + 1, #flash_intensity)]
+end
+
 local function flash_model_colour()
-	local flash_frame: s32 = 0
-	local phase_changed: s32 = 0
-	local phase: s32 = 0
-	phase_changed = monster.get_variable(13) or phase_changed
-	if phase_changed ~= 0 then
-		monster.set_variable(14, 0)
+	if (monster.get_variable(13) or 0) ~= 0 then
+		monster.set_variable_float(14, 0)
 		monster.set_variable(13, 0)
-	else
+	end
+
+	local frame = monster.get_variable_float(14) or 15
+	if frame >= 15 then
 		monster.set_model_lighting(1)
+		return
 	end
-	flash_frame = monster.get_variable(14) or flash_frame
-	if flash_frame < 15 then
-		monster.set_model_lighting(0)
-		phase = monster.get_variable(3) or phase
-		if phase == 1 then
-			if vm.imod(flash_frame, 2) == 0 then
-				monster.set_model_color(128.0, 128.0, 148.0, 128.0)
-			end
-			if vm.imod(flash_frame, 4) == 0 then
-				monster.set_model_color(160.0, 160.0, 180.0, 160.0)
-			end
-			if vm.imod(flash_frame, 6) == 0 then
-				monster.set_model_color(140.0, 140.0, 160.0, 140.0)
-			end
-		else
-			if vm.imod(flash_frame, 2) == 0 then
-				monster.set_model_color(148.0, 128.0, 128.0, 128.0)
-			end
-			if vm.imod(flash_frame, 4) == 0 then
-				monster.set_model_color(180.0, 160.0, 160.0, 160.0)
-			end
-			if vm.imod(flash_frame, 6) == 0 then
-				monster.set_model_color(160.0, 140.0, 140.0, 140.0)
-			end
-		end
-		if flash_frame == 14 then
-			if phase == 1 then
-				monster.set_invulnerable_time(0)
-				monster.apply_reserved_image(1)
-			else
-				monster.set_invulnerable_time(9999)
-				monster.apply_reserved_image(0)
-			end
-		end
-		monster.set_variable(14, flash_frame + 1)
+
+	local step = vm.step_fraction()
+	local whole = math.floor(frame)
+	local colour = flash_colour_at(whole)
+	colour += (flash_colour_at(whole + 1) - colour) * (frame - whole)
+	local vulnerable = (monster.get_variable(3) or 0) == 1
+	monster.set_model_lighting(0)
+	if vulnerable then
+		monster.set_model_color(colour, colour, colour + 20, colour)
+	else
+		monster.set_model_color(colour + 20, colour, colour, colour)
 	end
+	if frame >= 14 and frame - step < 14 then
+		monster.set_invulnerable_time(if vulnerable then 0 else 9999)
+		monster.apply_reserved_image(if vulnerable then 1 else 0)
+	end
+	monster.set_variable_float(14, frame + step)
 end
 
 --- Returns the angle stored for the boss orbit around the arena centre.
@@ -253,6 +240,7 @@ end
 
 --- Moves the boss along its circular orbit around the arena centre with a gentle vertical bob.
 local function orbit_around_center()
+	local step = vm.step_fraction()
 	local center_x: f32 = 0
 	local center_y: f32 = 0
 	local center_z: f32 = 0
@@ -266,7 +254,7 @@ local function orbit_around_center()
 	local hover_height: f32 = 0
 	bob_phase = 0.0
 	bob_phase = monster.get_variable_float(19) or bob_phase
-	bob_phase = vm.f32(bob_phase + vm.f32(0.08726647))
+	bob_phase = vm.f32(bob_phase + vm.f32(0.08726647) * step)
 	hover_height = vm.f32(200.0 + vm.f32(vm.sin(bob_phase) * 15.0))
 	monster.set_variable_float(19, bob_phase)
 	orbit_angle = get_orbit_angle(orbit_angle)
@@ -280,7 +268,7 @@ local function orbit_around_center()
 	facing_angle = monster.get_angle_to_position(orbit_x, orbit_y, orbit_z) or facing_angle
 	monster.set_position(orbit_x, orbit_y, orbit_z)
 	monster.set_rotation(0.0, facing_angle, 0.0)
-	state.set_float_state(vm.f32(orbit_angle + vm.f32(0.017453292)))
+	state.set_float_state(vm.f32(orbit_angle + vm.f32(0.017453292) * step))
 end
 
 --- Waits until the boss faces a target angle or the frame limit passes, and returns the frames waited.
@@ -319,8 +307,8 @@ local function wait_until_facing(target_angle: f32, turn_speed: f32, max_frames:
 			movement.stop_turning()
 			break
 		else
-			vm.wait()
-			elapsed_frames = vm.f32(elapsed_frames + 1.0)
+			vm.wait(nil, true)
+			elapsed_frames = vm.f32(elapsed_frames + vm.step_fraction())
 		end
 	end
 	movement.stop_turning()
@@ -362,7 +350,8 @@ local function fly_straight_to_point(destination_x: f32, destination_y: f32, des
 	local velocity_y: f32 = 0
 	local velocity_z: f32 = 0
 	local distance_to_destination: f32 = 0
-	local frame_index: s32 = 0
+	local frame_index = 0
+	local step = vm.step_fraction()
 	print("kita---------------------------\n")
 	do
 		local out1, out2, out3 = monster.get_position_3()
@@ -389,7 +378,7 @@ local function fly_straight_to_point(destination_x: f32, destination_y: f32, des
 		velocity_z = out3 or velocity_z
 	end
 	do
-		local out1, out2, out3 = monster.scale_vector(velocity_x, velocity_y, velocity_z, speed)
+		local out1, out2, out3 = monster.scale_vector(velocity_x, velocity_y, velocity_z, speed * step)
 		velocity_x = out1 or velocity_x
 		velocity_y = out2 or velocity_y
 		velocity_z = out3 or velocity_z
@@ -422,8 +411,8 @@ local function fly_straight_to_point(destination_x: f32, destination_y: f32, des
 		else
 			monster.set_position(current_x, current_y, current_z)
 			monster.set_rotation(0.0, facing_angle, 0.0)
-			vm.wait()
-			frame_index = frame_index + 1
+			vm.wait(nil, true)
+			frame_index = frame_index + step
 		end
 	end
 end
@@ -532,9 +521,10 @@ local function fire_beam_attack()
 	monster.set_effect_value(slot, 0, attack_power)
 	monster.set_effect_value_float(slot, 2, model_scale)
 	monster.set_effect_value(slot, 1, 1)
-	for i = 0, 89 do
+	local step = vm.step_fraction()
+	for _ = step, 90, step do
 		do
-			local out1, out2, out3 = monster.add_vectors(beam_x, beam_y, beam_z, beam_step_x, beam_step_y, beam_step_z)
+			local out1, out2, out3 = monster.add_vectors(beam_x, beam_y, beam_z, beam_step_x * step, beam_step_y * step, beam_step_z * step)
 			beam_x = out1 or beam_x
 			beam_y = out2 or beam_y
 			beam_z = out3 or beam_z
@@ -542,7 +532,7 @@ local function fire_beam_attack()
 		facing_angle = monster.get_angle_to_position(beam_x, beam_y, beam_z) or facing_angle
 		monster.set_effect_first_vector(slot, beam_x, beam_y, beam_z)
 		monster.set_rotation(0.0, facing_angle, 0.0)
-		vm.wait()
+		vm.wait(nil, true)
 	end
 	monster.set_effect_value(slot, 1, 2)
 	timer.wait_frames(90)
@@ -583,7 +573,8 @@ local function fly_toward_point_above_floor(destination_x: f32, destination_y: f
 	local step_z: f32 = 0
 	local facing_angle: f32 = 0
 	local distance_to_destination: f32 = 0
-	local frame_index: s32 = 0
+	local frame_index = 0
+	local step = vm.step_fraction()
 	local step_direction_x: f32 = 0
 	local step_direction_y: f32 = 0
 	local step_direction_z: f32 = 0
@@ -647,7 +638,7 @@ local function fly_toward_point_above_floor(destination_x: f32, destination_y: f
 			step_z = out3 or step_z
 		end
 		do
-			local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, speed)
+			local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, speed * step)
 			step_x = out1 or step_x
 			step_y = out2 or step_y
 			step_z = out3 or step_z
@@ -671,8 +662,8 @@ local function fly_toward_point_above_floor(destination_x: f32, destination_y: f
 		else
 			monster.set_position(current_x, current_y, current_z)
 			monster.set_rotation(0.0, facing_angle, 0.0)
-			vm.wait()
-			frame_index = frame_index + 1
+			vm.wait(nil, true)
+			frame_index = frame_index + step
 		end
 	end
 end
@@ -745,6 +736,7 @@ local function glide_to_point(destination_x: f32, destination_y: f32, destinatio
 	local step_y: f32 = 0
 	local step_z: f32 = 0
 	local step_length: f32 = 0
+	local step = vm.step_fraction()
 	local distance: f32 = 0
 	do
 		local out1, out2, out3 = monster.get_position_3()
@@ -771,14 +763,14 @@ local function glide_to_point(destination_x: f32, destination_y: f32, destinatio
 		step_z = out3 or step_z
 	end
 	distance = monster.get_distance_between(destination_x, destination_y, destination_z, current_x, current_y, current_z) or distance
-	step_length = vm.f32(vm.fdiv(distance, frame_count))
+	step_length = vm.f32(vm.fdiv(distance * step, frame_count))
 	do
 		local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, step_length)
 		step_x = out1 or step_x
 		step_y = out2 or step_y
 		step_z = out3 or step_z
 	end
-	for frame_index = 0, frame_count - 1 do
+	for _ = step, frame_count, step do
 		do
 			local out1, out2, out3 = monster.add_vectors(current_x, current_y, current_z, step_x, step_y, step_z)
 			current_x = out1 or current_x
@@ -791,7 +783,7 @@ local function glide_to_point(destination_x: f32, destination_y: f32, destinatio
 		end
 		monster.set_position(current_x, current_y, current_z)
 		monster.set_rotation(0.0, facing_angle, 0.0)
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 
@@ -830,7 +822,7 @@ end
 --- Tracks damage and phases, then runs the periodic attack sequence when its timer expires.
 local function update_boss_state()
 	local life_status: s32 = 0
-	local flash_frame: s32 = 0
+	local flash_frame: f32 = 0
 	local no_damage_hit_count: s32 = 0
 	count_monsters_for_phase()
 	life_status = detect_life_change()
@@ -838,9 +830,9 @@ local function update_boss_state()
 		monster.set_variable(64, 1)
 	end
 	no_damage_hit_count = monster.get_no_damage_hit_count() or no_damage_hit_count
-	flash_frame = monster.get_variable(14) or flash_frame
+	flash_frame = monster.get_variable_float(14) or flash_frame
 	monster.get_variable(12)
-	if flash_frame > 14 then
+	if flash_frame >= 15 then
 		spawn_ground_demon()
 	end
 	update_phase_change()
@@ -852,7 +844,7 @@ local function update_boss_state()
 		monster.set_monster_attributes(16, 0)
 	end
 	orbit_around_center()
-	if timer.get_elapsed_time(2) > 300 and flash_frame > 14 then
+	if timer.get_elapsed_time(2) > 300 and flash_frame >= 15 then
 		fly_to_center_and_fire_beam()
 		fly_across_arena()
 		move_to_random_orbit_point()
@@ -863,7 +855,7 @@ end
 --- Updates the boss state and waits one frame.
 local function update_and_wait_frame()
 	update_boss_state()
-	vm.wait()
+	vm.wait(nil, true)
 end
 
 --- Flies the boss toward a point at a fixed height above the ground, stopping when it arrives or is blocked.
@@ -878,7 +870,8 @@ local function fly_to_point_above_ground(destination_x: f32, destination_y: f32,
 	local ground_height: f32 = 0
 	local distance_to_destination: f32 = 0
 	local height_above_ground: f32 = 0
-	local step_index: s32 = 0
+	local step_index = 0
+	local step = vm.step_fraction()
 	local is_blocked: s32 = 0
 	do
 		local out1, out2, out3 = monster.get_position_3()
@@ -907,7 +900,7 @@ local function fly_to_point_above_ground(destination_x: f32, destination_y: f32,
 		step_z = out3 or step_z
 	end
 	do
-		local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, speed)
+		local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, speed * step)
 		step_x = out1 or step_x
 		step_y = out2 or step_y
 		step_z = out3 or step_z
@@ -931,24 +924,24 @@ local function fly_to_point_above_ground(destination_x: f32, destination_y: f32,
 		if distance_to_destination < vm.f32(speed + arrival_margin) then
 			return
 		end
-		is_blocked = sense.check_flight_destination(current_x, current_y, current_z, speed, heading)
+		is_blocked = sense.check_flight_destination(current_x, current_y, current_z, speed * step, heading)
 		if is_blocked ~= 0 then
 			return
 		end
 		monster.set_position(current_x, current_y, current_z)
 		monster.copy_vector(current_x, current_y, current_z)
 		update_and_wait_frame()
-		step_index = vm.i32(step_index + 1)
+		step_index = step_index + step
 	end
 end
 
 --- Updates the monster state for a number of frames.
 local function wait_frames_updating(frame_count: any)
-	local frame_index: s32 = 0
-	frame_index = 0
+	local frame_index = 0
+	local step = vm.step_fraction()
 	while frame_index < frame_count do
 		update_and_wait_frame()
-		frame_index = vm.i32(frame_index + 1)
+		frame_index = frame_index + step
 	end
 end
 
@@ -1038,7 +1031,7 @@ function script.init()
 	no_damage_hit_count = monster.get_no_damage_hit_count() or no_damage_hit_count
 	monster.set_variable(12, no_damage_hit_count)
 	monster.set_variable(13, 0)
-	monster.set_variable(14, 999999)
+	monster.set_variable_float(14, 999999)
 	monster.set_variable_float(15, 0.0)
 	clear_beam_effect_slots()
 	monster.set_variable_float(19, 0.0)
@@ -1140,7 +1133,7 @@ function script.on_death()
 	monster.request_event_script(510)
 	timer.wait_frames(30)
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 

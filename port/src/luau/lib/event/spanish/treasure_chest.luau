@@ -421,10 +421,7 @@ function treasure_chest.show_found_item(item: s32, count: s32)
 		end
 		event.set_nearest_treasure_box_lid_open(0.0)
 		event.set_nearest_treasure_box_state(2)
-		event.clear_camera_sequence()
-		event.set_camera_sequence_position(0.0, 29.0, 57.0)
-		event.set_camera_sequence_look_at(0.0, 10.0, 0.0)
-		event.move_camera_sequence(0.0, 22.27, 41.0, 0.0, 14.27, 0.0, 80)
+		inventory.set_chest_reward_camera()
 		step = 2
 		wait.frames(15)
 		step = 3
@@ -454,12 +451,7 @@ function treasure_chest.show_found_item(item: s32, count: s32)
 			event.set_character_visible(13, 1, 1, 0.1)
 			event.clear_object_sequence(0)
 			event.set_object_sequence_object(0, 0)
-			event.set_object_sequence_position(0, 0.0, -2.5, 0.0)
-			event.set_object_sequence_rotation(0, 0.0, 0.0, 0.0)
-			event.delay_object_sequence_position_track(0, 4)
-			event.jump_object_sequence(0, 0.0, 17.0, 0.0, -0.3, 20)
-			event.jump_object_sequence(0, 0.0, 17.0, 0.0, -0.4, 8)
-			event.jump_object_sequence(0, 0.0, 17.0, 0.0, -0.2, 5)
+			inventory.queue_chest_reward_hop(-2.5)
 		end
 		step = 8
 		lid_open = inventory.open_treasure_box_lid(lid_open)

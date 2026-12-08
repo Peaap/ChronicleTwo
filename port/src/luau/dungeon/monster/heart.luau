@@ -166,7 +166,7 @@ local function face_target_while_transformed(monster_kind: any)
 	local transform_id: s32 = 0
 	monster.set_motion("立ち", -1, 4)
 	while true do
-		timer.wait_frame_with_reaction()
+		timer.wait_frame_with_reaction(0)
 		transform_id = monster.get_player_transform_id() or transform_id
 		if transform_id == -1 then
 			break
@@ -375,7 +375,7 @@ local function fight_while_rage_remaining()
 	local priority: s32 = 0
 	local rage_hits_left: s32 = 0
 	while true do
-		timer.wait_frame_with_reaction()
+		timer.wait_frame_with_reaction(0)
 		monster.get_life()
 		watch_player_transformation()
 		heal_weakest_monster()
@@ -602,7 +602,7 @@ local function fight_without_rage()
 	local rage_hits_left: s32 = 0
 	monster.get_life()
 	while true do
-		timer.wait_frame_with_reaction()
+		timer.wait_frame_with_reaction(0)
 		rage_hits_left = vm.float_bits(monster.get_rage_hits_left()) or rage_hits_left
 		if rage_hits_left > 0 then
 			return
@@ -721,7 +721,7 @@ end
 --- Waits forever one frame at a time.
 local function wait_forever()
 	while true do
-		timer.wait_frame_with_reaction()
+		timer.wait_frame_with_reaction(0)
 	end
 end
 
@@ -769,7 +769,7 @@ function script.on_status_hit()
 	ailments = 1
 	while ailments ~= 0 do
 		ailments = monster.get_status_ailments(40) or ailments
-		timer.wait_frame_with_reaction()
+		timer.wait_frame_with_reaction(0)
 	end
 	monster.set_motion("立ち")
 	state.do_nothing()
@@ -867,7 +867,7 @@ function script.on_caught()
 	motion.reset()
 	monster.set_motion("じたばた", -1, 4)
 	while true do
-		timer.wait_frame_with_reaction()
+		timer.wait_frame_with_reaction(0)
 	end
 	wait_forever()
 end

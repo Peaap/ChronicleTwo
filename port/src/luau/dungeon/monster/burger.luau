@@ -211,11 +211,11 @@ local function fight_target()
 	local target_distance: f32 = 0
 	local priority: s32 = 0
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 		behavior.face_target_if_transformed()
 		target_distance = monster.get_target_distance() or target_distance
 		if target_distance > 550.0 then
-			vm.wait()
+			vm.wait(nil, true)
 			return
 		end
 		priority = monster.get_priority() or priority
@@ -266,7 +266,7 @@ function script.loop()
 	monster.set_action_status(0)
 	monster.get_rage_hits_left()
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 		behavior.face_target_if_transformed()
 		target_distance = monster.get_target_distance() or target_distance
 		if target_distance < 550.0 then
@@ -287,7 +287,7 @@ function script.on_status_hit()
 	ailment_flags = 1
 	while ailment_flags ~= 0 do
 		ailment_flags = monster.get_status_ailments(40) or ailment_flags
-		vm.wait()
+		vm.wait(nil, true)
 	end
 	monster.set_motion("立ち")
 	state.do_nothing()

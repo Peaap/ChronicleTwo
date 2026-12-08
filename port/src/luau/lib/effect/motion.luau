@@ -36,7 +36,7 @@ function motion.wait_until_finished()
 		if is_finished ~= 0 then
 			break
 		else
-			vm.wait()
+			vm.wait(nil, true)
 		end
 	end
 end

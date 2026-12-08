@@ -43,7 +43,7 @@ end
 --- Checks for a phase change and waits one frame.
 local function wait_frame()
 	update_phase()
-	vm.wait()
+	vm.wait(nil, true)
 end
 
 --- Waits until the griffon faces the given angle, within a tolerance or a frame limit, and returns the frames waited.
@@ -83,7 +83,7 @@ local function wait_until_facing_angle(target_angle: f32, turn_speed: f32, max_f
 			break
 		else
 			wait_frame()
-			elapsed_frames = vm.f32(elapsed_frames + 1.0)
+			elapsed_frames += vm.step_fraction()
 		end
 	end
 	movement.stop_turning()
@@ -103,19 +103,22 @@ end
 local function track_target_for_frames(rot_speed: f32, frame_count: s32)
 	local target_angle: f32 = 0
 	local _ = calc.degrees_to_radians(rot_speed)
-	for i = 0, frame_count - 1 do
+	local elapsed = 0.0
+	while elapsed < frame_count do
 		target_angle = monster.get_target_angle() or target_angle
 		monster.turn_toward_angle(target_angle, rot_speed)
 		wait_frame()
+		elapsed += vm.step_fraction()
 	end
 	movement.stop_turning()
 end
 
 --- Waits a number of frames while checking for a phase change.
 local function wait_frames_updating_phase(frame_count: s32)
-	for i = 0, frame_count - 1 do
-		check_phase_transition()
-		vm.wait()
+	local elapsed = 0.0
+	while elapsed < frame_count do
+		wait_frame()
+		elapsed += vm.step_fraction()
 	end
 end
 
@@ -226,7 +229,7 @@ local function chase_target_in_stance(move_speed: f32, rot_speed: f32, stop_dist
 		monster.get_rotation()
 		monster.move_toward_position(target_x, target_y - 20.0, target_z, move_speed, move_speed)
 		wait_frame()
-		frame_index = frame_index + 1
+		frame_index += vm.step_fraction()
 		monster.stop_moving()
 		movement.stop_turning()
 	end
@@ -537,7 +540,7 @@ local function prepare_knockdown()
 	monster.stop_moving()
 	movement.stop_turning()
 	movement.face_target_instantly()
-	wait_frame()
+	wait_frames_updating_phase(1)
 	monster.set_action_status(1)
 end
 
@@ -580,7 +583,7 @@ function script.loop()
 	monster.set_monster_attributes(32, 0)
 	monster.set_motion("構え立ち", -1, 4)
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 		check_phase_transition()
 		choose_action_by_distance()
 	end
@@ -613,7 +616,7 @@ function script.on_dodge_1()
 	local roll: s32 = 0
 	local target_angle: f32 = 0
 	state.lock_and_reset_motion()
-	vm.wait()
+	timer.wait_frames(1)
 	roll = monster.get_random(100) or roll
 	if roll < 70 then
 		step_back()

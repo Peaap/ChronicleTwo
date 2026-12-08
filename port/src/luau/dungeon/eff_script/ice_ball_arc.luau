@@ -2,6 +2,7 @@
 --- Flies an ice ball in a falling arc, bursting on contact or being knocked back by a guard.
 
 local vm = require("@lib/vm")
+local timing = require("@lib/effect/timing")
 
 local script = {}
 
@@ -33,7 +34,8 @@ function script.on_start()
 	local revers_vec_x: f32 = 0
 	local revers_vec_y: f32 = 0
 	local revers_vec_z: f32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	local damage: s32 = 0
 	local reversed: s32 = 0
 	local forward_distance: f32 = 0
@@ -97,16 +99,18 @@ function script.on_start()
 	effect.set_effect_character_visible(1, 1, 0.1)
 	frame = 0
 	while frame < 10 do
-		vm.wait()
-		frame = frame + 1
+		vm.wait(nil, true)
+		frame += step
 	end
 	effect.create_collision_primitive("氷弾")
 	effect.set_collision_primitive_damage(damage)
 	frame = 0
 	while frame < 60 do
-		forward_distance = vm.f32(vm.f32(1.5 * vm.cos(0.0)) * frame)
+		-- Split each authored displacement across native updates.
+		local authored_frame = math.floor(frame)
+		forward_distance = vm.f32(vm.f32(1.5 * vm.cos(0.0)) * authored_frame)
 		vertical_drop = vm.f32(
-			vm.f32(vm.f32(1.5 * vm.sin(0.0)) * frame) - vm.f32(vm.f32(vm.f32(vm.f32(0.025) * frame) * frame) / 2)
+			vm.f32(vm.f32(1.5 * vm.sin(0.0)) * authored_frame) - vm.f32(vm.f32(vm.f32(vm.f32(0.025) * authored_frame) * authored_frame) / 2)
 		)
 		do
 			local out1, out2, out3 = effect.copy_vector(direction_x, direction_y, direction_z)
@@ -134,7 +138,7 @@ function script.on_start()
 			previous_z = out3 or previous_z
 		end
 		do
-			local out1, out2, out3 = effect.add_vectors(ball_x, ball_y, ball_z, velocity_x, velocity_y, velocity_z)
+			local out1, out2, out3 = effect.add_vectors(ball_x, ball_y, ball_z, velocity_x * step, velocity_y * step, velocity_z * step)
 			ball_x = out1 or ball_x
 			ball_y = out2 or ball_y
 			ball_z = out3 or ball_z
@@ -198,14 +202,14 @@ function script.on_start()
 					effect.set_effect_second_work_vector(pitch, yaw, roll)
 					break
 				else
-					vm.wait()
-					frame = frame + 1
+					vm.wait(nil, true)
+					frame += step
 				end
 			end
 		end
 	end
 	effect.delete_collision_primitive(-1)
-	vm.wait()
+	timing.wait_frames(1)
 	if reversed > 0 then
 		effect.create_collision_primitive("氷弾", 0)
 		effect.set_collision_primitive_damage(damage)
@@ -236,7 +240,7 @@ function script.on_start()
 				ball_z = out3 or ball_z
 			end
 			do
-				local out1, out2, out3 = effect.add_vectors(ball_x, ball_y, ball_z, velocity_x, velocity_y, velocity_z)
+				local out1, out2, out3 = effect.add_vectors(ball_x, ball_y, ball_z, velocity_x * step, velocity_y * step, velocity_z * step)
 				ball_x = out1 or ball_x
 				ball_y = out2 or ball_y
 				ball_z = out3 or ball_z
@@ -301,8 +305,8 @@ function script.on_start()
 						previous_y = out2 or previous_y
 						previous_z = out3 or previous_z
 					end
-					vm.wait()
-					frame = frame + 1
+					vm.wait(nil, true)
+					frame += step
 				end
 			end
 		end

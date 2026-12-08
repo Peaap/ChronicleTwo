@@ -173,7 +173,7 @@ end
 local function fight_target_in_range()
 	local target_distance: f32 = 0
 	while true do
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 		monster.get_life()
 		target_distance = monster.get_target_distance() or target_distance
 		if target_distance > 400.0 then
@@ -289,7 +289,7 @@ function script.on_status_hit()
 	ailments = 1
 	while ailments ~= 0 do
 		ailments = monster.get_status_ailments(40) or ailments
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 	end
 	monster.set_motion("立ち")
 	state.do_nothing()

@@ -810,7 +810,7 @@ function script.ask_enter_dungeon_gate()
 	event.set_object_sequence_motion(0, "歩き", 4, -1.0, 1)
 	event.rotate_object_sequence(0, 0.0, 0.0, 0.0, 15)
 	event.move_object_sequence(0, x, y, z, 45)
-	for i = 0, 44 do
+	for i = 0, 45 - vm.step_fraction(), vm.step_fraction() do
 		do
 			local out1, out2, out3 = event.get_character_position(0)
 			x = out1 or x
@@ -818,7 +818,7 @@ function script.ask_enter_dungeon_gate()
 			z = out3 or z
 		end
 		event.set_camera_sequence_look_at(x, y + 30.0, z)
-		vm.wait(5)
+		vm.wait(5, true)
 	end
 	event.set_object_sequence_motion(0, "立ち", 4, -1.0, 1)
 	event.set_message_window_mode(0, 7)
@@ -848,7 +848,7 @@ function script.warn_dangerous_path()
 	event.set_object_sequence_motion(0, "歩き", 4, -1.0, 1)
 	event.rotate_object_sequence(0, 0.0, 3.1415927, 0.0, 15)
 	event.move_object_sequence(0, x, y, z, 45)
-	for i = 0, 44 do
+	for i = 0, 45 - vm.step_fraction(), vm.step_fraction() do
 		do
 			local out1, out2, out3 = event.get_character_position(0)
 			x = out1 or x
@@ -856,7 +856,7 @@ function script.warn_dangerous_path()
 			z = out3 or z
 		end
 		event.set_camera_sequence_look_at(x, y + 30.0, z)
-		vm.wait(1)
+		vm.wait(1, true)
 	end
 	event.set_object_sequence_motion(0, "立ち", 4, -1.0, 1)
 	event.set_message_bubble_tail(0, 0)

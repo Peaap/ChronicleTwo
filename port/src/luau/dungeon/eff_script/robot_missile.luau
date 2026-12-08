@@ -32,7 +32,9 @@ function script.on_start()
 	local vector_z: f32 = 0
 	local scale: f32 = 0
 	local target_id: s32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local turn_fraction = 1.0 - (5.0 / 6.0) ^ step
+	local frame = 0
 	local value: s32 = 0
 	local hit_result: s32 = 0
 	local hit_x: f32 = 0
@@ -79,7 +81,7 @@ function script.on_start()
 			direction_z = out3 or direction_z
 		end
 		do
-			local out1, out2, out3 = effect.scale_vector(direction_x, direction_y, direction_z, scale)
+			local out1, out2, out3 = effect.scale_vector(direction_x, direction_y, direction_z, scale * step)
 			direction_x = out1 or direction_x
 			direction_y = out2 or direction_y
 			direction_z = out3 or direction_z
@@ -124,16 +126,21 @@ function script.on_start()
 				rotation_z = out3 or rotation_z
 			end
 			is_facing_target = effect.compare_angles(rotation_y, yaw, 0.76) or is_facing_target
+			effect.set_effect_character_position(position_x, position_y, position_z)
 			if is_facing_target == 0 then
-				do
-					local out1, out2, out3 = effect.copy_vector(pitch, yaw, roll)
-					rotation_x = out1 or rotation_x
-					rotation_y = out2 or rotation_y
-					rotation_z = out3 or rotation_z
+				if step == 1 then
+					effect.rotate_effect_character_toward(pitch, yaw, roll, 6)
+				else
+					local pitch_delta = effect.wrap_angle(pitch - rotation_x) or 0
+					local yaw_delta = effect.wrap_angle(yaw - rotation_y) or 0
+					local roll_delta = effect.wrap_angle(roll - rotation_z) or 0
+					effect.rotate_effect_character_toward(
+						rotation_x + pitch_delta * turn_fraction,
+						rotation_y + yaw_delta * turn_fraction,
+						rotation_z + roll_delta * turn_fraction
+					)
 				end
 			end
-			effect.set_effect_character_position(position_x, position_y, position_z)
-			effect.rotate_effect_character_toward(rotation_x, rotation_y, rotation_z, 6)
 			do
 				local out1, out2, out3 = effect.copy_vector(position_x, position_y, position_z)
 				vector_x = out1 or vector_x
@@ -147,7 +154,8 @@ function script.on_start()
 				effect.set_effect_value(0, value)
 				break
 			else
-				if vm.imod(frame, 3) == 0 then
+				-- Emit smoke every three authored frames at both update rates.
+				if (frame + step - 1) % 3 == 0 then
 					do
 						local out1, out2, out3 = effect.get_effect_character_direction()
 						trail_offset_x = out1 or trail_offset_x
@@ -166,14 +174,14 @@ function script.on_start()
 					effect.create_effect_1("ロボミサイル煙")
 					effect.set_effect_first_work_vector(position_x + trail_offset_x, position_y + trail_offset_y, position_z + trail_offset_z)
 				end
-				if frame >= 150 then
+				if frame + step >= 151 then
 					effect.create_effect_1("ロボミサイル爆発")
 					effect.set_effect_first_work_vector(position_x, position_y, position_z)
 					effect.set_effect_value(0, value)
 					break
 				else
-					frame = frame + 1
-					vm.wait()
+					frame += step
+					vm.wait(nil, true)
 				end
 			end
 		end

@@ -2,6 +2,7 @@
 --- Pumpkin bomb projectile that explodes on contact and can be reflected by a guard.
 
 local vm = require("@lib/vm")
+local timing = require("@lib/effect/timing")
 
 local script = {}
 
@@ -33,7 +34,8 @@ function script.on_start()
 	local reflect_x: f32 = 0
 	local reflect_y: f32 = 0
 	local reflect_z: f32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	local damage: s32 = 0
 	local reflect_result: s32 = 0
 	local forward_distance: f32 = 0
@@ -95,9 +97,11 @@ function script.on_start()
 	effect.set_collision_primitive_damage(damage)
 	frame = 0
 	while frame < 90 do
-		forward_distance = vm.f32(vm.f32(0.5 * vm.cos(0.0)) * frame)
+		-- Split each authored arc increment across the native fields.
+		local authored_frame = math.floor(frame)
+		forward_distance = vm.f32(vm.f32(0.5 * vm.cos(0.0)) * authored_frame)
 		arc_height = vm.f32(
-			vm.f32(vm.f32(0.5 * vm.sin(0.0)) * frame) - vm.f32(vm.f32(vm.f32(vm.f32(0.005) * frame) * frame) / 2)
+			vm.f32(vm.f32(0.5 * vm.sin(0.0)) * authored_frame) - vm.f32(vm.f32(vm.f32(vm.f32(0.005) * authored_frame) * authored_frame) / 2)
 		)
 		do
 			local out1, out2, out3 = effect.copy_vector(direction_x, direction_y, direction_z)
@@ -125,7 +129,7 @@ function script.on_start()
 			previous_z = out3 or previous_z
 		end
 		do
-			local out1, out2, out3 = effect.add_vectors(projectile_x, projectile_y, projectile_z, velocity_x, velocity_y, velocity_z)
+			local out1, out2, out3 = effect.add_vectors(projectile_x, projectile_y, projectile_z, velocity_x * step, velocity_y * step, velocity_z * step)
 			projectile_x = out1 or projectile_x
 			projectile_y = out2 or projectile_y
 			projectile_z = out3 or projectile_z
@@ -191,8 +195,8 @@ function script.on_start()
 					effect.set_effect_value(0, damage)
 					break
 				else
-					vm.wait()
-					frame = frame + 1
+					vm.wait(nil, true)
+					frame += step
 				end
 			end
 		end
@@ -204,7 +208,7 @@ function script.on_start()
 			reflect_result = 0
 		end
 	end
-	vm.wait()
+	timing.wait_frames(1)
 	if reflect_result > 0 then
 		effect.create_collision_primitive("吹っ飛び攻撃", 0)
 		effect.set_collision_primitive_damage(damage)
@@ -235,7 +239,7 @@ function script.on_start()
 				projectile_z = out3 or projectile_z
 			end
 			do
-				local out1, out2, out3 = effect.add_vectors(projectile_x, projectile_y, projectile_z, velocity_x, velocity_y, velocity_z)
+				local out1, out2, out3 = effect.add_vectors(projectile_x, projectile_y, projectile_z, velocity_x * step, velocity_y * step, velocity_z * step)
 				projectile_x = out1 or projectile_x
 				projectile_y = out2 or projectile_y
 				projectile_z = out3 or projectile_z
@@ -276,8 +280,8 @@ function script.on_start()
 						previous_y = out2 or previous_y
 						previous_z = out3 or previous_z
 					end
-					vm.wait()
-					frame = frame + 1
+					vm.wait(nil, true)
+					frame += step
 				end
 			end
 		end

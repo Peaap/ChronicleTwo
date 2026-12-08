@@ -1602,12 +1602,13 @@ function moon_flower_palace_griffon_event.play_sun_ray_griffon_scene()
 		event.move_camera_sequence(7.33, 53.77, 186.18, 12.21, 56.05, 168.85, 350)
 		event.open_message_window_2(0, 6120170)
 		message.open(0, -1, 8, 0, 0)
+		local step = vm.step_fraction()
 		while frame_index < 350 do
 			projection_distance = vm.f32(vm.f32(vm.f32(vm.f32(-224.90002) * frame_index) / 350) + vm.f32(524.9))
 			event.set_event_projection(projection_distance)
-			frame_index = frame_index + 1
+			frame_index += step
 			resume_point = 62
-			vm.wait(62)
+			vm.wait(62, true)
 		end
 		message.close(0)
 		event.close_voice_stream(1)

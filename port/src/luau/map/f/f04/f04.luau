@@ -1136,10 +1136,10 @@ local function play_jet_launch_scene()
 		frame_count = 0
 		amplitude_2 = vm.f32(0.02)
 		while frame_count < 120 do
-			frame_count = frame_count + 1
+			frame_count = frame_count + vm.step_fraction()
 			at = 9
-			vm.wait(9)
-			if vm.imod(frame_count, 4) == 0 then
+			vm.wait(9, true)
+			if frame_count % 4 == 0 then
 				event.clear_camera_sequence()
 				event.shake_camera_sequence(0.0, amplitude_2, 0.0, -1)
 				amplitude_2 = vm.f32(amplitude_2 * vm.f32(1.2))

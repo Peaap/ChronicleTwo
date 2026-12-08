@@ -87,7 +87,7 @@ local function on_death()
 	ship_character_number = monster.get_variable(67) or ship_character_number
 	monster.add_monster_life(ship_character_number, -900)
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 
@@ -114,10 +114,10 @@ local function track_damage_and_check_death()
 	end
 end
 
---- Checks the monster state and waits one frame.
+--- Checks for damage and waits for the next simulation field.
 local function update_and_wait_frame()
 	track_damage_and_check_death()
-	vm.wait()
+	vm.wait(nil, true)
 end
 
 --- Fires a shell at the target and keeps aiming while the cannon recoils.
@@ -163,18 +163,16 @@ local function fire_cannon()
 	end
 	while recoil_frames_left > 0 do
 		aim_at_target()
-		recoil_frames_left = recoil_frames_left - 1
+		recoil_frames_left -= vm.step_fraction()
 		update_and_wait_frame()
 	end
 end
 
 --- Waits for a number of frames.
 local function wait_frames(frame_count: any)
-	local frame_index: s32 = 0
-	frame_index = 0
-	while frame_index < frame_count do
+	local step = vm.step_fraction()
+	for _ = 0, math.ceil(frame_count) - step, step do
 		update_and_wait_frame()
-		frame_index = vm.i32(frame_index + 1)
 	end
 end
 
@@ -242,8 +240,7 @@ function script.loop()
 		if is_broadside ~= 1 then
 			wait_frames(5)
 		end
-		wait_frames(10)
-		update_and_wait_frame()
+		wait_frames(11)
 	end
 end
 

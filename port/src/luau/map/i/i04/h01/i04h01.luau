@@ -378,7 +378,7 @@ function script.cutscene_chapter_ending()
 		if wait.get_button_state(0) ~= 0 then
 			break
 		else
-			vm.wait(4)
+			vm.wait(4, true)
 		end
 	end
 	event.fade_out_screen(30)

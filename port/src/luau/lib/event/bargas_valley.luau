@@ -15,6 +15,29 @@ local wait = vm.module("@lib/event/wait")
 
 local bargas_valley = {}
 
+local function play_flight(handle: s32, x: f32, y: f32, z: f32, x_speed: f32, y_speed: f32, z_speed: f32, vertical_acceleration: f32, frames: number, wait_site: number)
+	local step = vm.step_fraction()
+	local elapsed = 0
+	while elapsed < frames do
+		-- Match the original position-first update, which emits the initial integrated sample immediately.
+		local sample = math.min(elapsed + 1.0, frames)
+		local height = y + y_speed * sample + vertical_acceleration * sample * (sample - 1.0) * 0.5
+		event.set_object_handle_position(handle, vm.f32(x + x_speed * sample), vm.f32(height), vm.f32(z + z_speed * sample))
+		vm.wait(wait_site, true)
+		elapsed += step
+	end
+end
+
+--- Moves the flying creature to the landing shot on each simulation field.
+function bargas_valley.play_landing_flight(handle: s32, wait_site: number)
+	play_flight(handle, -150.0, 230.0, 1600.0, 0.0, -8.0, -10.0, vm.f32(0.2), 60, wait_site)
+end
+
+--- Moves the approaching creature in the sphida introduction.
+function bargas_valley.play_sphida_flight(wait_site: number)
+	play_flight(2, -116.0, 316.0, 235.0, vm.f32(-1.6666666), vm.f32(-3.8), 5.0, vm.f32(0.03), 120, wait_site)
+end
+
 --- Lets the player steer the aim direction and elevation of a sphida shot and returns 0 when confirmed or 1 when cancelled.
 function bargas_valley.aim_sphida_shot(yaw: f32, elevation_degrees: f32, image_block: s32)
 	local result: s32 = 0
@@ -34,6 +57,7 @@ function bargas_valley.aim_sphida_shot(yaw: f32, elevation_degrees: f32, image_b
 	local current_y: f32 = 0
 	local current_z: f32 = 0
 	local resume_step: number = 0
+	local step = vm.step_fraction()
 	return vm.guard(function()
 		idle_timer = 60
 		ready_pose_delay = 76
@@ -49,7 +73,7 @@ function bargas_valley.aim_sphida_shot(yaw: f32, elevation_degrees: f32, image_b
 		event.set_follow_camera_following(1)
 		event.set_camera_control_enabled(1)
 		event.set_camera_rotation_cancel_mask(43)
-		event.set_camera_speed(6.0)
+		event.set_camera_speed(minigame.sphida_camera_speed(6.0, step))
 		event.set_follow_camera_offset(0.0, 0.0, 0.0)
 		event.set_follow_camera_target(start_x, start_y + 20.0, start_z)
 		event.set_follow_camera_height(0.0)
@@ -80,10 +104,10 @@ function bargas_valley.aim_sphida_shot(yaw: f32, elevation_degrees: f32, image_b
 						current_y,
 						current_z,
 						vm.f32(rotation_y + vm.f32(1.5707964)),
-						vm.f32(vm.f32(rotation_y - vm.f32(stick_x / 32.0)) + vm.f32(1.5707964))
+						vm.f32(vm.f32(rotation_y - vm.f32(stick_x / 32.0 * step)) + vm.f32(1.5707964))
 					) == 1
 				then
-					rotation_y = vm.f32(rotation_y - vm.f32(stick_x / 32.0))
+					rotation_y = vm.f32(rotation_y - vm.f32(stick_x / 32.0 * step))
 				else
 					stick_x = 0.0
 				end
@@ -101,12 +125,12 @@ function bargas_valley.aim_sphida_shot(yaw: f32, elevation_degrees: f32, image_b
 				elseif ready_pose_delay <= 0 then
 					event.set_character_motion(0, "かまえ")
 				else
-					ready_pose_delay = ready_pose_delay - 1
+					ready_pose_delay = ready_pose_delay - step
 				end
-				idle_timer = idle_timer - 1
+				idle_timer = idle_timer - step
 			end
 			new_elevation = elevation_degrees
-			new_elevation = vm.f32(new_elevation + stick_y)
+			new_elevation = vm.f32(new_elevation + stick_y * step)
 			if new_elevation <= 5.0 then
 				new_elevation = 5.0
 			end
@@ -131,12 +155,16 @@ function bargas_valley.aim_sphida_shot(yaw: f32, elevation_degrees: f32, image_b
 				break
 			else
 				resume_step = 1
-				vm.wait(1)
+				vm.wait(1, true)
 			end
 		end
 		visual_effect.hide_all_sprites()
 		resume_step = 2
-		vm.wait(2)
+		local settle = 1.0
+		while settle > 0.0 do
+			vm.wait(2, true)
+			settle -= step
+		end
 		return result, yaw, elevation_degrees
 	end, function(received: { any })
 		if resume_step <= 2 then
@@ -364,16 +392,6 @@ end
 function bargas_valley.play_dungeon_landing_cutscene()
 	local cutscene_sound_bank: s32 = 0
 	local playable_character: s32 = 0
-	local position_x: f32 = 0
-	local position_y: f32 = 0
-	local position_z: f32 = 0
-	local velocity_x: f32 = 0
-	local velocity_y: f32 = 0
-	local velocity_z: f32 = 0
-	local acceleration_x: f32 = 0
-	local acceleration_y: f32 = 0
-	local acceleration_z: f32 = 0
-	local index: s32 = 0
 	local landing_sound: s32 = 0
 	local resume_step: number = 0
 	vm.section(function()
@@ -420,34 +438,8 @@ function bargas_valley.play_dungeon_landing_cutscene()
 		event.set_camera_sequence_look_at(-219.14, 62.76, 1197.82)
 		event.play_sound_effect(cutscene_sound_bank, 0)
 		event.fade_in_screen(30)
-		position_x = -150.0
-		position_y = 230.0
-		position_z = 1600.0
-		velocity_x = 0.0
-		velocity_y = -8.0
-		velocity_z = -10.0
-		acceleration_x = 0.0
-		acceleration_y = vm.f32(0.2)
-		acceleration_z = 0.0
-		index = 0
-		while index < 60 do
-			do
-				local out1, out2, out3 = event.add_vectors(position_x, position_y, position_z, velocity_x, velocity_y, velocity_z)
-				position_x = out1 or position_x
-				position_y = out2 or position_y
-				position_z = out3 or position_z
-			end
-			do
-				local out1, out2, out3 = event.add_vectors(velocity_x, velocity_y, velocity_z, acceleration_x, acceleration_y, acceleration_z)
-				velocity_x = out1 or velocity_x
-				velocity_y = out2 or velocity_y
-				velocity_z = out3 or velocity_z
-			end
-			event.set_object_handle_position(1, position_x, position_y, position_z)
-			index = index + 1
-			resume_step = 2
-			vm.wait(2)
-		end
+		resume_step = 2
+		bargas_valley.play_landing_flight(1, 2)
 		event.set_character_active(0, 8)
 		event.set_camera_sequence_position(-195.61, 36.44, 1206.2)
 		event.set_camera_sequence_look_at(-227.63, 40.13, 1199.12)
@@ -466,20 +458,6 @@ function bargas_valley.play_dungeon_landing_cutscene()
 		resume_step = 5
 		wait.frames(30)
 	end, function(received: { any }): boolean
-		if resume_step <= 1 then
-			position_x = -150.0
-			position_y = 230.0
-			position_z = 1600.0
-			velocity_x = 0.0
-			velocity_y = -8.0
-			velocity_z = -10.0
-			acceleration_x = 0.0
-			acceleration_y = vm.f32(0.2)
-			acceleration_z = 0.0
-			index = 0
-			local _ = index < 60
-			index = index + 1
-		end
 		if resume_step <= 2 then
 			wait.frames_skipping(8)
 		end
@@ -958,16 +936,6 @@ end
 function bargas_valley.play_landing_cutscene()
 	local sound_bank: s32 = 0
 	local active_character: s32 = 0
-	local creature_x: f32 = 0
-	local creature_y: f32 = 0
-	local creature_z: f32 = 0
-	local velocity_x: f32 = 0
-	local velocity_y: f32 = 0
-	local velocity_z: f32 = 0
-	local acceleration_x: f32 = 0
-	local acceleration_y: f32 = 0
-	local acceleration_z: f32 = 0
-	local index: s32 = 0
 	local landing_sound_id: s32 = 0
 	vm.section(function()
 		event.set_save_flag(308, 1)
@@ -1086,33 +1054,7 @@ function bargas_valley.play_landing_cutscene()
 		event.set_camera_sequence_look_at(-219.14, 62.76, 1197.82)
 		event.play_sound_effect(sound_bank, 0)
 		event.fade_in_screen(30)
-		creature_x = -150.0
-		creature_y = 230.0
-		creature_z = 1600.0
-		velocity_x = 0.0
-		velocity_y = -8.0
-		velocity_z = -10.0
-		acceleration_x = 0.0
-		acceleration_y = vm.f32(0.2)
-		acceleration_z = 0.0
-		index = 0
-		while index < 60 do
-			do
-				local out1, out2, out3 = event.add_vectors(creature_x, creature_y, creature_z, velocity_x, velocity_y, velocity_z)
-				creature_x = out1 or creature_x
-				creature_y = out2 or creature_y
-				creature_z = out3 or creature_z
-			end
-			do
-				local out1, out2, out3 = event.add_vectors(velocity_x, velocity_y, velocity_z, acceleration_x, acceleration_y, acceleration_z)
-				velocity_x = out1 or velocity_x
-				velocity_y = out2 or velocity_y
-				velocity_z = out3 or velocity_z
-			end
-			event.set_object_handle_position(3, creature_x, creature_y, creature_z)
-			index = index + 1
-			vm.wait(1)
-		end
+		bargas_valley.play_landing_flight(3, 1)
 		event.set_character_active(0, 11)
 		event.set_camera_sequence_position(-184.07, 43.54, 1216.07)
 		event.set_camera_sequence_look_at(-236.95, 39.04, 1208.54)
@@ -1739,15 +1681,6 @@ function bargas_valley.play_sphida_intro_cutscene()
 	local playable_character: s32 = 0
 	local mints_slot: s32 = 0
 	local cutscene_sound_bank: s32 = 0
-	local position_x: f32 = 0
-	local position_y: f32 = 0
-	local position_z: f32 = 0
-	local velocity_x: f32 = 0
-	local velocity_y: f32 = 0
-	local velocity_z: f32 = 0
-	local acceleration_x: f32 = 0
-	local acceleration_y: f32 = 0
-	local acceleration_z: f32 = 0
 	local index: s32 = 0
 	local landing_sound: s32 = 0
 	local resume_step: number = 0
@@ -1853,34 +1786,8 @@ function bargas_valley.play_sphida_intro_cutscene()
 		event.set_camera_sequence_look_at(-219.14, 62.76, 1197.82)
 		event.play_sound_effect(cutscene_sound_bank, 0)
 		event.fade_in_screen(30)
-		position_x = -150.0
-		position_y = 230.0
-		position_z = 1600.0
-		velocity_x = 0.0
-		velocity_y = -8.0
-		velocity_z = -10.0
-		acceleration_x = 0.0
-		acceleration_y = vm.f32(0.2)
-		acceleration_z = 0.0
-		index = 0
-		while index < 60 do
-			do
-				local out1, out2, out3 = event.add_vectors(position_x, position_y, position_z, velocity_x, velocity_y, velocity_z)
-				position_x = out1 or position_x
-				position_y = out2 or position_y
-				position_z = out3 or position_z
-			end
-			do
-				local out1, out2, out3 = event.add_vectors(velocity_x, velocity_y, velocity_z, acceleration_x, acceleration_y, acceleration_z)
-				velocity_x = out1 or velocity_x
-				velocity_y = out2 or velocity_y
-				velocity_z = out3 or velocity_z
-			end
-			event.set_object_handle_position(3, position_x, position_y, position_z)
-			index = index + 1
-			resume_step = 1
-			vm.wait(1)
-		end
+		resume_step = 1
+		bargas_valley.play_landing_flight(3, 1)
 		event.set_character_active(0, 17)
 		event.set_camera_sequence_position(-303.73, 9.54, 934.94)
 		event.set_camera_sequence_look_at(-365.55, 6.21, 927.8)
@@ -1929,43 +1836,8 @@ function bargas_valley.play_sphida_intro_cutscene()
 		event.set_object_sequence_motion(1, "歩き", 4)
 		event.delay_object_sequence_motion_track(1, 30)
 		event.set_object_sequence_motion(1, "立ち")
-		do
-			local out1, out2, out3 = event.copy_vector(-116.0, 316.0, 235.0)
-			position_x = out1 or position_x
-			position_y = out2 or position_y
-			position_z = out3 or position_z
-		end
-		do
-			local out1, out2, out3 = event.copy_vector(-1.6666666, -3.8, 5.0)
-			velocity_x = out1 or velocity_x
-			velocity_y = out2 or velocity_y
-			velocity_z = out3 or velocity_z
-		end
-		do
-			local out1, out2, out3 = event.copy_vector(0.0, 0.03, 0.0)
-			acceleration_x = out1 or acceleration_x
-			acceleration_y = out2 or acceleration_y
-			acceleration_z = out3 or acceleration_z
-		end
-		index = 0
-		while index < 120 do
-			do
-				local out1, out2, out3 = event.add_vectors(position_x, position_y, position_z, velocity_x, velocity_y, velocity_z)
-				position_x = out1 or position_x
-				position_y = out2 or position_y
-				position_z = out3 or position_z
-			end
-			do
-				local out1, out2, out3 = event.add_vectors(velocity_x, velocity_y, velocity_z, acceleration_x, acceleration_y, acceleration_z)
-				velocity_x = out1 or velocity_x
-				velocity_y = out2 or velocity_y
-				velocity_z = out3 or velocity_z
-			end
-			event.set_object_handle_position(2, position_x, position_y, position_z)
-			index = index + 1
-			resume_step = 6
-			vm.wait(6)
-		end
+		resume_step = 6
+		bargas_valley.play_sphida_flight(6)
 		resume_step = 7
 		camera.wait_until_done()
 		event.set_camera_sequence_position(-344.6, 67.67, 922.14)
@@ -2883,40 +2755,42 @@ function bargas_valley.simulate_sphida_ball_flight(sound_bank: s32)
 	is_grounded = 0
 	sound_cooldown = 0
 	frame_count = 0
+	local flight_step = vm.step_fraction()
+	local flight_camera_speed = minigame.sphida_camera_speed(6.0, flight_step)
 	while true do
 		if ball_y >= air_height_limit then
-			velocity_x = vm.f32(velocity_x * vm.f32(0.999))
-			velocity_y = vm.f32(velocity_y + vm.f32(vm.f32(-0.0098) * (frame_count + 1)))
-			velocity_z = vm.f32(velocity_z * vm.f32(0.999))
+			velocity_x = vm.f32(velocity_x * (vm.f32(0.999) ^ flight_step))
+			velocity_y = vm.f32(velocity_y + minigame.sphida_gravity_delta(vm.f32(-0.0098), frame_count, flight_step))
+			velocity_z = vm.f32(velocity_z * (vm.f32(0.999) ^ flight_step))
 		else
 			collision_result = event.get_segment_collision_9(12, ball_x, ball_y, ball_z, ball_x, vm.f32(ball_y - 3.0) - vm.f32(0.01), ball_z, 0)
 				or collision_result
 			if is_grounded == 1 and collision_result >= 0 then
-				velocity_x = vm.f32(velocity_x * vm.f32(0.94))
-				velocity_y = vm.f32(velocity_y + vm.f32(vm.f32(-0.00045) * (frame_count + 1)))
-				velocity_z = vm.f32(velocity_z * vm.f32(0.94))
-				velocity_x = vm.f32(velocity_x + drift_x)
-				velocity_z = vm.f32(velocity_z + drift_z)
-				drift_x = vm.f32(drift_x * vm.f32(0.8))
-				drift_z = vm.f32(drift_z * vm.f32(0.8))
+				velocity_x = vm.f32(velocity_x * (vm.f32(0.94) ^ flight_step))
+				velocity_y = vm.f32(velocity_y + minigame.sphida_gravity_delta(vm.f32(-0.00045), frame_count, flight_step))
+				velocity_z = vm.f32(velocity_z * (vm.f32(0.94) ^ flight_step))
+				velocity_x = vm.f32(velocity_x + drift_x * flight_step)
+				velocity_z = vm.f32(velocity_z + drift_z * flight_step)
+				drift_x = vm.f32(drift_x * (vm.f32(0.8) ^ flight_step))
+				drift_z = vm.f32(drift_z * (vm.f32(0.8) ^ flight_step))
 			else
-				velocity_x = vm.f32(velocity_x * vm.f32(0.999))
-				velocity_y = vm.f32(velocity_y + vm.f32(vm.f32(-0.0045) * (frame_count + 1)))
-				velocity_z = vm.f32(velocity_z * vm.f32(0.999))
+				velocity_x = vm.f32(velocity_x * (vm.f32(0.999) ^ flight_step))
+				velocity_y = vm.f32(velocity_y + minigame.sphida_gravity_delta(vm.f32(-0.0045), frame_count, flight_step))
+				velocity_z = vm.f32(velocity_z * (vm.f32(0.999) ^ flight_step))
 			end
 		end
 		do
-			local out1, out2, out3 = event.add_vectors(ball_x, ball_y, ball_z, velocity_x, velocity_y, velocity_z)
+			local out1, out2, out3 = event.add_vectors(ball_x, ball_y, ball_z, velocity_x * flight_step, velocity_y * flight_step, velocity_z * flight_step)
 			ball_x = out1 or ball_x
 			ball_y = out2 or ball_y
 			ball_z = out3 or ball_z
 		end
 		if curve_strength ~= 0.0 then
 			temp_angle = event.get_direction_angle(previous_x, previous_y, previous_z, ball_x, ball_y, ball_z) or temp_angle
-			temp_angle = vm.f32(temp_angle + curve_strength)
+			temp_angle = vm.f32(temp_angle + curve_strength * flight_step)
 			temp_angle = event.wrap_angle(temp_angle) or temp_angle
-			velocity_x = vm.f32(velocity_x + vm.f32(vm.f32(vm.sin(temp_angle) / 10.0) * spin_direction))
-			velocity_z = vm.f32(velocity_z + vm.f32(vm.f32(vm.cos(temp_angle) / 10.0) * spin_direction))
+			velocity_x = vm.f32(velocity_x + vm.f32(vm.f32(vm.sin(temp_angle) / 10.0) * spin_direction * flight_step))
+			velocity_z = vm.f32(velocity_z + vm.f32(vm.f32(vm.cos(temp_angle) / 10.0) * spin_direction * flight_step))
 		end
 		temp_length = event.get_vector_length(drift_x, 0.0, drift_z) or temp_length
 		if temp_length > vm.f32(0.01) then
@@ -2929,9 +2803,9 @@ function bargas_valley.simulate_sphida_ball_flight(sound_bank: s32)
 				rotation_z = out3 or rotation_z
 			end
 			event.set_character_rotation(8, rotation_x, temp_angle, rotation_z)
-			event.offset_character_rotation(8, speed * 12.0, 0.0, 0.0)
+			event.offset_character_rotation(8, speed * 12.0 * flight_step, 0.0, 0.0)
 			event.set_character_rotation(9, rotation_x, temp_angle, rotation_z)
-			event.offset_character_rotation(9, speed * 12.0, 0.0, 0.0)
+			event.offset_character_rotation(9, speed * 12.0 * flight_step, 0.0, 0.0)
 		else
 			speed = event.get_vector_length(velocity_x, 0.0, velocity_z) or speed
 			temp_angle = event.get_direction_angle(previous_x, previous_y, previous_z, ball_x, ball_y, ball_z) or temp_angle
@@ -2942,12 +2816,12 @@ function bargas_valley.simulate_sphida_ball_flight(sound_bank: s32)
 				rotation_z = out3 or rotation_z
 			end
 			event.set_character_rotation(8, rotation_x, temp_angle, rotation_z)
-			event.offset_character_rotation(8, speed / 10.0, 0.0, 0.0)
+			event.offset_character_rotation(8, speed / 10.0 * flight_step, 0.0, 0.0)
 			event.set_character_rotation(9, rotation_x, temp_angle, rotation_z)
-			event.offset_character_rotation(9, speed / 10.0, 0.0, 0.0)
+			event.offset_character_rotation(9, speed / 10.0 * flight_step, 0.0, 0.0)
 		end
 		speed = event.get_vector_length(velocity_x, velocity_y, velocity_z) or speed
-		previous_speed = speed
+		previous_speed = speed * flight_step
 		temp_angle = event.get_direction_angle(previous_x, previous_y, previous_z, ball_x, ball_y, ball_z) or temp_angle
 		direction_x = vm.f32(vm.sin(vm.f32(temp_angle - vm.f32(1.5707964))) * 3.0)
 		direction_z = vm.f32(vm.cos(vm.f32(temp_angle - vm.f32(1.5707964))) * 3.0)
@@ -3209,7 +3083,7 @@ function bargas_valley.simulate_sphida_ball_flight(sound_bank: s32)
 				if pin_distance ~= 0.0 then
 					if pin_distance <= 120.0 then
 						do
-							local out1, out2, out3 = event.scale_vector(pin_offset_x, pin_offset_y, pin_offset_z, vm.fdiv(vm.f32(0.6), pin_distance))
+							local out1, out2, out3 = event.scale_vector(pin_offset_x, pin_offset_y, pin_offset_z, vm.fdiv(vm.f32(0.6) * flight_step, pin_distance))
 							pin_offset_x = out1 or pin_offset_x
 							pin_offset_y = out2 or pin_offset_y
 							pin_offset_z = out3 or pin_offset_z
@@ -3234,7 +3108,7 @@ function bargas_valley.simulate_sphida_ball_flight(sound_bank: s32)
 			elseif pin_distance ~= 0.0 then
 				if pin_distance <= 60.0 then
 					do
-						local out1, out2, out3 = event.scale_vector(pin_offset_x, pin_offset_y, pin_offset_z, vm.fdiv(1.0, pin_distance))
+						local out1, out2, out3 = event.scale_vector(pin_offset_x, pin_offset_y, pin_offset_z, vm.fdiv(1.0 * flight_step, pin_distance))
 						pin_offset_x = out1 or pin_offset_x
 						pin_offset_y = out2 or pin_offset_y
 						pin_offset_z = out3 or pin_offset_z
@@ -3270,11 +3144,11 @@ function bargas_valley.simulate_sphida_ball_flight(sound_bank: s32)
 				else
 					event.set_camera_look_at(ball_x, ball_y, ball_z)
 				end
-				end_timer = end_timer + 1
+				end_timer = end_timer + flight_step
 			elseif frame_count >= 20 then
 				event.set_camera_control_enabled(0)
 				event.set_follow_camera_following(1)
-				event.set_camera_speed(6.0)
+				event.set_camera_speed(flight_camera_speed)
 				event.set_follow_camera_offset(0.0, 0.0, 0.0)
 				do
 					local out1, out2, out3 = event.get_camera_position()
@@ -3301,11 +3175,11 @@ function bargas_valley.simulate_sphida_ball_flight(sound_bank: s32)
 				event.step_follow_camera(1)
 			end
 			event.set_sphida_ball_position(ball_x, ball_y, ball_z)
-			vm.wait(1)
+			vm.wait(1, true)
 			if sound_cooldown > 0 then
-				sound_cooldown = sound_cooldown - 1
+				sound_cooldown = sound_cooldown - flight_step
 			end
-			frame_count = frame_count + 1
+			frame_count = frame_count + flight_step
 		end
 	end
 	if hit_pin ~= 1 then
@@ -3313,7 +3187,7 @@ function bargas_valley.simulate_sphida_ball_flight(sound_bank: s32)
 	end
 	event.set_character_position(8, ball_x, ball_y, ball_z)
 	event.set_character_position(9, ball_x, ball_y, ball_z)
-	vm.wait(3)
+	wait.frames(0)
 	event.set_character_active(0, 8)
 	event.set_character_active(0, 9)
 	event.set_character_active(1, 12)
@@ -3325,13 +3199,13 @@ function bargas_valley.simulate_sphida_ball_flight(sound_bank: s32)
 		event.set_camera_control_enabled(0)
 		event.set_follow_camera_following(1)
 		event.set_follow_camera_target_alternate(pin_x, pin_y, pin_z)
-		event.set_camera_speed(12.0)
+		event.set_camera_speed(minigame.sphida_camera_speed(12.0, flight_step))
 		event.set_follow_camera_offset(0.0, 0.0, 0.0)
 		event.set_follow_camera_height(0.0)
 		event.set_follow_camera_distance(100.0)
 		event.step_follow_camera(1)
-		frame_count = frame_count + 1
-		vm.wait(4)
+		frame_count = frame_count + flight_step
+		vm.wait(4, true)
 	end
 	event.set_character_active(0, 10)
 	do
@@ -3345,13 +3219,13 @@ function bargas_valley.simulate_sphida_ball_flight(sound_bank: s32)
 		event.set_camera_control_enabled(0)
 		event.set_follow_camera_following(1)
 		event.set_follow_camera_target_alternate(pin_x, pin_y, pin_z)
-		event.set_camera_speed(12.0)
+		event.set_camera_speed(minigame.sphida_camera_speed(12.0, flight_step))
 		event.set_follow_camera_offset(0.0, 0.0, 0.0)
 		event.set_follow_camera_height(0.0)
 		event.set_follow_camera_distance(100.0)
 		event.step_follow_camera(1)
-		frame_count = frame_count + 1
-		vm.wait(5)
+		frame_count = frame_count + flight_step
+		vm.wait(5, true)
 	end
 	event.set_character_active(0, 11)
 	wait.frames(54)

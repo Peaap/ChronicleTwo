@@ -2249,6 +2249,8 @@ declare event: {
 	--- Forces the tour boot on the save data day.
 	force_start_fishing_tournament: () -> (),
 	force_start_fishing_tournament_0: () -> (),
+	--- Assigns semantic text to an event sprite. The texture rectangle supplies its bitmap fallback.
+	set_event_sprite_label: (sprite: s32, label: string, value: s32?) -> (),
 	--- Calls a command number that this kind does not register, or an arity the catalog does not list; it returns nothing.
 	call_command: (no: number, ...any) -> (),
 }

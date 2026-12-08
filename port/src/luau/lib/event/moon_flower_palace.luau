@@ -144,8 +144,8 @@ function moon_flower_palace.exit_through_door(door_variant: s32)
 		event.swing_camera_control_to_angle(door_angle)
 		event.move_camera_control_with_pad(0)
 		event.step_camera_control()
-		frame = frame + 1
-		vm.wait(1)
+		frame = frame + vm.step_fraction()
+		vm.wait(1, true)
 	end
 	wait.background_load()
 	event.assign_memory_stack(5)
@@ -278,8 +278,8 @@ function moon_flower_palace.unlock_door_with_key()
 		event.swing_camera_control_to_angle(camera_angle)
 		event.move_camera_control_with_pad(0)
 		event.step_camera_control()
-		frame = frame + 1
-		vm.wait(1)
+		frame = frame + vm.step_fraction()
+		vm.wait(1, true)
 	end
 	event.play_sound_effect(sound_bank, 1)
 	event.set_map_piece_character_motion(door_parts, "d06d00_2-m", "キー回転")

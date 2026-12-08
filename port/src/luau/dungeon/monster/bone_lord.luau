@@ -35,7 +35,7 @@ local function wait_while_player_transformed(monster_kind: any)
 	local transform_id: s32 = 0
 	monster.set_motion("立ち", -1, 4)
 	while true do
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 		transform_id = monster.get_player_transform_id() or transform_id
 		if transform_id == -1 then
 			break
@@ -306,7 +306,7 @@ local function fight_with_rage_hits_left()
 	local priority: s32 = 0
 	local rage_hits_left: s32 = 0
 	while true do
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 		check_player_transformation()
 		target_distance = monster.get_target_distance() or target_distance
 		if target_distance > 290.0 then
@@ -532,7 +532,7 @@ local function fight_without_rage_hits()
 	local rage_hits_left: s32 = 0
 	local roll: s32 = 0
 	while true do
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 		rage_hits_left = vm.float_bits(monster.get_rage_hits_left()) or rage_hits_left
 		if rage_hits_left > 0 then
 			return
@@ -685,7 +685,7 @@ function script.on_status_hit()
 	ailments = 1
 	while ailments ~= 0 do
 		ailments = monster.get_status_ailments(40) or ailments
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 	end
 	monster.set_motion("立ち")
 	state.do_nothing()
@@ -803,7 +803,7 @@ end
 function script.on_caught()
 	monster.set_motion("じたばた", -1, 4)
 	while true do
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 	end
 end
 

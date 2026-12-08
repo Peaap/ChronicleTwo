@@ -35,24 +35,19 @@ function script.on_start()
 	effect.set_sprite_texture_rect(0, 193.0, 1.0, 62.0, 62.0)
 	effect.set_sprite_color(0, 128.0, 128.0, 128.0, 0.0)
 	alpha = 0.0
-	while true do
+	local step = vm.step_fraction()
+	local elapsed = 0
+	while elapsed <= 4 do
 		effect.set_sprite_color(0, 128.0, 128.0, 128.0, alpha)
-		alpha = vm.f32(alpha + vm.f32(25.6))
-		if alpha >= 128.0 then
-			alpha = 1.8e-43 -- retail: integer bits read as a float
+		if elapsed == 4 then
 			break
 		end
-		vm.wait()
+		alpha = vm.f32(alpha + vm.f32(25.6 * step))
+		elapsed += step
+		vm.wait(nil, true)
 	end
-	while true do
-		effect.set_sprite_color(0, 128.0, 128.0, 128.0, alpha)
-		alpha = vm.f32(alpha - vm.f32(12.8))
-		if alpha <= 0.0 then
-			break
-		else
-			vm.wait()
-		end
-	end
+	-- The final retail alpha is a float interpretation of the integer 128.
+	effect.set_sprite_color(0, 128.0, 128.0, 128.0, 1.8e-43)
 end
 
 --- Ends an effect.

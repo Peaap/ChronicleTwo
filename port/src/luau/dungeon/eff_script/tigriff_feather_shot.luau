@@ -28,7 +28,8 @@ function script.on_start()
 	local previous_y: f32 = 0
 	local previous_z: f32 = 0
 	local speed: f32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	local damage: s32 = 0
 	local stuck_in_wall: s32 = 0
 	local hit_result: s32 = 0
@@ -84,7 +85,7 @@ function script.on_start()
 	frame = 0
 	while frame < 90 do
 		do
-			local out1, out2, out3 = effect.add_vectors(feather_x, feather_y, feather_z, velocity_x, velocity_y, velocity_z)
+			local out1, out2, out3 = effect.add_vectors(feather_x, feather_y, feather_z, velocity_x * step, velocity_y * step, velocity_z * step)
 			feather_x = out1 or feather_x
 			feather_y = out2 or feather_y
 			feather_z = out3 or feather_z
@@ -124,8 +125,8 @@ function script.on_start()
 					previous_y = out2 or previous_y
 					previous_z = out3 or previous_z
 				end
-				vm.wait()
-				frame = frame + 1
+				vm.wait(nil, true)
+				frame += step
 			end
 		end
 	end
@@ -134,8 +135,8 @@ function script.on_start()
 		effect.set_effect_character_visible(0, 1, -0.9)
 		frame = 0
 		while frame < 30 do
-			vm.wait()
-			frame = frame + 1
+			vm.wait(nil, true)
+			frame += step
 		end
 	end
 end

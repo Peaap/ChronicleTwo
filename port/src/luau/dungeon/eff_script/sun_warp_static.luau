@@ -27,7 +27,7 @@ function script.on_start()
 	effect.set_effect_character_position(warp_x, warp_y, warp_z)
 	effect.set_effect_character_motion("ワープ")
 	for frame = 0, 35 do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 

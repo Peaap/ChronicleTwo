@@ -69,7 +69,7 @@ local function turn_until_facing_goal(goal_angle_degrees: f32, tolerance_degrees
 		goal_angle_degrees = vm.f32(goal_angle_degrees + vm.f32(6.2831855))
 	end
 	tolerance_degrees = calc.degrees_to_radians(tolerance_degrees)
-	frame_limit = max_frames
+	frame_limit = math.ceil(max_frames)
 	elapsed_frames = 0.0
 	while elapsed_frames < frame_limit do
 		do
@@ -85,12 +85,9 @@ local function turn_until_facing_goal(goal_angle_degrees: f32, tolerance_degrees
 		elseif calc.compare_angles(goal_angle_degrees, rotation_y, tolerance_degrees) == 0 then
 			movement.stop_turning()
 			break
-		elseif elapsed_frames >= max_frames then
-			movement.stop_turning()
-			break
 		else
-			reaction.update_and_wait_frame()
-			elapsed_frames = vm.f32(elapsed_frames + 1.0)
+			reaction.update_and_wait_frame(elapsed_frames)
+			elapsed_frames += vm.step_fraction()
 		end
 	end
 	movement.stop_turning()
@@ -415,7 +412,7 @@ local function fight_with_rage_hits_left()
 	local monster_priority: s32 = 0
 	local rage_hits_left: s32 = 0
 	while true do
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 		monster.get_life()
 		behavior.face_target_if_transformed_fast()
 		target_distance = monster.get_target_distance() or target_distance
@@ -639,7 +636,7 @@ local function fight_without_rage_hits_left()
 	local rage_hits_left: s32 = 0
 	monster.get_life()
 	while true do
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 		behavior.face_target_if_transformed_fast()
 		rage_hits_left = vm.float_bits(monster.get_rage_hits_left()) or rage_hits_left
 		if rage_hits_left > 0 then
@@ -789,7 +786,7 @@ function script.on_status_hit()
 	ailments = 1
 	while ailments ~= 0 do
 		ailments = monster.get_status_ailments(40) or ailments
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 	end
 	monster.set_motion("立ち")
 	state.do_nothing()
@@ -869,7 +866,7 @@ end
 function script.on_caught()
 	monster.set_motion("じたばた", -1, 4)
 	while true do
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 	end
 end
 

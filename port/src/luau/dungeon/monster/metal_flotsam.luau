@@ -8,6 +8,7 @@ local motion = require("@lib/monster/motion")
 local movement = require("@lib/monster/movement")
 local sense = require("@lib/monster/sense")
 local state = require("@lib/monster/state")
+local timer = require("@lib/monster/timer")
 
 --- Stores the behaviour mode.
 local function set_mode(mode: s32)
@@ -79,10 +80,14 @@ local function set_jets_enabled(enabled: s32)
 	end
 end
 
---- Does nothing for this frame and waits one frame.
+--- Yields until the next simulation update.
 local function wait_frame()
-	state.do_nothing()
-	vm.wait()
+	vm.wait(nil, true)
+end
+
+--- One-shot cues fire on the first update at or after their authored timestamp.
+local function reached_time(elapsed: number, step: number, cue: number)
+	return elapsed >= cue and elapsed - step < cue
 end
 
 --- Runs along the waypoints of the passage nearest the target until the target is close or the path ends.
@@ -254,13 +259,14 @@ local function run_through_nearest_passage()
 		direction_y = out2 or direction_y
 		direction_z = out3 or direction_z
 	end
-	index = 0
+	local step = vm.step_fraction()
+	local elapsed = 0.0
 	while true do
-		if index > 300 then
+		if elapsed >= 301.0 then
 			break
 		else
 			do
-				local out1, out2, out3 = monster.add_vectors(position_x, position_y, position_z, direction_x, direction_y, direction_z)
+				local out1, out2, out3 = monster.add_vectors(position_x, position_y, position_z, direction_x * step, direction_y * step, direction_z * step)
 				position_x = out1 or position_x
 				position_y = out2 or position_y
 				position_z = out3 or position_z
@@ -279,7 +285,7 @@ local function run_through_nearest_passage()
 				distance = monster.get_distance_between(goal_x, 0.0, goal_z, position_x, 0.0, position_z) or distance
 				print("dist=", vm.float(distance), "-----------------------------\n")
 				if distance < vm.f32(speed + 10.0) then
-					index = 0
+					elapsed = 0.0
 					passage_index = passage_index + 1
 					if passage_index > 3 then
 						break
@@ -363,7 +369,7 @@ local function run_through_nearest_passage()
 				monster.move_toward_position(position_x, position_y - 20.0, position_z, speed, speed + 10.0)
 				monster.turn_toward_angle(heading_angle, calc.degrees_to_radians(4.0))
 				wait_frame()
-				index = index + 1
+				elapsed += step
 			end
 		end
 	end
@@ -373,6 +379,7 @@ end
 
 --- Waits until the monster faces an angle within a tolerance or a frame limit passes, and returns the frames waited.
 local function wait_until_facing(target_degrees: f32, tolerance_degrees: f32, max_frames: f32)
+	local step = vm.step_fraction()
 	local rotation_y: f32 = 0
 	local elapsed_frames: f32 = 0
 	local frame_limit: f32 = 0
@@ -408,7 +415,7 @@ local function wait_until_facing(target_degrees: f32, tolerance_degrees: f32, ma
 			break
 		else
 			wait_frame()
-			elapsed_frames = vm.f32(elapsed_frames + 1.0)
+			elapsed_frames += step
 		end
 	end
 	movement.stop_turning()
@@ -434,7 +441,8 @@ local function chase_target(speed: f32, rot_speed: f32, stop_distance: f32, max_
 	local approach_x: f32 = 0
 	local approach_y: f32 = 0
 	local approach_z: f32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0.0
 	face_target(rot_speed)
 	rot_speed = calc.degrees_to_radians(rot_speed)
 	if rot_speed > vm.f32(3.1415927) then
@@ -443,7 +451,6 @@ local function chase_target(speed: f32, rot_speed: f32, stop_distance: f32, max_
 	if rot_speed <= vm.f32(-3.1415927) then
 		rot_speed = vm.f32(rot_speed + vm.f32(6.2831855))
 	end
-	frame = 0
 	while frame < max_frames do
 		target_distance = monster.get_target_distance() or target_distance
 		if target_distance < stop_distance then
@@ -494,7 +501,7 @@ local function chase_target(speed: f32, rot_speed: f32, stop_distance: f32, max_
 		end
 		monster.move_toward_position(approach_x, pos_y - 20.0, approach_z, speed, speed)
 		wait_frame()
-		frame = frame + 1
+		frame += step
 		monster.stop_moving()
 		movement.stop_turning()
 	end
@@ -503,12 +510,7 @@ end
 
 --- Waits the given number of frames.
 local function wait_frames(frames: any)
-	local frame: s32 = 0
-	frame = 0
-	while frame < frames do
-		wait_frame()
-		frame = vm.i32(frame + 1)
-	end
+	timer.wait_frames(frames)
 end
 
 --- Takes a passage if the target is up high, runs at the target, and catches its breath when the chase was long.
@@ -532,7 +534,7 @@ local function rush_target_long_range()
 end
 
 --- Returns 1 when the flight path to a position is clear and the ground at the position is valid.
-local function can_move_to(x: f32, y: f32, z: f32)
+local function can_move_to(x: f32, y: f32, z: f32, leaving_ground: boolean?)
 	local distance: f32 = 0
 	local pos_x: f32 = 0
 	local pos_y: f32 = 0
@@ -560,7 +562,8 @@ local function can_move_to(x: f32, y: f32, z: f32)
 	if clear_distance < vm.f32(destination_distance - 1.0) then
 		return 0
 	end
-	if y < 3.0 then
+	-- Half-steps during takeoff can still be below the travel clearance.
+	if y < 3.0 and not (leaving_ground and pos_y >= 0.0 and y > pos_y) then
 		return 0
 	end
 	ground_height = monster.get_height_above_ground_at(x, y, z) or ground_height
@@ -584,7 +587,8 @@ local function glide_to_position(target_x: f32, target_y: f32, target_z: f32, st
 	local acceleration: f32 = 0
 	local distance: f32 = 0
 	local speed: f32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0.0
 	do
 		local out1, out2, out3 = monster.get_position_3()
 		position_x = out1 or position_x
@@ -612,14 +616,21 @@ local function glide_to_position(target_x: f32, target_y: f32, target_z: f32, st
 	distance = monster.get_distance_between(target_x, target_y, target_z, position_x, position_y, position_z) or distance
 	acceleration = movement.get_acceleration(distance, start_speed, vm.f32(vm.f32(vm.fdiv(vm.f32(distance + distance_padding), start_speed)) * duration_scale), acceleration)
 	speed = start_speed
-	frame = 0
+	local leaving_ground = direction_y > 0.0 and position_y >= 0.0 and position_y < 3.0
 	while frame < max_frames do
-		speed = vm.f32(speed + acceleration)
+		-- Integrate the authored update ordering at fractional steps.
+		local displacement = step * (speed + acceleration * (1.0 + step) * 0.5)
+		speed = vm.f32(speed + acceleration * step)
 		do
 			local out1, out2, out3 = monster.get_position_3()
-			position_x = out1 or position_x
-			position_y = out2 or position_y
-			position_z = out3 or position_z
+			-- The ground snap can consume the first half-step. Keep the projected
+			-- path until the live pose clears it, testing collision on each move.
+			if not leaving_ground or (out2 or 0.0) >= 3.0 then
+				leaving_ground = false
+				position_x = out1 or position_x
+				position_y = out2 or position_y
+				position_z = out3 or position_z
+			end
 		end
 		do
 			local out1, out2, out3 = monster.copy_vector(direction_x, direction_y, direction_z)
@@ -628,7 +639,7 @@ local function glide_to_position(target_x: f32, target_y: f32, target_z: f32, st
 			step_z = out3 or step_z
 		end
 		do
-			local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, speed)
+			local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, displacement)
 			step_x = out1 or step_x
 			step_y = out2 or step_y
 			step_z = out3 or step_z
@@ -639,7 +650,7 @@ local function glide_to_position(target_x: f32, target_y: f32, target_z: f32, st
 			position_y = out2 or position_y
 			position_z = out3 or position_z
 		end
-		if can_move_to(position_x, position_y, position_z) == 0 then
+		if can_move_to(position_x, position_y, position_z, leaving_ground) == 0 then
 			return
 		end
 		if speed <= 0.0 then
@@ -654,7 +665,7 @@ local function glide_to_position(target_x: f32, target_y: f32, target_z: f32, st
 			else
 				monster.set_position(position_x, position_y, position_z)
 				wait_frame()
-				frame = frame + 1
+				frame += step
 			end
 		end
 	end
@@ -690,7 +701,9 @@ local function fly_curved_toward(
 	local rotation_z: f32 = 0
 	local distance: f32 = 0
 	local speed: f32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0.0
+	local homing = 1.0 - (1.0 - homing_strength) ^ step
 	monster.set_mask_flags(1, 1)
 	monster.set_mask_flags(2, 1)
 	do
@@ -727,7 +740,6 @@ local function fly_curved_toward(
 		heading_z = out3 or heading_z
 	end
 	speed = start_speed
-	frame = 0
 	while frame < max_frames do
 		if tracks_target ~= 0 then
 			do
@@ -747,13 +759,13 @@ local function fly_curved_toward(
 			direction_z = out3 or direction_z
 		end
 		do
-			local out1, out2, out3 = monster.scale_vector(direction_x, direction_y, direction_z, homing_strength)
+			local out1, out2, out3 = monster.scale_vector(direction_x, direction_y, direction_z, homing)
 			direction_x = out1 or direction_x
 			direction_y = out2 or direction_y
 			direction_z = out3 or direction_z
 		end
 		do
-			local out1, out2, out3 = monster.scale_vector(heading_x, heading_y, heading_z, 1.0 - homing_strength)
+			local out1, out2, out3 = monster.scale_vector(heading_x, heading_y, heading_z, 1.0 - homing)
 			heading_x = out1 or heading_x
 			heading_y = out2 or heading_y
 			heading_z = out3 or heading_z
@@ -777,7 +789,7 @@ local function fly_curved_toward(
 			step_z = out3 or step_z
 		end
 		do
-			local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, speed)
+			local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, speed * step)
 			step_x = out1 or step_x
 			step_y = out2 or step_y
 			step_z = out3 or step_z
@@ -810,7 +822,7 @@ local function fly_curved_toward(
 				monster.set_position(position_x, position_y, position_z)
 				monster.set_rotation(rotation_x, rotation_y, rotation_z)
 				wait_frame()
-				frame = frame + 1
+				frame += step
 			end
 		end
 	end
@@ -822,6 +834,7 @@ end
 
 --- Moves in a straight line toward a position in fixed steps, optionally turning to face the way it moves.
 local function move_linearly_to(target_x: f32, target_y: f32, target_z: f32, step_length: f32, arrival_distance: f32, faces_movement: s32, max_frames: s32)
+	local step = vm.step_fraction()
 	local position_x: f32 = 0
 	local position_y: f32 = 0
 	local position_z: f32 = 0
@@ -858,12 +871,13 @@ local function move_linearly_to(target_x: f32, target_y: f32, target_z: f32, ste
 		step_z = out3 or step_z
 	end
 	do
-		local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, step_length)
+		local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, step_length * step)
 		step_x = out1 or step_x
 		step_y = out2 or step_y
 		step_z = out3 or step_z
 	end
-	for frame = 0, max_frames - 1 do
+	local elapsed = 0.0
+	while elapsed < max_frames do
 		do
 			local out1, out2, out3 = monster.add_vectors(position_x, position_y, position_z, step_x, step_y, step_z)
 			position_x = out1 or position_x
@@ -885,6 +899,7 @@ local function move_linearly_to(target_x: f32, target_y: f32, target_z: f32, ste
 			monster.set_rotation(rotation_x, rotation_y, rotation_z)
 		end
 		wait_frame()
+		elapsed += step
 	end
 end
 
@@ -950,7 +965,7 @@ local function perform_drill_attack()
 	end
 	monster.set_rotation(0.0, rotation_y, 0.0)
 	monster.set_motion("立ち", -1, 0)
-	wait_frame()
+	timer.wait_frames(1)
 	monster.set_monster_attributes(16, 0)
 	monster.set_monster_attributes(4, 0)
 	monster.set_variable(15, 0)
@@ -1000,7 +1015,7 @@ local function perform_melee_attack()
 	monster.set_motion("攻撃", -1, 2)
 	track_target_until_motion_finished(4.0)
 	monster.set_motion("立ち", -1, 0)
-	wait_frame()
+	timer.wait_frames(1)
 end
 
 --- Takes off to the flying height and returns 0, or returns -2 when too close to the exit point.
@@ -1095,7 +1110,8 @@ local function circle_and_drop_bombs(frames: s32)
 	local center_z: f32 = 0
 	local bomb_timer: f32 = 0
 	local travelled_frames: f32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0.0
 	local monster_count: s32 = 0
 	local bomb_x: f32 = 0
 	local bomb_y: f32 = 0
@@ -1133,7 +1149,6 @@ local function circle_and_drop_bombs(frames: s32)
 		return
 	end
 	orbit_angle = start_angle
-	frame = 0
 	bomb_timer = 1.4e-42 -- retail: integer bits read as a float
 	monster.stop_moving()
 	while frame < frames do
@@ -1145,11 +1160,11 @@ local function circle_and_drop_bombs(frames: s32)
 		monster.set_rotation(0.0, rotation_y, 0.0)
 		monster_count = monster.get_monster_count() or monster_count
 		if monster_count < 20 then
-			if vm.imod(frame, 60) == 0 then
+			if reached_time(frame, step, math.floor(frame / 60.0) * 60.0) then
 				monster.set_motion("爆弾攻撃", -1, 6)
 				bomb_timer = 0
 			end
-			if bomb_timer == 35 then
+			if reached_time(bomb_timer, step, 35.0) then
 				do
 					local out1, out2, out3 = monster.get_frame_position("dco2")
 					bomb_x = out1 or bomb_x
@@ -1158,14 +1173,14 @@ local function circle_and_drop_bombs(frames: s32)
 				end
 				monster.create_monster(1006, bomb_x, bomb_y, bomb_z, 0.0)
 			end
-			if bomb_timer == 50 then
+			if reached_time(bomb_timer, step, 50.0) then
 				monster.set_motion("飛びループ", -1, 0)
 			end
 		end
-		orbit_angle = vm.f32(orbit_angle + vm.f32(0.032724924))
+		orbit_angle = vm.f32(orbit_angle + vm.f32(0.032724924) * step)
 		wait_frame()
-		frame = frame + 1
-		bomb_timer = vm.f32(bomb_timer + 1)
+		frame += step
+		bomb_timer += step
 	end
 	monster.set_mask_flags(1, 0)
 	monster.set_mask_flags(2, 0)
@@ -1187,13 +1202,15 @@ local function hover_toward_target(speed: f32, turn_speed_degrees: f32, hover_he
 	local heading_angle: f32 = 0
 	local distance: f32 = 0
 	local acceleration: f32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0.0
 	acceleration = 0.0
 	monster.stop_moving()
 	monster.set_monster_attributes(16, 1)
-	frame = 0
 	while frame < frames do
-		speed = vm.f32(speed + acceleration)
+		-- Integrate the authored update ordering at fractional steps.
+		local displacement = step * (speed + acceleration * (1.0 + step) * 0.5)
+		speed = vm.f32(speed + acceleration * step)
 		monster.get_target_angle()
 		do
 			local out1, out2, out3 = monster.get_position_3()
@@ -1226,7 +1243,7 @@ local function hover_toward_target(speed: f32, turn_speed_degrees: f32, hover_he
 			direction_z = out3 or direction_z
 		end
 		do
-			local out1, out2, out3 = monster.scale_vector(direction_x, direction_y, direction_z, speed)
+			local out1, out2, out3 = monster.scale_vector(direction_x, direction_y, direction_z, displacement)
 			direction_x = out1 or direction_x
 			direction_y = out2 or direction_y
 			direction_z = out3 or direction_z
@@ -1260,7 +1277,7 @@ local function hover_toward_target(speed: f32, turn_speed_degrees: f32, hover_he
 			monster.set_position(position_x, hover_height, position_z)
 			monster.turn_toward_angle(heading_angle, calc.degrees_to_radians(turn_speed_degrees))
 			wait_frame()
-			frame = frame + 1
+			frame += step
 		end
 	end
 	monster.set_monster_attributes(16, 0)
@@ -1270,10 +1287,13 @@ end
 local function track_target_for_frames(rot_speed: f32, frames: s32)
 	local target_angle: f32 = 0
 	local _ = calc.degrees_to_radians(rot_speed)
-	for frame = 0, frames - 1 do
+	local step = vm.step_fraction()
+	local elapsed = 0.0
+	while elapsed < frames do
 		target_angle = monster.get_target_angle() or target_angle
 		monster.turn_toward_angle(target_angle, rot_speed)
 		wait_frame()
+		elapsed += step
 	end
 	movement.stop_turning()
 end
@@ -1321,8 +1341,9 @@ end
 --- Flies around the target at a fixed distance and drops bombs periodically; returns -2 when aborted and 0 when finished.
 local function circle_target_dropping_bombs(speed: f32, unused_option: any, frames: s32)
 	local height: f32 = 0
-	local frame: s32 = 0
-	local bomb_timer: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0.0
+	local bomb_timer = 999.0
 	local monster_count: s32 = 0
 	local position_x: f32 = 0
 	local position_y: f32 = 0
@@ -1348,8 +1369,6 @@ local function circle_target_dropping_bombs(speed: f32, unused_option: any, fram
 	monster.set_motion("飛びループ", -1, 0)
 	monster.stop_moving()
 	orbit_angle = 0.0
-	frame = 0
-	bomb_timer = 999
 	while frame < frames do
 		do
 			local out1, out2, out3 = monster.get_position_3()
@@ -1381,7 +1400,7 @@ local function circle_target_dropping_bombs(speed: f32, unused_option: any, fram
 			end
 		end
 		do
-			local out1, out2, out3 = monster.add_vectors(position_x, position_y, position_z, move_x, move_y, move_z)
+			local out1, out2, out3 = monster.add_vectors(position_x, position_y, position_z, move_x * step, move_y * step, move_z * step)
 			position_x = out1 or position_x
 			position_y = out2 or position_y
 			position_z = out3 or position_z
@@ -1410,19 +1429,19 @@ local function circle_target_dropping_bombs(speed: f32, unused_option: any, fram
 			end
 			target_distance = sense.get_horizontal_target_distance(target_distance)
 			if target_distance > 120.0 then
-				orbit_angle = vm.f32(orbit_angle + 3.0)
+				orbit_angle = vm.f32(orbit_angle + 3.0 * step)
 			end
 			monster.stop_moving()
 			monster.set_position(position_x, position_y, position_z)
 			monster.set_rotation(rotation_x, rotation_y, rotation_z)
 			monster_count = monster.get_monster_count() or monster_count
 			if monster_count < 20 then
-				if vm.imod(frame, 60) == 0 then
+				if reached_time(frame, step, math.floor(frame / 60.0) * 60.0) then
 					monster.reset_motion()
 					monster.set_motion("爆弾攻撃", -1, 6)
 					bomb_timer = 0
 				end
-				if bomb_timer == 35 then
+				if reached_time(bomb_timer, step, 35.0) then
 					rotation_y = monster.get_target_angle() or rotation_y
 					do
 						local out1, out2, out3 = monster.get_frame_position("dco2")
@@ -1432,13 +1451,13 @@ local function circle_target_dropping_bombs(speed: f32, unused_option: any, fram
 					end
 					monster.create_monster(1006, bomb_x, bomb_y, bomb_z, rotation_y)
 				end
-				if bomb_timer == 50 then
+				if reached_time(bomb_timer, step, 50.0) then
 					monster.set_motion("飛びループ", -1, 0)
 				end
 			end
 			wait_frame()
-			frame = frame + 1
-			bomb_timer = vm.i32(bomb_timer + 1)
+			frame += step
+			bomb_timer += step
 		end
 	end
 	monster.stop_moving()
@@ -1571,7 +1590,7 @@ local function prepare_knockdown_recovery()
 	monster.stop_moving()
 	movement.stop_turning()
 	movement.face_target_instantly()
-	wait_frame()
+	timer.wait_frames(1)
 	monster.set_action_status(1)
 end
 
@@ -1753,7 +1772,7 @@ function script.on_death()
 	monster.set_motion("死に（ループ）", 0)
 	monster.request_event_script(500)
 	while true do
-		vm.wait()
+		wait_frame()
 	end
 	death.play_effects()
 end

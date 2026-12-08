@@ -24,7 +24,6 @@ function script.on_start()
 	local sprite_z: f32 = 0
 	local spin: f32 = 0
 	local alpha: f32 = 0
-	local is_fading_out: s32 = 0
 	local scale: f32 = 0
 	do
 		local out1, out2, out3 = effect.get_first_work_vector()
@@ -60,24 +59,21 @@ function script.on_start()
 		effect.set_sprite_angular_velocity(index, spin)
 		index = index + 1
 	end
-	is_fading_out = 0
 	alpha = 0.0
 	scale = 1.0
-	index = 0
-	while index < 30 do
+	local step = vm.step_fraction()
+	local elapsed = 0
+	while elapsed < 30 do
 		effect.set_sprite_color(0, 128.0, 128.0, 128.0, alpha, 3)
-		if alpha >= 128.0 then
-			is_fading_out = 1
-		end
-		if is_fading_out == 0 then
-			alpha = vm.f32(alpha + vm.f32(25.6))
+		if elapsed < 5 then
+			alpha = vm.f32(alpha + vm.f32(25.6 * step))
 		else
-			alpha = vm.f32(alpha - vm.f32(12.8))
+			alpha = vm.f32(alpha - vm.f32(12.8 * step))
 		end
 		effect.set_sprite_scale(0, scale, scale, 3)
-		scale = vm.f32(scale + vm.f32(0.06))
-		index = index + 1
-		vm.wait()
+		scale = vm.f32(scale + vm.f32(0.06 * step))
+		elapsed += step
+		vm.wait(nil, true)
 	end
 end
 

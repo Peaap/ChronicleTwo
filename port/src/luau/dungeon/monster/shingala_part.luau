@@ -7,6 +7,7 @@ local motion = require("@lib/monster/motion")
 local movement = require("@lib/monster/movement")
 local reaction = require("@lib/monster/reaction")
 local state = require("@lib/monster/state")
+local timer = require("@lib/monster/timer")
 
 --- Stores which of the six boss parts this monster is.
 local function set_part_index(value: s32)
@@ -117,19 +118,18 @@ local function refresh_life()
 	monster.add_monster_life(-1, max_life)
 end
 
---- Refreshes the life and waits one frame.
-local function advance_frame()
+--- Refreshes the life and waits one simulation update.
+local function advance_frame(): number
 	refresh_life()
-	vm.wait()
+	vm.wait(nil, true)
+	return vm.step_fraction()
 end
 
 --- Waits a number of frames while refreshing the life.
 local function wait_frames(frame_count: any)
-	local frame: s32 = 0
-	frame = 0
+	local frame = 0.0
 	while frame < frame_count do
-		advance_frame()
-		frame = vm.i32(frame + 1)
+		frame += advance_frame()
 	end
 end
 
@@ -167,7 +167,7 @@ local function attack_stomp()
 		vector_3 = vm.f32(pos_z + vm.f32(vm.cos(dust_angle) * 20.0))
 		monster.create_effect_1("砂煙")
 		monster.set_effect_first_vector(-1, vector, 0.0, vector_3)
-		vm.wait()
+		timer.wait_frames(1)
 	end
 	wait_for_motion_end()
 end
@@ -333,7 +333,8 @@ function script.loop()
 	local partner_distance: f32 = 0
 	local phase: s32 = 0
 	local hit_count: s32 = 0
-	local limp_frames: s32 = 0
+	local limp_frames = 0.0
+	local step = vm.step_fraction()
 	monster.set_mask_flags(1, 1)
 	monster.set_mask_flags(2, 1)
 	monster.set_action_status(0)
@@ -355,11 +356,11 @@ function script.loop()
 				set_phase(2)
 				set_hit_count(0)
 			end
-			if partner_distance > 450.0 and limp_frames > 210 then
+			if partner_distance > 450.0 and limp_frames >= 211.0 then
 				set_phase(2)
 				set_hit_count(0)
 			end
-			limp_frames = vm.i32(limp_frames + 1)
+			limp_frames += step
 		end
 		if phase == 2 then
 			set_part_marker_visibility(0)

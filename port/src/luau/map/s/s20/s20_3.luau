@@ -138,9 +138,9 @@ local function confirm_leave_at_first_exit()
 				end
 				player_y = vm.f32(player_y + 30.0)
 				event.set_camera_look_at(player_x, player_y, player_z)
-				i = i + 1
+				i = i + vm.step_fraction()
 				step = 7
-				vm.wait(7)
+				vm.wait(7, true)
 			end
 			event.set_object_sequence_motion(0, "立ち")
 		end
@@ -290,9 +290,9 @@ local function confirm_leave_at_second_exit()
 				end
 				player_y = vm.f32(player_y + 30.0)
 				event.set_camera_look_at(player_x, player_y, player_z)
-				i = i + 1
+				i = i + vm.step_fraction()
 				step = 7
-				vm.wait(7)
+				vm.wait(7, true)
 			end
 		end
 		if assault_flag == 0 or battle_done_flag == 0 then

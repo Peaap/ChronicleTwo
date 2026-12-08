@@ -23,43 +23,45 @@ end
 
 --- Lifts the nearest treasure box lid slowly and plays the stage opening sound.
 function dungeon_system_scripts_item.open_treasure_lid(unused_value: any)
-	local frame: s32 = 0
+	local frame = 0
+	local step = vm.step_fraction()
 	local lid_open: f32 = 0
 	local sound_id: s32 = 0
 	local sound_number: s32 = 0
 	frame = 0
 	lid_open = 0.0
-	while frame <= 5 do
+	while frame < 6 do
 		event.set_nearest_treasure_box_lid_open(lid_open)
-		lid_open = vm.f32(lid_open + vm.f32(0.01))
-		frame = frame + 1
-		vm.wait(1)
+		lid_open = vm.f32(lid_open + vm.f32(0.01) * step)
+		frame += step
+		vm.wait(1, true)
 	end
 	sound_number = dungeon_system_scripts_sound.get_stage_sound_number()
 	sound_id = event.get_sound_id(3) or sound_id
 	event.play_sound_effect(sound_id, sound_number)
 	frame = 0
-	while frame <= 4 do
+	while frame < 5 do
 		event.set_nearest_treasure_box_lid_open(lid_open)
-		lid_open = vm.f32(lid_open - vm.f32(0.004))
-		frame = frame + 1
-		vm.wait(2)
+		lid_open = vm.f32(lid_open - vm.f32(0.004) * step)
+		frame += step
+		vm.wait(2, true)
 	end
 end
 
 --- Flips the nearest treasure box lid open over eleven frames and returns the final opening amount.
 function dungeon_system_scripts_item.open_treasure_lid_fast(lid_open: f32)
-	local frame: s32 = 0
+	local frame = 0
+	local step = vm.step_fraction()
 	local resume_step: number = 0
 	return vm.guard(function()
 		frame = 0
 		lid_open = vm.f32(0.04)
-		while frame <= 10 do
+		while frame < 11 do
 			event.set_nearest_treasure_box_lid_open(lid_open)
-			lid_open = vm.f32(lid_open + vm.f32(0.18))
-			frame = frame + 1
+			lid_open = vm.f32(lid_open + vm.f32(0.18) * step)
+			frame += step
 			resume_step = 1
-			vm.wait(1)
+			vm.wait(1, true)
 		end
 		return lid_open
 	end, function(received: { any })

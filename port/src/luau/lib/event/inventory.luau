@@ -14,6 +14,24 @@ local wait = vm.module("@lib/event/wait")
 
 local inventory = {}
 
+--- Frames the chest with headroom for the reward above the open lid.
+function inventory.set_chest_reward_camera()
+	event.clear_camera_sequence()
+	event.set_camera_sequence_position(0.0, 32.0, 68.0)
+	event.set_camera_sequence_look_at(0.0, 13.0, 0.0)
+	event.move_camera_sequence(0.0, 34.0, 62.0, 0.0, 19.5, 0.0, 80)
+end
+
+--- Raises the reward above the lid and slightly forward of the latch.
+function inventory.queue_chest_reward_hop(start_height: f32)
+	event.set_object_sequence_position(0, 0.0, start_height, 0.0)
+	event.set_object_sequence_rotation(0, 0.0, 0.0, 0.0)
+	event.delay_object_sequence_position_track(0, 4)
+	event.jump_object_sequence(0, 0.0, 31.0, 6.0, -0.3, 20)
+	event.jump_object_sequence(0, 0.0, 31.0, 6.0, -0.4, 8)
+	event.jump_object_sequence(0, 0.0, 31.0, 6.0, -0.2, 5)
+end
+
 --- Shows the item-received message for an item and count after playing the system sound, doing nothing for a count below one.
 function inventory.announce_received(item_id: s32, count: s32)
 	local message_id: s32 = 0
@@ -43,43 +61,45 @@ end
 
 --- Slowly raises the nearest chest lid, plays the chest-opening sound and lets the lid sink back slightly.
 function inventory.creak_chest_lid_open(unused: any)
-	local step: s32 = 0
+	local step = 0
+	local frame = vm.step_fraction()
 	local lid_open: f32 = 0
 	local sound_id: s32 = 0
 	local voice_number: s32 = 0
 	step = 0
 	lid_open = 0.0
-	while step <= 5 do
+	while step < 6 do
 		event.set_nearest_treasure_box_lid_open(lid_open)
-		lid_open = vm.f32(lid_open + vm.f32(0.01))
-		step = step + 1
-		vm.wait(1)
+		lid_open = vm.f32(lid_open + vm.f32(0.01) * frame)
+		step += frame
+		vm.wait(1, true)
 	end
 	voice_number = sound.get_chest_open_voice()
 	sound_id = event.get_sound_id(3) or sound_id
 	event.play_sound_effect(sound_id, voice_number)
 	step = 0
-	while step <= 4 do
+	while step < 5 do
 		event.set_nearest_treasure_box_lid_open(lid_open)
-		lid_open = vm.f32(lid_open - vm.f32(0.004))
-		step = step + 1
-		vm.wait(2)
+		lid_open = vm.f32(lid_open - vm.f32(0.004) * frame)
+		step += frame
+		vm.wait(2, true)
 	end
 end
 
 --- Swings the nearest treasure chest lid open in eleven frames and returns the final openness.
 function inventory.fling_chest_lid_open(lid_open: f32)
-	local step: s32 = 0
+	local step = 0
+	local frame = vm.step_fraction()
 	local resume_point: number = 0
 	return vm.guard(function()
 		step = 0
 		lid_open = vm.f32(0.04)
-		while step <= 10 do
+		while step < 11 do
 			event.set_nearest_treasure_box_lid_open(lid_open)
-			lid_open = vm.f32(lid_open + vm.f32(0.13))
-			step = step + 1
+			lid_open = vm.f32(lid_open + vm.f32(0.13) * frame)
+			step += frame
 			resume_point = 1
-			vm.wait(1)
+			vm.wait(1, true)
 		end
 		return lid_open
 	end, function(received: { any })
@@ -335,98 +355,29 @@ function inventory.open_treasure_box()
 	end)
 end
 
---- Animates the nearest treasure box lid opening from the given opening amount with a settling bounce.
+--- Lets the lid rebound and settle at the same open angle used after the event.
 function inventory.open_treasure_box_lid(lid_open: f32)
-	local i: s32 = 0
-	local velocity: f32 = 0
-	local resume_step: number = 0
+	local step = vm.step_fraction()
+	local function move_lid(target: number, duration: number, site: number)
+		local start = lid_open
+		local elapsed = 0
+		while elapsed < duration do
+			elapsed += step
+			local progress = elapsed / duration
+			local eased = progress * progress * (3.0 - 2.0 * progress)
+			lid_open = start + (target - start) * eased
+			event.set_nearest_treasure_box_lid_open(lid_open)
+			vm.wait(site, true)
+		end
+	end
 	return vm.guard(function()
-		i = 0
-		while i < 10 do
-			event.set_nearest_treasure_box_lid_open(lid_open)
-			lid_open = vm.f32(lid_open + vm.f32(0.18))
-			i = i + 1
-			resume_step = 1
-			vm.wait(1)
-		end
-		i = 0
-		velocity = vm.f32(0.06)
-		while i <= 6 do
-			event.set_nearest_treasure_box_lid_open(lid_open)
-			lid_open = vm.f32(lid_open - velocity)
-			velocity = vm.f32(velocity - vm.f32(0.008))
-			i = i + 1
-			resume_step = 2
-			vm.wait(2)
-		end
-		i = 0
-		velocity = vm.f32(0.005)
-		while i <= 8 do
-			event.set_nearest_treasure_box_lid_open(lid_open)
-			lid_open = vm.f32(lid_open + velocity)
-			velocity = vm.f32(velocity + vm.f32(0.01))
-			i = i + 1
-			resume_step = 3
-			vm.wait(3)
-		end
-		i = 0
-		velocity = vm.f32(0.03)
-		while i <= 6 do
-			event.set_nearest_treasure_box_lid_open(lid_open)
-			lid_open = vm.f32(lid_open - velocity)
-			velocity = vm.f32(velocity - vm.f32(0.005))
-			i = i + 1
-			resume_step = 4
-			vm.wait(4)
-		end
-		i = 0
-		velocity = vm.f32(0.01)
-		while i <= 4 do
-			event.set_nearest_treasure_box_lid_open(lid_open)
-			lid_open = vm.f32(lid_open + velocity)
-			velocity = vm.f32(velocity + vm.f32(0.01))
-			i = i + 1
-			resume_step = 5
-			vm.wait(5)
-		end
-		return lid_open
-	end, function(received: { any })
-		if resume_step <= 5 then
-			if resume_step <= 1 then
-				i = 0
-				velocity = vm.f32(0.06)
-				lid_open = vm.f32(lid_open - velocity)
-				velocity = vm.f32(velocity - vm.f32(0.008))
-				local _ = i <= 6
-				i = i + 1
-			end
-			if resume_step <= 2 then
-				i = 0
-				velocity = vm.f32(0.005)
-				lid_open = vm.f32(lid_open + velocity)
-				velocity = vm.f32(velocity + vm.f32(0.01))
-				local _ = i <= 8
-				i = i + 1
-			end
-			if resume_step <= 3 then
-				i = 0
-				velocity = vm.f32(0.03)
-				lid_open = vm.f32(lid_open - velocity)
-				velocity = vm.f32(velocity - vm.f32(0.005))
-				local _ = i <= 6
-				i = i + 1
-			end
-			if resume_step <= 4 then
-				i = 0
-				velocity = vm.f32(0.01)
-				lid_open = vm.f32(lid_open + velocity)
-				velocity = vm.f32(velocity + vm.f32(0.01))
-				local _ = i <= 4
-				i = i + 1
-			end
-			return 0, lid_open
-		end
-		return nil, lid_open
+		move_lid(math.max(lid_open, 1.65), 10, 1)
+		move_lid(0.96, 12, 2)
+		move_lid(1.03, 7, 3)
+		move_lid(1.0, 9, 4)
+		return 1.0
+	end, function(_received: { any })
+		return 0, 1.0
 	end)
 end
 
@@ -770,39 +721,9 @@ function inventory.resume_chest_lid_fling(lid_open: f32)
 	return lid_open
 end
 
---- Resume-path counterpart of the chest lid settling wobble; returns the final lid openness.
-function inventory.resume_chest_lid_wobble(lid_open: f32)
-	local step: s32 = 0
-	local lid_delta: f32 = 0
-	step = 0
-	lid_open = vm.f32(lid_open + vm.f32(0.18))
-	local _ = step < 10
-	step = step + 1
-	step = 0
-	lid_delta = vm.f32(0.06)
-	lid_open = vm.f32(lid_open - lid_delta)
-	lid_delta = vm.f32(lid_delta - vm.f32(0.008))
-	local _ = step <= 6
-	step = step + 1
-	step = 0
-	lid_delta = vm.f32(0.005)
-	lid_open = vm.f32(lid_open + lid_delta)
-	lid_delta = vm.f32(lid_delta + vm.f32(0.01))
-	local _ = step <= 8
-	step = step + 1
-	step = 0
-	lid_delta = vm.f32(0.03)
-	lid_open = vm.f32(lid_open - lid_delta)
-	lid_delta = vm.f32(lid_delta - vm.f32(0.005))
-	local _ = step <= 6
-	step = step + 1
-	step = 0
-	lid_delta = vm.f32(0.01)
-	lid_open = vm.f32(lid_open + lid_delta)
-	lid_delta = vm.f32(lid_delta + vm.f32(0.01))
-	local _ = step <= 4
-	step = step + 1
-	return lid_open
+--- Returns the settled lid position when the opening sequence is skipped.
+function inventory.resume_chest_lid_wobble(_lid_open: f32)
+	return 1.0
 end
 
 --- Replays the second half of the choice treasure box scene on the resume path, without waiting.
@@ -1057,10 +978,7 @@ function inventory.show_treasure_obtained(item_id: s32, count: s32)
 		end
 		event.set_nearest_treasure_box_lid_open(0.0)
 		event.set_nearest_treasure_box_state(2)
-		event.clear_camera_sequence()
-		event.set_camera_sequence_position(0.0, 29.0, 57.0)
-		event.set_camera_sequence_look_at(0.0, 10.0, 0.0)
-		event.move_camera_sequence(0.0, 22.27, 41.0, 0.0, 14.27, 0.0, 80)
+		inventory.set_chest_reward_camera()
 		resume_point = 2
 		wait.for_frame_count(15)
 		resume_point = 3
@@ -1090,12 +1008,7 @@ function inventory.show_treasure_obtained(item_id: s32, count: s32)
 			event.set_character_visible(13, 1, 1, 0.1)
 			event.clear_object_sequence(0)
 			event.set_object_sequence_object(0, 0)
-			event.set_object_sequence_position(0, 0.0, -2.5, 0.0)
-			event.set_object_sequence_rotation(0, 0.0, 0.0, 0.0)
-			event.delay_object_sequence_position_track(0, 4)
-			event.jump_object_sequence(0, 0.0, 17.0, 0.0, -0.3, 20)
-			event.jump_object_sequence(0, 0.0, 17.0, 0.0, -0.4, 8)
-			event.jump_object_sequence(0, 0.0, 17.0, 0.0, -0.2, 5)
+			inventory.queue_chest_reward_hop(-2.5)
 		end
 		resume_point = 8
 		lid_open = inventory.open_treasure_box_lid(lid_open)

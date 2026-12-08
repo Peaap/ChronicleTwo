@@ -73,8 +73,8 @@ local function walk_ahead_and_hint_at_house()
 		end
 		y = vm.f32(y + 30.0)
 		event.set_camera_look_at(x, y, z)
-		frame = frame + 1
-		vm.wait(1)
+		frame = frame + vm.step_fraction()
+		vm.wait(1, true)
 	end
 	event.set_object_sequence_motion(0, "立ち")
 	event.set_message_window_mode(0, 1)

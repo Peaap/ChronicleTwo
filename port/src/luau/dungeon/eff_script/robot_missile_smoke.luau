@@ -51,17 +51,18 @@ function script.on_start()
 	end
 	value_4_2 = 128.0
 	smoke_scale = 1.0
-	while true do
+	local step = vm.step_fraction()
+	local frame = 0
+	while frame < 21 do
 		effect.set_sprite_color(0, 128.0, 128.0, 128.0, value_4_2, 8)
 		effect.set_sprite_scale(0, smoke_scale, smoke_scale, 8)
-		value_4_2 = vm.f32(value_4_2 - 6.0)
-		if value_4_2 <= 0.0 then
-			break
-		else
-			smoke_scale = vm.f32(smoke_scale + vm.f32(0.2))
-			vm.wait()
-		end
+		value_4_2 = vm.f32(value_4_2 - 6.0 * step)
+		smoke_scale = vm.f32(smoke_scale + vm.f32(0.2 * step))
+		frame += step
+		vm.wait(nil, true)
 	end
+	effect.set_sprite_color(0, 128.0, 128.0, 128.0, value_4_2, 8)
+	effect.set_sprite_scale(0, smoke_scale, smoke_scale, 8)
 end
 
 --- Ends an effect.

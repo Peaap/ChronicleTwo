@@ -21,7 +21,8 @@ function script.on_start()
 	local blast_z: f32 = 0
 	local damage: s32 = 0
 	local is_damage_ended: s32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	local hit_count: s32 = 0
 	do
 		local out1, out2, out3 = effect.get_first_work_vector()
@@ -52,8 +53,8 @@ function script.on_start()
 				effect.delete_collision_primitive(-1)
 			end
 		end
-		vm.wait()
-		frame = frame + 1
+		vm.wait(nil, true)
+		frame += step
 	end
 	while frame < 35 do
 		effect.get_effect_character_motion_progress()
@@ -63,8 +64,8 @@ function script.on_start()
 				effect.delete_collision_primitive(-1)
 			end
 		end
-		vm.wait()
-		frame = frame + 1
+		vm.wait(nil, true)
+		frame += step
 	end
 	motion.wait_until_finished()
 	if is_damage_ended == 0 then

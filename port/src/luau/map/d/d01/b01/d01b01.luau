@@ -20,20 +20,6 @@ local function play_halloween_boss_intro()
 	local polcurse_x: f32 = 0
 	local polcurse_y: f32 = 0
 	local polcurse_z: f32 = 0
-	local i: s32 = 0
-	local rise_speed: f32 = 0
-	local rise_x: f32 = 0
-	local rise_y: f32 = 0
-	local rise_z: f32 = 0
-	local slow_x: f32 = 0
-	local slow_y: f32 = 0
-	local slow_z: f32 = 0
-	local cruise_x: f32 = 0
-	local cruise_y: f32 = 0
-	local cruise_z: f32 = 0
-	local ascend_x: f32 = 0
-	local ascend_y: f32 = 0
-	local ascend_z: f32 = 0
 	local is_e3_version: s32 = 0
 	local progress_step: number = 0
 	vm.section(function()
@@ -509,66 +495,14 @@ local function play_halloween_boss_intro()
 		event.rotate_object_sequence(2, 0.0, 1.33, 0.0, 20)
 		event.create_effect_2("e110ポル回転キラ", 9)
 		event.set_effect_first_vector(40.0, 20.0, 40.0)
-		i = 0
-		rise_speed = 0.0
-		while i < 20 do
-			progress_step = 59
-			vm.wait(59)
-			do
-				local out1, out2, out3 = event.get_character_position(9)
-				rise_x = out1 or rise_x
-				rise_y = out2 or rise_y
-				rise_z = out3 or rise_z
-			end
-			rise_speed = vm.f32(rise_speed + vm.f32(0.06))
-			rise_y = vm.f32(rise_y + rise_speed)
-			event.set_character_position(9, rise_x, rise_y, rise_z)
-			i = i + 1
-		end
-		i = 0
-		while i < 14 do
-			progress_step = 60
-			vm.wait(60)
-			do
-				local out1, out2, out3 = event.get_character_position(9)
-				slow_x = out1 or slow_x
-				slow_y = out2 or slow_y
-				slow_z = out3 or slow_z
-			end
-			rise_speed = vm.f32(rise_speed - vm.f32(0.06))
-			slow_y = vm.f32(slow_y + rise_speed)
-			event.set_character_position(9, slow_x, slow_y, slow_z)
-			i = i + 1
-		end
-		i = 0
-		while i < 16 do
-			progress_step = 61
-			vm.wait(61)
-			do
-				local out1, out2, out3 = event.get_character_position(9)
-				cruise_x = out1 or cruise_x
-				cruise_y = out2 or cruise_y
-				cruise_z = out3 or cruise_z
-			end
-			cruise_y = vm.f32(cruise_y + rise_speed)
-			event.set_character_position(9, cruise_x, cruise_y, cruise_z)
-			i = i + 1
-		end
-		i = 0
-		while i < 30 do
-			progress_step = 62
-			vm.wait(62)
-			do
-				local out1, out2, out3 = event.get_character_position(9)
-				ascend_x = out1 or ascend_x
-				ascend_y = out2 or ascend_y
-				ascend_z = out3 or ascend_z
-			end
-			rise_speed = vm.f32(rise_speed + vm.f32(0.08))
-			ascend_y = vm.f32(ascend_y + rise_speed)
-			event.set_character_position(9, ascend_x, ascend_y, ascend_z)
-			i = i + 1
-		end
+		progress_step = 59
+		local rise_speed = underground_water_channel_boss.move_polcurse_vertically(0.0, vm.f32(0.06), 20, 59)
+		progress_step = 60
+		rise_speed = underground_water_channel_boss.move_polcurse_vertically(rise_speed, vm.f32(-0.06), 14, 60)
+		progress_step = 61
+		rise_speed = underground_water_channel_boss.move_polcurse_vertically(rise_speed, 0.0, 16, 61)
+		progress_step = 62
+		underground_water_channel_boss.move_polcurse_vertically(rise_speed, vm.f32(0.08), 30, 62)
 		event.move_object_sequence(1, 109.46, 0.0, -18.38, 40)
 		event.set_object_sequence_motion(1, "歩き2")
 		event.delay_object_sequence_motion_track(1, 44)
@@ -745,35 +679,7 @@ local function play_halloween_boss_intro()
 		if progress_step <= 57 then
 			cutscene.skip_command(2)
 		end
-		if progress_step <= 58 then
-			i = 0
-			rise_speed = 0.0
-		end
-		if progress_step <= 59 then
-			rise_speed = vm.f32(rise_speed + vm.f32(0.06))
-			rise_y = vm.f32(rise_y + rise_speed)
-			local _ = i < 20
-			i = i + 1
-			i = 0
-		end
-		if progress_step <= 60 then
-			rise_speed = vm.f32(rise_speed - vm.f32(0.06))
-			slow_y = vm.f32(slow_y + rise_speed)
-			local _ = i < 14
-			i = i + 1
-			i = 0
-		end
-		if progress_step <= 61 then
-			cruise_y = vm.f32(cruise_y + rise_speed)
-			local _ = i < 16
-			i = i + 1
-			i = 0
-		end
 		if progress_step <= 62 then
-			rise_speed = vm.f32(rise_speed + vm.f32(0.08))
-			ascend_y = vm.f32(ascend_y + rise_speed)
-			local _ = i < 30
-			i = i + 1
 			cutscene.skip_command(1)
 		end
 		if progress_step <= 63 then

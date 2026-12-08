@@ -12,6 +12,7 @@ local movement = {}
 
 --- Faces the target and steps toward its position, stopping on arrival or when an obstacle is hit.
 function movement.approach_target(speed: f32, turn_speed_degrees: f32, arrival_distance: f32, height_offset: f32, max_frames: s32)
+	local step = vm.step_fraction()
 	local target_x: f32 = 0
 	local target_y: f32 = 0
 	local target_z: f32 = 0
@@ -68,7 +69,7 @@ function movement.approach_target(speed: f32, turn_speed_degrees: f32, arrival_d
 		step_z = out3 or step_z
 	end
 	do
-		local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, speed)
+		local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, speed * step)
 		step_x = out1 or step_x
 		step_y = out2 or step_y
 		step_z = out3 or step_z
@@ -77,7 +78,7 @@ function movement.approach_target(speed: f32, turn_speed_degrees: f32, arrival_d
 		local _, out2, _ = monster.get_rotation()
 		facing_angle = out2 or facing_angle
 	end
-	for i = 0, max_frames - 1 do
+	for elapsed = 0, max_frames - step, step do
 		do
 			local out1, out2, out3 = monster.add_vectors(position_x, position_y, position_z, step_x, step_y, step_z)
 			position_x = out1 or position_x
@@ -99,7 +100,7 @@ function movement.approach_target(speed: f32, turn_speed_degrees: f32, arrival_d
 			return
 		end
 		monster.set_position(position_x, position_y, position_z)
-		timer.wait_frame()
+		timer.wait_frame(elapsed)
 	end
 end
 
@@ -226,8 +227,8 @@ function movement.chase_target(speed: f32, turn_speed_degrees: f32, stop_distanc
 			destination_z = out3 or destination_z
 		end
 		monster.move_toward_position(destination_x, position_y - 20.0, destination_z, speed, speed)
-		timer.wait_one_frame()
-		frame = frame + 1
+		vm.wait(nil, true)
+		frame += vm.step_fraction()
 		monster.stop_moving()
 		movement.stop_turning()
 	end
@@ -235,6 +236,7 @@ end
 
 --- Turns toward the target, then steps toward it along the ground until it is near, blocked or the step limit is reached.
 function movement.chase_target_after_turning(step_length: f32, turn_speed_degrees: f32, stop_margin: f32, height_offset: f32, max_steps: s32)
+	local step = vm.step_fraction()
 	local target_x: f32 = 0
 	local target_y: f32 = 0
 	local target_z: f32 = 0
@@ -291,7 +293,7 @@ function movement.chase_target_after_turning(step_length: f32, turn_speed_degree
 		step_z = out3 or step_z
 	end
 	do
-		local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, step_length)
+		local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, step_length * step)
 		step_x = out1 or step_x
 		step_y = out2 or step_y
 		step_z = out3 or step_z
@@ -300,7 +302,7 @@ function movement.chase_target_after_turning(step_length: f32, turn_speed_degree
 		local _, out2, _ = monster.get_rotation()
 		heading = out2 or heading
 	end
-	for i = 0, max_steps - 1 do
+	for elapsed = 0, max_steps - step, step do
 		do
 			local out1, out2, out3 = monster.add_vectors(position_x, position_y, position_z, step_x, step_y, step_z)
 			position_x = out1 or position_x
@@ -322,7 +324,7 @@ function movement.chase_target_after_turning(step_length: f32, turn_speed_degree
 			return
 		end
 		monster.set_position(position_x, position_y, position_z)
-		timer.wait_one_frame()
+		vm.wait(nil, true)
 	end
 end
 
@@ -395,8 +397,8 @@ function movement.chase_target_by_moving(move_speed: f32, turn_speed: f32, stop_
 			goal_z = out3 or goal_z
 		end
 		monster.move_toward_position(goal_x, position_y - 20.0, goal_z, move_speed, move_speed)
-		timer.wait_frame_with_reaction()
-		frame = frame + 1
+		timer.wait_frame_with_reaction(frame)
+		frame += vm.step_fraction()
 		monster.stop_moving()
 		movement.stop_turning()
 	end
@@ -521,8 +523,8 @@ function movement.chase_target_checking_clearance(move_speed: f32, turn_speed: f
 			goal_z = out3 or goal_z
 		end
 		monster.move_toward_position(goal_x, position_y - 20.0, goal_z, move_speed, move_speed)
-		reaction.update_and_wait_frame()
-		frame = frame + 1
+		reaction.update_and_wait_frame(frame)
+		frame += vm.step_fraction()
 		monster.stop_moving()
 		movement.stop_turning()
 	end
@@ -562,8 +564,8 @@ function movement.chase_target_directly(speed: f32, turn_speed_degrees: f32, sto
 		end
 		monster.get_rotation()
 		monster.move_toward_position(target_x, target_y - 20.0, target_z, speed, speed)
-		timer.wait_one_frame()
-		frame = frame + 1
+		vm.wait(nil, true)
+		frame += vm.step_fraction()
 		monster.stop_moving()
 		movement.stop_turning()
 	end
@@ -638,8 +640,8 @@ function movement.chase_target_guarded(speed: f32, turn_speed_degrees: f32, stop
 			destination_z = out3 or destination_z
 		end
 		monster.move_toward_position(destination_x, position_y - 20.0, destination_z, speed, speed)
-		reaction.update_and_wait_frame()
-		frame = frame + 1
+		reaction.update_and_wait_frame(frame)
+		frame += vm.step_fraction()
 		monster.stop_moving()
 		movement.stop_turning()
 	end
@@ -648,6 +650,7 @@ end
 
 --- Steps the monster toward the target's position each frame, optionally rotating to face its movement, until it arrives or hits an obstacle. It stops at obstacles.
 function movement.chase_target_stopping_at_obstacle(speed: f32, unused_turn_speed: any, arrival_distance: f32, height_offset: f32, face_movement: s32, max_frames: s32)
+	local step = vm.step_fraction()
 	local target_x: f32 = 0
 	local target_y: f32 = 0
 	local target_z: f32 = 0
@@ -670,7 +673,7 @@ function movement.chase_target_stopping_at_obstacle(speed: f32, unused_turn_spee
 		position_y = out2 or position_y
 		position_z = out3 or position_z
 	end
-	for i = 0, max_frames - 1 do
+	for elapsed = 0, max_frames - step, step do
 		do
 			local out1, out2, out3 = monster.get_target_position()
 			target_x = out1 or target_x
@@ -698,7 +701,7 @@ function movement.chase_target_stopping_at_obstacle(speed: f32, unused_turn_spee
 			step_z = out3 or step_z
 		end
 		do
-			local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, speed)
+			local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, speed * step)
 			step_x = out1 or step_x
 			step_y = out2 or step_y
 			step_z = out3 or step_z
@@ -735,12 +738,13 @@ function movement.chase_target_stopping_at_obstacle(speed: f32, unused_turn_spee
 		else
 			monster.set_rotation(0.0, rotation_y, 0.0)
 		end
-		timer.wait_frame()
+		timer.wait_frame(elapsed)
 	end
 end
 
 --- Steps toward the moving target while rotating to face it, until it is near, blocked or the step limit is reached.
 function movement.chase_target_with_rotation(step_length: f32, unused: any, stop_margin: f32, height_offset: f32, tilt_toward_target: s32, max_steps: s32)
+	local step = vm.step_fraction()
 	local target_x: f32 = 0
 	local target_y: f32 = 0
 	local target_z: f32 = 0
@@ -763,7 +767,7 @@ function movement.chase_target_with_rotation(step_length: f32, unused: any, stop
 		position_y = out2 or position_y
 		position_z = out3 or position_z
 	end
-	for i = 0, max_steps - 1 do
+	for elapsed = 0, max_steps - step, step do
 		do
 			local out1, out2, out3 = monster.get_target_position()
 			target_x = out1 or target_x
@@ -791,7 +795,7 @@ function movement.chase_target_with_rotation(step_length: f32, unused: any, stop
 			step_z = out3 or step_z
 		end
 		do
-			local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, step_length)
+			local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, step_length * step)
 			step_x = out1 or step_x
 			step_y = out2 or step_y
 			step_z = out3 or step_z
@@ -828,7 +832,7 @@ function movement.chase_target_with_rotation(step_length: f32, unused: any, stop
 		else
 			monster.set_rotation(0.0, rotation_y, 0.0)
 		end
-		timer.wait_one_frame()
+		vm.wait(nil, true)
 	end
 end
 
@@ -969,6 +973,7 @@ end
 
 --- Moves the monster toward the target position in fixed steps, stopping when close or blocked.
 function movement.fly_toward_target(step_length: f32, unused: any, stop_margin: f32, height_offset: f32, should_pitch: s32, max_steps: s32)
+	local step = vm.step_fraction()
 	local target_x: f32 = 0
 	local target_y: f32 = 0
 	local target_z: f32 = 0
@@ -991,7 +996,7 @@ function movement.fly_toward_target(step_length: f32, unused: any, stop_margin: 
 		y = out2 or y
 		z = out3 or z
 	end
-	for i = 0, max_steps - 1 do
+	for elapsed = 0, max_steps - step, step do
 		do
 			local out1, out2, out3 = monster.get_target_position()
 			target_x = out1 or target_x
@@ -1019,7 +1024,7 @@ function movement.fly_toward_target(step_length: f32, unused: any, stop_margin: 
 			step_z = out3 or step_z
 		end
 		do
-			local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, step_length)
+			local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, step_length * step)
 			step_x = out1 or step_x
 			step_y = out2 or step_y
 			step_z = out3 or step_z
@@ -1056,7 +1061,7 @@ function movement.fly_toward_target(step_length: f32, unused: any, stop_margin: 
 		else
 			monster.set_rotation(0.0, facing_y, 0.0)
 		end
-		timer.wait_one_frame()
+		vm.wait(nil, true)
 	end
 end
 
@@ -1647,6 +1652,7 @@ end
 
 --- Moves the monster step by step toward a position at the ground height under the monster plus an offset, returning 1 on arrival, a nonzero obstacle code on collision, or 0 on timeout.
 function movement.move_toward_position(target_x: f32, unused_target_y: f32, target_z: f32, speed: f32, arrival_distance: f32, height_offset: f32, max_frames: s32)
+	local step = vm.step_fraction()
 	local position_x: f32 = 0
 	local position_y: f32 = 0
 	local position_z: f32 = 0
@@ -1685,14 +1691,14 @@ function movement.move_toward_position(target_x: f32, unused_target_y: f32, targ
 		step_z = out3 or step_z
 	end
 	do
-		local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, speed)
+		local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, speed * step)
 		step_x = out1 or step_x
 		step_y = out2 or step_y
 		step_z = out3 or step_z
 	end
 	monster.copy_vector(target_x, unused_target_y, target_z)
 	target_angle = monster.get_angle_to_position(position_x + step_x, position_y + step_y, position_z + step_z) or target_angle
-	for i = 0, max_frames - 1 do
+	for elapsed = 0, max_frames - step, step do
 		do
 			local out1, out2, out3 = monster.add_vectors(position_x, position_y, position_z, step_x, step_y, step_z)
 			position_x = out1 or position_x
@@ -1714,7 +1720,7 @@ function movement.move_toward_position(target_x: f32, unused_target_y: f32, targ
 		end
 		monster.set_position(position_x, position_y, position_z)
 		monster.copy_vector(position_x, position_y, position_z)
-		timer.wait_frame()
+		timer.wait_frame(elapsed)
 	end
 	return 0
 end
@@ -1724,7 +1730,7 @@ function movement.play_idle_wander(count: s32)
 	local result: s32 = 0
 	local roll: s32 = 0
 	for i = 0, count - 1 do
-		vm.wait()
+		vm.wait_authored_tick()
 		monster.reset_motion()
 		monster.set_motion("遊び", -1, 2)
 		result = sense.wait_until_target_in_arc(49.0, 90.0, calc.pass_through(56))
@@ -1777,8 +1783,8 @@ function movement.pursue_target_guarded(speed: f32, turn_speed_degrees: f32, sto
 		end
 		monster.get_rotation()
 		monster.move_toward_position(target_x, target_y - 20.0, target_z, speed, speed)
-		reaction.update_and_wait_frame()
-		frame = frame + 1
+		reaction.update_and_wait_frame(frame)
+		frame += vm.step_fraction()
 		monster.stop_moving()
 		movement.stop_turning()
 	end
@@ -2473,10 +2479,12 @@ end
 function movement.track_target(turn_speed: f32, frames: s32)
 	local target_angle: f32 = 0
 	local _ = calc.degrees_to_radians(turn_speed)
-	for i = 0, frames - 1 do
+	local elapsed = 0.0
+	while elapsed < frames do
 		target_angle = monster.get_target_angle() or target_angle
 		monster.turn_toward_angle(target_angle, turn_speed)
-		timer.wait_one_frame()
+		vm.wait(nil, true)
+		elapsed += vm.step_fraction()
 	end
 	movement.stop_turning()
 	return 0
@@ -2486,10 +2494,11 @@ end
 function movement.track_target_for_frames(turn_speed_degrees: f32, frames: s32)
 	local target_angle: f32 = 0
 	local _ = calc.degrees_to_radians(turn_speed_degrees)
-	for i = 0, frames - 1 do
+	local step = vm.step_fraction()
+	for elapsed = 0, frames - step, step do
 		target_angle = monster.get_target_angle() or target_angle
 		monster.turn_toward_angle(target_angle, turn_speed_degrees)
-		timer.wait_frame_with_reaction()
+		timer.wait_frame_with_reaction(elapsed)
 	end
 	movement.stop_turning()
 	return 0
@@ -2499,10 +2508,11 @@ end
 function movement.track_target_guarded(turn_speed: f32, frames: s32)
 	local target_angle: f32 = 0
 	local _ = calc.degrees_to_radians(turn_speed)
-	for i = 0, frames - 1 do
+	local step = vm.step_fraction()
+	for elapsed = 0, frames - step, step do
 		target_angle = monster.get_target_angle() or target_angle
 		monster.turn_toward_angle(target_angle, turn_speed)
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(elapsed)
 	end
 	movement.stop_turning()
 	return 0
@@ -2530,7 +2540,7 @@ function movement.track_target_until_progress(turn_speed_degrees: f32, progress:
 		if current_progress < vm.f32(progress + tolerance) and current_progress > vm.f32(progress - tolerance) then
 			break
 		else
-			timer.wait_frame()
+			timer.wait_frame(0)
 		end
 	end
 	movement.stop_turning()
@@ -2750,7 +2760,8 @@ function movement.turn_toward_monster(monster_index: s32, turn_speed: f32, max_f
 	local other_z: f32 = 0
 	local angle_to_monster: f32 = 0
 	turn_speed = calc.degrees_to_radians(turn_speed)
-	for i = 0, max_frames - 1 do
+	local step = vm.step_fraction()
+	for elapsed = 0, max_frames - step, step do
 		do
 			local out1, out2, out3 = monster.get_monster_position(monster_index)
 			other_x = out1 or other_x
@@ -2759,7 +2770,7 @@ function movement.turn_toward_monster(monster_index: s32, turn_speed: f32, max_f
 		end
 		angle_to_monster = monster.get_angle_to_position(other_x, other_y, other_z) or angle_to_monster
 		monster.turn_toward_angle(angle_to_monster, turn_speed)
-		timer.wait_frame_with_reaction()
+		timer.wait_frame_with_reaction(elapsed)
 	end
 	movement.stop_turning()
 end
@@ -2898,7 +2909,7 @@ function movement.turn_until_motion_progress(turn_speed_degrees: f32, progress: 
 		if motion_progress < vm.f32(progress + tolerance) and motion_progress > vm.f32(progress - tolerance) then
 			break
 		else
-			reaction.update_and_wait_frame()
+			reaction.update_and_wait_frame(0)
 		end
 	end
 	movement.stop_turning()
@@ -2910,7 +2921,7 @@ function movement.wait_for_move(target_range: f32, max_frames: any)
 	local arrived: s32 = 0
 	local target_distance: f32 = 0
 	i = 0
-	while i < max_frames do
+	while i < math.ceil(max_frames) do
 		arrived = monster.is_move_finished() or arrived
 		target_distance = monster.get_target_distance() or target_distance
 		if target_distance < target_range then
@@ -2918,7 +2929,7 @@ function movement.wait_for_move(target_range: f32, max_frames: any)
 			return 1
 		end
 		if arrived == 0 then
-			timer.wait_frame()
+			timer.wait_frame(i)
 		else
 			monster.stop_moving()
 			return 2
@@ -2927,7 +2938,7 @@ function movement.wait_for_move(target_range: f32, max_frames: any)
 			monster.stop_moving()
 			return 1
 		end
-		i = vm.i32(i + 1)
+		i += vm.step_fraction()
 	end
 	return 0
 end
@@ -2938,7 +2949,7 @@ function movement.wait_for_move_or_target_near(near_distance: f32, max_frames: a
 	local arrived: s32 = 0
 	local target_distance: f32 = 0
 	frame = 0
-	while frame < max_frames do
+	while frame < math.ceil(max_frames) do
 		arrived = monster.is_move_finished() or arrived
 		target_distance = monster.get_target_distance() or target_distance
 		if target_distance < near_distance then
@@ -2946,7 +2957,7 @@ function movement.wait_for_move_or_target_near(near_distance: f32, max_frames: a
 			return 1
 		end
 		if arrived == 0 then
-			timer.wait_frame_with_reaction()
+			timer.wait_frame_with_reaction(frame)
 		else
 			monster.stop_moving()
 			return 2
@@ -2955,7 +2966,7 @@ function movement.wait_for_move_or_target_near(near_distance: f32, max_frames: a
 			monster.stop_moving()
 			return 1
 		end
-		frame = vm.i32(frame + 1)
+		frame += vm.step_fraction()
 	end
 	return 0
 end
@@ -2966,7 +2977,7 @@ function movement.wait_until_arrived(stop_distance: f32, max_frames: any)
 	local arrived: s32 = 0
 	local target_distance: f32 = 0
 	i = 0
-	while i < max_frames do
+	while i < math.ceil(max_frames) do
 		arrived = monster.is_move_finished() or arrived
 		target_distance = monster.get_target_distance() or target_distance
 		if target_distance < stop_distance then
@@ -2974,7 +2985,7 @@ function movement.wait_until_arrived(stop_distance: f32, max_frames: any)
 			return 1
 		end
 		if arrived == 0 then
-			reaction.update_and_wait_frame()
+			reaction.update_and_wait_frame(i)
 		else
 			monster.stop_moving()
 			return 2
@@ -2983,7 +2994,7 @@ function movement.wait_until_arrived(stop_distance: f32, max_frames: any)
 			monster.stop_moving()
 			return 1
 		end
-		i = vm.i32(i + 1)
+		i += vm.step_fraction()
 	end
 	return 0
 end
@@ -2994,7 +3005,7 @@ function movement.wait_until_arrived_unguarded(stop_distance: f32, max_frames: a
 	local arrived: s32 = 0
 	local target_distance: f32 = 0
 	frame = 0
-	while frame < max_frames do
+	while frame < math.ceil(max_frames) do
 		arrived = monster.is_move_finished() or arrived
 		target_distance = monster.get_target_distance() or target_distance
 		if target_distance < stop_distance then
@@ -3002,7 +3013,7 @@ function movement.wait_until_arrived_unguarded(stop_distance: f32, max_frames: a
 			return 1
 		end
 		if arrived == 0 then
-			timer.wait_one_frame()
+			vm.wait(nil, true)
 		else
 			monster.stop_moving()
 			return 2
@@ -3011,7 +3022,7 @@ function movement.wait_until_arrived_unguarded(stop_distance: f32, max_frames: a
 			monster.stop_moving()
 			return 1
 		end
-		frame = vm.i32(frame + 1)
+		frame += vm.step_fraction()
 	end
 	return 0
 end
@@ -3022,7 +3033,7 @@ function movement.wait_until_arrived_with_lighting(stop_distance: f32, max_frame
 	local arrived: s32 = 0
 	local target_distance: f32 = 0
 	frame = 0
-	while frame < max_frames do
+	while frame < math.ceil(max_frames) do
 		arrived = monster.is_move_finished() or arrived
 		target_distance = monster.get_target_distance() or target_distance
 		if target_distance < stop_distance then
@@ -3030,7 +3041,7 @@ function movement.wait_until_arrived_with_lighting(stop_distance: f32, max_frame
 			return 1
 		end
 		if arrived == 0 then
-			timer.wait_frame_with_lighting()
+			timer.wait_frame_with_lighting(frame)
 		else
 			monster.stop_moving()
 			return 2
@@ -3039,7 +3050,7 @@ function movement.wait_until_arrived_with_lighting(stop_distance: f32, max_frame
 			monster.stop_moving()
 			return 1
 		end
-		frame = vm.i32(frame + 1)
+		frame += vm.step_fraction()
 	end
 	return 0
 end
@@ -3080,8 +3091,8 @@ function movement.wait_until_facing(target_angle_degrees: f32, tolerance_degrees
 			movement.stop_turning()
 			break
 		else
-			timer.wait_one_frame()
-			frames_waited = vm.f32(frames_waited + 1.0)
+			vm.wait(nil, true)
+			frames_waited += vm.step_fraction()
 		end
 	end
 	movement.stop_turning()
@@ -3124,8 +3135,8 @@ function movement.wait_until_facing_guarded(target_angle_degrees: f32, tolerance
 			movement.stop_turning()
 			break
 		else
-			reaction.update_and_wait_frame()
-			frames_waited = vm.f32(frames_waited + 1.0)
+			reaction.update_and_wait_frame(frames_waited)
+			frames_waited = vm.f32(frames_waited + vm.step_fraction())
 		end
 	end
 	movement.stop_turning()
@@ -3168,8 +3179,8 @@ function movement.wait_until_facing_updating_lighting(angle_degrees: f32, tolera
 			movement.stop_turning()
 			break
 		else
-			timer.wait_frame()
-			frame_count = vm.f32(frame_count + 1.0)
+			timer.wait_frame(frame_count)
+			frame_count = vm.f32(frame_count + vm.step_fraction())
 		end
 	end
 	movement.stop_turning()
@@ -3191,7 +3202,7 @@ function movement.wait_until_facing_variant(target_angle_degrees: f32, tolerance
 		target_angle_degrees = vm.f32(target_angle_degrees + vm.f32(6.2831855))
 	end
 	tolerance_degrees = calc.degrees_to_radians(tolerance_degrees)
-	frame_limit = max_frames
+	frame_limit = math.ceil(max_frames)
 	frames_waited = 0.0
 	while frames_waited < frame_limit do
 		monster.call_command(67, rotation_x, current_angle, rotation_z) -- retail: command 67 is not registered
@@ -3205,8 +3216,8 @@ function movement.wait_until_facing_variant(target_angle_degrees: f32, tolerance
 			movement.hold_current_facing_variant()
 			break
 		else
-			vm.wait()
-			frames_waited = vm.f32(frames_waited + 1.0)
+			vm.wait(nil, true)
+			frames_waited = vm.f32(frames_waited + vm.step_fraction())
 		end
 	end
 	movement.hold_current_facing_variant()
@@ -3249,8 +3260,8 @@ function movement.wait_until_facing_with_lighting(target_angle_degrees: f32, spe
 			movement.stop_turning()
 			break
 		else
-			timer.wait_frame_with_lighting()
-			frame = vm.f32(frame + 1.0)
+			timer.wait_frame_with_lighting(frame)
+			frame = vm.f32(frame + vm.step_fraction())
 		end
 	end
 	movement.stop_turning()
@@ -3293,8 +3304,8 @@ function movement.wait_until_facing_with_reaction(heading_degrees: f32, turn_spe
 			movement.stop_turning()
 			break
 		else
-			timer.wait_frame_with_reaction()
-			frame = vm.f32(frame + 1.0)
+			timer.wait_frame_with_reaction(frame)
+			frame = vm.f32(frame + vm.step_fraction())
 		end
 	end
 	movement.stop_turning()
@@ -3304,12 +3315,13 @@ end
 --- Waits until the current move finishes or the frame limit expires, then stops moving.
 function movement.wait_until_move_finished(max_frames: any)
 	local arrived: s32 = 0
+	local remaining = math.max(1, math.ceil(max_frames))
 	arrived = monster.is_move_finished() or arrived
 	while arrived == 0 do
-		vm.wait()
+		vm.wait(nil, true)
 		arrived = monster.is_move_finished() or arrived
-		max_frames = vm.wrap(max_frames - 1)
-		if max_frames <= 0 then
+		remaining -= vm.step_fraction()
+		if remaining <= 0 then
 			monster.stop_moving()
 			return
 		end
@@ -3320,10 +3332,11 @@ end
 --- Waits up to a number of frames for the current move to finish. It does not stop the monster afterwards.
 function movement.wait_until_move_finished_without_stopping(max_frames: s32)
 	local arrived: s32 = 0
-	for i = 0, max_frames - 1 do
+	local step = vm.step_fraction()
+	for elapsed = 0, max_frames - step, step do
 		arrived = monster.is_move_finished() or arrived
 		if arrived == 0 then
-			timer.wait_one_frame()
+			vm.wait(nil, true)
 		else
 			return
 		end
@@ -3661,6 +3674,7 @@ end
 
 --- Steps toward a position over the ground and returns 1 on arrival, a negative value when blocked or 0 when the step limit runs out.
 function movement.walk_to_position(goal_x: f32, goal_y: f32, goal_z: f32, step_length: f32, arrive_distance: f32, height_offset: f32, max_steps: any)
+	local step = vm.step_fraction()
 	local position_x: f32 = 0
 	local position_y: f32 = 0
 	local position_z: f32 = 0
@@ -3671,7 +3685,6 @@ function movement.walk_to_position(goal_x: f32, goal_y: f32, goal_z: f32, step_l
 	local ground_y: f32 = 0
 	local goal_distance: f32 = 0
 	local ground_height: f32 = 0
-	local step_count: s32 = 0
 	local obstacle_result: s32 = 0
 	do
 		local out1, out2, out3 = monster.get_position_3()
@@ -3700,15 +3713,14 @@ function movement.walk_to_position(goal_x: f32, goal_y: f32, goal_z: f32, step_l
 		step_z = out3 or step_z
 	end
 	do
-		local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, step_length)
+		local out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, step_length * step)
 		step_x = out1 or step_x
 		step_y = out2 or step_y
 		step_z = out3 or step_z
 	end
 	monster.copy_vector(goal_x, goal_y, goal_z)
 	heading = monster.get_angle_to_position(position_x + step_x, position_y + step_y, position_z + step_z) or heading
-	step_count = 0
-	while step_count < max_steps do
+	for elapsed = 0, math.ceil(max_steps) - step, step do
 		do
 			local out1, out2, out3 = monster.add_vectors(position_x, position_y, position_z, step_x, step_y, step_z)
 			position_x = out1 or position_x
@@ -3730,8 +3742,7 @@ function movement.walk_to_position(goal_x: f32, goal_y: f32, goal_z: f32, step_l
 		end
 		monster.set_position(position_x, position_y, position_z)
 		monster.copy_vector(position_x, position_y, position_z)
-		timer.wait_one_frame()
-		step_count = vm.i32(step_count + 1)
+		vm.wait(nil, true)
 	end
 	return 0
 end
@@ -4678,10 +4689,10 @@ end
 function movement.wander_until_target_in_range()
 	local target_distance: f32 = 0
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 		target_distance = monster.get_target_distance() or target_distance
 		if target_distance < 200.0 then
-			vm.wait()
+			vm.wait(nil, true)
 			return
 		end
 		movement.wander_step_slow()
@@ -4692,10 +4703,10 @@ end
 function movement.wander_until_target_near()
 	local target_distance: f32 = 0
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 		target_distance = monster.get_target_distance() or target_distance
 		if target_distance < 175.0 then
-			vm.wait()
+			vm.wait(nil, true)
 			return
 		end
 		movement.wander_step()
@@ -4707,7 +4718,7 @@ function movement.wander_while_player_transformed(unused: any)
 	local transform_id: s32 = 0
 	monster.set_motion("立ち", -1, 4)
 	while true do
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 		transform_id = monster.get_player_transform_id() or transform_id
 		if transform_id == -1 then
 			break

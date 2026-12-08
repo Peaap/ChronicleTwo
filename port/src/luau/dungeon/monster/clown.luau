@@ -17,7 +17,7 @@ local function face_transformed_player(monster_kind: any)
 	local character_id: s32 = 0
 	monster.set_motion("立ち", -1, 4)
 	while true do
-		timer.wait_one_frame()
+		vm.wait(nil, true)
 		character_id = monster.get_player_transform_id() or character_id
 		if character_id == -1 then
 			break
@@ -167,7 +167,7 @@ local function turn_toward_target_in_place()
 			movement.stop_turning()
 			break
 		else
-			vm.wait()
+			vm.wait(nil, true)
 		end
 	end
 end
@@ -214,7 +214,7 @@ local function approach_target()
 			step_position_y = out2 or step_position_y
 		end
 		monster.move_toward_position(position_x, step_position_y, position_z, 0.8, 1.0)
-		vm.wait()
+		vm.wait(nil, true)
 	end
 	return 0
 end
@@ -265,7 +265,7 @@ local function step_around_target()
 		if is_motion_finished ~= 0 then
 			break
 		else
-			vm.wait()
+			vm.wait(nil, true)
 		end
 	end
 	movement.stop_turning()
@@ -343,7 +343,7 @@ function script.loop()
 		face_player_if_transformed()
 		situation_flags = classify_situation()
 		react_to_situation(situation_flags)
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 
@@ -357,7 +357,7 @@ function script.on_status_hit()
 	ailments = 1
 	while ailments ~= 0 do
 		ailments = monster.get_status_ailments(40) or ailments
-		vm.wait()
+		vm.wait(nil, true)
 	end
 	monster.set_motion("立ち")
 	state.do_nothing()
@@ -421,7 +421,7 @@ end
 function script.on_caught()
 	monster.set_motion("じたばた", -1, 4)
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 

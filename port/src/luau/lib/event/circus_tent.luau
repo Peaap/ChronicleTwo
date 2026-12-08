@@ -373,19 +373,18 @@ function circus_tent.play_opening_clown_show()
 		event.set_camera_sequence_look_at(-1.23, 39.37, -21.13)
 		event.set_character_active(0, 13)
 		event.set_character_active(1, 16)
-		event.set_object_sequence_position(8, -2.78, -2.07, 15.89)
 		event.set_object_sequence_rotation(8, 0.0, 3.02, 0.0)
+		local field_step = vm.step_fraction()
+		local decay = vm.f32(0.8)
+		local start_y = vm.f32(-2.07)
 		index = 0
-		sink_step = vm.f32(0.8)
-		position_y = vm.f32(-2.07)
 		while index < 10 do
-			sink_step = vm.f32(sink_step * vm.f32(0.8))
-			position_y = vm.f32(position_y - sink_step)
-			event.set_object_sequence_position(8, -2.78, position_y, 15.89)
-			index = index + 1
-			print(vm.float(position_y), "\n")
+			local sample = math.min(index + 1.0, 10.0)
+			local drop = decay * decay * (1.0 - decay ^ sample) / (1.0 - decay)
+			event.set_object_handle_position(8, -2.78, vm.f32(start_y - drop), 15.89)
+			index += field_step
 			progress = 36
-			vm.wait(36)
+			vm.wait(36, true)
 		end
 		event.set_character_active(17)
 		event.set_object_sequence_motion(9, "キラーン", 6)

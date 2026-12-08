@@ -2,6 +2,7 @@
 --- Puffs out eight dust sprites that drift up, spin and fade.
 
 local vm = require("@lib/vm")
+local timing = require("@lib/effect/timing")
 
 local script = {}
 
@@ -79,11 +80,7 @@ function script.on_start()
 		effect.set_sprite_color_acceleration(index, 0.0, 0.0, 0.0, -fade_speed)
 		index = index + 1
 	end
-	index = 0
-	while index < 60 do
-		index = index + 1
-		vm.wait()
-	end
+	timing.wait_frames(60)
 end
 
 --- Ends an effect.

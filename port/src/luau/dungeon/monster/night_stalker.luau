@@ -25,6 +25,7 @@ end
 
 --- Flies toward a point at the given hover height until it arrives, hits something or runs out of frames.
 local function fly_toward_point(target_x: f32, target_y: f32, target_z: f32, scale: f32, stop_margin: f32, hover_height: f32, max_frames: any)
+	local step = vm.step_fraction()
 	local position_x: f32 = 0
 	local position_y: f32 = 0
 	local position_z: f32 = 0
@@ -35,7 +36,6 @@ local function fly_toward_point(target_x: f32, target_y: f32, target_z: f32, sca
 	local ground_height: f32 = 0
 	local distance_to_target: f32 = 0
 	local height_above_ground: f32 = 0
-	local frame: s32 = 0
 	local collision_result: s32 = 0
 	do
 		local out1, out2, out3 = monster.get_position_3()
@@ -64,15 +64,14 @@ local function fly_toward_point(target_x: f32, target_y: f32, target_z: f32, sca
 		direction_z = out3 or direction_z
 	end
 	do
-		local out1, out2, out3 = monster.scale_vector(direction_x, direction_y, direction_z, scale)
+		local out1, out2, out3 = monster.scale_vector(direction_x, direction_y, direction_z, scale * step)
 		direction_x = out1 or direction_x
 		direction_y = out2 or direction_y
 		direction_z = out3 or direction_z
 	end
 	monster.copy_vector(target_x, target_y, target_z)
 	heading = monster.get_angle_to_position(position_x + direction_x, position_y + direction_y, position_z + direction_z) or heading
-	frame = 0
-	while frame < max_frames do
+	for _ = 0, math.ceil(max_frames) - step, step do
 		do
 			local out1, out2, out3 = monster.add_vectors(position_x, position_y, position_z, direction_x, direction_y, direction_z)
 			position_x = out1 or position_x
@@ -94,8 +93,7 @@ local function fly_toward_point(target_x: f32, target_y: f32, target_z: f32, sca
 		end
 		monster.set_position(position_x, position_y, position_z)
 		monster.copy_vector(position_x, position_y, position_z)
-		timer.wait_one_frame()
-		frame = vm.i32(frame + 1)
+		vm.wait(nil, true)
 	end
 	return 0
 end
@@ -113,7 +111,7 @@ local function hover_while_player_transformed(monster_kind: any)
 	end
 	fly_toward_point(pos_x, 25.0, pos_z, 0.875, 10.0, 5.0, 150)
 	while true do
-		timer.wait_one_frame()
+		vm.wait(nil, true)
 		chara_id = monster.get_player_transform_id() or chara_id
 		if chara_id == -1 then
 			break
@@ -185,6 +183,7 @@ end
 
 --- Flies straight at the target for a number of frames, stopping when close or blocked.
 local function chase_target(scale: f32, turn_speed: any, stop_margin: f32, hover_height: f32, tilt_enabled: s32, max_frames: s32)
+	local step = vm.step_fraction()
 	local target_x: f32 = 0
 	local target_y: f32 = 0
 	local target_z: f32 = 0
@@ -207,7 +206,7 @@ local function chase_target(scale: f32, turn_speed: any, stop_margin: f32, hover
 		position_y = out2 or position_y
 		position_z = out3 or position_z
 	end
-	for frame = 0, max_frames - 1 do
+	for _ = 0, max_frames - step, step do
 		do
 			local out1, out2, out3 = monster.get_target_position()
 			target_x = out1 or target_x
@@ -235,7 +234,7 @@ local function chase_target(scale: f32, turn_speed: any, stop_margin: f32, hover
 			direction_z = out3 or direction_z
 		end
 		do
-			local out1, out2, out3 = monster.scale_vector(direction_x, direction_y, direction_z, scale)
+			local out1, out2, out3 = monster.scale_vector(direction_x, direction_y, direction_z, scale * step)
 			direction_x = out1 or direction_x
 			direction_y = out2 or direction_y
 			direction_z = out3 or direction_z
@@ -272,7 +271,7 @@ local function chase_target(scale: f32, turn_speed: any, stop_margin: f32, hover
 		else
 			monster.set_rotation(0.0, rotation_y, 0.0)
 		end
-		timer.wait_one_frame()
+		vm.wait(nil, true)
 	end
 	return 0
 end
@@ -578,14 +577,14 @@ local function fight_with_rage_hits()
 	local priority: s32 = 0
 	local gekirin: s32 = 0
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 		gekirin = vm.float_bits(monster.get_rage_hits_left()) or gekirin
 		if gekirin <= 0 then
 			return
 		end
 		target_distance = sense.get_horizontal_target_distance(target_distance)
 		if target_distance > 330.0 then
-			vm.wait()
+			vm.wait(nil, true)
 			return
 		end
 		priority = monster.get_priority() or priority
@@ -868,10 +867,10 @@ local function fight_without_rage_hits()
 	local priority: s32 = 0
 	local roll: s32 = 0
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 		target_distance = sense.get_horizontal_target_distance(target_distance)
 		if target_distance > 330.0 then
-			vm.wait()
+			vm.wait(nil, true)
 			return
 		end
 		priority = monster.get_priority() or priority
@@ -965,7 +964,7 @@ function script.loop()
 	monster.set_mask_flags(2, 0)
 	monster.set_action_status(0)
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 		gekirin = vm.float_bits(monster.get_rage_hits_left()) or gekirin
 		if gekirin > 0 then
 			wait_out_player_transformation()
@@ -991,7 +990,7 @@ function script.on_status_hit()
 	ailment_flags = 1
 	while ailment_flags ~= 0 do
 		ailment_flags = monster.get_status_ailments(40) or ailment_flags
-		vm.wait()
+		vm.wait(nil, true)
 	end
 	monster.set_motion("立ち")
 	state.do_nothing()

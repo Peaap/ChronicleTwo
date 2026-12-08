@@ -14,7 +14,7 @@ function wait.background_load()
 		if pending == 0 then
 			break
 		else
-			vm.wait(1)
+			vm.wait(1, true)
 		end
 	end
 end
@@ -24,21 +24,16 @@ function wait.background_load_skipping()
 	return 0
 end
 
---- Waits one frame more than the given count.
-function wait.for_frame_count(frames: any)
-	while frames >= 0 do
-		frames = frames - 1
-		vm.wait(1)
+--- Waits one authored frame more than the integral part of the given count.
+function wait.frames(frames: any)
+	local remaining = math.floor(frames) + 1
+	while remaining > 0 do
+		vm.wait(1, true)
+		remaining -= vm.step_fraction()
 	end
 end
 
---- Waits one frame more than the given count.
-function wait.frames(frames: any)
-	while frames >= 0 do
-		frames = frames - 1
-		vm.wait(1)
-	end
-end
+wait.for_frame_count = wait.frames
 
 --- Counts a frame count down once without waiting; this is what skip mode runs in place of wait.frames.
 function wait.frames_skipping(frames: any)
@@ -187,7 +182,7 @@ function wait.until_button_pressed(mask: s32)
 		if wait.is_button_pressed(mask) ~= 0 then
 			break
 		else
-			vm.wait(1)
+			vm.wait(1, true)
 		end
 	end
 end
@@ -202,7 +197,7 @@ end
 function wait.until_motion_finished(character_slot: s32)
 	local is_finished: s32 = 0
 	while true do
-		vm.wait(1)
+		vm.wait(1, true)
 		is_finished = event.is_character_motion_finished(character_slot) or is_finished
 		if is_finished ~= 0 then
 			break
@@ -212,34 +207,23 @@ end
 
 --- Waits until the motion of a character reaches a progress value within a tolerance, giving up after a number of frames.
 function wait.until_motion_progress(character_slot: s32, target_progress: f32, tolerance: f32, max_frames: s32)
-	local current_progress: f32 = 0
-	if tolerance == -1.0 then
-		tolerance = vm.f32(0.01)
-	end
-	for i = 0, max_frames - 1 do
-		current_progress = event.get_character_motion_wait(character_slot) or current_progress
-		if current_progress < vm.f32(target_progress + tolerance) and current_progress > vm.f32(target_progress - tolerance) then
-			return
-		end
-		vm.wait(1)
-	end
+	wait.until_motion_progress_counted(character_slot, target_progress, tolerance, max_frames)
 end
 
 --- Waits until the motion of a character reaches a progress value within a tolerance, giving up after a number of frames.
 function wait.until_motion_progress_counted(character_slot: s32, target_progress: f32, tolerance: f32, max_frames: any)
-	local i: s32 = 0
+	local elapsed = 0
 	local current_progress: f32 = 0
 	if tolerance == -1.0 then
 		tolerance = vm.f32(0.01)
 	end
-	i = 0
-	while i < max_frames do
+	while elapsed < max_frames do
 		current_progress = event.get_character_motion_wait(character_slot) or current_progress
 		if current_progress < vm.f32(target_progress + tolerance) and current_progress > vm.f32(target_progress - tolerance) then
 			return
 		end
-		vm.wait(1)
-		i = vm.i32(i + 1)
+		vm.wait(1, true)
+		elapsed += vm.step_fraction()
 	end
 end
 

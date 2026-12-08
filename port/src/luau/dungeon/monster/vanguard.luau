@@ -34,50 +34,54 @@ local function walk_toward_target_until_action()
 	local target_x: f32 = 0
 	local target_z: f32 = 0
 	local position_y: f32 = 0
+	local elapsed = 0.0
+	local step = vm.step_fraction()
 	while true do
 		request_first_hit_event()
 		if sense.is_facing_target_degrees(0, 180.0) == 0 then
 			action_code = 1
 			break
-		else
-			target_distance = monster.get_target_distance() or target_distance
-			if target_distance > 360.0 then
-				action_code = 0
+		end
+		target_distance = monster.get_target_distance() or target_distance
+		if target_distance > 360.0 then
+			break
+		end
+		priority = monster.get_priority() or priority
+		if priority > 3 and target_distance < 120.0 then
+			action_code = 4
+			break
+		end
+		if sense.is_facing_target_degrees(0, 60.0) ~= 0 then
+			if target_distance < 60.0 then
+				action_code = 2
 				break
-			else
-				priority = monster.get_priority() or priority
-				if priority > 3 and target_distance < 120.0 then
-					action_code = 4
+			end
+			-- The spin roll is a probability per authored step. Range and steering respond every field.
+			if elapsed % 1.0 == 0.0 then
+				roll = monster.get_random(200) or roll
+				if roll < 1 then
+					action_code = 3
 					break
-				else
-					if sense.is_facing_target_degrees(0, 60.0) ~= 0 then
-						if target_distance < 60.0 then
-							action_code = 2
-							break
-						end
-						roll = monster.get_random(200) or roll
-						if roll < 1 then
-							action_code = 3
-							break
-						end
-					end
-					monster.set_motion("歩き", -1.0, 0)
-					do
-						local out1, _, out3 = monster.get_target_position()
-						target_x = out1 or target_x
-						target_z = out3 or target_z
-					end
-					movement.turn_toward_target(vm.f32(0.05235988))
-					do
-						local _, out2, _ = monster.get_position_3()
-						position_y = out2 or position_y
-					end
-					monster.move_toward_position(target_x, position_y - 20.0, target_z, 1.5, 1.5)
-					vm.wait()
-					monster.stop_moving()
 				end
 			end
 		end
+		monster.set_motion("歩き", -1.0, 0)
+		do
+			local out1, _, out3 = monster.get_target_position()
+			target_x = out1 or target_x
+			target_z = out3 or target_z
+		end
+		movement.turn_toward_target(vm.f32(0.05235988))
+		do
+			local _, out2, _ = monster.get_position_3()
+			position_y = out2 or position_y
+		end
+		monster.move_toward_position(target_x, position_y - 20.0, target_z, 1.5, 1.5)
+		vm.wait(nil, true)
+		elapsed += step
+	end
+	if elapsed > 0.0 then
+		monster.stop_moving()
 	end
 	return action_code
 end
@@ -98,7 +102,7 @@ local function turn_to_face_target()
 			movement.stop_turning()
 			break
 		else
-			vm.wait()
+			vm.wait(nil, true)
 		end
 	end
 end
@@ -139,7 +143,7 @@ local function attack_target()
 	end
 	if target_distance < 120.0 then
 		movement.face_target_instantly()
-		vm.wait()
+		timer.wait_frames(1)
 		monster.set_motion("攻撃３in", -1, 6)
 		motion.wait_until_finished()
 		monster.set_motion("攻撃３", -1, 4)
@@ -203,7 +207,7 @@ function script.loop()
 	monster.get_rage_hits_left()
 	while true do
 		behavior.try_face_transformed_player_plain_speed_3()
-		vm.wait()
+		vm.wait(nil, true)
 		request_first_hit_event()
 		target_distance = monster.get_target_distance() or target_distance
 		if target_distance < 360.0 then
@@ -240,7 +244,7 @@ function script.loop()
 					movement.stop_turning()
 					break
 				else
-					vm.wait()
+					vm.wait(nil, true)
 				end
 			end
 			monster.set_motion("立ち")
@@ -285,7 +289,7 @@ function script.on_status_hit()
 	has_status_ailment = 1
 	while has_status_ailment ~= 0 do
 		has_status_ailment = monster.get_status_ailments(40) or has_status_ailment
-		vm.wait()
+		vm.wait(nil, true)
 	end
 	monster.set_motion("立ち")
 	state.do_nothing()
@@ -342,7 +346,7 @@ function script.on_death()
 	motion.wait_until_finished()
 	monster.spawn_death_effects()
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 

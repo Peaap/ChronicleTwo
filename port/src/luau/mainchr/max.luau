@@ -7,7 +7,7 @@ local movement = require("@lib/action/movement")
 local timing = require("@lib/action/timing")
 
 local weapon_model_number: s32 = 0
-local shot_interval_counter: s32 = 0
+local shot_elapsed = 0.0
 
 --- Clears the guarding state.
 local function stop_guarding()
@@ -489,7 +489,7 @@ local function aim_and_fire_machine_gun()
 			if is_fire_pressed ~= 0 then
 				action.play_motion("機関銃", -1, 4)
 				action.set_murderous(1, 3)
-				shot_interval_counter = 0
+				shot_elapsed = 0.0
 				action.set_program_value(program_value + 1)
 			end
 		else
@@ -499,9 +499,9 @@ local function aim_and_fire_machine_gun()
 	end
 	if program_value == 821 then
 		action.play_motion("機関銃", -1, 4)
-		shot_interval_counter = vm.i32(shot_interval_counter + 1)
-		if shot_interval_counter >= 3 then
-			shot_interval_counter = 0
+		shot_elapsed += vm.step_fraction()
+		if shot_elapsed >= 3.0 then
+			shot_elapsed -= 3.0
 			action.fire_shot(6, "n_gun", 2, 5)
 		end
 		if is_aim_held == 0 or is_fire_pressed == 0 then

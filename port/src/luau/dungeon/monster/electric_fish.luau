@@ -77,7 +77,7 @@ function script.loop()
 	end
 	monster.set_motion("通常", -1, 4)
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 
@@ -127,7 +127,7 @@ function script.on_death() end
 --- Waits forever while held.
 function script.on_caught()
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 
@@ -143,7 +143,7 @@ function script.on_land()
 		motion.wait_until_finished()
 		monster.spawn_death_effects()
 		while true do
-			vm.wait()
+			vm.wait(nil, true)
 		end
 	end
 	combat.finish_throw()
@@ -157,7 +157,7 @@ function script.on_land()
 	motion.wait_until_finished()
 	monster.spawn_death_effects()
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 	death.play_death_effects_forever()
 	return 1

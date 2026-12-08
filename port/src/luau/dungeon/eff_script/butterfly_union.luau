@@ -28,21 +28,22 @@ function script.on_start()
 	effect.set_effect_character_scale(20.0, 20.0, 20.0)
 	effect.set_effect_character_visible(1, 1, 0.1)
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 
 --- Fades out the butterfly union model and waits for it to disappear.
 function script.on_finish()
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	effect.set_effect_character_visible(0, 1, 0.04)
 	frame = 0
 	while true do
 		if frame == 25 then
 			break
 		else
-			frame = vm.i32(frame + 1)
-			vm.wait()
+			frame += step
+			vm.wait(nil, true)
 		end
 	end
 end

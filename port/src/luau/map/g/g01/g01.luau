@@ -716,7 +716,8 @@ local function ask_move_to_charlotte_station()
 		event.set_object_sequence_motion(0, "歩き", 4, -1.0, 1)
 		event.rotate_object_sequence(0, 0.0, -3.01, 0.0, 15)
 		event.move_object_sequence(0, player_x, player_y, player_z, 45)
-		for var4_i = 0, 44 do
+		local camera_step = vm.step_fraction()
+		for var4_i = 0, 45 - camera_step, camera_step do
 			do
 				local out1, out2, out3 = event.get_character_position(0)
 				player_x = out1 or player_x
@@ -725,7 +726,7 @@ local function ask_move_to_charlotte_station()
 			end
 			event.set_camera_sequence_look_at(player_x, player_y + 30.0, player_z)
 			at = 4
-			vm.wait(4)
+			vm.wait(4, true)
 		end
 		event.set_object_sequence_motion(0, "立ち", 4, -1.0, 1)
 		event.set_message_window_mode(0, 7)
@@ -759,9 +760,6 @@ local function play_tree_planting_scene()
 	local pos_x: f32 = 0
 	local pos_z: f32 = 0
 	local frame_index: s32 = 0
-	local angle: f32 = 0
-	local angle_step: f32 = 0
-	local wobble_phase: f32 = 0
 	event.initialize_event()
 	event.assign_memory_stack(4)
 	event.clear_memory_stack(4)
@@ -883,18 +881,21 @@ local function play_tree_planting_scene()
 	event.queue_object_sequence_next_motion(2, "ピース", 6)
 	event.queue_object_sequence_next_motion(2, "ピースL", 4)
 	frame_index = 0
-	angle = vm.f32(-2.9)
-	wobble_phase = 0
+	local field_step = vm.step_fraction()
+	local spin_phase = vm.f32(0.04619989)
+	local initial_cosine = vm.cos(spin_phase * 0.5)
+	local scale = vm.f32(0.3) / (2.0 * vm.sin(spin_phase * 0.5))
 	while frame_index < 68 do
-		wobble_phase = vm.f32(wobble_phase + vm.f32(0.04619989))
-		angle_step = vm.f32(vm.sin(wobble_phase) * vm.f32(0.3))
-		angle = vm.f32(angle + angle_step)
-		angle = event.wrap_angle(angle) or angle
-		event.set_character_rotation(9, 0.0, angle, 0.0)
-		frame_index = frame_index + 1
-		vm.wait(14)
+		-- Sum the authored angular increments without changing the accumulated turn at whole frames.
+		local sample = math.min(frame_index + 1.0, 68.0)
+		local accumulated_angle = scale * (initial_cosine - vm.cos((sample + 0.5) * spin_phase))
+		local rotation = vm.f32(vm.f32(-2.9) + accumulated_angle)
+		rotation = event.wrap_angle(rotation) or rotation
+		event.set_character_rotation(9, 0.0, rotation, 0.0)
+		frame_index += field_step
+		vm.wait(14, true)
 	end
-	vm.wait(15)
+	wait.for_frame_count(0)
 	wait.until_button_pressed(32)
 	event.delete_character_extension_packs(0)
 	event.delete_character(8)

@@ -2106,7 +2106,7 @@ local function ask_to_go_to_next_floor()
 		event.set_object_sequence_motion(0, "歩き", 4, -1.0, 1)
 		event.rotate_object_sequence(0, 0.0, 1.59, 0.0, 15)
 		event.move_object_sequence(0, character_x, character_y, character_z, 45)
-		for var4_i = 0, 44 do
+		for var4_i = 0, 45 - vm.step_fraction(), vm.step_fraction() do
 			do
 				local out1, out2, out3 = event.get_character_position(0)
 				character_x = out1 or character_x
@@ -2115,7 +2115,7 @@ local function ask_to_go_to_next_floor()
 			end
 			event.set_camera_sequence_look_at(character_x, character_y + 30.0, character_z)
 			at = 3
-			vm.wait(3)
+			vm.wait(3, true)
 		end
 		event.set_object_sequence_motion(0, "立ち", 4, -1.0, 1)
 		return 0

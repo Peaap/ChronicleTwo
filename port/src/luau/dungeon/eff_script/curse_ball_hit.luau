@@ -1,7 +1,7 @@
 --!strict
 --- Shows the burst of a curse ball hitting something.
 
-local vm = require("@lib/vm")
+local timing = require("@lib/effect/timing")
 local motion = require("@lib/effect/motion")
 
 local script = {}
@@ -28,7 +28,7 @@ function script.on_start()
 	effect.set_effect_character_motion("ヒット", 6)
 	effect.set_effect_character_scale(1.5, 1.5, 1.5)
 	effect.set_effect_character_position(work_vect1_x, work_vect1_y, work_vect1_z)
-	vm.wait()
+	timing.wait_frames(1)
 	motion.wait_until_finished()
 end
 

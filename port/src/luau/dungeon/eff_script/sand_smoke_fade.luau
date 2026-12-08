@@ -24,7 +24,6 @@ function script.on_start()
 	local value_3: f32 = 0
 	local value_4: f32 = 0
 	local value_4_2: f32 = 0
-	local is_fading: s32 = 0
 	local puff_scale: f32 = 0
 	do
 		local out1, out2, out3 = effect.get_first_work_vector()
@@ -59,24 +58,21 @@ function script.on_start()
 		effect.set_sprite_angular_velocity(index, value_4)
 		index = index + 1
 	end
-	is_fading = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	value_4_2 = 0.0
 	puff_scale = 1.0
-	index = 0
-	while index < 30 do
+	while frame < 30 do
 		effect.set_sprite_color(0, 128.0, 128.0, 128.0, value_4_2, 3)
-		if value_4_2 >= 128.0 then
-			is_fading = 1
-		end
-		if is_fading == 0 then
-			value_4_2 = vm.f32(value_4_2 + vm.f32(25.6))
+		if frame < 5 then
+			value_4_2 = vm.f32(value_4_2 + vm.f32(25.6 * step))
 		else
-			value_4_2 = vm.f32(value_4_2 - vm.f32(6.4))
+			value_4_2 = vm.f32(value_4_2 - vm.f32(6.4 * step))
 		end
 		effect.set_sprite_scale(0, puff_scale, puff_scale, 3)
-		puff_scale = vm.f32(puff_scale + vm.f32(0.06))
-		index = index + 1
-		vm.wait()
+		puff_scale = vm.f32(puff_scale + vm.f32(0.06 * step))
+		frame += step
+		vm.wait(nil, true)
 	end
 end
 

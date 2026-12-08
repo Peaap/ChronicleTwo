@@ -125,7 +125,7 @@ local function approach_target(move_speed: f32, rot_speed: f32, stop_distance: f
 	local pos_y: f32 = 0
 	local target_distance: f32 = 0
 	local target_angle: f32 = 0
-	local frame: s32 = 0
+	local elapsed = 0
 	movement.turn_toward_target_and_wait_guarded(rot_speed)
 	rot_speed = calc.degrees_to_radians(rot_speed)
 	if rot_speed > vm.f32(3.1415927) then
@@ -134,8 +134,7 @@ local function approach_target(move_speed: f32, rot_speed: f32, stop_distance: f
 	if rot_speed <= vm.f32(-3.1415927) then
 		rot_speed = vm.f32(rot_speed + vm.f32(6.2831855))
 	end
-	frame = 0
-	while frame < max_frames do
+	while elapsed < max_frames do
 		target_distance = monster.get_target_distance() or target_distance
 		if target_distance < stop_distance then
 			movement.stop_turning()
@@ -155,8 +154,8 @@ local function approach_target(move_speed: f32, rot_speed: f32, stop_distance: f
 		end
 		monster.get_rotation()
 		monster.move_toward_position(target_x, pos_y - 20.0, target_z, move_speed, move_speed)
-		reaction.update_and_wait_frame()
-		frame = frame + 1
+		reaction.update_and_wait_frame(elapsed)
+		elapsed += vm.step_fraction()
 		monster.stop_moving()
 		movement.stop_turning()
 	end
@@ -269,7 +268,7 @@ local function fight_target_in_range()
 	local priority: s32 = 0
 	local gekirin: s32 = 0
 	while true do
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 		monster.get_life()
 		target_distance = monster.get_target_distance() or target_distance
 		if target_distance > 800.0 then
@@ -387,7 +386,7 @@ function script.on_status_hit()
 	ailments = 1
 	while ailments ~= 0 do
 		ailments = monster.get_status_ailments(40) or ailments
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 	end
 	monster.set_motion("立ち")
 	state.do_nothing()
@@ -445,7 +444,7 @@ function script.on_caught()
 	motion.reset()
 	monster.set_motion("じたばた", -1, 4)
 	while true do
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 	end
 	timer.wait_forever_guarded()
 end

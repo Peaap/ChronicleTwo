@@ -33,14 +33,15 @@ function field_town_f01.turn_to_angle(character: s32, target_angle: f32)
 	end
 	frame = 0.0
 	frame_count = vm.f32(calc.absolute(angle_delta) * 8.0)
-	while frame < frame_count do
-		rotation_y = calc.interpolate(0.0, angle_delta, frame, frame_count)
+	local step = vm.step_fraction()
+	while frame < math.ceil(frame_count) do
+		rotation_y = calc.interpolate(0.0, angle_delta, math.min(frame, frame_count), frame_count)
 		rotation_y = vm.f32(rotation_y + start_angle)
 		event.set_character_rotation(character, 0.0, rotation_y, 0.0)
-		frame = vm.f32(frame + 1.0)
-		vm.wait(1)
+		frame += step
+		vm.wait(1, true)
 	end
-	event.get_character_rotation(character, 0.0, target_angle, 0.0)
+	event.set_character_rotation(character, 0.0, target_angle, 0.0)
 	event.set_character_motion(character, "立ち")
 end
 

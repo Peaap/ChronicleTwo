@@ -101,9 +101,9 @@ function underground_water_channel_event.ask_and_run_out()
 				end
 				character_y = vm.f32(character_y + 30.0)
 				event.set_camera_look_at(character_x, character_y, character_z)
-				i = i + 1
+				i += vm.step_fraction()
 				resume_point = 5
-				vm.wait(5)
+				vm.wait(5, true)
 			end
 		end
 		return 0

@@ -20,7 +20,8 @@ function script.on_start()
 	local pillar_x: f32 = 0
 	local pillar_y: f32 = 0
 	local pillar_z: f32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	local hit_count: s32 = 0
 	do
 		local out1, out2, out3 = effect.get_first_work_vector()
@@ -44,8 +45,8 @@ function script.on_start()
 				effect.delete_collision_primitive(-1)
 			end
 		end
-		frame = frame + 1
-		vm.wait()
+		frame += step
+		vm.wait(nil, true)
 	end
 	motion.wait_until_finished()
 end

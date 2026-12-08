@@ -31,7 +31,8 @@ function script.on_start()
 	local step_y: f32 = 0
 	local step_z: f32 = 0
 	local speed: f32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	local damage: s32 = 0
 	local hit_result: s32 = 0
 	do
@@ -98,15 +99,15 @@ function script.on_start()
 			step_z = out3 or step_z
 		end
 		do
-			local out1, out2, out3 = effect.scale_vector(step_x, step_y, step_z, speed)
+			local out1, out2, out3 = effect.scale_vector(step_x, step_y, step_z, speed + 1.2 * (step - 1.0) * 0.5)
 			step_x = out1 or step_x
 			step_y = out2 or step_y
 			step_z = out3 or step_z
 		end
-		speed = vm.f32(speed + vm.f32(1.2))
-		vm.wait()
+		speed = vm.f32(speed + vm.f32(1.2 * step))
+		vm.wait(nil, true)
 		do
-			local out1, out2, out3 = effect.add_vectors(blade_x, blade_y, blade_z, step_x, step_y, step_z)
+			local out1, out2, out3 = effect.add_vectors(blade_x, blade_y, blade_z, step_x * step, step_y * step, step_z * step)
 			blade_x = out1 or blade_x
 			blade_y = out2 or blade_y
 			blade_z = out3 or blade_z
@@ -118,22 +119,17 @@ function script.on_start()
 			rotation_z = out3 or rotation_z
 		end
 		effect.set_effect_character_position(blade_x, blade_y, blade_z)
-		effect.set_collision_primitive_shape(blade_x, blade_y, blade_z, 25.0)
-		hit_result = effect.get_collision_primitive_hit_count() or hit_result
-		if hit_result > 0 then
-			effect.delete_collision_primitive(-1)
-			if frame < 115 then
+		if frame < 115 then
+			effect.set_collision_primitive_shape(blade_x, blade_y, blade_z, 25.0)
+			hit_result = effect.get_collision_primitive_hit_count() or hit_result
+			if hit_result > 0 then
 				frame = 115
-			end
-		end
-		do
-			local _, _, _, out4 = effect.get_intersection_point_11(4, previous_x, previous_y, previous_z, blade_x, blade_y, blade_z)
-			hit_result = out4 or hit_result
-		end
-		if hit_result >= 0 then
-			effect.delete_collision_primitive(-1)
-			if frame < 115 then
-				frame = 115
+			else
+				local _, _, _, out4 = effect.get_intersection_point_11(4, previous_x, previous_y, previous_z, blade_x, blade_y, blade_z)
+				hit_result = out4 or hit_result
+				if hit_result >= 0 then
+					frame = 115
+				end
 			end
 		end
 		do
@@ -146,7 +142,7 @@ function script.on_start()
 			effect.delete_collision_primitive(-1)
 			effect.set_effect_character_visible(0, 1, -0.9)
 		end
-		frame = frame + 1
+		frame += step
 	end
 end
 

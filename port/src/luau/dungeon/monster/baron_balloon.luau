@@ -80,14 +80,13 @@ end
 
 --- Walks slowly toward the target until it is in range or a random time runs out.
 local function advance_slowly_until_in_range()
-	local roll: s32 = 0
+	local remaining: number = 0
 	local rage_hits_left: s32 = 0
 	local target_distance: f32 = 0
 	local position_x: f32 = 0
 	local position_y: f32 = 0
 	local position_z: f32 = 0
-	roll = monster.get_random(90) or roll
-	roll = vm.i32(roll + 150)
+	remaining = (monster.get_random(90) or 0) + 150
 	while true do
 		rage_hits_left = vm.float_bits(monster.get_rage_hits_left()) or rage_hits_left
 		if rage_hits_left > 0 then
@@ -106,11 +105,11 @@ local function advance_slowly_until_in_range()
 			end
 			movement.turn_toward_target(vm.f32(0.024543693))
 			monster.move_toward_position(position_x, position_y, position_z, 0.9, 1.0)
-			roll = vm.i32(roll - 1)
-			if roll < 0 then
+			if remaining <= 0 then
 				break
 			else
-				reaction.update_and_wait_frame()
+				remaining -= vm.step_fraction()
+				reaction.update_and_wait_frame(0)
 			end
 		end
 	end
@@ -119,18 +118,14 @@ end
 --- Waits for a number of frames or until the target comes within range.
 local function wait_until_target_in_range(timeout_frames: any)
 	local target_distance: f32 = 0
+	local remaining = math.floor(timeout_frames)
 	while true do
 		target_distance = monster.get_target_distance() or target_distance
-		if target_distance <= 320.0 then
+		if target_distance <= 320.0 or remaining <= 0 then
 			break
-		else
-			timeout_frames = vm.wrap(timeout_frames - 1)
-			if timeout_frames < 0 then
-				break
-			else
-				reaction.update_and_wait_frame()
-			end
 		end
+		reaction.update_and_wait_frame(0)
+		remaining -= vm.step_fraction()
 	end
 end
 
@@ -150,7 +145,7 @@ local function turn_toward_target_in_place()
 			movement.stop_turning()
 			break
 		else
-			reaction.update_and_wait_frame()
+			reaction.update_and_wait_frame(0)
 		end
 	end
 end
@@ -161,6 +156,7 @@ local function chase_target_until_close(situation_flags: s32)
 	local variable_0: s32 = 0
 	local lunge_chance: s32 = 0
 	local roll: s32 = 0
+	local roll_time = 0
 	local position_x: f32 = 0
 	local position_y: f32 = 0
 	local position_z: f32 = 0
@@ -176,17 +172,21 @@ local function chase_target_until_close(situation_flags: s32)
 		elseif target_distance <= 160.0 then
 			return 0
 		end
-		variable_0 = monster.get_variable(0) or variable_0
-		if variable_0 == 0 then
-			lunge_chance = 100
-		else
-			lunge_chance = 1
-		end
-		roll = monster.get_random(100) or roll
-		if (if roll < lunge_chance and target_distance < 120.0 then sense.is_facing_target_with_offset(0, 60.0) else 0) ~= 0 then
-			monster.set_variable(0, 1)
-			monster.set_variable(1, 1)
-			return 0
+		-- The lunge chance is an authored-frame roll. Between rolls,
+		-- keep following the target and checking its distance.
+		if roll_time == 0 then
+			variable_0 = monster.get_variable(0) or variable_0
+			if variable_0 == 0 then
+				lunge_chance = 100
+			else
+				lunge_chance = 1
+			end
+			roll = monster.get_random(100) or roll
+			if (if roll < lunge_chance and target_distance < 120.0 then sense.is_facing_target_with_offset(0, 60.0) else 0) ~= 0 then
+				monster.set_variable(0, 1)
+				monster.set_variable(1, 1)
+				return 0
+			end
 		end
 		if target_distance > 320.0 then
 			return 1
@@ -200,7 +200,8 @@ local function chase_target_until_close(situation_flags: s32)
 		end
 		movement.turn_toward_target(vm.f32(0.049087387))
 		monster.move_toward_position(position_x, position_y, position_z, 1.8, 1.0)
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
+		roll_time = (roll_time + vm.step_fraction()) % 1
 	end
 	return 0
 end
@@ -544,7 +545,7 @@ function script.on_status_hit()
 	ailments = 1
 	while ailments ~= 0 do
 		ailments = monster.get_status_ailments(40) or ailments
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 	end
 	monster.set_motion("立ち")
 	state.do_nothing()

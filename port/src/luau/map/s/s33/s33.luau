@@ -229,6 +229,7 @@ local function confirm_dungeon_entry()
 			event.turn_object_sequence_toward(0, target_x, target_y, target_z, 10)
 			event.set_object_sequence_motion(0, "歩き")
 			frame = 0
+			local camera_step = vm.step_fraction()
 			while frame < 30 do
 				do
 					local out1, out2, out3 = event.get_character_position(0)
@@ -238,9 +239,9 @@ local function confirm_dungeon_entry()
 				end
 				player_y = vm.f32(player_y + 30.0)
 				event.set_camera_look_at(player_x, player_y, player_z)
-				frame = frame + 1
+				frame += camera_step
 				at = 3
-				vm.wait(3)
+				vm.wait(3, true)
 			end
 		end
 		return 0

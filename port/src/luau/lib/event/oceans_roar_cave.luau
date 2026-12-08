@@ -195,8 +195,8 @@ function oceans_roar_cave.open_key_door()
 		event.swing_camera_control_to_angle(door_angle)
 		event.move_camera_control_with_pad(0)
 		event.step_camera_control()
-		frame = frame + 1
-		vm.wait(1)
+		frame = frame + vm.step_fraction()
+		vm.wait(1, true)
 	end
 	wait.background_load()
 	sound_bank = event.load_sound_effect_file_3(8, "snd2/sp/sp_034.sound.json") or sound_bank
@@ -694,8 +694,8 @@ function oceans_roar_cave.turn_rotating_gate()
 		event.swing_camera_control_to_angle(camera_angle)
 		event.move_camera_control_with_pad(0)
 		event.step_camera_control()
-		frame = frame + 1
-		vm.wait(3)
+		frame = frame + vm.step_fraction()
+		vm.wait(3, true)
 	end
 	event.play_sound_effect(sound_bank, 0)
 	do

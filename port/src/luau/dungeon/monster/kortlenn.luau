@@ -26,13 +26,13 @@ local function die()
 	monster.stop_moving()
 	movement.stop_turning()
 	movement.face_target_instantly()
-	vm.wait()
+	vm.wait_authored_tick()
 	monster.start_death()
 	monster.set_motion("死に", -1, 6)
 	motion.wait_until_finished()
 	monster.spawn_death_effects()
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 
@@ -48,7 +48,7 @@ end
 --- Checks for the death flag and waits one frame.
 local function check_death_and_wait_frame()
 	die_if_flagged()
-	vm.wait()
+	vm.wait(nil, true)
 end
 
 --- Waits until the monster faces a target angle or the frame limit passes, and returns the frames waited.
@@ -207,11 +207,11 @@ local function charge_and_explode()
 		motion.wait_until_finished()
 		monster.spawn_death_effects()
 		while true do
-			vm.wait()
+			vm.wait(nil, true)
 		end
 	end
 	attack_power = monster.get_attack_power_1() or attack_power
-	vm.wait()
+	vm.wait_authored_tick()
 	has_wound_up = monster.get_variable(0) or has_wound_up
 	if has_wound_up == 0 then
 		movement.stop_turning()
@@ -250,14 +250,14 @@ local function charge_and_explode()
 		end
 		monster.spawn_death_effects()
 		while true do
-			vm.wait()
+			vm.wait(nil, true)
 		end
 	end
 	monster.reset_motion()
 	monster.set_motion("攻撃１out", -1, 6)
 	motion.wait_until_finished()
 	monster.set_motion("立ち", -1, 0)
-	vm.wait()
+	vm.wait_authored_tick()
 end
 
 local script = {}
@@ -285,7 +285,7 @@ function script.loop()
 	monster.set_mask_flags(2, 0)
 	monster.set_action_status(0)
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 		charge_and_explode()
 	end
 end
@@ -300,7 +300,7 @@ function script.on_status_hit()
 	has_status = 1
 	while has_status ~= 0 do
 		has_status = monster.get_status_ailments(40) or has_status
-		vm.wait()
+		vm.wait(nil, true)
 	end
 	monster.set_motion("立ち")
 	state.do_nothing()
@@ -322,13 +322,13 @@ function script.on_knockdown()
 	monster.stop_moving()
 	movement.stop_turning()
 	movement.face_target_instantly()
-	vm.wait()
+	vm.wait_authored_tick()
 	monster.start_death()
 	monster.set_motion("死に", -1, 6)
 	motion.wait_until_finished()
 	monster.spawn_death_effects()
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 
@@ -356,7 +356,7 @@ function script.on_death()
 	motion.wait_until_finished()
 	monster.spawn_death_effects()
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 
@@ -364,7 +364,7 @@ end
 function script.on_caught()
 	monster.set_motion("じたばた", -1, 4)
 	while true do
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 

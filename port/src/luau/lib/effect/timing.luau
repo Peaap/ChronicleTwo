@@ -7,8 +7,10 @@ local timing = {}
 
 --- Waits for the given number of frames.
 function timing.wait_frames(frames: s32)
-	for i = 0, frames - 1 do
-		vm.wait()
+	local elapsed = 0
+	while elapsed < frames do
+		vm.wait(nil, true)
+		elapsed += vm.step_fraction()
 	end
 end
 

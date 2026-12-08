@@ -590,11 +590,7 @@ script[531] = script.on_lost_to_elephant
 
 --- Plays the Starbre walk cutscene and jumps to the interior i03h01a without reloading the music.
 function script.cutscene_starbre_walk_keep_music()
-	palm_brinks_town.play_starbre_walk_cutscene()
-	event.skip_villager_loading()
-	event.skip_next_music_load()
-	event.jump_to_map_3(-1, "i03h01a", 500)
-	vm.wait(2)
+	palm_brinks_town.start_starbre_walk_cutscene()
 end
 script[540] = script.cutscene_starbre_walk_keep_music
 
@@ -679,11 +675,7 @@ script[11060] = script.reenter_i01h01_11060
 
 --- Plays the Starbre walk cutscene and jumps to the interior i03h01a.
 function script.cutscene_starbre_walk_then_enter_house()
-	palm_brinks_town.play_starbre_walk_cutscene()
-	event.skip_villager_loading()
-	vm.wait(2)
-	event.jump_to_map_3(-1, "i03h01a", 500)
-	vm.wait(3)
+	palm_brinks_town.start_starbre_walk_cutscene()
 end
 script[11091] = script.cutscene_starbre_walk_then_enter_house
 

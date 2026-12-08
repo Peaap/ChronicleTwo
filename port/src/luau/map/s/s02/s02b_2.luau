@@ -1263,17 +1263,17 @@ local function play_conda_wine_scene()
 		alpha = 128.0
 		scale = 1.0
 		while index < 82 do
-			if alpha < vm.f32(2.1333334) then
+			if alpha < (vm.f32(2.1333334) * vm.step_fraction()) then
 				alpha = 0.0
 			else
-				alpha = vm.f32(alpha - vm.f32(2.1333334))
+				alpha = vm.f32(alpha - (vm.f32(2.1333334) * vm.step_fraction()))
 			end
 			event.set_character_model_color(40, 128.0, 128.0, 128.0, alpha)
 			event.set_character_scale(40, scale, scale, scale)
-			scale = vm.f32(scale - vm.f32(0.01))
+			scale = vm.f32(scale - (vm.f32(0.01) * vm.step_fraction()))
 			checkpoint = 8
-			vm.wait(8)
-			index = index + 1
+			vm.wait(8, true)
+			index = index + vm.step_fraction()
 		end
 		checkpoint = 9
 		object.wait_until_done(8)

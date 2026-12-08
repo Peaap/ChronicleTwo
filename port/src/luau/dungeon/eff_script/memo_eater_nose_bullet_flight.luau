@@ -25,7 +25,8 @@ function script.on_start()
 	local velocity_x: f32 = 0
 	local velocity_y: f32 = 0
 	local velocity_z: f32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	local backward_x: f32 = 0
 	local backward_y: f32 = 0
 	local backward_z: f32 = 0
@@ -63,7 +64,7 @@ function script.on_start()
 			previous_z = out3 or previous_z
 		end
 		do
-			local out1, out2, out3 = effect.add_vectors(position_x, position_y, position_z, velocity_x, velocity_y, velocity_z)
+			local out1, out2, out3 = effect.add_vectors(position_x, position_y, position_z, velocity_x * step, velocity_y * step, velocity_z * step)
 			position_x = out1 or position_x
 			position_y = out2 or position_y
 			position_z = out3 or position_z
@@ -130,8 +131,8 @@ function script.on_start()
 			effect.set_effect_first_work_vector(impact_x, impact_y, impact_z)
 			break
 		else
-			frame = frame + 1
-			vm.wait()
+			frame += step
+			vm.wait(nil, true)
 		end
 	end
 	effect.delete_collision_primitive(-1)

@@ -211,7 +211,7 @@ function reaction.face_target_while_transformed(monster_kind: any)
 	local transform_id: s32 = 0
 	monster.set_motion("立ち", -1, 4)
 	while true do
-		reaction.update_and_wait_frame()
+		reaction.update_and_wait_frame(0)
 		transform_id = monster.get_player_transform_id() or transform_id
 		if transform_id == -1 then
 			break
@@ -238,7 +238,7 @@ function reaction.face_target_while_transformed_floating(monster_kind: any)
 	end
 	movement.move_toward_position(position_x, 25.0, position_z, 0.875, 10.0, 5.0, 150)
 	while true do
-		timer.wait_frame()
+		timer.wait_frame(0)
 		transform_id = monster.get_player_transform_id() or transform_id
 		if transform_id == -1 then
 			break
@@ -268,10 +268,10 @@ function reaction.get_guard_duration(result: s32)
 	return result
 end
 
---- Returns the frames the monster has been guarding.
-function reaction.get_guard_elapsed(result: s32)
-	local elapsed: s32 = 0
-	elapsed = monster.get_secondary_variable(12) or elapsed
+--- Returns the elapsed guard time in authored frame units.
+function reaction.get_guard_elapsed(result: f32)
+	local elapsed: f32 = 0
+	elapsed = monster.get_secondary_variable_float(12) or elapsed
 	result = elapsed
 	return result
 end
@@ -335,9 +335,9 @@ function reaction.set_guard_damage_threshold(threshold: s32)
 	monster.set_secondary_variable(10, threshold)
 end
 
---- Stores the frames the monster has been guarding.
-function reaction.set_guard_elapsed(elapsed: s32)
-	monster.set_secondary_variable(12, elapsed)
+--- Stores the elapsed guard time in authored frame units.
+function reaction.set_guard_elapsed(elapsed: f32)
+	monster.set_secondary_variable_float(12, elapsed)
 end
 
 --- Plays the stun motion, waits for the stun to end and unlocks the monster's masks.
@@ -367,31 +367,36 @@ function reaction.stun_until_stars_fade()
 end
 
 --- Advances the guard timer and returns 1 when it has run out.
-function reaction.tick_guard_timer()
+function reaction.tick_guard_timer(step: number?)
 	local duration: s32 = 0
-	local elapsed: s32 = 0
+	local elapsed: f32 = 0
 	duration = reaction.get_guard_duration(duration)
 	if duration <= 0 then
 		return 0
 	end
 	elapsed = reaction.get_guard_elapsed(elapsed)
 	if elapsed < duration then
-		reaction.set_guard_elapsed(elapsed + 1)
+		reaction.set_guard_elapsed(elapsed + (step or 1))
 		return 0
 	end
 	reaction.set_guard_elapsed(0)
 	return 1
 end
 
---- Updates the guard state and waits one frame.
-function reaction.update_and_wait_frame()
+--- Detects damage and advances the guard timer by the duration of the wait.
+function reaction.update_for_step()
 	reaction.update_guard_state()
-	if reaction.is_guard_active() ~= 0 then
-		if reaction.tick_guard_timer() ~= 0 then
-			reaction.set_guard_active(0)
-		end
+	if reaction.is_guard_active() ~= 0 and reaction.tick_guard_timer(vm.step_fraction()) ~= 0 then
+		reaction.set_guard_active(0)
 	end
-	vm.wait()
+end
+
+--- Updates guard state on every field. Without an elapsed argument the next scripted action starts at a shared cue tick.
+function reaction.update_and_wait_frame(elapsed: number?)
+	repeat
+		reaction.update_for_step()
+		vm.wait(nil, true)
+	until elapsed ~= nil or vm.authored_tick_due()
 end
 
 --- Starts guarding when the monster takes a hit larger than its guard damage threshold.
@@ -418,7 +423,7 @@ function reaction.wait_for_stun_end()
 	stun_time = monster.get_stun_stars_time() or stun_time
 	while stun_time > 0 do
 		stun_time = monster.get_stun_stars_time() or stun_time
-		vm.wait()
+		vm.wait(nil, true)
 	end
 end
 
@@ -429,7 +434,7 @@ function reaction.wait_for_stun_end_variant()
 	monster.set_scene_character_status(stun_time) -- retail: argument 1 passes a reference where the handler reads a value, the low bits of the variable's address; the variable's value is passed
 	while stun_time > 0 do
 		monster.set_scene_character_status(stun_time) -- retail: argument 1 passes a reference where the handler reads a value, the low bits of the variable's address; the variable's value is passed
-		vm.wait()
+		vm.wait_authored_tick()
 	end
 end
 

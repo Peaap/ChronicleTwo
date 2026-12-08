@@ -1,7 +1,7 @@
 --!strict
 --- Shows the launch effect of a travelling wave at the caster.
 
-local vm = require("@lib/vm")
+local timing = require("@lib/effect/timing")
 
 local script = {}
 
@@ -37,7 +37,7 @@ function script.on_start()
 	effect.rotate_effect_character_toward(pitch, yaw, roll)
 	effect.set_effect_character_motion("発動")
 	for frame = 0, 19 do
-		vm.wait()
+		timing.wait_frames(1)
 	end
 end
 

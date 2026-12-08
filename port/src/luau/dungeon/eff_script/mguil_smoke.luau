@@ -114,6 +114,8 @@ function script.on_start()
 	emit_count = 0
 	large_cursor = 0
 	small_cursor = 450
+	local step = vm.step_fraction()
+	local frame = 0
 	while true do
 		for sprite_index = 0, 539 do
 			do
@@ -139,7 +141,7 @@ function script.on_start()
 			end
 		end
 		value = effect.get_script_value(2) or value
-		if value == 0 then
+		if frame % 1 == 0 and value == 0 then
 			for emitter_index = 0, 2 do
 				if emitter_index == 0 then
 					do
@@ -192,8 +194,11 @@ function script.on_start()
 				end
 			end
 		end
-		emit_count = vm.i32(emit_count + 1)
-		vm.wait()
+		if frame % 1 == 0 then
+			emit_count = vm.i32(emit_count + 1)
+		end
+		frame += step
+		vm.wait(nil, true)
 	end
 	effect.set_sprite_visible(0, 0, 540)
 end

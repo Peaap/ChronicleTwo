@@ -10,6 +10,25 @@ local wait = vm.module("@lib/event/wait")
 
 local underground_water_channel_boss = {}
 
+--- Moves Polcurse vertically for one phase of the boss introduction.
+function underground_water_channel_boss.move_polcurse_vertically(speed: f32, acceleration: f32, duration: number, wait_site: number): f32
+	local step = vm.step_fraction()
+	local elapsed = 0.0
+	local previous_height = 0.0
+	while elapsed < duration do
+		vm.wait(wait_site, true)
+		elapsed += step
+		-- The authored movement updates velocity before applying vertical displacement.
+		local height = speed * elapsed + acceleration * elapsed * (elapsed + 1.0) * 0.5
+		local x, y, z = event.get_character_position(9)
+		if x and y and z then
+			event.set_character_position(9, x, vm.f32(y + vm.f32(height - previous_height)), z)
+		end
+		previous_height = height
+	end
+	return vm.f32(speed + acceleration * duration)
+end
+
 --- Loads the sound bank of the boss room.
 function underground_water_channel_boss.load_sounds()
 	event.load_map_sounds(1683)

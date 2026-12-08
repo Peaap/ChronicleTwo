@@ -2,6 +2,7 @@
 --- Scatters eight glowing embers between two points that drift upward and fade.
 
 local vm = require("@lib/vm")
+local timing = require("@lib/effect/timing")
 
 local script = {}
 
@@ -77,7 +78,7 @@ function script.on_start()
 	end
 	index = 0
 	while index < 20 do
-		vm.wait()
+		timing.wait_frames(1)
 		for ember_index = 0, 7 do
 			do
 				local out1, out2, out3 = effect.get_sprite_position(ember_index)

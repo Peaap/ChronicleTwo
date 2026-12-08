@@ -51,7 +51,7 @@ local function lip_sync_voice(window: s32)
 			t0, mouth_state = message.poll_advance(window, mouth_state)
 			advance_result = t0
 			if advance_result ~= 0 then
-				frame_count = vm.i32(frame_count + 1)
+				frame_count = frame_count + vm.step_fraction()
 				break
 			else
 				if voice_frame_count == 137 then
@@ -60,8 +60,8 @@ local function lip_sync_voice(window: s32)
 					event.set_object_sequence_texture_animation(0, 1, "通常目パチ")
 				end
 				resume_step = 1
-				vm.wait(1)
-				frame_count = vm.i32(frame_count + 1)
+				vm.wait(1, true)
+				frame_count = frame_count + vm.step_fraction()
 				voice_frame_count = vm.i32(voice_frame_count + 1)
 			end
 		end
@@ -114,7 +114,7 @@ local function play_voiced_message(message_id: s32)
 				break
 			else
 				resume_step = 1
-				vm.wait(1)
+				vm.wait(1, true)
 			end
 		end
 		event.ready_voice_stream(1)
@@ -124,7 +124,7 @@ local function play_voiced_message(message_id: s32)
 				break
 			else
 				resume_step = 2
-				vm.wait(2)
+				vm.wait(2, true)
 			end
 		end
 		event.open_message_window_2(0, message_id)

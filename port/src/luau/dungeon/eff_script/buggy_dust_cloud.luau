@@ -20,7 +20,8 @@ function script.on_start()
 	local owner_y: f32 = 0
 	local owner_z: f32 = 0
 	local owner_yaw: f32 = 0
-	local frame: s32 = 0
+	local step = vm.step_fraction()
+	local frame = 0
 	local next_sprite_index: s32 = 0
 	local side_toggle: s32 = 0
 	local spawn_index: s32 = 0
@@ -42,7 +43,7 @@ function script.on_start()
 	next_sprite_index = 0
 	side_toggle = 0
 	while true do
-		if vm.imod(frame, 2) == 0 then
+		if frame % 2 == 0 then
 			spawn_index = 0
 			do
 				local out1, out2, out3 = effect.get_scene_character_position(owner_id)
@@ -98,8 +99,8 @@ function script.on_start()
 				end
 			end
 		end
-		frame = vm.i32(frame + 1)
-		vm.wait()
+		frame += step
+		vm.wait(nil, true)
 	end
 end
 
