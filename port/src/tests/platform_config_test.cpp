@@ -105,7 +105,7 @@ TEST_F(PlatformConfig, RayGiAreaRulesResolvePerFieldAndKeepPresetReach) {
     ASSERT_TRUE(table.Load(path));
     std::ofstream(path) << R"({"version":1,"default":{},"areas":{
       "dungeon:1":{"softness":0.4,"bands":9},
-      "dungeon:1:7":{"strength":0.75},
+      "dungeon:1:7":{"strength":0.75,"emitter_strength":2,"emitter_cap":9},
       "boss:1:7":{"tint":[1,-1,2],"cap":0.3}}})";
     ASSERT_TRUE(table.Load(path));
 
@@ -113,6 +113,7 @@ TEST_F(PlatformConfig, RayGiAreaRulesResolvePerFieldAndKeepPresetReach) {
     EXPECT_EQ(town.rule_key, "town:m01");
     EXPECT_FLOAT_EQ(town.tuning.distance, 29.0f);
     EXPECT_FLOAT_EQ(town.tuning.strength, 0.5f);
+    EXPECT_FLOAT_EQ(town.tuning.emitter_strength, 1.0f);
 
     const auto floor = table.Resolve("dungeon:1:7", "dungeon:1", options);
     EXPECT_EQ(floor.rule_key, "dungeon:1:7");
@@ -121,6 +122,9 @@ TEST_F(PlatformConfig, RayGiAreaRulesResolvePerFieldAndKeepPresetReach) {
     EXPECT_FLOAT_EQ(floor.tuning.softness, 0.4f);
     EXPECT_EQ(floor.tuning.bands, 4u);
     EXPECT_FLOAT_EQ(floor.tuning.contribution_cap, 0.2f);
+    EXPECT_FLOAT_EQ(floor.tuning.emitter_strength, 2.0f);
+    // An out-of-range cap is ignored and the global value stays.
+    EXPECT_FLOAT_EQ(floor.tuning.emitter_cap, 4.0f);
 
     const auto boss = table.Resolve("boss:1:7", "dungeon:1", options);
     EXPECT_EQ(boss.rule_key, "boss:1:7");

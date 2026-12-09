@@ -388,6 +388,12 @@ bool Apply(Config &config, std::string_view name, const Json &value) {
     if (name == "video.ray_gi_contribution_cap") {
         return ReadNumber(value, gi_style.contribution_cap, [](float n) { return n >= 0.0f && n <= 0.5f; });
     }
+    if (name == "video.ray_gi_emitter_strength") {
+        return ReadNumber(value, gi_style.emitter_strength, [](float n) { return n >= 0.0f && n <= 8.0f; });
+    }
+    if (name == "video.ray_gi_emitter_cap") {
+        return ReadNumber(value, gi_style.emitter_cap, [](float n) { return n >= 0.0f && n <= 8.0f; });
+    }
     if (name == "video.max_fps") {
         if (!ReadNumber(value, s.max_fps, kNonNegative)) {
             return false;
@@ -696,6 +702,8 @@ std::string ConfigSerialize(const Config &config) {
     root["video"]["ray_gi_bands"] = gi_style.bands;
     root["video"]["ray_gi_softness"] = Shortest(gi_style.softness);
     root["video"]["ray_gi_contribution_cap"] = Shortest(gi_style.contribution_cap);
+    root["video"]["ray_gi_emitter_strength"] = Shortest(gi_style.emitter_strength);
+    root["video"]["ray_gi_emitter_cap"] = Shortest(gi_style.emitter_cap);
     root["video"]["max_fps"] = s.max_fps;
     root["video"]["width"] = s.window_width;
     root["video"]["height"] = s.window_height;

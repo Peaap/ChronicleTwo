@@ -439,6 +439,8 @@ std::vector<Page> MakePages() {
                                 Number<&ConfigRayGiStyle::bands, &Config::ray_gi_style>("video.ray_gi_bands", "GI brightness bands", "Sets the number of brightness steps in bounced light.", {2, 3, 4, 5, 6}),
                                 Number<&ConfigRayGiStyle::softness, &Config::ray_gi_style>("video.ray_gi_softness", "GI band softness", "Softens the transitions between brightness bands.", {0, 0.07, 0.15, 0.25, 0.35, 0.49}, 100, "%"),
                                 Number<&ConfigRayGiStyle::contribution_cap, &Config::ray_gi_style>("video.ray_gi_contribution_cap", "GI brightness cap", "Limits how much bounced light can brighten the scene.", {0, 0.03, 0.06, 0.09, 0.12, 0.18, 0.25, 0.35, 0.5}, 100, "%"),
+                                Number<&ConfigRayGiStyle::emitter_strength, &Config::ray_gi_style>("video.ray_gi_emitter_strength", "GI light source strength", "Scales light from lamps, fires, lit windows and point lights.", {0, 0.5, 1, 1.5, 2, 3, 4, 6, 8}, 100, "%"),
+                                Number<&ConfigRayGiStyle::emitter_cap, &Config::ray_gi_style>("video.ray_gi_emitter_cap", "GI light source cap", "Limits how bright a scaled light source can get.", {1, 1.5, 2, 3, 4, 6, 8}, 100, "%"),
                             }  },
         {.name = "Audio",    .rows = {
                               Number<&Config::master_volume>("audio.master_volume", "Master volume", "Adjusts all sound, including music and movies.", {0, .05, .1, .15, .2, .25, .3, .35, .4, .45, .5, .55, .6, .65, .7, .75, .8, .85, .9, .95, 1}, 100, "%"),

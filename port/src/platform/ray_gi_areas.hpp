@@ -29,6 +29,8 @@ private:
         std::optional<float> softness;
         std::optional<float> distance;
         std::optional<float> cap;
+        std::optional<float> emitter_strength;
+        std::optional<float> emitter_cap;
     };
 
     Rule defaults_;

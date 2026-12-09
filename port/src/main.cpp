@@ -310,6 +310,8 @@ gfx::RayGiOptions ResolveRayGi(const Config &config) {
     options.bands = static_cast<uint32_t>(style.bands);
     options.softness = style.softness;
     options.contribution_cap = style.contribution_cap;
+    options.emitter_strength = style.emitter_strength;
+    options.emitter_cap = style.emitter_cap;
     if (const char *value = SettingsEnv("RTGI_VIEW")) {
         constexpr std::pair<std::string_view, gfx::RayGiView> views[] = {
             {"composite", gfx::RayGiView::Composite}, {"indirect", gfx::RayGiView::Indirect},

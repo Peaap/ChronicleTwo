@@ -1071,6 +1071,35 @@ bool IsPalmBrinksLamp(std::string_view placement, const CFuncPoint &point) {
            (definition == "p01_e01h04" && name == "func" && at(61.77f, 44.88f, 104.08f));
 }
 
+// The night piece of the Palm Brinks house front holds its lit window panes.
+bool IsPalmBrinksLitWindow(std::string_view placement, const CMapPiece &piece) {
+    if (!piece.name) {
+        return false;
+    }
+    const auto definition = placement.substr(0, placement.find('-'));
+    const std::string_view name = piece.name;
+    return (definition == "p01_e01h09" && name == "e01h09_03-m0") ||
+           (definition == "p01_e01h10" && name == "e01h10_03-m0");
+}
+
+// DC2_RTGI_WINDOWS=0 keeps lit windows out of the ray scene for control captures.
+bool RayGiWindowsEnabled() {
+    static const bool enabled = [] {
+        const char *value = std::getenv("DC2_RTGI_WINDOWS");
+        return !value || std::string_view(value) != "0";
+    }();
+    return enabled;
+}
+
+// DC2_RTGI_FADE_PIECES=0 restores the earlier rule that kept every far-fading piece out of the ray scene.
+bool RayGiFadePiecesEnabled() {
+    static const bool enabled = [] {
+        const char *value = std::getenv("DC2_RTGI_FADE_PIECES");
+        return !value || std::string_view(value) != "0";
+    }();
+    return enabled;
+}
+
 std::array<float, 3> EmitterRadiance(const float *color, float weight) {
     std::array<float, 3> result{};
     const float scale = std::max({128.0f, color[0], color[1], color[2]});
@@ -1172,6 +1201,7 @@ void CMap::CollectRayGeometry(bool record_instances) {
         }
     }
     const bool dynamic_gi = gfx::RayGiDynamicEnabled();
+    const bool fade_pieces = gfx::RayGiMaterialEnabled() && RayGiFadePiecesEnabled();
     for (auto &part : parts.first(count)) {
         if (part.name[0] == 0 || part.show == 0 || part.draw_off != 0 ||
             std::ranges::find(disabled, &part) != disabled.end()) {
@@ -1211,8 +1241,15 @@ void CMap::CollectRayGeometry(bool record_instances) {
             if (dynamic_gi && &part == BTsubo2.parts && &piece == BTsubo2.piece) {
                 continue;
             }
+            const bool window = gfx::RayGiLightsEnabled() && RayGiWindowsEnabled() &&
+                                IsPalmBrinksLitWindow(dc2::text::View(part.name), piece);
+            // Most town pieces fade out at their far clip. With GI on they join the ray scene unless they
+            // are partly or fully faded. Off-screen parts reset to a negative alpha and count as shown.
+            // The load-time pass warms their meshes regardless.
+            const bool fading = piece.fade &&
+                !(fade_pieces && (!record_instances || piece.fade_alpha == 1.0f || piece.fade_alpha < 0.0f));
             if (!piece.frame || piece.frame->parent || !piece.draw_enable ||
-                !piece.show || piece.fade || (piece.draw_off & ~1) || piece.material_num < 0 ||
+                !piece.show || fading || (piece.draw_off & ~1) || piece.material_num < 0 ||
                 (piece.material_num > 0 && piece.material == nullptr) ||
                 (record_instances && !CheckTime(time, piece.time_start, piece.time_end))) {
                 continue;
@@ -1238,7 +1275,9 @@ void CMap::CollectRayGeometry(bool record_instances) {
             const auto materials = std::span(piece.material, static_cast<std::size_t>(piece.material_num));
             mgVisualPortCollectRayFrame(*piece.frame, record_instances, this, materials,
                                         scene_alpha.nonnegative && part_alpha.nonnegative,
-                                        scene_alpha.zero && part_alpha.zero, authored_points, moon_crystal);
+                                        scene_alpha.zero && part_alpha.zero, authored_points,
+                                        moon_crystal ? gfx::RayGiLightSource::MoonCrystal :
+                                        window ? gfx::RayGiLightSource::Window : gfx::RayGiLightSource{});
             if (record_instances) {
                 piece.frame->DeleteReference();
             }

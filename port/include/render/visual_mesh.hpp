@@ -78,7 +78,7 @@ void mgVisualPortFlushUploads();
 void mgVisualPortCollectRayFrame(mgCFrame &frame, bool record_instances, const void *map_owner,
                                 std::span<const PieceMaterial> materials, bool point_alpha_nonnegative,
                                 bool point_alpha_zero, std::span<const mgPOINT_LIGHT> authored_points,
-                                bool moon_crystal);
+                                gfx::RayGiLightSource mesh_emitter);
 void mgVisualPortReleaseRayMap(const void *map_owner);
 
 mgCDrawEnv mgVisualPortDrawEnv(const mgCVisualAttr &attr, const mgCDrawEnv &base);

@@ -61,6 +61,8 @@ struct ConfigRayGiStyle {
     int bands = 3;
     float softness = 0.15f;
     float contribution_cap = 0.12f;
+    float emitter_strength = 1.0f;
+    float emitter_cap = 4.0f;
 
     bool operator==(const ConfigRayGiStyle &) const = default;
 };

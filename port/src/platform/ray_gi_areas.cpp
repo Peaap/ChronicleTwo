@@ -55,8 +55,9 @@ gfx::RayGiAreaTuning PublishArea(std::string exact, std::string_view theme = {})
     auto [tuning, rule] = area_table.Resolve(previous_area, theme, global_options);
     tuning.revision = previous_tuning.revision + 1;
     previous_tuning = tuning;
-    CT_LOG_INFO(Config, "Ray GI area {} uses rule {} (distance {}, strength {}, bands {}, softness {}, cap {})",
-                previous_area, rule, tuning.distance, tuning.strength, tuning.bands, tuning.softness, tuning.contribution_cap);
+    CT_LOG_INFO(Config, "Ray GI area {} uses rule {} (distance {}, strength {}, bands {}, softness {}, cap {}, emitter strength {}, emitter cap {})",
+                previous_area, rule, tuning.distance, tuning.strength, tuning.bands, tuning.softness, tuning.contribution_cap,
+                tuning.emitter_strength, tuning.emitter_cap);
     return tuning;
 }
 
@@ -98,6 +99,9 @@ bool RayGiAreaTable::Load(const std::filesystem::path &path) {
         read("softness", rule.softness, [](const Json &value) { return BoundedNumber(value, 0.0f, 0.49f); });
         read("max_distance", rule.distance, [](const Json &value) { return BoundedNumber(value, 1.0f, 256.0f); });
         read("cap", rule.cap, [](const Json &value) { return BoundedNumber(value, 0.0f, 0.5f); });
+        const auto emitter = [](const Json &value) { return BoundedNumber(value, 0.0f, 8.0f); };
+        read("emitter_strength", rule.emitter_strength, emitter);
+        read("emitter_cap", rule.emitter_cap, emitter);
     };
     if (const auto defaults = root.find("default"); defaults != root.end()) {
         merge(defaults_, *defaults, "default");
@@ -122,7 +126,9 @@ RayGiAreaSelection RayGiAreaTable::Resolve(std::string_view exact, std::string_v
                    .strength = options.strength,
                    .softness = options.softness,
                    .contribution_cap = options.contribution_cap,
-                   .bands = options.bands},
+                   .bands = options.bands,
+                   .emitter_strength = options.emitter_strength,
+                   .emitter_cap = options.emitter_cap},
         .rule_key = "default",
     };
     const auto apply = [&](const Rule &rule) {
@@ -133,6 +139,8 @@ RayGiAreaSelection RayGiAreaTable::Resolve(std::string_view exact, std::string_v
         tuning.softness = rule.softness.value_or(tuning.softness);
         tuning.contribution_cap = rule.cap.value_or(tuning.contribution_cap);
         tuning.bands = rule.bands.value_or(tuning.bands);
+        tuning.emitter_strength = rule.emitter_strength.value_or(tuning.emitter_strength);
+        tuning.emitter_cap = rule.emitter_cap.value_or(tuning.emitter_cap);
     };
     apply(defaults_);
     for (const auto key : {theme, exact}) {

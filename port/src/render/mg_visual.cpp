@@ -1301,7 +1301,7 @@ std::unordered_set<const void *> &RayMorphFrames() {
 void mgVisualPortCollectRayFrame(mgCFrame &frame, bool record_instances, const void *map_owner,
                                 std::span<const PieceMaterial> materials, bool point_alpha_nonnegative,
                                 bool point_alpha_zero, std::span<const mgPOINT_LIGHT> authored_points,
-                                bool moon_crystal) {
+                                gfx::RayGiLightSource mesh_emitter) {
     const auto *attr = frame.attr;
     if (attr && (attr->draw & MG_FRAME_DRAW_VISIBLE) && !attr->billboard &&
         frame.visual && frame.visual->Iam() == MG_VISUAL_KIND_FIX_MDT) {
@@ -1395,8 +1395,11 @@ void mgVisualPortCollectRayFrame(mgCFrame &frame, bool record_instances, const v
                                     hit_material->alpha_ref_flags |= gfx::detail::kRayGiLegacyAlphaProof;
                                 }
                             }
-                            if (phase5 && moon_crystal) {
-                                hit_material->emission = {{0.10f, 0.43f, 0.36f}, gfx::RayGiLightSource::MoonCrystal};
+                            if (phase5 && mesh_emitter == gfx::RayGiLightSource::MoonCrystal) {
+                                hit_material->emission = {{0.10f, 0.43f, 0.36f}, mesh_emitter};
+                            } else if (phase5 && mesh_emitter == gfx::RayGiLightSource::Window) {
+                                // The hit shader multiplies this by the window texture.
+                                hit_material->emission = {{1.2f, 1.2f, 1.2f}, mesh_emitter};
                             }
                             if (phase5 && attr->point_light && !authored_points.empty()) {
                                 hit_material->lighting_flags |= gfx::kProg0PointLights;
@@ -1436,7 +1439,7 @@ void mgVisualPortCollectRayFrame(mgCFrame &frame, bool record_instances, const v
     for (auto *child = frame.child; child != nullptr; child = child->brother) {
         if (child->attr == nullptr || !(child->attr->draw & MG_FRAME_DRAW_SKIP_BY_PARENT)) {
             mgVisualPortCollectRayFrame(*child, record_instances, map_owner, materials, point_alpha_nonnegative,
-                                        point_alpha_zero, authored_points, moon_crystal);
+                                        point_alpha_zero, authored_points, mesh_emitter);
         }
     }
 }
