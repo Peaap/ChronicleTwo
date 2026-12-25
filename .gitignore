@@ -41,6 +41,10 @@ AGENTS.md
 /data/
 /save/
 
+# Local exports from the player's extracted archive
+/docs/weapons/body-clips.csv
+/docs/weapons/weapon-catalog.csv
+
 # flatpak-builder's state and output (docs/FLATPAK.md).
 /.flatpak-builder/
 /build-dir/
