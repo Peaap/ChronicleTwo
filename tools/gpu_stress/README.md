@@ -1,20 +1,20 @@
 # Offscreen startup stress tester
 
-Run from the ChronicleTwo-source root on the Windows pre-RT workstation.
+Run from the ChronicleTwo-source root on the Windows workstation.
 The executable has a separate entry point and uses the existing Windows runtime
 DLLs beside it. It does not open the game, load a profile, or mount game data.
 This diagnostic build uses NVIDIA NVX image-address support.
 
 ## Build
 
-After a normal WSL2 pre-RT build, run this from PowerShell.
+After a normal WSL2 Windows-native build, run this from PowerShell.
 
     .\tools\gpu_stress\build.ps1
 
 The script reuses the WSL Ninja commands and already built objects. It builds
 private copies of the renderer, allocator and resource code under ~/ct-pre/gpu-stress.
 The diagnostics patch applies there only. Rebuild the regular target first after
-source changes. The standalone exe goes to ../ct-wsl-build/ct_gpu_stress.exe.
+source changes. The standalone exe goes to ../windows-native-build/ct_gpu_stress.exe.
 Its default policy uses original sampled texture clears. The runner sets
 CT_STRESS_NEW only for --new. BeginFrame/EndFrame submit offscreen frames
 without the main game's canonical startup wait. The tester still waits for
@@ -39,7 +39,7 @@ Each batch requires a new name. The default stops on the first loss or invalid r
 A nonzero exit means inspect the run folder. Do not count a timeout as a GPU loss.
 
     python tools/gpu_stress/run.py old-check --launches 150
-    python tools/gpu_stress/compare.py ../ct-wsl-build/fault-runs/startup-ab/0080-open ../ct-wsl-build/fault-runs/stress-control/0105
+    python tools/gpu_stress/compare.py ../windows-native-build/fault-runs/startup-ab/0080-open ../windows-native-build/fault-runs/stress-control/0105
 
 Replace the last path with the actual failed replay for a new comparison.
 Compare checks the ordered initial image offsets/sizes/formats, texture slots,
@@ -55,7 +55,7 @@ Only after a matching control, exercise the candidate.
 --iterations repeats allocations and draws on one device. It does not repeat
 device startup. Detailed GPU markers and resource history cover the first six
 submissions of the last device only. Never assign a late loop loss to an early texture without
-additional evidence. Results live under ../ct-wsl-build/fault-runs/BATCH.
+additional evidence. Results live under ../windows-native-build/fault-runs/BATCH.
 The runner uses the bundled fault-owner.py for loss reports.
 
 ## Device and allocation isolation
@@ -91,7 +91,7 @@ counts and offsets for the bundled fixture. It assumes its slot sequence.
 startup.trace comes from startup-ab/0080-open. Export another compatible lab
 recording using the following command (PowerShell).
 
-    python tools/gpu_stress/capture.py ../ct-wsl-build/fault-runs/startup-ab/0080-open | Set-Content -Encoding ascii replay.trace
+    python tools/gpu_stress/capture.py ../windows-native-build/fault-runs/startup-ab/0080-open | Set-Content -Encoding ascii replay.trace
 
 Pass --replay replay.trace to the runner. This is a resource workload fixture,
 not an arbitrary Vulkan command-stream reader. It covers five draw submissions

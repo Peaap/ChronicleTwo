@@ -1,4 +1,4 @@
-"""WSL only. Reuse the pre-RT Ninja toolchain, never replace game objects."""
+"""WSL only. Reuse the Windows-native Ninja toolchain, never replace game objects."""
 from pathlib import Path
 import subprocess as sp, shlex, shutil, sys, os
 src=Path(__file__).resolve().parent

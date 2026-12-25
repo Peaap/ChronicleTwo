@@ -6,7 +6,7 @@ The port runs the retail main loop on the shared renderer and mixer, reading ext
 
 The PC controls include keyboard menu navigation, mouse menus and item drag/drop, town, dungeon and Georama mouse camera control, optional wheel zoom, a PC settings page, JSON save files and Georama towns without a part limit. The message font draws the game's own letters as outlines at any resolution. Presentation can interpolate between logic frames independently of the display rate. Ordinary boots leave debug controls disabled; `game.debug_mode=true` or `--jump` enables them explicitly.
 
-## Game menu layouts in the pre-ray-tracing build
+## Game menu layouts in the Windows-native build
 
 The executable reads `ui/game-menus.json` beside the game. To keep a separate layout mod across builds, set `DC2_MENU_LAYOUT` to the absolute path of your JSON file before launch. The game reads the file on first menu use. Restart to pick up edits.
 
@@ -25,7 +25,7 @@ This example moves the Item bag sixty menu units to the left. Widgets omitted fr
 
 The shipped file lists the supported screen and widget IDs. Each screen describes a Yoga tree. Use `direction` (`row` or `column`), `children`, `gap`, `padding`, `marginTop`, `width`, `height`, and `grow` to arrange widgets in flow. Use `left`, `right`, `top`, or `bottom` for absolute placement inside a parent. A child can specify `screen` to place a related panel in the same tree, as the stock Item layout does with Equipment. Sizes reserve space in the layout. The native widgets draw their original artwork and slot grids at the calculated origins. Coordinates use the original page's logical units before display scaling. Invalid files produce a diagnostic and the game can start with its built-in positions.
 
-The pre-RT build uses one continuous background painting for the main/Item frame, Character, Make, Options and Help. `ui/menu-backdrop.json` gives the source rectangle for each view in pixels of `ui/menu-backdrop.png`. Options and Help use the same part of the painting. The transparent circles reveal the scene or portraits behind the page. [Original menu artwork and alignment reference](https://github.com/TheMoonPeople/ChronicleTwo/issues/227).
+The Windows-native build uses one continuous background painting for the main/Item frame, Character, Make, Options and Help. `ui/menu-backdrop.json` gives the source rectangle for each view in pixels of `ui/menu-backdrop.png`. Options and Help use the same part of the painting. The transparent circles reveal the scene or portraits behind the page. [Original menu artwork and alignment reference](https://github.com/TheMoonPeople/ChronicleTwo/issues/227).
 
 ## Building and running
 
@@ -67,7 +67,7 @@ Never edit `data.json` to claim the new version: the marker would pass, but the 
 
 On iOS a launcher (`game/src/ios/Launcher.swift`; the iOS code is Swift under `game/src/ios`, calling the game through the C-compatible interface in `ios/bridge.hpp`) comes up on every start, before the game's window. It shows whether the data is current and offers **Play** only then. Without data it finds a disc image (`.iso`) in the app's Documents folder or its Inbox, where the Files app and Open In put it, or lets the player choose one in Files, opened in place rather than copied; it then extracts into the data root on a worker thread and draws the progress. **Extract Again…** re-extracts over current data, saves and settings untouched. **Settings** lists the APP SETTINGS rows, apart from the bindings, and **Help** explains where the disc image goes, LiveContainer included. The on-screen gamepad starts after the launcher.
 
-The default launcher reads %LOCALAPPDATA%/chronicletwo/data.zip and uses the sibling pre-ray-tracing-profile directory for local playtests.
+The default launcher reads %LOCALAPPDATA%/chronicletwo/data.zip and uses the sibling windows-native-profile directory for local playtests.
 
 The game reads its data through a read-only file system of mounts (`platform/vfs.hpp`). The base asset mount is `<game-root>/data.zip` when it exists; otherwise the unified `data/` directory is mounted, so directory fixtures and hand-edited data keep working. Gameplay documents live under `gameplay/` in either mount; directory fixtures supply their own documents. All names match ignoring ASCII case. The archive's central directory is read once at startup and its entries are read in place: Zstandard entries are decompressed on demand, and stored PNG and MP4 entries are copied from, or for movies streamed from, their offsets in the archive through FFmpeg custom I/O. Reads are thread-safe. Explicit `--run-dir DIR` selects a different root.
 
@@ -625,7 +625,7 @@ Writes are atomic: the file is written as `config.json.tmp` and renamed over `co
 | `audio.dualsense_speaker` | bool | true | | plays the Ridepod's voice lines, the treasure chests' opening and the menus' sound effects on a DualSense speaker; see "Controller speaker" |
 | `audio.controller_volume` | number | 1 | 0 to 2 | controller speaker gain, applied after `audio.master_volume` |
 | `input.mouse_sensitivity` | number | 0.1 | above 0 | mouse look speed |
-| `input.stick_sensitivity` | number | 1.33 | above 0 | stick sensitivity for look and legacy pad input. Pre-RT character movement uses the full stick travel with a fixed 15% radial dead zone and linear response. |
+| `input.stick_sensitivity` | number | 1.33 | above 0 | stick sensitivity for look and legacy pad input. Windows-native character movement uses the full stick travel with a fixed 15% radial dead zone and linear response. |
 | `input.stick_invert_x` | bool | false | | invert the stick's X axis |
 | `input.stick_invert_y` | bool | false | | invert the stick's Y axis |
 | `input.gyro` | string | held | off, always, first_person, held | gyro aiming mode |

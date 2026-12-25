@@ -21,21 +21,21 @@ These scripts drive an already provisioned toolchain. They do not install SDKs o
 ## Build and run
 
 ```powershell
-# Pre-RT on WSL2, game only
-.\tools\pc-build\build_ct_pre_ray_tracing.ps1
+# Windows-native on WSL2, game only
+.\tools\pc-build\build_windows_native.ps1
 # Include tests and select a worker count
-.\tools\pc-build\build_ct_pre_ray_tracing.ps1 -Tests -Jobs 12
-..\ct-wsl-build\darkchronicle_tests.exe '--gtest_filter=GameMenuLayout.*'
+.\tools\pc-build\build_windows_native.ps1 -Tests -Jobs 12
+..\windows-native-build\darkchronicle_tests.exe '--gtest_filter=GameMenuLayout.*'
 # Interactive playtest
-.\tools\pc-build\launch_ct_pre_ray_tracing.ps1 -ShowFps
+.\tools\pc-build\launch_windows_native.ps1 -ShowFps
 ```
 
-Use `-Fresh` to regenerate CMake configuration. The WSL build keeps compiler, Cargo and ThinLTO caches in `~/ct-pre/cache`, appends to `~/ct-pre/build.log` and stages changed outputs in `../ct-wsl-build`. Close the running playtest before launching an updated executable. The launcher copies the completed build under the playtest name while holding the build lock.
+Use `-Fresh` to regenerate CMake configuration. The WSL build keeps compiler, Cargo and ThinLTO caches in `~/ct-pre/cache`, appends to `~/ct-pre/build.log` and stages changed outputs in `../windows-native-build`. Close the running playtest before launching an updated executable. The launcher copies the completed build under the playtest name while holding the build lock.
 
 | Build | Commands under `tools/pc-build` | Output | Run directory |
 | --- | --- | --- | --- |
-| Pre-RT, WSL2 | Commands above | `../ct-wsl-build` | `../pre-ray-tracing-profile` |
-| Pre-RT, Windows | Add `-WindowsBuild` to both pre-RT scripts | `../ct-raster-build` | `../pre-ray-tracing-profile` |
+| Windows-native, WSL2 | Commands above | `../windows-native-build` | `../windows-native-profile` |
+| Windows-native, local toolchain | Add `-WindowsBuild` to both Windows-native scripts | `../windows-native-local-build` | `../windows-native-profile` |
 
 The interactive launcher expects the player's extracted PAL data at `%LOCALAPPDATA%\chronicletwo\data.zip` (or a loose `data` directory). For automated tests use an isolated run directory as described in [headless replays](../../docs/port/headless-replays.md). Keep saves, extracted archives, model exports, SDK binaries, profiles and captures local.
 
@@ -49,3 +49,9 @@ With the sibling Windows dependency bundle installed, use CMake 4.4.5 from that 
 * Movement uses floating-point camera-relative input on the raster path. Regression fixtures cover movement, collision, inventory and Ridepod equipment.
 * The raster renderer recycles uploads and render targets after completion. Read [resource lifetimes](../../docs/port/raster-resource-lifetimes.md) before changing allocation or synchronization.
 * The [weapon prototype](../../docs/weapons/README.md) generates its model locally. Its exported catalog and clip tables are ignored by Git.
+
+## Existing installations
+
+Close the game and build tools before renaming sibling directories. Rename `ct-wsl-build` to `windows-native-build` and `pre-ray-tracing-profile` to `windows-native-profile` in place. Keep any save and photo junctions intact. If both old and new directories already exist, back them up and compare the contents before choosing a profile. The WSL2 source mirror and compiler caches stay in `~/ct-pre`.
+
+For the optional Windows-hosted build, rename `ct-raster-build` to `windows-native-local-build` and run `build.bat -WindowsBuild -Fresh` to regenerate absolute CMake paths.

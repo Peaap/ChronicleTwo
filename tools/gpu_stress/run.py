@@ -2,7 +2,7 @@
 import argparse, hashlib, json, os, re, subprocess, time, msvcrt, shutil
 from pathlib import Path
 here=Path(__file__).resolve().parent
-build=here.parents[2]/'ct-wsl-build'
+build=here.parents[2]/'windows-native-build'
 exe=build/'ct_gpu_stress.exe'
 p=argparse.ArgumentParser()
 p.add_argument('batch')

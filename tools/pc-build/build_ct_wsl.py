@@ -1,4 +1,4 @@
-"""Copy changed working files to a dedicated Linux mirror, then cross-build pre-RT."""
+"""Copy changed working files to a dedicated Linux mirror, then cross-build Windows-native."""
 import json
 import hashlib
 import msvcrt
@@ -12,7 +12,7 @@ from pathlib import Path
 scripts = Path(__file__).resolve().parent
 source = scripts.parents[1]
 root = source.parent
-out = root / "ct-wsl-build"
+out = root / "windows-native-build"
 out.mkdir(exist_ok=True)
 wsl = ["wsl.exe", "-d", "Ubuntu-24.04", "--exec"]
 linux_home = subprocess.check_output(wsl + ["printenv", "HOME"], text=True).strip()
@@ -23,7 +23,7 @@ def show_build_log():
     if subprocess.run(wsl + ["pgrep", "-fx", " ".join(viewer)], stdout=subprocess.DEVNULL).returncode == 0:
         return
     if shutil.which("wt.exe"):
-        subprocess.Popen(["wt.exe", "new-tab", "--title", "ChronicleTwo Pre-RT live build", *wsl, *viewer])
+        subprocess.Popen(["wt.exe", "new-tab", "--title", "ChronicleTwo Windows-native live build", *wsl, *viewer])
     else:
         subprocess.Popen(wsl + viewer, creationflags=subprocess.CREATE_NEW_CONSOLE)
 
@@ -173,4 +173,4 @@ if __name__ == "__main__":
                 log_status(f"Build failed with exit code {result.returncode}")
                 sys.exit(result.returncode)
             stage()
-            log_status(f"Pre-RT build complete in {time.perf_counter()-start:.2f}s")
+            log_status(f"Windows-native build complete in {time.perf_counter()-start:.2f}s")

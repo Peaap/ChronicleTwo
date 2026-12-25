@@ -4,7 +4,7 @@ from pathlib import Path
 from statistics import median
 import json, sys
 
-root=Path(__file__).resolve().parents[3]/'ct-wsl-build/fault-runs'
+root=Path(__file__).resolve().parents[3]/'windows-native-build/fault-runs'
 for batch in sys.argv[1:]:
     print(batch)
     arms=defaultdict(list)

@@ -26,7 +26,7 @@ export CCACHE_COMPILERTYPE=clang
 export SCCACHE_DIR="$PWD/cache/rust"
 export SCCACHE_SERVER_PORT=42317
 export RUSTC_WRAPPER="$PWD/sccache"
-echo "WSL2 pre-RT build with $jobs jobs, ccache and sccache"
+echo "WSL2 Windows-native build with $jobs jobs, ccache and sccache"
 export NINJA_STATUS='[%f/%t %es] '
 sdk="$PWD/streamline-sdk-v2.14.16"
 vk="$CT_DEPS_ROOT/vulkan/Vulkan-Loader-1.4.370-build/loader"

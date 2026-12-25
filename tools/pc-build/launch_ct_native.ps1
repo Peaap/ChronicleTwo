@@ -5,13 +5,13 @@ $RasterOnly = !$EnableRayTracing
 $sourceRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
 $workRoot = Split-Path -Parent $sourceRoot
 if ($RasterOnly -and $FirstDungeon) { throw 'Choose either the raster build or the first dungeon trial.' }
-$buildName = if (!$RasterOnly) { 'ct-native-build' } elseif ($WindowsBuild) { 'ct-raster-build' } else { 'ct-wsl-build' }
+$buildName = if (!$RasterOnly) { 'ct-native-build' } elseif ($WindowsBuild) { 'windows-native-local-build' } else { 'windows-native-build' }
 $compiledName = if ($RasterOnly) { 'darkchronicle-raster-build.exe' } else { 'darkchronicle-native60-build.exe' }
 $build = Join-Path $workRoot $buildName
 $compiled = Join-Path $build $compiledName
 $playtestName = if ($RasterOnly) { 'darkchronicle-raster' } elseif ($FirstDungeon) { 'darkchronicle' } else { 'darkchronicle-native60' }
 $playtest = Join-Path $build "$playtestName.exe"
-$profileName = if ($RasterOnly) { 'pre-ray-tracing-profile' } elseif ($FirstDungeon) { 'first-floor-trial/profile' } else { 'native60-profile' }
+$profileName = if ($RasterOnly) { 'windows-native-profile' } elseif ($FirstDungeon) { 'first-floor-trial/profile' } else { 'native60-profile' }
 $profile = Join-Path $workRoot $profileName
 $data = Join-Path $env:LOCALAPPDATA 'chronicletwo\data'
 

@@ -24,7 +24,7 @@ $env:CARGO_HOME = Join-Path $ctDeps 'cargo-home'
 $env:RUSTC = Join-Path $ctRust 'rustc.exe'
 $env:CARGO_BUILD_JOBS = '8'
 $env:CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_LINKER = Join-Path $ctLlvm 'x86_64-w64-mingw32-clang.exe'
-$buildName = if ($RasterOnly) { 'ct-raster-build' } else { 'ct-native-build' }
+$buildName = if ($RasterOnly) { 'windows-native-local-build' } else { 'ct-native-build' }
 $ctBuild = Join-Path $workRoot $buildName
 $ctLock = [IO.File]::Open((Join-Path $ctBuild '.kazarov-build.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
 try {
