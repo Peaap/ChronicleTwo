@@ -32,9 +32,12 @@ $packageFiles += @($scripts, $luauLicense)
 $fonts = Join-Path $build 'fonts'
 if (!(Test-Path -LiteralPath (Join-Path $fonts 'ChronicleTwoMessage-Regular.ttf') -PathType Leaf)) { throw "Missing message font: $fonts" }
 $packageFiles += $fonts
-$rtgi = Join-Path $build 'rtgi'
-if (!(Test-Path -LiteralPath (Join-Path $rtgi 'areas.json') -PathType Leaf)) { throw "Missing ray GI area table: $rtgi" }
-$packageFiles += $rtgi
+foreach ($folder in 'glyphs','ui','notifications') {
+    $path = Join-Path $build $folder
+    if (!(Test-Path -LiteralPath $path -PathType Container)) { throw "Missing runtime folder $path" }
+    $packageFiles += $path
+}
+
 $cmakeCache = Join-Path $build 'CMakeCache.txt'
 $tracyEnabled = @(Get-Content -LiteralPath $cmakeCache | Where-Object { $_ -eq 'CT_ENABLE_TRACY:BOOL=ON' }).Count -ne 0
 if ($tracyEnabled) {
@@ -43,4 +46,4 @@ if ($tracyEnabled) {
     $packageFiles += $tracyLicense
 }
 Compress-Archive -LiteralPath $packageFiles -DestinationPath $archive -Force
-Write-Output "Packaged $($paths.Count) program/runtime files, data.zip, scripts/, fonts/ and rtgi/ in $archive."
+Write-Output "Packaged $($paths.Count) program/runtime files, data.zip, scripts/, fonts/ and Windows UI assets in $archive."

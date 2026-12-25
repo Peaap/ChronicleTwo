@@ -9,22 +9,9 @@ $config = 'windows-x64-release'
 $rest = @($args | Select-Object -Skip 1)
 if ($command -notin 'build', 'run') { throw "kazarov: unknown command $command" }
 $checkout = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
-$configuration = [IO.File]::ReadAllText((Join-Path $checkout 'kazarov.conf'))
-$container_configs = ([regex]::Match($configuration, '(?m)^KZ_CONTAINER_CONFIGS=(.*)$').Groups[1].Value -replace '["()]', '').Trim() -split '\s+'
-$default_config = ([regex]::Match($configuration, "(?m)^KZ_DEFAULT_$($command.ToUpperInvariant())_WINDOWS=(.*)$").Groups[1].Value -replace '["()]', '').Trim()
-if ($default_config) { $config = $default_config }
-if ($rest.Count -gt 0) {
-    if ($rest[0] -in 'windows', 'windows-x64', 'windows-x64-release', 'windows-x64-asan') {
-        $config = $rest[0]
-        $rest = @($rest | Select-Object -Skip 1)
-    } elseif ($rest[0] -in $container_configs) {
-        & "$checkout/tools/kazarov/scripts/kazarov.ps1" $checkout $command @rest
-        exit $LASTEXITCODE
-    }
-}
-if ($config -notin 'windows', 'windows-x64', 'windows-x64-release', 'windows-x64-asan') {
-    & "$checkout/tools/kazarov/scripts/kazarov.ps1" $checkout $command @rest
-    exit $LASTEXITCODE
+if ($rest.Count -gt 0 -and $rest[0] -in 'windows', 'windows-x64', 'windows-x64-release', 'windows-x64-asan') {
+    $config = $rest[0]
+    $rest = @($rest | Select-Object -Skip 1)
 }
 
 switch ($config.ToLower()) {

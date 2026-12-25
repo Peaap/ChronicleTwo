@@ -27,39 +27,13 @@ if(NOT CT_SYMBOLS STREQUAL "off")
     target_compile_options(ct_options INTERFACE ${ct_debug_options})
     target_compile_options(ct_host PRIVATE ${ct_debug_options})
 
-    if(WIN32)
         # Without a PDB, lld records the build id in a CodeView debug directory entry of its own.
         target_link_options(darkchronicle PRIVATE -Wl,--build-id)
-    elseif(NOT APPLE)
-        target_link_options(darkchronicle PRIVATE -Wl,--build-id=sha1)
-    endif()
     # Mach-O links have an LC_UUID by default.
 
     # A copy of the debug sections in darkchronicle.debug, for gdb and symbolize.py; the binary keeps its own
     # line tables for the crash handler, and its debuglink names the copy.
-    if(CT_SYMBOLS STREQUAL "split" AND NOT WIN32 AND NOT APPLE)
-        if(NOT CMAKE_OBJCOPY)
-            message(FATAL_ERROR "CT_SYMBOLS=split needs objcopy or llvm-objcopy")
-        endif()
-        add_custom_command(TARGET darkchronicle POST_BUILD
-            COMMAND ${CMAKE_OBJCOPY} --only-keep-debug $<TARGET_FILE:darkchronicle> $<TARGET_FILE:darkchronicle>.debug
-            COMMAND ${CMAKE_OBJCOPY} --add-gnu-debuglink=$<TARGET_FILE:darkchronicle>.debug $<TARGET_FILE:darkchronicle>
-            VERBATIM)
-    endif()
 
     # A Mach-O link leaves the DWARF in the object files, so a binary moved off the build machine has no line
     # tables until dsymutil collects them into darkchronicle.dSYM, where cpptrace looks for them.
-    if(APPLE)
-        get_filename_component(ct_compiler_dir ${CMAKE_CXX_COMPILER} DIRECTORY)
-        find_program(CT_DSYMUTIL dsymutil HINTS ${ct_compiler_dir} REQUIRED)
-        if(CT_SYMBOLS STREQUAL "split")
-            set(ct_dsym_configs Debug,RelWithDebInfo,Release,MinSizeRel)
-        else()
-            set(ct_dsym_configs RelWithDebInfo,Release,MinSizeRel)
-        endif()
-        add_custom_command(TARGET darkchronicle POST_BUILD
-            COMMAND "$<IF:$<CONFIG:${ct_dsym_configs}>,${CT_DSYMUTIL};$<TARGET_FILE:darkchronicle>;-o;$<TARGET_FILE:darkchronicle>.dSYM,${CMAKE_COMMAND};-E;true>"
-            COMMAND_EXPAND_LISTS
-            VERBATIM)
-    endif()
 endif()

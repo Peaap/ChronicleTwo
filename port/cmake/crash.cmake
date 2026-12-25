@@ -28,9 +28,7 @@ FetchContent_Declare(cpptrace
 FetchContent_MakeAvailable(cpptrace)
 
 target_link_libraries(ct_options INTERFACE cpptrace::cpptrace)
-if(WIN32)
     target_link_libraries(ct_options INTERFACE dbghelp)
-endif()
 
 # The report header names the configuration a crashing build was made with.
 set_property(SOURCE ${PORT_DIR}/crash/crash_report.cpp APPEND PROPERTY COMPILE_DEFINITIONS

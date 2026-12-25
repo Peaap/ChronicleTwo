@@ -1,22 +1,18 @@
 # The x64 port: native game sources built with clang as C++26 for the host.
 
-if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
-    if(NOT CMAKE_OSX_DEPLOYMENT_TARGET)
-        set(CMAKE_OSX_DEPLOYMENT_TARGET 27.0 CACHE STRING "Minimum supported iOS version" FORCE)
-    elseif(CMAKE_OSX_DEPLOYMENT_TARGET VERSION_LESS 27.0)
-        message(FATAL_ERROR "The iOS port requires iOS 27.0 or newer")
-    endif()
-endif()
 
 if(NOT CMAKE_CXX_COMPILER)
     set(CMAKE_CXX_COMPILER clang++)
 endif()
 enable_language(CXX)
+if(NOT WIN32 OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8 OR NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|amd64|x86_64|X86_64)$")
+    message(FATAL_ERROR "Use an x64 Windows target with LLVM-MinGW. WSL2 hosts need the Windows cross-toolchain.")
+endif()
 include(${CMAKE_SOURCE_DIR}/tools/cmake/sanitizers.cmake)
 
 set(CMAKE_CXX_STANDARD 26)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_CXX_EXTENSIONS ${NINTENDO_SWITCH})
+set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 option(CT_BUILD_TESTS "Build darkchronicle_tests" ON)
@@ -57,12 +53,6 @@ if(NOT KZ_PORT_RAY_TRACING)
         SOURCE_SUBDIR yoga
         DOWNLOAD_EXTRACT_TIMESTAMP FALSE)
     FetchContent_MakeAvailable(yoga)
-endif()
-if(NINTENDO_SWITCH)
-    set(KZ_SWITCH_APPLICATION_NAME "Dark Chronicle")
-    set(KZ_SWITCH_LOG_FILE "darkchronicle.log")
-    set(KZ_SWITCH_DATA_INSTRUCTIONS "Copy data.zip, data.json, scripts/, glyphs/ and fonts/ beside darkchronicle.nro.")
-    include(${KZ_ROOT}/cmake/KazarovSwitch.cmake)
 endif()
 
 option(CT_ENABLE_TRACY "Build Tracy support into the native port" ON)
@@ -124,9 +114,6 @@ if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
 endif()
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 kz_port_host_library(ct_host)
-if(NINTENDO_SWITCH)
-    kz_switch_host(ct_host)
-endif()
 set_property(SOURCE
     ${KZ_ROOT}/src/cpp/platform/arena.cpp
     ${KZ_ROOT}/src/cpp/platform/input.cpp
@@ -300,11 +287,7 @@ list(TRANSFORM NATIVE_SOURCES PREPEND "${PORT_DIR}/")
 file(GLOB_RECURSE PORT_SOURCES CONFIGURE_DEPENDS ${PORT_DIR}/*.cpp)
 list(FILTER PORT_SOURCES EXCLUDE REGEX "/tests/")
 list(REMOVE_ITEM PORT_SOURCES ${NATIVE_SOURCES})
-if(NINTENDO_SWITCH)
-    list(FILTER PORT_SOURCES EXCLUDE REGEX "/ios/|/crash/(crash|crash_dialog|crash_report|crash_symbols)\\.cpp$")
-else()
-    list(FILTER PORT_SOURCES EXCLUDE REGEX "/switch/")
-endif()
+
 
 # Some retail units use declarations supplied by a per-unit native compatibility header.
 file(GLOB NATIVE_COMPATIBILITY_HEADERS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/include/stubs/*.hpp)
@@ -340,9 +323,6 @@ endif()
 add_library(ct_native OBJECT ${NATIVE_SOURCES})
 target_link_libraries(ct_native PRIVATE ct_options SDL3::SDL3 kz::vulkan nlohmann_json::nlohmann_json kz_port_headers fastgltf::fastgltf)
 target_include_directories(ct_native PRIVATE ${PORT_DIR})
-if(NOT WIN32)
-    target_link_libraries(ct_native PRIVATE Iconv::Iconv)
-endif()
 
 # Retained game arithmetic and type punning still rely on signed wrapping and relaxed aliasing.
 # Keep zero initialization until the remaining source paths have explicit initialization.
@@ -369,9 +349,6 @@ endif()
 
 find_path(CT_STB_IMAGE_INCLUDE_DIR stb_image.h
     PATHS ${KZ_PORT_VENDOR_DIRS} ${CMAKE_BINARY_DIR}/kz_port/vendor NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
-if(NOT WIN32)
-    find_package(Iconv REQUIRED)
-endif()
 add_library(ct_port OBJECT ${PORT_LIB_SOURCES} ${CT_SCE_SOURCES})
 if(TARGET yogacore)
     target_link_libraries(ct_port PRIVATE yogacore)
@@ -379,16 +356,9 @@ endif()
 add_library(ct_port_bridge OBJECT ${PORT_BRIDGE_SOURCES})
 # SDK implementations are dependencies even when they are linked into the port object target.
 set_property(SOURCE ${CT_SCE_SOURCES} APPEND PROPERTY COMPILE_OPTIONS -w)
-if(NINTENDO_SWITCH)
-    kz_switch_runtime(ct_port)
-else()
     target_link_libraries(ct_port_bridge PRIVATE kazarov_bridge)
-endif()
 foreach(target IN ITEMS ct_port ct_port_bridge)
     target_link_libraries(${target} PRIVATE ct_options SDL3::SDL3 kz::vulkan nlohmann_json::nlohmann_json kz_port_headers fastgltf::fastgltf)
-    if(NOT WIN32)
-        target_link_libraries(${target} PRIVATE Iconv::Iconv)
-    endif()
     # Datapack PNGs use the host's decoder with ordinary PNG colour formats.
     target_include_directories(${target} PRIVATE ${PORT_DIR})
     target_include_directories(${target} SYSTEM PRIVATE ${CT_STB_IMAGE_INCLUDE_DIR})
@@ -415,15 +385,7 @@ endif()
 
 # Shared by the game and its tests. The native game sources and host code are linked into
 # a position-independent executable; pointer-width conversions are handled in port code.
-if(NINTENDO_SWITCH)
-    set(CT_LINK_OPTIONS -Wl,--gc-sections)
-elseif(WIN32)
     set(CT_LINK_OPTIONS -fuse-ld=lld -Wl,--gc-sections -Wl,--error-limit=0)
-elseif(APPLE)
-    set(CT_LINK_OPTIONS -Wl,-dead_strip)
-else()
-    set(CT_LINK_OPTIONS -fuse-ld=lld -pie -Wl,-z,separate-code -Wl,--gc-sections -Wl,--error-limit=0)
-endif()
 
 function(ct_link_game target)
     if(TARGET yogacore)
@@ -434,71 +396,25 @@ function(ct_link_game target)
     if(KZ_PORT_NRD AND KZ_PORT_RAY_TRACING)
         target_link_libraries(${target} PRIVATE NRD)
     endif()
-    if(NOT NINTENDO_SWITCH)
         target_link_libraries(${target} PRIVATE kazarov_bridge kazarov_core)
-    else()
-        target_link_libraries(${target} PRIVATE zstd z)
-    endif()
     if(CT_ENABLE_TRACY)
         target_link_libraries(${target} PRIVATE Tracy::TracyClient)
         target_compile_definitions(${target} PRIVATE CT_ENABLE_TRACY)
     endif()
-    if(NOT WIN32)
-        target_link_libraries(${target} PRIVATE Iconv::Iconv)
-    endif()
     target_include_directories(${target} PRIVATE ${PORT_DIR})
     target_link_options(${target} PRIVATE ${CT_LINK_OPTIONS})
-    if(WIN32)
         # The Rust host UI uses Windows input, theme, OpenGL and desktop-composition APIs.
         target_link_libraries(${target} PRIVATE imm32 uxtheme opengl32 dwmapi)
-    elseif(CMAKE_SYSTEM_NAME STREQUAL "iOS")
-        target_link_libraries(${target} PRIVATE "-framework UIKit" "-framework Metal" "-framework QuartzCore" "-framework CoreMotion" "-framework CoreGraphics" "-framework IOSurface" "-framework Foundation" "-framework GameController" "-framework CoreHaptics" "-framework UniformTypeIdentifiers")
-    endif()
 endfunction()
 
 add_executable(darkchronicle ${PORT_DIR}/main.cpp)
 set_target_properties(darkchronicle PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 ct_link_game(darkchronicle)
-if(NINTENDO_SWITCH)
-    kz_switch_nro(darkchronicle NAME "Dark Chronicle" AUTHOR "ChronicleTwo contributors" VERSION "0.1.0"
-        ICON ${CMAKE_CURRENT_SOURCE_DIR}/assets/icon/chronicletwo-switch.jpg)
-endif()
-if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
-    # iOS runs only applications: the executable goes inside darkchronicle.app with a generated Info.plist.
-    set_target_properties(darkchronicle PROPERTIES
-        MACOSX_BUNDLE TRUE
-        MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/assets/ios/Info.plist.in
-        MACOSX_BUNDLE_GUI_IDENTIFIER org.chronicletwo.darkchronicle
-        MACOSX_BUNDLE_BUNDLE_NAME "Dark Chronicle"
-        MACOSX_BUNDLE_SHORT_VERSION_STRING 0.1
-        MACOSX_BUNDLE_BUNDLE_VERSION 1)
-    # The launcher, the on-screen gamepad and the DualSense haptics are Swift (port/src/ios), which calls the game
-    # through a C-compatible interface: ios/module.modulemap exposes ios/bridge.hpp as ChronicleBridge.
-    execute_process(COMMAND xcrun --sdk iphoneos --show-sdk-path OUTPUT_VARIABLE CT_IOS_SDK
-        OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
-    execute_process(COMMAND xcrun --sdk iphoneos --find swiftc OUTPUT_VARIABLE CMAKE_Swift_COMPILER
-        OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
-    set(CMAKE_Swift_COMPILER_TARGET arm64-apple-ios${CMAKE_OSX_DEPLOYMENT_TARGET})
-    set(CMAKE_Swift_FLAGS "-sdk ${CT_IOS_SDK}")
-    set(CMAKE_Swift_LANGUAGE_VERSION 5)
-    enable_language(Swift)
-    add_library(ct_ios_swift STATIC ${PORT_DIR}/ios/Launcher.swift ${PORT_DIR}/ios/TouchOverlay.swift
-        ${PORT_DIR}/ios/Haptics.swift)
-    target_compile_options(ct_ios_swift PRIVATE "SHELL:-I ${PORT_DIR}/ios")
-    target_link_libraries(darkchronicle PRIVATE ct_ios_swift)
-    # clang++ links the game; Swift autolinking resolves its runtime from the SDK and toolchain.
-    set_target_properties(darkchronicle PROPERTIES LINKER_LANGUAGE CXX)
-    get_filename_component(CT_SWIFT_LIBRARIES "${CMAKE_Swift_COMPILER}/../../lib/swift/iphoneos" ABSOLUTE)
-    target_link_directories(darkchronicle PRIVATE ${CT_IOS_SDK}/usr/lib/swift ${CT_SWIFT_LIBRARIES})
-
-endif()
-if(WIN32)
     set(CT_WINDOWS_EXECUTABLE_NAME "darkchronicle" CACHE STRING "Output name for the Windows game executable")
     set_target_properties(darkchronicle PROPERTIES OUTPUT_NAME "${CT_WINDOWS_EXECUTABLE_NAME}")
     target_link_options(darkchronicle PRIVATE -municode)
     enable_language(RC)
     target_sources(darkchronicle PRIVATE ${CMAKE_SOURCE_DIR}/port/assets/icon/chronicletwo.rc)
-endif()
 
 include(GNUInstallDirs)
 if(TARGET yogacore)
@@ -544,9 +460,6 @@ endif()
 
 file(GLOB ct_stream_cmake CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/cmake/*.cmake)
 foreach(f IN LISTS ct_stream_cmake)
-    if(NINTENDO_SWITCH AND f MATCHES "/(crash|data)\\.cmake$")
-        continue()
-    endif()
     include(${f})
 endforeach()
 
@@ -580,7 +493,6 @@ if(TARGET SDL3::Headers)
     set_property(TARGET SDL3::Headers PROPERTY SYSTEM TRUE)
 endif()
 
-if(WIN32)
     include(${KZ_ROOT}/cmake/KazarovWindowsRuntime.cmake)
     kz_windows_runtime(darkchronicle INSTALL STREAMLINE EXECUTABLES dc2data)
     kz_windows_runtime(dc2data)
@@ -590,4 +502,3 @@ if(WIN32)
     if(TARGET darkchronicle_tests)
         kz_windows_runtime(darkchronicle_tests STREAMLINE)
     endif()
-endif()

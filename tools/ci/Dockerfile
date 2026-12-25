@@ -143,17 +143,6 @@ COPY --from=rust-dependencies /usr/local/cargo/ /opt/rust/
 COPY --from=rust-dependencies /usr/local/rustup/ /opt/rustup/
 ENV RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/rust
 
-FROM fetch AS apple
-RUN mkdir -p /opt/deps/bin
-RUN fetch https://github.com/libsdl-org/SDL/archive/refs/tags/release-3.4.0.tar.gz     9614b9696abc4597ffce6b888829dc6537ae500423474c342ac4a67222c5654c /opt/deps/sdl.tar.gz
-RUN fetch https://github.com/KhronosGroup/MoltenVK/releases/download/v1.4.2/MoltenVK-ios.tar     b5d947b1660e6e9fed40b9cd2387e160aaab9e80b775c0cef7e14059405178c1 /opt/deps/moltenvk.tar
-FROM scratch AS apple-deps
-COPY --from=apple /opt/deps/ /deps/
-COPY --from=sources /opt/deps/sources/ /deps/sources/
-COPY --from=sources /opt/deps/vendor/ /deps/vendor/
-COPY --from=sources /opt/deps/kz-ffmpeg /deps/kz-ffmpeg
-COPY --from=sources /opt/deps/ffmpeg.tar.xz /deps/ffmpeg.tar.xz
-
 FROM fetch AS windows-target-deps
 RUN mkdir -p /opt/deps
 RUN fetch https://github.com/libsdl-org/SDL/releases/download/release-3.4.22/SDL3-devel-3.4.22-mingw.zip \
@@ -296,22 +285,6 @@ SH
 FROM scratch AS windows-bundle
 COPY --from=windows-archive /bundle/ /
 
-FROM fetch AS apple-archive
-RUN --mount=from=apple-deps,source=/deps,target=/deps <<'SH'
-mkdir /bundle
-tar -I 'gzip -1' -cf /bundle/deps.tar.gz -C / deps
-sha256sum /bundle/deps.tar.gz | cut -d' ' -f1 > /bundle/deps.sha256
-SH
-FROM scratch AS apple-bundle
-COPY --from=apple-archive /bundle/ /
-
-FROM linux-tools AS linux
-COPY --from=sources /opt/deps/ /opt/deps/
-RUN python3 /opt/deps/kz-ffmpeg --tarball /opt/deps/ffmpeg.tar.xz --out /opt/deps/ffmpeg --jobs "$(nproc)"
-ENV KZ_FFMPEG_DIR=/opt/deps/ffmpeg CT_DEPS_ROOT=/opt/deps
-WORKDIR /work
-
-# Cross compilation uses host executables and the same LLVM MinGW ABI as native Windows.
 FROM linux-tools AS windows
 COPY --from=windows-compiler /opt/llvm/ /opt/llvm/
 COPY --from=windows-cross-deps /deps/ /opt/deps/

@@ -68,10 +68,8 @@ add_executable(darkchronicle_tests ${CMAKE_CURRENT_SOURCE_DIR}/main.cpp ${TEST_S
 if(TARGET ct_ui)
     add_dependencies(darkchronicle_tests ct_ui)
 endif()
-if(WIN32)
     include(${KZ_ROOT}/cmake/KazarovWindowsRuntime.cmake)
     kz_windows_runtime_post_build(darkchronicle_tests)
-endif()
 # Decoder fixtures remain available in tests without linking proprietary texture decoding into the game.
 target_sources(darkchronicle_tests PRIVATE ${KZ_ROOT}/src/cpp/gfx/tim2.cpp)
 set_target_properties(darkchronicle_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})

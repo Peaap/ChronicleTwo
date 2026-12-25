@@ -35,7 +35,7 @@ $ccache = (Get-ChildItem -LiteralPath "$root/deps/ccache" -Filter ccache.exe -Re
     "-DVulkan_LIBRARY=$VulkanLibrary" `
     "-DKZ_VULKAN_RUNTIME_DIR=$vulkanRuntime" `
     "-DGLSLANG_VALIDATOR=$root/deps/glslang-16.7.0/bin/glslang.exe" `
-    '-DKZ_PORT_NRD=ON' "-DKZ_PORT_NRD_DXC=$root/deps/dxc/bin/x64/dxc.exe" `
+    '-DKZ_PORT_RAY_TRACING=OFF' '-DKZ_PORT_NRD=OFF' "-DKZ_PORT_NRD_DXC=$root/deps/dxc/bin/x64/dxc.exe" `
     "-DRust_COMPILER=$rust/rustc.exe" "-DRust_CARGO=$rust/cargo.exe" `
     "-DRust_CARGO_TARGET=x86_64-pc-windows-gnullvm" "-DINSTALLED_CXXBRIDGE=$rust/cxxbridge.exe" `
     "-DFETCHCONTENT_SOURCE_DIR_CORROSION=$corrosion" @sanitizer
