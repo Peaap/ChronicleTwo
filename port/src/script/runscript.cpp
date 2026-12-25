@@ -10,9 +10,6 @@
 #include <span>
 #include <utility>
 
-#if defined(__linux__)
-#include <dlfcn.h>
-#endif
 
 #include "assets/data_registry.hpp"
 #include "log/game_output.hpp"
@@ -1019,17 +1016,6 @@ void CRunScript::ext(std::span<RS_STACKDATA>                arguments,
     const auto source = DataReadBufferPath(program_view.data());
     dc2::log::PrintGame("illegal function call ext %d: source=%s table_size=%d argc=%d\n", index,
                         source ? source->c_str() : "<unregistered>", ext_func_num, count);
-#if defined(__linux__)
-    Dl_info handler_info{};
-    if (dladdr(reinterpret_cast<const void *>(function), &handler_info) != 0 && handler_info.dli_fbase != nullptr) {
-        const auto base = reinterpret_cast<std::uintptr_t>(handler_info.dli_fbase);
-        dc2::log::PrintGame("  handler=%s module=%s offset=%zx table=%p\n",
-                            handler_info.dli_sname != nullptr ? handler_info.dli_sname : "<local symbol>",
-                            handler_info.dli_fname != nullptr ? handler_info.dli_fname : "<unknown>",
-                            static_cast<std::size_t>(reinterpret_cast<std::uintptr_t>(function) - base),
-                            static_cast<const void *>(ext_func_table));
-    }
-#endif
     for (std::size_t operand = 0; operand < operands.size(); ++operand) {
         const auto  type = operands[operand].type;
         const char *kind = "invalid";

@@ -12,11 +12,9 @@
 
 #include "crash/crash.hpp"
 
-#ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
-#endif
 
 namespace crash_detail {
 
@@ -45,12 +43,10 @@ struct Capture {
     std::size_t   register_count = 0;                  /**< Number of captured registers. */
     std::uint64_t frames[kMaxFrames] = {};             /**< Captured program counters. */
     std::size_t   frame_count = 0;                     /**< Number of captured program counters. */
-#ifdef _WIN32
     CONTEXT context = {};          /**< Windows thread context for unwinding. */
     bool    has_context = false;   /**< Indicates whether a thread context was captured. */
     int     context_skip = 0;      /**< Handler frames excluded from the trace. */
     bool    context_exact = false; /**< Indicates whether the context points at the fault. */
-#endif
 
     /**
      * Copies the failure description into the capture buffer.
@@ -107,11 +103,9 @@ std::uint64_t CurrentThreadId();
  */
 bool DialogsAllowed();
 
-#ifdef _WIN32
 /**
  * Shows the Windows crash dialog for a completed report.
  */
 void ShowCrashDialog(std::string_view summary, std::string_view bundle_dir, std::string_view report_path);
-#endif
 
 } // namespace crash_detail

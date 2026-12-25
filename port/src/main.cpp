@@ -15,11 +15,6 @@
 #include <system_error>
 #include <utility>
 #include <vector>
-#ifdef SDL_PLATFORM_IOS
-// main stays this file's own entry point (and the of the game's), so SDL must not rename it.
-#define SDL_MAIN_HANDLED
-#include <SDL3/SDL_main.h>
-#endif
 
 #include "assets/data_registry.hpp"
 #include "audio/soundtrack.hpp"
@@ -47,9 +42,6 @@
 #include "platform/input_script.hpp"
 #include "platform/input_startup.hpp"
 #include "render/renderer.hpp"
-#ifdef SDL_PLATFORM_IOS
-#include "ios/bridge.hpp"
-#endif
 #include "audio/sound_runtime.hpp"
 #include "platform/paths.hpp"
 #include "platform/ray_gi_areas.hpp"
@@ -59,17 +51,12 @@
 #include "profile.hpp"
 #include "sce/threads.hpp"
 #include "test_hooks.hpp"
-#ifdef __SWITCH__
-#include "switch_main.hpp"
-#endif
 
-#ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #define RECT WindowsRect
 #include <windows.h>
 #undef RECT
-#endif
 
 namespace {
 
@@ -240,12 +227,7 @@ void ReportPipelineProgress(std::uint32_t done, std::uint32_t total) {
 
 // V-Sync off presents immediately where the surface offers it. The Switch always waits for V-Sync.
 gfx::PresentMode PresentMode(ConfigPresentMode mode) {
-#ifdef __SWITCH__
-    static_cast<void>(mode);
-    return gfx::PresentMode::Fifo;
-#else
     return mode == ConfigPresentMode::Fifo ? gfx::PresentMode::Fifo : gfx::PresentMode::Immediate;
-#endif
 }
 
 gfx::RenderThreadMode RenderThread(ConfigRenderThread mode) {
@@ -260,12 +242,8 @@ gfx::RenderThreadMode RenderThread(ConfigRenderThread mode) {
 }
 
 gfx::FrameLayout Layout(const Config &config) {
-#ifdef __SWITCH__
-    return {.aspect = gfx::AspectMode::Fill, .ui_scale = config.ui_scale, .hud_scale = config.hud_scale};
-#else
     return {.aspect = config.aspect == ConfigAspect::Auto ? gfx::AspectMode::Fill : gfx::AspectMode::Letterbox,
             .ui_scale = config.ui_scale, .hud_scale = config.hud_scale};
-#endif
 }
 
 gfx::RasterOptions RasterSettings(const Config &config) {
@@ -355,16 +333,11 @@ gfx::RayGiOptions ResolveRayGi(const Config &config) {
 #endif
 
 bool GraphicsFlag([[maybe_unused]] std::string_view name) {
-#ifdef _WIN32
     const char *setting = SettingsEnv(name);
     return setting != nullptr && std::string_view(setting) == "1";
-#else
-    return false;
-#endif
 }
 
 gfx::DlssMode ResolveDlssMode([[maybe_unused]] gfx::DlssMode saved) {
-#ifdef _WIN32
     if (const char *override = SettingsEnv("DLSS")) {
         const std::string_view value(override);
         if (value == "1") {
@@ -375,9 +348,6 @@ gfx::DlssMode ResolveDlssMode([[maybe_unused]] gfx::DlssMode saved) {
         }
     }
     return saved;
-#else
-    return gfx::DlssMode::Off;
-#endif
 }
 
 PresentSettings PresentSettingsFor(const Config &config, const Options &options) {
@@ -390,15 +360,6 @@ PresentSettings PresentSettingsFor(const Config &config, const Options &options)
         .fps_detail = config.fps_detail,
         .log_fps = options.log_fps,
     };
-#ifdef __SWITCH__
-    const char *canonical_only = std::getenv("DC2_SWITCH_CANONICAL_ONLY");
-    settings.interpolation = !native60::Enabled() && (canonical_only == nullptr || std::string_view(canonical_only) != "1");
-    const char *hide_fps = std::getenv("DC2_SWITCH_HIDE_FPS");
-    if (hide_fps != nullptr && std::string_view(hide_fps) == "1") {
-        settings.show_fps = false;
-    }
-    settings = dc2::presentation::SwitchPresentationSettings(settings);
-#endif
     return settings;
 }
 
@@ -414,9 +375,6 @@ bool host_renderer_initialized{};
  */
 void ShutdownRenderer() {
     if (std::exchange(host_renderer_initialized, false)) {
-#ifdef __SWITCH__
-        ClockSetResumeCallback(nullptr);
-#endif
         gfx::SetRenderIdleHook(nullptr, nullptr);
         desktop_ui::ReleaseAutosaveArt();
 #ifdef KZ_PORT_RASTER_ONLY
@@ -445,7 +403,6 @@ void ShutdownWindow() {
     }
 }
 
-#ifdef _WIN32
 // Windows paths cannot contain quotes. Only backslashes at the closing quote need escaping.
 std::wstring QuoteRestartPath(const std::wstring &path) {
     const auto last = path.find_last_not_of(L'\\');
@@ -484,7 +441,6 @@ void RelaunchIfRequested() {
     MessageBoxW(nullptr, L"Could not restart the game. Open it again to use your saved settings.",
                 L"Dark Chronicle", MB_OK | MB_ICONERROR);
 }
-#endif
 
 // A closed window ends the process here: the game has no stop request to ask its loop to return.
 void PumpHost() {
@@ -504,9 +460,6 @@ void PumpHost() {
 
     // SetFrameLayout recreates frame targets; it must not run inside a tick's recording.
     if (!gfx::InFrame()) {
-#ifdef __SWITCH__
-        SwitchUpdateDisplay(kLogicalHeight);
-#endif
         mgPortSetFrameLayout(Layout(ConfigGet()));
         const auto raster = RasterSettings(ConfigGet());
         if (raster != applied_raster && gfx::SetRasterOptions(raster)) {
@@ -538,11 +491,7 @@ void ApplyConfigChange(const HostSettings &before, const HostSettings &after) {
 // The user's home as "~", so a shared log does not carry the account name.
 std::string Redacted(const std::filesystem::path &path) {
     std::string text = PathsDisplay(path);
-#ifdef _WIN32
     const wchar_t *home = _wgetenv(L"USERPROFILE");
-#else
-    const char *home = std::getenv("HOME");
-#endif
     if (home == nullptr || *home == 0) {
         return text;
     }
@@ -565,15 +514,7 @@ void LogSessionHeader() {
 #else
     constexpr std::string_view build = "debug";
 #endif
-#ifdef _WIN32
     constexpr std::string_view os = "Windows";
-#elifdef __SWITCH__
-    constexpr std::string_view os = "Nintendo Switch";
-#elifdef __APPLE__
-    constexpr std::string_view os = "macOS";
-#else
-    constexpr std::string_view os = "Linux";
-#endif
     CT_LOG_FILE_INFO("session {}: Dark Chronicle {} ({} build, {}), data version {}", LogSessionId(), commit, build,
                      os, KAZAROV_DATA_VERSION);
     CT_LOG_FILE_INFO("session: data {}, saves {}", Redacted(PathsDataRoot()), Redacted(PathsSaveRoot()));
@@ -585,10 +526,8 @@ int Run(int argc, const char **argv) {
     argc = PathsConsumeArgs(argc, argv);
     g_options = ParseOptions(argc, argv);
     const Options &options = g_options;
-#ifdef _WIN32
     // Register first so the renderer, window, audio and log have all shut down before relaunch.
     std::atexit(RelaunchIfRequested);
-#endif
     LogInit({.headless = options.headless, .level_override = options.log_level ? options.log_level : SettingsEnv("LOG")});
     // The log remains available until every host service has stopped.
     std::atexit(LogShutdown);
@@ -645,10 +584,6 @@ int Run(int argc, const char **argv) {
         CrashTestArm(*crash_test, CrashTestWhen::Early);
     }
     FirstRunRequireData(PathsDataRoot(), options.headless);
-#ifdef SDL_PLATFORM_IOS
-    // After the launcher, which the on-screen gamepad would cover.
-    IosTouchOverlayStart();
-#endif
     InitCDFile();
     if (!options.headless) {
         GameSetDataIcon();
@@ -658,14 +593,7 @@ int Run(int argc, const char **argv) {
 
     DisplaySetOverrides(options.window_width, options.window_height, options.headless);
     WindowConfig window = DisplayWindowConfig(settings);
-#ifdef __SWITCH__
-    SwitchDisplaySize(window.width, window.height);
-    window.fullscreen = true;
-#endif
     window.vulkan = !offscreen;
-#ifdef __SWITCH__
-    window.manual_background_lifecycle = !offscreen && !window.headless;
-#endif
     WindowInit(window);
     host_window_initialized = true;
     std::atexit(ShutdownWindow);
@@ -696,11 +624,6 @@ int Run(int argc, const char **argv) {
     renderer.scene_motion_inputs = streamline_inputs || renderer.ray_gi.enabled;
     renderer.scene_motion_only_for_ray_gi = renderer.ray_gi.enabled && !streamline_inputs;
     renderer.prog0_meshes = true;
-#ifdef __SWITCH__
-    renderer.presented_feedback = true;
-    renderer.split_replay_submit = true;
-    renderer.near_safe_fog = true;
-#endif
     renderer.validation = renderer.validation || SettingsEnv("VULKAN_VALIDATION") != nullptr;
     // DC2_RENDER_SCALE: pixels per PS2 line of the render targets, 0 for the window's height over 480.
     if (const char *setting = SettingsEnv("RENDER_SCALE")) {
@@ -720,9 +643,6 @@ int Run(int argc, const char **argv) {
     if (options.headless || !options.screenshot.empty()) {
         renderer.render_thread = gfx::RenderThreadMode::Off;
     }
-#ifdef __SWITCH__
-    SwitchConfigureRenderer(renderer);
-#endif
     if (const char *timing = std::getenv("KZ_PERF_LOG")) {
         gfx::SetFrameTimingEnabled(std::string_view(timing) == "1");
     }
@@ -730,9 +650,6 @@ int Run(int argc, const char **argv) {
     applied_raster = renderer.raster;
     applied_anisotropy = ConfigGet().anisotropy;
     gfx::SetAnisotropy(applied_anisotropy);
-#ifdef __SWITCH__
-    SwitchConfigureThreads();
-#endif
     host_renderer_initialized = true;
     desktop_ui::LoadAutosaveArt();
 #ifdef KZ_PORT_RASTER_ONLY
@@ -740,12 +657,6 @@ int Run(int argc, const char **argv) {
 #endif
     std::atexit(ShutdownRenderer);
     PresentSetSettings(PresentSettingsFor(ConfigGet(), g_options));
-#ifdef __SWITCH__
-    ClockSetResumeCallback(dc2::presentation::ResumeAfterSuspend);
-    if (const char *trace = std::getenv("DC2_SWITCH_MODEL_TRACE"); trace != nullptr && std::string_view(trace) == "1") {
-        CT_LOG_INFO(Gfx, "switch: model trace enabled; canonical-only={}", !PresentGetSettings().interpolation);
-    }
-#endif
     AudioInit(options.headless);
     // Frame-limited exits stop the mixer before its static storage is destroyed.
     std::atexit(AudioShutdown);
@@ -781,49 +692,11 @@ int Run(int argc, const char **argv) {
 
 } // namespace
 
-#ifdef SDL_PLATFORM_IOS
-// UIKit owns the process: SDL_RunApp starts the application delegate, which calls back into Run once it is up.
-static int IosMain(int argc, char **argv) {
-    // iOS shows no console: stderr goes to Documents, where the Files app reaches it, from the first line on.
-    if (const char *home = std::getenv("HOME")) {
-        const std::string log = std::string(home) + "/Documents/stderr.log";
-        if (std::freopen(log.c_str(), "w", stderr) != nullptr) {
-            std::setvbuf(stderr, nullptr, _IONBF, 0);
-            std::fprintf(stderr, "darkchronicle: started\n");
-        }
-        // iOS has no way to start the game with environment variables, so chronicletwo/env.txt in Documents
-        // holds them, one KEY=VALUE a line: the DC2_ settings, or MoltenVK's MVK_CONFIG_ and Metal's MTL_ ones for
-        // diagnosing the renderer. Each is set before SDL and the renderer start.
-        std::ifstream env(std::string(home) + "/Documents/chronicletwo/env.txt");
-        for (std::string line; std::getline(env, line);) {
-            if (!line.empty() && line.back() == '\r') {
-                line.pop_back();
-            }
-            const std::size_t equals = line.find('=');
-            if (line.empty() || line.front() == '#' || equals == std::string::npos || equals == 0) {
-                continue;
-            }
-            const std::string key = line.substr(0, equals);
-            const std::string value = line.substr(equals + 1);
-            setenv(key.c_str(), value.c_str(), 1);
-            std::fprintf(stderr, "darkchronicle: env %s=%s\n", key.c_str(), value.c_str());
-        }
-    }
-    return Run(argc, const_cast<const char **>(argv));
-}
-#endif
 
 int main(int argc, const char **argv) {
-#ifdef SDL_PLATFORM_IOS
-    return SDL_RunApp(argc, const_cast<char **>(argv), IosMain, nullptr);
-#elifdef __SWITCH__
-    return SwitchMain(argc, argv, Run);
-#else
     return Run(argc, argv);
-#endif
 }
 
-#ifdef _WIN32
 int wmain(int argc, wchar_t **wide_argv) {
     std::vector<std::string>  args;
     std::vector<const char *> argv;
@@ -838,4 +711,3 @@ int wmain(int argc, wchar_t **wide_argv) {
     argv.push_back(nullptr);
     return Run(argc, argv.data());
 }
-#endif

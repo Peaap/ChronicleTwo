@@ -48,11 +48,7 @@ constexpr Box RowBox(int slot, int visible_rows) {
     return dc2::ui::Cell(kRows, 0, slot, 1, visible_rows);
 }
 
-#ifdef _WIN32
 inline constexpr bool kGameRestart = true;
-#else
-inline constexpr bool kGameRestart = false;
-#endif
 
 /**
  * Reports whether a page edits keyboard or controller bindings.

@@ -24,19 +24,13 @@ TEST(MgFramePositionDeathTest, WorldPositionAcceptsEightByteAlignedOutput) {
                 testing::ExitedWithCode(0), "");
 }
 
-#ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #undef R
 #undef B
 #undef G
 #include <windows.h>
-#else
-#include <sys/mman.h>
-#include <unistd.h>
-#endif
 TEST(MgFramePositionDeathTest, PositionSetterOnlyReadsThreeCoordinates) {
     EXPECT_EXIT(([] {
-#ifdef _WIN32
                     SYSTEM_INFO info;
                     GetSystemInfo(&info);
                     const auto size = info.dwPageSize;
@@ -46,12 +40,6 @@ TEST(MgFramePositionDeathTest, PositionSetterOnlyReadsThreeCoordinates) {
                     DWORD old;
                     if (!VirtualProtect(pages + size, size, PAGE_NOACCESS, &old))
                         std::exit(3);
-#else
-                    const auto size = static_cast<size_t>(sysconf(_SC_PAGESIZE));
-                    auto      *pages = static_cast<char *>(mmap(nullptr, size * 2, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
-                    if (pages == MAP_FAILED || mprotect(pages + size, size, PROT_NONE))
-                        std::exit(2);
-#endif
                     float *xyz = reinterpret_cast<float *>(pages + size) - 3;
                     xyz[0] = 3;
                     xyz[1] = 4;

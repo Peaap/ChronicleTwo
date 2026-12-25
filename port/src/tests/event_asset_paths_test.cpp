@@ -718,10 +718,8 @@ protected:
         SetEventScript({}, nullptr);
         SetScriptBuffer(nullptr);
         luau_runtime::SetScriptsRoot({});
-#ifdef _WIN32
         auto absolute = std::filesystem::absolute(root);
         root = std::filesystem::path(L"\\\\?\\" + absolute.make_preferred().native());
-#endif
         EventAssetPaths::TearDown();
         EXPECT_FALSE(std::filesystem::exists(root));
     }
@@ -731,10 +729,8 @@ protected:
      */
     void WriteProgram(const std::string &name, int entry) {
         auto file = (root / "scripts" / name).replace_extension(".luau").lexically_normal();
-#ifdef _WIN32
         auto absolute = std::filesystem::absolute(file);
         file = std::filesystem::path(L"\\\\?\\" + absolute.make_preferred().native());
-#endif
         std::filesystem::create_directories(file.parent_path());
         std::ofstream(file) << "local function run() return 0 end\nreturn { [" << entry << "] = run, event_" << entry << " = run }\n";
         luau_runtime::SetScriptsRoot(root / "scripts");

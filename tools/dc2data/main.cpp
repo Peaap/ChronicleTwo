@@ -17,19 +17,11 @@
 namespace {
 namespace fs = std::filesystem;
 
-#ifdef _WIN32
 using ArgChar = wchar_t;
 
 bool ArgEquals(const ArgChar *arg, const wchar_t *value) { return std::wcscmp(arg, value) == 0; }
 
 #define ARG_LITERAL(value) L##value
-#else
-using ArgChar = char;
-
-bool ArgEquals(const ArgChar *arg, const char *value) { return std::strcmp(arg, value) == 0; }
-
-#define ARG_LITERAL(value) value
-#endif
 
 std::string Utf8Path(const fs::path &path) {
     const auto bytes = path.u8string();
@@ -220,8 +212,4 @@ int Run(int argc, ArgChar **argv) {
     }
 }
 
-#ifdef _WIN32
 int wmain(int argc, wchar_t **argv) { return Run(argc, argv); }
-#else
-int main(int argc, char **argv) { return Run(argc, argv); }
-#endif

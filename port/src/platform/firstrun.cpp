@@ -1,8 +1,4 @@
-#ifndef __SWITCH__
 #include "kazarov_bridge/rust/lib.h"
-#else
-#include "switch_main.hpp"
-#endif
 
 #include <SDL3/SDL.h>
 #include <nlohmann/json.hpp>
@@ -20,9 +16,6 @@
 #include "kazarov/data_version.hpp"
 #include "log/log.hpp"
 #include "platform/firstrun.hpp"
-#ifdef SDL_PLATFORM_IOS
-#include "ios/bridge.hpp"
-#endif
 #include "platform/paths.hpp"
 
 namespace fs = std::filesystem;
@@ -68,19 +61,6 @@ std::string FirstRunDataMessage(const fs::path &root) {
 }
 
 void FirstRunRequireData(const fs::path &root, bool headless) {
-#ifdef SDL_PLATFORM_IOS
-    // An iOS app does not quit itself: the launcher stays up until the data is current and the player starts the
-    // game.
-    if (!headless) {
-        ct::ios::LeaveNote();
-        if (FirstRunDataMissing(root)) {
-            CT_LOG_INFO(Main, "No current game data at {}: the launcher offers its extraction",
-                        PathsDisplay(root));
-        }
-        IosLauncherRunAt(root.c_str());
-        return;
-    }
-#endif
     if (!FirstRunDataMissing(root)) {
         return;
     }
@@ -88,9 +68,6 @@ void FirstRunRequireData(const fs::path &root, bool headless) {
     // The logger ends each line itself.
     CT_LOG_ERROR(Main, "{}", std::string_view(text).substr(0, text.ends_with('\n') ? text.size() - 1 : text.size()));
     if (!headless) {
-#ifdef __SWITCH__
-        SwitchShowMissingData();
-#else
         try {
             const auto path = root.u8string();
             // The game runs the scripts' Luau modules, so the compiled scripts are not published.
@@ -104,7 +81,6 @@ void FirstRunRequireData(const fs::path &root, bool headless) {
             CT_LOG_ERROR(Main, "Game data setup: {}", error.what());
             SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Dark Chronicle", error.what(), nullptr);
         }
-#endif
     }
     LogFlush();
     std::exit(kExitNoData);

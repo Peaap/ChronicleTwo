@@ -46,9 +46,7 @@ TEST(PcOptions, RequestedSettingsHaveUniqueRowsAndRoundTripTheirEdits) {
         "video.ray_traced_shadows",
 #endif
         "video.render_thread",
-#ifdef _WIN32
         "video.dlss",
-#endif
         "audio.master_volume",
         "audio.soundtrack",
         "audio.dualsense_speaker",
@@ -142,24 +140,18 @@ TEST(PcOptions, DlssModesRoundTripAndUnsupportedValuesDefaultToOff) {
         {"performance", "Performance", gfx::DlssMode::Performance},
         {"dlaa", "DLAA", gfx::DlssMode::Dlaa},
     };
-#ifdef _WIN32
     const auto &row = Find("video.dlss");
     Config menu;
-#endif
     for (const auto &mode : modes) {
         const auto saved = ConfigParse(std::format(R"({{"video":{{"dlss":"{}"}}}})", mode.key));
         EXPECT_EQ(saved.dlss, mode.value);
         EXPECT_EQ(ConfigParse(ConfigSerialize(saved)), saved);
-#ifdef _WIN32
         EXPECT_EQ(row.value(menu), mode.label);
         EXPECT_EQ(menu.dlss, mode.value);
         EXPECT_TRUE(options::StepRow(row, menu, 1));
-#endif
     }
-#ifdef _WIN32
     EXPECT_EQ(menu.dlss, gfx::DlssMode::Off);
     EXPECT_EQ(menu.interpolation, Config{}.interpolation);
-#endif
     EXPECT_EQ(ConfigParse(R"({"video":{"dlss":"frame_generation"}})").dlss, gfx::DlssMode::Off);
     EXPECT_EQ(ConfigParse(R"({"video":{"dlss":true}})").dlss, gfx::DlssMode::Off);
 }

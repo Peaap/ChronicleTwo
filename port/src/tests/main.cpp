@@ -4,13 +4,11 @@
 #include "log/log.hpp"
 #include "platform/clock.hpp"
 
-#ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
 
 #include <cstdlib>
-#endif
 
 namespace {
 
@@ -41,10 +39,8 @@ class LogFlushListener final : public testing::EmptyTestEventListener {
 
 int main(int argc, char **argv) {
     GameSetIdentity();
-#ifdef _WIN32
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
     _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
-#endif
     testing::InitGoogleTest(&argc, argv);
     // A death test's child re-runs the binary rather than forking: a forked child has none of the parent's threads,
     // so exit() would wait forever on the Tracy profiler's.

@@ -1,13 +1,8 @@
 #include "lua.h"
 #include "luacode.h"
-#ifndef __SWITCH__
 #include "luacodegen.h"
-#endif
 #include "lualib.h"
 
-#ifdef __APPLE__
-#include <TargetConditionals.h>
-#endif
 
 #include <algorithm>
 #include <array>
@@ -879,67 +874,6 @@ std::vector<std::filesystem::path> PrecompiledFiles(const std::filesystem::path 
     return files;
 }
 
-#ifdef __SWITCH__
-/**
- * Reads the bytecode of the scripts a fight can start at any moment, so starting one reads no files.
- */
-class ScriptPrefetch {
-public:
-    /**
-     * Starts reading once; later calls do nothing.
-     */
-    void Start() {
-        if (reader.joinable()) {
-            return;
-        }
-        const std::optional<std::filesystem::path> root = ScriptsRoot();
-        if (!root) {
-            return;
-        }
-        reader = std::jthread([this, scripts = *root](const std::stop_token &stop) { Read(stop, scripts); });
-    }
-
-    /**
-     * Returns a script's bytecode when it has been read.
-     */
-    [[nodiscard]] std::optional<std::string> Find(const std::string &key) {
-        const std::scoped_lock lock(mutex);
-        const auto             found = bytecode.find(key);
-        return found != bytecode.end() ? std::optional(found->second) : std::nullopt;
-    }
-
-private:
-    void Read(const std::stop_token &stop, const std::filesystem::path &scripts) {
-        for (const char *directory : {"lib", "dungeon"}) {
-            std::error_code error;
-            for (const auto &entry : std::filesystem::recursive_directory_iterator(scripts / directory, error)) {
-                if (stop.stop_requested()) {
-                    return;
-                }
-                if (entry.path().extension() != ".luau") {
-                    continue;
-                }
-                std::filesystem::path precompiled_file = entry.path();
-                precompiled_file += "c";
-                std::ifstream     source_input(entry.path(), std::ios::binary);
-                std::ifstream     precompiled_input(precompiled_file, std::ios::binary);
-                const std::string source((std::istreambuf_iterator<char>(source_input)), std::istreambuf_iterator<char>());
-                const std::string precompiled((std::istreambuf_iterator<char>(precompiled_input)), std::istreambuf_iterator<char>());
-                if (const auto valid = luau_bytecode::Bytecode(precompiled, source)) {
-                    const std::scoped_lock lock(mutex);
-                    bytecode.emplace(Utf8(entry.path()), *valid);
-                }
-            }
-        }
-    }
-
-    std::mutex                                   mutex;    /**< Guards bytecode. */
-    std::unordered_map<std::string, std::string> bytecode; /**< Valid bytecode by script path. */
-    std::jthread                                 reader;   /**< Reads the files. */
-};
-
-ScriptPrefetch script_prefetch;
-#endif
 
 /**
  *
@@ -956,19 +890,6 @@ bool PushModuleFunction(lua_State *lua, const std::filesystem::path &file, std::
     }
     lua_pop(lua, 2);
 
-#ifdef __SWITCH__
-    if (const auto prefetched = script_prefetch.Find(key)) {
-        const std::string prefetched_chunk = "@" + PathsDisplay(file);
-        if (luau_load(lua, prefetched_chunk.c_str(), prefetched->data(), prefetched->size(), 0) == 0) {
-            lua_getref(lua, module_cache_ref);
-            lua_pushvalue(lua, -2);
-            lua_setfield(lua, -2, key.c_str());
-            lua_pop(lua, 1);
-            return true;
-        }
-        lua_pop(lua, 1);
-    }
-#endif
 
     std::ifstream input(file, std::ios::binary);
     if (!input) {
@@ -1018,11 +939,9 @@ bool PushModuleFunction(lua_State *lua, const std::filesystem::path &file, std::
             return false;
         }
     }
-#ifndef __SWITCH__
     if (codegen) {
         luau_codegen_compile(lua, -1);
     }
-#endif
     CT_LOG_INFO(Script, "luau: {} {}", loaded_precompiled ? "loaded precompiled" : "compiled", PathsDisplay(file));
 
     lua_getref(lua, module_cache_ref);
@@ -1256,9 +1175,6 @@ lua_State *EnsureState() {
     if (state != nullptr) {
         return state;
     }
-#ifdef __SWITCH__
-    script_prefetch.Start();
-#endif
     state = luaL_newstate();
     if (state == nullptr) {
         CT_LOG_ERROR(Script, "luau: cannot create a Luau state");
@@ -1284,16 +1200,10 @@ lua_State *EnsureState() {
     luaL_sandbox(state);
     // iOS lets an app make no executable memory without a JIT entitlement a sideloaded app does not get, so the
     // scripts stay interpreted there.
-#if defined(__SWITCH__) || (defined(__APPLE__) && TARGET_OS_IPHONE)
-    codegen = false;
-#else
     codegen = luau_codegen_supported() != 0;
-#endif
-#ifndef __SWITCH__
     if (codegen) {
         luau_codegen_create(state);
     }
-#endif
     CT_LOG_INFO(Script, "luau: native code generation {}", codegen ? "on" : "off");
     return state;
 }

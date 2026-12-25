@@ -1662,11 +1662,7 @@ TEST_F(SaveSlotTest, RecoveryUsesOnlyPublishedFilesInFreshProcess) {
             return stage != SaveSlotImportStage::BeforeArchive;
         });
         ASSERT_EQ(SaveSlotScan().saves.size(), 2);
-#ifdef _WIN32
         ASSERT_EQ(_putenv_s(variable, recovery.string().c_str()), 0);
-#else
-        ASSERT_EQ(setenv(variable, recovery.c_str(), 1), 0);
-#endif
     }
     EXPECT_EXIT(([&] {
                     PathsSetSaveRoot(recovery);
@@ -1687,11 +1683,7 @@ TEST_F(SaveSlotTest, RecoveryUsesOnlyPublishedFilesInFreshProcess) {
                     std::exit(recovered ? 0 : 1);
                 }()),
                 testing::ExitedWithCode(0), "");
-#ifdef _WIN32
     EXPECT_EQ(_putenv_s(variable, ""), 0);
-#else
-    EXPECT_EQ(unsetenv(variable), 0);
-#endif
     EXPECT_EQ(Counter(Archived(1, 0)), Counter(SaveSlotPath(0, true)));
 }
 

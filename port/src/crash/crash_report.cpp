@@ -25,23 +25,7 @@
 #include "crash/crash_detail.hpp"
 #include "log/log.hpp"
 
-#ifndef _WIN32
-#include <dlfcn.h>
-#include <fcntl.h>
-#include <sys/stat.h>
-#include <unistd.h>
 
-#include <cerrno>
-#include <csignal>
-extern char **environ;
-#endif
-
-#ifdef __linux__
-#include <link.h>
-#elifdef __APPLE__
-#include <mach-o/dyld.h>
-#include <mach-o/loader.h>
-#endif
 
 #ifndef CT_CRASH_BUILD_TYPE
 #define CT_CRASH_BUILD_TYPE ""
@@ -83,16 +67,11 @@ std::string       g_build_id;                  /**< Identifier of the running ex
 std::atomic<bool> g_exiting{false};            /**< Indicates that static destruction has begun. */
 char              g_session_fallback[24] = {}; /**< Session identifier used before logging starts. */
 
-#ifdef _WIN32
 HANDLE g_report = INVALID_HANDLE_VALUE; /**< Handle of the active report file. */
-#else
-int g_report = -1; /**< Descriptor of the active report file. */
-#endif
 
 char g_scratch[16 * 1024]; /**< Scratch buffer used while writing report sections. */
 
 void WriteTo(std::string_view text, bool to_stderr) {
-#ifdef _WIN32
     HANDLE handle = to_stderr ? GetStdHandle(STD_ERROR_HANDLE) : g_report;
     if (handle == INVALID_HANDLE_VALUE || handle == nullptr) {
         return;
@@ -105,27 +84,10 @@ void WriteTo(std::string_view text, bool to_stderr) {
         }
         text.remove_prefix(written);
     }
-#else
-    const int fd = to_stderr ? STDERR_FILENO : g_report;
-    if (fd < 0) {
-        return;
-    }
-    while (!text.empty()) {
-        const ssize_t written = write(fd, text.data(), text.size());
-        if (written <= 0) {
-            return;
-        }
-        text.remove_prefix(static_cast<std::size_t>(written));
-    }
-#endif
 }
 
 bool ReportOpen() {
-#ifdef _WIN32
     return g_report != INVALID_HANDLE_VALUE;
-#else
-    return g_report >= 0;
-#endif
 }
 
 // Without a bundle the report goes to stderr whole.
@@ -138,39 +100,23 @@ void Emit(const Text &text) {
 }
 
 bool MakeDirectory(const std::filesystem::path &path) {
-#ifdef _WIN32
     return CreateDirectoryW(path.c_str(), nullptr) != 0 || GetLastError() == ERROR_ALREADY_EXISTS;
-#else
-    return mkdir(path.c_str(), 0755) == 0 || errno == EEXIST;
-#endif
 }
 
 void OpenReport() {
     if (!g_bundle.ready || !MakeDirectory(g_bundle.crashes_path) || !MakeDirectory(g_bundle.dir_path)) {
         return;
     }
-#ifdef _WIN32
     g_report = CreateFileW(g_bundle.report_path.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS,
                            FILE_ATTRIBUTE_NORMAL, nullptr);
-#else
-    g_report = open(g_bundle.report_path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
-#endif
 }
 
 void CloseReport() {
-#ifdef _WIN32
     if (g_report != INVALID_HANDLE_VALUE) {
         FlushFileBuffers(g_report);
         CloseHandle(g_report);
         g_report = INVALID_HANDLE_VALUE;
     }
-#else
-    if (g_report >= 0) {
-        fsync(g_report);
-        close(g_report);
-        g_report = -1;
-    }
-#endif
 }
 
 std::string_view Session() {
@@ -185,7 +131,6 @@ void FormatTimeUtc(Text &out) {
     int hour = 0;
     int minute = 0;
     int second = 0;
-#ifdef _WIN32
     SYSTEMTIME now;
     GetSystemTime(&now);
     year = now.wYear;
@@ -194,17 +139,6 @@ void FormatTimeUtc(Text &out) {
     hour = now.wHour;
     minute = now.wMinute;
     second = now.wSecond;
-#else
-    const std::time_t now = std::time(nullptr);
-    std::tm           parts{};
-    gmtime_r(&now, &parts);
-    year = parts.tm_year + 1900;
-    month = parts.tm_mon + 1;
-    day = parts.tm_mday;
-    hour = parts.tm_hour;
-    minute = parts.tm_min;
-    second = parts.tm_sec;
-#endif
     auto two = [&](int value) {
         out.Put(static_cast<char>('0' + value / 10 % 10)).Put(static_cast<char>('0' + value % 10));
     };
@@ -222,7 +156,6 @@ void FormatTimeUtc(Text &out) {
 }
 
 std::string_view ExceptionName(const Capture &capture) {
-#ifdef _WIN32
     switch (capture.exception_code) {
         case EXCEPTION_ACCESS_VIOLATION:
             return "EXCEPTION_ACCESS_VIOLATION";
@@ -255,55 +188,9 @@ std::string_view ExceptionName(const Capture &capture) {
         default:
             return "exception";
     }
-#else
-    switch (capture.signal) {
-        case SIGSEGV:
-            return "SIGSEGV";
-        case SIGBUS:
-            return "SIGBUS";
-        case SIGILL:
-            return "SIGILL";
-        case SIGFPE:
-            return "SIGFPE";
-        case SIGABRT:
-            return "SIGABRT";
-        case SIGTRAP:
-            return "SIGTRAP";
-        default:
-            return "signal";
-    }
-#endif
 }
 
-#ifndef _WIN32
-std::string_view SignalCodeName(int signal, int code) {
-    if (code == SI_USER) {
-        return "SI_USER";
-    }
-    switch (signal) {
-        case SIGSEGV:
-            return code == SEGV_MAPERR ? "SEGV_MAPERR" : code == SEGV_ACCERR ? "SEGV_ACCERR"
-                                                                             : "";
-        case SIGBUS:
-            return code == BUS_ADRALN ? "BUS_ADRALN" : code == BUS_ADRERR ? "BUS_ADRERR"
-                                                   : code == BUS_OBJERR   ? "BUS_OBJERR"
-                                                                          : "";
-        case SIGFPE:
-            return code == FPE_INTDIV ? "FPE_INTDIV" : code == FPE_INTOVF ? "FPE_INTOVF"
-                                                   : code == FPE_FLTDIV   ? "FPE_FLTDIV"
-                                                   : code == FPE_FLTINV   ? "FPE_FLTINV"
-                                                                          : "";
-        case SIGILL:
-            return code == ILL_ILLOPC ? "ILL_ILLOPC" : code == ILL_PRVOPC ? "ILL_PRVOPC"
-                                                   : code == ILL_ILLOPN   ? "ILL_ILLOPN"
-                                                                          : "";
-        default:
-            return "";
-    }
-}
-#endif
 
-#ifdef _WIN32
 std::string_view AccessVerb(int access) {
     switch (access) {
         case 1:
@@ -314,27 +201,16 @@ std::string_view AccessVerb(int access) {
             return " reading ";
     }
 }
-#endif
 
 // One line saying what happened, for the report, stderr and the dialog.
 void FormatSummary(Text &out, const Capture &capture) {
     if (capture.is_fault) {
         out.Put(ExceptionName(capture));
-#ifdef _WIN32
         if (capture.exception_code == EXCEPTION_ACCESS_VIOLATION) {
             out.Put(AccessVerb(capture.access)).Pointer(capture.fault_address);
         } else {
             out.Put(" (0x").Hex(capture.exception_code, 8).Put(") at ").Pointer(capture.fault_address);
         }
-#else
-        const std::string_view code = SignalCodeName(capture.signal, capture.signal_code);
-        if (!code.empty()) {
-            out.Put(" (").Put(code).Put(')');
-        }
-        if (capture.has_fault_address) {
-            out.Put(" at ").Pointer(capture.fault_address);
-        }
-#endif
         return;
     }
     out.Put(crash_detail::CrashKindName(capture.kind)).Put(": ").Put(std::string_view(capture.message, capture.message_length));
@@ -342,7 +218,6 @@ void FormatSummary(Text &out, const Capture &capture) {
 
 // --- Raw frames ----------------------------------------------------------------------------------
 
-#ifdef _WIN32
 bool Readable(std::uint64_t address) {
     MEMORY_BASIC_INFORMATION info;
     // NOLINTNEXTLINE(performance-no-int-to-ptr): a code or stack address from the unwinder
@@ -397,12 +272,10 @@ void UnwindContext(Capture &capture) {
     }
     capture.frame_count = n;
 }
-#endif
 
 // The module holding address: its file name (not its path) and load base.
 std::string_view ModuleFor(std::uint64_t address, std::span<char, 260> name, std::uint64_t &base) {
     base = 0;
-#ifdef _WIN32
     HMODULE module = nullptr;
     if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                             // NOLINTNEXTLINE(performance-no-int-to-ptr): a code address from the unwinder
@@ -424,21 +297,6 @@ std::string_view ModuleFor(std::uint64_t address, std::span<char, 260> name, std
                                             static_cast<int>(name.size()), nullptr, nullptr);
     base = reinterpret_cast<std::uintptr_t>(module);
     return {name.data(), static_cast<std::size_t>(std::max(written, 0))};
-#else
-    Dl_info info{};
-    // NOLINTNEXTLINE(performance-no-int-to-ptr): a code or stack address from the unwinder
-    if (dladdr(reinterpret_cast<void *>(address), &info) == 0 || info.dli_fbase == nullptr) {
-        return {};
-    }
-    base = reinterpret_cast<std::uintptr_t>(info.dli_fbase);
-    const char *file = info.dli_fname != nullptr ? info.dli_fname : "";
-    if (const char *slash = std::strrchr(file, '/'); slash != nullptr) {
-        file = slash + 1;
-    }
-    const std::size_t length = std::min(std::strlen(file), name.size());
-    std::memcpy(name.data(), file, length);
-    return {name.data(), length};
-#endif
 }
 
 // --- Sections ------------------------------------------------------------------------------------
@@ -569,21 +427,12 @@ void WriteLastCrash(const Capture &capture, bool notified) {
     out.Put(",\n  \"report\": ");
     PutJsonString(out, g_bundle.report);
     out.Put(",\n  \"notified\": ").Put(notified ? "true" : "false").Put("\n}\n");
-#ifdef _WIN32
     HANDLE file = CreateFileW(g_bundle.last_crash_path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (file != INVALID_HANDLE_VALUE) {
         DWORD written = 0;
         WriteFile(file, out.View().data(), static_cast<DWORD>(out.View().size()), &written, nullptr);
         CloseHandle(file);
     }
-#else
-    const int file = open(g_bundle.last_crash_path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
-    if (file >= 0) {
-        const ssize_t written = write(file, out.View().data(), out.View().size());
-        static_cast<void>(written);
-        close(file);
-    }
-#endif
 }
 
 std::string DisplaySourcePath(std::string_view file) {
@@ -637,7 +486,6 @@ void WriteSymbolised(const Capture &capture) {
 
 void WriteEnvironment() {
     std::string out = "\n== environment ==\n";
-#ifdef _WIN32
     if (wchar_t *block = GetEnvironmentStringsW(); block != nullptr) {
         for (const wchar_t *entry = block; *entry != L'\0'; entry += std::wcslen(entry) + 1) {
             if (std::wcsncmp(entry, L"DC2_", 4) == 0) {
@@ -646,13 +494,6 @@ void WriteEnvironment() {
         }
         FreeEnvironmentStringsW(block);
     }
-#else
-    for (char **entry = environ; entry != nullptr && *entry != nullptr; entry++) {
-        if (std::strncmp(*entry, "DC2_", 4) == 0) {
-            out += crash_detail::RedactPath(*entry, g_bundle.roots) + "\n";
-        }
-    }
-#endif
     Emit(out);
 }
 
@@ -691,7 +532,6 @@ void CopyConfig() {
     output << crash_detail::RedactPath(contents.str(), g_bundle.roots);
 }
 
-#ifdef _WIN32
 std::string ReadBuildId() {
     const auto                 *base = reinterpret_cast<const std::uint8_t *>(GetModuleHandleW(nullptr));
     const auto                 *dos = reinterpret_cast<const IMAGE_DOS_HEADER *>(base);
@@ -717,60 +557,6 @@ std::string ReadBuildId() {
     }
     return std::format("{:08X}{:X}", nt->FileHeader.TimeDateStamp, nt->OptionalHeader.SizeOfImage);
 }
-#elifdef __linux__
-std::string ReadBuildId() {
-    std::string id;
-    dl_iterate_phdr(
-        [](dl_phdr_info *info, std::size_t, void *data) -> int {
-            auto &out = *static_cast<std::string *>(data);
-            for (int i = 0; i < info->dlpi_phnum; i++) {
-                const ElfW(Phdr) &header = info->dlpi_phdr[i];
-                if (header.p_type != PT_NOTE) {
-                    continue;
-                }
-                const auto *at = reinterpret_cast<const std::uint8_t *>(info->dlpi_addr + header.p_vaddr);
-                const auto *end = at + header.p_memsz;
-                while (at + sizeof(ElfW(Nhdr)) <= end) {
-                    const auto *note = reinterpret_cast<const ElfW(Nhdr) *>(at);
-                    const auto *name = at + sizeof(ElfW(Nhdr));
-                    const auto *desc = name + ((note->n_namesz + 3) & ~3U);
-                    if (note->n_type == NT_GNU_BUILD_ID && note->n_namesz == 4 && std::memcmp(name, "GNU", 4) == 0) {
-                        for (std::size_t b = 0; b < note->n_descsz; b++) {
-                            out += std::format("{:02x}", desc[b]);
-                        }
-                        return 1;
-                    }
-                    at = desc + ((note->n_descsz + 3) & ~3U);
-                }
-            }
-            return 1; // the first object is the executable
-        },
-        &id);
-    return id;
-}
-#elifdef __APPLE__
-std::string ReadBuildId() {
-    const auto *header = reinterpret_cast<const mach_header_64 *>(_dyld_get_image_header(0));
-    const auto *at = reinterpret_cast<const std::uint8_t *>(header + 1);
-    for (std::uint32_t i = 0; i < header->ncmds; i++) {
-        const auto *command = reinterpret_cast<const load_command *>(at);
-        if (command->cmd == LC_UUID) {
-            const auto *uuid = reinterpret_cast<const uuid_command *>(at);
-            std::string id;
-            for (const std::uint8_t byte : uuid->uuid) {
-                id += std::format("{:02X}", byte);
-            }
-            return id;
-        }
-        at += command->cmdsize;
-    }
-    return {};
-}
-#else
-std::string ReadBuildId() {
-    return {};
-}
-#endif
 
 } // namespace
 
@@ -789,20 +575,12 @@ void WriterSetBundleRoot(const std::string &save_root_utf8, const std::string &d
     Bundle bundle;
     bundle.roots.save_root = save_root_utf8;
     bundle.roots.data_root = data_root_utf8;
-#ifdef _WIN32
     const char *home = std::getenv("USERPROFILE");
-#else
-    const char *home = std::getenv("HOME");
-#endif
     bundle.roots.home = home != nullptr ? home : "";
     if (LogSessionId().empty() && g_session_fallback[0] == '\0') {
         const auto now = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
         std::tm    parts{};
-#ifdef _WIN32
         gmtime_s(&parts, &now);
-#else
-        gmtime_r(&now, &parts);
-#endif
         std::strftime(g_session_fallback, sizeof(g_session_fallback), "%Y%m%d-%H%M%S-0000", &parts);
     }
     const std::filesystem::path save_root = PathsFromUtf8(save_root_utf8);
@@ -835,11 +613,9 @@ void AppendRaw(std::string_view text) {
 }
 
 void WriteBundle(Capture &capture, bool show_dialog) {
-#ifdef _WIN32
     if (capture.has_context) {
         UnwindContext(capture);
     }
-#endif
     OpenReport();
     // Steps 1-4 allocate nothing: a corrupt heap still leaves these.
     WriteHeader(capture);
@@ -863,16 +639,12 @@ void WriteBundle(Capture &capture, bool show_dialog) {
     CopyConfig();
     Emit("\n== end ==\n");
     CloseReport();
-#ifdef _WIN32
     if (show_dialog && g_bundle.ready) {
         Text summary(g_scratch, sizeof(g_scratch));
         FormatSummary(summary, capture);
         ShowCrashDialog(summary.View(), g_bundle.dir, g_bundle.report);
         WriteLastCrash(capture, true);
     }
-#else
-    static_cast<void>(show_dialog);
-#endif
 }
 
 std::string_view CrashKindName(CrashKind kind) {
@@ -916,13 +688,7 @@ std::string_view PlatformName() {
 #else
 #define CT_CRASH_ARCH "x86_64"
 #endif
-#ifdef _WIN32
     return CT_CRASH_ARCH "-windows";
-#elifdef __APPLE__
-    return CT_CRASH_ARCH "-macos";
-#else
-    return CT_CRASH_ARCH "-linux";
-#endif
 #undef CT_CRASH_ARCH
 }
 
@@ -968,11 +734,7 @@ std::string RedactPath(std::string_view text, const RedactRoots &roots) {
     add(roots.home, "<home>");
     std::ranges::stable_sort(replacements, [](const Replacement &a, const Replacement &b) { return a.from.size() > b.from.size(); });
 
-#ifdef _WIN32
     constexpr bool fold_case = true;
-#else
-    constexpr bool fold_case = false;
-#endif
     auto matches = [&](std::string_view at, std::string_view root) {
         if (at.size() < root.size()) {
             return false;

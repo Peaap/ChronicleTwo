@@ -26,7 +26,6 @@ constexpr char32_t kReplacement = 0xFFFD;
 constexpr int      kShiftSteps = 4; // the text is drawn at a quarter-pixel pen; its baseline at a whole pixel
 
 const ttffont::Face *FallbackFace(const ttffont::Face &primary, char32_t ch) {
-#ifdef _WIN32
     if (ch >= 0x2E80 && ch <= 0xFFEF) {
         struct SystemFace {
             ttffont::Face face;
@@ -47,7 +46,6 @@ const ttffont::Face *FallbackFace(const ttffont::Face &primary, char32_t ch) {
         static const SystemFace japanese(L"msgothic.ttc");
         return japanese.face.Loaded() ? &japanese.face : nullptr;
     }
-#endif
     const auto *message = dc2::font::FaceOf(dc2::font::Typeface::Message);
     return message != &primary ? message : nullptr;
 }

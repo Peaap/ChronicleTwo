@@ -4,9 +4,6 @@
 #include <string>
 #include <string_view>
 
-#if defined(__APPLE__)
-#include <TargetConditionals.h>
-#endif
 
 #include "gfx/dlss.hpp"
 #include "log/log_config.hpp"
@@ -37,11 +34,7 @@ enum class ConfigRenderThread {
 
 // video.interpolation's default. On iOS each interpolated display frame costs the render thread a full replay
 // through MoltenVK, which cannot keep up in a busy dungeon, so the game presents its logic frames directly by default.
-#if defined(__APPLE__) && TARGET_OS_IPHONE
-inline constexpr bool kConfigInterpolationDefault = false;
-#else
 inline constexpr bool kConfigInterpolationDefault = true;
-#endif
 
 /** Most extra shots game.spheda_handicap adds to a Spheda hole's par. */
 inline constexpr int kSphedaHandicapMax = 5;

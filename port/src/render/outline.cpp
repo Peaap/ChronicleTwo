@@ -279,11 +279,7 @@ constexpr float kOutlineEdgeDepthMargin = 0.98f;
 bool OutlineEdgeDepthTest() {
     static const bool enabled = [] {
         const char *setting = std::getenv("DC2_OUTLINE_EDGE_DEPTH");
-#ifdef __SWITCH__
-        return setting == nullptr || std::string_view(setting) != "0";
-#else
         return setting != nullptr && std::string_view(setting) == "1";
-#endif
     }();
     return enabled;
 }

@@ -21,18 +21,6 @@
 #include <system_error>
 #include <thread>
 
-#ifdef __linux__
-#include <cerrno> // program_invocation_short_name
-#endif
-#ifndef _WIN32
-#include <pthread.h>
-#endif
-#ifdef __APPLE__
-#include <TargetConditionals.h>
-#if TARGET_OS_IPHONE
-#include <sys/qos.h>
-#endif
-#endif
 
 #include "kazarov/log.hpp"
 #include "log/log_internal.hpp"
@@ -188,12 +176,6 @@ protected:
                    std::string_view /*log_level_description*/, std::string_view /*log_level_short_code*/,
                    const std::vector<std::pair<std::string, std::string>> * /*named_args*/,
                    std::string_view log_message, std::string_view /*log_statement*/) final {
-#if defined(__APPLE__) && TARGET_OS_IPHONE
-        // Sinks run on the ct-log thread, which writes in the background: on iOS it takes the utility class the first
-        // time, so the scheduler prefers the efficiency cores for it over the game's and the renderer's cores.
-        static thread_local const bool background = [] { return pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0) == 0; }();
-        (void) background;
-#endif
         Take({.timestamp_ns = log_timestamp,
               .level = PortLevel(log_level),
               .thread = Named(thread_name) ? thread_name : thread_id,
@@ -207,12 +189,7 @@ private:
     // Quill reads no thread names on MinGW and says so in the name. An unnamed Linux thread carries the program's
     // name (cut to the kernel's 15 characters), inherited from the thread that started it, so its id is shown.
     static bool Named(std::string_view thread_name) {
-#ifdef __linux__
-        return !thread_name.empty() && thread_name != "ThreadNameDisabled" &&
-               thread_name != std::string_view(program_invocation_short_name).substr(0, 15);
-#else
         return !thread_name.empty() && thread_name != "ThreadNameDisabled";
-#endif
     }
 };
 
@@ -247,11 +224,7 @@ public:
         if (file != nullptr) {
             return true;
         }
-#ifdef _WIN32
         file = _wfopen(path.c_str(), L"ab");
-#else
-        file = std::fopen(path.c_str(), "ab");
-#endif
         if (file == nullptr) {
             early.clear();
             buffering = false;
@@ -351,11 +324,7 @@ private:
         if (seconds != cached_second) {
             cached_second = seconds;
             std::tm local{};
-#ifdef _WIN32
             localtime_s(&local, &seconds);
-#else
-            localtime_r(&seconds, &local);
-#endif
             char              text[32];
             const std::size_t size = std::strftime(text, sizeof text, "%Y-%m-%d %H:%M:%S", &local);
             cached_time.assign(text, size);
@@ -436,30 +405,6 @@ quill::BackendOptions PortBackendOptions() {
     return options;
 }
 
-#if !defined(_WIN32) && !defined(__SWITCH__)
-/** Whether the parent process restarts the backend after a fork. */
-bool g_restart_after_fork = false;
-
-// A forked child (a test's) has no backend thread, and one stopped mid-wait would leave its condition variable
-// unusable there, hanging the child's exit. So the backend is stopped, its queues drained, before a fork and
-// restarted in the parent after; the child writes its lines directly.
-void InstallForkHandlers() {
-    pthread_atfork(
-        [] {
-            g_restart_after_fork = !log_detail::g_stopped.load(std::memory_order_acquire) &&
-                                   quill::Backend::is_running() && !LogIsBackendThread();
-            if (g_restart_after_fork) {
-                quill::Backend::stop();
-            }
-        },
-        [] {
-            if (g_restart_after_fork) {
-                quill::Backend::start(PortBackendOptions());
-            }
-        },
-        [] { log_detail::g_stopped.store(true, std::memory_order_release); });
-}
-#endif
 
 /**
  * Gives queued records and flush barriers one strictly increasing session clock across threads.
@@ -488,9 +433,6 @@ public:
 
 void Start() {
     quill::Backend::start(PortBackendOptions());
-#if !defined(_WIN32) && !defined(__SWITCH__)
-    InstallForkHandlers();
-#endif
 
     // Quill retains its clock pointer through backend restarts and static destruction.
     static auto *const                   clock = new SessionLogClock;
@@ -810,20 +752,11 @@ std::string_view LogSessionId() {
     static const std::string id = [] {
         const std::time_t now = std::time(nullptr);
         std::tm           local{};
-#ifdef _WIN32
         localtime_s(&local, &now);
-#else
-        localtime_r(&now, &local);
-#endif
         char text[32];
         std::strftime(text, sizeof text, "%Y%m%d-%H%M%S", &local);
-#ifdef __SWITCH__
-        const auto suffix = static_cast<std::uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count());
-        return std::format("{}-{:04x}", text, suffix & 0xffff);
-#else
         std::random_device random;
         return std::format("{}-{:04x}", text, random() & 0xffff);
-#endif
     }();
     return id;
 }

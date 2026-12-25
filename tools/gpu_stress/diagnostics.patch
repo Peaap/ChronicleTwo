@@ -1,6 +1,6 @@
 --- a/tools/kazarov/src/cpp/gfx/renderer.cpp
 +++ b/tools/kazarov/src/cpp/gfx/renderer.cpp
-@@ -2176,8 +2176,202 @@
+@@ -1470,8 +1470,202 @@
      kz::Log(kz::LogLevel::Error, "gfx", message);
  }
 
@@ -203,7 +203,7 @@
          if (optional_ray_gi_setup && RayGiFailure(result) == RayGiFailureAction::Bypass) {
              throw RayGiSetupFailure{result, call};
          }
-@@ -2209,6 +2403,19 @@
+@@ -1503,6 +1697,19 @@
  VKAPI_ATTR VkBool32 VKAPI_CALL DebugCallback(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
                                               VkDebugUtilsMessageTypeFlagsEXT             types,
                                               const VkDebugUtilsMessengerCallbackDataEXT *data, void *) {
@@ -223,7 +223,7 @@
      const auto level = severity == VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT ? kz::LogLevel::Error
                                                                                 : kz::LogLevel::Warning;
      kz::Log(level, "Vulkan validation", data->pMessage);
-@@ -2269,8 +2476,12 @@
+@@ -1563,8 +1770,12 @@
      if (wanted && !validation) {
          Error("validation requested but VK_LAYER_KHRONOS_validation is not installed");
      }
@@ -236,7 +236,7 @@
          extensions.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
      }
 
-@@ -2295,6 +2506,11 @@
+@@ -1584,6 +1795,11 @@
                              VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT |
                              VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT;
      messenger.pfnUserCallback = DebugCallback;
@@ -248,7 +248,7 @@
 
      VkInstanceCreateInfo info = {};
      info.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
-@@ -2313,7 +2529,7 @@
+@@ -1602,7 +1818,7 @@
      }
      Check(created, "vkCreateInstance");
 
@@ -257,7 +257,7 @@
          auto create = reinterpret_cast<PFN_vkCreateDebugUtilsMessengerEXT>(
              vkGetInstanceProcAddr(g.instance, "vkCreateDebugUtilsMessengerEXT"));
          Check(create(g.instance, &messenger, nullptr, &g.messenger), "vkCreateDebugUtilsMessengerEXT");
-@@ -2679,6 +2895,37 @@
+@@ -1968,6 +2184,37 @@
          }
      }
 
@@ -295,9 +295,9 @@
      VkDeviceCreateInfo info = {};
      info.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
      info.pNext = &features;
-@@ -2697,6 +2944,15 @@
-     LoadCoreDeviceCommands(g.device);
- #endif
+@@ -1983,6 +2230,15 @@
+     }
+     Check(created, "vkCreateDevice");
      vkGetDeviceQueue(g.device, g.queue_family, 0, &g.queue);
 +    if (fault.deviceFault)
 +        read_fault = reinterpret_cast<PFN_vkGetDeviceFaultInfoEXT>(vkGetDeviceProcAddr(g.device, "vkGetDeviceFaultInfoEXT"));
@@ -311,7 +311,7 @@
      if (g.dynamic_color_write_mask) {
          g.cmd_set_color_write_mask = reinterpret_cast<PFN_vkCmdSetColorWriteMaskEXT>(
              vkGetDeviceProcAddr(g.device, "vkCmdSetColorWriteMaskEXT"));
-@@ -3881,13 +4137,20 @@
+@@ -3096,13 +3352,20 @@
          NoteFramePhase(&sample, FramePhase::Wait, phase_start, now);
          phase_start = now;
      }
@@ -333,7 +333,7 @@
      if (trace) {
          const auto now = TimingClock::now();
          NoteFramePhase(&sample, FramePhase::Transients, phase_start, now);
-@@ -3913,6 +4176,7 @@
+@@ -3128,6 +3391,7 @@
      if (frame.upload_open) {
          FinishRayShadowUploadTiming(frame.upload_cmd);
          KZ_PROFILE_GPU_END(upload_zone);
@@ -341,7 +341,7 @@
          Check(vkEndCommandBuffer(frame.upload_cmd), "vkEndCommandBuffer");
          frame.upload_open = false;
          commands.push_back({VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO, nullptr, frame.upload_cmd, 0});
-@@ -3947,7 +4211,7 @@
+@@ -3162,7 +3426,7 @@
          auto replay = submit;
          replay.waitSemaphoreInfoCount = 0;
          replay.signalSemaphoreInfoCount = 0;
@@ -350,7 +350,7 @@
          if (g_guarded_samples) {
              ++g_guarded_samples->submit_sequence;
          }
-@@ -3957,7 +4221,14 @@
+@@ -3172,7 +3436,14 @@
          submit.pCommandBufferInfos = &final_info;
      }
      // Partial submission cannot fall back or release resources before the final fence.
@@ -366,7 +366,7 @@
      if (g_guarded_samples) {
          ++g_guarded_samples->submit_sequence;
      }
-@@ -4033,6 +4304,7 @@
+@@ -3248,6 +3519,7 @@
      Frame &frame = CurrentFrame();
      if (!frame.upload_open) {
          BeginCommands(frame.upload_cmd);
@@ -374,7 +374,7 @@
          frame.upload_open = true;
          // Tracy needs a zone's begin and end on one thread; with a render thread the open and the submit can differ.
          if (ActiveRenderThreadMode() == RenderThreadMode::Off) {
-@@ -4102,7 +4374,7 @@
+@@ -3317,7 +3589,7 @@
      submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
      submit.commandBufferInfoCount = 1;
      submit.pCommandBufferInfos = &command;
@@ -383,7 +383,7 @@
      WaitFence(fence, "one-shot submission");
      // Synchronous readback completes earlier submissions; publish their depth answers oldest first.
      for (uint32_t frame_offset = 1; frame_offset <= kFramesInFlight; ++frame_offset) {
-@@ -4503,6 +4775,11 @@
+@@ -3709,6 +3981,11 @@
      for (VkSampler sampler : g.samplers) {
          vkDestroySampler(g.device, sampler, nullptr);
      }
@@ -395,7 +395,7 @@
      ShutdownMemory();
      if (g.surface != VK_NULL_HANDLE) {
          DestroyPresentationSurface();
-@@ -4569,6 +4846,7 @@
+@@ -3769,6 +4046,7 @@
  bool OpenFrame(FrameRole role = FrameRole::Direct) {
      AssertDeviceThread(__func__);
      BeginCommands(CurrentFrame().draw_cmd);
@@ -403,7 +403,7 @@
      OpenGuardedQueries(CurrentFrame().draw_cmd);
      OpenFragmentInvocationQueries(CurrentFrame().draw_cmd);
      OpenTimestamps(CurrentFrame().draw_cmd, role == FrameRole::CanonicalRender);
-@@ -5025,6 +5303,7 @@
+@@ -4206,6 +4484,7 @@
      ReleaseTarget();
      PlotFrameCounters();
      if (canonical) {
@@ -411,7 +411,7 @@
          if (RayGiAutoQualityEnabled() && frame.ray_gi_sample_epoch == 0) {
              g.ray_gi_adaptive.Invalidate();
          }
-@@ -5032,11 +5311,12 @@
+@@ -4213,11 +4492,12 @@
              KZ_PROFILE_GPU_ZONE(cmd, "Kazarov depth queries");
              RecordDepthQueries(cmd);
          }
@@ -425,7 +425,7 @@
              WaitFence(frame.fence, "initial offscreen canonical frame");
              kz::Logf(kz::LogLevel::Debug, "gfx", "initial offscreen canonical frame completed");
          }
-@@ -5061,6 +5341,7 @@
+@@ -4242,6 +4522,7 @@
      if (present && !g.offscreen) {
          PresentImage(frame, cmd, g.display_color);
      } else {
@@ -444,7 +444,10 @@
 
  namespace {
 
-@@ -198,3 +200,9 @@
+@@ -196,6 +198,12 @@
+
+ } // namespace
+
 +Allocation ProbePrivate(const VkMemoryRequirements &req) {
 +    Allocation a{};
 +    a.size = req.size;
@@ -454,7 +457,7 @@
  Allocation AllocateMemory(const VkMemoryRequirements &requirements, VkMemoryPropertyFlags required,
                            VkMemoryPropertyFlags preferred, bool linear, VkImage dedicated_image, bool addressable, bool transient) {
      AssertDeviceThread(__func__);
-@@ -285,6 +293,7 @@
+@@ -298,6 +306,7 @@
          }
          Check(vkBindBufferMemory(g.device, buffer.buffer, buffer.memory.memory, buffer.memory.offset),
                "vkBindBufferMemory");
@@ -462,7 +465,7 @@
      } catch (const RayGiSetupFailure &) {
          DestroyBuffer(buffer);
          throw;
-@@ -295,6 +298,7 @@
+@@ -312,6 +321,7 @@
 
  void DestroyBuffer(Buffer &buffer) {
      if (buffer.buffer != VK_NULL_HANDLE) {
@@ -470,7 +473,7 @@
          vkDestroyBuffer(g.device, buffer.buffer, nullptr);
      }
      FreeMemory(buffer.memory);
-@@ -374,6 +378,7 @@
+@@ -396,6 +406,7 @@
          vkFreeMemory(g.device, memory, nullptr);
          throw;
      }
@@ -480,7 +483,7 @@
                                             "cap {} MiB",
 --- a/tools/kazarov/src/cpp/gfx/resources.cpp
 +++ b/tools/kazarov/src/cpp/gfx/resources.cpp
-@@ -17,6 +17,8 @@
+@@ -18,6 +18,8 @@
  namespace gfx {
 
  namespace detail {
@@ -489,7 +492,8 @@
 
  namespace {
 
-@@ -302,5 +304,11 @@
+@@ -349,6 +351,12 @@
+     const char *setting = std::getenv("KZ_IMAGE_DEDICATED");
      bool        use_dedicated = dedicated.requiresDedicatedAllocation ||
                                  (dedicated.prefersDedicatedAllocation && !(setting && std::strcmp(setting, "0") == 0));
 +    if (std::getenv("CT_STRESS_DEDICATED") && format == kColorFormat && g.frame_serial == 1 &&
@@ -501,7 +505,9 @@
      VkImageViewCreateInfo view = {};
      view.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
      view.image = image.image;
-@@ -310,5 +318,9 @@
+@@ -356,7 +364,11 @@
+     view.format = format;
+     view.subresourceRange = {image.aspect, 0, mips, 0, 1};
      try {
 -        image.memory = AllocateMemory(requirements.memoryRequirements, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 0,
 +        extern Allocation ProbePrivate(const VkMemoryRequirements &);
@@ -512,7 +518,7 @@
                                        false, use_dedicated ? image.image : VK_NULL_HANDLE, false, target_storage);
          Check(vkBindImageMemory(g.device, image.image, image.memory.memory, image.memory.offset), "vkBindImageMemory");
          Check(vkCreateImageView(g.device, &view, nullptr, &image.view), "vkCreateImageView");
-@@ -319,6 +331,13 @@
+@@ -368,6 +380,13 @@
          FreeMemory(image.memory);
          throw;
      }
@@ -526,14 +532,15 @@
      image.alpha_trace_allocation = AttachmentAlphaAllocation();
      return image;
  }
-@@ -325,5 +344,6 @@
+@@ -455,6 +474,7 @@
+ }
 
  void DestroyImage(Image &image) {
 +    if(image.image)NoteResource("free-image",(uint64_t)image.image,(uint64_t)image.memory.memory,image.memory.offset,image.memory.size,image.width,image.height,unsigned(image.format));
      if (image.image != VK_NULL_HANDLE && AttachmentAlphaTraceRecording()) {
          AlphaTraceEvent event;
          event.kind = AlphaTraceKind::Destroy;
-@@ -343,6 +353,7 @@
+@@ -474,6 +494,7 @@
  }
 
  void Transition(VkCommandBuffer cmd, Image &image, const ImageState &to) {
@@ -541,14 +548,15 @@
      ImageState &from = image.state;
      if (from.layout == to.layout && !(from.access & kWriteAccess) && !(to.access & kWriteAccess)) {
          from.stage |= to.stage;
-@@ -1180,5 +1191,6 @@
+@@ -1367,6 +1388,7 @@
+ #endif
          WriteTextureDescriptor(slot, texture.image.view);
          handle = MakeHandle(texture.generation, slot);
 +        NoteResource("texture",(uint64_t)texture.image.image,handle,0,0,texture.image.width,texture.image.height,slot);
      });
      return handle;
  }
-@@ -1242,6 +1254,7 @@
+@@ -1469,6 +1491,7 @@
          }
          WriteTextureDescriptor(slot, texture.image.view);
          handle = MakeHandle(texture.generation, slot);
@@ -556,7 +564,7 @@
      });
      return handle;
  }
-@@ -1383,6 +1396,7 @@
+@@ -1610,6 +1633,7 @@
          region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, mip, 0, 1};
          region.imageOffset = {static_cast<int32_t>(x), static_cast<int32_t>(y), 0};
          region.imageExtent = {w, h, 1};

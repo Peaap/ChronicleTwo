@@ -755,7 +755,6 @@ bool StressReady() {
         if (stress.native_bounds_excursions == 1) {
             stress.first_bounds_excursion_tick = stress.tick;
             stress.first_bounds_valid = StressProjectedBounds(stress.first_bounds_union, stress.first_bounds_frame, false, &stress.first_bounds_slots);
-#ifndef __SWITCH__
             if (const char *directory = std::getenv("DC2_PERF_STRESS_SETUP_CAPTURE"); directory != nullptr && *directory != 0) {
                 // This explicit Windows visual diagnostic can stall the measured preview.
                 gfx::RenderLease          lease;
@@ -768,7 +767,6 @@ bool StressReady() {
                     gfx::WritePng(path, pixels.data(), width, height);
                 }
             }
-#endif
         }
     }
     if (!ready && stress.measuring) {

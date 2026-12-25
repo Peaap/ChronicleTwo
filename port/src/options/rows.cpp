@@ -373,11 +373,6 @@ void TakeFromOthers(Config &config, std::string_view action, const std::vector<s
 // The rows kAppPage leaves out.
 bool PcOnly(std::string_view key) {
     static constexpr std::string_view keys[] = {
-#ifdef __SWITCH__
-        "video.interpolation",
-        "video.aspect",
-        "video.max_fps",
-#endif
         "video.fullscreen",
         "video.width",
         "video.vsync",
@@ -404,13 +399,11 @@ bool PcOnly(std::string_view key) {
 }
 
 std::vector<Page> MakePages() {
-#ifdef _WIN32
 #ifdef KZ_PORT_RASTER_ONLY
     constexpr auto dlss_help = "RTX and restart required. DLAA uses full resolution.";
 #else
     constexpr auto dlss_help = "RTX and restart required. DLAA uses full resolution.\n"
                                "Quality/Balanced/Performance skip GI on outlined actors.";
-#endif
 #endif
     std::vector<Page> pages{
         {.name = "Graphics", .rows = {
@@ -433,9 +426,7 @@ std::vector<Page> MakePages() {
                                 Choice<&Config::shadows>("video.shadows", "Projected shadows", "Toggles the projected shadows in towns and dungeons.", {"Off", "On"}),
                                 Choice<&Config::smooth_scaling>("video.smooth_scaling", "Output scaling filter", "Filters the final image when render and display sizes differ.\nSupersampling always uses the smooth filter.", {"Sharp", "Smooth"}),
                                 Choice<&Config::render_thread>("video.render_thread", "Render thread", "Async queues graphics work separately.\nChanges take effect after restarting the game.", {"Off", "Lockstep", "Async"}),
-#ifdef _WIN32
                                 Choice<&Config::dlss>("video.dlss", "NVIDIA DLSS", dlss_help, {"Off", "Quality", "Balanced", "Performance", "DLAA"}),
-#endif
 #ifndef KZ_PORT_RASTER_ONLY
                                 Choice<&Config::ray_traced_shadows>("video.ray_traced_shadows", "Ray-traced ambient occlusion", "Adds contact darkening in towns and dungeons.\nRequires Vulkan ray queries and a game restart.", {"Off", "On"}),
                                 Choice<&Config::ray_traced_gi>("video.ray_traced_gi", "Ray-traced GI", "Denoised diffuse bounce lighting.\nRequires Vulkan ray queries and a game restart.", {"Off", "Low", "Medium", "High"}),

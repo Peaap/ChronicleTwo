@@ -13,11 +13,7 @@ inline bool Enabled() {
         if (value != nullptr && *value != '\0') {
             return std::string_view(value) == "1";
         }
-#ifdef __SWITCH__
-        return false;
-#else
         return true;
-#endif
     }();
     return enabled;
 }

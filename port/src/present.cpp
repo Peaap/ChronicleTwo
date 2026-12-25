@@ -59,11 +59,7 @@ int               wait_frames = 0;
  * Enables intermediate displays for game frames below the requested presentation cadence.
  */
 bool InterpolateFrame([[maybe_unused]] int frames) {
-#ifdef __SWITCH__
-    return settings.interpolation && frames > 1;
-#else
     return settings.interpolation;
-#endif
 }
 
 enum class EndpointPolicy {
@@ -719,11 +715,7 @@ private:
     static bool Enabled() {
         static const bool enabled = [] {
             const char *setting = std::getenv("DC2_PRESENT_HOLD");
-#ifdef __SWITCH__
-            const bool on = setting == nullptr || std::string_view(setting) != "0";
-#else
             const bool on = setting != nullptr && std::string_view(setting) == "1";
-#endif
             gfx::SetGpuWorkTracking(on);
             return on;
         }();
@@ -1227,10 +1219,6 @@ TickPublication PrepareTick(int start, int frames, bool canonical_endpoint_allow
 
     LogPresentRates(now);
 
-#ifdef __SWITCH__
-    const char *endpoint_override = std::getenv("DC2_SWITCH_CANONICAL_ENDPOINTS");
-    tick.endpoint_enabled = endpoint_override == nullptr || std::string_view(endpoint_override) != "0";
-#endif
     tick.list = mgPortLastListRef();
     tick.previous = mgPortPreviousListRef();
     tick.suppressed_key = MenuMouseReplacedHandKey();

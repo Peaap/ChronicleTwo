@@ -1,16 +1,8 @@
-#ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #define RECT WindowsRect
 #include <windows.h>
 #undef RECT
-#else
-#include <fcntl.h>
-#include <unistd.h>
-#ifdef __linux__
-#include <sys/syscall.h>
-#endif
-#endif
 
 #include <algorithm>
 #include <cerrno>
@@ -256,20 +248,6 @@ SaveSlotState CachedInfo(const fs::path &path, SAVEDATA_INFO &info) {
     return state;
 }
 
-#ifndef _WIN32
-bool SyncDirectory(const fs::path &path) {
-    const int directory = open(path.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-    if (directory < 0) {
-        return false;
-    }
-    int result = {};
-    do {
-        result = fsync(directory);
-    } while (result != 0 && errno == EINTR);
-    const bool synced = result == 0;
-    return close(directory) == 0 && synced;
-}
-#endif
 
 /**
  * A legacy save: a flat image in saves/, or the payload of an entry on a card.
@@ -313,21 +291,9 @@ bool Archive(const LegacySave &legacy) {
         if (!ImportStep(SaveSlotImportStage::BeforeArchive, moved, target)) {
             return false;
         }
-#ifdef _WIN32
         const bool done = MoveFileExW(moved.c_str(), target.c_str(), MOVEFILE_WRITE_THROUGH) != 0;
         const auto error = done ? ERROR_SUCCESS : GetLastError();
         const bool exists = error == ERROR_FILE_EXISTS || error == ERROR_ALREADY_EXISTS;
-#else
-#if defined(__linux__) && defined(SYS_renameat2)
-        const bool done = syscall(SYS_renameat2, AT_FDCWD, moved.c_str(), AT_FDCWD, target.c_str(), 1) == 0;
-#elif defined(__APPLE__)
-        const bool done = renamex_np(moved.c_str(), target.c_str(), RENAME_EXCL) == 0;
-#else
-        errno = ENOSYS;
-        const bool done = false;
-#endif
-        const bool exists = !done && errno == EEXIST;
-#endif
         if (exists) {
             continue;
         }
@@ -335,11 +301,6 @@ bool Archive(const LegacySave &legacy) {
             return false;
         }
         bool synced = ImportStep(SaveSlotImportStage::Archived, moved, target);
-#ifndef _WIN32
-        const bool source_synced = SyncDirectory(moved.parent_path());
-        const bool target_synced = SyncDirectory(group);
-        synced = synced && source_synced && target_synced;
-#endif
         if (!synced) {
             CT_LOG_WARN(Save, "save import: archive moved but directory sync failed: {}", PathsDisplay(target));
         }

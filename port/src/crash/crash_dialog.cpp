@@ -15,9 +15,7 @@
 #include "crash/crash.hpp"
 #include "crash/crash_capture.hpp"
 
-#ifdef _WIN32
 #include <shellapi.h>
-#endif
 
 namespace {
 
@@ -50,7 +48,6 @@ std::string FileUrl(std::string path) {
     return url;
 }
 
-#ifdef _WIN32
 
 /**
  * Identifies a control in the Windows crash dialog.
@@ -199,11 +196,9 @@ private:
 constexpr WORD kButtonClass = 0x0080; /**< Windows button control class. */
 constexpr WORD kStaticClass = 0x0082; /**< Windows static text control class. */
 
-#endif
 
 } // namespace
 
-#ifdef _WIN32
 namespace crash_detail {
 
 void ShowCrashDialog(std::string_view summary, std::string_view bundle_dir, std::string_view report_path) {
@@ -242,7 +237,6 @@ void ShowCrashDialog(std::string_view summary, std::string_view bundle_dir, std:
 }
 
 } // namespace crash_detail
-#endif
 
 void CrashShowLastReportNotice() {
     if (!crash_detail::DialogsAllowed() || !crash_detail::WriterHasBundle()) {

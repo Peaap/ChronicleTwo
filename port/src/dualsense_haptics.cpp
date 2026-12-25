@@ -19,9 +19,6 @@
 #include "platform/game_loop_state.hpp"
 #include "sceneseq.hpp"
 #include "scenesnd.hpp"
-#ifdef SDL_PLATFORM_IOS
-#include "ios/bridge.hpp"
-#endif
 
 namespace {
 
@@ -126,11 +123,7 @@ bool Enabled() {
 } // namespace
 
 bool HapticsActive() {
-#ifdef SDL_PLATFORM_IOS
-    return Enabled() && IosHapticsReady();
-#else
     return Enabled() && ControllerSpeakerOpen() && ControllerHapticsChannels();
-#endif
 }
 
 bool HapticsEffectsActive() {
