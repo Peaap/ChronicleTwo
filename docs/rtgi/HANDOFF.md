@@ -13,7 +13,7 @@ Ray-traced diffuse GI for the Dark Chronicle PC port, on top of the existing Vul
 | Trace | 1 to 3 cosine-weighted diffuse rays per pixel, hit shading mirrors legacy ambient, directional, and the four point-light slots. Up to 8 bounded analytic emitters per scene capture. Optional second bounce on High, default Off. |
 | Denoise | NVIDIA NRD 4.18.0 REBLUR Diffuse at render resolution. Coarse class (map / actor / invalid) in the packed normal's material bits, threshold 0. |
 | Composite | Toon stylization (strength 32%, 3 bands, softness, saturation, tint, cap), composited before `EvaluateStreamline()` and before the HUD. |
-| Settings | PC Settings → Display: Off / Low / Medium / High, plus Auto GI and stylization controls. Per-area overrides in `port/assets/rtgi/areas.json`. |
+| Settings | PC Settings → Display: Off / Low / Medium / High, plus Auto GI and stylization controls. Per-area overrides in `game/assets/rtgi/areas.json`. |
 | Existing AO | The old "Ray-traced shadows" option is really ray-query AO, now on the persistent TLAS and renamed to ambient occlusion. |
 
 Presets:

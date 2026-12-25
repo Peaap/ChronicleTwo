@@ -2,7 +2,7 @@
 
 The data source is --data (a data root holding data.zip, a data.zip, or a directory of scripts such as
 `dc2data export-scripts` writes), else
-DC2_DATA, else port/run, else the per-user data directory. With --check, nothing is written: the exit status is 1
+DC2_DATA, else game/run, else the per-user data directory. With --check, nothing is written: the exit status is 1
 when the checked-in catalog or report differs from what the corpus produces. The exit status is 77 when no game
 data is available, so CTest can skip the check. With --dc2data, a data.zip is read by exporting its scripts to a
 temporary directory through `dc2data export-scripts`.
@@ -34,7 +34,7 @@ def resolve_data(argument: Path | None) -> Path | None:
     candidates = [argument] if argument else []
     if os.environ.get("DC2_DATA"):
         candidates.append(Path(os.environ["DC2_DATA"]))
-    candidates.append(REPO / "port" / "run")
+    candidates.append(REPO / "game" / "run")
     if os.environ.get("LOCALAPPDATA"):
         candidates.append(Path(os.environ["LOCALAPPDATA"]) / "chronicletwo" / "data")
     candidates.append(Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / "chronicletwo" / "data")

@@ -31,8 +31,8 @@ ROOT = Path(__file__).resolve().parents[2]
 PARAMETERS = Path(__file__).resolve().parent / "menu_font.json"
 BOARD_PARAMETERS = Path(__file__).resolve().parent / "board_font.json"
 TITLE_PARAMETERS = Path(__file__).resolve().parent / "title_font.json"
-FONT = ROOT / "port/assets/fonts/ChronicleTwoMenu-Regular.ttf"
-LAYOUT = ROOT / "port/gameplay/menu/1/men0.pac/menu0.cfg.json"  # the English menu's cells
+FONT = ROOT / "game/assets/fonts/ChronicleTwoMenu-Regular.ttf"
+LAYOUT = ROOT / "game/gameplay/menu/1/men0.pac/menu0.cfg.json"  # the English menu's cells
 
 UNIT = 64  # master units a texel
 CELL_W, CELL_H = 112, 24
@@ -72,7 +72,7 @@ SOURCES = {
                  "https://raw.githubusercontent.com/google/fonts/d714b17ce2379f06daf6295617f961df605dccb5/"
                  "ofl/mplus1p/MPLUS1p-Regular.ttf",
                  "2f294ad496432b1608f070d310e3aa2adcf1de4af429f4901df97ec4bd361ed1"),
-    # The port's own message font (Apache License 2.0), read from port/assets/fonts rather than fetched.
+    # The port's own message font (Apache License 2.0), read from game/assets/fonts rather than fetched.
     "chronicletwo_message": ("ChronicleTwoMessage-Regular.ttf", None,
                              "d4b63a196a5eda346cabae7afcba9b6f055db73309ff0d1830a658b182d8a44b"),
 }
@@ -98,7 +98,7 @@ def cached(name):
     """Where source `name` is cached (the port's own fonts are where the port keeps them); it may not be there
     yet."""
     if SOURCES[name][1] is None:
-        return ROOT / "port/assets/fonts" / SOURCES[name][0]
+        return ROOT / "game/assets/fonts" / SOURCES[name][0]
     return Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "chronicletwo" / SOURCES[name][0]
 
 
@@ -157,7 +157,7 @@ def load_parameters(path=PARAMETERS):
 
 def font_path(parameters):
     """Where a font's parameters build it."""
-    return ROOT / "port/assets/fonts" / f"{parameters['family']}-Regular.ttf"
+    return ROOT / "game/assets/fonts" / f"{parameters['family']}-Regular.ttf"
 
 
 def characters(parameters):

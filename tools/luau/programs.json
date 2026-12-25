@@ -4,7 +4,7 @@
  "kinds": {
   "action": {
    "enum": "ACTION_PROG",
-   "header": "port/include/actionchara.hpp",
+   "header": "game/include/actionchara.hpp",
    "programs": [
     {
      "no": 100,
@@ -64,7 +64,7 @@
   },
   "monster": {
    "enum": "MONSTER_PROG",
-   "header": "port/include/monster.hpp",
+   "header": "game/include/monster.hpp",
    "programs": [
     {
      "no": 100,
@@ -142,7 +142,7 @@
   },
   "effect": {
    "enum": "EFFECT_SCRIPT_PROG",
-   "header": "port/include/effscript.hpp",
+   "header": "game/include/effscript.hpp",
    "programs": [
     {
      "no": 100,
@@ -165,7 +165,7 @@
    ],
    "port": {
     "enum": "EffectScriptProgram",
-    "header": "port/include/script/effect_script_runtime.hpp"
+    "header": "game/include/script/effect_script_runtime.hpp"
    }
   },
   "event": {

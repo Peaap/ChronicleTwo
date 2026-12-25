@@ -1,4 +1,4 @@
-"""Python port of the retail script virtual machine, CRunScript, mirroring port/src/script/runscript.cpp opcode by opcode.
+"""Python port of the retail script virtual machine, CRunScript, mirroring game/src/script/runscript.cpp opcode by opcode.
 
 Decoded SB2/STB programs run on a list of tagged slots, with pointers held as slot indices, so the results can be
 compared against the Luau translation of the same scripts.

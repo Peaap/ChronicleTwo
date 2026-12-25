@@ -36,8 +36,8 @@ ctx.c
 # AI
 AGENTS.md
 
-/port/build/
-/port/run/
+/game/build/
+/game/run/
 /data/
 /save/
 

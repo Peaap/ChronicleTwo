@@ -28,7 +28,7 @@ from fontTools.pens.ttGlyphPen import TTGlyphPen
 
 ROOT = Path(__file__).resolve().parents[2]
 PARAMETERS = Path(__file__).resolve().parent / "message_font.json"
-FONT = ROOT / "port/assets/fonts/ChronicleTwoMessage-Regular.ttf"
+FONT = ROOT / "game/assets/fonts/ChronicleTwoMessage-Regular.ttf"
 
 # Kosugi 4.002 by MOTOYA, Apache 2.0, as google/fonts publishes it.
 KOSUGI_URL = "https://raw.githubusercontent.com/google/fonts/9fc4eac722cec1cbb58b3c85c2f687bc39eda180/apache/kosugi/Kosugi-Regular.ttf"

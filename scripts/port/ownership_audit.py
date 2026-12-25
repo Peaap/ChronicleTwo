@@ -90,7 +90,7 @@ def compile_arguments(command: cindex.CompileCommand, source: Path) -> list[str]
 def owned_roots(root: Path, owned_prefixes: tuple[Path, ...]) -> tuple[Path, ...]:
     """Keep the default port roots and separately selected dependency ownership."""
     root = root.resolve()
-    prefixes = [root / "port/src", root / "port/include"]
+    prefixes = [root / "game/src", root / "game/include"]
     for prefix in owned_prefixes:
         selected = (root / prefix).resolve()
         if not selected.is_relative_to(root):
@@ -122,7 +122,7 @@ def translation_units(build: Path, root: Path, owned_prefixes: tuple[Path, ...] 
     """Parse every production command, retaining flag variants and failing on any error."""
     database = cindex.CompilationDatabase.fromDirectory(str(build))
     index = cindex.Index.create()
-    source_root = (root / "port/src").resolve()
+    source_root = (root / "game/src").resolve()
     test_root = source_root / "tests"
     extra_roots = owned_roots(root, owned_prefixes)[2:]
     seen = set()

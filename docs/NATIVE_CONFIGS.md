@@ -1,8 +1,8 @@
 # Native configuration documents
 
-`dc2data gameplay <iso-or-directory> port/gameplay` uses `tools/kazarov/src/rust/configs.rs` to refresh standalone CFG scripts as `.cfg.json` and MAP scripts as `.map.json` in the tracked gameplay folder (for example `menu/cfg7/wepdat.cfg.json`, `map/s/s01/s01.map.json`). PACK names stay directory components; distinct suffixes keep scripts that share a stem with each other or with a texture document apart, and an output collision fails conversion before anything is overwritten. The build packages compact copies under `gameplay/` in a seed `data.zip` beside the executable; only document paths and hashes are compiled. Normal extraction validates and copies those documents into the same `gameplay/` paths in the completed `data.zip` and omits substituted CFG/MAP payloads. Tracked gameplay JSON remains pretty-printed. No runtime catalog is published.
+`dc2data gameplay <iso-or-directory> game/gameplay` uses `tools/kazarov/src/rust/configs.rs` to refresh standalone CFG scripts as `.cfg.json` and MAP scripts as `.map.json` in the tracked gameplay folder (for example `menu/cfg7/wepdat.cfg.json`, `map/s/s01/s01.map.json`). PACK names stay directory components; distinct suffixes keep scripts that share a stem with each other or with a texture document apart, and an output collision fails conversion before anything is overwritten. The build packages compact copies under `gameplay/` in a seed `data.zip` beside the executable; only document paths and hashes are compiled. Normal extraction validates and copies those documents into the same `gameplay/` paths in the completed `data.zip` and omits substituted CFG/MAP payloads. Tracked gameplay JSON remains pretty-printed. No runtime catalog is published.
 
-After extraction completes, `dc2data gameplay-audit <iso-or-directory> port/gameplay` compares the tracked documents with their retail sources. Character profiles and audio gameplay settings use separate documents in the same archive namespace, described in [PORT_CONFIG_FORMAT.md](PORT_CONFIG_FORMAT.md).
+After extraction completes, `dc2data gameplay-audit <iso-or-directory> game/gameplay` compares the tracked documents with their retail sources. Character profiles and audio gameplay settings use separate documents in the same archive namespace, described in [PORT_CONFIG_FORMAT.md](PORT_CONFIG_FORMAT.md).
 
 Each document is a **native semantic document**: a JSON object with `"schema_version": 2`, a `"kind"` naming its family, and typed, named fields. It never contains a command list. The port parses each kind into typed C++ structures and fills the game's structures with the effects the retail tag callbacks had; the configuration command replay (`RunNativeConfig`, typed `SPI_STACK` sessions inside `CScriptInterpreter`) no longer exists.
 
@@ -21,22 +21,22 @@ BIN (`"BIN"`-prefixed) configuration scripts have no named commands; none surviv
 
 ## How the port reads a document
 
-`port/src/platform/native_config.hpp` reads documents through datapack priority: `Read<T>(relative, kind, parse)`, `ReadGame<T>(game_path, ...)` (current-directory rules and `host:` save-directory files) and `ReadBuffer<T>(buffer, ...)` (the file a retail `LoadFile2`/`GetPackFile` buffer was read from). Each candidate, highest priority first, must have `schema_version` 2 and the requested `kind`, and its typed parse must succeed; otherwise one `config: <path>: <reason>` diagnostic is printed and the next candidate is tried. A command-list document from an older converter is refused this way. Parsed JSON is cached per datapack entry. Paths cannot leave the converted-data root.
+`game/src/platform/native_config.hpp` reads documents through datapack priority: `Read<T>(relative, kind, parse)`, `ReadGame<T>(game_path, ...)` (current-directory rules and `host:` save-directory files) and `ReadBuffer<T>(buffer, ...)` (the file a retail `LoadFile2`/`GetPackFile` buffer was read from). Each candidate, highest priority first, must have `schema_version` 2 and the requested `kind`, and its typed parse must succeed; otherwise one `config: <path>: <reason>` diagnostic is printed and the next candidate is tried. A command-list document from an older converter is refused this way. Parsed JSON is cached per datapack entry. Paths cannot leave the converted-data root.
 
-Each family's loader replaces the retail loader with `PORT_OVERRIDE` in the `port/src` file mirroring its unit, or, where the retail loader does other work around its script run, `scripts/port/unit_copy.py`'s `CONFIG_SEAMS` replaces only the interpreter run in the unit's native copy with a call to the port (`CMapSky`'s `LoadSkyPack`, `CEditMap::LoadEditInfo`, `CDynamicAnime::Load`). File statics the loaders need are given link names by `port/include/stubs/<unit>.hpp`; record types local to a unit are reached from `port/src/<unit>_config_bridge.inc`, which `unit_copy.py` appends to the unit's copy. The loaders reproduce retail's allocations (same memory, same block counts), cursors, "current entry" state and quirks, and skip entries where retail would write out of range.
+Each family's loader replaces the retail loader with `PORT_OVERRIDE` in the `game/src` file mirroring its unit, or, where the retail loader does other work around its script run, `scripts/port/unit_copy.py`'s `CONFIG_SEAMS` replaces only the interpreter run in the unit's native copy with a call to the port (`CMapSky`'s `LoadSkyPack`, `CEditMap::LoadEditInfo`, `CDynamicAnime::Load`). File statics the loaders need are given link names by `game/include/stubs/<unit>.hpp`; record types local to a unit are reached from `game/src/<unit>_config_bridge.inc`, which `unit_copy.py` appends to the unit's copy. The loaders reproduce retail's allocations (same memory, same block counts), cursors, "current entry" state and quirks, and skip entries where retail would write out of range.
 
 Text scripts that are not configurations keep the retail interpreter: inventory `.lst` tables, `neta2.lst`, `map/map.lst`, georama `.gpi` files, dungeon `flrtitle<n>.txt`, `.em` map effects, `event/view_pal.txt` and event `.stb` scripts.
 
-**Character resources.** The cloth (`dynmc_tag`) and effect (`effm_tag`) scripts that a character's `.game.json` embeds stay ordered typed command lists, run by `port/src/command_replay.cpp` through those scripts' retail tag tables (with retail's slot inheritance and the script guards). They are part of the character model format, produced by the model converter, not configuration documents; making them semantic is a separate change to the model format.
+**Character resources.** The cloth (`dynmc_tag`) and effect (`effm_tag`) scripts that a character's `.game.json` embeds stay ordered typed command lists, run by `game/src/command_replay.cpp` through those scripts' retail tag tables (with retail's slot inheritance and the script guards). They are part of the character model format, produced by the model converter, not configuration documents; making them semantic is a separate change to the model format.
 
 ## Families
 
 | kind | retail files | consumer (port override) | converter |
 |---|---|---|---|
-| `scene_map` | `map/**/<map>.map` | `CMapInfo::LoadMapInfo`, `AddMapInfo` (`port/src/mapinfo.cpp`), `CMap::LoadMapFile` (`port/src/mapload.cpp`) | `map.rs` |
-| `model_list` | `**/*.pcp/info.cfg` | `CMdsList::LoadPCPFile` (`port/src/mdslist.cpp`) | `map.rs` |
-| `sky` | `**/*.sky/info.cfg`, `*.skyb/info.cfg`, `map/s/s55/s55/info.cfg` | `LoadSkyPack` seam (`port/src/mapsky.cpp`) | `map.rs` |
-| `scene_config` | `map/**/<map>.cfg` | `CMap::LoadCfgFile` (`port/src/mapload.cpp`), `CEditMap::LoadEditInfo` seam (`port/src/editmap.cpp`) | `scene.rs` |
+| `scene_map` | `map/**/<map>.map` | `CMapInfo::LoadMapInfo`, `AddMapInfo` (`game/src/mapinfo.cpp`), `CMap::LoadMapFile` (`game/src/mapload.cpp`) | `map.rs` |
+| `model_list` | `**/*.pcp/info.cfg` | `CMdsList::LoadPCPFile` (`game/src/mdslist.cpp`) | `map.rs` |
+| `sky` | `**/*.sky/info.cfg`, `*.skyb/info.cfg`, `map/s/s55/s55/info.cfg` | `LoadSkyPack` seam (`game/src/mapsky.cpp`) | `map.rs` |
+| `scene_config` | `map/**/<map>.cfg` | `CMap::LoadCfgFile` (`game/src/mapload.cpp`), `CEditMap::LoadEditInfo` seam (`game/src/editmap.cpp`) | `scene.rs` |
 | `dungeon_rooms`, `monster_floors`, `treasure_boxes`, `monster_names`, `dungeon_map`, `dungeon_floors` | `dungeon/cfg_file/*`, `menu/dngmap/*` | `automap.cpp`, `dng_event.cpp`, `monster.cpp`, `dngfloor.cpp` | `dungeon.rs` |
 | `party_characters`, `villager_places`, `villager_schedule` | `npc?.cfg`, `place.cfg`, `npc_place*.cfg` | `npccfg.cpp`, `vlgr_info.cpp` | `villagers.rs` |
 | `game_setup`, `map_names`, `movie_list` | `game.cfg`, `dbg/*`, `map/map?.cfg`, `mv.cfg` | `config_loaders.cpp`, `mapselect.cpp`, `movieviewlp.cpp` | `game.rs` |
@@ -98,7 +98,7 @@ Converter module: `tools/kazarov/src/rust/configs_native/dungeon.rs`. Every docu
 ### `dungeon_rooms`
 
 - Files: `dungeon/cfg_file/d??f??.cfg.json`, `dungeon/cfg_file/_d??f??.cfg.json`, `dungeon/cfg_file/mstage?.cfg.json` (24).
-- Consumer: `PORT_OVERRIDE CAutoMapGen::SetupRoomInfo(char*,int,mgCMemory*)` in `port/src/automap.cpp`
+- Consumer: `PORT_OVERRIDE CAutoMapGen::SetupRoomInfo(char*,int,mgCMemory*)` in `game/src/automap.cpp`
   (retail tag table `tag`, automap.cpp; called from dng_event.cpp with the buffer `LoadFile` filled).
 - Fields:
   - `cell_w`, `cell_d` (float, optional, together): `GRID_SIZE`; set `CAutoMapGen::cell_w/cell_d`. Absent (e.g. d02f01) leaves them unchanged.
@@ -122,7 +122,7 @@ Converter module: `tools/kazarov/src/rust/configs_native/dungeon.rs`. Every docu
 ### `monster_floors`
 
 - Files: `dungeon/cfg_file/mos_place?.cfg.json` (7).
-- Consumer: `PORT_OVERRIDE CreatMonsterFloorInfo(char*,int)` in `port/src/dng_event.cpp` (retail `tag2`;
+- Consumer: `PORT_OVERRIDE CreatMonsterFloorInfo(char*,int)` in `game/src/dng_event.cpp` (retail `tag2`;
   called from the port's `LoadMonsterFile()` with the `BuffReadData` buffer).
 - Fields: `floors[]`, one per `FLS … FLE` block: `floor` (int, `FLS` operand 0) and `monsters[]` of
   `{monster_id, param}` (int; the `FL` pairs of the block, concatenated).
@@ -138,7 +138,7 @@ Converter module: `tools/kazarov/src/rust/configs_native/dungeon.rs`. Every docu
 
 - Files: `dungeon/cfg_file/tbox_d0?.cfg.json` (8).
 - Consumer: `PORT_OVERRIDE CreatTresuarBoxInfo(TRESURE_BOX_FLOOR_INFO*,char*,int)` in
-  `port/src/dng_event.cpp` (retail `tag__5`; called from dng_event.cpp and dngmenu.cpp with a
+  `game/src/dng_event.cpp` (retail `tag__5`; called from dng_event.cpp and dngmenu.cpp with a
   `LoadFile`/`LoadFile2` buffer). Replaces the former port overrides of `_GROUP`, `_ITEM`, `_FLOOR`.
 - Fields:
   - `groups[]`: `{group_id, item_num, items[]}`; `item_num` is the count the script states (stored as
@@ -157,7 +157,7 @@ Converter module: `tools/kazarov/src/rust/configs_native/dungeon.rs`. Every docu
 ### `monster_names`
 
 - Files: `dungeon/cfg_file/mosdata?.cfg.json` (7).
-- Consumer: `PORT_OVERRIDE LoadMonsterLanguage(int)` in `port/src/monster.cpp` (reads
+- Consumer: `PORT_OVERRIDE LoadMonsterLanguage(int)` in `game/src/monster.cpp` (reads
   `dungeon/cfg_file/mosdata<language>.cfg.json` by name; retail `mos_data_anlyze_tag`).
 - Fields: `names[]` of `{id, name}`; `name` is game text (null for an unreadable operand).
 - Loader rules: `GetMonsterTable(id)` must exist; the name is run through `ConvertFontCode` when
@@ -171,7 +171,7 @@ Converter module: `tools/kazarov/src/rust/configs_native/dungeon.rs`. Every docu
   `menu/<lang>/dmap?.pac/dmap?.cfg.json` (42), byte-identical copies inside the tree-map menu packs that
   no game code reads (dngmenu only takes `dtmap_com.cfg`, `dmap?.img`, `systree.mes` from the pack).
 - Consumer: `PORT_OVERRIDE CDngFloorManager::LoadDataTable(int,mgCMemory*)` and `AnalyzeFile(char*,int,mgCMemory*)`
-  in `port/src/dngfloor.cpp` (retail `tree_map_tag`).
+  in `game/src/dngfloor.cpp` (retail `tree_map_tag`).
 - Fields:
   - `glid_w`, `glid_h` (int): `TREE_INFO` operands 0-1 → `glid_w`, `glid_h`; operand 2 (cell count) is
     the length of `cells` (a mismatch fails conversion).
@@ -213,7 +213,7 @@ Converter module: `tools/kazarov/src/rust/configs_native/dungeon.rs`. Every docu
 Not a CFG and not converted: `LoadDataTable` still reads it into a 0xA000 scratch with `LoadFileMenu`
 and `AnalyzeFile` runs it through `CScriptInterpreter` with retail's `tree_map_tag` (only `RI_TITLE`
 occurs), exposed with `tree_dngmap`, `tree_spi_stack` and `offsetTable_911` by
-`port/include/stubs/dngfloor.hpp`. `AnalyzeFile` takes the native path only for a buffer whose source
+`game/include/stubs/dngfloor.hpp`. `AnalyzeFile` takes the native path only for a buffer whose source
 is a `.json` `dmap*`/`dflr*` file.
 
 ### Corpus results
@@ -224,9 +224,9 @@ treasure_boxes 8, monster_names 7, dungeon_map 49 (7 + 42 pack copies), dungeon_
 
 ## Party characters and villagers
 
-Converter module: `tools/kazarov/src/rust/configs_native/villagers.rs`. Runtime: `port/src/npccfg.cpp`
-(`LoadNPCCfg` override) and `port/src/vlgr_info.cpp` (`LoadGameInfo` override), with the unit statics exposed by
-`port/include/stubs/npccfg.hpp` and `port/include/stubs/vlgr_info.hpp`. The `npccfg_config_bridge.inc` and
+Converter module: `tools/kazarov/src/rust/configs_native/villagers.rs`. Runtime: `game/src/npccfg.cpp`
+(`LoadNPCCfg` override) and `game/src/vlgr_info.cpp` (`LoadGameInfo` override), with the unit statics exposed by
+`game/include/stubs/npccfg.hpp` and `game/include/stubs/vlgr_info.hpp`. The `npccfg_config_bridge.inc` and
 `vlgr_info_config_bridge.inc` bridges are no longer used.
 
 All three families claim top-level scripts only (an alias without a directory).
@@ -355,7 +355,7 @@ Rules:
 
 Converter: `configs_native/items.rs`. Consumers: `LoadGameDataAnalyze(char *name)` (reads `menu/cfg7/<name>`, called by
 retail `CGameData::LoadData` for comdat, wepdat, itemdat, atdat, robodat, fishdat, grddat in that order) and
-`CGameData::LoadItemSystemMes(int language)` (`menu/cfg7/comdatmes<language>.cfg.json`). Overrides: `port/src/gamedata.cpp`.
+`CGameData::LoadItemSystemMes(int language)` (`menu/cfg7/comdatmes<language>.cfg.json`). Overrides: `game/src/gamedata.cpp`.
 cfg5/cfg6 are unread duplicates converted with the same kinds. `commentmes.cfg` (MES_COM) is in `UNUSED_RETAIL`.
 
 Retail runs every table through one tag table (`gamedata_tag`); the converter gives each file one kind by name and fails
@@ -363,7 +363,7 @@ on any command of another table. `LoadGameDataAnalyze` accepts any item table ki
 retail file name does not fix the kind. Every `count` is the operand of the table's init command, which retail stores
 as the table's loaded count independently of the rows. `CGameData::LoadData` stays retail: it resets the common
 cursor/lookup itself and recomputes `common_num`/`max_item_no` from the lookup the loader fills (the statics are
-reached through `port/include/stubs/gamedata.hpp`).
+reached through `game/include/stubs/gamedata.hpp`).
 
 | kind | files | body |
 |---|---|---|
@@ -383,13 +383,13 @@ their record by item number through the `CGameData` getters (so `comdat` must lo
 consecutive records through `SpiWeaponPt`/`SpiAttach`. Names: languages 2..5 run `ConvertFontCode` (scratch sized to
 the text, no 0x100 limit), others copy as is; a null name stores null (languages 2..5: an empty string, as the port's
 `ConvertFontCode` leaves the zeroed scratch); items without common data are skipped. Port guards (same as
-`port/src/gamedata_tables.cpp`): COM rows past the 432-entry table are dropped, item numbers outside the 0x200 lookup
+`game/src/gamedata_tables.cpp`): COM rows past the 432-entry table are dropped, item numbers outside the 0x200 lookup
 are not indexed, the weapon/attachment cursors become null at their tables' ends; `file_name` must fit 16 bytes (the
 document is refused otherwise). Documents of any size load.
 
 ## `game_setup` (`game.cfg.json`, `dbg/*.cfg.json`, `host:` files)
 
-Converter: `configs_native/game.rs`. Consumer: `LoadGameConfig(char *path)` (`port/src/config_loaders.cpp`). `path ==
+Converter: `configs_native/game.rs`. Consumer: `LoadGameConfig(char *path)` (`game/src/config_loaders.cpp`). `path ==
 nullptr` clears the current directory, reads the optional root `game.cfg.json` (silently skipped when absent), and clears
 the directory again; a named path is read through `native_config::ReadGame` (current directory and `host:` save files).
 
@@ -410,8 +410,8 @@ or more operands are a conversion error. Ignored: `ET_N_ITEM` (misspelt GET_N_IT
 
 ## `map_names` (`map/map<language>.cfg.json`)
 
-Converter: `configs_native/game.rs`. Consumer: `LoadMapName(int language, u_long128 *)` (`port/src/mapselect.cpp`,
-statics through `port/include/stubs/mapselect.hpp`). Body: `count` (MAP_NAME_NUM), `maps[]`: `name, title, add_path`
+Converter: `configs_native/game.rs`. Consumer: `LoadMapName(int language, u_long128 *)` (`game/src/mapselect.cpp`,
+statics through `game/include/stubs/mapselect.hpp`). Body: `count` (MAP_NAME_NUM), `maps[]`: `name, title, add_path`
 (strings as written, `""` kept; empty or null stores NULL), `type, sel_type, snd_data_id?` (absent → -1),
 `area_no?` (absent → 0). The loader lays the table (count + 1 cleared entries) and the strings out in `MapNameBuff`
 exactly as retail, including the final `pMapNameBuff` advance. Refused (next candidate / nothing loaded): a negative
@@ -421,16 +421,16 @@ count, more rows than count + 1, or a table plus strings exceeding `MapNameBuff`
 ## `movie_list` (`mv.cfg.json`)
 
 Converter: `configs_native/game.rs`. Consumer: `MovieViewInit` via `PortInitializeMovieViewer`
-(`port/src/movieviewlp_config_bridge.inc`), which takes the typed movies from `PortReadMovieList`
-(`port/src/movieviewlp.cpp`, declared with `PortMovieEntry` in `port/src/config_bridges.hpp`). Body: `movies[]`:
+(`game/src/movieviewlp_config_bridge.inc`), which takes the typed movies from `PortReadMovieList`
+(`game/src/movieviewlp.cpp`, declared with `PortMovieEntry` in `game/src/config_bridges.hpp`). Body: `movies[]`:
 `title, file` (string or null), `bgm?` (absent → -1). Each movie is copied into the 64-entry list with `mgCopyString`
 from the viewer's stack; entries past 64 are dropped (retail would write past the list).
 
 ## Menu screens: `menu_layout` and `menu_commands`
 
-Converter: `tools/kazarov/src/rust/configs_native/menu.rs`. Runtime: `port/src/menucommon.cpp`
+Converter: `tools/kazarov/src/rust/configs_native/menu.rs`. Runtime: `game/src/menucommon.cpp`
 (`PORT_OVERRIDE MenuDataAnalyze`, `PORT_OVERRIDE MenuCommandAnalyze`). The layout script's cursors and
-"current" pointers are the retail file statics of menucommon.cpp, exposed by `port/include/stubs/menucommon.hpp`.
+"current" pointers are the retail file statics of menucommon.cpp, exposed by `game/include/stubs/menucommon.hpp`.
 That way state carries from one script to the next as it does in retail (for example `menu0.cfg` then `geo.cfg`).
 
 Routing applies to `menu/<digits>/<pack>.pac/<leaf>`:

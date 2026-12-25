@@ -1,5 +1,7 @@
-param([string]$Window, [switch]$ShowFps, [switch]$FirstDungeon, [switch]$RasterOnly, [switch]$WindowsBuild)
+param([string]$Window, [switch]$ShowFps, [switch]$FirstDungeon, [switch]$RasterOnly, [switch]$WindowsBuild, [switch]$EnableRayTracing)
 $ErrorActionPreference = 'Stop'
+if ($RasterOnly -and $EnableRayTracing) { throw 'Conflicting renderer selections' }
+$RasterOnly = !$EnableRayTracing
 $sourceRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
 $workRoot = Split-Path -Parent $sourceRoot
 if ($RasterOnly -and $FirstDungeon) { throw 'Choose either the raster build or the first dungeon trial.' }

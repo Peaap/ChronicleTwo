@@ -7,7 +7,7 @@ param([string]$Data = '', [Parameter(ValueFromRemainingArguments)] [string[]]$Re
 $ErrorActionPreference = 'Stop'
 
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
-if (!$Data) { $Data = Join-Path $root 'port/run/data' }
+if (!$Data) { $Data = Join-Path $root 'game/run/data' }
 if (!$Replays) {
     $Replays = @('dungeon-weapon-swap', 'jump-dungeon-menu-item', 'jump-dungeon-menu-character', 'jump-dungeon-item-gun',
                  'jump-town-menu-item', 'jump-town-menu-character', 'jump-town-item-weapon', 'area-town-character')
@@ -15,7 +15,7 @@ if (!$Replays) {
 
 & (Join-Path $root 'build.bat') windows-x64-asan
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
-$build = Join-Path $root 'port/build/windows-x64-asan'
+$build = Join-Path $root 'game/build/windows-x64-asan'
 # The sanitizer runtime DLL ships with the compiler rather than beside the game.
 $llvm = Get-ChildItem -LiteralPath (Join-Path $root '.kazarov/windows/deps/llvm') -Directory | Select-Object -First 1
 $env:PATH = "$(Join-Path $llvm.FullName 'bin');$env:PATH"

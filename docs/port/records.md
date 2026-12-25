@@ -4,10 +4,10 @@
 
 Done (stream `records`, branch `s/records`):
 
-- 57 records carry `PORT_RECORD_ASSERT(sizeof(T) == N)` beside their `STATIC_ASSERT`; all hold on PC, and `scripts/port/records.py --build port/build/pc --require-clang` (ctest `Records.Check`) proves sizes and the absence of pointer, `uptr`/`sptr` and vtable members.
+- 57 records carry `PORT_RECORD_ASSERT(sizeof(T) == N)` beside their `STATIC_ASSERT`; all hold on PC, and `scripts/port/records.py --build game/build/pc --require-clang` (ctest `Records.Check`) proves sizes and the absence of pointer, `uptr`/`sptr` and vtable members.
 - `funcdata::name` is `u32`: it is zero in every disc script and retail never resolves it, and as `char *` it moved `local`/`arg` to 16/20 on PC. This is the one pointer-typed declaration changed, a documented exception to the rule that pointer-typed declarations never change, approved because the field is a 32-bit word on the disc that is always 0 and never resolved.
-- `CVillagerMngr::GetAppearVlgr` (port/src/villagermngr.cpp) indexes `place[alternative][time]` and the output arrays; retail's 4-byte strides are kept in ps2/src because the index form changed MWCC's code.
-- `_GET_INDEXOBJ_SIZE` (port/src/runscript_opcodes.cpp) indexes `entry_object`; retail sums the address into an `int`.
+- `CVillagerMngr::GetAppearVlgr` (game/src/villagermngr.cpp) indexes `place[alternative][time]` and the output arrays; retail's 4-byte strides are kept in ps2/src because the index form changed MWCC's code.
+- `_GET_INDEXOBJ_SIZE` (game/src/runscript_opcodes.cpp) indexes `entry_object`; retail sums the address into an `int`.
 - `SetEffectScript` (ps2/src/effscript.cpp) sizes its call data by `sizeof(RS_CALLDATA) * 2 / 16`, byte-identical on the PS2.
 - memcard.cpp sizes the save, album and omake images by sizeof; `runscript.cpp`'s stack dump prints strings through `val.s`.
 - The 535 runtime structs were rechecked through their 407 cast sites: no new records.
@@ -18,7 +18,7 @@ Left:
 - Save images are host layout on PC; `USER_PICTURE_INFO::image` comes back from the card stale until `CInventUserData::ResetAddress` (`ps2/src/inventmn.cpp:843`, called at 6227 and 7079) runs. A reader before menu init would see a stale host address; none was found.
 - `mgCVisualFixMDT::DataAssignMDT` (`ps2/src/mg_visual.cpp:610`) stores an address in `mgCFace::packet_tag_word` (`u_int`), a runtime packet field for the mesh owner.
 
-Verify: `./build.sh ps2-pal` then `verify.py -c` (SCES_511.90: OK); Linux gate; `kazarov shell python3 scripts/port/records.py --build port/build/pc --require-clang`; `ctest -R 'Records|Truncations|Uptr'`.
+Verify: `./build.sh ps2-pal` then `verify.py -c` (SCES_511.90: OK); Linux gate; `kazarov shell python3 scripts/port/records.py --build game/build/pc --require-clang`; `ctest -R 'Records|Truncations|Uptr'`.
 
 A record is a struct whose instances are read from a file in place (disc file, pack entry, memory-card image). Its layout is the disc's on every host, and its pointer-sized fields stay the 32-bit offsets retail wrote: never `uptr`, never a pointer. Each record carries `PORT_RECORD_ASSERT(sizeof(T) == N)` beside its PS2 `STATIC_ASSERT`: a `static_assert` on PC, nothing on PS2. Offsets are resolved on access (`(u_char *) header + header->x_ofs`) or decoded into a host table by the unit's port file.
 
@@ -103,7 +103,7 @@ This inventory was made by stream `uptr` and completed by stream `records`. `scr
 
 ## Notes per format
 
-- `DATA_HEADER`: PS2 only (see its row). `records.py` fails if any ps2/src or port/src file other than `ps2/src/dataread.cpp` names it, or if `InitCDFile`, `SearchFile`, `LoadFileBG`, `LoadFile2` or `CDRead` is linked and not overridden.
+- `DATA_HEADER`: PS2 only (see its row). `records.py` fails if any ps2/src or game/src file other than `ps2/src/dataread.cpp` names it, or if `InitCDFile`, `SearchFile`, `LoadFileBG`, `LoadFile2` or `CDRead` is linked and not overridden.
 - `funcdata`: retail declares `name` as `char *`; every `SB2` script under `data/` (dungeon/act_script/*.stb and the rest) stores 0 there and retail never fixes it up, so the field is a 32-bit word. The error messages in `runscript.cpp` print it through `(char *) (uptr)`, as retail did.
 - `RS_CALLDATA` (runtime): `SetEffectScript` allocates `sizeof(RS_CALLDATA) * 2 / 16` quadwords, which is retail's one quadword on the PS2 and the three that two 24-byte frames fill on PC.
 - Save images (`host image`): the album's check-digit run is `sizeof(USER_PICTURE_INFO) * INVENT_ALBUM_PHOTO_NUM` and the save's half check digit `sizeof(CSaveData) / 2`, so on PC they cover the host arrays and no longer land inside `photo[]`. PS2 card images do not load on PC (the short-read check in `LoadFromMc` rejects them), and PC card files do not load on the PS2.

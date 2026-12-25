@@ -1,7 +1,9 @@
 param([ValidateRange(1, 32)][int]$Jobs = 12,
       [string[]]$Targets = @('darkchronicle'),
-      [switch]$Tests, [switch]$RasterOnly, [switch]$WindowsBuild, [switch]$Fresh)
+      [switch]$Tests, [switch]$RasterOnly, [switch]$WindowsBuild, [switch]$Fresh, [switch]$EnableRayTracing)
 $ErrorActionPreference = 'Stop'
+if ($RasterOnly -and $EnableRayTracing) { throw 'Conflicting renderer selections' }
+$RasterOnly = !$EnableRayTracing
 $sourceRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
 $workRoot = Split-Path -Parent $sourceRoot
 if ($Tests) {

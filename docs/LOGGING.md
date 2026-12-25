@@ -1,7 +1,7 @@
 # Logging
 
-The port logs through `port/src/log/log.hpp`, a thin layer over [Quill](https://github.com/odygrd/quill) v13.1.0
-(`port/cmake/logging.cmake`). A `CT_LOG_*` call copies its arguments into the calling thread's queue and returns;
+The port logs through `game/src/log/log.hpp`, a thin layer over [Quill](https://github.com/odygrd/quill) v13.1.0
+(`game/cmake/logging.cmake`). A `CT_LOG_*` call copies its arguments into the calling thread's queue and returns;
 one backend thread, `ct-log`, formats every line and writes it to stderr and to the session's log file. Nothing is
 formatted on the game thread or the audio callback.
 
@@ -90,8 +90,8 @@ A normal exit ends with `main: exit 0`.
 
 ## The game's printf
 
-`port/include/ps2_printf.hpp`, force-included through `port.h` into `ct_ps2`'s units only (`CT_PS2_UNIT`), maps
-`printf(...)` to `CtPs2Printf` (`port/src/log/ps2_printf.cpp`). It formats as `printf` does, writes the text to
+`game/include/ps2_printf.hpp`, force-included through `port.h` into `ct_ps2`'s units only (`CT_PS2_UNIT`), maps
+`printf(...)` to `CtPs2Printf` (`game/src/log/ps2_printf.cpp`). It formats as `printf` does, writes the text to
 stdout as before when `log.console` is on, and logs each completed line under `ps2` at `debug`; a partial line waits
 for its newline (or for `LogShutdown`). The host's `<cstdio>` is read before the macro is defined, so its
 declarations keep their names.
@@ -118,7 +118,7 @@ declarations keep their names.
 
 ## Tests
 
-`port/src/tests/log_test.cpp` covers levels and category overrides, precedence, delivery from several threads,
+`game/src/tests/log_test.cpp` covers levels and category overrides, precedence, delivery from several threads,
 console text, rate limits, the printf line joining, Kazarov lines, retention, the file format and the `log` config
 keys. Code that captures stderr around a call that logs uses `CaptureLoggedStderr`/`GetLoggedStderr`
-(`port/src/tests/log_capture.hpp`), which flush the logger at both ends.
+(`game/src/tests/log_capture.hpp`), which flush the logger at both ends.

@@ -55,7 +55,7 @@ Status: M0-M6 are complete on branch `luau/work`, rebased onto the flattened por
 - **References read as values.** The 2026-10-24 decision is implemented: the variable's value is passed. This cleared `GeoramaFunc` and the CopyVector, GetEventInfo, SetStatus, CheckPause and SetPos fallbacks (80 of the 89 M3 scripts).
 - **GetTboxParam (59 scripts).** These now transpile. An unknown read interpretation is discarded when the destination's tags at the call hold no unknown (`emit._typing`).
 - **M5, first step.** Empty `if at == n then end` prologues and empty chunk bodies are no longer emitted.
-- **Palm Brinks sweep.** `tools/input/sweep-palmbrinks.input` is re-timed through the chase after the prologue (comment at frame 35770). The earlier drift came from the changed title and costume menus, not from a later "Push START". Both VMs match at frames 25500, 26720, 27100, 30000, 44100, 52000 and 59300 (`port/build/luau-replays/pb/cmp.sh`). Later chapters' story events need a new recording.
+- **Palm Brinks sweep.** `tools/input/sweep-palmbrinks.input` is re-timed through the chase after the prologue (comment at frame 35770). The earlier drift came from the changed title and costume menus, not from a later "Push START". Both VMs match at frames 25500, 26720, 27100, 30000, 44100, 52000 and 59300 (`game/build/luau-replays/pb/cmp.sh`). Later chapters' story events need a new recording.
 
 ### Results (2026-10-30)
 
@@ -96,7 +96,7 @@ The string/number cases are scripts that pass an address the interpreter reads a
 - **Runtime (done).** This covers:
   - the `event` and `event_arg` kinds;
   - skip mode (`vmhost.skipping` and `vmhost.skip_end`, `CRunScript::skip`);
-  - argument scripts, read as data tables by a `PORT_OVERRIDE` of `CEventScriptArg::BuildArgData` (`port/src/event_func.cpp`).
+  - argument scripts, read as data tables by a `PORT_OVERRIDE` of `CEventScriptArg::BuildArgData` (`game/src/event_func.cpp`).
 
   Details are in "M4 runtime (2026-10-24)" below.
 - **Re-entry (done).** Skip mode can stop where no wait is. Each such point gets an entry resume point (`at = n`, `vm.entry(n)`):
@@ -104,7 +104,7 @@ The string/number cases are scripts that pass an address the interpreter reads a
   - the point after a skip end where a skip requested again runs code that matters. That code runs in layout order up to the next skip end, or on through `RET` into the callers, and it stores, prints or calls a function that suspends.
 
   When the script is resumed normally inside an entered call, the chunk hands back the rest of the structured body (`vm.continue_with`), and `vm.section` and `vm.guard` run it as their new body. `docs/PORT_LUAU.md` "Skip mode" ("Entries") has the contract. The planner is `stb2luau/skip.py` (`plan` repeats `_plan_once` until no new entry is found; `_repeat_entries`, `_linear_acts`).
-- **Transpiler output.** It is in `port/src/luau/{map,event,dungeon}` and `lib/event`. The 120 refused event scripts stay on the interpreter (`tools/luau/fallback.json`, 209 entries in all with the 89 M3 ones). The refusal reasons for the 120:
+- **Transpiler output.** It is in `game/src/luau/{map,event,dungeon}` and `lib/event`. The 120 refused event scripts stay on the interpreter (`tools/luau/fallback.json`, 209 entries in all with the 89 M3 ones). The refusal reasons for the 120:
   - 59: `GetTboxParam` reads its argument both as an unknown and as an int (through shared helpers);
   - 18: a skipped statement uses the result of the call it was suspended in, and the callee is not guarded;
   - 12: a skipped stream indexes an array;
@@ -116,8 +116,8 @@ The string/number cases are scripts that pass an address the interpreter reads a
 - **Tests on this tree:**
   - Python: running `python -m unittest discover -p "test_*.py"` in `tools/luau` passes 356 tests (1 skipped). `test_skip.py` `RepeatSkipTest` covers a repeated skip into a suspending callee and into a caller that prints past its branch; both run the differential harness.
   - The 32-seed gates and the replays are in "M4 results after re-entry".
-  - C++: `port/build/windows-x64-tests` and `windows-x64-release` build. With `SDL_AUDIO_DRIVER=dummy`, the full suite (`ctest -j4`) passes 2,036 of 2,036. `Luau.Tools` takes about a minute, so its CTest timeout is 300 s.
-    - Without `SDL_AUDIO_DRIVER=dummy`, with a DualSense connected, 284 tests fail. They are GPU, menu, asset and save tests that crash with heap corruption (0xc0000374) or a segfault after their body passes, at exit, when the controller speaker's audio device closes. None touch Luau. A build of `cdb3b31b` without the user's uncommitted `port/src/controller_speaker.cpp` crashes earlier, during gtest discovery; with the dummy driver it also passes all 2,036.
+  - C++: `game/build/windows-x64-tests` and `windows-x64-release` build. With `SDL_AUDIO_DRIVER=dummy`, the full suite (`ctest -j4`) passes 2,036 of 2,036. `Luau.Tools` takes about a minute, so its CTest timeout is 300 s.
+    - Without `SDL_AUDIO_DRIVER=dummy`, with a DualSense connected, 284 tests fail. They are GPU, menu, asset and save tests that crash with heap corruption (0xc0000374) or a segfault after their body passes, at exit, when the controller speaker's audio device closes. None touch Luau. A build of `cdb3b31b` without the user's uncommitted `game/src/controller_speaker.cpp` crashes earlier, during gtest discovery; with the dummy driver it also passes all 2,036.
     - Run tests and replays with `SDL_AUDIO_DRIVER=dummy` until the controller speaker work is settled. The same exit crash is what made every replay end with exit 127 or 139.
 
 ### Next steps, in order
@@ -150,7 +150,7 @@ Steps 1 and 3 and the `GetTboxParam` part of step 2 are done; see "Handoff (2026
 
 ### Abandoned work (do not resume)
 
-An earlier attempt emulated the VM's value arena in Luau, using hash-named factory modules and pc tables. It lives in `git stash@{0}` (2026-10-23), `port/build/luau-m5-candidate` and `port/build/luau-m5-integration`. Its full-corpus run never finished and its output is unreadable. On 2026-10-24 the user chose the structured transpiler instead. The useful parts (argument data tables, catalogue fixes, the nested-helper regression test) have been carried over.
+An earlier attempt emulated the VM's value arena in Luau, using hash-named factory modules and pc tables. It lives in `git stash@{0}` (2026-10-23), `game/build/luau-m5-candidate` and `game/build/luau-m5-integration`. Its full-corpus run never finished and its output is unreadable. On 2026-10-24 the user chose the structured transpiler instead. The useful parts (argument data tables, catalogue fixes, the nested-helper regression test) have been carried over.
 
 **Never run `git stash pop`, `apply` or `drop` on stash@{0}.** It also holds the user's unrelated uncommitted work (DualSense controller speaker, first-run setup, `sound.cpp`, `main.cpp`), which the user will restore. Read it only, with `git show "stash@{0}:<path>"`.
 
@@ -158,11 +158,11 @@ An earlier attempt emulated the VM's value arena in Luau, using hash-named facto
 
 - **Agents.**
   - An Opus coordinator directs Sonnet agents for analysis. Haiku agents read and write code and files.
-  - Writers never share files. Split the work by area: the transpiler (`tools/luau/**` and the generated `port/src/luau/**`) or the runtime (`port/src/*.cpp|hpp`, `port/cmake`, `port/src/tests`).
+  - Writers never share files. Split the work by area: the transpiler (`tools/luau/**` and the generated `game/src/luau/**`) or the runtime (`game/src/*.cpp|hpp`, `game/cmake`, `game/src/tests`).
   - Diagnose and speed up anything slow. Use incremental Ninja builds, and `--jobs` for the transpiler.
 - **ps2/ is off limits.**
   - Never edit `ps2/src` or `ps2/include`. The PS2 builds must stay byte-identical.
-  - Port code lives in `port/src` and `port/include`, and replaces PS2 functions with `PORT_OVERRIDE` in a file with the same name as the PS2 source file (docs/PC.md).
+  - Port code lives in `game/src` and `game/include`, and replaces PS2 functions with `PORT_OVERRIDE` in a file with the same name as the PS2 source file (docs/PC.md).
   - Retail bodies an override still needs are bridged through `scripts/port/unit_copy.py` (`RETAIL_BRIDGES`) and `scripts/port/header_fixups.py`.
 - **Port C++ style.**
   - C++23, with file-local functions, constants and globals in anonymous namespaces.
@@ -172,9 +172,9 @@ An earlier attempt emulated the VM's value arena in Luau, using hash-named facto
   - Comments state purpose only, with no history and no restating of the code.
   - Structs, classes and functions get `/** */` comments of three or more lines, with the brief vertically centred. Fields get `/**< */`.
 - **Luau style.**
-  - `--!strict`. Use the type aliases `s8 u8 s16 u16 s32 u32 f32` from `port/src/luau/api/*.d.luau` in signatures and on locals.
+  - `--!strict`. Use the type aliases `s8 u8 s16 u16 s32 u32 f32` from `game/src/luau/api/*.d.luau` in signatures and on locals.
   - `PRINT` becomes `print`.
-  - Write readable native Luau at `port/src/luau/<original path>.luau`. The files ship loose in `<game root>/scripts`.
+  - Write readable native Luau at `game/src/luau/<original path>.luau`. The files ship loose in `<game root>/scripts`.
 - **Behaviour.**
   - Match retail exactly, except where the user decided otherwise ("Decisions" below).
   - Flag any gameplay change or new dependency to the user before relying on it.
@@ -190,7 +190,7 @@ An earlier attempt emulated the VM's value arena in Luau, using hash-named facto
 - Never run a build at the same time as a harness gate, and never run two heavy jobs (gate, build, ctest, game) at once.
 - The transpiler's `--jobs` defaults to min(8, CPU count // 2); do not raise it. Workers run in a `multiprocessing.Pool` and are replaced after 4 tasks (`ProcessPoolExecutor` with `max_tasks_per_child` hangs on Python 3.11 when workers retire). Worker results carry the normalized script bytes, not the decoded program, which is decoded again where needed; the decoded programs of the event corpus took about 2.5 GB in the parent.
 - The harness replays each script's scenarios in batches of about 2 MB of Luau source (`BATCH_BYTES` in `tools/luau/stb2luau/harness.py`), and each `luau-harness` process is limited to 512 MB by an allocator limit; set `LUAU_HARNESS_MEMORY_MB` to change it. A script that exceeds it fails with a "memory limit" line and exit code 3 instead of exhausting the machine's memory.
-- Watch memory during a gate: sample the private memory of python and luau-harness processes and the free physical memory every ~10 s (see `port/build/luau-gates/monitor.ps1` if present), and stop the run if available memory (free plus standby) falls below 4 GB or the gate's processes exceed 8 GB in total.
+- Watch memory during a gate: sample the private memory of python and luau-harness processes and the free physical memory every ~10 s (see `game/build/luau-gates/monitor.ps1` if present), and stop the run if available memory (free plus standby) falls below 4 GB or the gate's processes exceed 8 GB in total.
 - Measured on 2026-10-29: the 32-seed event gate peaked at 2.0 GB in total (parent 1.3 GB, each `luau-harness` under 0.1 GB) and took 84 minutes.
 
 ## What exists
@@ -198,14 +198,14 @@ An earlier attempt emulated the VM's value arena in Luau, using hash-named facto
 - `docs/PORT_LUAU.md`: script kinds, tools and catalog, plus the **Runtime contract** shared by the transpiler and runtime, with planned event support identified separately.
 - `tools/luau/stb/` (M0): decoder (`program.py`), CFG (`cfg.py`), abstract stack analysis (`analysis.py`), handler source parsing (`sources.py`), catalog (`catalog.py`), scan, report and fixture assembler.
 - `tools/luau/survey.py`, `commands.json` (1,081 commands), `REPORT.md`, `curation.json` (hand corrections of the generated catalogue: names, types, directions and the `tagged`, `copies` and `inout` marks).
-- `tools/luau/test_*.py`, run through CTest as `Luau.Tools`, with `Luau.Survey`, `Luau.Transpile`, `Luau.Prune` and `Luau.Mutate` (`port/src/tests/cmake/luau.cmake`).
+- `tools/luau/test_*.py`, run through CTest as `Luau.Tools`, with `Luau.Survey`, `Luau.Transpile`, `Luau.Prune` and `Luau.Mutate` (`game/src/tests/cmake/luau.cmake`).
 - The plan: `docs/port/luau-plan.md`. The user's decisions below override it.
 
-M2 added the runtime: `port/cmake/luau.cmake`, `port/src/luau_runtime.{hpp,cpp}`, `port/src/luau_bindings.hpp`, `tools/luau/bindings.py`, `port/src/luau/lib/vm.luau` and `dc2data export-scripts`. M1 writes the transpiler in `tools/luau/stb2luau/` and its output in `port/src/luau/`.
+M2 added the runtime: `game/cmake/luau.cmake`, `game/src/luau_runtime.{hpp,cpp}`, `game/src/luau_bindings.hpp`, `tools/luau/bindings.py`, `game/src/luau/lib/vm.luau` and `dc2data export-scripts`. M1 writes the transpiler in `tools/luau/stb2luau/` and its output in `game/src/luau/`.
 
 ## Verified
 
-The recorded M3 results are under "M3 runtime" below. `ps2/` is unchanged by the migration (the effect program names 100 and 200 are a port enum, `EffectScriptProgram` in `port/src/effscript_port.hpp`); the PS2 build was not run.
+The recorded M3 results are under "M3 runtime" below. `ps2/` is unchanged by the migration (the effect program names 100 and 200 are a port enum, `EffectScriptProgram` in `game/src/effscript_port.hpp`); the PS2 build was not run.
 
 ## Research findings (needed to resume)
 
@@ -232,10 +232,10 @@ The recorded M3 results are under "M3 runtime" below. `ps2/` is unchanged by the
 
 ### Port overrides
 
-- `port/src/runscript.cpp` overrides only `check_program` (null-safe) and `ext` (range check, then `script_guards::AllowExternal`, then "illegal function call").
-- Overrides work per function: tag the definition `PORT_OVERRIDE` in `port/src`, and `unit_copy.py` strips the retail definition (docs/PC.md "How `port/src` takes precedence"). To retire the interpreter, override every member and the free helpers, but keep `rsGetStackInt` and `rsSetStack`.
-- `script_guards` is in `port/src/script_guards.{hpp,cpp}`. It is also used by `event.cpp:118` (`GuardEventExternals`), `scriptinterpreter.cpp` and `command_replay.cpp`.
-- `port/src/event.cpp:100-119` copies the event table and patches handler pointers before calling `ext_func`.
+- `game/src/runscript.cpp` overrides only `check_program` (null-safe) and `ext` (range check, then `script_guards::AllowExternal`, then "illegal function call").
+- Overrides work per function: tag the definition `PORT_OVERRIDE` in `game/src`, and `unit_copy.py` strips the retail definition (docs/PC.md "How `game/src` takes precedence"). To retire the interpreter, override every member and the free helpers, but keep `rsGetStackInt` and `rsSetStack`.
+- `script_guards` is in `game/src/script_guards.{hpp,cpp}`. It is also used by `event.cpp:118` (`GuardEventExternals`), `scriptinterpreter.cpp` and `command_replay.cpp`.
+- `game/src/event.cpp:100-119` copies the event table and patches handler pointers before calling `ext_func`.
 - Action, effect and monster tables are registered at `actscript.cpp:2617`, `effscript.cpp:786` and `5567`, and `event_func.cpp:2002` and `21813`.
 
 ### Loading and data
@@ -257,13 +257,13 @@ The recorded M3 results are under "M3 runtime" below. `ps2/` is unchanged by the
     - `EntryEventScript` (`dng_main.cpp:~940-980`) loads `map/d/d0N/d0N_<lang>.stb` and its variants.
     - `mapjump.cpp` `LoadScript` (`:~390-436`) tries `<base>_<lang>.stb`, then the plain name; when neither loads it calls `SetEventScript(NULL, ...)`.
     - `script_guards.cpp:179-196` and `event_func.cpp:5937` append `_1`.
-    - The port overrides `SetEventScript` at `port/src/event.cpp:96`.
+    - The port overrides `SetEventScript` at `game/src/event.cpp:96`.
   - **Event arguments.** `CEventScriptArg::BuildArgData` (`event_func.cpp:1961`) uses a local `CRunScript` and calls `run(100)`.
-  - **Monster.** The port's `LoadReferMonsterFile` (`port/src/monster.cpp:28-74`) loads `dungeon/monster/%s.stb`. `SetMonsterScript` is at `runscript_opcodes.cpp:4676`, and the run and resume are at `runscript_opcodes.cpp:91-99`.
-  - **Effect.** The port overrides `EffectScript(path)` (`port/src/effscript.cpp:183`, datapacks plus `script_timing::Apply`), `BuildPack` (`:326`), `LoadBaseEffSpt` (`:358`), `BuildBase` (`:381`) and `GetNeedFilePath` (`:402`). Retail `BuildPack` is at `effscript.cpp:644`.
-  - **File layer.** `LoadFile` and `LoadFile2` (`port/src/dataread.cpp:738/746`) call `ResolveFile` (`~:260`), which runs `ConvertScriptTiming` on every `.stb`. `Lookup` (`:150`) checks the index, then `pack.json`, then datapacks.
-  - The port does not override the action path (`LoadActionFile`, `SetActionScript`). `SetEffectScript` (`effscript.cpp:5562`: 0x40 stack slots, 2 calls) is called from `ps2/src/effscript.cpp:787` and `port/src/effscript.cpp:128`. `SetMonsterScript` is called from `monster.cpp:1251`, and the per-frame callers are `monster.cpp:2726` and `2811`. The other action callers of `InitScript` are `menuchr.cpp:2802, 4248, 6412` and `menusys.cpp:6844`.
-  - `DataReadIndex` (`port/src/dataread.cpp:358`) mounts `<root>/../data.zip`, or `{data_root, <root>/../port_data}`. It then loads datapacks and calls `BuildIndex` (`:331`). The run-dir defaults are in `port/src/main.cpp:66`. `SaveSlotsRoot()` is `PathsSaveRoot() / "saves"` (`save_slots.cpp:325`).
+  - **Monster.** The port's `LoadReferMonsterFile` (`game/src/monster.cpp:28-74`) loads `dungeon/monster/%s.stb`. `SetMonsterScript` is at `runscript_opcodes.cpp:4676`, and the run and resume are at `runscript_opcodes.cpp:91-99`.
+  - **Effect.** The port overrides `EffectScript(path)` (`game/src/effscript.cpp:183`, datapacks plus `script_timing::Apply`), `BuildPack` (`:326`), `LoadBaseEffSpt` (`:358`), `BuildBase` (`:381`) and `GetNeedFilePath` (`:402`). Retail `BuildPack` is at `effscript.cpp:644`.
+  - **File layer.** `LoadFile` and `LoadFile2` (`game/src/dataread.cpp:738/746`) call `ResolveFile` (`~:260`), which runs `ConvertScriptTiming` on every `.stb`. `Lookup` (`:150`) checks the index, then `pack.json`, then datapacks.
+  - The port does not override the action path (`LoadActionFile`, `SetActionScript`). `SetEffectScript` (`effscript.cpp:5562`: 0x40 stack slots, 2 calls) is called from `ps2/src/effscript.cpp:787` and `game/src/effscript.cpp:128`. `SetMonsterScript` is called from `monster.cpp:1251`, and the per-frame callers are `monster.cpp:2726` and `2811`. The other action callers of `InitScript` are `menuchr.cpp:2802, 4248, 6412` and `menusys.cpp:6844`.
+  - `DataReadIndex` (`game/src/dataread.cpp:358`) mounts `<root>/../data.zip`, or `{data_root, <root>/../port_data}`. It then loads datapacks and calls `BuildIndex` (`:331`). The run-dir defaults are in `game/src/main.cpp:66`. `SaveSlotsRoot()` is `PathsSaveRoot() / "saves"` (`save_slots.cpp:325`).
   - Not yet checked: where `PathsSaveRoot`/`PathsDataRoot` are defined, and how `GetPackFile` parses effect pack members.
 - Publication goes through the Kazarov extract pipeline in `tools/kazarov/src/rust/core.rs:335-367`: `native_scripts::convert_tree` migrates string operands (`migrate()`, `native_scripts.rs:341-394`), and `verify_tree` checks the result.
 - `.stb` files reach `data.zip` through two routes:
@@ -283,8 +283,8 @@ The recorded M3 results are under "M3 runtime" below. `ps2/` is unchanged by the
 
 ### Build
 
-- Windows has no CMake presets. `build.bat windows-x64` runs `tools/windows/configure.ps1` with llvm-mingw clang and Ninja from `.kazarov/windows/deps` into `port/build/windows-x64` (Debug, tests off). The test build is `port/build/windows-x64-tests` (docs/PC.md "Windows").
-- `port/CMakeLists.txt` includes every `port/cmake/*.cmake` through a glob, so a new `luau.cmake` there is picked up automatically.
+- Windows has no CMake presets. `build.bat windows-x64` runs `tools/windows/configure.ps1` with llvm-mingw clang and Ninja from `.kazarov/windows/deps` into `game/build/windows-x64` (Debug, tests off). The test build is `game/build/windows-x64-tests` (docs/PC.md "Windows").
+- `game/CMakeLists.txt` includes every `game/cmake/*.cmake` through a glob, so a new `luau.cmake` there is picked up automatically.
 - Pinned dependencies use `FetchContent_Declare(... URL ... URL_HASH SHA256=... DOWNLOAD_EXTRACT_TIMESTAMP TRUE)`, as in `tools/kazarov/cmake/KazarovGltf.cmake`.
 - `ninja`, `clang`, `7z`, `stylua` and `luau` are not on the shell PATH. Python 3.11.9 is.
 
@@ -297,20 +297,20 @@ The recorded M3 results are under "M3 runtime" below. `ps2/` is unchanged by the
 
 ## Decisions (binding, from the user)
 
-1. Sources go in `port/src/luau/<original path>.luau`, written as readable native Luau, and ship loose in `<game root>/scripts` (dev: `port/run/scripts`), copied by the build or install.
-2. Vendor luau-lang/luau as a pinned FetchContent tarball with SHA-256 in `port/cmake/luau.cmake`. Enable Luau.CodeGen (JIT) where supported.
+1. Sources go in `game/src/luau/<original path>.luau`, written as readable native Luau, and ship loose in `<game root>/scripts` (dev: `game/run/scripts`), copied by the build or install.
+2. Vendor luau-lang/luau as a pinned FetchContent tarball with SHA-256 in `game/cmake/luau.cmake`. Enable Luau.CodeGen (JIT) where supported.
 3. Transpile the NTSC-normalized scripts: port the `script_timing` recipes to Python and assert the inventory counts.
 4. Add `dc2data export-scripts <dir>`. The survey and the transpiler read its output instead of 7-Zip.
 5. Auto-generated helper names are acceptable.
 6. No `.stb` bytes in extraction or publication. The file layer maps `.stb` requests to Luau modules.
 7. Use native Luau numbers, with helpers only where integer or float semantics differ observably.
-8. Type aliases `s8 u8 s16 u16 s32 u32 f32` go in `port/src/luau/api/*.d.luau`. PRINT becomes `print`.
+8. Type aliases `s8 u8 s16 u16 s32 u32 f32` go in `game/src/luau/api/*.d.luau`. PRINT becomes `print`.
 9. (2026-10-24) Where a script passes a reference and the handler reads that slot as a value, as with CopyVector and the other M3 fallbacks, Luau passes the referenced variable's value. This is an accepted behaviour change that lets the interpreter be retired completely.
 10. (2026-10-24) Keep the structured, readable transpiler. The VM-arena emulation in stash@{0} is abandoned. The end goal is scripts that read like hand-written native Luau, with correct names.
 
 Coordinator design choices (implemented):
 
-- `require` aliases go in `port/src/luau/.luaurc` (`@lib/...`).
+- `require` aliases go in `game/src/luau/.luaurc` (`@lib/...`).
 - `vm` should be a Luau library, so the harness and the game share it.
 - The differential harness runs Luau through a small C++ host built against the vendored Luau. The luau CLI sandboxes each required module's globals, which makes mocking the API namespaces awkward.
 
@@ -324,8 +324,8 @@ Done for the action kind. `docs/PORT_LUAU.md` "Transpiler" describes the pipelin
   - `tools/luau/stb2luau/`: `refvm.py`, `timing.py` (+ `timing_inventory.json`), `ir.py`, `lift.py`, `structure.py`, `emit.py`, `numbers.py`, `api.py`, `harness.py`, `transpile.py` (CLI), `toolchain.py`.
   - `tools/luau/programs.json` (program names), `tools/luau/toolchain.json` (Luau 0.740 and StyLua 2.5.2 binaries), `tools/luau/harness/` (`luau-check` and `luau-harness`, own CMake, Luau 0.740).
   - The tests `test_refvm`, `test_timing`, `test_lift`, `test_structure`, `test_emit`, `test_api`, `test_harness`, `test_transpile` and `test_programs`. They run in `Luau.Tools`, and CTest `Luau.Transpile` runs `transpile.py --check --harness`.
-- Output: `port/src/luau/{mainchr,dungeon/act_script}/*.luau` (27 modules), `lib/action/helper_*.luau` (20 shared helpers), `api/*.d.luau` for every kind, `.luaurc` and `manifest.json`.
-- Gate, run with `python tools/luau/stb2luau/transpile.py --data port/run/data.zip --harness --seeds 32`:
+- Output: `game/src/luau/{mainchr,dungeon/act_script}/*.luau` (27 modules), `lib/action/helper_*.luau` (20 shared helpers), `api/*.d.luau` for every kind, `.luaurc` and `manifest.json`.
+- Gate, run with `python tools/luau/stb2luau/transpile.py --data game/run/data.zip --harness --seeds 32`:
   - 27 of 27 scripts transpile, and `luau-check` (strict, lint as errors) reports 0 errors.
   - 13,824 of 13,824 harness scenarios are trace-equal to their end, with 86.4% mean instruction coverage of the reference runs and 86.4% of what was compared. Coverage is lowest for the player scripts: 45% for `mainchr/c01`, 38% for `c02`. Their deep state-machine states need longer, input-driven runs.
   - M2's eight replays gave screenshots identical to the interpreter's with the modules before named handlers. The rerun with the current modules is M2's.
@@ -381,14 +381,14 @@ Contract: `docs/PORT_LUAU.md` "Runtime contract" (skip mode, argument scripts). 
 
 ### M4 results after re-entry (2026-10-29)
 
-Measured with `transpile.py --data port/build/luau-gates/corpus --check --harness --seeds 32`, under the memory monitor (`port/build/luau-gates/rungate.sh`).
+Measured with `transpile.py --data game/build/luau-gates/corpus --check --harness --seeds 32`, under the memory monitor (`game/build/luau-gates/rungate.sh`).
 
 - **Event and argument scripts** (`--kind event --kind event_arg`, 152 minutes, peak 2.9 GB; rerun after the float print fix below, 165 minutes, peak 2.8 GB, same results):
   - 854 of 974 transpile, 120 stay on the interpreter, 0 fail, `luau-check` 0 errors, nothing out of date, 2,316 shared helpers.
   - Harness: 1,870,178 pass, 0 prefix, 0 unsupported, 0 fail over 854 scripts, mean coverage 79.4%.
   - An earlier run of this tree failed 1,302 repeat-skip scenarios in `map/s/s05/s05` and `_1`-`_5`. A skip requested again at `helper_1aea8`'s skip end ran on through its `RET` into event 505 and reached `helper_11ee8`'s prints in layout order, where the structured body branched around them. Entries after a skip end are now added whenever that linear continuation does anything, not only when it calls a function that suspends.
 - **Action, effect and monster** (`--kind action --kind effect --kind monster`, 4 minutes): identical to the M3 table. 336 transpile, 89 stay on the interpreter, 0 fail, `luau-check` 0 errors; harness 120,274 pass, 232 prefix only, 70 unsupported, 0 fail.
-- **Replays** (`DC2_SCRIPT_VM=interpreter` against Luau, Release, headless, two instances at a time; `port/build/luau-replays/runall.sh` and `runmore.sh`). Every final screenshot is byte-identical and no run logged a Luau error:
+- **Replays** (`DC2_SCRIPT_VM=interpreter` against Luau, Release, headless, two instances at a time; `game/build/luau-replays/runall.sh` and `runmore.sh`). Every final screenshot is byte-identical and no run logged a Luau error:
   - `sweep-newgame` (2900 frames);
   - `jump-dungeon-floor1` (`--jump dungeon:0:1`, 2300);
   - `event-skip` (skips the event with START, then advances dialogue) after `--jump event:12570`, `event:17160` and `event:15280` (3000 each);
@@ -397,14 +397,14 @@ Measured with `transpile.py --data port/build/luau-gates/corpus --check --harnes
   - `sweep-palmbrinks` (59600), which now stops at the costume selection screen on both VMs (see "Next steps").
 
   The event jumps and sweeps ran Luau event modules, including `map/s/s11/s11_1` and `map/s/s37/s37_1`. Every run crashed during process teardown after its screenshot, on both VMs, until replays used `SDL_AUDIO_DRIVER=dummy`.
-- **Every debug event and boss sweep** (`port/build/luau-replays/runsweeps.sh`, `SDL_AUDIO_DRIVER=dummy`, `game.debug_mode`): all 49 `area-event*-sweep` and `area-boss*-sweep` inputs exit 0 on both VMs with byte-identical final screenshots and no Luau errors. They run 35 Luau event modules across towns, dungeon floors and boss rooms.
+- **Every debug event and boss sweep** (`game/build/luau-replays/runsweeps.sh`, `SDL_AUDIO_DRIVER=dummy`, `game.debug_mode`): all 49 `area-event*-sweep` and `area-boss*-sweep` inputs exit 0 on both VMs with byte-identical final screenshots and no Luau errors. They run 35 Luau event modules across towns, dungeon floors and boss rooms.
   - Their stdout matches once addresses, file timestamps, `[6]STACK` depths (the interpreter's stack), the script data sizes ("Basic Data", "remain") and the map load counts printed before "remain" are masked. Those counts also vary between two interpreter runs.
   - The one real difference was in `area-boss26-sweep` (`dungeon/monster/b13a`): a print of a float holding an integral value (`300.0`) printed `300` where retail prints `300.000000`. Prints of floats now go through `vm.float` (`docs/PORT_LUAU.md` "Printing"), the harness checks that a float argument is printed as one, and `test_skip.py` `test_integral_float_prints_as_a_float` covers it. 47 modules changed. After the fix, `area-boss26-sweep`'s stdout matches.
 - **The rebase on master** was a no-op: `luau/work` already starts from `origin/master` (`2ea8bcaf`).
 
 ### M4 results (2026-10-29, before re-entry)
 
-Measured with `transpile.py --data port/build/luau-gates/corpus --check --harness --seeds 32` at `0def8df9`, under the memory monitor.
+Measured with `transpile.py --data game/build/luau-gates/corpus --check --harness --seeds 32` at `0def8df9`, under the memory monitor.
 
 - **Event and argument scripts** (`--kind event --kind event_arg`, 84 minutes, peak 2.0 GB):
   - 541 of 974 transpile, 433 stay on the interpreter, 0 fail, `luau-check` 0 errors, 1,796 shared helpers.
@@ -431,12 +431,12 @@ Measured with `transpile.py --data port/build/luau-gates/corpus --check --harnes
 Action, effect and monster scripts run on Luau (effect and monster since M3); event scripts still run on the interpreter. `docs/PORT_LUAU.md` "Runtime" describes the implementation.
 
 - Done:
-  - `port/cmake/luau.cmake`: Luau 0.740 (VM, Compiler, CodeGen linked; `ct_luau_tools` builds `luau-analyze` and `luau-compile`).
-  - `port/src/luau_runtime.{hpp,cpp}` and the `CRunScript` overrides in `port/src/runscript.cpp`, with retail bridges for the interpreter fallback.
+  - `game/cmake/luau.cmake`: Luau 0.740 (VM, Compiler, CodeGen linked; `ct_luau_tools` builds `luau-analyze` and `luau-compile`).
+  - `game/src/luau_runtime.{hpp,cpp}` and the `CRunScript` overrides in `game/src/runscript.cpp`, with retail bridges for the interpreter fallback.
   - The binding generator `tools/luau/bindings.py`.
   - The `.stb`-to-module handle in `ResolveFile`.
   - The script copy to `scripts/` and its install rule.
-  - The `print` global and the `vm` library (`port/src/luau/lib/vm.luau`).
+  - The `print` global and the `vm` library (`game/src/luau/lib/vm.luau`).
   - `DC2_SCRIPT_VM=interpreter`.
   - Named handlers: `script.setup` and the `tools/luau/programs.json` names, generated per kind by `bindings.py --programs`.
   - `dc2data export-scripts`, which `survey.py --dc2data` and the `Luau.Survey` test use in place of 7-Zip.
@@ -456,7 +456,7 @@ Action, effect and monster scripts run on Luau (effect and monster since M3); ev
   - **Interpreter.** The interpreter, `script_timing` and the `Set*Script` stack allocations stay until M6.
   - **Other kinds.** M3 did effect and monster (kinds, prefixes, `EffectScript` and `GetPackFile` members). M4 must add the event kind and its prefixes, map the language fallbacks and script-built names through `ModuleForScript`, and implement skip mode (`CRunScript::skip` currently resumes) and argument scripts.
   - **macOS.** macOS has not been built with Luau; CI covers it.
-  - **Packages.** The Windows zip (`tools/windows/package.ps1`), the macOS tarball (`pc.yml`) and the Flatpak (through CMake's install) ship `scripts/`; the zip and the tarball still leave out `glyphs/`. A build removes the copies it made of modules the transpiler no longer generates, and an install the modules it installed (`port/cmake/scripts/luau_prune.cmake`, which keeps a manifest of what it copied and leaves alone any file it did not copy or that was changed since). The runtime also never loads a module for a script on `tools/luau/fallback.json`, even if an old copy is present.
+  - **Packages.** The Windows zip (`tools/windows/package.ps1`), the macOS tarball (`pc.yml`) and the Flatpak (through CMake's install) ship `scripts/`; the zip and the tarball still leave out `glyphs/`. A build removes the copies it made of modules the transpiler no longer generates, and an install the modules it installed (`game/cmake/scripts/luau_prune.cmake`, which keeps a manifest of what it copied and leaves alone any file it did not copy or that was changed since). The runtime also never loads a module for a script on `tools/luau/fallback.json`, even if an old copy is present.
 
 ### Later coordinators
 
@@ -472,9 +472,9 @@ Done (runtime side; the transpiler side is separate):
 - `event` and `event_arg` are in `CT_LUAU_KINDS`; `kScriptPrefixes` maps `map/`, `dungeon/sys_script/` and `event/` to `event` after the nested `event/tbox/` effect rule, and `IsEventArgumentModule` maps `event/**/*_arg*` to `event_arg`.
 - Loading-site census: every site (EventLoop, `EntryEventScript`, `mapjump.cpp` `LoadScript`, the `_1` names of `_LOAD_SCRIPT`, `_LOAD_ARG` through `GetLoadBGBuff`, `SetEventScript`) reaches `ResolveFile` through `LoadFile`, `LoadFile2` or `LoadFileBG`, which already asks `ModuleForScript`; no per-site change was needed. A missing module falls through to the `.stb`, preserving the language fallbacks and the interpreter.
 - Skip mode, native side: `vmhost.skipping()` and `vmhost.skip_end()`, the skip check in the binding shims, `CRunScript::skip` via `luau_runtime::Skip`, and the reset in `run()`/`load()` (docs/PORT_LUAU.md "Runtime", "Skip mode (native side)").
-- Argument scripts are data modules (array of `{command, args = {{type, value}}}`): `CEventScriptArg::BuildArgData` is a `PORT_OVERRIDE` in `port/src/event_func.cpp` that reads them with `luau_runtime::ReadEventArgData` and builds the lists natively (retail body kept as `PortRetailBuildArgData`, a `RETAIL_BRIDGES`/`header_fixups.py` entry). No `CRunScript` instance is created, so nothing leaks.
+- Argument scripts are data modules (array of `{command, args = {{type, value}}}`): `CEventScriptArg::BuildArgData` is a `PORT_OVERRIDE` in `game/src/event_func.cpp` that reads them with `luau_runtime::ReadEventArgData` and builds the lists natively (retail body kept as `PortRetailBuildArgData`, a `RETAIL_BRIDGES`/`header_fixups.py` entry). No `CRunScript` instance is created, so nothing leaks.
 - Native outputs are nil while skipping, and nested `require` helpers run in the instance sandbox (regression test added).
-- `LuauRuntime.*` (33) and `EventArgData.*` (4) pass in `port/build/windows-x64-tests`. Full suite: only load-sensitive timeouts and one transient `Luau.Survey` failure, all passing on rerun.
+- `LuauRuntime.*` (33) and `EventArgData.*` (4) pass in `game/build/windows-x64-tests`. Full suite: only load-sensitive timeouts and one transient `Luau.Survey` failure, all passing on rerun.
 - Not taken from the abandoned stash: persistent bytecode cache and hot reload, the `dc2data` script-policy refactor (needs the Kazarov bridge), and the VM-reference test additions.
 
 Open:

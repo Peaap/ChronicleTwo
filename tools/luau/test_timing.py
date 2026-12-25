@@ -281,7 +281,7 @@ def _data_source():
 DATA = _data_source()
 
 
-@unittest.skipUnless(DATA is not None and os.environ.get("DC2_LUAU_CORPUS"), "set DC2_LUAU_CORPUS=1 and provide game data (DC2_DATA or port/run/data.zip)")
+@unittest.skipUnless(DATA is not None and os.environ.get("DC2_LUAU_CORPUS"), "set DC2_LUAU_CORPUS=1 and provide game data (DC2_DATA or game/run/data.zip)")
 class CorpusTest(unittest.TestCase):
     """Reads the published corpus (opt-in via DC2_LUAU_CORPUS, takes about five minutes): every script's plan must show its inventory row, and every script must convert."""
 

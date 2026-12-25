@@ -27,7 +27,7 @@ class OwnershipAuditTests(unittest.TestCase):
             root = Path(directory)
             build = root / "build"
             build.mkdir()
-            source = root / "port/src/memory/allocations.cpp"
+            source = root / "game/src/memory/allocations.cpp"
             source.parent.mkdir(parents=True)
             (source.parent / "raw_arena.inc").write_text(
                 "inline void *from_header(mgCMemory &memory) { return memory.Alloc(2); }\n")

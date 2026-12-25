@@ -88,7 +88,7 @@ def inspect_source(path: Path, root: Path) -> list[str]:
 
 def inspect_cmake(root: Path) -> list[str]:
     issues = []
-    for path in [root / "port/CMakeLists.txt", *(root / "port/cmake").glob("*.cmake")]:
+    for path in [root / "game/CMakeLists.txt", *(root / "game/cmake").glob("*.cmake")]:
         if not path.is_file():
             continue
         for number, line in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
@@ -130,7 +130,7 @@ def inspect_compile_commands(path: Path, root: Path, allowed_exclusions: frozens
         if is_ps2_runtime_path(source_name):
             issues.append(f"compile database: PS2 source input {source_name}")
         # Only native game compilations are relevant; dependencies may have their own layout.
-        if not source.is_relative_to((root / "port/src").resolve()):
+        if not source.is_relative_to((root / "game/src").resolve()):
             continue
         native_units += 1
         try:
@@ -172,7 +172,7 @@ def inspect_compile_commands(path: Path, root: Path, allowed_exclusions: frozens
 def audit(root: Path, compile_commands: Path | None = None, allowed_exclusions: frozenset[str] = frozenset()) -> list[str]:
     root = root.resolve()
     issues = inspect_cmake(root)
-    for code_root in (root / "port/src", root / "port/include"):
+    for code_root in (root / "game/src", root / "game/include"):
         if not code_root.is_dir():
             issues.append(f"missing native code directory: {relative(code_root, root)}")
             continue

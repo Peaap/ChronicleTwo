@@ -23,7 +23,7 @@ switch ($config.ToLower()) {
 
 $state = Join-Path $checkout '.kazarov'
 $root = Resolve-WindowsRoot (Join-Path $state 'windows')
-$build = Resolve-WindowsBuild $root (Join-Path $checkout "port/build/$name")
+$build = Resolve-WindowsBuild $root (Join-Path $checkout "game/build/$name")
 $timer = [Diagnostics.Stopwatch]::StartNew()
 function Write-Stage([string]$Message) {
     Write-Host ("kazarov: [{0:N1}s] {1}" -f $timer.Elapsed.TotalSeconds, $Message)
@@ -66,9 +66,9 @@ while ($null -eq $deps) {
 
 # Docker verifies and exports the native toolchain when a required file is missing.
 function Get-DependencyId([string]$checkout, [switch]$Legacy) {
-    $dependency_inputs = @("$checkout/tools/ci/Dockerfile", "$checkout/port/CMakeLists.txt",
-        "$checkout/port/src/tests/CMakeLists.txt", "$checkout/tools/kazarov/tools/ffmpeg/kz-ffmpeg") +
-        @(Get-ChildItem -LiteralPath "$checkout/port/cmake", "$checkout/tools/kazarov/cmake" -Filter '*.cmake' -File |
+    $dependency_inputs = @("$checkout/tools/ci/Dockerfile", "$checkout/game/CMakeLists.txt",
+        "$checkout/game/src/tests/CMakeLists.txt", "$checkout/tools/kazarov/tools/ffmpeg/kz-ffmpeg") +
+        @(Get-ChildItem -LiteralPath "$checkout/game/cmake", "$checkout/tools/kazarov/cmake" -Filter '*.cmake' -File |
             Sort-Object FullName | Select-Object -ExpandProperty FullName)
     # Only acquisition declarations affect the bundle; compiler flags, targets and copy rules do not.
     # These patterns mirror the declarations consumed by tools/ci/Dockerfile.
@@ -219,8 +219,8 @@ if (-not $source) {
 }
 
 # dc2data takes <game-root>\data and publishes <game-root>\data.zip beside data.json.
-$data = Join-Path $checkout 'port/run/data'
-$dataArchive = Join-Path $checkout 'port/run/data.zip'
+$data = Join-Path $checkout 'game/run/data'
+$dataArchive = Join-Path $checkout 'game/run/data.zip'
 Write-Stage 'checking game data'
 # Every port configuration extracts into the same port\run\data.zip, so they take one lock for it. The game holds it shared while it runs.
 $dataLockFile = Join-Path $locks 'port-data.lock'
@@ -259,7 +259,7 @@ if (-not $source -and (Test-Path -LiteralPath $dataArchive -PathType Leaf)) {
     # Without a disc, audit once per archive/marker/tool revision rather than hashing game data every launch.
     $dc2data = Join-Path $build 'dc2data.exe'
     $audit_stamp = Join-Path $state "$name-data-audit.txt"
-    $audit_id = Get-WindowsDataAuditId $dataArchive (Join-Path $checkout 'port/run/data.json') $dc2data
+    $audit_id = Get-WindowsDataAuditId $dataArchive (Join-Path $checkout 'game/run/data.json') $dc2data
     if (-not (Test-Path -LiteralPath $audit_stamp) -or (Get-Content -LiteralPath $audit_stamp -Raw).TrimEnd() -ne $audit_id) {
         & $dc2data check $data
         if ($LASTEXITCODE) { $dataShared.Dispose(); exit $LASTEXITCODE }
@@ -273,7 +273,7 @@ Push-Location $checkout
 # Script runs log at debug to the console (docs/LOGGING.md); a DC2_LOG of the user's own still wins.
 if (-not $env:DC2_LOG) { $env:DC2_LOG = 'debug' }
 Write-Stage 'starting darkchronicle'
-& (Join-Path $build 'darkchronicle.exe') --run-dir (Join-Path $checkout 'port/run') @rest
+& (Join-Path $build 'darkchronicle.exe') --run-dir (Join-Path $checkout 'game/run') @rest
 $code = $LASTEXITCODE
 Pop-Location
 $dataShared.Dispose()

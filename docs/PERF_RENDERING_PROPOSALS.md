@@ -35,11 +35,11 @@ On the 4090 the remaining gains are mostly headroom for weak hardware (integrate
 - **Per-flag specialisation of `mesh_prog0.vert`:** its branches are on uniform data, and specialising would multiply the 840 pipelines.
 - **Async depth readback:** readbacks are already harvested at the slot's fence.
 
-Each item is verified with `port/build/perf-direct/fps.sh` and `pixels.sh`; frames must stay identical except as noted for items 7 and 9. Also run the Kazarov `GfxDisplayList.*` and `GfxGpu*` suites, and the port tests `mg_visual_test`, `persistent_mesh_test`, `visualmotion_test`, `vu1_prog0_shader_test`, `water_test` and `screeneffect_test`.
+Each item is verified with `game/build/perf-direct/fps.sh` and `pixels.sh`; frames must stay identical except as noted for items 7 and 9. Also run the Kazarov `GfxDisplayList.*` and `GfxGpu*` suites, and the port tests `mg_visual_test`, `persistent_mesh_test`, `visualmotion_test`, `vu1_prog0_shader_test`, `water_test` and `screeneffect_test`.
 
 ## Baseline capture
 
-Captured with Tracy 0.14.1 on the Ocean's Roar repro (`port/build/perf-direct/fps.sh` command line, 1920x1080 window, immediate present, RTX 4090, 480 ticks) with item 1's instrumentation and no other change. Per-zone times are per call.
+Captured with Tracy 0.14.1 on the Ocean's Roar repro (`game/build/perf-direct/fps.sh` command line, 1920x1080 window, immediate present, RTX 4090, 480 ticks) with item 1's instrumentation and no other change. Per-zone times are per call.
 
 | Zone | Calls | p50 µs | p90 µs |
 |---|---|---|---|

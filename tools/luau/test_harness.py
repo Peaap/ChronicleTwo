@@ -434,7 +434,7 @@ class DifferentialTest(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
         (self.root / "lib").mkdir()
-        shutil.copyfile(REPO / "port/src/luau/lib/vm.luau", self.root / "lib" / "vm.luau")
+        shutil.copyfile(REPO / "game/src/luau/lib/vm.luau", self.root / "lib" / "vm.luau")
 
     def write_module(self, source):
         (self.root / "prog.luau").write_text(source, encoding="utf-8")

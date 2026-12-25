@@ -20,9 +20,9 @@ Every presented display frame re-interpolates and replays the whole list:
   
   Every draw also recomputes the per-camera `projection * view * middle`.
 - `Replay()` costs about 2 ms. `BindConstants` (`draw.cpp`) uploads the full prog0 block (bones included) and binds two descriptor sets per draw, about 6 MB per frame.
-- `port/src/mg_visual.cpp` `SubmitFaces` emits one draw per `mgCFace`. A group's faces share transform, state, material and prog0 block, and differ only in `prog0.face` and the no-texture binding.
+- `game/src/mg_visual.cpp` `SubmitFaces` emits one draw per `mgCFace`. A group's faces share transform, state, material and prog0 block, and differ only in `prog0.face` and the no-texture binding.
 
-A prototype (`port/build/perf-ocean/kazarov-interp-prototype.patch`) caches the `MoveProg0` re-base across draws with the same transforms (about 10% misses) and skips bone work for unskinned blocks. It took calm stretches from 130 to 200 FPS, but moving-camera stretches only reached 95-115 FPS.
+A prototype (`game/build/perf-ocean/kazarov-interp-prototype.patch`) caches the `MoveProg0` re-base across draws with the same transforms (about 10% misses) and skips bone work for unskinned blocks. It took calm stretches from 130 to 200 FPS, but moving-camera stretches only reached 95-115 FPS.
 
 ## Status
 
@@ -38,13 +38,13 @@ Stages 3-5 remain optional; the repro no longer needs them.
 Recommended order: 1, 2, 3, 4, then 5 only if needed.
 
 1. **Kazarov: land the prototype.** Cache the `MoveProg0` re-base, gate `BlendProg0Bones` and the bone compare on `kProg0Skinned`, and hoist `world_to_clip` per camera. Caching the inverse and interpolated eye transforms, rather than their product, keeps display frames bit-identical. Effort: about 1 day.
-2. **Port: batch visual faces** (`port/src/mg_visual.cpp`). Merge each `mgFACE_GROUP`'s faces into one GPU mesh, emitting one draw per contiguous run of `(face->type & 0x310, textured)`. This cuts draws from about 3,000 to 300-400. Every per-draw cost shrinks about 8x: interpolation, replay, `RecordMesh` and tick-side submission. This is the biggest single win and needs no shader change.
+2. **Port: batch visual faces** (`game/src/mg_visual.cpp`). Merge each `mgFACE_GROUP`'s faces into one GPU mesh, emitting one draw per contiguous run of `(face->type & 0x310, textured)`. This cuts draws from about 3,000 to 300-400. Every per-draw cost shrinks about 8x: interpolation, replay, `RecordMesh` and tick-side submission. This is the biggest single win and needs no shader change.
    - Merging only contiguous runs and keeping index order preserves GS draw order.
    - Interpolation matching stays stable because each tick emits the same runs.
    - Key the mesh table by group. Port the unused-mesh sweeps, and re-derive the `persistent_mesh_test` expectations.
    - Add a test that mixed face types produce one draw per contiguous run.
    - Effort: about 2-3 days.
-3. **Kazarov: bones out of `Prog0Constants`.** The block drops from 2,016 to 480 bytes; only skinned draws carry a `Prog0Palette`, which is bound as a second dynamic UBO in set 2. Unskinned draws point the bones binding at one zeroed span per frame. Display lists and `Overrides` carry palettes separately. `port/src/visualmotion.cpp` writes the palette. This removes about 17 MB per frame of interpolation copies, 4 MB per frame of uploads, and 4 MB per tick of recording. Effort: about 2 days.
+3. **Kazarov: bones out of `Prog0Constants`.** The block drops from 2,016 to 480 bytes; only skinned draws carry a `Prog0Palette`, which is bound as a second dynamic UBO in set 2. Unskinned draws point the bones binding at one zeroed span per frame. Display lists and `Overrides` carry palettes separately. `game/src/visualmotion.cpp` writes the palette. This removes about 17 MB per frame of interpolation copies, 4 MB per frame of uploads, and 4 MB per tick of recording. Effort: about 2 days.
 4. **Kazarov: CPU hygiene.**
    - Keep `Overrides` capacity across frames.
    - Build override blocks in place, only when needed.
@@ -55,7 +55,7 @@ Recommended order: 1, 2, 3, 4, then 5 only if needed.
 
 ## Verification
 
-- **Perf:** capture the repro with `tracy-capture` (Tracy 0.14.1, `port/build/tracy-0.14.1`) and compare `Display frame render`, `Interpolate list`, `Replay list`, `Canonical scene render` and `Submit visual faces`, plus the `Scene mesh draws` plot.
+- **Perf:** capture the repro with `tracy-capture` (Tracy 0.14.1, `game/build/tracy-0.14.1`) and compare `Display frame render`, `Interpolate list`, `Replay list`, `Canonical scene render` and `Submit visual faces`, plus the `Scene mesh draws` plot.
   - Acceptance: the `--log-fps` minimum is at least 100, then at least 200.
 - **Pixels:** compare `--screenshot --screenshot-display 8` before and after.
   - Canonical frames must be byte-identical for stages 2-4.

@@ -1,42 +1,14 @@
-# Chronicle Two
+# Chronicle Two for Windows
 
-## PC fork
+This Windows x64 fork of [Chronicle Two](https://github.com/TheMoonPeople/ChronicleTwo) runs Dark Chronicle with native 60 Hz simulation, interpolation disabled by default, SDL3 input and Vulkan rendering. Supply your own PAL game data. The build requires no disc image.
 
-Start with the [Windows build and playtest guide](tools/pc-build/README.md) for this branch. The default pre-RT launcher uses native 60 Hz simulation with interpolation disabled. The ray-tracing build has a separate output directory and launcher.
+Start with the [Windows build and playtest guide](tools/pc-build/README.md). Run `build.bat` and `run.bat` from a provisioned checkout. WSL2 cross-compiles a Windows executable. Native Windows toolchains are supported too.
+
+## Source layout
+
+* [game](game/) contains gameplay, UI, scripts, tests and host integration. Start at [main.cpp](game/src/main.cpp).
+* [Kazarov](tools/kazarov/) provides the pinned renderer, audio, resource management and runtime support.
+* [dc2data](tools/dc2data/) handles retail data import. Keep disc images, extracted files, profiles and saves outside the checkout.
+* [Build tools](tools/pc-build/) handle synchronization, compilation and staging. The Windows CI dependencies are defined in [Dockerfile](tools/ci/Dockerfile).
 
 See [PC controls and editable menus](docs/PC.md), [Vulkan resource lifetimes](docs/port/raster-resource-lifetimes.md), [startup GPU diagnostics](tools/gpu_stress/README.md) and [weapon tools](docs/weapons/README.md). Bring your own PAL game data. The fork includes original notification and menu artwork.
-
-[![PAL Progress]](https://decomp.dev/TheMoonPeople/ChronicleTwo/pal)
-
-[PAL Progress]: https://decomp.dev/TheMoonPeople/ChronicleTwo/pal.svg?mode=shield&label=PAL&measure=matched_code_percent
-[progress_link]: https://decomp.dev/TheMoonPeople/ChronicleTwo/
-
-[<img src="https://decomp.dev/TheMoonPeople/ChronicleTwo/pal.svg?w=512&h=256" width="512" height="256" alt="PAL decompilation progress">][progress_link]
-
-Chronicle Two is a decompilation of Dark Chronicle/Dark Cloud 2 for the
-PlayStation 2, and a native port built from it.
-
-## Building and running
-
-Clone with submodules: `git clone --recurse-submodules https://github.com/TheMoonPeople/ChronicleTwo.git`
-
-Place the PAL disc image `Dark Chronicle (PAL).iso` in `rom/pal/`. The build
-runs in a container that [Kazarov](tools/kazarov/README.md) builds on first use,
-so Docker or Podman must be installed.
-
-- `./build.sh` builds the PAL executable (`ps2-pal`) and checks it against retail.
-  `./build.sh ps2-pal elf objdiff` builds only the named targets; `CLEAN=1 ./build.sh`
-  rebuilds from scratch.
-- `./run.sh` builds and runs the Release port; `./run.sh ps2-pal` builds, masters a disc image and boots it in PCSX2.
-- `build.bat` and `run.bat` do the same on Windows.
-- `./build.sh switch` or `build.bat switch` builds the Mesa Vulkan Switch port;
-  [Switch documentation](docs/SWITCH.md) covers installation and development-unit testing.
-- `tools/kazarov/scripts/kazarov shell` opens a shell in the build container, with the
-  project at `/work/chronicletwo`.
-- `port/flatpak.sh` packages the PC port as a Flatpak, `chronicletwo.flatpak`, which CI
-  also builds; `docs/FLATPAK.md` covers building, installing and its first start.
-
-## Diffing
-
-Build with `./build.sh ps2-pal elf objdiff`, then open the project in the objdiff
-GUI. It reads the `objdiff.json` that the build writes at the root.

@@ -6,7 +6,7 @@ model and texture files the game loads, so a replaced model or texture changes i
 
 ## What is drawn
 
-`GetMenuItemIconTexInfo` (port/src/menu_icons.cpp) asks `ItemIcon3DTexture` (port/src/item_icon3d.cpp) for the item's icon
+`GetMenuItemIconTexInfo` (game/src/menu_icons.cpp) asks `ItemIcon3DTexture` (game/src/item_icon3d.cpp) for the item's icon
 in the plain mode. It returns a 32x32 texture, or null where the item has no model of its own, and then the sheet's picture
 is used:
 

@@ -1,5 +1,7 @@
-param([switch]$Fresh, [switch]$RasterOnly)
+param([switch]$Fresh, [switch]$RasterOnly, [switch]$EnableRayTracing)
 $ErrorActionPreference = 'Stop'
+if ($RasterOnly -and $EnableRayTracing) { throw 'Conflicting renderer selections' }
+$RasterOnly = !$EnableRayTracing
 $sourceRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
 $workRoot = Split-Path -Parent $sourceRoot
 $ctSource = $sourceRoot.Replace('\','/')

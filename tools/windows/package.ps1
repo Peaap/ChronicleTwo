@@ -29,6 +29,8 @@ $luauLicense = Join-Path $build 'Luau-LICENSE.txt'
 if (!(Test-Path -LiteralPath $luauLicense -PathType Leaf)) { throw "Missing Luau license: $luauLicense" }
 $packageFiles += @($scripts, $luauLicense)
 # The message font ships beside the executable with Kosugi's licence and the notice of what was changed.
+$yogaLicense = Join-Path $build 'Yoga-LICENSE.txt'
+if (Test-Path -LiteralPath $yogaLicense) { $packageFiles += $yogaLicense }
 $fonts = Join-Path $build 'fonts'
 if (!(Test-Path -LiteralPath (Join-Path $fonts 'ChronicleTwoMessage-Regular.ttf') -PathType Leaf)) { throw "Missing message font: $fonts" }
 $packageFiles += $fonts

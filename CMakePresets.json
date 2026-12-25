@@ -1,228 +1,94 @@
 {
-    "version": 6,
-    "cmakeMinimumRequired": {
-        "major": 3,
-        "minor": 25,
-        "patch": 0
+  "version": 3,
+  "configurePresets": [
+    {
+      "name": "win-base",
+      "hidden": true,
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/../ct-presets/${presetName}",
+      "environment": {
+        "CT_DEPS_ROOT": "${sourceDir}/../ct-build-deps",
+        "PATH": "$env{CT_DEPS_ROOT}/rust/1.99.0-gnullvm/bin;$env{CT_DEPS_ROOT}/llvm/llvm-mingw-20260922-ucrt-x86_64/bin;$penv{PATH}",
+        "CARGO_HOME": "$env{CT_DEPS_ROOT}/cargo-home",
+        "RUSTC": "$env{CT_DEPS_ROOT}/rust/1.99.0-gnullvm/bin/rustc.exe",
+        "CARGO_BUILD_JOBS": "8",
+        "CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_LINKER": "$env{CT_DEPS_ROOT}/llvm/llvm-mingw-20260922-ucrt-x86_64/bin/x86_64-w64-mingw32-clang.exe"
+      },
+      "cacheVariables": {
+        "CMAKE_PROJECT_chronicletwo_INCLUDE_BEFORE": "${sourceDir}/tools/ci/dependencies.cmake",
+        "CT_SYMBOLS": "embedded",
+        "CT_WINDOWS_CARGO_HOME": "$env{CARGO_HOME}",
+        "Rust_CARGO_TARGET": "x86_64-pc-windows-gnullvm",
+        "CMAKE_CXX_COMPILER": "$env{CT_DEPS_ROOT}/llvm/llvm-mingw-20260922-ucrt-x86_64/bin/clang++.exe",
+        "CMAKE_C_COMPILER": "$env{CT_DEPS_ROOT}/llvm/llvm-mingw-20260922-ucrt-x86_64/bin/clang.exe",
+        "CMAKE_RC_COMPILER": "$env{CT_DEPS_ROOT}/llvm/llvm-mingw-20260922-ucrt-x86_64/bin/windres.exe",
+        "CMAKE_MAKE_PROGRAM": "$env{CT_DEPS_ROOT}/ninja/ninja.exe",
+        "SDL3_DIR": "$env{CT_DEPS_ROOT}/sdl/SDL3-3.4.22/x86_64-w64-mingw32/lib/cmake/SDL3",
+        "KZ_FFMPEG_DIR": "$env{CT_DEPS_ROOT}/ffmpeg",
+        "KZ_PORT_STREAMLINE_SDK": "${sourceDir}/../streamline-sdk-v2.14.16",
+        "KZ_PORT_STREAMLINE_CRT_DIR": "${sourceDir}/../streamline-sdk-v2.14.16/redist/x64",
+        "Vulkan_INCLUDE_DIR": "$env{CT_DEPS_ROOT}/vulkan/Vulkan-Headers-1.4.370/include",
+        "Vulkan_LIBRARY": "$env{CT_DEPS_ROOT}/vulkan/Vulkan-Loader-1.4.370-build/loader/vulkan-1.dll",
+        "KZ_VULKAN_RUNTIME_DIR": "$env{CT_DEPS_ROOT}/vulkan/Vulkan-Loader-1.4.370-build/loader",
+        "GLSLANG_VALIDATOR": "$env{CT_DEPS_ROOT}/glslang-16.7.0/bin/glslang.exe",
+        "Rust_COMPILER": "$env{CT_DEPS_ROOT}/rust/1.99.0-gnullvm/bin/rustc.exe",
+        "Rust_CARGO": "$env{CT_DEPS_ROOT}/rust/1.99.0-gnullvm/bin/cargo.exe",
+        "INSTALLED_CXXBRIDGE": "$env{CT_DEPS_ROOT}/rust/1.99.0-gnullvm/bin/cxxbridge.exe"
+      }
     },
-    "configurePresets": [
-        {
-            "name": "pc",
-            "hidden": true,
-            "generator": "Ninja",
-            "cacheVariables": {
-                "PLATFORM": "PC"
-            }
-        },
-        {
-            "name": "linux",
-            "hidden": true,
-            "inherits": "pc",
-            "condition": {
-                "type": "equals",
-                "lhs": "${hostSystemName}",
-                "rhs": "Linux"
-            },
-            "cacheVariables": {
-                "CMAKE_CXX_COMPILER": "clang++"
-            }
-        },
-        {
-            "name": "linux-x64",
-            "displayName": "Linux x86-64, Debug (clang++-20)",
-            "inherits": "linux",
-            "binaryDir": "${sourceDir}/port/build/pc",
-            "cacheVariables": {
-                "CMAKE_BUILD_TYPE": "Debug"
-            }
-        },
-        {
-            "name": "linux-x64-asan",
-            "displayName": "Linux x86-64, AddressSanitizer with arena reset poisoning",
-            "inherits": "linux-x64",
-            "binaryDir": "${sourceDir}/port/build/pc-asan",
-            "cacheVariables": {
-                "CT_SANITIZERS": "address",
-                "CT_ENABLE_TRACY": "OFF",
-                "CT_LTO": "off",
-                "CT_TEST_TIMEOUT": "60"
-            }
-        },
-        {
-            "name": "linux-x64-release",
-            "displayName": "Linux x86-64, Release (clang++-20)",
-            "inherits": "linux",
-            "binaryDir": "${sourceDir}/port/build/pc-release",
-            "cacheVariables": {
-                "CMAKE_BUILD_TYPE": "Release"
-            }
-        },
-        {
-            "name": "macos",
-            "hidden": true,
-            "inherits": "pc",
-            "condition": {
-                "type": "equals",
-                "lhs": "${hostSystemName}",
-                "rhs": "Darwin"
-            },
-            "cacheVariables": {
-                "CMAKE_CXX_COMPILER": "/opt/homebrew/opt/llvm/bin/clang++",
-                "CMAKE_OSX_ARCHITECTURES": "arm64",
-                "CMAKE_OSX_DEPLOYMENT_TARGET": "14.0",
-                "CMAKE_PREFIX_PATH": "/opt/homebrew/opt/llvm;/opt/homebrew/opt/sdl3;/opt/homebrew/opt/vulkan-headers;/opt/homebrew/opt/vulkan-loader;/opt/homebrew/opt/glslang",
-                "CMAKE_CXX_FLAGS": "-D_LIBCPP_DISABLE_AVAILABILITY",
-                "CMAKE_EXE_LINKER_FLAGS": "-L/opt/homebrew/opt/llvm/lib/c++ -L/opt/homebrew/opt/llvm/lib/unwind -lunwind"
-            }
-        },
-        {
-            "name": "macos-arm64",
-            "displayName": "macOS arm64, Debug (Homebrew LLVM)",
-            "inherits": "macos",
-            "binaryDir": "${sourceDir}/port/build/macos-arm64",
-            "cacheVariables": {
-                "CMAKE_BUILD_TYPE": "Debug"
-            }
-        },
-        {
-            "name": "macos-arm64-release",
-            "displayName": "macOS arm64, Release (Homebrew LLVM)",
-            "inherits": "macos",
-            "binaryDir": "${sourceDir}/port/build/macos-arm64-release",
-            "cacheVariables": {
-                "CMAKE_BUILD_TYPE": "Release"
-            }
-        },
-        {
-            "name": "ios",
-            "hidden": true,
-            "inherits": "pc",
-            "condition": {
-                "type": "equals",
-                "lhs": "${hostSystemName}",
-                "rhs": "Darwin"
-            },
-            "cacheVariables": {
-                "CMAKE_CXX_COMPILER": "clang++",
-                "CMAKE_C_COMPILER": "clang",
-                "CMAKE_SYSTEM_NAME": "iOS",
-                "CMAKE_SYSTEM_PROCESSOR": "arm64",
-                "CMAKE_OSX_ARCHITECTURES": "arm64",
-                "CMAKE_OSX_SYSROOT": "iphoneos",
-                "CMAKE_MACOSX_BUNDLE": "OFF",
-                "CMAKE_OSX_DEPLOYMENT_TARGET": "27.0",
-                "CMAKE_XCODE_ATTRIBUTE_ONLY_ACTIVE_ARCH": "NO",
-                "CMAKE_CXX_FLAGS": "-D_LIBCPP_REMOVE_TRANSITIVE_INCLUDES",
-                "CT_BUILD_TESTS": "OFF"
-            }
-        },
-        {
-            "name": "ios-arm64",
-            "displayName": "iOS arm64, Debug",
-            "inherits": "ios",
-            "binaryDir": "${sourceDir}/port/build/ios-arm64",
-            "cacheVariables": {
-                "CMAKE_BUILD_TYPE": "Debug"
-            }
-        },
-        {
-            "name": "ios-arm64-release",
-            "displayName": "iOS arm64, Release",
-            "inherits": "ios",
-            "binaryDir": "${sourceDir}/port/build/ios-arm64-release",
-            "cacheVariables": {
-                "CMAKE_BUILD_TYPE": "Release"
-            }
-        },
-        {
-            "name": "switch",
-            "displayName": "Nintendo Switch homebrew (Mesa NVK)",
-            "generator": "Ninja",
-            "binaryDir": "${sourceDir}/port/build/switch",
-            "toolchainFile": "$env{DEVKITPRO}/cmake/Switch.cmake",
-            "cacheVariables": {
-                "PLATFORM": "SWITCH",
-                "CMAKE_BUILD_TYPE": "Release",
-                "CT_BUILD_TESTS": "OFF",
-                "CT_ENABLE_TRACY": "OFF",
-                "CT_LTO": "off",
-                "CT_SYMBOLS": "off",
-                "CT_LUAU_PRECOMPILE": "ON",
-                "KZ_FFMPEG_DIR": "/opt/switch/ffmpeg"
-            }
-        }
-    ],
-    "buildPresets": [
-        {
-            "name": "linux-x64-asan",
-            "configurePreset": "linux-x64-asan"
-        },
-        {
-            "name": "linux-x64",
-            "configurePreset": "linux-x64"
-        },
-        {
-            "name": "linux-x64-release",
-            "configurePreset": "linux-x64-release"
-        },
-        {
-            "name": "macos-arm64",
-            "configurePreset": "macos-arm64"
-        },
-        {
-            "name": "macos-arm64-release",
-            "configurePreset": "macos-arm64-release"
-        },
-        {
-            "name": "switch",
-            "configurePreset": "switch"
-        }
-    ],
-    "testPresets": [
-        {
-            "name": "linux-x64-asan",
-            "inherits": "test",
-            "configurePreset": "linux-x64-asan",
-            "filter": {
-                "exclude": {
-                    "label": "gpu",
-                    "name": "^Crash\\."
-                }
-            },
-            "environment": {
-                "ASAN_OPTIONS": "halt_on_error=1:detect_leaks=1",
-                "SDL_AUDIODRIVER": "dummy"
-            }
-        },
-        {
-            "name": "test",
-            "hidden": true,
-            "output": {
-                "outputOnFailure": true
-            },
-            "execution": {
-                "jobs": 4
-            }
-        },
-        {
-            "name": "linux-x64",
-            "inherits": "test",
-            "configurePreset": "linux-x64"
-        },
-        {
-            "name": "linux-x64-release",
-            "inherits": "test",
-            "configurePreset": "linux-x64-release"
-        },
-        {
-            "name": "macos-arm64",
-            "inherits": "test",
-            "configurePreset": "macos-arm64"
-        },
-        {
-            "name": "macos-arm64-release",
-            "inherits": "test",
-            "configurePreset": "macos-arm64-release"
-        }
-    ]
+    {
+      "name": "windows-release",
+      "inherits": "win-base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CT_BUILD_TESTS": "OFF"
+      }
+    },
+    {
+      "name": "windows-debug",
+      "inherits": "win-base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CT_BUILD_TESTS": "OFF"
+      }
+    },
+    {
+      "name": "windows-tests",
+      "inherits": "win-base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CT_BUILD_TESTS": "ON"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "windows-release",
+      "configurePreset": "windows-release",
+      "jobs": 12,
+      "targets": [
+        "darkchronicle",
+        "dc2data"
+      ]
+    },
+    {
+      "name": "windows-debug",
+      "configurePreset": "windows-debug",
+      "jobs": 12,
+      "targets": [
+        "darkchronicle",
+        "dc2data"
+      ]
+    },
+    {
+      "name": "windows-tests",
+      "configurePreset": "windows-tests",
+      "jobs": 12,
+      "targets": [
+        "darkchronicle",
+        "dc2data",
+        "darkchronicle_tests"
+      ]
+    }
+  ]
 }

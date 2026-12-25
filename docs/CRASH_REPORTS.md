@@ -1,6 +1,6 @@
 # Crash reports
 
-When the PC port crashes, or stops on a failure it detects itself, it writes a crash bundle: a folder holding a plain-text report, the session's log and a copy of `config.json` with personal paths removed. Nothing is uploaded. The code is in `port/src/crash/`; cpptrace (`port/cmake/crash.cmake`) symbolises the stack.
+When the PC port crashes, or stops on a failure it detects itself, it writes a crash bundle: a folder holding a plain-text report, the session's log and a copy of `config.json` with personal paths removed. Nothing is uploaded. The code is in `game/src/crash/`; cpptrace (`game/cmake/crash.cmake`) symbolises the stack.
 
 ## What players see
 
@@ -27,7 +27,7 @@ Bundles go under the save root (see "Game data and first run" in [PC.md](PC.md))
 | macOS | `~/.local/share/chronicletwo/saves/crashes/<session>/` (or `$XDG_DATA_HOME` when set) |
 | Flatpak | `~/.var/app/org.themoonpeople.ChronicleTwo/data/chronicletwo/saves/crashes/<session>/` |
 
-`--save`, `--run-dir` and `DC2_SAVE` move the save root, and the bundles with it. `run.sh` and `run.bat` put them in `port/run/saves/crashes/`. A crash before `config.json` is read (before step 3 of "Startup" in [PC.md](PC.md)) has no bundle; its whole report goes to stderr.
+`--save`, `--run-dir` and `DC2_SAVE` move the save root, and the bundles with it. `run.sh` and `run.bat` put them in `game/run/saves/crashes/`. A crash before `config.json` is read (before step 3 of "Startup" in [PC.md](PC.md)) has no bundle; its whole report goes to stderr.
 
 The session id (`yyyymmdd-hhmmss-xxxx`) names the bundle, the session log (`logs/darkchronicle-<session>.log`, see [LOGGING.md](LOGGING.md)) and heads the report, so a report and a log always pair up.
 
@@ -80,10 +80,10 @@ thread: 47620 (main)
 ...
 
 == stack trace ==
-#0  (anonymous namespace)::CrashTestSegv() at port/src/crash/crash_test_modes.cpp:38
-#1  CrashTestFire(CrashTestMode) at port/src/crash/crash_test_modes.cpp:131
-#2  CrashTestArm(CrashTest const&, CrashTestWhen) at port/src/crash/crash_test_modes.cpp:122
-#3  (anonymous namespace)::Run(int, char const**) at port/src/main.cpp:316
+#0  (anonymous namespace)::CrashTestSegv() at game/src/crash/crash_test_modes.cpp:38
+#1  CrashTestFire(CrashTestMode) at game/src/crash/crash_test_modes.cpp:131
+#2  CrashTestArm(CrashTest const&, CrashTestWhen) at game/src/crash/crash_test_modes.cpp:122
+#3  (anonymous namespace)::Run(int, char const**) at game/src/main.cpp:316
 ```
 
 ### darkchronicle.log
@@ -112,7 +112,7 @@ A copy of `logs/darkchronicle-<session>.log`, made after a flush of at most 2 se
 | Access violation, illegal instruction, divide by zero, stack overflow (Windows exceptions; SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGTRAP elsewhere) | `crash` | Windows: the exception's code (`0xC0000005`, `0xC00000FD`, ...). POSIX: the signal, re-raised with its default action |
 | `abort()`, including the CRT's invalid-parameter and pure-virtual-call handlers | `abort` | SIGABRT (134 from a shell); `0xC0000409` on Windows |
 | An uncaught C++ exception or `std::terminate` | `terminate` | as `abort()` |
-| Retail's `__assert` (`port/src/runtime.cpp`) | `assert` | status 4 |
+| Retail's `__assert` (`game/src/runtime.cpp`) | `assert` | status 4 |
 | `PS2_UNIMPLEMENTED` | `unimplemented` | as `abort()` |
 | Kazarov's `gfx::Fatal` and window `Fatal`, and `kz::Abort` (arena overflow and similar) | `fatal` | status 1 for the fatal errors; `kz::Abort` as `abort()` |
 
@@ -130,13 +130,13 @@ The exit statuses are the ones [PC.md](PC.md) lists; the handlers only add the b
 
 ### cpptrace and libdwarf
 
-`port/cmake/crash.cmake` fetches cpptrace v1.0.4 (or uses an installed cpptrace 1.0.4 package) and links it to `ct_options`, with dbghelp on Windows. A system libdwarf found by `find_package(libdwarf CONFIG)` is used when present; otherwise the pinned libdwarf-lite commit cpptrace names is fetched as a tarball and built without zlib or zstd, since the port never compresses its debug sections. The Flatpak provides both archives as sources (`FETCHCONTENT_SOURCE_DIR_CPPTRACE` and `FETCHCONTENT_SOURCE_DIR_LIBDWARF`) and sets `no-debuginfo`, so the line tables stay in the binary.
+`game/cmake/crash.cmake` fetches cpptrace v1.0.4 (or uses an installed cpptrace 1.0.4 package) and links it to `ct_options`, with dbghelp on Windows. A system libdwarf found by `find_package(libdwarf CONFIG)` is used when present; otherwise the pinned libdwarf-lite commit cpptrace names is fetched as a tarball and built without zlib or zstd, since the port never compresses its debug sections. The Flatpak provides both archives as sources (`FETCHCONTENT_SOURCE_DIR_CPPTRACE` and `FETCHCONTENT_SOURCE_DIR_LIBDWARF`) and sets `no-debuginfo`, so the line tables stay in the binary.
 
 ### --crash-test
 
 The hidden option `--crash-test MODE[:early]`, or `DC2_CRASH_TEST`, fails on purpose. MODE is `segv`, `abort`, `assert`, `unimplemented`, `terminate`, `stackoverflow` or `audio-thread` (a fault on SDL's audio thread, on the dummy driver when there is no device). Without `:early` it fires at the end of the first game frame; with it, right after `CrashSetBundleRoot`, before the data check and the window, so it needs neither data nor a GPU. An unknown mode is a usage error (status 2).
 
-The `Crash.<mode>` tests (`port/src/tests/cmake/crash.cmake`) run each mode early under `--headless` and check the exit, exactly one bundle, the exception's name, a symbolised `CrashTest*` frame, the report's sections, the copied log and `last_crash.json`. `Crash.segv-frame` (label `gpu`) fires at the first frame and checks the game state. `crash_test.cpp` unit-tests the slots, the text builder, the header, `RedactPath` and the option parser.
+The `Crash.<mode>` tests (`game/src/tests/cmake/crash.cmake`) run each mode early under `--headless` and check the exit, exactly one bundle, the exception's name, a symbolised `CrashTest*` frame, the report's sections, the copied log and `last_crash.json`. `Crash.segv-frame` (label `gpu`) fires at the first frame and checks the game state. `crash_test.cpp` unit-tests the slots, the text builder, the header, `RedactPath` and the option parser.
 
 ### Symbolising a report offline
 

@@ -3,7 +3,7 @@
 Water surface microprogram. The CPU sends a render packet (CreateRenderInfoPacket, `ps2/src/water.cpp:440-585`) that runs Vu_progmain's setup (MSCAL 0), uploads this program to micro 0x64, then sends one strip batch per (row pair, <=27 columns) (MSCAL 2, then MSCNT). Each batch is a triangle strip of 2p vertices. For every vertex the program projects the surface point with the object-to-screen matrix, divides by w, and emits:
 RGBAQ = surface colour with alpha scaled by an edge weight and a distance fade; UV = the projected screen pixel, offset by the wave slope scaled by surface_param1 (refraction: the GS samples the previous frame at the displaced pixel); XYZF2 = projected position, fog factor F, and ADC (set when the triangle formed with the two previous vertices fails the guard-band test). The output is one GIF packet per batch, sent with XGKICK from one of two output buffers.
 
-Labels (listing `port/build/vu1/prog_wtr.txt`): `__INIT_DATA__4` 0x064, `__LPpLSl4t1__4` 0x06C, `__NXpLSl4t1__4` 0x06D, `__MAIN_PROG__4` 0x076, `__LPmain__3` 0x091, `__CPwtr` 0x0B8, `__ENDmain__4` 0x0C3. Last pair 0x0CA. Addresses are micro pair units.
+Labels (listing `game/build/vu1/prog_wtr.txt`): `__INIT_DATA__4` 0x064, `__LPpLSl4t1__4` 0x06C, `__NXpLSl4t1__4` 0x06D, `__MAIN_PROG__4` 0x076, `__LPmain__3` 0x091, `__CPwtr` 0x0B8, `__ENDmain__4` 0x0C3. Last pair 0x0CA. Addresses are micro pair units.
 
 Notation: `xw = x/w`, `yw = y/w`, `Q = 1/w` (VU Q after the divide, written `qw` in the listing for the reciprocal lane). VU qw addresses are data-memory qwords. `[..]` = component mask. `far` = qw 0x15.w, `near` = qw 0x16.w (= qw 0x39.w and qw 0x3A.w, section 3.2).
 

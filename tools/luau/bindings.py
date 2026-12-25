@@ -1,7 +1,7 @@
 """Generate the C++ script-command tables from the Luau command catalog.
 
 Reads tools/luau/commands.json and emits the constexpr tables consumed by
-port/src/luau_bindings.hpp for the requested kinds. The output is
+game/src/luau_bindings.hpp for the requested kinds. The output is
 deterministic and is only rewritten when its content changes.
 """
 

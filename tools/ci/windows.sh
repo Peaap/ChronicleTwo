@@ -17,7 +17,7 @@ export CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_LINKER=x86_64-w64-mingw32-clang
 export CC_x86_64_pc_windows_gnullvm=x86_64-w64-mingw32-clang
 export CXX_x86_64_pc_windows_gnullvm=x86_64-w64-mingw32-clang++
 export AR_x86_64_pc_windows_gnullvm=llvm-ar
-build=port/build/windows-cross-x64-release
+build=game/build/windows-cross-x64-release
 runtime=/opt/deps/vulkan-runtime/x64
 cmake -S . -B "$build" -G Ninja -C tools/ci/dependencies.cmake \
     -DCMAKE_TOOLCHAIN_FILE="$PWD/tools/ci/windows-toolchain.cmake" \

@@ -22,7 +22,7 @@ f.write_text(s.replace('if (init == TextureInit::ZeroFilled)', '''if (!std::gete
             ClearImage(UploadCommands(), texture.image, VkClearColorValue{});
         } else if (init == TextureInit::ZeroFilled)'''))
 for name in ['renderer','resources','memory','main']:
-    source=root/'src'/('port/src/main.cpp' if name=='main' else gfx/(name+'.cpp'))
+    source=root/'src'/('game/src/main.cpp' if name=='main' else gfx/(name+'.cpp'))
     cc=next(shlex.split(c) for c in cmds if ' -c '+str(source) in c)
     obj=cc[cc.index('-o')+1]
     assert obj in link

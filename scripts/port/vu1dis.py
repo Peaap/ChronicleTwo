@@ -14,7 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_ELF = ROOT / "rom/pal/extracted/iso/SCES_511.90"
 DEFAULT_SYMBOLS = ROOT / "ps2/config/pal/main.symbols.txt"
-DEFAULT_OUT = ROOT / "port/build/vu1"
+DEFAULT_OUT = ROOT / "game/build/vu1"
 KAZAROV_PYTHON = ROOT / "tools/kazarov/scripts"
 
 # Address order: a program runs until the next one's start unless it has an explicit end.

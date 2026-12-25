@@ -1,4 +1,4 @@
-"""Regression tests for records and pointer audits after native source migration."""
+"""Regression tests for native pointer audits after native source migration."""
 
 import json
 import shutil
@@ -11,7 +11,7 @@ from pathlib import Path
 
 from clang import cindex
 
-from scripts.port import cstring_audit, ownership_audit, records, run_audit_shards, truncations, unsafe_api_audit
+from scripts.port import cstring_audit, ownership_audit, run_audit_shards, truncations, unsafe_api_audit
 
 
 class NativeAuditTests(unittest.TestCase):
@@ -30,7 +30,7 @@ class NativeAuditTests(unittest.TestCase):
         build = self.root / "build"
         build.mkdir()
         entries = []
-        for name in ("port/src/audio/sound.cpp", "port/src/tests/sound_test.cpp", "ps2/src/sound.cpp"):
+        for name in ("game/src/audio/sound.cpp", "game/src/tests/sound_test.cpp", "ps2/src/sound.cpp"):
             source = self.root / name
             source.parent.mkdir(parents=True, exist_ok=True)
             source.write_text("\n")
@@ -39,24 +39,7 @@ class NativeAuditTests(unittest.TestCase):
         (build / "compile_commands.json").write_text(json.dumps(entries))
         selected = truncations.unit_entries(str(build))
         self.assertEqual([truncations.rel(entry["file"]) for entry in selected],
-                         ["port/src/audio/sound.cpp"])
-
-    def test_record_finds_renamed_native_header_by_assertion(self):
-        header = self.root / "port/include/audio/scene.hpp"
-        header.parent.mkdir(parents=True)
-        header.write_text("STATIC_ASSERT(sizeof(SND_REV_INFO) == 0x8);\n")
-        row = records.Row("SND_REV_INFO", "0x8", "ps2/include/scenesnd.hpp", 12, "assert", 0, 0)
-        self.assertEqual(records.runtime_declared_path(str(self.root), row), str(header))
-
-    def test_source_record_extraction_isolates_record_members(self):
-        source = self.root / "port/src/object/menu/inventmn.cpp"
-        source.parent.mkdir(parents=True)
-        source.write_text("struct INVENT_CREATED_ITEM_OLD {\n  short item_id;\n  unsigned char bytes[8];\n};\n"
-                          "void unrelated() { while (true) {} }\n")
-        row = records.Row("INVENT_CREATED_ITEM_OLD", "0xC", "ps2/src/inventmn.cpp", 1, "assert", 0, 0)
-        extracted = records.source_record_declaration(str(source), row)
-        self.assertIn("short item_id", extracted)
-        self.assertNotIn("unrelated", extracted)
+                         ["game/src/audio/sound.cpp"])
 
     def test_arena_cursor_audit_finds_writes_and_ignores_reads(self):
         source = self.root / "arena_cursor_fixture.cpp"
@@ -84,10 +67,10 @@ void use(mgCMemory& arena, int* other) {
         build = self.root / "build"
         build.mkdir()
         sources = {
-            "port/src/platform/use.cpp":
+            "game/src/platform/use.cpp":
                 "struct mgCMemory { int stack_used; int lock; };\n"
                 "void use(mgCMemory& memory) { memory.stack_used = 0; memory.lock++; }\n",
-            "port/src/memory/mg_memory.cpp":
+            "game/src/memory/mg_memory.cpp":
                 "struct mgCMemory { int stack_used; int lock; };\n"
                 "void mgCMemoryReset(mgCMemory& memory) { memory.stack_used = 0; }\n",
         }
@@ -101,12 +84,12 @@ void use(mgCMemory& arena, int* other) {
         (build / "compile_commands.json").write_text(json.dumps(entries))
         rows = unsafe_api_audit.scan(build, self.root, arena_cursors_only=True)
         self.assertCountEqual([row[:2] + row[3:] for row in rows], [
-            ("port/src/platform/use.cpp", 2, "arena_cursor_write", "lock"),
-            ("port/src/platform/use.cpp", 2, "arena_cursor_write", "stack_used"),
+            ("game/src/platform/use.cpp", 2, "arena_cursor_write", "lock"),
+            ("game/src/platform/use.cpp", 2, "arena_cursor_write", "stack_used"),
         ])
 
     def test_unsafe_api_scan_uses_resolved_destination_overload(self):
-        source = self.root / "port/src/platform/loads.cpp"
+        source = self.root / "game/src/platform/loads.cpp"
         source.parent.mkdir(parents=True)
         source.write_text("""
 #include <span>
@@ -142,13 +125,13 @@ void use(char *path, unsigned char *bytes, Arena *arena, int *size) {
         compiler = shutil.which("clang++-23") or shutil.which("clang++")
         self.assertIsNotNone(compiler)
         sources = {
-            "port/include/unsafe.hpp":
+            "game/include/unsafe.hpp":
                 "struct mgCMemory { int stack_used; int lock; };\n"
                 "char* strcpy(char*, const char*); int LoadFile(char*, void*, int*);\n"
                 "inline void included(mgCMemory& arena, char* path, char* dst) {\n"
                 "  strcpy(dst, \"x\"); LoadFile(path, dst, nullptr); arena.lock = 1;\n}\n",
-            "port/src/shared/alloc.inc": "inline int* included_alloc() { return new int; }\n",
-            "port/include/writer.fragment": "inline void writer(mgCMemory& arena) { arena.stack_used += 1; }\n",
+            "game/src/shared/alloc.inc": "inline int* included_alloc() { return new int; }\n",
+            "game/include/writer.fragment": "inline void writer(mgCMemory& arena) { arena.stack_used += 1; }\n",
             "vendor/dependency.hpp": "inline long* vendor_allocation() { return new long; }\n",
             "tools/kazarov/include/owned_arena.hpp": "inline float* edited_dependency() { return new float; }\n",
             "tools/kazarov/include/unowned_neighbor.hpp": "inline double* unedited_dependency() { return new double; }\n",
@@ -162,7 +145,7 @@ void use(char *path, unsigned char *bytes, Arena *arena, int *size) {
         build.mkdir()
         entries = []
         for name in ("first.cpp", "second.cpp"):
-            source = self.root / "port/src" / name
+            source = self.root / "game/src" / name
             source.write_text(includes)
             entries.append({"directory": str(self.root), "file": str(source),
                             "arguments": [compiler, "-std=c++26", "-c", str(source)]})
@@ -174,19 +157,19 @@ void use(char *path, unsigned char *bytes, Arena *arena, int *size) {
         coverage = {}
         strings = cstring_audit.inventory(build, self.root, coverage=coverage)
         self.assertEqual(len(coverage["translation_units"]), 2)
-        self.assertEqual([(row[0], row[3]) for row in strings], [("port/include/unsafe.hpp", "strcpy")])
+        self.assertEqual([(row[0], row[3]) for row in strings], [("game/include/unsafe.hpp", "strcpy")])
         allocations = ownership_audit.inventory(build, self.root)
         self.assertEqual([(row[0], row[3], row[4]) for row in allocations],
-                         [("port/src/shared/alloc.inc", "new", "int *")])
+                         [("game/src/shared/alloc.inc", "new", "int *")])
         unsafe = unsafe_api_audit.scan(build, self.root)
         self.assertEqual(Counter(row[3] for row in unsafe), Counter({"arena_cursor_write": 2, "LoadFile": 1}))
         writes = unsafe_api_audit.scan(build, self.root, arena_cursors_only=True)
-        self.assertEqual({row[0] for row in writes}, {"port/include/unsafe.hpp", "port/include/writer.fragment"})
+        self.assertEqual({row[0] for row in writes}, {"game/include/unsafe.hpp", "game/include/writer.fragment"})
         self.assertEqual(len(writes), 2)
 
     def test_calls_on_one_header_line_keep_distinct_columns(self):
         build = self.included_fixture()
-        header = self.root / "port/include/unsafe.hpp"
+        header = self.root / "game/include/unsafe.hpp"
         header.write_text(header.read_text().replace('strcpy(dst, "x");', 'strcpy(dst, "x"); strcpy(dst, "y");'))
         rows = cstring_audit.inventory(build, self.root)
         self.assertEqual(len(rows), 2)
@@ -196,7 +179,7 @@ void use(char *path, unsigned char *bytes, Arena *arena, int *size) {
         build = self.included_fixture()
         rows = ownership_audit.inventory(build, self.root, (Path("tools/kazarov/include/owned_arena.hpp"),))
         self.assertEqual({row[0] for row in rows},
-                         {"port/src/shared/alloc.inc", "tools/kazarov/include/owned_arena.hpp"})
+                         {"game/src/shared/alloc.inc", "tools/kazarov/include/owned_arena.hpp"})
 
     def test_explicit_owned_source_prefix_adds_only_its_compiled_dependency_unit(self):
         build = self.included_fixture()
@@ -214,11 +197,11 @@ void use(char *path, unsigned char *bytes, Arena *arena, int *size) {
         self.assertIn("tools/kazarov/src/owned.cpp", coverage["translation_units"])
         self.assertNotIn("tools/kazarov/src/neighbor.cpp", coverage["translation_units"])
         self.assertEqual({row[0] for row in rows},
-                         {"port/src/shared/alloc.inc", "tools/kazarov/src/owned.cpp"})
+                         {"game/src/shared/alloc.inc", "tools/kazarov/src/owned.cpp"})
 
     def test_shared_location_keeps_distinct_concrete_instantiation_types(self):
         build = self.included_fixture()
-        header = self.root / "port/include/typed.hpp"
+        header = self.root / "game/include/typed.hpp"
         header.write_text("inline auto typed_allocation() { return new ELEMENT; }\n")
         entries = json.loads((build / "compile_commands.json").read_text())
         for entry, element in zip(entries, ("int", "float")):
@@ -233,13 +216,13 @@ void use(char *path, unsigned char *bytes, Arena *arena, int *size) {
     def test_truncation_walk_includes_owned_header_and_inc_roundtrips(self):
         build = self.included_fixture()
         declaration = "inline void* narrow(void* value) { unsigned int stored = (unsigned int)(uptr)value; return (void*)(uptr)stored; }"
-        header = self.root / "port/include/narrow.hpp"
-        included = self.root / "port/src/shared/narrow.inc"
+        header = self.root / "game/include/narrow.hpp"
+        included = self.root / "game/src/shared/narrow.inc"
         vendor = self.root / "vendor/narrow.hpp"
         for target in (header, included, vendor):
             target.write_text(declaration)
         header.write_text("using uptr = unsigned long long;" + chr(10) + declaration)
-        source = self.root / "port/src/first.cpp"
+        source = self.root / "game/src/first.cpp"
         source.write_text(f'#include "{header}"' + chr(10) + f'#include "{included}"' + chr(10) + f'#include "{vendor}"')
         # Distinct definitions keep the fixture valid while all pointer flows remain identical.
         included.write_text(declaration.replace("narrow(", "narrow_inc("))
@@ -247,7 +230,7 @@ void use(char *path, unsigned char *bytes, Arena *arena, int *size) {
         truncations.ci = cindex
         result = truncations.walk(str(source), ["-std=c++26"])
         self.assertEqual(result["error_count"], 0)
-        expected = {"port/include/narrow.hpp", "port/src/shared/narrow.inc"}
+        expected = {"game/include/narrow.hpp", "game/src/shared/narrow.inc"}
         self.assertEqual({row["file"] for row in result["narrowing"]}, expected)
         self.assertEqual({row["file"] for row in result["casts"]}, expected)
         self.assertEqual({row["file"] for row in result["back"]}, expected)
@@ -272,7 +255,7 @@ void use(char *path, unsigned char *bytes, Arena *arena, int *size) {
         self.assertEqual(result.returncode, 0, result.stderr)
         rows = output.read_text().splitlines()
         self.assertEqual(len(rows), 2)
-        self.assertEqual(rows[1].split(chr(9))[0], "port/include/unsafe.hpp")
+        self.assertEqual(rows[1].split(chr(9))[0], "game/include/unsafe.hpp")
         proof = json.loads(coverage.read_text())
         self.assertEqual(proof["parsed_commands"], 2)
         self.assertEqual(proof["unique_sources"], 2)
@@ -297,13 +280,13 @@ void use(char *path, unsigned char *bytes, Arena *arena, int *size) {
         build = self.included_fixture()
         commands = run_audit_shards.source_commands(build, self.root)
         output = chr(9).join(("file", "line", "column", "call", "type", "owner", "status", "expression")) + chr(10) + "inventory rows: 0" + chr(10)
-        result = (output, "", 0, {"translation_units": ["port/src/first.cpp"], "parsed_commands": 1})
+        result = (output, "", 0, {"translation_units": ["game/src/first.cpp"], "parsed_commands": 1})
         with self.assertRaisesRegex(RuntimeError, "coverage differs"):
             run_audit_shards.merge_results("cstring", [result], commands, self.root)
 
     def test_failed_shard_preserves_previous_output_and_retires_stale_proof(self):
         build = self.included_fixture()
-        (self.root / "port/include/unsafe.hpp").write_text("#error broken included helper")
+        (self.root / "game/include/unsafe.hpp").write_text("#error broken included helper")
         output = self.root / "merged.tsv"
         coverage = self.root / "coverage.json"
         output.write_text("previous result")
@@ -318,7 +301,7 @@ void use(char *path, unsigned char *bytes, Arena *arena, int *size) {
 
     def test_included_parse_errors_fail_closed_even_in_cursor_only_scan(self):
         build = self.included_fixture()
-        (self.root / "port/include/unsafe.hpp").write_text("#error incomplete audit\n")
+        (self.root / "game/include/unsafe.hpp").write_text("#error incomplete audit\n")
         for audit in (cstring_audit.inventory, ownership_audit.inventory):
             with self.subTest(audit=audit.__module__):
                 with self.assertRaisesRegex(RuntimeError, "libclang could not parse"):

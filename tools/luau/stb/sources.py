@@ -24,17 +24,17 @@ class KindSource:
 
 
 KIND_SOURCES = {
-    Kind.ACTION: KindSource(Kind.ACTION, "port/include/actscript.hpp", "ACTION_EXT_NUMBER", "ACTION_EXT_", "port/src/script/actscript.cpp", "ext_func_info", 256, "action"),
-    Kind.EFFECT: KindSource(Kind.EFFECT, "port/include/effscript.hpp", "EffectExternalCommand", "EFF_EXT_", "port/src/script/effscript.cpp", "ext_func_info", 256, "effect"),
-    Kind.MONSTER: KindSource(Kind.MONSTER, "port/include/runscript_opcodes.hpp", "RS_MONSTER_EXTFUNC", "RS_MONSTER_EXT_", "port/src/script/runscript_opcodes.cpp", "ext_func_info", 256, "monster"),
-    Kind.EVENT: KindSource(Kind.EVENT, "port/include/event_func.hpp", "EventExternalCommand", "EVENT_EXT_", "port/src/object/event/event_func.cpp", "ext_func_info", 0x5DC, "event"),
-    Kind.EVENT_ARG: KindSource(Kind.EVENT_ARG, "port/include/event_func.hpp", "EventArgumentCommand", "EVENT_ARG_", "port/src/object/event/event_func.cpp", "esa_ext_func_info", 3, "event_arg"),
+    Kind.ACTION: KindSource(Kind.ACTION, "game/include/actscript.hpp", "ACTION_EXT_NUMBER", "ACTION_EXT_", "game/src/script/actscript.cpp", "ext_func_info", 256, "action"),
+    Kind.EFFECT: KindSource(Kind.EFFECT, "game/include/effscript.hpp", "EffectExternalCommand", "EFF_EXT_", "game/src/script/effscript.cpp", "ext_func_info", 256, "effect"),
+    Kind.MONSTER: KindSource(Kind.MONSTER, "game/include/runscript_opcodes.hpp", "RS_MONSTER_EXTFUNC", "RS_MONSTER_EXT_", "game/src/script/runscript_opcodes.cpp", "ext_func_info", 256, "monster"),
+    Kind.EVENT: KindSource(Kind.EVENT, "game/include/event_func.hpp", "EventExternalCommand", "EVENT_EXT_", "game/src/object/event/event_func.cpp", "ext_func_info", 0x5DC, "event"),
+    Kind.EVENT_ARG: KindSource(Kind.EVENT_ARG, "game/include/event_func.hpp", "EventArgumentCommand", "EVENT_ARG_", "game/src/object/event/event_func.cpp", "esa_ext_func_info", 3, "event_arg"),
 }
 
 _ENUM_ENTRY = re.compile(r"^\s*(\w+)\s*=\s*(-?(?:0x[0-9A-Fa-f]+|\d+))\s*,?\s*(?:/\*\*<\s*(.*?)\s*\*/)?\s*$")
-_TABLE_ENTRY = re.compile(r"\{\s*(\w+)\s*,\s*(\w+)\s*\}")
-_HANDLER = re.compile(r"^(?:static\s+)?int\s+(_\w+)\s*\(\s*RS_STACKDATA\s*\*\s*(\w*)\s*,\s*int\s*(\w*)\s*\)\s*\{", re.M)
-_PROTOTYPE = re.compile(r"^(?:static\s+)?int\s+(_\w+)\s*\(\s*RS_STACKDATA\s*\*\s*\w*\s*,\s*int\s*\w*\s*\)\s*;", re.M)
+_TABLE_ENTRY = re.compile(r"\{\s*(?:dc2::script::AdaptRunArguments<)?(\w+)>?\s*,\s*(\w+)\s*\}")
+_HANDLER = re.compile(r"^(?:static\s+)?int\s+(_\w+)\s*\(\s*(?:RS_STACKDATA\s*\*|dc2::script::RunArguments\b)\s*(\w*)\s*(?:,\s*int\s*(\w*))?\s*\)\s*\{", re.M)
+_PROTOTYPE = re.compile(r"^(?:static\s+)?int\s+(_\w+)\s*\(\s*(?:RS_STACKDATA\s*\*|dc2::script::RunArguments\b)\s*\w*\s*(?:,\s*int\s*\w*)?\s*\)\s*;", re.M)
 _ACCESSORS = {
     "GetStackInt": ("in", "s32"),
     "rsGetStackInt": ("in", "s32"),
@@ -104,7 +104,7 @@ def parse_table(text: str, table: str) -> list[tuple[str, str]]:
         raise ValueError(f"table {table} not found")
     pairs = []
     for handler, number in _TABLE_ENTRY.findall(match.group(1)):
-        if handler == "NULL":
+        if handler in ("NULL", "nullptr"):
             break
         pairs.append((handler, number))
     return pairs
@@ -294,4 +294,9 @@ def load(repo: Path, kind: Kind) -> tuple[KindSource, list[EnumEntry], list[tupl
     source = KIND_SOURCES[kind]
     header = (repo / source.header).read_text(encoding="utf-8")
     code = (repo / source.source).read_text(encoding="utf-8")
-    return source, parse_enum(header, source.enum), parse_table(code, source.table), parse_handlers(code)
+    handlers = parse_handlers(code)
+    if kind == Kind.EVENT:
+        for unit in ("event_audio.cpp", "event_background.cpp"):
+            extra = (repo / "game/src" / unit).read_text(encoding="utf-8")
+            handlers.update(parse_handlers(extra))
+    return source, parse_enum(header, source.enum), parse_table(code, source.table), handlers

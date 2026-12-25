@@ -1,5 +1,5 @@
 {
- "comment": "Pinned Luau and StyLua release binaries used by the transpiler; fetched into port/build/luau-tools.",
+ "comment": "Pinned Luau and StyLua release binaries used by the transpiler; fetched into game/build/luau-tools.",
  "tools": {
   "luau": {
    "version": "0.740",

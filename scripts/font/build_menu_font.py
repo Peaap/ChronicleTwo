@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Build a menu lettering font (ChronicleTwoMenu from scripts/font/menu_font.json, ChronicleTwoBoard from
-board_font.json) into port/assets/fonts from its source fonts.
+board_font.json) into game/assets/fonts from its source fonts.
 
 Each letter goes through the FreeType steps the fitter rendered (its affine, then its stem offset) and is read
 back point for point, so the font draws what fit_menu_font.py measured. Its units are master units, 64 a texel
@@ -110,7 +110,7 @@ def main():
     parser.add_argument("--source", action="append", default=[], metavar="NAME=PATH",
                         help="a source font to use instead of fetching it (libre_franklin=..., jost=...)")
     parser.add_argument("--parameters", type=Path, default=mnf.PARAMETERS)
-    parser.add_argument("--out", type=Path, help="where to write the font (default: its family's in port/assets/fonts)")
+    parser.add_argument("--out", type=Path, help="where to write the font (default: its family's in game/assets/fonts)")
     args = parser.parse_args()
     parameters = mnf.load_parameters(args.parameters)
     build(parameters, args.out or mnf.font_path(parameters), dict(item.split("=", 1) for item in args.source))

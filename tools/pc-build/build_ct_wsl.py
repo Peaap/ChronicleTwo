@@ -42,7 +42,8 @@ def stage():
     manifest = out / 'staged.json'
     old = json.loads(manifest.read_text()) if manifest.exists() else {}
     scan = ('set -e; cd ~/ct-pre/build; '
-            'if test -f darkchronicle_tests.exe; then find darkchronicle_tests.exe -printf "%C@ %s %p\\0"; fi; '
+            'for exe in darkchronicle_tests.exe dc2data.exe; do if test -f "$exe"; then find "$exe" -printf "%C@ %s %p\\0"; fi; done; '
+            'if test -d fixtures; then find fixtures -type f -name "*.mp4" -printf "%C@ %s %p\\0"; fi; '
             'find darkchronicle-raster-build.exe ffmpeg.exe *.dll *LICENSE*.txt *.license.txt '
             'assets fonts glyphs notifications scripts ui -type f -printf "%C@ %s %p\\0"')
     entries = subprocess.check_output(wsl + ['bash','-c',scan]).decode().split('\0')

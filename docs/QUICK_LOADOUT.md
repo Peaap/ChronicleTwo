@@ -38,7 +38,7 @@ The slots are kept in `quick_loadout.txt` in the save folder, one line per slot.
 ## Pictures
 
 Each slot shows the item's own 3D model, drawn once into a 128x128 texture by Jeffiest's 3D item icon renderer
-(`port/src/item_icon3d.cpp`, from TheMoonPeople/ChronicleTwo#53), in the dungeon's free texture blocks 0xAC and 0xAE.
+(`game/src/item_icon3d.cpp`, from TheMoonPeople/ChronicleTwo#53), in the dungeon's free texture blocks 0xAC and 0xAE.
 
 The panel itself is put together at run time from the dungeon's own system frame texture, the one the active item
 board is drawn from: the EXP gauge's box round the panel with a see-through black inside, and the halves of the item

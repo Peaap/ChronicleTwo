@@ -2,7 +2,7 @@
 
 Shared setup microprogram that every render packet runs before its batches. It is uploaded once by `mgInit` to micro 0x0000-0x0054 and is never replaced by the switchable programs (which load at 0x0064). Its entry 0 (MSCAL 0) runs `__main` (0x0006-0x0054): it loads the per-draw matrices and lighting that the render-info packet placed at VU data 0x03-0x20, builds the light-to-model cross product and the mirror test (vi07 -> data 0x1E.x), selects the guard-band corners (data 0x15/0x16), and stores E27 (vf27 before normalisation) to data 0x2C, then halts. Entry 2 (MSCAL 2) is a dispatcher that jumps to the resident switchable program at 0x0064. Nothing is written to the GIF.
 
-Notation: `QW[a]` = VU data qword a (hex address, qword units). `vfN` / `viN` = VU registers. `.c` = component mask (x, y, z, w). Pairs are addressed in micro pair units, `0xNNNN`. `(inferred)` marks an inference not settled by the listing or the source. Listing: `port/build/vu1/progmain.txt`.
+Notation: `QW[a]` = VU data qword a (hex address, qword units). `vfN` / `viN` = VU registers. `.c` = component mask (x, y, z, w). Pairs are addressed in micro pair units, `0xNNNN`. `(inferred)` marks an inference not settled by the listing or the source. Listing: `game/build/vu1/progmain.txt`.
 
 ---
 
@@ -99,7 +99,7 @@ Only vi01, vi13 and vi14 were checked against the switchable listing; for the ot
 
 QW[57] and QW[58] are the CPU's guard corners (0x39, 0x3A), written once per frame (`mglib.cpp:1245-1247`). Their z and w words are copied into QW[21] and QW[22] on both paths, so the stored z and w are the CPU values (section 7).
 
-Readers of these qwords: QW[21]/QW[22] are read by prog0 (`lq` into vf22 and vf15 at 0x038A-0x0401, `prog0.txt`), by prog_3dsp (`lq` into vf31 and vf30 at 0x0088-0x0089 and 0x00DF-0x00E0) and by prog_wtr (`lq` into vf31 and vf30 at 0x0083-0x0084). prog_sdw does not read them. QW[30] is read as in section 3.1. No listing reads QW[44] (the only `44(vi00)` in `port/build/vu1/*.txt` is the `sq` at 0x0020).
+Readers of these qwords: QW[21]/QW[22] are read by prog0 (`lq` into vf22 and vf15 at 0x038A-0x0401, `prog0.txt`), by prog_3dsp (`lq` into vf31 and vf30 at 0x0088-0x0089 and 0x00DF-0x00E0) and by prog_wtr (`lq` into vf31 and vf30 at 0x0083-0x0084). prog_sdw does not read them. QW[30] is read as in section 3.1. No listing reads QW[44] (the only `44(vi00)` in `game/build/vu1/*.txt` is the `sq` at 0x0020).
 
 ---
 
@@ -369,4 +369,4 @@ Inputs as vector 1 except QW[38].x = 0x00000002.
 
 ---
 
-Byline: Read-only analysis of `port/build/vu1/progmain.txt`, CPU source `ps2/src` (mglib.cpp, mg_visual.cpp, mg_sprite.cpp, water.cpp, mg_shadow.cpp, mg_drawenv.cpp, visualmotion.cpp, mainloop.cpp) and the sibling listings. Not checked against hardware.
+Byline: Read-only analysis of `game/build/vu1/progmain.txt`, CPU source `ps2/src` (mglib.cpp, mg_visual.cpp, mg_sprite.cpp, water.cpp, mg_shadow.cpp, mg_drawenv.cpp, visualmotion.cpp, mainloop.cpp) and the sibling listings. Not checked against hardware.

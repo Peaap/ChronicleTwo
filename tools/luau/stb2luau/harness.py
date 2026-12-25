@@ -34,7 +34,7 @@ from .emit import NUMERIC_TYPES, SETUP, nan_text
 from .refvm import Slot, Tag
 
 REPO = Path(__file__).resolve().parents[3]
-HOST = REPO / "port" / "build" / "luau-harness" / ("luau-harness.exe" if sys.platform == "win32" else "luau-harness")
+HOST = REPO / "game" / "build" / "luau-harness" / ("luau-harness.exe" if sys.platform == "win32" else "luau-harness")
 
 MAX_STEPS = 500_000
 # Distinct waits of a scenario at which an event script's skip variants skip.

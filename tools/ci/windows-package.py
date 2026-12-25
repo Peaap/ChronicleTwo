@@ -9,7 +9,7 @@ import zipfile
 
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-BUILD = ROOT / "port/build/windows-cross-x64-release"
+BUILD = ROOT / "game/build/windows-cross-x64-release"
 
 
 def relocate():
@@ -67,6 +67,7 @@ def package(mode):
         if (modules / "GoogleTest").is_dir():
             shutil.copytree(modules / "GoogleTest", discovery.parent / "GoogleTest", dirs_exist_ok=True)
         files.add(discovery)
+        files.update((BUILD / "fixtures").glob("*.mp4"))
         license_file = discovery.parent / "CMake-LICENSE.txt"
         shutil.copyfile("/usr/share/doc/cmake/copyright", license_file)
         files.add(license_file)

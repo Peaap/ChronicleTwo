@@ -17,11 +17,11 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
-LUAU_TOOLS = REPO / "port" / "build" / "luau-tools" / "luau-0.740"
+LUAU_TOOLS = REPO / "game" / "build" / "luau-tools" / "luau-0.740"
 EXE = ".exe" if sys.platform == "win32" else ""
 LUAU_AST = LUAU_TOOLS / f"luau-ast{EXE}"
 LUAU_ANALYZE = LUAU_TOOLS / f"luau-analyze{EXE}"
-SCRIPTS = REPO / "port" / "src" / "luau"
+SCRIPTS = REPO / "game" / "src" / "luau"
 # Globals every module may read; a binding of one of these names would shadow it.
 RESERVED = {
     "action", "assert", "bit32", "buffer", "coroutine", "debug", "effect", "error", "event", "getmetatable", "ipairs",

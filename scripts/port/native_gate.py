@@ -2,7 +2,7 @@
 """Fail when PS2 packet-format or VU1 memory-layout helpers reach the port's runtime code.
 
 The VU1 programs are replaced natively (docs/vu1). Their packed CPU halves (12.4 XYZF2 words, ADC bits,
-GIF tags, VU1 memory offsets) survive only as test oracles under port/src/tests. This checks the runtime
+GIF tags, VU1 memory offsets) survive only as test oracles under game/src/tests. This checks the runtime
 sources and, with --binary, the linked executable.
 """
 
@@ -13,7 +13,7 @@ import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-SRC = ROOT / "port" / "src"
+SRC = ROOT / "game" / "src"
 TESTS = SRC / "tests"
 
 # Packing and VU1-layout helpers that only the oracles may define or call.
@@ -25,7 +25,7 @@ HELPERS = [
 ]
 HELPER_RE = re.compile(r"\b(" + "|".join(HELPERS) + r")\b")
 
-# port/src/vu1 is float-domain only: no FTOI4 packing, no ADC or 0x8000 kick bits, no VU memory offsets.
+# game/src/vu1 is float-domain only: no FTOI4 packing, no ADC or 0x8000 kick bits, no VU memory offsets.
 VU1_RE = re.compile(r"\bFtoi4\b|0x8000u|\badc\b|\bvu1_offset\b|Xyzf")
 
 # Symbols of a GIF PACKED register-list decoder in mgCDrawPrim.
@@ -71,7 +71,7 @@ def main():
     for failure in failures:
         print(failure)
     if failures:
-        print(f"native_gate.py: {len(failures)} packing or VU1-layout uses outside port/src/tests", file=sys.stderr)
+        print(f"native_gate.py: {len(failures)} packing or VU1-layout uses outside game/src/tests", file=sys.stderr)
         return 1
     print("native_gate.py: runtime sources" + (" and binary" if args.binary else "") + " are clean")
     return 0

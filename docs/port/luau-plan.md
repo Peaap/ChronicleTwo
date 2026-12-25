@@ -45,19 +45,19 @@ Produced by a Fable planning pass; key code references spot-checked. Nothing in 
 - So there is **no save-compatibility problem**. The only VM state that lasts across runs is the SB2 globals block, which lives as long as its instance.
 
 ### Existing port infrastructure
-- `port/src/runscript.cpp` already overrides `check_program` and `ext`, with `script_guards`.
-- `port/src/script_timing.cpp` plus its inventory rewrites the PAL 50/60 timing recipes when scripts load.
+- `game/src/runscript.cpp` already overrides `check_program` and `ext`, with `script_guards`.
+- `game/src/script_timing.cpp` plus its inventory rewrites the PAL 50/60 timing recipes when scripts load.
 - The Kazarov publisher (`native_scripts.rs`) migrates resource-path operands. `scripts/port/audit_script_resources.py` is its Python twin, with programs, reachable calls and helper discovery.
-- Dependencies are pinned FetchContent with SHA-256. CMake modules live in `port/cmake/*.cmake`. Python tooling has unittest files run through CTest.
+- Dependencies are pinned FetchContent with SHA-256. CMake modules live in `game/cmake/*.cmake`. Python tooling has unittest files run through CTest.
 - `data.zip` uses zstd entries, which Python's `zipfile` cannot read.
 
 ## 2. Scope
 Replace the VM for **all four kinds**. "STB only" is not a real boundary: every script is an STB/SB2 program for the same VM. Replacing only action scripts would leave the retail interpreter in the binary. The kinds differ only in API surface (82 → 128 → 173 → 698 commands) and in event-only features. Ship kind by kind: action first (27 files, 32 commands, no skip mode), then effect, then monster, then event. Argument scripts become plain Luau data tables.
 
 ## 3. Architecture
-- **Vendoring:** `port/cmake/luau.cmake` fetches pinned Luau (VM, Compiler, Ast) into `ct_port`. `Luau.Analysis` goes into a dev/CI target for strict checking. StyLua formats the output.
-- **Source location:** `port/src/luau/<original path>.luau` (C++ globs ignore `.luau`). Shared helpers go in `luau/lib/<kind>/`, typed API declarations in `luau/api/*.d.luau`, and enums in `enums.luau`. These are published into `data.zip` under `luau/` so datapacks can override them.
-- **Runtime facade:** keep `CRunScript` as the interface, because engines embed it and its layout is fixed. Override **every** member in `port/src/runscript.cpp`, so no bytecode interpreter is linked on PC and the engine drivers stay untouched. A side registry, `CRunScript* → Instance`, holds the Luau state.
+- **Vendoring:** `game/cmake/luau.cmake` fetches pinned Luau (VM, Compiler, Ast) into `ct_port`. `Luau.Analysis` goes into a dev/CI target for strict checking. StyLua formats the output.
+- **Source location:** `game/src/luau/<original path>.luau` (C++ globs ignore `.luau`). Shared helpers go in `luau/lib/<kind>/`, typed API declarations in `luau/api/*.d.luau`, and enums in `enums.luau`. These are published into `data.zip` under `luau/` so datapacks can override them.
+- **Runtime facade:** keep `CRunScript` as the interface, because engines embed it and its layout is fixed. Override **every** member in `game/src/runscript.cpp`, so no bytecode interpreter is linked on PC and the engine drivers stay untouched. A side registry, `CRunScript* → Instance`, holds the Luau state.
 - **Mapping `load()` to a module:** the publisher replaces each `.stb` with a stub. The stub keeps the header and program table and adds a module key plus a hash. `load()` resolves the key, compiles or loads cached bytecode, and creates the instance.
 - **Execution:**
   - One sandboxed `lua_State` with a per-kind environment.
@@ -154,7 +154,7 @@ Output also includes `REPORT.md` and `manifest.json` (original path → module �
 - Handlers that branch on the dynamic type tag
 
 ## Open questions
-1. `port/src/luau/` or `port/luau/`
+1. `game/src/luau/` or `port/luau/`
 2. Doubles with targeted f32 rounding, or round after every float op
 3. Transpile NTSC-normalized scripts (recommended), or emit PAL plus a timing helper
 4. `dc2data export-scripts` or a Python `zstandard` dependency

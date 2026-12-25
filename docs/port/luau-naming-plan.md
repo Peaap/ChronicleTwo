@@ -1,6 +1,6 @@
 # Luau naming plan
 
-Goal: every Luau file the game ships (`port/src/luau`) reads like hand-written Luau. Readable names for:
+Goal: every Luau file the game ships (`game/src/luau`) reads like hand-written Luau. Readable names for:
 
 - the engine commands;
 - the shared library modules and their functions;
@@ -77,14 +77,14 @@ Status: done. Phase 1 named all 1,081 commands; 32 handlers that are stubs or wh
 
 - `tools/luau/commands.json` gains a `luau` name per command. Retail names stay as `name` for docs, logs and `commands.json` lookups.
   - `tools/luau/bindings.py` generates `luau_bindings.hpp` from it.
-  - `tools/luau/stb2luau/api.py` generates `port/src/luau/api/*.d.luau` from it.
+  - `tools/luau/stb2luau/api.py` generates `game/src/luau/api/*.d.luau` from it.
   - Those two generators are the only tool changes. The transpiler's emitter is not updated.
 - Parameters in the declarations take readable names from the same table: `arg1` becomes `enable`, `chara_no` becomes `character`.
 - Arity variants (`GetPos_3`, `CharaActive_2`, `_1v`):
   - Scripts call the overloaded base name wherever the runtime's dispatch by argument count and type gives the same signature.
   - A variant survives only where the types alone cannot pick the signature. It gets a descriptive name, such as `get_pad_held` and `wait_pad_held`, not an arity suffix.
   - Before any call site changes, a test checks that the base name and each variant resolve to the same `Signature`.
-- Naming source: the retail meaning from `port/src/object/event/event_func.cpp`, the action, monster and effect command tables, `docs/re`, and the existing one-line docs in `commands.json`. Examples:
+- Naming source: the retail meaning from `game/src/object/event/event_func.cpp`, the action, monster and effect command tables, `docs/re`, and the existing one-line docs in `commands.json`. Examples:
 
 | Retail | Luau |
 |---|---|
@@ -142,7 +142,7 @@ Every pass must clear all of these before it is committed.
 1. **Bytecode equivalence.** Compile every module before and after with debug level 0, and map renamed constants (`require` strings, engine field names, handler keys) through the tables. The instruction streams and constant pools must then be identical. Local and parameter renames leave bytecode byte-identical on their own.
 2. **Strict type checks.** `luau-analyze` passes in `--!strict` mode against the regenerated `.d.luau` files.
 3. **Unit tests.** ctest passes, including `luau_runtime_test` and the event-argument tests, with fixtures renamed.
-4. **Event harness, on the checked-in modules.** The harness gains a mode that loads `port/src/luau` instead of fresh transpiler output: the 32-seed event run, in halves, plus action, effect and monster.
+4. **Event harness, on the checked-in modules.** The harness gains a mode that loads `game/src/luau` instead of fresh transpiler output: the 32-seed event run, in halves, plus action, effect and monster.
 5. **Replays.** Palm Brinks at frames 25500-59300 and the 49 event and boss sweeps give the same screenshots as before the renames.
 
 ## Order of work

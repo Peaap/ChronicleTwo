@@ -351,7 +351,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--lib", type=Path, help="library table")
     parser.add_argument("--modules", type=Path, help="directory of module tables")
-    parser.add_argument("--root", type=Path, default=luau_ast.SCRIPTS, help="scripts root (default: port/src/luau)")
+    parser.add_argument("--root", type=Path, default=luau_ast.SCRIPTS, help="scripts root (default: game/src/luau)")
     parser.add_argument("--check", action="store_true", help="report problems without writing")
     args = parser.parse_args(argv)
     luau_ast.SCRIPTS = args.root.resolve()

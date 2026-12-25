@@ -1,6 +1,6 @@
 # Native model and character assets
 
-The PC runtime reads root-relative glTF paths, such as `chara/c01_base.gltf`, through datapack priority. Each glTF has an archived, compact `c01_base.game.json` asset companion; character settings are tracked in pretty-printed `port/gameplay/<stem>.character.json` and published compact at the same path in `data.zip`. There is no runtime model catalog, source-alias registry, CHR archive, or extension translation in this loader. Assets originally nested in archives use explicit `.assets` directories.
+The PC runtime reads root-relative glTF paths, such as `chara/c01_base.gltf`, through datapack priority. Each glTF has an archived, compact `c01_base.game.json` asset companion; character settings are tracked in pretty-printed `game/gameplay/<stem>.character.json` and published compact at the same path in `data.zip`. There is no runtime model catalog, source-alias registry, CHR archive, or extension translation in this loader. Assets originally nested in archives use explicit `.assets` directories.
 
 glTF contains standard nodes, meshes, materials, images, binary buffers, skins, and animations. External buffers use adjacent `.gltf.bin` files. Character bundles expose their component models as named scenes. Asset semantics live in the adjacent `.game.json` rather than glTF extras. It uses `schema_version: 1` and `kind: "character"`, `"model"`, or `"animation"`.
 

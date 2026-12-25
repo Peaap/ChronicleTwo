@@ -2,7 +2,7 @@
 
 Camera-facing billboard program for `mgC3DSprite` (`ps2/src/mg_sprite.cpp:84-432`). A render-info packet first runs `Vu_progmain` (MSCAL 0) to load the local-to-screen matrix, the view-scale rows, fog and clip constants. Each batch of up to 33 sprites is then DMAed to TOPS (VU data 60 or 180) and run from micro 0x64 (MSCAL 2 or MSCNT). Per sprite the program transforms the centre by the local-to-screen matrix, builds four corners (PRIM sprite, mode 0: two used) or a view-rotated quad (PRIM strip, mode 1: four used), divides by w, culls the sprite as a whole against 12.4 screen bounds [1, 4095] in x/y and against near < Pw < far, computes a fog byte from 1/w, and writes a GIF packet of `1 + 5N` (mode 0) or `1 + 9N` (mode 1) quadwords at VU 420 or 600, which it XGKICKs. There is no clipping and no scissor test; the only rejection is the all-or-nothing ADC path described in section 7.
 
-Addresses are micro pair addresses (MSCAL/branch) and VU data quadword addresses (lq/sq/ilw/iswr). Listing references are to `port/build/vu1/prog_3dsp.txt` (`P:` below) and `port/build/vu1/progmain.txt` (`M:`). CPU references are `mg_sprite.cpp` unless stated.
+Addresses are micro pair addresses (MSCAL/branch) and VU data quadword addresses (lq/sq/ilw/iswr). Listing references are to `game/build/vu1/prog_3dsp.txt` (`P:` below) and `game/build/vu1/progmain.txt` (`M:`). CPU references are `mg_sprite.cpp` unless stated.
 
 ---
 

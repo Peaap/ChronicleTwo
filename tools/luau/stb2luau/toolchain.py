@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 MANIFEST = Path(__file__).resolve().parents[1] / "toolchain.json"
-ROOT = Path(__file__).resolve().parents[3] / "port" / "build" / "luau-tools"
+ROOT = Path(__file__).resolve().parents[3] / "game" / "build" / "luau-tools"
 
 
 def _manifest() -> dict[str, Any]:

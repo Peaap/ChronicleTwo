@@ -27,7 +27,7 @@ equipped part is left unattached, or a character part fails to load because its 
 a skip rather than a successful replay.
 
 ~~~sh
-ctest --test-dir port/build/windows-x64-tests -R '^MenuReplay[.]' --output-on-failure
+ctest --test-dir game/build/windows-x64-tests -R '^MenuReplay[.]' --output-on-failure
 ~~~
 
 Debug jumps enable the retail debug controls. The dungeon quick-change fixture uses the existing

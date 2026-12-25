@@ -1,6 +1,6 @@
 # Debug mode
 
-Retail cites are `ps2/src` file:line. PC cites are `port/src` or `tools/kazarov`.
+Retail cites are `ps2/src` file:line. PC cites are `game/src` or `tools/kazarov`.
 
 ## Config
 
@@ -11,7 +11,7 @@ Retail cites are `ps2/src` file:line. PC cites are `port/src` or `tools/kazarov`
 
 Set `"game": {"debug_mode": true}` in the `config.json` beside the save root to enable native debug controls. Ordinary boots preserve the retail developer-save gate. `--jump` enables debug controls explicitly for that run.
 
-Boot code: `port/src/debug_mode.cpp` (`DebugModeBoot`), called from `port/src/mainloop.cpp` after the retail shoulder check.
+Boot code: `game/src/debug_mode.cpp` (`DebugModeBoot`), called from `game/src/mainloop.cpp` after the retail shoulder check.
 
 ## Pad-1 chord
 
@@ -64,9 +64,9 @@ and the town debug menu would reset the buffer the open menu uses
 (`ps2/src/editloop.cpp:1730`, `ps2/src/editdebug.cpp:178`). Dungeon fishing and
 Spheda run in field mode but read the pad after the debug R3
 (`ps2/src/dng_main.cpp:2176`, `2235`, `2275`). The control checks are the ones
-floor and town autosave use (`port/src/mainloop.cpp`, `PortDungeonFieldControl`
+floor and town autosave use (`game/src/mainloop.cpp`, `PortDungeonFieldControl`
 and `PortTownFieldControl`); the dungeon adds sub-games, a played Spheda and the
-player-control pause for the key alone (`port/src/debug_mode.cpp`).
+player-control pause for the key alone (`game/src/debug_mode.cpp`).
 
 The host counts presses whenever it polls input, and MainLoop reads them once a
 tick. Presses made during the pause overlay, the frame pause, a load or a mode

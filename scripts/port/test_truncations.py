@@ -27,7 +27,7 @@ def setUpModule():
 
 def analyse(source):
     with tempfile.TemporaryDirectory() as root:
-        path = os.path.join(root, "port", "src", "t.cpp")
+        path = os.path.join(root, "game", "src", "t.cpp")
         os.makedirs(os.path.dirname(path))
         with open(path, "w") as f:
             f.write(PRELUDE + source)
@@ -41,7 +41,7 @@ class NarrowingTests(unittest.TestCase):
         compiler = shutil.which("clang++-23") or shutil.which("clang++")
         self.assertIsNotNone(compiler)
         with tempfile.TemporaryDirectory() as root:
-            path = os.path.join(root, "port", "src", "standard_headers.cpp")
+            path = os.path.join(root, "game", "src", "standard_headers.cpp")
             os.makedirs(os.path.dirname(path))
             with open(path, "w") as source:
                 source.write("#include <cstddef>\n#include <new>\n#include <string>\n"
@@ -91,7 +91,7 @@ class NarrowingTests(unittest.TestCase):
     def test_field_destination(self):
         sites = self.narrowing("struct S { int field; };\nvoid f(char *p, S *s) { s->field = (int) p; }")
         self.assertEqual(len(sites), 1)
-        self.assertRegex(sites[0]["destination"], r"^field S::field \(port/src/t\.cpp:\d+\)$")
+        self.assertRegex(sites[0]["destination"], r"^field S::field \(game/src/t\.cpp:\d+\)$")
 
     def test_return_destination(self):
         sites = self.narrowing("int f(char *p) { return (int) p; }")
@@ -152,9 +152,9 @@ class NarrowingTests(unittest.TestCase):
 
     def test_worklist_is_sorted_tsv(self):
         sites = [
-            {"file": "port/src/b.cpp", "line": 3, "column": 1, "function": "g", "state": "open",
+            {"file": "game/src/b.cpp", "line": 3, "column": 1, "function": "g", "state": "open",
              "kind": "pointer cast", "destination": "local x", "class": "counted", "expression": "(int)p"},
-            {"file": "port/src/a.cpp", "line": 9, "column": 5, "function": "f", "state": "open",
+            {"file": "game/src/a.cpp", "line": 9, "column": 5, "function": "f", "state": "open",
              "kind": "uptr narrowed", "destination": "return f (int)", "class": "benign:residue",
              "expression": "a\tb"},
         ]
@@ -165,8 +165,8 @@ class NarrowingTests(unittest.TestCase):
                 lines = f.read().splitlines()
         self.assertEqual(lines, [
             truncations.WORKLIST_HEADER,
-            "port/src/a.cpp\t9\t5\tf\topen\tuptr narrowed\treturn f (int)\tbenign:residue\ta b",
-            "port/src/b.cpp\t3\t1\tg\topen\tpointer cast\tlocal x\tcounted\t(int)p",
+            "game/src/a.cpp\t9\t5\tf\topen\tuptr narrowed\treturn f (int)\tbenign:residue\ta b",
+            "game/src/b.cpp\t3\t1\tg\topen\tpointer cast\tlocal x\tcounted\t(int)p",
         ])
 
 
@@ -187,20 +187,20 @@ class DiagnosticTests(unittest.TestCase):
 class OwnerAndSummaryTests(unittest.TestCase):
 
     def test_owner_lookup_prefers_the_function_then_the_unit(self):
-        owners = {("port/src/t.cpp", None): "unit owner", ("port/src/t.cpp", "f"): "function owner"}
+        owners = {("game/src/t.cpp", None): "unit owner", ("game/src/t.cpp", "f"): "function owner"}
         with mock.patch.dict(truncations.NARROWING_OWNER, owners, clear=True):
-            self.assertEqual(truncations.owner_of(site("port/src/t.cpp", "f", "open", "counted")), "function owner")
-            self.assertEqual(truncations.owner_of(site("port/src/t.cpp", "g", "open", "counted")), "unit owner")
-            self.assertIsNone(truncations.owner_of(site("port/src/u.cpp", "g", "open", "counted")))
+            self.assertEqual(truncations.owner_of(site("game/src/t.cpp", "f", "open", "counted")), "function owner")
+            self.assertEqual(truncations.owner_of(site("game/src/t.cpp", "g", "open", "counted")), "unit owner")
+            self.assertIsNone(truncations.owner_of(site("game/src/u.cpp", "g", "open", "counted")))
 
     def test_summary_partitions_reviewed_and_unreviewed(self):
         sites = [
-            site("port/src/t.cpp", "f", "open", "counted"),
-            site("port/src/t.cpp", "g", "open", "counted"),
-            site("port/src/t.cpp", "h", "open", "benign:low-bits"),
-            site("port/src/t.cpp", "i", "open", "counted"),
+            site("game/src/t.cpp", "f", "open", "counted"),
+            site("game/src/t.cpp", "g", "open", "counted"),
+            site("game/src/t.cpp", "h", "open", "benign:low-bits"),
+            site("game/src/t.cpp", "i", "open", "counted"),
         ]
-        with mock.patch.dict(truncations.NARROWING_OWNER, {("port/src/t.cpp", "f"): "owned"}, clear=True):
+        with mock.patch.dict(truncations.NARROWING_OWNER, {("game/src/t.cpp", "f"): "owned"}, clear=True):
             self.assertEqual(truncations.narrowing_summary(sites),
                              "3 counted narrowing sites in compiled native code (1 reviewed, 2 unreviewed), 1 benign")
 

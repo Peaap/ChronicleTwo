@@ -22,10 +22,10 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
 CATALOG = REPO / "tools" / "luau" / "commands.json"
-# Every file that calls engine commands by name. The declarations under port/src/luau/api are regenerated instead.
-ROOTS = ("port/src/luau", "port/src/tests")
+# Every file that calls engine commands by name. The declarations under game/src/luau/api are regenerated instead.
+ROOTS = ("game/src/luau", "game/src/tests")
 SUFFIXES = ("luau", "cpp")
-EXCLUDED = ("port/src/luau/api/",)
+EXCLUDED = ("game/src/luau/api/",)
 OLD_EXT, NEW_EXT = "Ext", "call_command"
 OLD_VARIANTS = {"s32": "Int", "f32": "Float"}
 NEW_VARIANTS = {"s32": "_int", "f32": "_float"}

@@ -29,7 +29,7 @@ AUDIT_SCRIPTS = {
 def source_commands(build: Path, root: Path, owned_prefixes: tuple[Path, ...] = ()) -> list[dict]:
     """Select actual production command variants, including explicitly owned dependencies."""
     entries = json.loads((build / "compile_commands.json").read_text())
-    source_root = (root / "port/src").resolve()
+    source_root = (root / "game/src").resolve()
     extras = owned_roots(root, owned_prefixes)[2:]
     commands = {}
     for entry in entries:

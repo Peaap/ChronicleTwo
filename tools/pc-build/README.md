@@ -3,7 +3,7 @@
 Run these commands in PowerShell from the ChronicleTwo checkout. Both private repositories require access. A recursive checkout uses the exact Kazarov revision recorded in the parent commit.
 
 ```powershell
-git clone --branch pc-port --recurse-submodules https://github.com/Peaap/ChronicleTwo.git ChronicleTwo-source
+git clone --branch windows-native --recurse-submodules https://github.com/Peaap/ChronicleTwo.git ChronicleTwo-source
 Set-Location ChronicleTwo-source
 # After pulling a new parent commit
 git submodule update --init --recursive
@@ -14,8 +14,8 @@ git submodule update --init --recursive
 These scripts drive an already provisioned toolchain. They do not install SDKs or extract a disc. For dependency recipes see [the CI image](../ci/Dockerfile) and [the CMake preload](../ci/dependencies.cmake). Keep one workspace per checkout because sibling build directories, profiles and the Linux mirror are shared by name.
 
 * Install Git, Python 3.11 or newer, Windows tar and WSL2 with the distribution named `Ubuntu-24.04`. Windows Terminal displays the live log when available.
-* On Windows, place `ct-build-deps` and `streamline-sdk-v2.14.16` next to the checkout. The WSL configure step reads `ct-build-deps/rust/1.99.0-gnullvm/bin/libunwind.dll`. The [Windows configuration script](configure_ct_build.ps1) lists the layout for the Windows-only builds, including NRD 4.18.0 for RT.
-* In Linux, provision CMake, Ninja, ccache, Rust with the Windows gnullvm target and CXX bridge. Under `~/ct-pre` provide `llvm/bin` with LLVM-MinGW, `sccache`, `glsl/bin/glslang`, `streamline-sdk-v2.14.16` and `ct-build-deps` with the Windows target dependencies. [ct-wsl.sh](ct-wsl.sh) lists the exact paths, including SDL 3.4.22 and Vulkan 1.4.370. CMake fetches Yoga 3.2.1 on first raster configuration.
+* On Windows, place `ct-build-deps` and `streamline-sdk-v2.14.16` next to the checkout. The WSL configure step reads `ct-build-deps/rust/1.99.0-gnullvm/bin/libunwind.dll`. The [Windows configuration script](configure_ct_build.ps1) lists the layout for the Windows-only builds.
+* In Linux, provision CMake, Ninja, ccache, Rust with the Windows gnullvm target and CXX bridge. Under `~/ct-pre` provide `llvm/bin` with LLVM-MinGW, `sccache`, `glsl/bin/glslang`, `streamline-sdk-v2.14.16` and `ct-build-deps` with the Windows target dependencies. [ct-wsl.sh](ct-wsl.sh) lists the exact paths, including SDL 3.4.22 and Vulkan 1.4.370. Include Yoga 3.2.1 in the dependency bundle under sources/yoga.
 * Reserve `~/ct-pre/src` for the disposable mirror. The sync copies tracked and nonignored working files in both repositories and removes previously mirrored paths deleted on Windows. Edit the Windows checkout. Keep private data outside both source trees.
 
 ## Build and run
@@ -36,9 +36,12 @@ Use `-Fresh` to regenerate CMake configuration. The WSL build keeps compiler, Ca
 | --- | --- | --- | --- |
 | Pre-RT, WSL2 | Commands above | `../ct-wsl-build` | `../pre-ray-tracing-profile` |
 | Pre-RT, Windows | Add `-WindowsBuild` to both pre-RT scripts | `../ct-raster-build` | `../pre-ray-tracing-profile` |
-| RT, Windows | Run `configure_ct_build.ps1 -Fresh`, then `build_ct_native.ps1` and `launch_ct_native.ps1` | `../ct-native-build` | `../native60-profile` |
 
-The interactive launcher expects the player's extracted PAL data at `%LOCALAPPDATA%\chronicletwo\data`. For automated tests use an isolated run directory as described in [headless replays](../../docs/port/headless-replays.md). Keep saves, extracted archives, model exports, SDK binaries, profiles and captures local.
+The interactive launcher expects the player's extracted PAL data at `%LOCALAPPDATA%\chronicletwo\data.zip` (or a loose `data` directory). For automated tests use an isolated run directory as described in [headless replays](../../docs/port/headless-replays.md). Keep saves, extracted archives, model exports, SDK binaries, profiles and captures local.
+
+## Native Windows presets
+
+With the sibling Windows dependency bundle installed, use CMake 4.4.5 from that bundle. Configure with `cmake --preset windows-tests` and build with `cmake --build --preset windows-tests`. The other presets are `windows-release` and `windows-debug`. Each has its own output under `../ct-presets/`. Run the resulting executable there. The launcher scripts use their own build directories.
 
 ## Changes in this branch
 

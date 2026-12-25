@@ -17,7 +17,7 @@ orchestrator or reviewed by it before and after.
 ## 1. Goals and hard rules
 
 - **C++26, SDL3, Vulkan 1.4, clang 20 or newer, lld.** The port lives in
-  `port/src` and `port/include`. `ps2/src` and `ps2/include` stay the PAL game
+  `game/src` and `game/include`. `ps2/src` and `ps2/include` stay the PAL game
   as the PS2 build compiles it. The only edits allowed there are the ones
   Chronicle allows (`docs/PC.md` "Keeping the PS2 build matching"): standard
   C++ corrections that leave the PS2 build byte-identical, and `#ifndef PORT`
@@ -29,14 +29,14 @@ orchestrator or reviewed by it before and after.
   both games. ChronicleTwo never copies code that Chronicle already has; it
   consumes it, and extends it in Kazarov where the extension is generic
   (section 3.5). Chronicle's build and tests stay green throughout.
-- **Replacement through `PORT_OVERRIDE` only.** A definition in `port/src`
+- **Replacement through `PORT_OVERRIDE` only.** A definition in `game/src`
   tagged `PORT_OVERRIDE` replaces the one in `ps2/src`; the build strips the
   original (`tools/kazarov/scripts/build/port_override.py list/strip/check`). Every
   replacement is written from scratch. A `static` function cannot be replaced,
   so its non-static callers are replaced instead. The one exception is a
   `static` function written in assembly: it is guarded `#ifndef PORT` and the
   port defines a non-static function of the same name, declared to the unit
-  by `port/include/stubs/<unit>.hpp` (Chronicle's `stubs/frame.hpp` pattern).
+  by `game/include/stubs/<unit>.hpp` (Chronicle's `stubs/frame.hpp` pattern).
 - **No emulation.** No GS register interpreter, no VU0 or VU1 interpreter, no
   VIF/GIF packet decoder, no DMA chain walker, no SPU2 model, no IOP, no
   memory mapping of PS2 address ranges (scratchpad, uncached mirrors,
@@ -171,17 +171,17 @@ tools/kazarov/            submodule: build driver, port_override.py, port.h, and
                           mouse, touchpad, overlay, imagefile, ttffont, glyphs, audio (SDL output), settings
   port/sce/               libvu0, libpad, libmc, sifdev, sifrpc, eekernel, libcdvd, libgraph, unimplemented
   port/sce/stubs/         libdma, libpkt, libdev, libmpeg, libsdr, modmsin, sifdma, eekernel_threads, ...
-  port/tests/             the host-side GoogleTest cases, built into each consumer's test executable
+  game/tests/             the host-side GoogleTest cases, built into each consumer's test executable
   cmake/KazarovPort.cmake kz_port_host_library, kz_port_sce_sources, kz_port_tests
-port/CMakeLists.txt       targets ct_options, ct_ps2, ct_host, ct_port, darkchronicle, darkchronicle_tests
-port/include/port.h       force-included ahead of every game unit
-port/include/stubs/<unit>.hpp   declarations and renames the stripped copy of ps2/src/<unit>.cpp needs
-port/src/main.cpp         PORT_OVERRIDE main: CLI, platform init, renderer, audio, then MainLoop()
-port/src/runtime.cpp      __assert, exit__2, mwInit, fptosi/fptoui (Ps2Unimplemented is Kazarov's)
-port/src/platform/        game-specific host code only: config (schema), firstrun
-port/src/video/           PSS demux and MPEG-2 decoder, no game headers (candidate for Kazarov later)
-port/src/<unit>.cpp       replacements for ps2/src/<unit>.cpp (mglib, mg_texture, mg_visual, dataread, movie, ...)
-port/src/tests/           darkchronicle_tests: game-side cases plus kz_port_tests
+game/CMakeLists.txt       targets ct_options, ct_ps2, ct_host, ct_port, darkchronicle, darkchronicle_tests
+game/include/port.h       force-included ahead of every game unit
+game/include/stubs/<unit>.hpp   declarations and renames the stripped copy of ps2/src/<unit>.cpp needs
+game/src/main.cpp         PORT_OVERRIDE main: CLI, platform init, renderer, audio, then MainLoop()
+game/src/runtime.cpp      __assert, exit__2, mwInit, fptosi/fptoui (Ps2Unimplemented is Kazarov's)
+game/src/platform/        game-specific host code only: config (schema), firstrun
+game/src/video/           PSS demux and MPEG-2 decoder, no game headers (candidate for Kazarov later)
+game/src/<unit>.cpp       replacements for ps2/src/<unit>.cpp (mglib, mg_texture, mg_visual, dataread, movie, ...)
+game/src/tests/           darkchronicle_tests: game-side cases plus kz_port_tests
 docs/vu1/<program>.md     behavioural specs of the six VU1 programs (the source of truth for their replacements)
 scripts/port/             vu1dis.py (VU1 disassembler), truncations.py (pointer-cast audit)
 ```
@@ -190,11 +190,11 @@ Rules: nothing under `tools/kazarov/src/cpp/gfx`, `audio`, `platform` includes
 a game header; they build as `ct_host` without `port.h`.
 `tools/kazarov/src/cpp/sce` is compiled by each consumer with its own
 `ps2/include/sce` headers and `port.h` (section 3.3). Replacement units in
-`port/src` are the only place game types and host services meet.
+`game/src` are the only place game types and host services meet.
 
 ### 3.2 Build
 
-`port/CMakeLists.txt` is Chronicle's with the names changed (`dc_` to `ct_`,
+`game/CMakeLists.txt` is Chronicle's with the names changed (`dc_` to `ct_`,
 `darkcloud` to `darkchronicle`, no `REGION`, no `CREDITS`, no `lang/`, no
 `glyphs/` until the options work needs them) and the host side taken from
 Kazarov:
@@ -211,21 +211,21 @@ Kazarov:
 - `kz_port_tests(darkchronicle_tests)` adds the host-side test cases.
 
 The override pipeline is unchanged: `port_override.py list`, `strip` with
-`--define PORT` and `port/include/stubs/<unit>.hpp`, `check`, compile the
+`--define PORT` and `game/include/stubs/<unit>.hpp`, `check`, compile the
 copies with `port.h` force-included and Chronicle's MWCC-tolerance flags,
-link with `port/src` (lld, `--gc-sections`, PIE on Linux). The renderer
+link with `game/src` (lld, `--gc-sections`, PIE on Linux). The renderer
 creates every pipeline at `RendererInit` with a `VkPipelineCache` in
 `save/pipeline_cache.bin`.
 
 Configurations: `linux-x64[-release]` in the container
-(`port/build/pc[-release]`), `macos-arm64[-release]` on the host with the
+(`game/build/pc[-release]`), `macos-arm64[-release]` on the host with the
 Homebrew preset, `windows-x64[-release]` through `tools/windows/kazarov.ps1`
 with llvm-mingw. `ps2-pal` is unchanged.
 
 ### 3.3 Override mechanism
 
 - A hardware-dependent non-static definition in `ps2/src` is replaced by a
-  `PORT_OVERRIDE` definition in `port/src/<unit>.cpp`.
+  `PORT_OVERRIDE` definition in `game/src/<unit>.cpp`.
 - A hardware-dependent `static` function (`SetShadowData` in `mg_shadow.cpp`,
   `SetTexFlush_TagCnt`/`GetZBufVram`/`CheckCopyToZBufVram` in
   `mg_texture.cpp`, `DrawDivSprite*` in `outline.cpp`, `VSyncCallBack`/
@@ -235,7 +235,7 @@ with llvm-mingw. `ps2-pal` is unchanged.
   `test1`/`test2`, `pre_trance_normal`/`trance_normal`, `SendDMA`) is wrapped
   `#ifndef PORT` ... `#endif` in `ps2/src`, replacing blank lines so no line
   moves. The port defines the same name non-static (no tag, there is nothing
-  to strip) and `port/include/stubs/<unit>.hpp` declares it for the unit.
+  to strip) and `game/include/stubs/<unit>.hpp` declares it for the unit.
 - A function containing an `asm { }` block (`mgInsideScreen`,
   `mgCFrame::GetLocalMatrix/GetBBoardMatrix/GetLWMatrix/GetLWMatrixTopBottom/
   GetDrawRect`, `testVUnew` (static) and `MotionProc2`, `CheckHit`,
@@ -272,7 +272,7 @@ sound mode, every `input.*` key, env-var prefix) that `input`, `display`,
 `WindowConfig{title, app_id, icon_rgba}`, `PathsConfig{app_dir, env_data,
 env_save}`.
 
-Per game (`port/src/platform`): `config` (loads `config.json`, fills the
+Per game (`game/src/platform`): `config` (loads `config.json`, fills the
 shared settings struct, owns the game's own options), `firstrun` (names the
 game's disc files), `save_state`, `discord` (client id and assets are the
 game's; the IPC code could be shared later, not in this plan).
@@ -294,7 +294,7 @@ dir `chronicletwo`, env `DC2_DATA`/`DC2_SAVE`/`DC2_AUDIO*`/
 | `sce/libvu0`, `libpad`, `libmc`, `sifdev`, `sifrpc`, `eekernel`, `libcdvd`, `libgraph` | yes | SDK semantics; `libmc` gains `sceMcSeek`; `libcdvd` gains the DC2 families as stubs |
 | `stubs/sce` (`libdma`, `libpkt`) and the new DC2 families (`libdev`, `libmpeg`, `libsdr`, `modmsin`, `sifdma`, `eekernel_threads`) | yes | SDK families selected per consumer; a stub is the shared "not emulated" answer |
 | `runtime.cpp` (`__assert`, `exit__2`, `mwInit`, `srand`, exit codes) | no | Exit codes, the libc generator and the MWCC helpers differ per game; `Ps2Unimplemented` alone moves |
-| `port/src/video` (PSS demux, audio track, libavcodec wrapper) | not now | Written for DC2; Chronicle has no movies. The FFmpeg acquisition (`kz-ffmpeg`, `KazarovFfmpeg.cmake`) is Kazarov's since it is build machinery; the wrapper moves once a second consumer exists |
+| `game/src/video` (PSS demux, audio track, libavcodec wrapper) | not now | Written for DC2; Chronicle has no movies. The FFmpeg acquisition (`kz-ffmpeg`, `KazarovFfmpeg.cmake`) is Kazarov's since it is build machinery; the wrapper moves once a second consumer exists |
 | `tools/dcdata` / `tools/dc2data` | no | Index formats differ (HD2 32-byte vs HD4 12-byte); the ISO reader could be shared later |
 
 **DC2 extensions of the shared code** (written in Kazarov, usable by
@@ -304,7 +304,7 @@ Chronicle's `gameutil_midi.cpp` if it is generic there), `gfx` paths for
 point lights, environment mapping and VU1-style skinning (specialisation
 constants that Chronicle leaves off), `platform/clock` thread hooks. Game
 glue (EZMIDI and EZBGM command tables, `CSound`, `movie.cpp`) stays in
-`port/src`.
+`game/src`.
 
 **Branch, PR and pins.** Kazarov work happens on branch `shared` of
 `https://github.com/TheMoonPeople/Kazarov.git`, worked in the standalone
@@ -400,7 +400,7 @@ files are played (`RUSH`, `L5LOGO`, `PROMO*`, `TUTO\VTUTO%d`, `OPEN1`,
 `E54001-4`, `END1/2`).
 
 **Decision: native decode with libavcodec for the video elementary
-stream; everything else is ours.** `port/src/video` holds the PSS demuxer
+stream; everything else is ours.** `game/src/video` holds the PSS demuxer
 (MPEG program-stream pack and system headers, PES for video stream 0 and
 private stream 1), the PCM/ADPCM audio track handling into the shared
 mixer, the YUV 4:2:0 to RGBA conversion and the player. Only the MPEG-2
@@ -486,7 +486,7 @@ own directory and file names are kept. `password.cpp` depends on a 64-bit
 Phases are in dependency order. Inside a phase, "parallel group" lists WPs
 that touch disjoint files and may be executed at once. Size is lines of
 change. Every WP ends with the PS2 build still matching when it touched
-`ps2/`, with `port/src` `-Wall` clean, and, for Kazarov WPs, with Chronicle
+`ps2/`, with `game/src` `-Wall` clean, and, for Kazarov WPs, with Chronicle
 building and `darkcloud_tests` green on the pinned commit.
 
 ### Phase 0: the shared code moves into Kazarov
@@ -497,7 +497,7 @@ same commit. Done in the Chronicle checkout and the Kazarov clone; nothing
 in ChronicleTwo's `port/` depends on copies.
 
 **WP0.1 Generalise gfx [decision, Chronicle]**
-- Modify `Chronicle/port/src/gfx/*`: `RendererConfig` gains `app_name`,
+- Modify `Chronicle/game/src/gfx/*`: `RendererConfig` gains `app_name`,
   `logical_width`, `logical_height`, `display_aspect` (default 4:3);
   `kLogicalWidth/Height` are removed and every use reads the config
   (`Draw2D`, scissor, copies, `kPreviousFrame`, letterbox, render scale
@@ -508,7 +508,7 @@ in ChronicleTwo's `port/` depends on copies.
 - Depends: none. Size: ~400.
 
 **WP0.2 Parameterise platform identity and settings [decision, Chronicle]**
-- Create `Chronicle/port/src/platform/settings.hpp` (the host settings
+- Create `Chronicle/game/src/platform/settings.hpp` (the host settings
   struct of 3.4) and make `input`, `display`, `audio`, `paths`, `window`,
   `mouse`, `touchpad`, `glyphs` read it; `config.cpp` fills it from
   `config.json`. `window` takes `WindowConfig{title, app_id, icon}`
@@ -518,7 +518,7 @@ in ChronicleTwo's `port/` depends on copies.
   `platform/firstrun` and `platform/config` stay game-side and are not
   touched beyond the settings fill.
 - Acceptance: `darkcloud_tests` green (`platform_*`, `paths_xdg` adjusted
-  to pass the config); `grep -rl "Dark Cloud\|chronicle\|DC_" port/src/
+  to pass the config); `grep -rl "Dark Cloud\|chronicle\|DC_" game/src/
   {platform,gfx,audio}` returns only `config.cpp`, `firstrun.cpp`,
   `discord.cpp`, `save_state.cpp`.
 - Depends: none. Parallel with 0.1. Size: ~500.
@@ -542,8 +542,8 @@ in ChronicleTwo's `port/` depends on copies.
 - Depends: 0.1, 0.2. Size: moved files plus ~300 new.
 
 **WP0.4 Chronicle consumes Kazarov port [mechanical, Chronicle]**
-- Delete `port/src/{gfx,audio,sce,stubs}` and the moved `platform` units
-  and tests; pin the submodule to `shared@<0.3 sha>`; `port/CMakeLists.txt`
+- Delete `game/src/{gfx,audio,sce,stubs}` and the moved `platform` units
+  and tests; pin the submodule to `shared@<0.3 sha>`; `game/CMakeLists.txt`
   replaces the host-side, shader, download and `dc_host` lines with
   `kz_port_host_library(dc_host)`, adds `kz_port_sce_sources(... LIBS
   libvu0 libpad libmc sifdev sifrpc eekernel libcdvd libgraph libdma
@@ -570,7 +570,7 @@ is `c67a87c1`; both games pin Kazarov `0d72aa1`.
 - WP0.1 landed as Chronicle `588519a4`.
   `RendererConfig{app_name, logical_width, logical_height, display_aspect}`
   plus `gfx::LogicalWidth/Height/Frame()`. The game's own 640x480 constants
-  are `kScreenWidth/Height` in `port/src/screen.hpp`. The default
+  are `kScreenWidth/Height` in `game/src/screen.hpp`. The default
   `DrawState::scissor_rect` is infinite, meaning the whole frame, because
   `DrawState`s are built before `RendererInit`. `kUiAnchorThirds` was
   unused and is gone.
@@ -608,7 +608,7 @@ is `c67a87c1`; both games pin Kazarov `0d72aa1`.
   code".
   - The work was done in a separate worktree and branch, `phase0`. The
     other session's uncommitted lighting work (bloom, motion, ray tracing,
-    Streamline) on Chronicle's `shared-port` still has `port/src/gfx`. It
+    Streamline) on Chronicle's `shared-port` still has `game/src/gfx`. It
     must be rebased onto the Kazarov layout: its renderer changes go into
     Kazarov `port/gfx`.
   - The four game-side platform units now compile in `dc_port`, with
@@ -635,22 +635,22 @@ shared `libpad` real, that call is `sceDmaReset` inside `mgInit`. No game
 behaviour is implemented; nothing from Chronicle is copied.
 
 **WP1.1 Port build skeleton [decision]**
-- Create: `port/CMakeLists.txt` (from Chronicle's post-0.4 file, renamed:
+- Create: `game/CMakeLists.txt` (from Chronicle's post-0.4 file, renamed:
   `ct_options`, `ct_ps2`, `ct_host` via `kz_port_host_library`, `ct_port`
   with `kz_port_sce_sources(LIBS libvu0 libpad libmc sifdev sifrpc eekernel
   eekernel_threads libcdvd libgraph libdma libpkt libdev libmpeg libsdr
   modmsin sifdma)`, `ct_link_game`, `darkchronicle`, `CT_BUILD_TESTS`,
   `PORT_DEFINITIONS PORT`; no CREDITS, lang, glyphs, icon, dcdata),
-  `port/src/tests/CMakeLists.txt` (GoogleTest, `kz_port_tests`, one game
-  `smoke` case), `.gitignore` additions (`port/build/`, `data/`, `save/`,
+  `game/src/tests/CMakeLists.txt` (GoogleTest, `kz_port_tests`, one game
+  `smoke` case), `.gitignore` additions (`game/build/`, `data/`, `save/`,
   `.kazarov/`).
 - Modify: `CMakeLists.txt` (accept `PC`: `enable_testing()`,
-  `add_subdirectory(port)`).
-- Inputs: `Chronicle/port/CMakeLists.txt` and `CMakeLists.txt` after WP0.4,
+  `add_subdirectory(game)`).
+- Inputs: `Chronicle/game/CMakeLists.txt` and `CMakeLists.txt` after WP0.4,
   `tools/kazarov/cmake/KazarovPort.cmake`.
-- Acceptance: in the container, `cmake -S . -B port/build/pc -G Ninja
+- Acceptance: in the container, `cmake -S . -B game/build/pc -G Ninja
   -DPLATFORM=PC -DCMAKE_CXX_COMPILER=clang++` configures;
-  `ninja -C port/build/pc ct_host` builds the shared host library;
+  `ninja -C game/build/pc ct_host` builds the shared host library;
   `ninja port_overrides.txt` runs `port_override.py list`. The game link
   passes after WP1.10.
 - Depends: 0.5. Parallel-safe. Size: ~350.
@@ -682,14 +682,14 @@ behaviour is implemented; nothing from Chronicle is copied.
 - Depends: 1.1. Parallel-safe. Size: ~300.
 
 **WP1.4 port.h and runtime [mechanical]**
-- Create `port/include/port.h` (Chronicle's post-0.4 file: `size_t`,
+- Create `game/include/port.h` (Chronicle's post-0.4 file: `size_t`,
   `NULL`, Windows `u_long`, `STATIC_ASSERT` handling; `PS2_UNIMPLEMENTED`
-  comes from `kazarov/port.h`), `port/src/runtime.cpp` (`__assert`,
+  comes from `kazarov/port.h`), `game/src/runtime.cpp` (`__assert`,
   `exit__2`, `extern "C" void mwInit() {}`, `fptosi`/`fptoui` with MWCC
-  saturation), `port/src/exitcodes.hpp`.
-- Inputs: `Chronicle/port/include/port.h`, `Chronicle/port/src/runtime.cpp`
+  saturation), `game/src/exitcodes.hpp`.
+- Inputs: `Chronicle/game/include/port.h`, `Chronicle/game/src/runtime.cpp`
   (first 60 lines), `ps2/include/mw_runtime.h`, `types.h`, `common.h`.
-- Acceptance: `clang++ -std=c++26 -fsyntax-only -include port/include/port.h
+- Acceptance: `clang++ -std=c++26 -fsyntax-only -include game/include/port.h
   -Iport/include -Itools/kazarov/include -Ips2/include -Ips2/include/sce
   -x c++ /dev/null` passes.
 - Depends: 0.5. Parallel-safe. Size: ~120.
@@ -724,17 +724,17 @@ behaviour is implemented; nothing from Chronicle is copied.
   functions).
 
 **WP1.6 Stubs headers and asm-function stubs [mechanical]**
-- Create `port/include/stubs/mg_math.hpp` (declares `MulMatrix3`),
+- Create `game/include/stubs/mg_math.hpp` (declares `MulMatrix3`),
   `stubs/mg_frame.hpp` (`test1`, `test2`), `stubs/gameutil.hpp`
   (`testVUnew`), `stubs/collision.hpp` (`pre_trance_normal`,
   `trance_normal`), `stubs/editmap2.hpp` (`PlaneNormalXZ`),
   `stubs/mglib.hpp` (`int VSyncCallBack(int)`, `void WaitVSync(int, int)`);
-  `port/src/mg_math.cpp`, `mg_frame_asm.cpp`, `gameutil_asm.cpp`,
+  `game/src/mg_math.cpp`, `mg_frame_asm.cpp`, `gameutil_asm.cpp`,
   `collision_asm.cpp`, `editcoll.cpp`, `editmap2.cpp`,
   `mg_drawprim_asm.cpp`, `mg_visual_asm.cpp`: one `PS2_UNIMPLEMENTED()`
   definition per guarded function, no tag.
 - Inputs: the guarded signatures; the matching `ps2/include/*.hpp`;
-  Chronicle's `port/include/stubs/frame.hpp` for the format.
+  Chronicle's `game/include/stubs/frame.hpp` for the format.
 - Acceptance: the units compile; WP1.10's link has no undefined reference
   to any of the 54 names.
 - Depends: 1.4, 1.5. Parallel-safe. Size: ~500.
@@ -768,7 +768,7 @@ behaviour is implemented; nothing from Chronicle is copied.
   0x0FFFFFFF|DmaCH[0-9]|D_STAT|D_CTRL|IPU_|T0_(COUNT|MODE)" ps2/src/*.cpp`,
   map each hit to its enclosing non-static function (or the non-static
   caller of a static one), write `PORT_OVERRIDE` definitions calling
-  `PS2_UNIMPLEMENTED()` in `port/src/<unit>.cpp`. Known set: `mglib.cpp`
+  `PS2_UNIMPLEMENTED()` in `game/src/<unit>.cpp`. Known set: `mglib.cpp`
   `VSyncCallBack`, `WaitVSync`, `mgInit`, `mgBeginFrame`, `mgEndFrame`,
   `mgSendPacket`, `mgGetNowFrameRate` if it reads T0; `mg_visual.cpp`
   `GetScrPad`, `mgCVisualMDT::CreateFacePacket`; `mg_shadow.cpp`
@@ -777,15 +777,15 @@ behaviour is implemented; nothing from Chronicle is copied.
   IPU_CTRL/BP/CMD or uncached pointers (survey lines 190, 226-227,
   766-781, 790, 826-828, 903, 923-1027, 1036, 1151); `sceneload.cpp` if
   `T0_COUNT` is read. Packet tag constants (`0x30000000` REF) are not hits.
-- Create: `port/src/mglib.cpp`, `mg_visual.cpp`, `mg_shadow.cpp`,
+- Create: `game/src/mglib.cpp`, `mg_visual.cpp`, `mg_shadow.cpp`,
   `movie.cpp`, `sceneload.cpp` as needed.
-- Acceptance: the grep over `port/build/pc/ps2_src/*.cpp` returns only
+- Acceptance: the grep over `game/build/pc/ps2_src/*.cpp` returns only
   constant definitions, comments or packet-tag writes; `port_override.py
   check` passes.
 - Depends: 1.1, 1.4. Parallel-safe. Size: ~300.
 
 **WP1.9 Main entry [mechanical]**
-- Create `port/src/main.cpp`: `PORT_OVERRIDE int main(...)` (signature as
+- Create `game/src/main.cpp`: `PORT_OVERRIDE int main(...)` (signature as
   `strip`/`check` accept against `ps2/src/main.cpp`'s `int main()`; `wmain`
   forwarder on Windows): `PathsInit(PathsConfig{"chronicletwo", "DC2_DATA",
   "DC2_SAVE"})`, `--data/--save/--headless/--frames/--offscreen` parsing
@@ -795,7 +795,7 @@ behaviour is implemented; nothing from Chronicle is copied.
   cache `save/pipeline_cache.bin`, progress callback), then
   `MainThreadPriority = 10` and `MainLoop()`. `InitCDFile()` is not called
   (WP2.4). After `MainLoop` returns: renderer, input, window shutdown.
-- Inputs: `ps2/src/main.cpp`, `Chronicle/port/src/main.cpp` (`Run`,
+- Inputs: `ps2/src/main.cpp`, `Chronicle/game/src/main.cpp` (`Run`,
   `wmain`), `tools/kazarov/include/gfx/gfx.hpp`, `platform/window.hpp`,
   `platform/paths.hpp`.
 - Acceptance: with WP1.10, `darkchronicle --headless` prints the pipeline
@@ -804,7 +804,7 @@ behaviour is implemented; nothing from Chronicle is copied.
 - Depends: 1.1, 1.4. Parallel-safe. Size: ~200.
 
 **WP1.10 Clang compile fixes and first link [mechanical, PS2 gate]**
-- Iterate `ninja -C port/build/pc darkchronicle`; for each error in a
+- Iterate `ninja -C game/build/pc darkchronicle`; for each error in a
   `ps2_src/` copy apply only Chronicle-sanctioned corrections in `ps2/`
   (split an initialisation a `switch` jumps over; `extern "C"`/`throw()`
   where linkage demands; `sizeof` for spelled-out sizes; SDK-true prototype
@@ -814,7 +814,7 @@ behaviour is implemented; nothing from Chronicle is copied.
   WP1.7's files (Kazarov commit + re-pin); missing game names mean a stubs
   header is incomplete. `-Wno-*` on `ct_ps2` only for warnings Chronicle
   also disables.
-- Acceptance: `ninja -C port/build/pc darkchronicle` links on Linux;
+- Acceptance: `ninja -C game/build/pc darkchronicle` links on Linux;
   `.\build.bat windows-x64` links; `./build.sh ps2-pal` byte-identical;
   Chronicle green on any Kazarov commit this WP produced; `git diff --stat
   ps2/` listed with justifications in the report.
@@ -827,7 +827,7 @@ behaviour is implemented; nothing from Chronicle is copied.
   Windows with the acquire script, macOS), a `smoke` ctest running
   `darkchronicle --headless --offscreen` expecting the abort exit code and
   `sceDmaReset` on stderr.
-- Acceptance: `ctest --test-dir port/build/pc --output-on-failure` passes
+- Acceptance: `ctest --test-dir game/build/pc --output-on-failure` passes
   (host-side cases from `kz_port_tests` included, on lavapipe); CI green;
   `./build.sh ps2-pal` matches.
 - Depends: 1.10. Size: ~300.
@@ -851,15 +851,15 @@ behaviour is implemented; nothing from Chronicle is copied.
   - Chronicle's pin commit `706ce00e` declares `sceOpen` variadic in its
     `sifdev.h` (SDK-true; `ps2-pal` still matches). Chronicle linux-x64
     ctest: 281/281.
-- WP1.1-1.4: `port/CMakeLists.txt` (`ct_options`, `ct_ps2`, `ct_host`,
+- WP1.1-1.4: `game/CMakeLists.txt` (`ct_options`, `ct_ps2`, `ct_host`,
   `ct_port`, `ct_link_game`, `darkchronicle`, `darkchronicle_tests`),
   `kazarov.conf` with the six PC configurations, `CMakePresets.json`,
-  `tools/windows/*.ps1`, `port/include/port.h`, `port/src/runtime.cpp`
+  `tools/windows/*.ps1`, `game/include/port.h`, `game/src/runtime.cpp`
   (`mwInit`, `__assert`, `exit__2`, `rand`/`srand`, `fptosi`/`fptoui`,
   `__construct_new_array`), `exitcodes.hpp`, a minimal
   `platform/settings.cpp` and `identity.cpp` (no `config.json` yet).
 - WP1.6: 55 guarded definitions (`mg_math` has 33, not 32) defined in
-  `port/src/mg_math.cpp` and `*_asm.cpp`; five stubs headers.
+  `game/src/mg_math.cpp` and `*_asm.cpp`; five stubs headers.
   `mgUnitMatrix`, `mgZeroMatrix` and `mgZeroVectorW` are real C++ already,
   because static constructors call them before `main`.
 - WP1.8: 46 `PORT_OVERRIDE` stubs in 19 files: `mglib` 6 (incl.
@@ -916,12 +916,12 @@ reached through the real sequence through `InitCDFile`, the arena,
 `SaveData`, pads; the unit tests exercise each replacement.
 
 **WP2.1 VU0 math: mg_math [mechanical]** Replace the 32 guarded functions in
-`port/src/mg_math.cpp` with C++ reproducing the retail lane behaviour
+`game/src/mg_math.cpp` with C++ reproducing the retail lane behaviour
 (`mgDistVector*` `vsqrt` of 2/3-component sums; `mgClipBox*` sign tests
 from `vsub`/`vmul` status flags; `mgInversMatrix` cofactor inverse with the
 retail ordering; `mgApplyMatrixN_MaxMin`, `mgVectorMinMaxN` track bounds).
-Tests in `port/src/tests/mg_math.cpp` including degenerate inputs. Inputs:
-`ps2/src/mg_math.cpp`, Chronicle's `port/src/mathutil.cpp`, `vu0_ops.hpp`
+Tests in `game/src/tests/mg_math.cpp` including degenerate inputs. Inputs:
+`ps2/src/mg_math.cpp`, Chronicle's `game/src/mathutil.cpp`, `vu0_ops.hpp`
 (if `vu0_ops.hpp` proves generic, move it to Kazarov `port/sce/vu0_ops.hpp`
 in this WP). Depends: 1.6. Parallel-safe. Size: ~900.
 
@@ -942,7 +942,7 @@ NTSC detection, `languages.json`, pack normalisation, floor plates. Extract
 HD4+DAT; `dc2data list` of the real ISO when present (8,753 entries,
 `edit.cfg` 1133 bytes). Depends: 1.11. Parallel-safe. Size: ~800.
 
-**WP2.4 dataread replacement [mechanical]** `port/src/dataread.cpp`
+**WP2.4 dataread replacement [mechanical]** `game/src/dataread.cpp`
 overriding `InitCDFile`, `SearchFile`, `LoadFile`, `LoadFile2`, `CDRead`,
 `LoadFileBG`, `ReadBG`, `ReadBGSync`, `BreakReadBG`, `InitFileCache`,
 `LoadFileCacheBG`, `GetDevType`, `WriteFile`: a case-folded index of
@@ -952,7 +952,7 @@ to 2048, background reads completed synchronously, `host0:` writes to
 Tests: synthetic `data/` tree, pack lookup, missing file returns 0.
 Depends: 1.11. Parallel-safe. Size: ~900.
 
-**WP2.5 Config and host wiring [mechanical]** `port/src/platform/config.
+**WP2.5 Config and host wiring [mechanical]** `game/src/platform/config.
 {hpp,cpp}` (ChronicleTwo's `config.json`: `game.tick_rate`, `video.*`,
 `audio.*`, `input.*`, filling the shared settings struct; no gameplay
 options yet), `main.cpp` adds `ConfigLoad`, `ClockSetTickRate`, the pump
@@ -962,9 +962,9 @@ hook and `DisplayInit`. Tests: `platform_config` for this schema. Depends:
 **WP2.6 Timing and threads [decision]** Kazarov `platform/clock` gains
 thread hooks (`ClockAddTickHook(fn, arg)`, stepped once per tick inside
 `ClockPump`) on branch `shared` with a test; Chronicle re-pins (unaffected).
-Game side: `port/src/mglib_time.cpp` overriding `VSyncCallBack`,
+Game side: `game/src/mglib_time.cpp` overriding `VSyncCallBack`,
 `WaitVSync`, `mgGetVSyncCount`, `mgInitVSyncCallBack`, `mgSetRotateThread`
-on the clock; `port/src/sce_threads.cpp` overriding nothing but providing
+on the clock; `game/src/sce_threads.cpp` overriding nothing but providing
 the real `CreateThread`/`StartThread`/`RotateThreadReadyQueue`/semaphores
 as a Kazarov `sce/eekernel_threads_hooks.cpp` alternative family (selected
 instead of the stub family): threads register as tick hooks, semaphores
@@ -975,20 +975,20 @@ advances the count; a registered thread runs once per tick. Inputs:
 `fishing.cpp:1300-1380`, `tools/kazarov/include/platform/clock.hpp`. Depends:
 2.5. Size: ~600.
 
-**WP2.7 Pads and cards glue [mechanical]** `port/src/gamepad.cpp` overrides
+**WP2.7 Pads and cards glue [mechanical]** `game/src/gamepad.cpp` overrides
 `CreateGamePadThread` (a tick hook); the libmc round-trip test is
 instantiated with DC2's 0x659C0-byte image and `sceMcSeek` to offset 0x45;
 `platform_pad` reads a scripted press through `CGamePad`. Depends: 2.6.
 Parallel-safe. Size: ~250.
 
-**WP2.8 Memory model [decision]** `port/src/mg_memory.cpp` replacing
-`mgCMemory` whole, `mgMEMORY_BLOCK` redefined in `port/src/mg_memory_port.
+**WP2.8 Memory model [decision]** `game/src/mg_memory.cpp` replacing
+`mgCMemory` whole, `mgMEMORY_BLOCK` redefined in `game/src/mg_memory_port.
 hpp` with a host pointer; `scripts/port/truncations.py` copied from
 Chronicle, `docs/port/truncations.md` committed. Tests: stack and heap
 modes with arenas above 4 GiB (`platform/memory` high path). Depends: 2.5.
 Parallel-safe. Size: ~700.
 
-**WP2.9 MainLoop replacement and boot gate [decision]** `port/src/mainloop.
+**WP2.9 MainLoop replacement and boot gate [decision]** `game/src/mainloop.
 cpp` overriding `MainLoop` with the retail sequence minus hardware: arena
 setup with `uintptr_t`, `SaveData.Initialize`, `GamePad__2.Init()`, then
 `mgInit` (still aborts), the per-frame loop with `ClockSyncV` for the debug
@@ -1017,7 +1017,7 @@ and ChronicleTwo `master` both pin it.
   (2,016 bytes).
 - WP2.1/2.2 (`vu0`): every guarded function in `mg_math`, `mg_frame`,
   `gameutil`, `collision`, `editcoll`, `editmap2`, `mg_drawprim` audited
-  against the retail asm; shared lane rules in `port/src/vu0_lanes.hpp`
+  against the retail asm; shared lane rules in `game/src/vu0_lanes.hpp`
   (game-side; a Kazarov lift is a later decision). Fixes: `mgCDrawPrim`
   `vftoi` overflow saturates to `INT_MAX`; perspective divides in `test2`,
   `mgInsideScreen`, `GetDrawRect` and `MotionProc2` stay finite at w = 0;
@@ -1076,13 +1076,13 @@ including `[E]/[D]/[T]` and dest masks; lower including branches, `xgkick`,
 `lq/sq/ilw/isw`, `iaddiu`, `fcand/fcset/fmand`, `clip`, `div/rsqrt/sqrt`,
 `mfir/mtir`, `eleng/erleng/esum/esqrt/ersqrt`, `waitq/waitp`), labels from
 the symbols file. Tests: known encodings round-trip. Output:
-`port/build/vu1/<program>.txt`. Depends: none. Size: ~900.
+`game/build/vu1/<program>.txt`. Depends: none. Size: ~900.
 
 Status: done. `scripts/port/vu1dis.py` (+ `test_vu1dis.py`, 31 unittest cases
 incl. two on the retail ELF) reads the ELF through `kazarov_elf`, walks
 DMA/VIF, decodes every pair (0 unknown words across the six programs; words
 cross-checked against the split's `vutext.data.s`/`vudata.data.s`) and
-writes `port/build/vu1/{prog0,prog_sdw,prog_3dsp,prog_wtr,progmain,dma_start0}.txt`.
+writes `game/build/vu1/{prog0,prog_sdw,prog_3dsp,prog_wtr,progmain,dma_start0}.txt`.
 Branch targets are checked against all MPG blocks of a program, since
 Vu_prog0 (six MPGs) and Vu_prog_sdw (two) branch across them.
 
@@ -1118,7 +1118,7 @@ reached from the title, town and dungeon paths. Shader and renderer
 extensions are Kazarov commits (branch `shared`, Chronicle re-pinned and
 green each time); the game-side replacements are ChronicleTwo commits.
 
-**WP4.1 mglib core [decision]** `port/src/mglib.cpp` (absorbing the 1.8
+**WP4.1 mglib core [decision]** `game/src/mglib.cpp` (absorbing the 1.8
 stubs): `mgInit` (screen size, `mgScreenOffx/y`, render info defaults; the
 `My_dma_start0`/`Vu_progmain` facts from the spec as initial `DrawState`:
 TEST, ALPHA 0x44, TEXA), `mgInitVif1Packet`/`mgSetPacketBuffer`/
@@ -1134,11 +1134,11 @@ readers), `mgFlushRenderInfo`, `mgSetPkTextureRepeat`, `mgSetPkFrameBuffer`
 target, composite), `mgSendVuProg` (pipeline family), `mgInitFont`/
 `mgCloseFont` (`sceDevCons` replaced by the shared overlay font). Tests: a
 headless frame with a clear and a readback. Inputs: `ps2/src/mglib.cpp`,
-`docs/vu1/progmain.md`, `dma_start0.md`, Chronicle's `port/src/mglib.cpp`,
+`docs/vu1/progmain.md`, `dma_start0.md`, Chronicle's `game/src/mglib.cpp`,
 `mglib_port.hpp`. Depends: 2.9, 3.2. Size: ~1,500 (split 4.1a frame/state,
 4.1b images/shadows).
 
-**WP4.2 Textures [mechanical]** `port/src/mg_texture.cpp` overriding the
+**WP4.2 Textures [mechanical]** `game/src/mg_texture.cpp` overriding the
 VRAM-touching members of `mgCTextureManager`/`mgCTextureBlock`/
 `mgCTexture`: `EnterTexture(raw)`, `EnterTexture(TM2_head*)`, `EnterIMGFile`,
 `mgLoadImage`, `ReloadTexture` (registry, no-op upload), `ReloadCLUT`
@@ -1150,7 +1150,7 @@ Tests: synthetic TIM2 of each type (Chronicle's `tex_decode` as the model;
 if the TIM2 decoder in Chronicle's `texture.cpp` is generic, lift it to
 Kazarov `gfx/tim2.cpp` here). Depends: 4.1. Parallel-safe. Size: ~1,200.
 
-**WP4.3 Immediate primitives and 2D [mechanical]** `port/src/mg_drawprim.
+**WP4.3 Immediate primitives and 2D [mechanical]** `game/src/mg_drawprim.
 cpp` (`mgCDrawPrim` packet-writing members into `Draw2D`/`DrawMesh` batches
 with GS `DrawState`; FST means 12.4 texel UVs; `Coord(1)` is raw GS space,
 logical = (gs - mgScreenOff) / 16), `mgCDrawManager` (`BeginDraw`,
@@ -1166,7 +1166,7 @@ gains Dark Chronicle paths (point lights with the spec's falloff, env map
 `__REF_SPHERE`, `__LIGHTINGC_MUL/ADD`, real lighting `0x100`, 32-bone
 skinning with 4 weights) behind specialisation constants; `MeshConstants`
 gains the fields; Chronicle unaffected (constants off), re-pinned green.
-Game side: `port/src/mg_visual.cpp`, `visualmotion.cpp`: `DataAssignMDT`/
+Game side: `game/src/mg_visual.cpp`, `visualmotion.cpp`: `DataAssignMDT`/
 `DataAssignMotionMDT` build GPU meshes once, per-frame `CreatePacket`/
 `CreateFacePacket` rebuild transient meshes, `CreateRenderInfoPacket`/
 `CreateExtRenderInfoPacket` fill constants (matrices, 3 lights + colours,
@@ -1177,7 +1177,7 @@ scissor. Tests: the spec's test vectors on a tiny mesh headless. Depends:
 4.1, 4.2, 3.2. Size: ~1,800 (split 4.4a shader paths [Kazarov], 4.4b static
 MDT, 4.4c motion/skinning).
 
-**WP4.5 Vu_prog_sdw: shadows [decision]** `port/src/mg_shadow.cpp`:
+**WP4.5 Vu_prog_sdw: shadows [decision]** `game/src/mg_shadow.cpp`:
 `mgCShadowMDT::CreateFace`/`CreatePacket`/`CreateRenderInfoPacket`/`Draw`
 absorbing `SetShadowData`: project the shadow mesh toward the drop-shadow
 plane per the spec, draw the volume into the `share_main_depth` shadow
@@ -1187,20 +1187,20 @@ produces a darkened footprint. Inputs: `docs/vu1/prog_sdw.md`,
 `ps2/src/mg_shadow.cpp`, `mglib.cpp:1001-1072`, Chronicle's
 `visualshadow.cpp`/`shadowclip.cpp`. Depends: 4.1, 3.2. Size: ~700.
 
-**WP4.6 Vu_prog_3dsp: billboards [mechanical]** `port/src/mg_sprite.cpp`
+**WP4.6 Vu_prog_3dsp: billboards [mechanical]** `game/src/mg_sprite.cpp`
 `mgC3DSprite` packet members: per sprite {pos, w/h, sin/cos, colour, uv0,
 uv1} expanded into a camera-facing quad per `docs/vu1/prog_3dsp.md`, one
 batch with fog. Tests: a sprite at the origin lands at the centre. Depends:
 4.1, 3.2. Size: ~500.
 
-**WP4.7 Vu_prog_wtr: water [mechanical]** `port/src/water.cpp`
+**WP4.7 Vu_prog_wtr: water [mechanical]** `game/src/water.cpp`
 `CWater::CreateRenderInfoPacket`/`CreatePacket`/`Draw` (`Hamon`/`Shake`
 stay): strips into a `kMeshScreenUv` mesh with the slope-to-UV formula from
 `docs/vu1/prog_wtr.md`, PSMCT24 with TEXA 0x80 as `DrawState`;
 `CFireRaster::Draw` through `mgCDrawPrim`. Depends: 4.1, 4.2, 3.2. Size:
 ~500.
 
-**WP4.8 Texture animation [mechanical]** `port/src/mg_tanime.cpp`
+**WP4.8 Texture animation [mechanical]** `game/src/mg_tanime.cpp`
 `TexAnime`: COPY/SCROLL/WAVE as `CopyTexture` with palette updates;
 true-colour records as draws into the texture's target. Tests: a COPY
 record moves pixels. Depends: 4.2, 4.3. Size: ~500.
@@ -1280,7 +1280,7 @@ Chronicle's `gameutil_midi.cpp` if that code is format-only, else written
 new; Chronicle may adopt it later. Tests: a synth sine mix; HS message
 round-trip. Depends: 2.5. Size: ~400.
 
-**WP5.2 CSound and the sequenced path [decision]** `port/src/sound.cpp`,
+**WP5.2 CSound and the sequenced path [decision]** `game/src/sound.cpp`,
 `snd_mngr.cpp` (semaphores gone, `.snd` pack entries into the mixer),
 `ezmidi.cpp` (`ezMidi` command dispatch to the sequencer; commands
 enumerated from `ps2/src/ezmidi.cpp` and `sound.cpp`), `TransHdBd` (bank
@@ -1300,7 +1300,7 @@ Size: ~400 plus the doc.
 **WP5.4 Streams [mechanical]** Kazarov `audio/stream.{hpp,cpp}`: a channel
 that decodes a streamed-VAG entry's blocks into the mixer with volume,
 pause, loop and level reporting (generic Sony streaming; Chronicle
-re-pinned, unaffected). Game side: `port/src/ezbgm.cpp` overriding
+re-pinned, unaffected). Game side: `game/src/ezbgm.cpp` overriding
 `ezBgm`/`ezBgmInit` with the command table (`0x10` close, `0x30`, `0x40`
 preload, `0x50` play, `0x60` stop, `0x70`, `0x80` volume `(l<<16)|r`,
 `0x8000` standby mode, `0x8020` open, `0x80B0` state, `0x80C0`, `0x80D0`
@@ -1324,7 +1324,7 @@ Phase 5 parallel groups: {5.1, 5.3} then {5.2, 5.4}.
 
 ### Phase 6: movies
 
-**WP6.1 PSS demuxer [mechanical]** `port/src/video/pss.{hpp,cpp}`: pack
+**WP6.1 PSS demuxer [mechanical]** `game/src/video/pss.{hpp,cpp}`: pack
 and system headers, PES for video stream 0 and private stream 1 PCM (ids as
 `movie.cpp`'s `sceMpegAddStrCallback` registers), chunks with PTS. First
 run on `L5LOGO.PSS` reports the sequence extension flags (progressive or
@@ -1347,19 +1347,19 @@ or `--enable-nonfree` and that the stamp round-trips. ChronicleTwo side:
 the same release with its SHA-256 (the `lgpl` variant, verified by the
 `LICENSE.txt` in the archive naming LGPL), `build.ps1` copies
 `avcodec-61.dll` and `avutil-59.dll`, `configure.ps1` passes
-`KZ_FFMPEG_DIR`; `port/CMakeLists.txt` calls `kz_ffmpeg(ct_port)`.
+`KZ_FFMPEG_DIR`; `game/CMakeLists.txt` calls `kz_ffmpeg(ct_port)`.
 Acceptance: `kz-ffmpeg` builds in the container and on macOS; `ffmpeg`'s
 `configure` log shows `License: LGPL version 2.1 or later`; a link test
 program calls `avcodec_version()` on all three OSes; Chronicle unaffected
 and green on the pin. Depends: none. Size: ~400.
 
 **WP6.3 libavcodec wrapper and frame output [mechanical]**
-`port/src/video/mpeg2_decoder.{hpp,cpp}`: owns an `AVCodecParserContext`
+`game/src/video/mpeg2_decoder.{hpp,cpp}`: owns an `AVCodecParserContext`
 (`mpegvideo`) and an `AVCodecContext` (`AV_CODEC_ID_MPEG2VIDEO`,
 single-threaded, `AV_PIX_FMT_YUV420P` expected), takes ES chunks from the
 demuxer, returns decoded pictures in display order with PTS;
-`port/src/video/yuv.{hpp,cpp}` converts 4:2:0 planes to RGBA (BT.601
-limited range, the IPU's conversion); `port/src/video/pcm.{hpp,cpp}` turns
+`game/src/video/yuv.{hpp,cpp}` converts 4:2:0 planes to RGBA (BT.601
+limited range, the IPU's conversion); `game/src/video/pcm.{hpp,cpp}` turns
 the private-stream-1 payload (PCM, or ADPCM if the stream report from
 WP6.1 says so) into mixer samples. The only FFmpeg headers included are
 `libavcodec/avcodec.h` and `libavutil/*`; no `libavformat`. Tests: the
@@ -1368,7 +1368,7 @@ I-picture of `L5LOGO.PSS` decodes to the expected size and its average
 luma matches a stored value; `yuv` against a hand-computed pixel.
 Depends: 6.1, 6.2. Size: ~500.
 
-**WP6.4 movie.cpp replacement [decision]** `port/src/movie.cpp`
+**WP6.4 movie.cpp replacement [decision]** `game/src/movie.cpp`
 overriding the player's interface (from `ps2/include/movie.hpp`): file from
 `data/movie/`, demux+decode pumped per tick with the picture queue driven
 by PTS against the clock, picture into a texture drawn full-screen, audio
@@ -1411,7 +1411,7 @@ frame; `video.max_fps`, `present_mode`; FPS overlay. Depends: 4.11. Size:
 512x480 logical at 4:3 with letterboxing, `video.aspect`, `mgPickZBuff` and
 `GetDrawRect` in logical space. Depends: 7.1. Size: ~400.
 
-**WP7.3 Options and first run [mechanical]** `port/src/platform/firstrun`
+**WP7.3 Options and first run [mechanical]** `game/src/platform/firstrun`
 for Dark Chronicle's files, `config.json` documented, the CLI options as
 Chronicle's, `glyphs`/`ttffont` consumed if the options UI needs them.
 Depends: 2.5. Size: ~600.
@@ -1436,16 +1436,16 @@ Depends: 7.4.
 | Check | Command |
 |---|---|
 | PS2 build matches retail | `./build.sh ps2-pal` in the container, then `python3 scripts/build/verify.py -c` |
-| Linux build and tests | `./build.sh linux-x64` then `(cd port/build/pc && ctest --output-on-failure -j4)` on lavapipe |
+| Linux build and tests | `./build.sh linux-x64` then `(cd game/build/pc && ctest --output-on-failure -j4)` on lavapipe |
 | Windows build | `.\build.bat windows-x64` |
 | macOS build | `./build.sh macos-arm64` with `VK_DRIVER_FILES` for MoltenVK when running |
 | Chronicle on every Kazarov pin | `Chronicle: ./build.sh linux-x64 && ctest`, `./build.sh ps2-pal`, `ps2-ntsc`, `pc.yml` green, before ChronicleTwo pins the same commit |
 | Override integrity | `port_override.py check` in the build; `objdump -d darkchronicle \| grep -c Ps2Unimplemented` against the documented stub list |
 | Headless run | `darkchronicle --headless --frames N --screenshot out.png --data data` reaches the phase's target (1: `mgInit` abort after pipelines built; 2: the same after `InitCDFile` indexed 8751 files; 4: title screenshot; 6: movie screenshot; 7: town and dungeon by `--input`) |
-| Warnings | `port/src` and `tools/kazarov/port` build `-Wall` clean; `ps2/` diffs listed with justifications |
+| Warnings | `game/src` and `tools/kazarov/port` build `-Wall` clean; `ps2/` diffs listed with justifications |
 
 Tests are GoogleTest cases; host-side ones live in Kazarov and run in both
-games through `kz_port_tests`; game-side ones in `port/src/tests`.
+games through `kz_port_tests`; game-side ones in `game/src/tests`.
 Fixtures are generated in code; tests using real `data/` skip without it.
 
 ## 6. Risks and open questions
@@ -1510,7 +1510,7 @@ Q8 `EZBGM.IRX` may be disassembled for format understanding.
   per game in this plan (they are build scripts, not port code). They could
   live in `tools/kazarov/scripts/` with the project and executable names read
   from `kazarov.conf`; worth one WP if a third copy ever appears.
-- **Q10 `port/src/video` location.** Written in ChronicleTwo; move to
+- **Q10 `game/src/video` location.** Written in ChronicleTwo; move to
   Kazarov `port/video` if a second consumer appears, or now for symmetry
   (one extra WP in phase 6).
 - **Q11 Discord presence.** Chronicle's IPC code is generic but its client

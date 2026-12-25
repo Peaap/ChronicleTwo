@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build port/assets/fonts/ChronicleTwoMessage-Regular.ttf from Kosugi and scripts/font/message_font.json.
+"""Build game/assets/fonts/ChronicleTwoMessage-Regular.ttf from Kosugi and scripts/font/message_font.json.
 
 Each Kosugi component goes through the FreeType steps the fitter rendered (the affine, then the stem
 offset), is read back point for point, clipped where its recipe says, and a glyph's parts are merged into

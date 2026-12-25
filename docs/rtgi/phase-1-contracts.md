@@ -16,7 +16,7 @@ The resident BLAS storage budget is 128 MiB and includes deferred BLAS allocatio
 
 ## File ownership
 
-- World and visual worker owns `port/src/object/world/map.cpp`, `port/include/map.hpp`, the existing arena teardown hook in `port/src/object/event/scene.cpp`, `port/src/render/mg_visual.cpp`, `port/include/render/visual_mesh.hpp`, and focused tests in `port/src/tests/mg_visual_test.cpp`.
+- World and visual worker owns `game/src/object/world/map.cpp`, `game/include/map.hpp`, the existing arena teardown hook in `game/src/object/event/scene.cpp`, `game/src/render/mg_visual.cpp`, `game/include/render/visual_mesh.hpp`, and focused tests in `game/src/tests/mg_visual_test.cpp`.
 - Backend worker owns `tools/kazarov/include/gfx/{gfx,displaylist,ray_shadows}.hpp`, `tools/kazarov/src/cpp/gfx/{displaylist,ray_shadows,resources,renderer}.cpp`, and focused tests in `tools/kazarov/src/cpp/tests/gfx_displaylist_test.cpp`. Coordinate any interface adjustment with the orchestrator before changing declarations.
 - The orchestrator owns this contract and integration. Review and verification are read-only except for out-of-tree logs and captures.
 

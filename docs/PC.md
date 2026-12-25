@@ -1,8 +1,8 @@
 # PC port
 
-`PLATFORM=PC` builds the PAL game's code (`SCES_511.90`) as a native x64 program, compiled by clang as C++26, on SDL3 and Vulkan 1.4. ChronicleTwo ships only the PAL release, so the port builds from PAL source and data while native gameplay uses NTSC timing at 60 Hz.
+`PLATFORM=PC` builds the PAL game's code (`SCES_511.90`) as a native x64 program, compiled by clang as C++26, on SDL3 and Vulkan 1.4. ChronicleTwo ships only the PAL release, so the port builds from PAL source and data while native gameplay defaults to 60 Hz.
 
-The port runs the retail main loop on the shared renderer and mixer, reading extracted PAL disc files. Supported checkpoints include the boot movies, title, costume selection, opening event, Palm Brinks exploration and the first Underground Channel floor. Town and dungeon movement, inventory item use, chapter resources, menus, photos and save/continue have native implementations and bounded replay fixtures. These checkpoints do not establish a complete campaign or every sub-game; the fish race still aborts at its unimplemented loop.
+The port runs the retail main loop on the shared renderer and mixer, reading extracted PAL disc files. Supported checkpoints include the boot movies, title, costume selection, opening event, Palm Brinks exploration and the first Underground Channel floor. Town and dungeon movement, inventory item use, chapter resources, menus, photos and save/continue have native implementations and bounded replay fixtures. These checkpoints do not establish a complete campaign or every sub-game.
 
 The PC controls include keyboard menu navigation, mouse menus and item drag/drop, town, dungeon and Georama mouse camera control, optional wheel zoom, a PC settings page, JSON save files and Georama towns without a part limit. The message font draws the game's own letters as outlines at any resolution. Presentation can interpolate between logic frames independently of the display rate. Ordinary boots leave debug controls disabled; `game.debug_mode=true` or `--jump` enables them explicitly.
 
@@ -29,134 +29,7 @@ The pre-RT build uses one continuous background painting for the main/Item frame
 
 ## Building and running
 
-### Linux
-
-```sh
-./build.sh linux-x64
-tools/kazarov/scripts/kazarov shell ctest --test-dir port/build/pc --output-on-failure -j4
-```
-
-`./build.sh linux-x64` builds in the Kazarov container, from the image in `tools/kazarov/image` (built locally the first time), with the Debug preset into `port/build/pc`. `linux-x64-release` builds Release into `port/build/pc-release`. `CLEAN=1` discards the build directory first; `JOBS=N` sets the parallel job count.
-
-Without the container, `cmake --preset linux-x64`, `cmake --build --preset linux-x64` and `ctest --preset linux-x64` do the same work. The host needs what the image provides: clang 20 or newer with lld, CMake 3.25 or newer (the presets need it), Ninja, `glslangValidator`, SDL3 3.4, the Vulkan 1.4 headers and loader, Python 3, and Rust 1.99 (provided by the container and Windows toolchain setup).
-
-The renderer's cases need a Vulkan device with the features `tools/kazarov/src/cpp/gfx/README.md` lists under "Device". The container's Mesa lavapipe provides them, so no GPU is needed there.
-
-`./run.sh linux-x64` builds, then runs `port/build/pc/darkchronicle` on a Linux host. It extracts the PAL source (`rom/pal/Dark Chronicle (PAL).iso`, else the first `.iso` in `rom/pal/` by name, else `rom/pal/extracted/iso`) into the ignored `port/run/` root with `dc2data`, under `.kazarov/locks/port-data.lock`. The game holds the lock shared while it runs. The launcher checks source metadata and the current extraction marker, skipping conversion when they match; `dc2data check` performs the full content audit.
-
-### Windows
-
-GitHub Actions cross-compiles Windows releases and test executables on Ubuntu with the `windows` target in `tools/ci/Dockerfile`. Linux host tools build the C++26 and Rust code for `x86_64-pc-windows-gnullvm`; a separate Windows job runs the resulting CPU and Rust tests with an official Python installation. Cross builds use `port/build/windows-cross-x64-release`, keeping their CMake cache separate from native Windows builds.
-
-The Windows and macOS workflows each compile, test and package one build per push or pull request. The Tests workflow covers Linux and the iOS simulator; it does not repeat the desktop release builds. Manual desktop runs can disable tests with the `tests` input.
-
-For a local cross build, run `docker build --target windows -f tools/ci/Dockerfile -t chronicletwo-ci:windows .`, then `docker run --rm -v "${PWD}:/work" chronicletwo-ci:windows bash tools/ci/windows.sh build` from Bash. Use `tests` to compile the test executables as well. Run `python3 tools/ci/windows-package.py build` inside that container to validate the bundled DLL imports and symbol lookup and write the runtime and symbol ZIPs under `artifacts/`.
-
-CI images pin their base-image digests and Ubuntu package snapshot. Rust comes from its official image, target libraries from rustup, and bridge generators from Cargo with locked dependencies. The Docker source bundle verifies upstream archive checksums, rejects conflicting pins, and keeps its download layer cached across unrelated CMake edits. CMake consumes only those verified sources, and Linux and Windows compilation use the Cargo dependencies fetched into the image without network access. BuildKit, compiler, Rust and ThinLTO caches are reused across runs. GPU tests share a CTest resource lock so renderer startup cannot exhaust hosted-runner resources while CPU tests remain parallel.
-
-```bat
-.\build.bat windows-x64
-.\run.bat windows-x64
-```
-
-`build.bat` and `run.bat` start `tools/windows/kazarov.ps1` directly in one PowerShell process. That script builds into `port/build/<configuration>` and delegates PS2/Linux/macOS configurations to Kazarov. The first Windows run uses Docker Desktop's Linux engine to export the `windows-bundle` target in `tools/ci/Dockerfile` into `.kazarov/windows`. The bundle includes llvm-mingw 20260922, Ninja 1.13.2, CMake 4.4.5, Python 3.14, ccache 4.14.2, SDL3 3.4.22, glslang 16.7.0, the Vulkan 1.4.370 headers and app-local loader, Rust 1.99.0 for the llvm-mingw UCRT target, cxxbridge-cmd 1.0.205, Corrosion 0.6.1, and the pinned CMake dependency sources. Docker cross-compiles FFmpeg 9.0.2 from Kazarov's pinned LGPL configuration instead of using expiring third-party autobuild assets. Every downloaded archive is verified against its SHA-256 before extraction. `windows-x64` is a Debug build; `windows-x64-release` (and `windows`) is Release.
-
-Once installed, dependencies are reused without invoking Docker. Bundle invalidation tracks dependency names, URLs and checksums, the Docker recipe/context filter and FFmpeg's version, checksum, licence and configure flags; unrelated CMake target, option, source-list and host FFmpeg helper edits do not invalidate it. Missing required tools trigger repair. `REBUILD_DEPS=1` explicitly refreshes the bundle; a verified archive already recorded as installed is not unpacked again unless required files are missing. The semantic fingerprint replaces the previous whole-file fingerprint, requiring one refresh when upgrading an existing checkout.
-
-A verified export records its input identity before extraction, so interrupted setup can resume from the local archive without another Docker build or download. Installation stamps are cleared before extraction and published only after success. Native Windows `tar.exe` is preferred to avoid MSYS path conversion when the launcher is invoked from Git Bash.
-
-The Windows launcher prints elapsed stages for dependency checks, configuration and the build, and announces any lock wait. Compiler and Cargo output appears live, with the complete latest build output retained in `port/build/<configuration>/build.log`; failures preserve the native exit code. The first dependency export shows Docker's layer progress and reuses its build cache. `JOBS=N` sets the compile job count (the logical processor count by default). See [build measurements](port/buildperf.md) for the measured incremental costs. `pwsh -NoProfile -File tools/windows/test-build.ps1` checks live stdout/stderr, full logging and successful/failing exit codes without requiring a toolchain.
-
-`run.bat` uses the same ignored `port/run/` extraction and version checks before launching, under the `port-data.lock` lock. The game holds the lock shared while it runs.
-
-The launcher needs PowerShell 7. Docker Desktop with its Linux engine is needed for dependency acquisition or refresh; a current installed bundle works without Docker running. The exported bundle supplies the native compiler, build tools and Python; compilation runs directly on Windows. `REPAIR_NINJA=1` requests explicit dependency-log repair; normal runs preserve Ninja's database. Shared current-data checks allow launching against an archive another game already uses; only extraction requires exclusive access. Without a disc, an existing archive receives a full audit once per archive, data marker or extractor revision, cached by path, size and modification time. An explicit `dc2data check port/run/data` always performs the full audit.
-
-The test build is separate. After a `build.bat` run has fetched the toolchain:
-
-```powershell
-./tools/windows/configure-tests.ps1 -Root .kazarov/windows -BuildDirectory port/build/windows-x64-tests
-./tools/windows/build.ps1 -Root .kazarov/windows -BuildDirectory port/build/windows-x64-tests -Tests
-ctest --test-dir port/build/windows-x64-tests --output-on-failure -j4
-```
-
-Windows builds include the SDL, FFmpeg, C++/Rust runtime DLLs and the pinned redistributable Vulkan loader beside the executables. Acquisition includes the loader by default. CMake restores the runtime files on every build, including direct `cmake --build` calls; `cmake --install` also installs them. Running the built game requires no separate application runtime installation. A compatible graphics driver is still required.
-
-`tools/windows/package.ps1 -BuildDirectory port/build/windows-x64-tests -Destination chronicletwo-windows-x64.zip` packages CMake's explicit list of executables and runtime DLLs together with a gameplay-only `data.zip`. It audits each binary's imports and fails if a non-Windows dependency is missing. Packaging and installation exclude extracted disc assets, saves and disc images. First-run setup combines the shipped gameplay JSON with the user's disc data after launch.
-
-### macOS
-
-```sh
-./build.sh macos-arm64
-ctest --preset macos-arm64
-```
-
-Apple builds use Xcode and Homebrew on macOS; Apple's SDKs cannot execute in the Linux dependency container. Docker's `apple-deps` target supplies verified portable sources, FFmpeg source, iOS SDL/MoltenVK inputs and the native cxxbridge generator. `tools/ci/apple-deps.sh` installs the native tools and builds the Apple libraries with Xcode.
-
-`macos-arm64` is a Debug build with the Homebrew preset in `CMakePresets.json`, into `port/build/macos-arm64`. `macos-arm64-release` is the Release build. The preset expects Homebrew's LLVM under `/opt/homebrew/opt/llvm`, and its `CMAKE_PREFIX_PATH` also names `sdl3`, `vulkan-headers`, `vulkan-loader` and `glslang`. CI additionally installs `molten-vk`; GoogleTest and JSON come from the Docker source bundle. To run the game, SDL needs the loader by its full path, and the loader needs the MoltenVK driver:
-
-```sh
-export SDL_VULKAN_LIBRARY="$(brew --prefix vulkan-loader)/lib/libvulkan.1.dylib"
-export VK_DRIVER_FILES="$(brew --prefix)/etc/vulkan/icd.d/MoltenVK_icd.json"
-```
-
-### iOS
-
-The iOS arm64 build requires macOS and Xcode with the iOS 27 SDK or newer. The
-[build workflow](../.github/workflows/ios.yml) builds SDL3 and FFmpeg, supplies the iOS MoltenVK library,
-and packages an unsigned IPA with its scripts, glyphs and gameplay seed. It targets iOS 27 and later;
-install the IPA through a sideloading tool that signs it for your device.
-
-For a local build, export Docker's `apple-deps` target into `.kazarov`, then run
-`bash tools/ci/apple-deps.sh ios-arm64` on macOS. Outside Actions it records the environment in
-`.kazarov/apple.env` and the cxxbridge path in `.kazarov/apple.path`. Configure `ios-arm64-release` with `SDL3_DIR`, `Vulkan_INCLUDE_DIR`
-and `Vulkan_LIBRARY` pointing to the iOS libraries. Build with
-`cmake --build port/build/ios-arm64-release --target darkchronicle`.
-
-The launcher extracts the player's ISO on the device, using at most two workers. Touch controls appear
-when no physical controller, keyboard or mouse is active. The launcher and in-game APP SETTINGS share
-the same option rows. Display interpolation defaults off; Luau uses precompiled bytecode and keeps JIT
-compilation disabled. An edited source or incompatible bytecode falls back to source compilation.
-
-### Profiling
-
-Native builds include [Tracy 0.14.1](https://github.com/wolfpld/tracy/releases/tag/v0.14.1) from a pinned source archive. Tracy records game zones, frame marks and plots only while `game.debug_mode=true` or a `--jump` debug session is active. Start the matching Tracy profiler and connect to localhost while the game runs; recording begins on connection. Normal sessions leave the local listener idle, and sampling and system tracing are disabled. `-DCT_ENABLE_TRACY=OFF` removes the dependency and instrumentation from a build entirely.
-
-The default and `Game` frame tracks mark completed game frames; `Display` marks frames actually presented. CPU zones separate canonical scene rendering, display rendering, pacing and readbacks. Loading zones cover archive indexing and reads, script checks, model documents and instances, and texture decoding and uploads. Plots show scene draw counts, visual face table size, retained CPU geometry, resident GPU face batches, failed mesh uploads and immediate face draws. The last two plots describe work since the preceding visual-face sweep. These zones do not cross the game's cooperative thread switches. The renderer adds `Kazarov` CPU zones (RenderList, Interpolated, Replay, frame open/close, acquire, submit, present, fence wait), per-frame plots (mesh and 2D draws, descriptor binds, grab copies and pre-copies, transient bytes) and Vulkan GPU zones for dynamic-rendering spans, grab copies, uploads, depth queries and the swapchain blit. A capture's per-event GPU times export with `tracy-csvexport -g`. The Flatpak grants network access so a local Tracy profiler outside its sandbox can connect during a debug session. Distributed builds include Tracy's license notice.
-
-### Optimisation
-
-Release, RelWithDebInfo and MinSizeRel link the game with ThinLTO (`port/cmake/optimise.cmake`), so the native `port/src` tree and host code inline across units; the PC build does not compile PS2 sources. Release compiles and links at `-O3`. `-DCT_LTO=full` uses monolithic LTO instead, and `-DCT_LTO=off` disables it. x86-64 builds target `x86-64-v2` (SSE4.2 and POPCNT) in every configuration; `-DCT_X86_64_LEVEL` changes the baseline. lld keeps a ThinLTO cache in `lto-cache/` of the build directory. On macOS, ld64 keeps the LTO objects in `lto/`, where `dsymutil` reads their DWARF. CI ships the macOS and Windows Release builds and the Release Flatpak; the Linux job stays Debug for the Vulkan validation layer and assertions.
-
-### Debug information
-
-Every configuration keeps DWARF line tables in `darkchronicle`, so crash reports name `file:line`: Release and MinSizeRel build with `-gline-tables-only`, and Debug and RelWithDebInfo keep `-g`. Linux and Windows links write a build id, and Mach-O has its `LC_UUID`. On macOS, non-Debug builds run `dsymutil` after the link, and `darkchronicle.dSYM` must travel with the binary. `-DCT_SYMBOLS=split` also writes `darkchronicle.pdb` (Windows) or `darkchronicle.debug` (Linux), and a Debug dSYM on macOS. `-DCT_SYMBOLS=off` adds nothing. [SYMBOLS.md](SYMBOLS.md) describes the symbol artifacts CI uploads and `tools/crash/symbolize.py`, which re-resolves a report's raw frames.
-
-### AddressSanitizer
-
-The `linux-x64-asan` preset builds Debug with AddressSanitizer into `port/build/pc-asan`. In that build an arena reset (`stClearUsed`, `stReset`) poisons everything the arena had handed out, and allocating, growing the last allocation or taking `RemainingBytes` unpoisons only what is handed out again; binding an arena to a buffer unpoisons the buffer. A pointer the game still holds into a reset arena is then reported where it is read or written, with the reset that freed it, instead of corrupting whatever is allocated there next.
-
-`tools/crash/asan-replays.ps1 [-Data <data dir>] [replays...]` builds the `windows-x64-asan` configuration (`build.bat windows-x64-asan`) and runs the replays that reload characters, weapons and menus (by default the dungeon weapon swap, the town and dungeon Items and Character menus and the equipped-weapon views) offscreen on the host GPU with game data. A replay's first line names its launch arguments; a run fails on any AddressSanitizer report, and its log stays in `port/build/windows-x64-asan/replays`. `tools/crash/asan-replays.sh` does the same in the Linux preset where a GPU driver is available; under the container's software Vulkan the game's pipeline set does not fit in memory, so there the preset serves the unit tests (`ctest --preset linux-x64-asan`).
-
-### The PS2 build
-
-```sh
-./build.sh ps2-pal
-BUILD_DIR=build/pal python3 scripts/build/verify.py -c
-```
-
-`./build.sh ps2-pal` builds `build/pal` in the container. `verify.py -c` checks the rebuilt executable against retail. Every change to `ps2/` must leave that check passing (see "Keeping the PS2 build matching").
-
-### Continuous integration
-
-Five independent workflows publish Windows, macOS, iOS, Linux and Nintendo Switch builds on pushes to `master`, pull requests and manual dispatches. Builds configure `CT_BUILD_TESTS=OFF`; neither the game suite nor the data bridge test executable is compiled. Linux remains the Flatpak in `linux.yml`, without a duplicate native Release build. `switch.yml` builds Kazarov's Switch toolchain image (cached between runs) and uploads the NRO with its ELF. Platform packages retain their separate symbol artifacts.
-
-`tests.yml` runs separately and calls the same Windows, macOS and Linux configurations with tests enabled. Linux uses the Docker toolchain, Debug assertions and lavapipe; it preserves the PAL timing baseline check, Python clang-binding checks, Rust publisher tests, crash-symboliser tests, native runtime gate, PIE check and split-symbol checks. Windows runs the desktop suite excluding GPU cases, Rust tests and symbol resolution. macOS runs its desktop and Rust suites and checks dSYM resolution; the documented virtual-GPU exceptions remain report-only. iOS runs the existing floating-point formatting compatibility regressions on an available arm64 iPhone simulator. The desktop suite's subprocess/death-test assumptions are not supported by iOS. Each platform uploads CTest XML and diagnostics on failure.
-
-`dependencies.yml` exports the Windows and Apple bundles from `tools/ci/Dockerfile` on a Linux runner. Dependency archives, CMake sources and single-header libraries are verified before export; the complete bundle is hashed again before extraction. Dependency cache keys include the Dockerfile, build declarations and pinned Kazarov revision. BuildKit layers, compiler results, Cargo registries and Cargo outputs are cached independently. Apple SDK and Homebrew setup stays native, with cached downloads and built iOS libraries. Failed dependency builds do not publish a partial bundle.
-
-Builds use the available CPU cores, including the nested Luau host-tool build. Native Luau precompilation shares the game's compiler library; cross builds use a separate host compiler with the same source revision. A single Luau publisher copies changed or missing sources with up to 16 worker threads, preserving unchanged timestamps and edited obsolete files. Ninja skips the publisher entirely when its declared outputs are current. Bytecode generation remains a separate Ninja job per script. Windows, macOS and iOS also retain their ThinLTO caches across runs; Apple links enable the cache while preserving the objects needed for dSYM generation. New commits cancel obsolete runs for the same platform/ref; platform failures do not cancel other platforms.
-
-Cases default to a 5-second timeout. Slow GPU cases use the larger of 30 seconds and `CT_TEST_TIMEOUT`, so the Linux job gives them 60 seconds. Cases that need a Vulkan device carry the CTest label `gpu`. The hosted Windows runner has no device, so its job excludes them with `-LE gpu`. `ctest -L gpu -N` lists them. Local runs run every case.
+Use the [Windows x64 guide](../tools/pc-build/README.md) for WSL2 and native Windows builds. The game and importer use the Windows toolchain. PAL is the input data format.
 
 ### Game data and first run
 
@@ -176,10 +49,10 @@ Progress uses fixed stage budgets and weighted conversion work. The ETA waits fo
 limits corrections across stage changes, and displays “estimating time left” while work provides
 insufficient progress samples. The ZIP writer reports completed producer work as entries are written.
 
-`dc2data gameplay <iso-or-directory> port/gameplay` explicitly refreshes the repository gameplay JSON from the disc; `configs` remains an alias. The build compacts and compresses this corpus into a gameplay-only `assets/data.zip` beside the build executables; packages and installations ship that seed as `data.zip` beside the executable. Only document paths and content hashes are compiled into the executable. Normal extraction validates the seed against those hashes and copies its documents into `gameplay/` in the completed archive without reading or regenerating repository JSON. Build seeds stay separate from completed archives, so rebuilding does not overwrite extracted disc assets. The extractor searches beside its executable before checking the output root, supporting a separate `--run-dir`.
+`dc2data gameplay <iso-or-directory> game/gameplay` explicitly refreshes the repository gameplay JSON from the disc; `configs` remains an alias. The build compacts and compresses this corpus into a gameplay-only `assets/data.zip` beside the build executables; packages and installations ship that seed as `data.zip` beside the executable. Only document paths and content hashes are compiled into the executable. Normal extraction validates the seed against those hashes and copies its documents into `gameplay/` in the completed archive without reading or regenerating repository JSON. Build seeds stay separate from completed archives, so rebuilding does not overwrite extracted disc assets. The extractor searches beside its executable before checking the output root, supporting a separate `--run-dir`.
 `current` compares the source path and file metadata with the versioned marker and checks the archive size; it returns 0 only when extraction can be skipped. `check` performs the full hash and payload audit.
 
-The source of `extract` is a Dark Chronicle disc image or a folder holding `DATA.HD4`, `DATA.DAT`, `SOUND.HD3`, `SOUND.DAT` and `MOVIE`. Give it `<game-root>/data` as the output. The C++ command-line program calls the Rust extractor through a `cxx` bridge; conversion runs in process. The archive holds every retained and converted asset plus compact gameplay documents under `gameplay/` in `<game-root>/data.zip` ([format](PORT_ARCHIVE_FORMAT.md)), with a version marker at `<game-root>/data.json`. Textures use compact JSON and PNG; sound uses compact semantic JSON and PCM WAV; models and complete characters use glTF, external buffers and compact asset sidecars. Configuration, map, character and audio gameplay settings remain pretty-printed native JSON in the tracked `port/gameplay/` corpus for review. Movies are self-contained MP4 with copied MPEG-2 video and embedded lossless ALAC audio. Ordinary PACK archives become directories marked by `pack.json`, which records physical paths for relocated texture members. Native game code references physical asset paths directly, without catalogs or manifests. See the [migration](PORT_ASSET_MIGRATION.md), [texture](PORT_TEXTURE_FORMAT.md), [audio](PORT_AUDIO_FORMAT.md), [model](PORT_MODEL_FORMAT.md), and [configuration](PORT_CONFIG_FORMAT.md) documents. `dc2data check <game-root>/data` validates native payloads and the whole-output SHA-256 digest. Normal extraction reads the ISO once into shared memory and converts all asset categories on one worker pool into a bounded ZIP stream. It creates no staged asset files; verification reads the complete ZIP before transactional publication. Exit status: 0 on success, 1 on an error or failed check, 2 on usage error.
+The source of `extract` is a Dark Chronicle disc image or a folder holding `DATA.HD4`, `DATA.DAT`, `SOUND.HD3`, `SOUND.DAT` and `MOVIE`. Give it `<game-root>/data` as the output. The C++ command-line program calls the Rust extractor through a `cxx` bridge; conversion runs in process. The archive holds every retained and converted asset plus compact gameplay documents under `gameplay/` in `<game-root>/data.zip` ([format](PORT_ARCHIVE_FORMAT.md)), with a version marker at `<game-root>/data.json`. Textures use compact JSON and PNG; sound uses compact semantic JSON and PCM WAV; models and complete characters use glTF, external buffers and compact asset sidecars. Configuration, map, character and audio gameplay settings remain pretty-printed native JSON in the tracked `game/gameplay/` corpus for review. Movies are self-contained MP4 with copied MPEG-2 video and embedded lossless ALAC audio. Ordinary PACK archives become directories marked by `pack.json`, which records physical paths for relocated texture members. Native game code references physical asset paths directly, without catalogs or manifests. See the [migration](PORT_ASSET_MIGRATION.md), [texture](PORT_TEXTURE_FORMAT.md), [audio](PORT_AUDIO_FORMAT.md), [model](PORT_MODEL_FORMAT.md), and [configuration](PORT_CONFIG_FORMAT.md) documents. `dc2data check <game-root>/data` validates native payloads and the whole-output SHA-256 digest. Normal extraction reads the ISO once into shared memory and converts all asset categories on one worker pool into a bounded ZIP stream. It creates no staged asset files; verification reads the complete ZIP before transactional publication. Exit status: 0 on success, 1 on an error or failed check, 2 on usage error.
 
 Each texture variant is a full-colour RGBA PNG. When retail animation scripts copy colours between textures, extraction bakes the finite source-colour variants into separate destination PNGs and records their selectors in the texture document. Source palettes are used only during extraction; runtime textures and generated render targets use RGBA pixels without palette files or palette uploads. `data.json` carries the current `data_version`, and the game rejects an older extraction so the launcher can rebuild it.
 
@@ -192,16 +65,16 @@ Help movie extraction first appears in Kazarov `2e6ef96` (data version 14). The 
 
 Never edit `data.json` to claim the new version: the marker would pass, but the older `data.zip` still lacks the newly extracted assets.
 
-On iOS a launcher (`port/src/ios/Launcher.swift`; the iOS code is Swift under `port/src/ios`, calling the game through the C-compatible interface in `ios/bridge.hpp`) comes up on every start, before the game's window. It shows whether the data is current and offers **Play** only then. Without data it finds a disc image (`.iso`) in the app's Documents folder or its Inbox, where the Files app and Open In put it, or lets the player choose one in Files, opened in place rather than copied; it then extracts into the data root on a worker thread and draws the progress. **Extract Again…** re-extracts over current data, saves and settings untouched. **Settings** lists the APP SETTINGS rows, apart from the bindings, and **Help** explains where the disc image goes, LiveContainer included. The on-screen gamepad starts after the launcher.
+On iOS a launcher (`game/src/ios/Launcher.swift`; the iOS code is Swift under `game/src/ios`, calling the game through the C-compatible interface in `ios/bridge.hpp`) comes up on every start, before the game's window. It shows whether the data is current and offers **Play** only then. Without data it finds a disc image (`.iso`) in the app's Documents folder or its Inbox, where the Files app and Open In put it, or lets the player choose one in Files, opened in place rather than copied; it then extracts into the data root on a worker thread and draws the progress. **Extract Again…** re-extracts over current data, saves and settings untouched. **Settings** lists the APP SETTINGS rows, apart from the bindings, and **Help** explains where the disc image goes, LiveContainer included. The on-screen gamepad starts after the launcher.
 
-`run.sh` and `run.bat` pass `--run-dir <checkout>/port/run`, giving them the data root `port/run/data`, whose parent holds `data.zip`, and `port/run/saves`. A direct executable launch defaults to the per-user `chronicletwo` application data root with the same layout. They also set `DC2_LOG=debug` when it is unset, so the console shows debug lines ([logging](LOGGING.md)).
+The default launcher reads %LOCALAPPDATA%/chronicletwo/data.zip and uses the sibling pre-ray-tracing-profile directory for local playtests.
 
 The game reads its data through a read-only file system of mounts (`platform/vfs.hpp`). The base asset mount is `<game-root>/data.zip` when it exists; otherwise the unified `data/` directory is mounted, so directory fixtures and hand-edited data keep working. Gameplay documents live under `gameplay/` in either mount; directory fixtures supply their own documents. All names match ignoring ASCII case. The archive's central directory is read once at startup and its entries are read in place: Zstandard entries are decompressed on demand, and stored PNG and MP4 entries are copied from, or for movies streamed from, their offsets in the archive through FFmpeg custom I/O. Reads are thread-safe. Explicit `--run-dir DIR` selects a different root.
 
 ### Datapacks and replacement textures
 
 Put datapacks in a `datapacks/` directory beside `data.zip`. The launch scripts
-therefore use `port/run/datapacks/`; `--data DIR` uses `DIR/../datapacks/`. A
+therefore use `game/run/datapacks/`; `--data DIR` uses `DIR/../datapacks/`. A
 pack is a ZIP archive, `datapacks/<name>.zip`, holding files at their entry
 names in `data.zip`, such as `textures/menu/example_0.png` for a texture or
 `event/view_pal.txt` for a retained retail file. Build one from a folder with
@@ -267,13 +140,13 @@ different bytes at a destination, and paths that escape a pack.
 
 ```sh
 python tools/kazarov/scripts/migrate_texture_datapacks.py \
-  --old-catalog port/run/port_data/catalog.json \
+  --old-catalog game/run/port_data/catalog.json \
   --new-root PATH/TO/NEW/data \
-  --datapacks port/run/datapacks \
-  --save-map port/run/.datapack-v1-v3-map.json
+  --datapacks game/run/datapacks \
+  --save-map game/run/.datapack-v1-v3-map.json
 python tools/kazarov/scripts/migrate_texture_datapacks.py \
-  --mapping-file port/run/.datapack-v1-v3-map.json \
-  --datapacks port/run/datapacks --migrate
+  --mapping-file game/run/.datapack-v1-v3-map.json \
+  --datapacks game/run/datapacks --migrate
 ```
 
 Replacement PNGs may use the original dimensions or enlarge both dimensions by
@@ -331,7 +204,6 @@ A data root is missing when its parent has no current `data.json` marker, or has
 
 The setup uses an eframe desktop window and rfd native dialogs on Windows, Linux and macOS. Linux file and folder selection requires an XDG desktop portal and its desktop backend. Extraction uses the same bounded ZIP stream, final archive checks and transactional publication as `dc2data`; the output must be outside the selected source folder. A typed ISO path is supported without mounting the image.
 
-`run.sh` with no configuration runs `linux-x64-release` on Linux and `macos-arm64-release` on macOS; `./run.sh ps2-pal` boots the PS2 build in PCSX2. `run.bat` with no configuration runs `windows-x64-release`. A PC configuration name extracts the data first, as described above, and then runs the port.
 
 ### Saves
 
@@ -408,7 +280,7 @@ native model also supplies `chronicletwo.ico` and the game shortcut.
 
 #### Save file format
 
-A save is a pretty-printed (two-space) JSON object written by `port/src/save_json.cpp`:
+A save is a pretty-printed (two-space) JSON object written by `game/src/save_json.cpp`:
 
 ```json
 {
@@ -513,7 +385,7 @@ The photo album and Extras data keep libmc's two cards, `<save root>/mc0` and
 `mc1`; `mc1` is created when a memory card manager starts, so both album slots work.
 The boot notice "Reading memory card (PS2)." is not drawn. The PAL menu and system
 messages that mention memory cards, slots or the console are replaced in all five
-languages by `port/src/message_text.cpp` (album slots read "Album 1" and "Album 2").
+languages by `game/src/message_text.cpp` (album slots read "Album 1" and "Album 2").
 It recognises the disc's `allmenu.mes` and `sysmes_<n>.mes` by their header words;
 other message files are shown unchanged.
 
@@ -530,20 +402,20 @@ file before changing the live game state.
 Retail gives two of Starlight Temple's (`f02`) chests the same opened flag 7: the
 Fruit of Eden by the weapon platform (`item19`) and the one by Starlight Items
 (`item11`), so opening either hid the other for good. The `UpdateTrBoxFlag`
-override (`port/src/object/world/editloop.cpp`) records `item11` under flag 9, which no other
+override (`game/src/object/world/editloop.cpp`) records `item11` under flag 9, which no other
 chest of the town uses; the save layout is unchanged. A save whose flag 7 is
 already set offers `item11` again, which restores it to saves that lost it.
 
 Closing the item page while the bag holds more of an item than its limit shows
 menu message 153 and keeps the menu open. The Japanese text names the item and
 the limit; the PAL translations leave both out, so the player cannot tell what
-to move or throw away. `port/src/message_text.cpp` replaces the message in all
+to move or throw away. `game/src/message_text.cpp` replaces the message in all
 five PAL languages with the translation's wording plus both, for example
 `You can only carry 999 "Thick Hide".`
 
 The PAL disc's Spanish script for the map where Max learns Spheda
 (`map/s/s17/s17_5.stb`) is a byte-for-byte copy of the Italian one, so its
-Spheda tutorial, prompts and dialogue read in Italian. `port/src/script_text.cpp`
+Spheda tutorial, prompts and dialogue read in Italian. `game/src/script_text.cpp`
 gives those 19 strings Spanish text when the script is translated to Luau
 (`tools/luau/script_text.json`). Each line is anchored on its push instruction and
 the Italian text it must find there; the transpiler refuses a script that does not
@@ -573,7 +445,7 @@ darkchronicle [options]
 | `--data DIR` | the extracted game data; `--data=DIR` also works. Resolved as in "Game data and first run" |
 | `--save DIR` | saves and the pipeline cache; `config.json` and `logs/` go in its parent directory. `--save=DIR` also works. Resolved as in "Game data and first run" |
 | `--window WxH` | window size in pixels, `x` or `X` between the sides. Default: `video.width` and `video.height` in `config.json`, then the monitor's. Headless: the offscreen image's size |
-| `--headless` | on Linux and macOS, SDL's offscreen video driver with a Vulkan headless surface (`VK_EXT_headless_surface`); on Windows, SDL's `windows` driver with a hidden window. Without a headless surface it behaves as `--offscreen` |
+| `--headless` | Uses the SDL Windows driver with a hidden window |
 | `--offscreen` | `--headless` without a Vulkan surface: frames are rendered to an image only |
 | `--frames N` | exit with status 0 after frame N of the main loop. N is a positive integer |
 | `--screenshot PATH` | with `--frames`: write the last frame to PATH as a PNG on exit. A failed write exits with status 1 |
@@ -602,7 +474,7 @@ Environment, with the `DC2` prefix that `GameSetIdentity` sets:
 
 Debug builds request the validation layer (`gfx::RendererConfig::validation`, on unless `NDEBUG` is defined). Release builds never request it. Without the layer installed, the renderer prints `gfx: validation requested but VK_LAYER_KHRONOS_validation is not installed` and goes on.
 
-Exit statuses (`port/src/exitcodes.hpp`, and `port/src/render/mglib.cpp` for the screenshot write):
+Exit statuses (`game/src/exitcodes.hpp`, and `game/src/render/mglib.cpp` for the screenshot write):
 
 - 0: a normal exit, with the window closed or `--frames` reached. Retail's `LoadFile` on a missing file also exits 0, after printing `File open error "<name>"`, as retail does.
 - 1: an SDL, window or renderer fatal error, or a screenshot write failure.
@@ -615,7 +487,7 @@ A `PS2_UNIMPLEMENTED` stub aborts instead of exiting, so a debugger or a core du
 
 A game assertion (4), a renderer or window fatal error (1), an abort and a crash first write a crash bundle under `<save root>/crashes/` (see [CRASH_REPORTS.md](CRASH_REPORTS.md)); the status stays the same.
 
-The test `Smoke.HeadlessFramesScreenshot` (`port/src/tests/CMakeLists.txt`) runs `darkchronicle --headless --offscreen --frames 3 --screenshot` on a unified `data/` directory with a current parent `data.json`. It passes when the run exits 0, prints `dataread: indexed` and `mglib: frame 3 written to`, and writes a PNG. It is labelled `gpu`. It runs under a generated CMake script, because ctest counts a process killed by `abort()` as failed even when `PASS_REGULAR_EXPRESSION` matches its output; the script checks the exit status and the file.
+The test `Smoke.HeadlessFramesScreenshot` (`game/src/tests/CMakeLists.txt`) runs `darkchronicle --headless --offscreen --frames 3 --screenshot` on a unified `data/` directory with a current parent `data.json`. It passes when the run exits 0, prints `dataread: indexed` and `mglib: frame 3 written to`, and writes a PNG. It is labelled `gpu`. It runs under a generated CMake script, because ctest counts a process killed by `abort()` as failed even when `PASS_REGULAR_EXPRESSION` matches its output; the script checks the exit status and the file.
 
 ### Test hooks
 
@@ -638,7 +510,7 @@ items, and targets absent from the loaded map or event tables exit with status 2
   fixed holds or fades to shorten; scene and event timing stays unchanged.
 - `--give ITEM,...` (`DC2_GIVE`) gives missing items and weapons by their numeric
   IDs through `CUserDataManager::GetItem` each time a town or dungeon starts.
-  Items already held are skipped. See `ITEM_ID` in `ps2/include/gamedata.hpp`.
+  Items already held are skipped. See `ITEM_ID` in `game/include/gamedata.hpp`.
 - `--skip-events` (`DC2_SKIP_EVENTS=1`) makes a `dungeon:` jump start the floor
   load event (1010) instead of the floor-start event, so the floor list is not
   shown, and skips each skippable dungeon drama scene (the arrival
@@ -680,9 +552,9 @@ Fixtures and extracted game data stay outside the repository.
 
 ## Startup
 
-`main` (`port/src/main.cpp`, `Run`) does these steps in order:
+`main` (`game/src/main.cpp`, `Run`) does these steps in order:
 
-1. `GameSetIdentity` (`port/src/identity.cpp`) sets the `DC2` environment prefix, the game's directory names and the window title. `PathsConsumeArgs` takes `--data` and `--save` out of the arguments.
+1. `GameSetIdentity` (`game/src/identity.cpp`) sets the `DC2` environment prefix, the game's directory names and the window title. `PathsConsumeArgs` takes `--data` and `--save` out of the arguments.
 2. `ParseOptions` reads the other options. A usage error exits with status 2. `--input` loads its script here, and a bad script exits with status 2.
 2a. `LogInit` starts the logger with stderr only, at the level of `--log-level` or `DC2_LOG`, and routes Kazarov's diagnostics into it. `LogShutdown` is registered with `atexit` before anything else that `main` registers, so it runs last. The session header goes to the log (see [LOGGING.md](LOGGING.md)).
 2b. `CrashInit` installs the crash handlers and starts the crash report writer; runs with `--headless`, `--frames` or `--input` never show a crash dialog (see [CRASH_REPORTS.md](CRASH_REPORTS.md)). `--crash-test` (or `DC2_CRASH_TEST`) is parsed here.
@@ -694,27 +566,27 @@ Fixtures and extracted game data stay outside the repository.
 7. `AudioInit(options.headless)` selects device-driven or tick-driven mixer ownership (see "Audio"). `AudioShutdown` is registered with `atexit`.
 8. The clock starts at a fixed 60 Hz; headless runs use an unbounded clock. In that mode, frame-field measurements use logic ticks instead of wall elapsed time, including the sound sequencer's frame budget. Interactive runs retain the measured wall cadence. A pump hook runs once per clock pump, after the tick callback has run for each elapsed tick, and polls the window, the input and the input script. The config change hook is installed.
 9. The main thread takes priority 10.
-10. The `--frames` limit and screenshot, if any, are set, and `MainLoop()` (`port/src/platform/mainloop.cpp`) runs the retail sequence (see "MainLoop").
+10. The `--frames` limit and screenshot, if any, are set, and `MainLoop()` (`game/src/platform/mainloop.cpp`) runs the retail sequence (see "MainLoop").
 
-Before `main`, the game's static constructors run. The three VU0 helpers they need, `mgUnitMatrix`, `mgZeroMatrix` and `mgZeroVectorW` (`port/src/render/mg_math.cpp`), are real C++. On the PS2 the constructors run after the IOP set-up inside `mwInit`; on the host `mwInit` is empty (`port/src/runtime.cpp`). An SIF RPC client that no game code has bound yet gets an answer from `sceSifCheckStatRpc` and `sceSifCallRpc` instead of an abort, because the constructors reach the RPC layer before the game binds its clients (`tools/kazarov/src/cpp/sce/sifrpc.cpp`).
+Before `main`, the game's static constructors run. The three VU0 helpers they need, `mgUnitMatrix`, `mgZeroMatrix` and `mgZeroVectorW` (`game/src/render/mg_math.cpp`), are real C++. On the PS2 the constructors run after the IOP set-up inside `mwInit`; on the host `mwInit` is empty (`game/src/runtime.cpp`). An SIF RPC client that no game code has bound yet gets an answer from `sceSifCheckStatRpc` and `sceSifCallRpc` instead of an abort, because the constructors reach the RPC layer before the game binds its clients (`tools/kazarov/src/cpp/sce/sifrpc.cpp`).
 
 ### Memory
 
-`mgCMemory` is replaced whole (`port/src/memory/mg_memory.cpp`). Its pointers are host pointers, and the `mgMEMORY_BLOCK` header is two quadwords on the host. Blocks are 64-byte aligned through `uintptr_t`. The arenas themselves are described in "Arenas" below.
+`mgCMemory` is replaced whole (`game/src/memory/mg_memory.cpp`). Its pointers are host pointers, and the `mgMEMORY_BLOCK` header is two quadwords on the host. Blocks are 64-byte aligned through `uintptr_t`. The arenas themselves are described in "Arenas" below.
 
 Each arena's high-water mark is tracked, and `MainLoop` logs `mg_memory: <name> peak P of C quadwords (F free)` after every loop exit. C includes the headroom, so `main_buffer`'s is four times retail's 0x1A0000 quadwords. This line is how the headroom for 8-byte pointers is measured.
 
 ### MainLoop
 
-`port/src/platform/mainloop.cpp` retains the retail boot and mode-dispatch order. Native changes include pointer-width alignment; mapped arenas and native-sized sub-game storage; retained static helpers through link-name bridges; writable file paths; and arena high-water reporting. `InitCDFile` runs from `main` before renderer startup.
+`game/src/platform/mainloop.cpp` retains the retail boot and mode-dispatch order. Native changes include pointer-width alignment; mapped arenas and native-sized sub-game storage; retained static helpers through link-name bridges; writable file paths; and arena high-water reporting. `InitCDFile` runs from `main` before renderer startup.
 
 Launch hooks prepare an explicit scene jump and give requested items on arrival. Jumps skip the ordinary boot logo and select English. `game.skip_intro` keeps the language select but drops the boot logo's fades, the copyright notice and the Level-5 logo movie. Configured debug mode or a jump unlocks debug controls; the one-controller modifier, developer-menu chord and capture/resume handling are native additions. Mode changes cut interpolation, and the final frame border follows the live visible extent rather than fixed retail screen edges. Ordinary launches preserve the retail scene route and default debug gate.
 
 ## config.json
 
-The configuration is `<save root>/../config.json`, with the sections `game`, `video`, `audio`, `input` and `log`. They fill Kazarov's `HostSettings` (`tools/kazarov/include/platform/settings.hpp`) and the port's `Config` (`port/src/platform/config.hpp`). Comments (`//` and `/* */`) are accepted. Enum and choice values are case-insensitive strings.
+The configuration is `<save root>/../config.json`, with the sections `game`, `video`, `audio`, `input` and `log`. They fill Kazarov's `HostSettings` (`tools/kazarov/include/platform/settings.hpp`) and the port's `Config` (`game/src/platform/config.hpp`). Comments (`//` and `/* */`) are accepted. Enum and choice values are case-insensitive strings.
 
-With `run.sh` or `run.bat`, settings and logs live at `port/run/config.json` and `port/run/logs/`. Installed builds keep them directly above `saves/` in the per-user application directory. A custom `--save` or `DC2_SAVE` also places them in the save root's parent directory. Existing installations should move `config.json` and `logs/` out of the save root to that parent directory.
+See the [Windows guide](../tools/pc-build/README.md) for build directories and profile locations.
 
 - Missing: the file is written with the defaults.
 - Unreadable (it exists but cannot be read, or is not a regular file): the defaults are used, `config: could not read <path>; using defaults and leaving it untouched` goes to stderr, and the file is not written in that session.
@@ -847,7 +719,7 @@ A failed write shows a warning. Settings still work in the current session. Chec
 
 ### Monster transformation settings
 
-Three PC SETTINGS > Game settings retune Monica's monster transformations. Each is off by default, which keeps retail's numbers, and `port/src/platform/userdata.cpp` overrides `MOS_CHANGE_PARAM::GetAttackVol`, `GetDefenceVol` and `CBattleCharaInfo::AddAbs`.
+Three PC SETTINGS > Game settings retune Monica's monster transformations. Each is off by default, which keeps retail's numbers, and `game/src/platform/userdata.cpp` overrides `MOS_CHANGE_PARAM::GetAttackVol`, `GetDefenceVol` and `CBattleCharaInfo::AddAbs`.
 
 | Setting | Key | Off (retail) | On |
 |---|---|---|---|
@@ -970,7 +842,7 @@ travel and floor questions, and Save Progress's save screen), Mouse1 confirms
 and Mouse2 cancels in the language's own layout, so Japanese confirms with
 Circle.
 
-The shared pointer implementation is `port/src/menu_mouse.cpp`; menu adapters, cursor
+The shared pointer implementation is `game/src/menu_mouse.cpp`; menu adapters, cursor
 transitions, floor selection and message choices live in separate
 `menu_mouse_*.cpp` files.
 
@@ -1184,7 +1056,7 @@ distance moves at the stick's ratio of 15 units for each 0.1 radian of turn,
 within retail's 400 to 800. The wheel, L1/R1 and the mouse buttons keep their
 existing roles; retail has no Georama zoom button, so the wheel adds none.
 
-The `EditMode` port override (`port/src/object/world/editmode.cpp`) applies each pad read's
+The `EditMode` port override (`game/src/object/world/editmode.cpp`) applies each pad read's
 mouse sample to the active edit camera before the retail cursor step, which then
 adds the stick, follows the cursor and pulls the camera in from walls and under
 the map's height limit exactly as it does for the stick alone. The sample is
@@ -1279,7 +1151,7 @@ out like Circle, and the wheel steps the selection. A weapon has at most three
 targets and all of them are shown, so nothing scrolls. The boards are drawn with the left panels, so on a
 wide window the targets are hit through the same spread mapping as the retail
 hand, which stays beside its target there. `MenuMouseBuildUpRows`
-(`port/src/menu_mouse.cpp`) gives the targets from the drawn name positions;
+(`game/src/menu_mouse.cpp`) gives the targets from the drawn name positions;
 the Monster Transform class-change list uses it as well.
 `tools/input/item-build-up-mouse.input` (`--jump town:10 --fast-load`, 1920x1080)
 opens the Battle Wrench's two targets; its comments give capture frames.
@@ -1288,7 +1160,7 @@ opens the Battle Wrench's two targets; its comments give capture frames.
 
 The town and dungeon pause menus show the captured field in the orb. Entering Items slides the original brown frame left and reveals the purple backdrop behind the character preview. Backing out slides the frame right to the root pause menu.
 
-The Item panels spread across a centred 16:9 area (`gfx::UiAnchor::max_aspect`): panels left of the bag board anchor to the left edge and the rest to the right. Only depthless 2D follows an anchor, so under any UI anchor `SetSpriteEnv` (`port/src/object/menu/menudraw.cpp`) draws retail's depth-tested colour boxes depthless; otherwise the Ridepod's fuel gauge fill stayed at its 4:3 place and showed as a dark bar past the gauge. A form with a part as wide as the screen, such as the dimmer behind Spectrumise's result (`SPEFADE`), is left unanchored (`menuworld::ScreenWideForm`), so it keeps retail's depth test and still covers both sides. The cursor follows one continuous offset across the split, stays hidden until the panels settle, and is never mirrored. Mouse hit tests map the pointer back to the retail layout. The debug item browser ignores the spread.
+The Item panels spread across a centred 16:9 area (`gfx::UiAnchor::max_aspect`): panels left of the bag board anchor to the left edge and the rest to the right. Only depthless 2D follows an anchor, so under any UI anchor `SetSpriteEnv` (`game/src/object/menu/menudraw.cpp`) draws retail's depth-tested colour boxes depthless; otherwise the Ridepod's fuel gauge fill stayed at its 4:3 place and showed as a dark bar past the gauge. A form with a part as wide as the screen, such as the dimmer behind Spectrumise's result (`SPEFADE`), is left unanchored (`menuworld::ScreenWideForm`), so it keeps retail's depth test and still covers both sides. The cursor follows one continuous offset across the split, stays hidden until the panels settle, and is never mirrored. Mouse hit tests map the pointer back to the retail layout. The debug item browser ignores the spread.
 
 ### Make and Monster Transform mouse
 
@@ -1311,7 +1183,7 @@ list accepts hover and click. On a badge's status page the wheel steps through
 its forms like L1 and R1, and Mouse1 does nothing. Mouse2 backs out of each
 step and closes the box.
 
-The adapters are `port/src/menu_mouse_make.cpp` and `menu_mouse_monster.cpp`;
+The adapters are `game/src/menu_mouse_make.cpp` and `menu_mouse_monster.cpp`;
 `MenuMouseMake.*` and `MakeMouse.*` test them. `tools/input/make-menu-mouse.input`
 and `monster-transform-mouse.input` replay both screens at 1280x720 with
 `--jump town:10 --fast-load`; their comments give capture frames.
@@ -1427,12 +1299,12 @@ along, around and toward the corridor walls; the player stays in view throughout
 
 ### Spheda handicap
 
-**Spheda handicap** (`game.spheda_handicap`, PC SETTINGS > Game, Off by default) adds 1 to 5 shots to each Spheda hole's par. The par is the count of shots left: the number over the ball, which the event scripts take one from each shot, and below 2 the last-shot event plays. `CSphida::SetUp`, `s17_SetUp` and `Omake_SetUp` (`port/src/object/dun/sphida.cpp`) add the shots once a hole is laid out, keeping retail's cap of 99 (`dc2::sphida::HandicapPar`); an unknown bonus course lays out no hole and gets none. A change applies from the next hole. Debug mode's own extra shot, which `_SPHIDA_GET_PAR_COUNT` adds, is unchanged.
+**Spheda handicap** (`game.spheda_handicap`, PC SETTINGS > Game, Off by default) adds 1 to 5 shots to each Spheda hole's par. The par is the count of shots left: the number over the ball, which the event scripts take one from each shot, and below 2 the last-shot event plays. `CSphida::SetUp`, `s17_SetUp` and `Omake_SetUp` (`game/src/object/dun/sphida.cpp`) add the shots once a hole is laid out, keeping retail's cap of 99 (`dc2::sphida::HandicapPar`); an unknown bonus course lays out no hole and gets none. A change applies from the next hole. Debug mode's own extra shot, which `_SPHIDA_GET_PAR_COUNT` adds, is unchanged.
 
 ### Floor monster list
 
 `game.floor_info_monsters` (**Floor monster list** in PC SETTINGS > Game, off by default) adds a list of a dungeon
-floor's monsters to its information on the floor map (`port/src/floor_monsters.cpp`). Off, the floor map is
+floor's monsters to its information on the floor map (`game/src/floor_monsters.cpp`). Off, the floor map is
 unchanged. On, it shows what the game keeps hidden (mimic chests, drop chances): Triangle opens the list from the
 information when the floor lists no Georama materials, or from the materials list's last page, which then no longer
 returns to the information. Triangle turns the list's pages and leaves it from the last one; Cancel leaves at once.
@@ -1470,7 +1342,7 @@ and from Off to Normal. An explicit `game.monster_density` takes precedence.
 ### Event handles across a map change
 
 An event can replace a map before its object sequences finish. CScene::DeleteMap
-(port/src/object/event/sceneload.cpp) resets object, frame and function-point handles whose targets fall inside the released
+(game/src/object/event/sceneload.cpp) resets object, frame and function-point handles whose targets fall inside the released
 map arena, then runs the retail deletion through PortRetailDeleteMap. Sequences following those handles stop
 through their existing failed-position lookup. Character and sprite handles, and pointers outside the arena,
 remain intact. Maps sharing the arena share this invalidation scope.
@@ -1484,13 +1356,13 @@ a per-town polygon and drawing budget, each definition's `MAX_NUM` and a save
 record of 300 parts, and its save quits the game past 300. The port keeps none of
 these, always:
 
-- `GetMaxPolyn` and `GetMaxDrawMem` (`port/src/object/world/editdata.cpp`) give every town no
+- `GetMaxPolyn` and `GetMaxDrawMem` (`game/src/object/world/editdata.cpp`) give every town no
   budget, and a unit fixup makes every Georama menu run its `POLYOF` script, which
   hides the polygon counter as retail does for its fifth town.
 - A unit fixup sets every part definition's `max_num` to 9999, the limit of a held
   part count; the build menu clamps to 99 before quadrupling a map-wide part's limit
   (a second fixup), so the lifted value cannot overflow its `s16`.
-- `CEditMap::CreateTable` (`port/src/object/world/editmap.cpp`) reserves one block for the edit
+- `CEditMap::CreateTable` (`game/src/object/world/editmap.cpp`) reserves one block for the edit
   part slots and one for their placement log, each sized for 32767 slots (the log
   names slots in an `s16`), and constructs slots as the town needs them:
   `eNewPlaceParts` reuses a free slot first and constructs the next one otherwise,
@@ -1509,12 +1381,12 @@ these, always:
   above 4095 finds them.
 - The Georama menu's placed-part, part-name, placed and house lists
   (`CMenuGeorama::place_no`, `place_name`, `placed_list`, `house_list`) are vectors
-  of `port/src/object/world/editmenu.cpp`, as long as the town has slots; header fixups make them
+  of `game/src/object/world/editmenu.cpp`, as long as the town has slots; header fixups make them
   pointers that `UpdateGeoramaPartsList` sets. It shows the culture points once
   rather than once per part. `stubs/editmenu.hpp` exposes the menu's town, menu and
   buildable-part table to it.
 - The town's frame work stack grows with its slots before each draw (`EditDraw`,
-  `port/src/object/world/editloop.cpp`): 256 sorted packets and their draw-table slots per part
+  `game/src/object/world/editloop.cpp`): 256 sorted packets and their draw-table slots per part
   slot beyond retail's 10000 packets, and twice its size for the next frame once a
   frame has used more than half of it.
 - `RemoveEditParts` keeps retail's rule without its recursion: a removed part takes
@@ -1527,14 +1399,14 @@ these, always:
   The analysis conditions (`editanalyze.cpp`) still count at most 0x200 parts of a
   kind, which only saturates their thresholds.
 - A town's layout is saved beside its save record rather than in it: `SaveData` and
-  `LoadData` (`port/src/object/world/editdata.cpp`) write and read the layout kept for the record
-  (`PortTownLayout`, `port/src/save_json.cpp`), with every part, house, log entry and
+  `LoadData` (`game/src/object/world/editdata.cpp`) write and read the layout kept for the record
+  (`PortTownLayout`, `game/src/save_json.cpp`), with every part, house, log entry and
   grid; the record's own arrays stay cleared. `GetPlaceEditPartsNum`
-  (`port/src/platform/savedata.cpp`) counts placed parts in those layouts. Clearing a record
+  (`game/src/platform/savedata.cpp`) counts placed parts in those layouts. Clearing a record
   (a new game) forgets its layout; loading a save replaces them (see "Save file
   format").
 
-`port/src/tests/georama_parts_test.cpp` covers slot growth to 5000 parts, the heaps,
+`game/src/tests/georama_parts_test.cpp` covers slot growth to 5000 parts, the heaps,
 houses beyond 32, the slot ceiling, removal against retail's recursion, tall stacks,
 culture points against `CultureAnalyzeParts`, fence painting against retail's
 recursion, and a 5000-part town saved and loaded back.
@@ -1549,9 +1421,9 @@ PS2 kernel threads run as cooperative fibers on one OS thread, so the retail thr
 
 ## Arenas
 
-`ArenaBlock` in Kazarov's `tools/kazarov/include/platform/arena.hpp` supplies zeroed, aligned storage with a guard page. Its logical extent is the requested size, excluding page-rounding padding and the guard. A debug build checks that mapped storage lies above 4 GiB so low addresses cannot hide pointer truncation. `port/src/tests/arena_test.cpp` covers roots, children, guard pages, and allocation identities.
+`ArenaBlock` in Kazarov's `tools/kazarov/include/platform/arena.hpp` supplies zeroed, aligned storage with a guard page. Its logical extent is the requested size, excluding page-rounding padding and the guard. A debug build checks that mapped storage lies above 4 GiB so low addresses cannot hide pointer truncation. `game/src/tests/arena_test.cpp` covers roots, children, guard pages, and allocation identities.
 
-`MainLoop` establishes named `MainBuffer`, `InfoStack`, and `SystemSeStack` roots through `ArenaRoot` (`port/src/arena_root.cpp`). Legacy external-buffer binding can copy source bytes into a separate mapped root with `kArenaHeadroom` (4) times the requested quadwords. Explicit `ArenaBlock` roots retain their exact requested extent; this compatibility expansion must not be assumed by capacity checks or fixtures. Mapping logs identify each root's size and address. A raw address alone does not establish a retained consumer's storage lifetime.
+`MainLoop` establishes named `MainBuffer`, `InfoStack`, and `SystemSeStack` roots through `ArenaRoot` (`game/src/arena_root.cpp`). Legacy external-buffer binding can copy source bytes into a separate mapped root with `kArenaHeadroom` (4) times the requested quadwords. Explicit `ArenaBlock` roots retain their exact requested extent; this compatibility expansion must not be assumed by capacity checks or fixtures. Mapping logs identify each root's size and address. A raw address alone does not establish a retained consumer's storage lifetime.
 
 An arena view retains its actual backing allocation, logical owner, generations, and requested extent. Child workspaces reserve their parent storage before binding. Sharing a temporary view preserves its upstream owner; the temporary allocator object is not the storage owner. Reset, free, rebinding, and address reuse invalidate the relevant leases. `ArenaBuffer` also distinguishes individual heap allocations, so freeing an unrelated block does not invalidate a live view. Parent headroom does not authorize access beyond a child's explicit extent.
 
@@ -1561,7 +1433,7 @@ A full party change clears old actor models and attachment chains before reparti
 
 Costume replacement detaches the previous skin while its arena is still live, before resetting the menu or scene costume slot. PrepareSkinArenaReset removes retiring visuals, deformation channels, copied deformation vertices and image dependencies, then publishes the remaining character dependencies. It refuses to retire a model or another nonreplaceable resource. Repeated changes reuse the same slot capacity without leaving the body dependent on its previous generation. Skin IMG commands read their texture resource after the image-slot argument, as the shipped character profiles specify. Only MODEL, MOTION, IMG and IMG_END commands apply during skin loading. Replacement bind matrices update the weighted visual frames; skeleton and fixed-visual bind matrices retain the base character pose. Skin loads require a body target even when the separate costume character slot is absent. NativeModel.CostumeSkinArenaCanBeReusedWithoutRetiringTheBody covers 100 replacements with stable allocation use; NativeModel.SkinReadsTextureResourceAfterItsImageSlot covers explicit costume texture registration.
 
-An event can load extension motions and images onto a scene character from an arena it later resets, as `_DEL_MONSTER` does when it clears the event scene's monster stack after the Halloween and Starlight Canyon cutscenes. Retail leaves those pointers dangling in the player. `RetireSceneResources` (`port/src/object/event/scene.cpp`) instead detaches them through `DetachRetiringExtensions`, which runs `DeleteExtMotion` when only extension motions or images would retire, so the player keeps its slot rather than being dropped from the scene. The train sub-game's bomb pack on Max, which stays in the scene's stack 5 after the sub-game ends, detaches the same way. `PrepareEditMapJumpStorage` (`port/src/object/world/editloop.cpp`) clears the scene's stacks from stack 1 before it rebinds `MainDataBuff`, so this detachment still sees live resources on a map jump. When a script skips villager loading, `CScene::LoadVillager` still binds the villager stack to the new map, because `EditInit` borrows its sub data from that stack. The dungeon item menu's preview body shares its sword trail through its own `MenuPreviewSwordEffectStack`; the scene player keeps `SwordEffectStack`, so neither body's reload retires the other. `MenuReplay.WeaponViewExit` covers the menu exit.
+An event can load extension motions and images onto a scene character from an arena it later resets, as `_DEL_MONSTER` does when it clears the event scene's monster stack after the Halloween and Starlight Canyon cutscenes. Retail leaves those pointers dangling in the player. `RetireSceneResources` (`game/src/object/event/scene.cpp`) instead detaches them through `DetachRetiringExtensions`, which runs `DeleteExtMotion` when only extension motions or images would retire, so the player keeps its slot rather than being dropped from the scene. The train sub-game's bomb pack on Max, which stays in the scene's stack 5 after the sub-game ends, detaches the same way. `PrepareEditMapJumpStorage` (`game/src/object/world/editloop.cpp`) clears the scene's stacks from stack 1 before it rebinds `MainDataBuff`, so this detachment still sees live resources on a map jump. When a script skips villager loading, `CScene::LoadVillager` still binds the villager stack to the new map, because `EditInit` borrows its sub data from that stack. The dungeon item menu's preview body shares its sword trail through its own `MenuPreviewSwordEffectStack`; the scene player keeps `SwordEffectStack`, so neither body's reload retires the other. `MenuReplay.WeaponViewExit` covers the menu exit.
 
 The renderer shares packet-data views while retaining their backing owner. Title initialization passes borrowed views of main-arena allocations, allowing model drawing to use those allocations after its temporary cursors are destroyed. Resetting the main arena still retires the renderer's views.
 
@@ -1573,11 +1445,11 @@ Each native map-load request owns aligned read storage sized for its files and s
 
 Native arena objects use checked typed allocation based on their actual host size and alignment. `NewObject` and `NewArray` begin object lifetimes and reject overflow, insufficient capacity, locked storage, and nontrivial destruction that requires an ordinary owner. Controllers with owning members use explicit heap owners and retirement hooks. The historical retail-run comparisons in `arena_placement_test.cpp` identify layout growth; they are not permission to use an undersized native allocation. The [memory safety ledger](port/memory_safety.md) records remaining raw-allocation and lifetime reviews.
 
-On Windows the executable is linked with `--dynamicbase` and `--high-entropy-va`, lld's MinGW defaults pinned in `port/cmake/arena.cmake`. The image base is 0x140000000, relocated by high-entropy ASLR, and the image is `LARGE_ADDRESS_AWARE`, so the image and the `VirtualAlloc` mappings lie above 4 GiB, and a truncated pointer faults at once. Linux stays `-pie -z separate-code`. Dark Cloud 1 links Windows with the same defaults.
+On Windows the executable is linked with `--dynamicbase` and `--high-entropy-va`, lld's MinGW defaults pinned in `game/cmake/arena.cmake`. The image base is 0x140000000, relocated by high-entropy ASLR, and the image is `LARGE_ADDRESS_AWARE`, so the image and the `VirtualAlloc` mappings lie above 4 GiB, and a truncated pointer faults at once. Linux stays `-pie -z separate-code`. Dark Cloud 1 links Windows with the same defaults.
 
 ## Threads and timing
 
-PS2 kernel threads run as cooperative fibers on the one OS thread: ucontext on Linux, Win32 fibers on Windows. `CreateThread`, `StartThread`, `RotateThreadReadyQueue` and the semaphores are real.
+PS2 kernel threads run as cooperative fibers on the one OS thread: Win32 fibers. `CreateThread`, `StartThread`, `RotateThreadReadyQueue` and the semaphores are real.
 
 Switches happen only in `StartThread`, `RotateThreadReadyQueue`, a blocking `WaitSema`, `SignalSema` preemption, and thread exit. A switch attempted inside `ClockPump` (its callback or hooks) aborts; death tests on both OSes cover this. An uncontended semaphore pair never yields. A `WaitSema` with nothing else ready aborts as a deadlock.
 
@@ -1601,7 +1473,7 @@ The PAL scripts (`.stb`) hold the NTSC frame counts and convert them while they 
 
 ## Rendering
 
-The native `render/mglib.cpp` contains the renderer-facing implementation and retained game behavior. `port/include/render/renderer.hpp` exposes the rendering interface used by other units. Its groups:
+The native `render/mglib.cpp` contains the renderer-facing implementation and retained game behavior. `game/include/render/renderer.hpp` exposes the rendering interface used by other units. Its groups:
 
 - Frame: renderer state, the frame count, and `--frames` exit.
 - Projection: the eye, clip and view-to-clip mapping.
@@ -1626,10 +1498,10 @@ The native `render/mglib.cpp` contains the renderer-facing implementation and re
 - Interpolated: the models of tagged mesh draws, and the camera (`tools/kazarov/src/cpp/gfx/README.md`, "Display lists"). A draw is tagged with `mgPortInterpScope(object, teleport_distance, blend_vertices, no_interpolation)`, keyed by the `mgCFrame` or, outside a frame, the visual's record. `kMgPortFrameTeleportDistance` is 200 units. Skinned prog0 draws blend their 32-bone model-space palette (`gfx::Prog0Palette::bones`) per bone: translation lerped, rotation slerped from the Gram-Schmidt rotation, scale and shear lerped in its frame. A bone that moved further than the draw's teleport distance keeps the newest pose. The rest of the per-draw block follows the interpolated model and camera: `model_world` is the interpolated model, `clip_or_view` and the object-space eye are re-based through the tick's and the interpolated object-to-eye transforms, and point lights shift with the object's origin. Dark Cloud 1's port, which shares the renderer, records no prog0 block, so it takes no such path.
 - Depth-tested screen effects set `gfx::DrawState::screen_space` so the depth-of-field layers stay screen-aligned while sampling the display camera's refreshed grabs. World sprites retain camera reprojection.
 - Dungeon pickup sprites (`CPullItem`, including coins, ABS and floating items) opt into keyed world-corner interpolation. `SetItem` starts a new emission generation; matched corners blend in world space under the display camera, including bobbing, glow size and opacity. Atlas animation stays newest. Reused slots, unmatched/incompatible draws, motion beyond 200 units, near-plane crossings and multi-camera lists keep newest own motion. Canonical and alpha-1 rendering remain exact.
-- The healing point's lights (`CHealingEffectMan`, `port/src/object/dun/dng_effect.cpp`) draw each glow and halo as a sprite of its own, keyed by its light and kind, with keyed world-corner interpolation, so their orbit, bob, size and fade blend between game frames. Retail batched all 32 sprites into one draw, which could not be matched sprite by sprite. A culled light leaves the others' keys unchanged, and each `Set` (a new healing point) starts a new generation. Canonical rendering is unchanged.
-- The recovery effect, the blue (or, for a power-up, yellow) sparkles that rise around a character healed by the healing point, food or drink, Resurrection Powder or an item used from the menu, is the effect script `n_heal` with the `n_heal_sub` sparkles it starts. Its sprites interpolate (`CEffectScriptMan::Draw`, `port/src/script/effscript.cpp`): each visible sprite is a batch of its own (`mgPortTag3DSpriteBatch`, `port/src/render/mg_sprite.cpp`), keyed by the sprite, with keyed world-corner interpolation, so their drift, spin and fade blend between game frames while the effect follows its character. Retail batched all of an effect's sprites that share a blend into one draw. A sprite's generation is its incarnation, a serial renewed whenever the script assigns the effect's sprites (`_SPT_ASSIGN_SPRITE`) or resets the slot (`_SPT_INIT_SPRITE`), so a particle reset and shown again in place between two game frames keeps its newest corners instead of blending from the one it replaced; a new effect assigns new sprites, so it starts afresh even where the last one stood. A hidden sprite leaves the others' keys unchanged. A refused assignment (the effect already has sprites) renews nothing, and a reset's slot index converts through `fptosi` as retail's does, so a NaN index renews slot 0, the slot retail resets. Only recovery effects keep incarnations. `DeleteEffSpt`, which every stop and clear goes through, drops an effect's. A game mode can retire its arena without clearing its manager (dungeon exit leaves `FxScriptMan`'s effects in place), so a manager's reset (`Initialize`, which its construction runs) drops every effect it started; other managers' effects are kept, including those in a work memory they share. Until that reset, or a new effect at the same address replacing the entry in `CreateEffSpt`, a retired arena's entries are inspected by cleanup but never used to dereference a retired effect. The seams wrap retail's routines through `RETAIL_BRIDGES` (`PortRetailInitialize`, `PortRetailDeleteEffSpt`, `PortRetailSptAssignSprite`, `PortRetailSptInitSprite`), and `port/src/effscript_config_bridge.inc` reads the running effect. The shipped `n_heal` resets its sprites only before its main loop and shows each slot once, so its sparkles interpolate throughout. Other effect scripts keep retail's batches, so their sprites' own motion still moves at the game rate. Two places still snap: the dungeon pause frame keeps the player-effect tag that the playerless capture needs, and on the Items page the sprites draw with no 3D scene to unproject through (that page also steps the effect on every other 60 Hz frame). Canonical rendering is unchanged.
+- The healing point's lights (`CHealingEffectMan`, `game/src/object/dun/dng_effect.cpp`) draw each glow and halo as a sprite of its own, keyed by its light and kind, with keyed world-corner interpolation, so their orbit, bob, size and fade blend between game frames. Retail batched all 32 sprites into one draw, which could not be matched sprite by sprite. A culled light leaves the others' keys unchanged, and each `Set` (a new healing point) starts a new generation. Canonical rendering is unchanged.
+- The recovery effect, the blue (or, for a power-up, yellow) sparkles that rise around a character healed by the healing point, food or drink, Resurrection Powder or an item used from the menu, is the effect script `n_heal` with the `n_heal_sub` sparkles it starts. Its sprites interpolate (`CEffectScriptMan::Draw`, `game/src/script/effscript.cpp`): each visible sprite is a batch of its own (`mgPortTag3DSpriteBatch`, `game/src/render/mg_sprite.cpp`), keyed by the sprite, with keyed world-corner interpolation, so their drift, spin and fade blend between game frames while the effect follows its character. Retail batched all of an effect's sprites that share a blend into one draw. A sprite's generation is its incarnation, a serial renewed whenever the script assigns the effect's sprites (`_SPT_ASSIGN_SPRITE`) or resets the slot (`_SPT_INIT_SPRITE`), so a particle reset and shown again in place between two game frames keeps its newest corners instead of blending from the one it replaced; a new effect assigns new sprites, so it starts afresh even where the last one stood. A hidden sprite leaves the others' keys unchanged. A refused assignment (the effect already has sprites) renews nothing, and a reset's slot index converts through `fptosi` as retail's does, so a NaN index renews slot 0, the slot retail resets. Only recovery effects keep incarnations. `DeleteEffSpt`, which every stop and clear goes through, drops an effect's. A game mode can retire its arena without clearing its manager (dungeon exit leaves `FxScriptMan`'s effects in place), so a manager's reset (`Initialize`, which its construction runs) drops every effect it started; other managers' effects are kept, including those in a work memory they share. Until that reset, or a new effect at the same address replacing the entry in `CreateEffSpt`, a retired arena's entries are inspected by cleanup but never used to dereference a retired effect. The seams wrap retail's routines through `RETAIL_BRIDGES` (`PortRetailInitialize`, `PortRetailDeleteEffSpt`, `PortRetailSptAssignSprite`, `PortRetailSptInitSprite`), and `game/src/effscript_config_bridge.inc` reads the running effect. The shipped `n_heal` resets its sprites only before its main loop and shows each slot once, so its sparkles interpolate throughout. Other effect scripts keep retail's batches, so their sprites' own motion still moves at the game rate. Two places still snap: the dungeon pause frame keeps the player-effect tag that the playerless capture needs, and on the Items page the sprites draw with no 3D scene to unproject through (that page also steps the effect on every other 60 Hz frame). Canonical rendering is unchanged.
 - Enemy anger-counter marks (`CEnemyGekirin`) have independent screen-space keys, so their movement and break-away bounce interpolate even when HP changes or neighbouring marks disappear. `ResetGekirin` starts a new generation for refills and reused monsters. Game steps, rage counts and canonical rendering are unchanged.
-- The quick-change name banner (`PortDrawQuickChangeBanner`, `port/src/object/menu/menuchr.cpp`) tags its strip and logo with one screen-space key, so the slide in and out and the strip's fade interpolate between game frames. Each banner shown starts a new generation, so a new banner starts at the left edge instead of sliding from the last one; one reappearing after a menu hid it starts where it is. The first and last visible game frames have nothing to slide from or to, so they appear and leave as recorded. Its timing and canonical rendering are unchanged.
+- The quick-change name banner (`PortDrawQuickChangeBanner`, `game/src/object/menu/menuchr.cpp`) tags its strip and logo with one screen-space key, so the slide in and out and the strip's fade interpolate between game frames. Each banner shown starts a new generation, so a new banner starts at the left edge instead of sliding from the last one; one reappearing after a menu hid it starts where it is. The first and last visible game frames have nothing to slide from or to, so they appear and leave as recorded. Its timing and canonical rendering are unchanged.
 - Not interpolated: ordinary HUD/text without depth; untagged 3D sprites' own motion; objects and cameras past their teleport thresholds; the first tick after `mgInit` and after `mgPortCutInterpolation()`, which `mainloop.cpp` calls on every loop change. Damage scores, lock-on markers, HP bars, anger-counter marks, target names and the quick-change name banner have separate opt-in screen-space presentation paths.
 - `video.interpolation = false` presents each canonical image once.
 - Headless, the clock is unbounded: one canonical render and one present per game frame. `--display-per-tick N` also renders N display frames at k/N and discards them. Screenshots are byte-identical with it (`PresentIdentity.DisplayPerTickScreenshot`).
@@ -1646,11 +1518,11 @@ No packet is built or sent, so there are no packet buffers. `mgInitVif1Packet` a
 
 ### Sprites and window backings
 
-- The GS evaluates a sprite's UV at integer pixel positions and a nearest filter takes `floor(u)`; the GPU samples at pixel centres of an upscaled window. For nearest-filtered UV sprites, `AssembleSprite` (`port/src/render/mg_drawprim.cpp`) therefore maps the quad onto exactly the texels the GS reads (`mgPortSpriteTexelSpan`) and adds `kMgPortNearestTexelBias` (1/64 texel) so a sample exactly on a texel boundary takes the texel after it, as the GS does. This keeps the font's one-texel-wider UV rects (`set2DSpriteEasyFont`) from bleeding the next glyph, and 1:1 background tiles from showing a black seam at 2.5x. Linear-filtered UV sprites subtract half a destination pixel times the UV slope from both corners, so their samples also correspond to the GS integer pixel locations rather than Vulkan pixel centres. This handles stretched and flipped sprites without identifying textures or changing atlas rectangles. TME/FST-off draws keep their UVs. `MgDrawPrim.*` checks the slopes; `MgDrawPrimRender.LinearAtlasCellsKeepTopOutlinesWithoutSamplingTheNextCell` checks RGBA and indexed atlas cells at 2.5x. The bilinear sampler's half-texel footprint is separate from this pixel-location correction.
-- The versatile dialog backing (`FillRect`, `port/src/object/menu/nd_meswin.cpp`) extends one pixel above and left of its requested rectangle while retaining its right and bottom edges, covering the gaiji frame opening with one translucent quad at fractional display scales. The selected-line dialog (`DrawVersatileWin_3`) measures its upper side from the window's top-side position rather than its height, keeping the backing continuous down to the selected band. Collapsed sections are omitted during window animation. Geometry tests cover these bounds and opacity; `MgDrawPrimRender.HelpWindowTranslucentTilesHaveContinuousCoverage` checks the tiled help background at 2.5x.
+- The GS evaluates a sprite's UV at integer pixel positions and a nearest filter takes `floor(u)`; the GPU samples at pixel centres of an upscaled window. For nearest-filtered UV sprites, `AssembleSprite` (`game/src/render/mg_drawprim.cpp`) therefore maps the quad onto exactly the texels the GS reads (`mgPortSpriteTexelSpan`) and adds `kMgPortNearestTexelBias` (1/64 texel) so a sample exactly on a texel boundary takes the texel after it, as the GS does. This keeps the font's one-texel-wider UV rects (`set2DSpriteEasyFont`) from bleeding the next glyph, and 1:1 background tiles from showing a black seam at 2.5x. Linear-filtered UV sprites subtract half a destination pixel times the UV slope from both corners, so their samples also correspond to the GS integer pixel locations rather than Vulkan pixel centres. This handles stretched and flipped sprites without identifying textures or changing atlas rectangles. TME/FST-off draws keep their UVs. `MgDrawPrim.*` checks the slopes; `MgDrawPrimRender.LinearAtlasCellsKeepTopOutlinesWithoutSamplingTheNextCell` checks RGBA and indexed atlas cells at 2.5x. The bilinear sampler's half-texel footprint is separate from this pixel-location correction.
+- The versatile dialog backing (`FillRect`, `game/src/object/menu/nd_meswin.cpp`) extends one pixel above and left of its requested rectangle while retaining its right and bottom edges, covering the gaiji frame opening with one translucent quad at fractional display scales. The selected-line dialog (`DrawVersatileWin_3`) measures its upper side from the window's top-side position rather than its height, keeping the backing continuous down to the selected band. Collapsed sections are omitted during window animation. Geometry tests cover these bounds and opacity; `MgDrawPrimRender.HelpWindowTranslucentTilesHaveContinuousCoverage` checks the tiled help background at 2.5x.
 - Item-page panel anchors use their inward action destinations, so the bag, character panels and their contents retain their sides during entry and exit. Shared root-menu icons, area/time boards and area text retain their original coordinates throughout the transition back to the root menu.
-- The English PAL Characters layout leaves Monica's grey slot at its original vertical position and height despite moving and stretching her portrait for PAL. `MenuAlignCharacterSlot` (`port/src/object/menu/menudraw.cpp`) corrects that specific legacy rectangle to match the other PAL layouts; the correction applies only when the original mismatched dimensions are present.
-- The menu background tile grid (`DrawMenuTilePattern`, `port/src/object/menu/menudraw.cpp`) starts at or left of x = -256 and runs to 256 past the right edge, with rows reaching 256 past the bottom, so 16:9 and 9:16 windows show no uncovered flank. The 4:3 letterbox clips the extra tiles, so the canonical image is unchanged; `port/src/tests/menudraw_tile_test.cpp` covers the column range.
+- The English PAL Characters layout leaves Monica's grey slot at its original vertical position and height despite moving and stretching her portrait for PAL. `MenuAlignCharacterSlot` (`game/src/object/menu/menudraw.cpp`) corrects that specific legacy rectangle to match the other PAL layouts; the correction applies only when the original mismatched dimensions are present.
+- The menu background tile grid (`DrawMenuTilePattern`, `game/src/object/menu/menudraw.cpp`) starts at or left of x = -256 and runs to 256 past the right edge, with rows reaching 256 past the bottom, so 16:9 and 9:16 windows show no uncovered flank. The 4:3 letterbox clips the extra tiles, so the canonical image is unchanged; `game/src/tests/menudraw_tile_test.cpp` covers the column range.
 
 ### Initial GS state
 
@@ -1696,7 +1568,7 @@ supplies colourless-draw fragment elision, cached display targets and the parall
 
 `mgBeginDrawShadow` clears the main target's stencil (when a frame is open) and enters shadow mode. While in shadow, `mgPortShadowTarget()` returns the main target. `mgEndDrawShadow` composites a quad over the visible extent onto the main target: vertex alpha 48, blend `(0 - Cd) * As / 128 + Cd` with FIX `0x80` (128), alpha test off, and stencil test NotEqual 0, which zeroes the count. It then sets TEXA to TA0 0, TA1 128, AEM 1.
 
-The shadow draw reads retail's `mgCShadowMDT::CreateFace` layout: triangles of three position indices. The native loader builds a shadow model's faces in the visual layout (position, normal, uv and colour indices per corner) and then compacts them into that layout (`ShadowFaces` in `port/src/platform/model_assets.cpp`), keeping only triangle lists as retail does. Shadow groups carry `MG_VU_PROG_SHADOW` and build no face meshes, including after a morph.
+The shadow draw reads retail's `mgCShadowMDT::CreateFace` layout: triangles of three position indices. The native loader builds a shadow model's faces in the visual layout (position, normal, uv and colour indices per corner) and then compacts them into that layout (`ShadowFaces` in `game/src/platform/model_assets.cpp`), keeping only triangle lists as retail does. Shadow groups carry `MG_VU_PROG_SHADOW` and build no face meshes, including after a morph.
 
 ### Controller speaker
 
@@ -1717,7 +1589,7 @@ outlines from ChronicleTwoMessage, rasterized at the target's own resolution. `"
 PC SETTINGS → Display → Text font**) draws the retail font pages, 16x20-texel cells stretched to the
 screen. The setting applies to the next drawn text.
 
-ChronicleTwoMessage (`port/assets/fonts/ChronicleTwoMessage-Regular.ttf`, copied to `fonts/` beside
+ChronicleTwoMessage (`game/assets/fonts/ChronicleTwoMessage-Regular.ttf`, copied to `fonts/` beside
 the executable with Kosugi's Apache 2.0 licence and a notice of the changes) is made from Kosugi, the
 open release of a MOTOYA gothic. Measured against the retail pages, Kosugi matches their design far
 better than any other open font tried; the retail font is very likely a MOTOYA gothic itself (it
@@ -1726,7 +1598,7 @@ a texel, 1280 an em, the pen at the cell's left edge on row 16, half-width cells
 full-width 1024. A cell maps onto it directly, with no fitting at run time.
 
 Every font cell the game draws, from `CFont::DrawChar`, its outlines and shadows and the event
-stopwatch, reaches `set2DSpriteEasyFont` (`port/src/object/menu/font.cpp`). The cell's texture
+stopwatch, reaches `set2DSpriteEasyFont` (`game/src/object/menu/font.cpp`). The cell's texture
 rectangle gives its font number; `dc2::font::Character` turns that into a character from the language's
 font table:
 
@@ -1745,7 +1617,7 @@ its word; the font's letters are spaced as a type designer spaces them (see the 
 `dc2::font::HalfAdvance` gives a character's advance over the cell's. Retail code still breaks lines and
 pages and reveals and times the text; only the pen moves:
 
-- Message windows: `ClsMes::MakeMesWin` (both overloads, `port/src/object/menu/nd_meswin.cpp`) lays the
+- Message windows: `ClsMes::MakeMesWin` (both overloads, `game/src/object/menu/nd_meswin.cpp`) lays the
   message out as retail does, then kerns it. Each laid-out character moves by how much the
   half-width characters before it on its line widen or narrow: retail's half advance
   (`font_w * half_font_w_percent`, or `font_w / 2` for a space) times the font's advance over the
@@ -1769,7 +1641,7 @@ Retail's outlines and shadows (`set2DSprite_Fuchi`) are the glyph drawn again a 
 for a CRT, which blurred those copies into one soft rim; drawn sharp, they are steps. `set2DSprite_Fuchi`
 hands the outline styles to `DrawSharpFuchi`, and the sharp font
 draws each outline style as one round rim instead, its distance from the glyph measured in logical
-pixels so it stays round where a logical pixel is not square (`port/src/text/outline.cpp`). Each rim
+pixels so it stays round where a logical pixel is not square (`game/src/text/outline.cpp`). Each rim
 lays down the ink retail's copies do, measured over a sample of glyphs at 8x: `FUCHI_OUTLINE`'s four
 copies a pixel out are a rim of 0.85 pixels and `FUCHI_OUTLINE_THICK`'s twelve one of 1.67, each with a
 half-pixel soft edge; `FUCHI_OUTLINE_WIDE`'s four faint copies two out are a glow fading to nothing at
@@ -1838,8 +1710,8 @@ to compare presentation captures (`caption-display-0.png`) at those resolutions.
 
 The pause menu's words (Item, Character, Make, Move, Options, Help, ???) are painted into its atlas
 (`mnmain`), each in a 112x24-texel cell. With `video.text_font` sharp and English text, `dc2::text::DrawMenuLabel`
-(`port/src/text/menu_label.cpp`) draws them in ChronicleTwoMenu instead: the port's `PrimQuad<float>`
-(`port/src/menudraw_primquad.cpp`) asks it about every rectangle it draws, and a rectangle of the atlas that is
+(`game/src/text/menu_label.cpp`) draws them in ChronicleTwoMenu instead: the port's `PrimQuad<float>`
+(`game/src/menudraw_primquad.cpp`) asks it about every rectangle it draws, and a rectangle of the atlas that is
 one of the named cells (`mi_item_ic`, `mi_chr_ic`, `mi_invent_ic`, `mi_move_ic`, `mi_op_ic`, `mi_mn_ic`,
 `mi_hatena_ic`, looked up by name in the menu's layout) becomes its word. The font's em is its units over 64
 texels; each word's pen starts `start` texels into its cell on a baseline `baseline` rows down, moved by the
@@ -1857,7 +1729,7 @@ rim and a hard dark shadow (10) a texel right and down. Its words are named cell
 `::`); its figures are cut one by one from the `時間数` strip by `DrawMenuNumber`, so the port's `PrimQuad<int>`
 hands each to `dc2::text::DrawMenuFigure`, which recognises the strip's cell and draws that figure.
 
-ChronicleTwoMenu (`port/assets/fonts/ChronicleTwoMenu-Regular.ttf`, with both source fonts' SIL Open Font
+ChronicleTwoMenu (`game/assets/fonts/ChronicleTwoMenu-Regular.ttf`, with both source fonts' SIL Open Font
 Licenses and a notice of the changes) is built by `scripts/font/build_menu_font.py` from Libre Franklin 3.000
 and Jost 3.710 (each fetched once at a pinned google/fonts revision and checked against its SHA-256) and the
 numbers in `scripts/font/menu_font.json`; no game data is read, and the build is reproducible byte for byte.
@@ -1913,8 +1785,8 @@ The language menu at boot and the title menu paint their buttons whole: a bronze
 it, 208x52 texels in a 210x54 cell, in `title/lang_select.img` (the five languages, each named in itself) and in
 each language's `title%d.img` atlas (`moji`: New Game, Continue, Install, Options and Extras, the Free Race and
 Spheda practice buttons of the extras menu, and the Push START line). With `video.text_font` sharp,
-`dc2::text::DrawTitleLettering` (`port/src/text/title_lettering.cpp`) draws them for every language: the port's
-`PrimQuad(mgCDrawPrim *, float, float, mgRect<int>)` (`port/src/object/menu/menudraw.cpp`), which both menus draw
+`dc2::text::DrawTitleLettering` (`game/src/text/title_lettering.cpp`) draws them for every language: the port's
+`PrimQuad(mgCDrawPrim *, float, float, mgRect<int>)` (`game/src/object/menu/menudraw.cpp`), which both menus draw
 through, asks it about each cell before writing the sprite. A button becomes a blank plate with its label lettered
 in ChronicleTwoTitle; Push START becomes its line lettered alone. The language menu runs inside `SCElogoFade`,
 before the game's own fonts, messages and gaiji are loaded, so the lettering draws from the TrueType face
@@ -1964,7 +1836,7 @@ well, centred where the painted lines are on the atlas's row 37. The draw's colo
 shadow pass, the greyed locked buttons and the fades look as they did. The original text font keeps the
 paintings.
 
-The lettering itself (`dc2::text::DrawLettering`, `port/src/text/lettering.cpp`) is shared with the pause menu's: UTF-8 text in a
+The lettering itself (`dc2::text::DrawLettering`, `game/src/text/lettering.cpp`) is shared with the pause menu's: UTF-8 text in a
 typeface and style (fill, rim, shadow), rendered at the target's resolution into one cached image and laid on
 whole target pixels, from its pen or centred on its ink. `Lettering.ReadsUtf8`,
 `TitleLettering.EveryLabelIsInTheTitleFont`, `TitleLettering.PlatePiecesTileThePlate` and
@@ -1979,26 +1851,26 @@ title` with START at frame 500 shows the title menu at frame 640.
 
 Draws are recorded into display lists (see "Ticks and display frames").
 
-Visual faces (`port/src/render/mg_visual.cpp`) keep their triangles on the CPU. `mgCVisualMDT::Draw` batches each stretch of consecutive face groups that share a material and VU microprogram: their faces are concatenated in draw order into one mesh, and the stretch is drawn once for each run of consecutive faces with the same face flags (`MG_FACE_NO_TEXTURE`, `MG_FACE_COLOUR`, `MG_FACE_NO_NORMAL`). Native models give most faces a group of their own, so this cuts Ocean's Roar's scene from about 3,200 to 700 draws. Batches of fixed and motion visuals are uploaded as GPU meshes and released after 1,800 unused frames, keeping their CPU copy for re-upload and for immediate draws when no mesh slot is free. A plain visual's batches stay on the CPU, because its faces are rebuilt every tick. A refreshed face is a new mesh, so a batch built from the old one is rebuilt when it next draws.
+Visual faces (`game/src/render/mg_visual.cpp`) keep their triangles on the CPU. `mgCVisualMDT::Draw` batches each stretch of consecutive face groups that share a material and VU microprogram: their faces are concatenated in draw order into one mesh, and the stretch is drawn once for each run of consecutive faces with the same face flags (`MG_FACE_NO_TEXTURE`, `MG_FACE_COLOUR`, `MG_FACE_NO_NORMAL`). Native models give most faces a group of their own, so this cuts Ocean's Roar's scene from about 3,200 to 700 draws. Batches of fixed and motion visuals are uploaded as GPU meshes and released after 1,800 unused frames, keeping their CPU copy for re-upload and for immediate draws when no mesh slot is free. A plain visual's batches stay on the CPU, because its faces are rebuilt every tick. A refreshed face is a new mesh, so a batch built from the old one is rebuilt when it next draws.
 
 ### Window aspect
 
-- Logical space stays 512x480 (`mgScreenWidth`/`mgScreenHeight`); `mgScreenOffx`/`mgScreenOffy` are the 2048-centred offsets. Nothing in `port/src` outside `platform/` and `mglib.cpp` reads the window's pixel size. The check `grep -rnE "SDL_GetWindowSize|SDL_GetWindowSizeInPixels|\bWindowSize\(|WindowCurrentMode|DisplayShownMode|SDL_GetCurrentDisplayMode" port/src --include=*.cpp --include=*.hpp | grep -vE "^port/src/(platform/|mglib\.cpp)"` prints nothing.
+- Logical space stays 512x480 (`mgScreenWidth`/`mgScreenHeight`); `mgScreenOffx`/`mgScreenOffy` are the 2048-centred offsets. Nothing in `game/src` outside `platform/` and `mglib.cpp` reads the window's pixel size. The check `grep -rnE "SDL_GetWindowSize|SDL_GetWindowSizeInPixels|\bWindowSize\(|WindowCurrentMode|DisplayShownMode|SDL_GetCurrentDisplayMode" game/src --include=*.cpp --include=*.hpp | grep -vE "^game/src/(platform/|mglib\.cpp)"` prints nothing.
 - `video.aspect` `auto` is `gfx::AspectMode::Fill`. `mgPortEyeToClip` maps retail's projection through the target's logical mapping, so the frame's 480 rows fill the window's height at retail's vertical field of view. A wider window shows more at the sides; a narrower one keeps the width and shows more above and below. `4:3` is `gfx::AspectMode::Letterbox`: it clips every main-target draw and clear to the frame, so the bars stay black. `video.ui_scale` (0.25 to 4) scales depthless 2D about the centre and reaches `gfx::SetFrameLayout`.
-- HUD anchoring: `gfx::UiAnchor::Side(x, y, true)` anchors a piece to a frame side, and its third argument moves the piece's scissor with it. The human dungeon status board (`port/src/object/dun/dng_status.cpp`, `DrawStatusBord`) anchors HP/items top-left and both weapons top-right, including numbers, bars, charge icons and warnings. The mini map (`port/src/object/dun/automap.cpp`, `CMiniMapSymbol::Draw`, `DrawSymbolOpen`..`DrawSymbolClose`, `DrawSymbol_Chara`) is anchored top-right and clips to its own rect. DC2 has no town clock HUD. Menus, message windows and help bars stay in the frame.
-- Parked menu panels: retail moves unused menu forms just past its 512x480 screen (the item description at x = 570 after the Make menu, the Make menu's invention cards at x = -262, the character page's 513-wide backdrop at x = -512), which a wider or taller window would show at its sides. `CMenuPosDataForm::MenuFormDraw` (`port/src/object/menu/menudraw.cpp`) measures part forms and the invention card list against the screen whenever the window shows past it in either the target's logical units (`mgPortVisibleExtent`, where depth-tested fills draw) or its UI units (`mgPortVisibleUiExtent`, where menu sprites draw at `video.ui_scale`), allowing 2 pixels of overlap. A part form wholly outside it is skipped; one that leaves retail's sliver inside, a part form with a full-screen part and the card list are drawn under `mgPortScreenClipScope`, which clips their 2D draws to the screen without extending the scissor. A message form's window is classified once `StepMsg` has laid it out and `SetPutPos` has put it, in `CDC2Mes::DrawMsg` (`port/src/object/menu/menucls1.cpp`, which wraps retail's draw through the `PortRetailDrawMsg` bridge): `MenuMessageParked` reads every laid-out character's pen from the window's table, so anything that moved the pen while laying out (number padding, spacing codes, indents, lines placed by themselves) is included, and adds the reach of each other draw of `DrawMesWin`: the frame, a floating window's 13-pixel tail, the choice cursor where it is easing to, and placed marks. Only plain, floating and the two other versatile windows put past the screen's right edge park; a window put at a negative position sits at its default place, and message windows never park vertically. A form that overlaps the screen draws whole, so slides still cross the sides, and the 4:3 picture is unchanged (`MglibAspect.MenuForms*`).
+- HUD anchoring: `gfx::UiAnchor::Side(x, y, true)` anchors a piece to a frame side, and its third argument moves the piece's scissor with it. The human dungeon status board (`game/src/object/dun/dng_status.cpp`, `DrawStatusBord`) anchors HP/items top-left and both weapons top-right, including numbers, bars, charge icons and warnings. The mini map (`game/src/object/dun/automap.cpp`, `CMiniMapSymbol::Draw`, `DrawSymbolOpen`..`DrawSymbolClose`, `DrawSymbol_Chara`) is anchored top-right and clips to its own rect. DC2 has no town clock HUD. Menus, message windows and help bars stay in the frame.
+- Parked menu panels: retail moves unused menu forms just past its 512x480 screen (the item description at x = 570 after the Make menu, the Make menu's invention cards at x = -262, the character page's 513-wide backdrop at x = -512), which a wider or taller window would show at its sides. `CMenuPosDataForm::MenuFormDraw` (`game/src/object/menu/menudraw.cpp`) measures part forms and the invention card list against the screen whenever the window shows past it in either the target's logical units (`mgPortVisibleExtent`, where depth-tested fills draw) or its UI units (`mgPortVisibleUiExtent`, where menu sprites draw at `video.ui_scale`), allowing 2 pixels of overlap. A part form wholly outside it is skipped; one that leaves retail's sliver inside, a part form with a full-screen part and the card list are drawn under `mgPortScreenClipScope`, which clips their 2D draws to the screen without extending the scissor. A message form's window is classified once `StepMsg` has laid it out and `SetPutPos` has put it, in `CDC2Mes::DrawMsg` (`game/src/object/menu/menucls1.cpp`, which wraps retail's draw through the `PortRetailDrawMsg` bridge): `MenuMessageParked` reads every laid-out character's pen from the window's table, so anything that moved the pen while laying out (number padding, spacing codes, indents, lines placed by themselves) is included, and adds the reach of each other draw of `DrawMesWin`: the frame, a floating window's 13-pixel tail, the choice cursor where it is easing to, and placed marks. Only plain, floating and the two other versatile windows put past the screen's right edge park; a window put at a negative position sits at its default place, and message windows never park vertically. A form that overlaps the screen draws whole, so slides still cross the sides, and the 4:3 picture is unchanged (`MglibAspect.MenuForms*`).
 - The full-frame rule that fills the flanks samples with clamped wrap, so a repeating texture shows no seam line at the frame's edges.
 - Copies of the frame (`mgSetPkMoveImage`: the heat haze in `sceneevent.cpp`, `map.cpp`'s screen, menu grabs) go to frame targets as 1:1 logical copies, so a grab is as wide as the window.
 - Culls: `mgPortVisibleExtent()` (`gfx::VisibleLogicalRect` of the current target, in screen units, with centred half extents and GS coordinates) replaces retail's 256/240 half extents in `mgCFrame::GetDrawRect` (`mg_frame_asm.cpp`). It also replaces them in `mgRENDER_INFO::screen_box_min`/`max`, which retail's `SetRenderInfo` sets from the screen size. `mgSetRenderInfo` is overridden to widen them, and `mgBeginFrame` refreshes them every game frame, since the window can change shape between scenes. `mgCFrame::Draw`'s `mgClipBoxW` reads them. A mesh at logical x = -40 is drawn at 16:9 and culled at 4:3 (`MglibAspect.*`). The GS guard band (2048) is unchanged.
-- The camera (`DrawTakePhoto`, `port/src/object/character/photo.cpp`) draws its black border, corner arcs and shutter on the edges of `mgPortVisibleUiExtent` and copies all of `mgPortVisibleExtent` from the frame grab into the 64x64 picture. A view wider than 4:3 keeps its shape inside the picture between black bars above and below (a taller one, at the sides), so the album, the idea board and the high-resolution copy show it unsquashed; the shot preview crops the bars and retains the captured crop and shape if the window or aspect setting changes. At 4:3, and with `video.aspect` `4:3`, the camera is retail's.
-- The dungeon floor map (`CDngFreeMap::DrawRoot` and `DrawRoomOne`, `port/src/object/dun/dngmenu.cpp`) culls its rooms and passages at `mgPortVisibleUiExtent`, the visible extent in the UI units its 2D is drawn in, so floors in a wide window's flanks, or uncovered by `video.ui_scale` below 1, are drawn. Retail strokes each passage with three 1-pixel GS lines a pixel apart; each is filled as the pixel-wide band the GS covers, so a passage stays one solid stroke above 512x480 (`MglibAspect.FloorMap*`).
+- The camera (`DrawTakePhoto`, `game/src/object/character/photo.cpp`) draws its black border, corner arcs and shutter on the edges of `mgPortVisibleUiExtent` and copies all of `mgPortVisibleExtent` from the frame grab into the 64x64 picture. A view wider than 4:3 keeps its shape inside the picture between black bars above and below (a taller one, at the sides), so the album, the idea board and the high-resolution copy show it unsquashed; the shot preview crops the bars and retains the captured crop and shape if the window or aspect setting changes. At 4:3, and with `video.aspect` `4:3`, the camera is retail's.
+- The dungeon floor map (`CDngFreeMap::DrawRoot` and `DrawRoomOne`, `game/src/object/dun/dngmenu.cpp`) culls its rooms and passages at `mgPortVisibleUiExtent`, the visible extent in the UI units its 2D is drawn in, so floors in a wide window's flanks, or uncovered by `video.ui_scale` below 1, are drawn. Retail strokes each passage with three 1-pixel GS lines a pixel apart; each is filled as the pixel-wide band the GS covers, so a passage stays one solid stroke above 512x480 (`MglibAspect.FloorMap*`).
 - A layout change (`video.aspect`, `video.ui_scale`) is applied from the pump outside a recording, through `mgPortSetFrameLayout`. Letterboxing never draws or clears the bars, so a switch from `auto` to `4:3` first lets two ticks clear the main target outside the frame (one per main image, each also rendering the display image so presentation and display screenshots lose the art too) and then switches; otherwise the bars keep the last Fill frame's art (`MglibPresent.LetterboxSwitchClearsWhatFillDrewBesideTheFrame`).
 - `--window WxH` sets the window size (headless: the offscreen image's).
 - Config keys: `video.interpolation` (`true`), `video.max_fps` (`0`), `video.vsync` (`true`), `video.aspect` (`auto` or `4:3`), `video.ui_scale` (`1`), `video.show_fps`, `video.fps_detail`.
 
 ## Character motion
 
-Characters play their motions as named glTF actions (see [model format](PORT_MODEL_FORMAT.md#named-actions)). The loader gives each action of a character its own interval of game frames and hands the game's `KEY` records those intervals under the original motion names, so `CCharacter2::Step`, `SetMotion`, the `KEY`/`SE`/`SELP` handlers and every caller of them run unchanged. `SetMotionTime` and `ChangeMotion` (`port/src/platform/gameutil.cpp`) pose the action whose interval holds the frame through `character_motion` (`port/src/character_motion.cpp`). `CreateAnimeDataEX` reports retail motion data as unsupported; native profiles never reach it. Event and extension motions take their actions from the bundle of the model the character was built from, where the exporter published them.
+Characters play their motions as named glTF actions (see [model format](PORT_MODEL_FORMAT.md#named-actions)). The loader gives each action of a character its own interval of game frames and hands the game's `KEY` records those intervals under the original motion names, so `CCharacter2::Step`, `SetMotion`, the `KEY`/`SE`/`SELP` handlers and every caller of them run unchanged. `SetMotionTime` and `ChangeMotion` (`game/src/platform/gameutil.cpp`) pose the action whose interval holds the frame through `character_motion` (`game/src/character_motion.cpp`). `CreateAnimeDataEX` reports retail motion data as unsupported; native profiles never reach it. Event and extension motions take their actions from the bundle of the model the character was built from, where the exporter published them.
 
 A model bundle holds every action its characters play, including event and extension motions, so the main characters' bundles reach tens of megabytes. The game reads a model file into its own buffer only to hand that buffer to a model loader, which finds the glTF by the buffer's registered name and reads it from the data itself; nothing reads the glTF bytes from the game's buffer. `dataread` therefore no longer copies a `.gltf` into that buffer: the file occupies one zeroed sector there, and its reported size is that sector, so game buffers and size-based allocations stay small however large the bundle is.
 
@@ -2015,15 +1887,15 @@ A game model's frame holds its whole authored transform in its matrix with unit 
 
 ## Audio
 
-The sound driver runs on Kazarov's shared audio stack. `CSound` in `port/src/audio/sound.cpp`, with `snd_mngr.cpp`, `ezmidi.cpp` and `ezbgm.cpp`, plays through `audio::DefaultMixer()` (`tools/kazarov/include/audio/mixer.hpp`). The port has no IOP, no SIF RPC and no SPU2 path. The mixer's 48-voice synth stands in for the SPU2.
+The sound driver runs on Kazarov's shared audio stack. `CSound` in `game/src/audio/sound.cpp`, with `snd_mngr.cpp`, `ezmidi.cpp` and `ezbgm.cpp`, plays through `audio::DefaultMixer()` (`tools/kazarov/include/audio/mixer.hpp`). The port has no IOP, no SIF RPC and no SPU2 path. The mixer's 48-voice synth stands in for the SPU2.
 
-`AudioInit(bool headless)` and `AudioShutdown()` (`port/src/audio_init.cpp`) own mixer advancement and output. Interactive runs use the playback device callback. Headless runs without WAV capture register a logic-clock pump hook that renders the full mixer using cumulative sample budgets, including fractional samples and tick-rate changes. Voice levels, synth state and stream completion therefore follow game ticks. `DC2_AUDIO=off` suppresses playback but retains headless audio state.
+`AudioInit(bool headless)` and `AudioShutdown()` (`game/src/audio_init.cpp`) own mixer advancement and output. Interactive runs use the playback device callback. Headless runs without WAV capture register a logic-clock pump hook that renders the full mixer using cumulative sample budgets, including fractional samples and tick-rate changes. Voice levels, synth state and stream completion therefore follow game ticks. `DC2_AUDIO=off` suppresses playback but retains headless audio state.
 
 With `DC2_AUDIO_WAV`, the existing platform WAV capture owns tick-driven mixer rendering; the headless hook is not installed, so samples are not advanced twice. Shutdown removes the hook and stops the output. See [Headless replay timing](port/headless-replays.md).
 
 ### Banks and sequences
 
-`sndLoadSound` (`port/src/audio/snd_mngr.cpp`) loads the actual `.sound.json`
+`sndLoadSound` (`game/src/audio/snd_mngr.cpp`) loads the actual `.sound.json`
 bundle through `SoundLoadBundlePath` or its bounded-byte equivalent. Its bank,
 sequence and control documents reference their actual native files.
 `audio::Bank::CreateFromJsonCandidates` loads bank JSON and PCM WAV samples
@@ -2044,7 +1916,7 @@ is the table that retail `CSound::Init` loads, kept in `sound.cpp` as `kLayout`.
 
 Sound metadata borrows the allocator that loaded it. The title event bank and shop bank keep their allocator objects for the scene or menu lifetime, so later Start and shop sound requests retain valid mappings. The title menu also keeps its borrowed backing allocator alive while the main menu stack uses it; resetting the parent storage still retires these resources. The optional AudioReplay.TitleStart, AudioReplay.ShopTransaction and AudioReplay.CostumeMusic CTests initialize the real scenes, press Start or complete shop transactions after initialization returns and require a successful sample dispatch on the corresponding driver port in the mixer trace. They also require the title Options/costume music (`bg_048`) or shop music (`bg_050`) to start and dispatch synthesized samples; set DC2_DATA to current published data to run them.
 
-Every event start (`_INITIALIZE` through `EdEventInit`) resets `BuffEventSnd`. Retail only rewinds the arena, so the bank loaded on the event sound port (`SND_PORT_EVENT`), which is the dungeon battle theme, stays usable. Here the reset would retire that bank, so a chest, revive or any other event would leave the battle theme unable to start, fade or stop, and the floor music would resume over it. `_SND_LOAD_SOUND` (`port/src/object/event/event_func.cpp`) therefore loads the event port's bank into its own arena, which resets only when that port is loaded again.
+Every event start (`_INITIALIZE` through `EdEventInit`) resets `BuffEventSnd`. Retail only rewinds the arena, so the bank loaded on the event sound port (`SND_PORT_EVENT`), which is the dungeon battle theme, stays usable. Here the reset would retire that bank, so a chest, revive or any other event would leave the battle theme unable to start, fade or stop, and the floor music would resume over it. `_SND_LOAD_SOUND` (`game/src/object/event/event_func.cpp`) therefore loads the event port's bank into its own arena, which resets only when that port is loaded again.
 
 Scene music metadata lives in each scene's persistent BGM_INFO::stack, backed by its independent SceneBgm arena. Sequence playback retains shared ownership of its parsed SqFile in the sound port and mixer sequencer. Stream playback likewise retains its PcmTrack in StreamChannel, so EzBgmOpen's local loading handle can expire after opening the stream.
 
@@ -2097,7 +1969,7 @@ When neither a device nor the headless tick mixer owns playback, `CSound::Step` 
 
 ### ezMidi
 
-The retail `CSound::Stop`, `SetVol`, `SetStereoMode` and the stream methods other than the open calls stay as they are. `StreamOpenFast`, `StreamOpenFromFPLFast` (`port/src/audio/sound.cpp`) and `StreamOpenState` (`port/src/audio/ezbgm.cpp`) are replaced. `ezMidi` serves the scalar commands: `0x00` play, `0x20` stop, `0x30` rewind, `0xA0` attribute, `0xB0` volume, `0xC0` stereo (1) or mono (0), `0x8090` is playing and `0x80E0` volume. The commands that carry addresses have no host equivalent. `ezMidi` traces them and returns 0.
+The retail `CSound::Stop`, `SetVol`, `SetStereoMode` and the stream methods other than the open calls stay as they are. `StreamOpenFast`, `StreamOpenFromFPLFast` (`game/src/audio/sound.cpp`) and `StreamOpenState` (`game/src/audio/ezbgm.cpp`) are replaced. `ezMidi` serves the scalar commands: `0x00` play, `0x20` stop, `0x30` rewind, `0xA0` attribute, `0xB0` volume, `0xC0` stereo (1) or mono (0), `0x8090` is playing and `0x80E0` volume. The commands that carry addresses have no host equivalent. `ezMidi` traces them and returns 0.
 
 ### Open
 
@@ -2106,14 +1978,14 @@ captured 48 kHz stereo: silent through the language select, then the logo and
 title music (RMS about 750 at the title, peaks near 24,000). The capture is
 closed cleanly on a `--frames` exit: `main` registers `AudioShutdown` with
 `atexit`, so the output stops before the mixer's statics are destroyed. The
-real-data `SoundRealData.*` tests (`port/src/tests/sound_test.cpp`) exercise
+real-data `SoundRealData.*` tests (`game/src/tests/sound_test.cpp`) exercise
 converted banks, sequences, and stream WAVs through the driver.
 
-`sndCSeSeqData::LoadSMF` (`ps2/src/snd_seseq.cpp`) adds the SMF header size to a `uptr`.
+`sndCSeSeqData::LoadSMF` (`game/src/audio/snd_seseq.cpp`) adds the SMF header size to a `uptr`.
 
 ## Movies
 
-`port/src/video/movie.cpp` overrides `CMovie::Load` (the seven-argument overload; the other two forward to it), `Play`, `SwitchThread`, `Term`, `EndCheck` and `IsStarted`. Nothing else reaches the retail player, so its three threads, the VBlank and DMAC channel 2 handlers, the IPU and DMAC channel 3/4 register writes, `setImageTag`'s GIF chains and the IOP transfers have no caller and are dropped by `--gc-sections`, and so are the `libmpeg` stubs. One movie plays at a time, as the retail file-scope statics did.
+`game/src/video/movie.cpp` overrides `CMovie::Load` (the seven-argument overload; the other two forward to it), `Play`, `SwitchThread`, `Term`, `EndCheck` and `IsStarted`. Nothing else reaches the retail player, so its three threads, the VBlank and DMAC channel 2 handlers, the IPU and DMAC channel 3/4 register writes, `setImageTag`'s GIF chains and the IOP transfers have no caller and are dropped by `--gc-sections`, and so are the `libmpeg` stubs. One movie plays at a time, as the retail file-scope statics did.
 
 `MoviePortPath` normalizes the actual MP4 path by removing device prefixes,
 leading separators and ISO version suffixes, and folding case. For example,
@@ -2126,7 +1998,7 @@ the Help menu's 44 movies in `MOVIE/TUTO` and `MOVIE/TUTO2`, published as
 without them fades each Help movie entry to black and straight back to the list;
 see [Game data and first run](#game-data-and-first-run) to re-extract.
 
-The pipeline is in `port/src/video/`. Extraction copies the retail MPEG-2
+The pipeline is in `game/src/video/`. Extraction copies the retail MPEG-2
 video into a standard MP4 container and converts the synchronized private
 movie audio to embedded ALAC. Runtime `MoviePlayer` uses FFmpeg to demux and
 decode both tracks. Video frames carry 90 kHz presentation times, with frame
@@ -2179,33 +2051,22 @@ shows the whole picture over the original screen area. Changing a texture's
 physical scale rebuilds its image, blank, at the new size on its next lookup.
 A stream larger than the retail size decodes on FFmpeg's threads (one per core,
 up to 8); conversion and upload stay on the main thread. A 4x picture is 13 MB
-of RGBA and a 16 MB texture, so 2x is the size to prefer. On Linux and macOS
-the minimal kz-ffmpeg build decodes only MPEG-2 and H.264 video (and ALAC, AAC
+of RGBA and a 16 MB texture, so 2x is the size to prefer. The minimal kz-ffmpeg build decodes only MPEG-2 and H.264 video (and ALAC, AAC
 and PCM audio), so a replacement must use one of those to play everywhere.
 
 The game links FFmpeg's libavformat, libavcodec, libavutil, libswscale and
-libswresample (`port/cmake/movies.cmake`). `movie_test` covers MP4 path
+libswresample (`game/cmake/movies.cmake`). `movie_test` covers MP4 path
 mapping, the embedded-audio fixture, clocked playback, picture fitting, threaded
 decoding, 2x and 4x replacements drawn through the movie texture, and the `CMovie` glue;
 retail `L5LOGO` cases use the converted MP4 when available.
 
 ## Layout
 
-The root CMake build selects the platform: PS2 builds ps2/, and PC enables testing and builds port/.
-
-- ps2/src and ps2/include remain the matching PS2 source tree. The PC build does not compile or include files from either directory.
-- port/src and port/include contain the PC game's source, declarations, host integration, UI, and tests. Domain directories sit directly below these roots, including object/dun, object/menu, render, audio, platform, script, and video. port/src/main.cpp starts the host process; port/assets contains bundled glyphs and icons.
-- tools/kazarov is the shared-code submodule. Its renderer, audio, platform, SDK replacements, and tests are linked by the native port.
-
-port/CMakeLists.txt compiles tracked native files directly. It does not generate a mirror of ps2/include, copy ps2/src into the build directory, or select function definitions by PORT_OVERRIDE tags. The active architecture guard, scripts/port/native_architecture.py, checks native source, headers, and the compilation database for PS2 inputs, override macros, and old suffixed replacement files. NativeArchitecture.Check runs it through CTest.
-
-### The shared-code pin
-
-The tools/kazarov gitlink records the shared renderer, platform, input and mixer dependency. Read its exact revision with git ls-tree HEAD tools/kazarov; the checkout must use that revision. Changes to shared code land in the submodule and are pinned in this repository only after both consumers have been checked.
+See the [source map](../README.md#source-layout). The Windows build uses the Kazarov submodule revision recorded in the parent repository.
 
 ## Native game code
 
-Each game translation unit is owned by the port. Native implementations and retained game behavior are together in the same source file, so the linker has one definition of each function. Game declarations and PC support headers share port/include, grouped by responsibility. Decompilation matching remains confined to ps2/; native C++ can use host ownership and string types without changing retail layouts that are serialized or shared with the renderer.
+Each game translation unit is owned by the port. Native implementations and retained game behavior are together in the same source file, so the linker has one definition of each function. Game declarations and PC support headers share game/include, grouped by responsibility. Native C++ can use host ownership and string types without changing retail layouts that are serialized or shared with the renderer.
 
 Some retained game routines still call named PortRetail helpers when a PC behavior wraps the original body. Those bodies are tracked source rather than generated copies. Configuration bridges and a few retail link-name aliases remain where native code still uses file-local game state. They should be simplified as each caller is modernized.
 
@@ -2217,7 +2078,7 @@ The executable is position independent and can use addresses above 4 GiB. Window
 
 ## Hardware audit
 
-The native renderer submits through Kazarov's graphics API. Source-level PS2 packet and DMA paths are removed when call-site and linked-symbol checks show they are unused; host movie playback likewise replaces the retail MPEG and IPU reader. Inspect the tracked port/src tree for hardware register accesses rather than an obsolete generated source copy. scripts/port/stub_inventory.py reports remaining unimplemented game and SDK calls; source counts alone do not establish reachability.
+The native renderer submits through Kazarov's graphics API. Source-level PS2 packet and DMA paths are removed when call-site and linked-symbol checks show they are unused; host movie playback likewise replaces the retail MPEG and IPU reader. Inspect the tracked game/src tree for hardware register accesses rather than an obsolete generated source copy. scripts/port/stub_inventory.py reports remaining unimplemented game and SDK calls; source counts alone do not establish reachability.
 
 ## Pointers and 32-bit integers
 
@@ -2225,7 +2086,7 @@ Pointers are 64-bit on PC, and the arenas lie above 4 GiB (see "Arenas"). An add
 
 ### The types
 
-`port/include/types.h` defines `uptr` and `sptr` from Kazarov's native pointer-width aliases, and `s8`, `u8`, `s16`, `u16`, `s32`, and `u32` from standard fixed-width types. Serialized records keep their explicit on-disc widths.
+`game/include/types.h` defines `uptr` and `sptr` from Kazarov's native pointer-width aliases, and `s8`, `u8`, `s16`, `u16`, `s32`, and `u32` from standard fixed-width types. Serialized records keep their explicit on-disc widths.
 
 ### The policy
 
@@ -2255,37 +2116,13 @@ Run scripts/port/truncations.py with --build pointing to a configured native bui
 
 On PC, script strings have no length cap, and datapacks can replace any script. The fixed-size fields and tables that retail fills from script, save and player data are therefore replaced or guarded. [The memory safety audit](port/memory_safety.md) lists every site: replaced, guarded and still open.
 
-- `port/src/text/bounded.hpp` reads and writes the game's terminated text fields bounded by their size, without splitting a Shift-JIS character.
+- `game/src/text/bounded.hpp` reads and writes the game's terminated text fields bounded by their size, without splitting a Shift-JIS character.
 - `RunArguments` and `TagArguments` carry checked slot extents, kinds, text provenance, and writable outputs. Script and configuration dispatch reject malformed invocation data. Retained text has an explicit owning copy or a checked allocation lease.
 - The native effect-script parser stages owned emitters and publishes checked host-sized objects; reset and unlink paths retire associated script state before releasing its arena storage.
 - The binary script reader (`GetArgBin`, `SearchCommand`) stays inside the script and the 64-slot argument stack.
 - Item names, photo and memo titles, the Sphida score name, the treasure and item tables, `MotionProc2`'s deform buffer, the effect-list names and `GetCurrentDir` are bounded native replacements.
 
-`port/src/tests/memory_safety_test.cpp` covers these.
-
-The `linux-x64-asan` preset instruments the native game, host C++ libraries and tests with AddressSanitizer,
-including stack scope checks. The separate Linux sanitizer job in `tests.yml` runs the CPU CTest suite;
-the ordinary platform jobs retain GPU and crash-bundle smoke coverage. Instrumented lavapipe shader
-compilation can exhaust available memory, and deliberate crash-bundle tests install a competing fatal
-reporter with its own deadline. The sanitizer test preset excludes those checks; `Sanitizers.Runtime`
-requires ASan's own diagnostics instead.
-Use a separate build directory so ordinary and instrumented objects cannot be mixed:
-
-```sh
-cmake --preset linux-x64-asan
-cmake --build --preset linux-x64-asan
-ctest --preset linux-x64-asan
-ASAN_OPTIONS=halt_on_error=1:detect_leaks=1 port/build/pc-asan/darkchronicle --data port/run/data
-```
-
-Clang's compiler-rt runtimes are required. `CT_SANITIZERS=address,undefined` additionally enables
-UndefinedBehaviorSanitizer with immediate failure; `none` is the ordinary build default. These options
-support desktop Linux and macOS Clang toolchains. Configuration rejects unsupported platforms or a
-missing runtime instead of silently producing an uninstrumented executable. Cooperative thread switches
-announce their stack bounds to ASan, including worker returns and restarts. `Sanitizers.Runtime` builds
-small programs through the same CMake configuration and requires actual heap overflow, freed-memory and
-stack overflow diagnostics. Headless sanitizer tests select SDL's dummy audio driver so device enumeration
-does not introduce allocations retained by the system audio driver; leak detection remains enabled.
+`game/src/tests/memory_safety_test.cpp` covers these.
 
 ASan checks C++ allocations and stack objects; it cannot infer the lifetimes of individual objects inside
 the game's reusable arenas, and it does not instrument Rust or imported binary libraries. Arena allocation
@@ -2296,58 +2133,6 @@ repeated outfit replacement and stale dependency rejection. Town character reloa
 arena so resetting characters cannot revoke the map's sibling storage; a regression cycles every party
 layout while retaining a live scene map. `AudioReplay.TitleStart` additionally checks
 the real title Start sound with published disc data; it skips when that optional data is unavailable.
-
-## Keeping the PS2 build matching
-
-Every retail source edit requires the complete PAL byte-identity check. This migration makes no edits to `ps2/`; native changes live in tracked files under `port/`. Earlier retail source edits relative to the native-port baseline covered these ten files:
-
-| File | Individual exception and PS2 constraint |
-|---|---|
-| `ps2/src/actscript.cpp` | `_CHECK_PAUSE` reads/postincrements the mask before writing the result; `_GET_BTN` does the same for the button argument. Defined C++ sequencing retains the intended retail instruction order. |
-| `ps2/src/event_func.cpp` | `_STREAM_OPEN` reads the name and base strings in a defined order before `CommandStreamOpenFromFPL`. Event-handle position/rotation, treasure position, random-circle position and minimap-door callbacks reserve four floats for full-vector writers. |
-| `ps2/src/effscript.cpp` | `_DIST_VECTOR`, `_DIST_VECTOR2`, scene character position/rotation, entry-object position and event-handle position callbacks use four-lane scratch arrays. Script argument counts and disc vectors remain unchanged. |
-| `ps2/src/map.cpp` | Overlay-water pointer stride uses `sizeof(CMapParts *)`, retaining four bytes on PS2 and using eight on native x64. |
-| `ps2/src/menuop.cpp` | Minimap option-row pointer stride uses `sizeof(MENUFORMPARTS_TYPE *)`, retaining four bytes on PS2. |
-| `ps2/src/mg_dataset.cpp` | `mgCopyFrame` allocates its pointer table with `sizeof(mgCFrame *)` and frame storage with `sizeof(mgCFrame)`. Retail keeps four-byte pointers and 0x110-byte frames. |
-| `ps2/src/character.cpp` | Character-effect manager allocation uses `sizeof(CHARA_EFFECT_MANAGER) / 16 + 1`, retaining 32 retail quadwords. The local outline copy uses aligned `sceVu0FVECTOR` members matching `COutLineDraw` offsets and full extent. |
-| `ps2/src/menusys.cpp` | Item-command target storage is aligned and sized for `CItemUseTarget`, retaining one retail `u_long` while accommodating the native target. |
-| `ps2/src/nowload.cpp` | The memory-manager copy view uses `sizeof(mgCMemory)`, preserving the native stack state and original retail extent. |
-| `ps2/include/scenesnd.hpp` | Motion-blur alias padding uses `offsetof(CFadeInOut, blur_alpha)` with `<cstddef>`, preserving the retail offset while following the native texture pointer's growth. |
-
-The PS2 tree retains its original inline constructor spelling. Native declarations can choose a separate standard C++ spelling without changing the PS2 build. Every subsequent retail source edit requires a fresh check of the integrated PS2 tree; native tests do not qualify that tree.
-
-Existing base-build accommodations also remain: declaration order in `mg_tanime.hpp`; split initializations and switch scopes in menu/edit/title/message units; the named fishing union; enum casts in inventory and texture-animation arithmetic; `u_long` spelling in memory-card and TEX0 calls; target-width address types; and assembly guards. SDK prototypes under `ps2/include/sce` retain the game's transcriptions, with shared implementations adapting to the included prototypes. Disc records keep their 32-bit layout.
-
-Retail's matching behavior remains in `ps2/src`. Native code expresses its own initial values and returns directly. The native game target still has `-fwrapv`, `-ftrivial-auto-var-init=zero`, and `-fno-strict-aliasing`; removing these requires the explicit arithmetic, initialization, and aliasing evidence described in the [memory safety ledger](port/memory_safety.md). These flags are open work, not proof that the modernization is complete.
-
-Configure `-DCT_PAL_TIMING_BASE=<ref>` to register `PalTiming.Ps2Identity`.
-An unavailable supplied baseline fails the test; with no supplied baseline the
-test is not registered. Linux CI requires a baseline: pull requests use their
-base SHA, pushes with a nonzero `before` use that SHA, and new-ref pushes or
-manual dispatches use the merge-base of HEAD with the explicitly fetched default
-branch. CI fails clearly if it cannot establish that baseline.
-
-The check lexes complete base and head PS2 source files once, retaining comment
-and string context and mapping executable calls to line ranges. A diff hunk is checked
-only if the multiset of executable `PAL_TIMING(pal, ntsc)` call texts differs
-between its old and new sides, including removed or modified wrappers. Such a
-wrapper's statement must restore to the baseline tokens at that position after
-selecting the PAL arms and removing the timing include; spacing between tokens
-and comments are ignored. Unrelated statements may change in the same hunk.
-Unchanged calls allow later variable renames and other edits. A wrapper must
-wrap existing PAL tokens; newly added wrapper lines in existing files are
-rejected. New PS2 code is verified by the PS2 build. New files have no baseline and
-are skipped with a note. The selector header itself is excluded.
-`PalTiming.IdentitySelfTest` exercises those rules without external history.
-`PalTiming.Sites` checks paths, enclosing functions and ordered pairs against
-the committed `scripts/port/pal_timing_sites.txt`; only an explicit
-`pal_timing_sites.py --regenerate` updates it, and CTest never regenerates it.
-These source checks complement `ps2-pal` and `verify.py`, which remain the
-authority for PS2 byte matching.
-
-### Checking the PS2 build
-
-After any edit to `ps2/`, run `./build.sh ps2-pal`, then `BUILD_DIR=build/pal python3 scripts/build/verify.py -c`. The check must pass. The 22 `#ifndef PORT` guards are part of the same tree and are checked the same way.
 
 ## Presentation matrix
 

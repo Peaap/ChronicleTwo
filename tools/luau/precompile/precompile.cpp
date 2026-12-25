@@ -1,5 +1,5 @@
 // luau-precompile compiles one of the game's Luau scripts to the .luauc bytecode the game loads in place of the source
-// (port/src/luau_bytecode.hpp). It runs on the build machine, so a cross-compiled build such as iOS's ships scripts
+// (game/src/luau_bytecode.hpp). It runs on the build machine, so a cross-compiled build such as iOS's ships scripts
 // that need no compiling on the device.
 // Usage: luau-precompile -O<level> <source.luau> <output.luauc>
 #include <cstdio>

@@ -15,14 +15,14 @@ Scope: `port/` (plus the Kazarov submodule where noted). Nothing touches `ps2/sr
 
 ### Why this repo constrains the choice
 
-- **Clang only, never MSVC.** `port/CMakeLists.txt` sets C++26 with `clang++` and aborts on Windows unless the compiler is clang/llvm-mingw. Linux uses clang + lld, macOS Homebrew LLVM, plus an offline Flatpak build.
+- **Clang only, never MSVC.** `game/CMakeLists.txt` sets C++26 with `clang++` and aborts on Windows unless the compiler is clang/llvm-mingw. Linux uses clang + lld, macOS Homebrew LLVM, plus an offline Flatpak build.
 - **Debug info is DWARF-in-binary everywhere**, including Windows (no `-gcodeview`/PDB). Windows RelWithDebInfo exes are 200–415 MB; Linux/macOS Release presets carry no `-g` at all.
-- **Deps come via FetchContent** pinned by tag/URL+hash with `FIND_PACKAGE_ARGS` fallbacks. Port-local fragments in `port/cmake/*.cmake` are auto-included and attach to `ct_options`, so new deps belong in `port/cmake/logging.cmake`.
+- **Deps come via FetchContent** pinned by tag/URL+hash with `FIND_PACKAGE_ARGS` fallbacks. Port-local fragments in `game/cmake/*.cmake` are auto-included and attach to `ct_options`, so new deps belong in `game/cmake/logging.cmake`.
 - **Kazarov is a submodule** with ~60 `fprintf(stderr, "<subsystem>: ...")` sites that can't be edited from here: capture stderr now, propose a `kz::SetLogHook` upstream later.
 - **Game logic is single-threaded on fibers** (PS2 threads are fibers on the main thread). Real OS threads that may log: SDL audio callback, pipeline compile workers, script-timing jthreads, datapack prefetch, FFmpeg decode, audio track cache, Rust setup worker. The logger must be lock-free per thread and never format on the audio callback.
 - **Existing logging is ad hoc** `std::println(stderr, ...)`/`fprintf` with a loose `"<module>: message"` convention. `Smoke.HeadlessFramesScreenshot` greps `dataread: indexed ` and `mglib: frame 3 written to`, so a plain stderr console sink with today's format must remain.
 - **PS2 game `printf`** (~760 calls in `ps2/src`) goes straight to host stdout. `port.h` is force-included into every TU and already has a ct_ps2-only branch, which is the hook to redirect it without touching `ps2/`.
-- **Crash handling is minimal**: `__assert` (`port/src/runtime.cpp`) prints and `_Exit(4)`; `PS2_UNIMPLEMENTED` aborts; `gfx::Fatal` exits 1; arena overflow aborts. No `set_terminate`, `SetUnhandledExceptionFilter` or `sigaction` anywhere.
+- **Crash handling is minimal**: `__assert` (`game/src/runtime.cpp`) prints and `_Exit(4)`; `PS2_UNIMPLEMENTED` aborts; `gfx::Fatal` exits 1; arena overflow aborts. No `set_terminate`, `SetUnhandledExceptionFilter` or `sigaction` anywhere.
 - **User data** lives under `PathsSaveRoot()` (`%LOCALAPPDATA%/chronicletwo/saves`, `$XDG_DATA_HOME/chronicletwo/saves`), alongside `config.json`, so logs and crash bundles go there too.
 - **Startup order** is `GameSetIdentity -> PathsConsumeArgs -> ParseOptions -> ConfigLoad -> FirstRunRequireData -> ... -> MainLoop`, so logging boots in two stages: console first, file sink once the save root and config are known.
 
@@ -50,14 +50,14 @@ Scope: `port/` (plus the Kazarov submodule where noted). Nothing touches `ps2/sr
 ## 2. Target architecture
 
 ```
-port/src/log/                       port/src/crash/
+game/src/log/                       game/src/crash/
   log.hpp         API, CT_LOG_*        crash.hpp          CrashInit / CrashContextSet / CrashReportAndExit
   log.cpp         backend, sinks       crash.cpp          handler install, report writer, bundle
   log_config.hpp  config struct        crash_context.cpp  fixed-size signal-safe context slots
   log_stderr.cpp  stderr capture       crash_trace.cpp    raw -> resolved trace, build id
   ps2_printf.cpp  game printf route    crash_dialog.cpp   native message box, next-launch notice
-port/include/ps2_printf.hpp
-port/cmake/logging.cmake            FetchContent quill + cpptrace, attach to ct_options
+game/include/ps2_printf.hpp
+game/cmake/logging.cmake            FetchContent quill + cpptrace, attach to ct_options
 ```
 
 Runtime layout under `PathsSaveRoot()`:
@@ -88,7 +88,7 @@ Done when: Release builds on all three CI jobs produce a symbol artifact, an add
 
 ### Phase 1 — Logging core and console sink
 
-1. `port/cmake/logging.cmake`: FetchContent Quill (tarball + SHA-256, `FIND_PACKAGE_ARGS`), `QUILL_DISABLE_NON_PREFIXED_MACROS`, link `quill::quill` to `ct_options`, `CT_LOG_COMPILE_LEVEL` mapped to `QUILL_COMPILE_ACTIVE_LOG_LEVEL`. Add a Flatpak module.
+1. `game/cmake/logging.cmake`: FetchContent Quill (tarball + SHA-256, `FIND_PACKAGE_ARGS`), `QUILL_DISABLE_NON_PREFIXED_MACROS`, link `quill::quill` to `ct_options`, `CT_LOG_COMPILE_LEVEL` mapped to `QUILL_COMPILE_ACTIVE_LOG_LEVEL`. Add a Flatpak module.
 2. `log.hpp`: `enum class LogCategory` (Main, Config, Data, Gfx, Audio, Input, Save, Menu, Event, Dungeon, Town, Movie, Script, Memory, Ps2, Crash) whose names keep today's `"<module>: "` prefixes; `enum class LogLevel`; `CT_LOG_TRACE/DEBUG/INFO/WARN/ERROR/CRITICAL(category, fmt, ...)` plus rate-limited variants for per-frame sites; `LogInit`, `LogAttachFile`, `LogApplyConfig`, `LogFlush`, `LogShutdown`, `LogSessionId`, `LogFilePath`; a helper to give small game POD types deferred-format codecs so they're copied, never formatted, on the game thread.
 3. `log.cpp`: start the backend (`ct-log` thread, `wait_for_queues_to_empty_before_exit`), preallocate the main thread's queue, one logger per category in an atomic pointer array (swapped when the file sink attaches). Console pattern stays `"<category>: <message>"` with no timestamp; the file pattern adds ISO-8601 ms time, thread id and level. The audio thread preallocates its queue at `AudioInit` so the callback never allocates.
 4. Migrate stderr sites starting with `main`, `mainloop`, `platform/config`, `dataread`, `mglib`, `mg_texture`, `effscript`, `visualmotion`, keeping any text a test or doc names.
@@ -98,10 +98,10 @@ Done when: `ctest` is green on all three OSes including the smoke test, `--headl
 
 ### Phase 2 — File sink, config, retention, PS2 printf, stderr capture
 
-1. Config keys `log.level`, `log.file`, `log.keep`, `log.console`, `log.categories` in `port/src/platform/config.*`, documented in `docs/PC.md`. Precedence: `--log-level` > `DC2_LOG` > `config.json` > default. `DC2_LOG_FILE=0` disables the file sink. Live changes go through `ApplyConfigChange`.
+1. Config keys `log.level`, `log.file`, `log.keep`, `log.console`, `log.categories` in `game/src/platform/config.*`, documented in `docs/PC.md`. Precedence: `--log-level` > `DC2_LOG` > `config.json` > default. `DC2_LOG_FILE=0` disables the file sink. Live changes go through `ApplyConfigChange`.
 2. Boot: `LogInit` after `ParseOptions`, `LogAttachFile` right after `ConfigLoad`, `LogShutdown` at the end of `Run` and via an `atexit` registered first (so it runs last).
 3. Retention: one file per session, pruned to the newest `log.keep`. No in-session rotation (a crash needs one contiguous file); at 256 MiB the session drops to `Warning` and logs that once.
-4. PS2 `printf`: `port/include/ps2_printf.hpp` included from `port.h` under a ct_ps2-only `CT_PS2_UNIT` define maps `printf` to `CtPs2Printf`. It formats into a stack buffer, joins partial lines and emits each line as `CT_LOG_DEBUG(Ps2, ...)`, still echoing to stdout when the console sink is on.
+4. PS2 `printf`: `game/include/ps2_printf.hpp` included from `port.h` under a ct_ps2-only `CT_PS2_UNIT` define maps `printf` to `CtPs2Printf`. It formats into a stack buffer, joins partial lines and emits each line as `CT_LOG_DEBUG(Ps2, ...)`, still echoing to stdout when the console sink is on.
 5. Kazarov stderr capture: dup stderr to a pipe when the file sink is on; a reader thread maps the `"<subsystem>: "` prefix to a category. Off in headless/test runs. A Kazarov `kz::SetLogHook` PR can retire it later.
 6. `docs/LOGGING.md`; tests for config round trip, printf line joining, retention, stderr capture.
 
@@ -129,7 +129,7 @@ Done when: a normal run leaves `logs/<session>.log` starting with a session head
    8. Windows `MessageBoxW` with Open folder. Other platforms show a next-launch `SDL_ShowSimpleMessageBox`. Never in headless/scripted runs.
    9. Chain or re-raise.
 5. Privacy: `RedactPath()` replaces the save/data roots and home with placeholders. Only `DC2_*` env vars, no hostnames, no save payloads. `docs/CRASH_REPORTS.md` lists exactly what a bundle holds.
-6. Hidden `--crash-test segv|abort|assert|unimplemented|terminate|stackoverflow|audio-thread|log-thread` (also `DC2_CRASH_TEST`), plus a variant firing before `WindowInit` for CPU-only CI. Script tests in `port/src/tests/cmake/crash.cmake` assert the exit status, one bundle, a symbolised `CrashTestSegv` frame, the context lines, and that the bundled log ends with the pre-crash lines. `crash_test.cpp` unit-tests the slots, redaction, header and build id.
+6. Hidden `--crash-test segv|abort|assert|unimplemented|terminate|stackoverflow|audio-thread|log-thread` (also `DC2_CRASH_TEST`), plus a variant firing before `WindowInit` for CPU-only CI. Script tests in `game/src/tests/cmake/crash.cmake` assert the exit status, one bundle, a symbolised `CrashTestSegv` frame, the context lines, and that the bundled log ends with the pre-crash lines. `crash_test.cpp` unit-tests the slots, redaction, header and build id.
 
 Done when: every `--crash-test` mode on all three OSes yields a bundle with a symbolised top frame in under 2 s on Debug, audio-thread and log-thread crashes still produce `report.txt`, and no WER dialog appears on CI.
 
@@ -142,7 +142,7 @@ Done when: every `--crash-test` mode on all three OSes yields a bundle with a sy
 
 ### Phase 5 (optional) — Minidumps via sentry-native's Crashpad
 
-- `port/cmake/crashpad.cmake` behind `CT_CRASHPAD` (OFF). Pinned sentry-native with `SENTRY_BACKEND=crashpad`, `SENTRY_TRANSPORT=none`, static. Needs zlib and `-gcodeview`. Ship `crashpad_handler` beside the exe.
+- `game/cmake/crashpad.cmake` behind `CT_CRASHPAD` (OFF). Pinned sentry-native with `SENTRY_BACKEND=crashpad`, `SENTRY_TRANSPORT=none`, static. Needs zlib and `-gcodeview`. Ship `crashpad_handler` beside the exe.
 - Database at `crashes/.crashpad`, no DSN. The session log and `report.txt` are registered as attachments. Our handler flushes first, then chains (Windows: saved filter; Linux: install ours after Crashpad's and re-raise).
 - The next launch moves the `.dmp` into its session bundle (session id stored as a tag/annotation).
 - `symbolize.py --minidump` with `dump_syms` + `minidump-stackwalk`.
@@ -163,17 +163,17 @@ Done when: on llvm-mingw CI a `.dmp` symbolises to `CrashTestSegv` from the lld 
 ## 5. Files
 
 **Create:**
-- `port/cmake/logging.cmake`, `port/src/log/*`, `port/include/ps2_printf.hpp`, `port/src/crash/*`
-- Tests: `log_test.cpp`, `log_config_test.cpp`, `ps2_printf_test.cpp`, `crash_test.cpp`, `port/src/tests/cmake/{crash,logging}.cmake`
+- `game/cmake/logging.cmake`, `game/src/log/*`, `game/include/ps2_printf.hpp`, `game/src/crash/*`
+- Tests: `log_test.cpp`, `log_config_test.cpp`, `ps2_printf_test.cpp`, `crash_test.cpp`, `game/src/tests/cmake/{crash,logging}.cmake`
 - `tools/crash/symbolize.py`, `tools/windows/package-symbols.ps1`
 - `docs/LOGGING.md`, `docs/CRASH_REPORTS.md`
-- Phase 5: `port/cmake/crashpad.cmake`
+- Phase 5: `game/cmake/crashpad.cmake`
 
 **Modify:**
-- Build: `port/CMakeLists.txt` (`CT_PS2_UNIT`, symbol flags, POST_BUILD split, `CT_GIT_DESCRIBE`), `port/include/port.h`
-- Startup and handlers: `port/src/main.cpp` (options, boot/shutdown, notice), `port/src/runtime.cpp` (`__assert` funnel), `port/src/exitcodes.hpp`
-- Config: `port/src/platform/config.*`
-- Crash-context call sites: `port/src/mainloop.cpp`, `dataread.cpp`, `mglib.cpp`, `mg_memory.cpp`, `test_hooks.*`, `port/src/tests/main.cpp`
+- Build: `game/CMakeLists.txt` (`CT_PS2_UNIT`, symbol flags, POST_BUILD split, `CT_GIT_DESCRIBE`), `game/include/port.h`
+- Startup and handlers: `game/src/main.cpp` (options, boot/shutdown, notice), `game/src/runtime.cpp` (`__assert` funnel), `game/src/exitcodes.hpp`
+- Config: `game/src/platform/config.*`
+- Crash-context call sites: `game/src/mainloop.cpp`, `dataread.cpp`, `mglib.cpp`, `mg_memory.cpp`, `test_hooks.*`, `game/src/tests/main.cpp`
 - CI and packaging: `.github/workflows/pc.yml`, the Flatpak manifest, `tools/windows/package.ps1`
 - Docs: `docs/PC.md`, `docs/PC_PORT_PLAN.md`, `docs/DEBUG.md`, `port/buildperf.md`
 

@@ -43,9 +43,9 @@ SH
 FROM fetch AS declarations
 # Read the pins from the build declarations so the image cannot silently supply older dependencies.
 # This includes the optional NRD, ShaderMake and MathLib URL/SHA-256 pins in KazarovNrd.cmake.
-COPY port/CMakeLists.txt /declarations/port/CMakeLists.txt
-COPY port/cmake/ /declarations/port/cmake/
-COPY port/src/tests/CMakeLists.txt /declarations/port/tests/CMakeLists.txt
+COPY game/CMakeLists.txt /declarations/game/CMakeLists.txt
+COPY game/cmake/ /declarations/game/cmake/
+COPY game/src/tests/CMakeLists.txt /declarations/game/tests/CMakeLists.txt
 COPY tools/kazarov/cmake/ /declarations/kazarov/
 RUN <<'SCRIPT'
 python3 - <<'PY'

@@ -4,12 +4,12 @@
 #
 #   tools/kazarov/scripts/kazarov shell bash tools/crash/asan-replays.sh [data dir] [replay names...]
 #
-# The data directory defaults to port/run/data. Each replay's first line names its launch arguments before the first
-# ';' or ':'; the run ends 120 frames after its last input. Logs go to port/build/pc-asan/replays.
+# The data directory defaults to game/run/data. Each replay's first line names its launch arguments before the first
+# ';' or ':'; the run ends 120 frames after its last input. Logs go to game/build/pc-asan/replays.
 set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-data=${1:-$root/port/run/data}
+data=${1:-$root/game/run/data}
 shift || true
 replays=("$@")
 if [ ${#replays[@]} -eq 0 ]; then
@@ -25,7 +25,7 @@ if [ ${#replays[@]} -eq 0 ]; then
     )
 fi
 
-build=$root/port/build/pc-asan
+build=$root/game/build/pc-asan
 cmake --preset linux-x64-asan > /dev/null
 cmake --build --preset linux-x64-asan --target darkchronicle
 out=$build/replays

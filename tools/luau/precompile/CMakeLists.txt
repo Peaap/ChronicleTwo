@@ -1,11 +1,11 @@
-# luau-precompile, built for the build machine by port/cmake/luau.cmake when CT_LUAU_PRECOMPILE is on. It compiles
+# luau-precompile, built for the build machine by game/cmake/luau.cmake when CT_LUAU_PRECOMPILE is on. It compiles
 # with the Luau sources the game itself links, whose directory LUAU_SOURCE_DIR names, so the bytecode is the version
 # the game's VM reads.
 cmake_minimum_required(VERSION 3.25)
 project(LuauPrecompile C CXX)
 
 if(NOT IS_DIRECTORY "${LUAU_SOURCE_DIR}" OR NOT IS_DIRECTORY "${CT_PORT_SOURCE_DIR}")
-    message(FATAL_ERROR "luau-precompile needs -DLUAU_SOURCE_DIR=<Luau sources> -DCT_PORT_SOURCE_DIR=<port/src>")
+    message(FATAL_ERROR "luau-precompile needs -DLUAU_SOURCE_DIR=<Luau sources> -DCT_PORT_SOURCE_DIR=<game/src>")
 endif()
 
 set(CMAKE_CXX_STANDARD 17)

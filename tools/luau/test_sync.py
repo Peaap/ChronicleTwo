@@ -87,11 +87,11 @@ class SyncTests(unittest.TestCase):
         ninja = shutil.which("ninja") or str(dependencies / "ninja/ninja.exe")
         if not Path(cmake).is_file() or not Path(ninja).is_file():
             self.skipTest("CMake and Ninja are required")
-        declarations = (repository / "port/cmake/luau.cmake").read_text()
+        declarations = (repository / "game/cmake/luau.cmake").read_text()
         publisher = declarations.split("# One publisher", 1)[1].split("# CT_LUAU_PRECOMPILE", 1)[0]
         with tempfile.TemporaryDirectory(prefix="chronicle ninja ") as directory:
             root = Path(directory)
-            sources = root / "port/src/luau"
+            sources = root / "game/src/luau"
             sources.mkdir(parents=True)
             (root / "tools/luau").mkdir(parents=True)
             shutil.copyfile(repository / "tools/luau/sync.py", root / "tools/luau/sync.py")

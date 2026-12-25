@@ -2,7 +2,7 @@
 
 One-time DMA chain that `mgInit` sends before the VU1 setup microprogram is uploaded. It contains no micro code. It sets the VIF cycle and mask state, then sends one GIF packet (a DIRECT block with a GIF tag and eight packed A+D writes, `My_DrawEnv`) that loads the initial GS drawing state: colour clamp, scissor, primitive mode control, texture alpha, texture 1 state, fog colour, texture 0 state (context 1), and alpha blending (context 1). It ends with DMA END, so it is sent with `sceDmaSend`, not as a CALL.
 
-Notation: `0x0036xxxx` = EE address of the chain (symbol `My_dma_start0` at `main.symbols.txt:8971`; `My_DrawEnv` at `0x003634D0`). Listing: `port/build/vu1/dma_start0.txt`. Source of the words: `ps2/asm/pal/data/main/vudata.data.s:9-22`.
+Notation: `0x0036xxxx` = EE address of the chain (symbol `My_dma_start0` at `main.symbols.txt:8971`; `My_DrawEnv` at `0x003634D0`). Listing: `game/build/vu1/dma_start0.txt`. Source of the words: `ps2/asm/pal/data/main/vudata.data.s:9-22`.
 
 ---
 

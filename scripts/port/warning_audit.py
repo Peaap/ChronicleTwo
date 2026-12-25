@@ -25,7 +25,7 @@ def source_path(entry: dict) -> Path:
 
 def commands(build: Path, root: Path, owned_prefixes: tuple[Path, ...] = ()) -> list[dict]:
     entries = json.loads((build / "compile_commands.json").read_text())
-    port_root = (root / "port").resolve()
+    port_root = (root / "game").resolve()
     prefixes = []
     for prefix in owned_prefixes:
         path = (root / prefix).resolve()
@@ -78,7 +78,7 @@ def diagnostic_command(entry: dict) -> list[str]:
 
 
 def summary(rows: list[tuple], entries: list[dict], failures: list[tuple]) -> dict:
-    unique_port_rows = {row[1:] for row in rows if Path(row[1]).parts[:1] == ("port",)}
+    unique_port_rows = {row[1:] for row in rows if Path(row[1]).parts[:1] == ("game",)}
     return {
         "units": len(entries),
         "translation_units": sorted(str(source_path(entry)) for entry in entries if "file" in entry),

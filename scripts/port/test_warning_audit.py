@@ -17,7 +17,7 @@ class WarningAuditTests(unittest.TestCase):
             root = Path(directory)
             build = root / "build"
             build.mkdir()
-            sources = [root / "port/src/unit.cpp", root / "tools/allocator.cpp", root / "vendor/library.cpp"]
+            sources = [root / "game/src/unit.cpp", root / "tools/allocator.cpp", root / "vendor/library.cpp"]
             entries = []
             for source in sources:
                 source.parent.mkdir(parents=True, exist_ok=True)
@@ -36,7 +36,7 @@ class WarningAuditTests(unittest.TestCase):
             root = Path(directory)
             build = root / "build"
             build.mkdir()
-            source = root / "port/src/unit.cpp"
+            source = root / "game/src/unit.cpp"
             source.parent.mkdir(parents=True)
             source.write_text("void unit() {}\n")
             entry = {"directory": str(root), "file": str(source)}
@@ -62,10 +62,10 @@ class WarningAuditTests(unittest.TestCase):
             root = Path(directory)
             build = root / "build"
             build.mkdir()
-            source = root / "port/src/unit.cpp"
+            source = root / "game/src/unit.cpp"
             source.parent.mkdir(parents=True)
             source.write_text("int value;\n")
-            entry = {"directory": str(build), "file": "../port/src/unit.cpp", "arguments": ["clang++"]}
+            entry = {"directory": str(build), "file": "../game/src/unit.cpp", "arguments": ["clang++"]}
             (build / "compile_commands.json").write_text(json.dumps([entry]))
             self.assertEqual(warning_audit.commands(build, root), [entry])
             self.assertEqual(warning_audit.source_path(entry), source.resolve())
@@ -75,9 +75,9 @@ class WarningAuditTests(unittest.TestCase):
     def test_relative_headers_and_driver_diagnostics_remain_visible(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
-            entry = {"directory": str(root / "build"), "file": "../port/src/unit.cpp"}
+            entry = {"directory": str(root / "build"), "file": "../game/src/unit.cpp"}
             output = "\n".join([
-                "../port/include/unit.hpp:12:3: warning: unused field [-Wunused-private-field]",
+                "../game/include/unit.hpp:12:3: warning: unused field [-Wunused-private-field]",
                 "clang++: warning: argument unused during compilation: '-example' [-Wunused-command-line-argument]",
                 "clang++: error: no input files",
                 "fatal error: unavailable compiler resource",
@@ -85,7 +85,7 @@ class WarningAuditTests(unittest.TestCase):
             ])
             rows = warning_audit.diagnostics(entry, output, root)
             self.assertEqual(len(rows), 4)
-            self.assertEqual(rows[0][1], str(Path("port/include/unit.hpp")))
+            self.assertEqual(rows[0][1], str(Path("game/include/unit.hpp")))
             self.assertEqual(rows[0][5], "-Wunused-private-field")
             self.assertEqual(rows[1][4:6], ("warning", "-Wunused-command-line-argument"))
             self.assertEqual(rows[2][4:], ("error", "", "no input files"))
@@ -101,7 +101,7 @@ class WarningAuditTests(unittest.TestCase):
             database.write_text("[]")
             with self.assertRaises(RuntimeError):
                 warning_audit.commands(build, root)
-            entry = {"directory": str(build), "file": "../port/src/unit.cpp"}
+            entry = {"directory": str(build), "file": "../game/src/unit.cpp"}
             database.write_text(json.dumps([entry, entry]))
             with self.assertRaises(RuntimeError):
                 warning_audit.commands(build, root)
@@ -123,13 +123,13 @@ class WarningAuditTests(unittest.TestCase):
             self.assertNotIn("[-Wdocumentation", output)
 
     def test_port_policy_has_no_disabled_diagnostics(self):
-        policy = Path(__file__).resolve().parents[2] / "port/CMakeLists.txt"
+        policy = Path(__file__).resolve().parents[2] / "game/CMakeLists.txt"
         text = policy.read_text()
         self.assertIn("-Weverything", text)
         self.assertNotRegex(text, r"target_compile_options\([^)]* -Wno-")
 
     def test_owned_code_has_no_diagnostic_suppression_pragmas(self):
-        root = Path(__file__).resolve().parents[2] / "port"
+        root = Path(__file__).resolve().parents[2] / "game"
         for directory in (root / "src", root / "include"):
             for path in directory.rglob("*"):
                 if not path.is_file() or path.suffix not in {".cpp", ".hpp", ".h", ".inc", ".inl", ".ipp", ".tpp"}:
@@ -140,9 +140,9 @@ class WarningAuditTests(unittest.TestCase):
                     self.assertNotRegex(source, r"#\s*pragma\s+warning\s*\(\s*disable")
 
     def test_summary_deduplicates_owned_headers_without_hiding_external_counts(self):
-        diagnostic = ("port/include/example.hpp", "1", "2", "warning", "-Wshadow", "shadowed")
-        rows = [("port/src/a.cpp", *diagnostic), ("port/src/b.cpp", *diagnostic),
-                ("port/src/a.cpp", "/external/example.hpp", "3", "4", "warning", "-Wshadow", "external")]
+        diagnostic = ("game/include/example.hpp", "1", "2", "warning", "-Wshadow", "shadowed")
+        rows = [("game/src/a.cpp", *diagnostic), ("game/src/b.cpp", *diagnostic),
+                ("game/src/a.cpp", "/external/example.hpp", "3", "4", "warning", "-Wshadow", "external")]
         report = warning_audit.summary(rows, [{}, {}], [])
         self.assertEqual(report["diagnostics"], 3)
         self.assertEqual(report["unique_port_diagnostics"], 1)
@@ -154,7 +154,7 @@ class WarningAuditTests(unittest.TestCase):
         self.assertIsNotNone(compiler)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            source = root / "port/src/unused.cpp"
+            source = root / "game/src/unused.cpp"
             source.parent.mkdir(parents=True)
             source.write_text("void f() { int unused = 0; }\n")
             build = root / "build"

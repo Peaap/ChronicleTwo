@@ -9,7 +9,7 @@ packer to the game and `dc2data`.
 ## Namespace
 
 Entries form a single namespace for retained retail files, converted textures, models, audio,
-movies and gameplay JSON. The tracked, pretty-printed documents in `port/gameplay/` are packaged
+movies and gameplay JSON. The tracked, pretty-printed documents in `game/gameplay/` are packaged
 as compact JSON under `gameplay/` in a gameplay-only seed `data.zip`. The executable contains only
 the document paths and SHA-256 hashes used to validate that seed. Extraction copies the validated
 documents into the same `gameplay/` paths in the completed archive. Conversion

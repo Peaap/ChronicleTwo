@@ -10,10 +10,10 @@ $function = $ast.Find({ param($node) $node -is [Management.Automation.Language.F
 . ([scriptblock]::Create($function.Extent.Text))
 $fixture = Join-Path ([IO.Path]::GetTempPath()) "chronicle deps test $([Guid]::NewGuid())"
 try {
-    foreach ($directory in 'tools/ci', 'port/cmake', 'port/src/tests', 'tools/kazarov/cmake', 'tools/kazarov/tools/ffmpeg') {
+    foreach ($directory in 'tools/ci', 'game/cmake', 'game/src/tests', 'tools/kazarov/cmake', 'tools/kazarov/tools/ffmpeg') {
         New-Item -ItemType Directory -Path (Join-Path $fixture $directory) -Force | Out-Null
     }
-    foreach ($file in 'tools/ci/Dockerfile', 'tools/ci/Dockerfile.dockerignore', 'tools/kazarov/tools/ffmpeg/kz-ffmpeg', 'port/src/tests/CMakeLists.txt') {
+    foreach ($file in 'tools/ci/Dockerfile', 'tools/ci/Dockerfile.dockerignore', 'tools/kazarov/tools/ffmpeg/kz-ffmpeg', 'game/src/tests/CMakeLists.txt') {
         Set-Content -LiteralPath (Join-Path $fixture $file) -Value '# fixture'
     }
     $ffmpeg = Join-Path $fixture 'tools/kazarov/tools/ffmpeg/kz-ffmpeg'
@@ -26,7 +26,7 @@ CONFIGURE_FLAGS = [
 ]
 '@ | Set-Content -LiteralPath $ffmpeg
     $declaration = 'FetchContent_Declare(example URL https://example.com/one URL_HASH SHA256=' + ('a' * 64) + ')'
-    $cmake = Join-Path $fixture 'port/CMakeLists.txt'
+    $cmake = Join-Path $fixture 'game/CMakeLists.txt'
     Set-Content -LiteralPath $cmake -Value $declaration
     $original = Get-DependencyId $fixture
     Add-Content -LiteralPath $cmake -Value "`n# unrelated build change`nset(EXAMPLE ON)"

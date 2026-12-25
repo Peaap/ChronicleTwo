@@ -124,7 +124,7 @@ def arena_cursor_write(cursor: cindex.Cursor) -> str | None:
 def scan(build: Path, root: Path, arena_cursors_only: bool = False,
          owned_prefixes: tuple[Path, ...] = (), coverage: dict | None = None) -> list[tuple]:
     findings = {}
-    allocator = (root / "port/src/memory/mg_memory.cpp").resolve()
+    allocator = (root / "game/src/memory/mg_memory.cpp").resolve()
     for _, unit in translation_units(build, root, owned_prefixes, coverage):
         for cursor in unit.cursor.walk_preorder():
             location = owned_location(cursor.location, root, owned_prefixes)
