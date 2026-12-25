@@ -1,5 +1,11 @@
 # Chronicle Two
 
+## PC fork
+
+Start with the [Windows build and playtest guide](tools/pc-build/README.md) for this branch. The default pre-RT launcher uses native 60 Hz simulation with interpolation disabled. The ray-tracing build has a separate output directory and launcher.
+
+See [PC controls and editable menus](docs/PC.md), [Vulkan resource lifetimes](docs/port/raster-resource-lifetimes.md), [startup GPU diagnostics](tools/gpu_stress/README.md) and [weapon tools](docs/weapons/README.md). Bring your own PAL game data. The fork includes original notification and menu artwork.
+
 [![PAL Progress]](https://decomp.dev/TheMoonPeople/ChronicleTwo/pal)
 
 [PAL Progress]: https://decomp.dev/TheMoonPeople/ChronicleTwo/pal.svg?mode=shield&label=PAL&measure=matched_code_percent
