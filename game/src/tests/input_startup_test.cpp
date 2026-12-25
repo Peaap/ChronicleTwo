@@ -1,6 +1,7 @@
 #include <SDL3/SDL.h>
 #include <gtest/gtest.h>
 
+#include <atomic>
 #include <cmath>
 #include <numbers>
 #include <utility>
@@ -19,14 +20,40 @@ protected:
     SDL_JoystickID joystick_id = 0;    /**< Virtual device identifier. */
     SDL_Joystick  *joystick = nullptr; /**< Open virtual controller. */
 
+    std::atomic<unsigned> updates{0};
+    std::atomic<bool> stall{false}, stalled{false};
+
+    void PollUpdated() {
+        // Wait for publication of one full device sample after changing virtual axes.
+        const auto target = updates.load() + 2;
+        const auto deadline = SDL_GetTicks() + 3000;
+        while (updates < target && SDL_GetTicks() < deadline) SDL_Delay(1);
+        ASSERT_GE(updates.load(), target);
+        InputPoll();
+    }
+
     void SetUp() override {
         InputShutdown();
         SDL_SetHint(SDL_HINT_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT, "0x1234/0x5678");
         SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
         InputInitForRun(false);
         InputApplyGameConfig(HostSettings{});
+        Attach();
+    }
+
+    void Attach() {
         SDL_VirtualJoystickDesc description{};
         SDL_INIT_INTERFACE(&description);
+        description.userdata = this;
+        description.Update = [](void *data) {
+            auto &self = *static_cast<InputStickSettings *>(data);
+            if (self.stall.exchange(false)) {
+                self.stalled = true;
+                SDL_Delay(500);
+                self.stalled = false;
+            }
+            ++self.updates;
+        };
         description.type = SDL_JOYSTICK_TYPE_GAMEPAD;
         description.vendor_id = 0x1234;
         description.product_id = 0x5678;
@@ -39,10 +66,14 @@ protected:
         ASSERT_NE(joystick_id, 0u) << SDL_GetError();
         joystick = SDL_OpenJoystick(joystick_id);
         ASSERT_NE(joystick, nullptr) << SDL_GetError();
+        SDL_Event added{};
+        added.type = SDL_EVENT_GAMEPAD_ADDED;
+        added.gdevice.which = joystick_id;
+        InputHandleEvent(added);
     }
 
     void TearDown() override {
-        SDL_CloseJoystick(joystick);
+        if (joystick) SDL_CloseJoystick(joystick);
         if (joystick_id != 0) {
             SDL_DetachVirtualJoystick(joystick_id);
         }
@@ -53,12 +84,60 @@ protected:
 };
 } // namespace
 
+TEST_F(InputStickSettings, SlowControllerDoesNotBlockEventsInputOrFeedback) {
+    ASSERT_TRUE(SDL_SetJoystickVirtualAxis(joystick, SDL_GAMEPAD_AXIS_LEFTX, 30000));
+    ASSERT_TRUE(SDL_SetJoystickVirtualButton(joystick, SDL_GAMEPAD_BUTTON_SOUTH, true));
+    PollUpdated();
+    InputLatchPad(0);
+    ASSERT_GT(InputGetMovementStick().x, 0);
+    ASSERT_NE(InputGetPad(0).buttons, 0);
+    stall = true;
+    const auto deadline = SDL_GetTicks() + 1000;
+    while (!stalled && SDL_GetTicks() < deadline) SDL_Delay(1);
+    ASSERT_TRUE(stalled);
+    const auto until = SDL_GetTicks() + 160;
+    do {
+        SDL_PumpEvents();
+        InputPoll();
+        InputLatchPad(0);
+        InputSetRumble(0, {.small_motor = true});
+        SDL_Delay(1);
+    } while (SDL_GetTicks() < until);
+    EXPECT_TRUE(stalled) << "Main thread waited for controller I/O";
+    EXPECT_EQ(InputGetMovementStick().x, 0);
+    EXPECT_EQ(InputGetPad(0).buttons, 0);
+    PollUpdated();
+    EXPECT_GT(InputGetPad(0).left_x, kInputAxisCentre);
+}
+
+TEST_F(InputStickSettings, ReplacementControllerRecoversAfterUnplug) {
+    for (int i = 0; i < 3; ++i) {
+        ASSERT_TRUE(SDL_SetJoystickVirtualAxis(joystick, SDL_GAMEPAD_AXIS_LEFTX, 30000));
+        PollUpdated();
+        ASSERT_GT(InputGetPad(0).left_x, kInputAxisCentre);
+        SDL_CloseJoystick(joystick);
+        joystick = nullptr;
+        ASSERT_TRUE(SDL_DetachVirtualJoystick(joystick_id));
+        joystick_id = 0;
+        const auto deadline = SDL_GetTicks() + 1000;
+        do {
+            SDL_Delay(1);
+            InputPoll();
+        } while (InputGetPad(0).left_x != kInputAxisCentre && SDL_GetTicks() < deadline);
+        ASSERT_EQ(InputGetPad(0).left_x, kInputAxisCentre);
+        Attach();
+    }
+    ASSERT_TRUE(SDL_SetJoystickVirtualAxis(joystick, SDL_GAMEPAD_AXIS_LEFTX, -30000));
+    PollUpdated();
+    EXPECT_LT(InputGetPad(0).left_x, kInputAxisCentre);
+}
+
 TEST_F(InputStickSettings, DefaultsReverseRightStickWhileLeftStickStaysUninverted) {
     for (const auto axis : {SDL_GAMEPAD_AXIS_LEFTX, SDL_GAMEPAD_AXIS_LEFTY,
                             SDL_GAMEPAD_AXIS_RIGHTX, SDL_GAMEPAD_AXIS_RIGHTY}) {
         ASSERT_TRUE(SDL_SetJoystickVirtualAxis(joystick, axis, 20000));
     }
-    InputPoll();
+    PollUpdated();
     EXPECT_LT(InputGetPad(0).right_x, kInputAxisCentre);
     EXPECT_LT(InputGetPad(0).right_y, kInputAxisCentre);
     EXPECT_GT(InputGetPad(0).left_x, kInputAxisCentre);
@@ -94,7 +173,7 @@ TEST(InputStartup, HeadlessLeavesControllerSubsystemsOff) {
 TEST_F(InputStickSettings, LocomotionRetainsShallowAnglesAndSubByteTravelAcrossLatches) {
     ASSERT_TRUE(SDL_SetJoystickVirtualAxis(joystick, SDL_GAMEPAD_AXIS_LEFTX, 30000));
     ASSERT_TRUE(SDL_SetJoystickVirtualAxis(joystick, SDL_GAMEPAD_AXIS_LEFTY, -4000));
-    InputPoll();
+    PollUpdated();
     InputLatchPad(0);
     const auto first = InputGetMovementStick();
     EXPECT_NEAR(first.y / first.x, (-4000.0f / 32768.0f) / (30000.0f / 32767.0f), 1e-6f);
@@ -102,7 +181,7 @@ TEST_F(InputStickSettings, LocomotionRetainsShallowAnglesAndSubByteTravelAcrossL
 
     const auto legacy_x = InputGetPad(0).left_x;
     ASSERT_TRUE(SDL_SetJoystickVirtualAxis(joystick, SDL_GAMEPAD_AXIS_LEFTX, 30001));
-    InputPoll();
+    PollUpdated();
     EXPECT_EQ(InputGetPad(0).left_x, legacy_x);
     EXPECT_EQ(InputGetMovementStick().x, first.x);
     InputLatchPad(0);
@@ -110,7 +189,7 @@ TEST_F(InputStickSettings, LocomotionRetainsShallowAnglesAndSubByteTravelAcrossL
 
     ASSERT_TRUE(SDL_SetJoystickVirtualAxis(joystick, SDL_GAMEPAD_AXIS_LEFTX, 32767));
     ASSERT_TRUE(SDL_SetJoystickVirtualAxis(joystick, SDL_GAMEPAD_AXIS_LEFTY, 32767));
-    InputPoll();
+    PollUpdated();
     InputLatchPad(0);
     const auto diagonal = InputGetMovementStick();
     EXPECT_FLOAT_EQ(diagonal.x, diagonal.y);
@@ -118,7 +197,11 @@ TEST_F(InputStickSettings, LocomotionRetainsShallowAnglesAndSubByteTravelAcrossL
 
     ASSERT_TRUE(SDL_DetachVirtualJoystick(joystick_id));
     joystick_id = 0;
-    InputPoll();
+    const auto deadline = SDL_GetTicks() + 1000;
+    do {
+        SDL_Delay(1);
+        InputPoll();
+    } while (InputGetMovementStick().x != 0 && SDL_GetTicks() < deadline);
     EXPECT_EQ(InputGetMovementStick().x, 0.0f);
     EXPECT_EQ(InputGetMovementStick().y, 0.0f);
 }
@@ -134,7 +217,7 @@ TEST_F(InputStickSettings, FullCircleUsesTheSameRadialResponseAtEveryHeading) {
             };
             ASSERT_TRUE(SDL_SetJoystickVirtualAxis(joystick, SDL_GAMEPAD_AXIS_LEFTX, raw(x)));
             ASSERT_TRUE(SDL_SetJoystickVirtualAxis(joystick, SDL_GAMEPAD_AXIS_LEFTY, raw(y)));
-            InputPoll();
+            ASSERT_NO_FATAL_FAILURE(PollUpdated());
             InputLatchPad(0);
             const auto stick = InputGetMovementStick();
             const float expected = radius <= 0.15f ? 0.0f : (radius - 0.15f) / 0.85f;
