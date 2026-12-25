@@ -16,9 +16,10 @@
 #include "dng_debug.hpp"
 #include "dng_effect.hpp"
 #include "dng_hud.hpp"
+#include "object/dun/dng_hud_layout.hpp"
+#include "ui/hud_anchor.hpp"
 #include "dng_main.hpp"
 #include "dng_object.hpp"
-#include "dng_status.hpp"
 #include "editevent.hpp"
 #include "effscript.hpp"
 #include "event.hpp"
@@ -604,7 +605,7 @@ void CWarningGage2::Step() {
 #include "scenesnd.hpp"
 #include "userdata.hpp"
 
-void CWarningGage2::Draw() {
+void CWarningGage2::Draw(float board_visibility) {
     if (time < 20 || layout == WARNING_GAGE_LAYOUT_NONE) {
         return;
     }
@@ -614,22 +615,22 @@ void CWarningGage2::Draw() {
     };
 
     constexpr WarningIcon human_label[] = {
-        {.x = 183, .y = 41, .width = 68, .height = 20, .u = 316, .v = 236},
-        {.x = 274, .y = 64, .width = 68, .height = 20, .u = 316, .v = 236},
-        {.x = 411, .y = 73, .width = 68, .height = 20, .u = 316, .v = 236}
+        {.x = 13, .y = 25, .width = 68, .height = 20, .u = 316, .v = 236},
+        {.x = 0, .y = 34, .width = 68, .height = 20, .u = 316, .v = 236},
+        {.x = 0, .y = 17, .width = 68, .height = 20, .u = 316, .v = 236}
     };
     constexpr WarningIcon human_icon[] = {
-        {.x = 170, .y = 16, .width = 28, .height = 36, .u = 210, .v = 226},
-        {.x = 302, .y = 15, .width = 26, .height = 54, .u = 290, .v = 202},
-        {.x = 439, .y = 56, .width = 26, .height = 22, .u = 238, .v = 234}
+        {.x = 0, .y = 0, .width = 28, .height = 36, .u = 210, .v = 226},
+        {.x = 28, .y = 0, .width = 26, .height = 54, .u = 290, .v = 202},
+        {.x = 28, .y = 0, .width = 26, .height = 22, .u = 238, .v = 234}
     };
     constexpr WarningIcon robot_label[] = {
-        {.x = 146, .y = 38, .width = 68, .height = 20, .u = 316, .v = 236},
-        {.x = 320, .y = 33, .width = 68, .height = 20, .u = 316, .v = 236}
+        {.x = 13, .y = 25, .width = 68, .height = 20, .u = 316, .v = 236},
+        {.x = 0, .y = 17, .width = 68, .height = 20, .u = 316, .v = 236}
     };
     constexpr WarningIcon robot_icon[] = {
-        {.x = 133, .y = 13, .width = 28, .height = 36, .u = 210, .v = 226},
-        {.x = 348, .y = 16, .width = 26, .height = 22, .u = 238, .v = 234}
+        {.x = 0, .y = 0, .width = 28, .height = 36, .u = 210, .v = 226},
+        {.x = 28, .y = 0, .width = 26, .height = 22, .u = 238, .v = 234}
     };
     const bool human = layout == WARNING_GAGE_LAYOUT_MAIN;
     if (!human && layout != WARNING_GAGE_LAYOUT_ROBO) {
@@ -646,8 +647,20 @@ void CWarningGage2::Draw() {
             icon.u = human && i == 1 ? 264 : 238;
             icon.v = human && i == 1 ? 202 : 212;
         }
+        dc2::ui::Rect bounds{};
+        if (human) {
+            bounds = dc2::ui::HumanHud(board_visibility).warnings[i];
+        } else {
+            const auto board = dc2::ui::RidepodHud(board_visibility);
+            bounds = i == 0 ? board.fuel_warning : board.arm_warning;
+        }
+        label.x += bounds.x;
+        label.y += bounds.y;
+        icon.x += bounds.x;
+        icon.y += bounds.y;
         // Warnings are emitted after DrawStatusBord, so they need the same panel's anchor here.
-        gfx::UiAnchorScope anchor(gfx::UiAnchor::Hud(i != 0 ? 1 : -1, -1, true));
+        const auto panel_anchor = human && i != 0 ? dc2::ui::Anchor::TopRight : dc2::ui::Anchor::TopLeft;
+        gfx::UiAnchorScope anchor(dc2::ui::HudAnchor(panel_anchor, true));
         CPreSprite         sprite;
         sprite.Initialize(nullptr, nullptr);
         sprite.Preset2D();

@@ -10,6 +10,7 @@
 #include "gamepad.hpp"
 #include "mainloop.hpp"
 #include "menu_mouse.hpp"
+#include "menu_world.hpp"
 #include "menucommon.hpp"
 #include "menudraw.hpp"
 #include "menumain.hpp"
@@ -76,10 +77,6 @@ std::optional<StartupGraphics> g_pending_graphics;
 int g_capture_frames = 0;
 
 constexpr int kPadCaptureFrames = 5 * 60;
-
-bool Inside(float x, float y, float left, float top, float right, float bottom) {
-    return x >= left && x < right && y >= top && y < bottom;
-}
 
 const Row &CurrentRow() { return Pages()[g_screen.page].rows[g_screen.row[g_screen.page]]; }
 
@@ -237,6 +234,11 @@ Config GraphicsConfig() {
 }
 
 bool Run() {
+    const int rows = std::clamp(static_cast<int>(std::lround(kVisibleRows / std::sqrt(ConfigGet().ui_scale))), 6, 11);
+    if (rows != g_screen.visible_rows) {
+        g_screen.visible_rows = rows;
+        MoveRow(g_screen, 0);
+    }
     auto       mouse = Pointer();
     const auto pressed_mouse = MenuMouseTake().clicked & ~g_buttons;
     g_buttons = mouse.buttons;
@@ -364,7 +366,7 @@ bool Run() {
         } else if ((pressed & PAD_SQUARE) && !kAppPage && g_screen.page == kGraphicsPage) {
             Activate({.kind = HitKind::ApplyGraphics});
             return true;
-        } else if ((pressed & PAD_TRIANGLE) && kGameRestart && g_screen.page == kGraphicsPage) {
+        } else if ((pressed & PAD_TRIANGLE) && kGameRestart && g_screen.graphics_restart_needed && g_screen.page == kGraphicsPage) {
             Activate({.kind = HitKind::Restart});
             return true;
         } else if ((pressed & PAD_SQUARE) && !CurrentRow().action.empty()) {
@@ -388,16 +390,23 @@ bool Run() {
     return g_screen.open || g_drain;
 }
 
-Point PointerPosition() { return CurrentView(g_screen).ToPage({.x = g_pointer_x, .y = g_pointer_y}); }
+Point PointerPosition() {
+    Point point{g_pointer_x, g_pointer_y};
+    if (g_screen.open) {
+        const gfx::UiAnchorScope pointer_layer({.layer = menuworld::PointerLayer()});
+        const auto ui = gfx::GetUiMapping(gfx::kMainTarget);
+        const auto canvas = gfx::GetLogicalMapping(gfx::kMainTarget);
+        if (canvas.scale_x > 0 && canvas.scale_y > 0) {
+            point = dc2::ui::RemapPointer(point, ui, canvas);
+        }
+    }
+    return CurrentView(g_screen).ToPage(point);
+}
 
 bool Pointing() { return g_tracking && g_pointing; }
 
 Point PointerToUi(float x, float y, int w, int h, const gfx::LogicalMapping &mapping) {
-    if (w <= 0 || h <= 0 || mapping.scale_x <= 0 || mapping.scale_y <= 0) {
-        return {.x = -1, .y = -1};
-    }
-    return {.x = (x * mapping.pixel_width / w - mapping.offset_x) / mapping.scale_x,
-            .y = (y * mapping.pixel_height / h - mapping.offset_y) / mapping.scale_y};
+    return dc2::ui::PointerToWidget({x, y}, w, h, mapping);
 }
 
 Point View::ToUi(Point page) const {
@@ -433,49 +442,51 @@ View FitView(const gfx::LogicalRect &bounds, const gfx::LogicalRect &visible, co
 }
 
 View CurrentView(const State &state) {
-    return FitView(state.open ? kPageBounds : kEntryBounds, gfx::VisibleLogicalRect(gfx::kMainTarget),
-                   gfx::LogicalFrame(), gfx::CurrentFrameLayout().ui_scale);
+    const auto scale = gfx::CurrentFrameLayout().ui_scale;
+    const auto visible = gfx::VisibleLogicalRect(gfx::kMainTarget);
+    if (!state.open) return FitView(kEntryBounds, visible, gfx::LogicalFrame(), scale);
+    return FitView(kPageBounds, visible, gfx::LogicalFrame(), 1.0f);
 }
 
 Hit HitTest(const State &state, float x, float y) {
     if (state.restart_dialog.open) {
-        if (Inside(x, y, kConfirmCancelX, kConfirmY, kConfirmCancelX + kConfirmWidth, kConfirmY + kActionHeight)) {
+        if (kConfirmCancel.Contains(x, y)) {
             return {.kind = HitKind::CancelRestart};
         }
-        if (Inside(x, y, kConfirmRestartX, kConfirmY, kConfirmRestartX + kConfirmWidth, kConfirmY + kActionHeight)) {
+        if (kConfirmRestart.Contains(x, y)) {
             return {.kind = HitKind::ConfirmRestart};
         }
         return {};
     }
     if (state.binding >= 0) {
-        return Inside(x, y, kLeft, 343, kLeft + 105, 370) ? Hit{.kind = HitKind::Back} : Hit{};
+        return kBackButton.Contains(x, y) ? Hit{.kind = HitKind::Back} : Hit{};
     }
     if (!state.open) {
-        return Inside(x, y, 284, 51, 444, 76) ? Hit{.kind = HitKind::Entry} : Hit{};
+        return kEntryButton.Contains(x, y) ? Hit{.kind = HitKind::Entry} : Hit{};
     }
     for (int page = 0; page < kPages; ++page) {
-        if (Inside(x, y, kLeft + page * kTabStep, 91, kLeft + (page + 1) * kTabStep, 114)) {
+        if (CategoryBox(page).Contains(x, y)) {
             return {.kind = HitKind::Tab, .index = page};
         }
     }
-    if (Inside(x, y, kLeft, 343, kLeft + 105, 370)) {
+    if (kBackButton.Contains(x, y)) {
         return {.kind = HitKind::Back};
     }
-    if (BindingPage(state.page) && Inside(x, y, 272, 343, kRight, 370)) {
+    if (BindingPage(state.page) && kResetButton.Contains(x, y)) {
         return {.kind = HitKind::ResetBinding};
     }
     if (!kAppPage && state.page == kGraphicsPage) {
-        if (Inside(x, y, kApplyX, kActionY, kApplyX + kGraphicsActionWidth, kActionY + kActionHeight)) {
+        if (kApplyButton.Contains(x, y)) {
             return {.kind = HitKind::ApplyGraphics};
         }
-        if (kGameRestart && Inside(x, y, kRestartX, kActionY, kRestartX + kGraphicsActionWidth, kActionY + kActionHeight)) {
+        if (kGameRestart && state.graphics_restart_needed && kRestartButton.Contains(x, y)) {
             return {.kind = HitKind::Restart};
         }
     }
-    if (Inside(x, y, kLeft, kRowY, kRight, kRowY + kVisibleRows * kRowStep)) {
-        int row = state.first[state.page] + static_cast<int>(y - kRowY) / kRowStep;
-        if (std::cmp_less(row, Pages()[state.page].rows.size())) {
-            return {.kind = HitKind::Row, .index = row, .direction = x < kValueX + 65 ? -1 : 1};
+    const int first = state.first[state.page];
+    for (int slot = 0; slot < state.visible_rows && std::cmp_less(first + slot, Pages()[state.page].rows.size()); ++slot) {
+        if (RowBox(slot, state.visible_rows).Contains(x, y)) {
+            return {.kind = HitKind::Row, .index = first + slot, .direction = x < kValueX + 65 ? -1 : 1};
         }
     }
     return {};
@@ -497,7 +508,7 @@ void MoveRow(State &state, int direction) {
     int      &row = state.row[state.page];
     row = std::clamp(row + direction, 0, count - 1);
     int &first = state.first[state.page];
-    first = std::clamp(first, std::max(0, row - kVisibleRows + 1), row);
+    first = std::clamp(first, std::max(0, row - state.visible_rows + 1), std::min(row, std::max(0, count - state.visible_rows)));
 }
 
 void NavigatePointer(State &state, Point point, bool moved, float wheel) {

@@ -8,6 +8,10 @@
 #include "mg_memory.hpp"
 
 namespace dc2::world {
+
+/** Replaces a packet stack between frames, retiring its old logical extent first. */
+void ResetPacketBuffer(mgCMemory &buffer, std::size_t quadwords);
+
 /**
  * Selects bounded native packet storage for startup, ordinary maps, or Georama.
  */

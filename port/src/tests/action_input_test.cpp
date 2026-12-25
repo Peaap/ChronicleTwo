@@ -1,6 +1,8 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstring>
 #include <memory>
 #include <string>
@@ -8,12 +10,15 @@
 
 #include "actionchara.hpp"
 #include "actscript.hpp"
+#include "cameracontrol.hpp"
 #include "dng_main.hpp"
 #include "gamepad.hpp"
 #include "gamedata.hpp"
 #include "log_capture.hpp"
 #include "mainloop.hpp"
+#include "mg_frame.hpp"
 #include "mg_memory.hpp"
+#include "platform/input.hpp"
 #include "monster.hpp"
 #include "native_script_program.hpp"
 #include "padcontrol.hpp"
@@ -503,3 +508,113 @@ TEST(PlayerTiming, StatusAndFormDrainUseElapsedTime) {
         EXPECT_FLOAT_EQ(badge.hp.now, 20.0f - 0.125f * advanced);
     }
 }
+
+#ifdef KZ_PORT_RASTER_ONLY
+TEST(ActionInput, DungeonStickDrivesFinalVelocityAcrossHeadingsAndGaits) {
+    ActionGlobalScope restore_globals;
+    auto scene = dc2::test::BindGlobalOwner<nowScene__2>(std::make_unique<CScene>());
+    auto save = dc2::test::BindGlobalOwner<PortActiveSaveData>(std::make_unique<CSaveData>());
+    struct RestoreInput {
+        CGamePad pad = GamePad__2;
+        CPadControl bindings = PadCtrl;
+        int fields = native60::authored_fields;
+        ~RestoreInput() {
+            InputSetOverride(0, nullptr);
+            GamePad__2 = pad;
+            PadCtrl = bindings;
+            native60::FieldsPerFrame(fields);
+        }
+    } restore_input;
+
+    native60::FieldsPerFrame(2);
+    PadCtrl.Initialize();
+    GamePad__2.key_lock = 0;
+    GamePad__2.capture_mode = PAD_CAPTURE_OFF;
+    GamePad__2.pad[0].button = 0;
+    InputSetMovementLocked(false);
+    InputSetMenuMouse(false);
+    CCameraControl camera;
+    constexpr float camera_angle = 0.41f;
+    camera.SetAngleSoon(camera_angle);
+    action_info.camera = &camera;
+    mgCFrame frame;
+    CActionChara character;
+    character.CObjectFrame::frame = &frame;
+    character.move_accel = 1;
+    character.move_check.landed = true;
+    character.target_no = -1;
+    character.velocity[1] = 0.125f;
+    CHRINFO_KEY_SET keys[] = {{"\x95\xE0\x82\xAB", 0, 30, 1}, {"\x91\x96\x82\xE8", 0, 30, 1}};
+    character.key_list[0] = keys;
+    character.key_num[0] = 2;
+
+    for (const float magnitude : {0.01f, 0.49f, 0.64f, 0.66f, 1.0f}) {
+        for (int i = 0; i < 32; ++i) {
+            // Alternating reversals would zero the old turn-dependent acceleration.
+            const float heading = 0.123f + ((i * 17) % 32) * 0.19634954f;
+            InputPadState pad{.connected = true};
+            pad.movement = InputMovementStick{magnitude * std::sin(heading), magnitude * std::cos(heading)};
+            InputSetOverride(0, &pad);
+            InputLatchPad(0);
+            sceVu0FVECTOR before, after;
+            character.GetRotation(before);
+            character.HumanMoveIF();
+            character.GetRotation(after);
+            const float delta = std::remainder(heading + camera_angle - before[1], 6.28318531f);
+            const float turn_limit = 0.314159265f * native60::StepFraction();
+            EXPECT_NEAR(std::remainder(after[1] - before[1], 6.28318531f),
+                        std::clamp(delta, -turn_limit, turn_limit), 0.00001f);
+            const float distance = magnitude * 3.0f * native60::SimulationStepSeconds() / native60::FieldSeconds;
+            EXPECT_NEAR(character.velocity[0], distance * std::sin(heading + camera_angle), 0.00001f);
+            EXPECT_NEAR(character.velocity[2], distance * std::cos(heading + camera_angle), 0.00001f);
+            EXPECT_FLOAT_EQ(character.velocity[1], 0.125f);
+            EXPECT_FALSE(character.stand_flag);
+            EXPECT_EQ(character.next_key, keys + (magnitude >= 0.65f ? 1 : 0));
+            EXPECT_NEAR(character.step, magnitude, 0.00001f);
+        }
+    }
+
+    const auto expect_speed = [&](float speed) {
+        EXPECT_NEAR(std::hypot(character.velocity[0], character.velocity[2]),
+                    speed * native60::SimulationStepSeconds() / native60::FieldSeconds, 0.00001f);
+    };
+    character.lock_on = true;
+    character.HumanMoveIF();
+    expect_speed(1.8f);
+    character.lock_on = false;
+    {
+        native60::ScopedSimulationScale half_step(0.5f);
+        character.HumanMoveIF();
+        expect_speed(3.0f);
+        character.HumanShrowMoveIF();
+        expect_speed(1.6f);
+        character.HumanTameMoveIF();
+        expect_speed(0.8f);
+        character.HumanGunMoveIF(keys[0].name, keys[1].name);
+        expect_speed(0.4f);
+    }
+
+    // Compare equal-duration travel from rest, both within the ramp and across the speed cap.
+    const auto from_rest = [&](int ticks, float time_scale) {
+        native60::ScopedSimulationScale scale(time_scale);
+        character.move_accel = 0.0f;
+        float distance = 0.0f;
+        for (int i = 0; i < ticks; ++i) {
+            character.HumanMoveIF();
+            distance += std::hypot(character.velocity[0], character.velocity[2]);
+        }
+        return distance;
+    };
+    for (int ticks : {1, 8}) {
+        const float distance = from_rest(ticks, 1.0f);
+        EXPECT_NEAR(distance, from_rest(2 * ticks, 0.5f), 0.00001f);
+    }
+
+    InputPadState neutral{.connected = true};
+    InputSetOverride(0, &neutral);
+    InputLatchPad(0);
+    character.HumanMoveIF();
+    expect_speed(0);
+    EXPECT_TRUE(character.stand_flag);
+}
+#endif

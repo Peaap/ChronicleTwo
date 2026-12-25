@@ -38,7 +38,7 @@ void                   PresentSetSettings(const PresentSettings &settings);
 const PresentSettings &PresentGetSettings();
 PresentStats           PresentGetStats();
 void                   PresentResetStats();
-void                   PresentTickRendered();
+void                   PresentTickRendered(int fields_per_tick);
 void                   PresentWaitFrame(int start, int frames);
 // Async only: hands the tick just rendered to the render thread, whose frame began at tick `start` and lasts `frames`.
 // Called by the game thread holding a render lease.

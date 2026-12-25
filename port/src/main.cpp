@@ -27,6 +27,9 @@
 #include "crash/crash.hpp"
 #include "dataread.hpp"
 #include "desktop_ui.hpp"
+#ifdef KZ_PORT_RASTER_ONLY
+#include "ui/menu_backdrop.hpp"
+#endif
 #include "exitcodes.hpp"
 #include "gfx/gfx.hpp"
 #include "identity.hpp"
@@ -276,6 +279,7 @@ gfx::DlssMode startup_dlss = gfx::DlssMode::Off;
 bool startup_ray_shadows = false;
 gfx::RayGiOptions startup_ray_gi;
 
+#ifndef KZ_PORT_RASTER_ONLY
 gfx::RayGiOptions ResolveRayGi(const Config &config) {
     gfx::RayGiOptions options;
     options.quality = config.ray_traced_gi;
@@ -348,6 +352,7 @@ gfx::RayGiOptions ResolveRayGi(const Config &config) {
     }
     return options;
 }
+#endif
 
 bool GraphicsFlag([[maybe_unused]] std::string_view name) {
 #ifdef _WIN32
@@ -413,6 +418,10 @@ void ShutdownRenderer() {
         ClockSetResumeCallback(nullptr);
 #endif
         gfx::SetRenderIdleHook(nullptr, nullptr);
+        desktop_ui::ReleaseAutosaveArt();
+#ifdef KZ_PORT_RASTER_ONLY
+        dc2::ui::ReleaseMenuBackdrop();
+#endif
         gfx::RendererShutdown();
     }
 }
@@ -622,11 +631,15 @@ int Run(int argc, const char **argv) {
     }
     ConfigLoad();
     startup_dlss = ResolveDlssMode(ConfigGet().dlss);
+#ifndef KZ_PORT_RASTER_ONLY
     startup_ray_shadows = ConfigGet().ray_traced_shadows;
     startup_ray_gi = ResolveRayGi(ConfigGet());
+#endif
     CT_PROFILE_REFRESH();
     LogAttachFile(PathsSaveRoot(), ConfigGet().log);
+#ifndef KZ_PORT_RASTER_ONLY
     dc2::render::InitRayGiAreas(startup_ray_gi);
+#endif
     CrashSetBundleRoot(PathsSaveRoot());
     if (crash_test) {
         CrashTestArm(*crash_test, CrashTestWhen::Early);
@@ -721,6 +734,10 @@ int Run(int argc, const char **argv) {
     SwitchConfigureThreads();
 #endif
     host_renderer_initialized = true;
+    desktop_ui::LoadAutosaveArt();
+#ifdef KZ_PORT_RASTER_ONLY
+    dc2::ui::LoadMenuBackdrop();
+#endif
     std::atexit(ShutdownRenderer);
     PresentSetSettings(PresentSettingsFor(ConfigGet(), g_options));
 #ifdef __SWITCH__

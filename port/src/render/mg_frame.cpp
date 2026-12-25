@@ -24,6 +24,16 @@
 #include "stubs/mg_frame.hpp"
 #include "vu0_lanes.hpp"
 
+// Culling and the outline compositor use CPU-projected bounds; the mesh
+// shader uses the same displacement in mgPortEyeToClip.
+static void TranslateProjectedBounds(float *minimum, float *maximum) {
+    const auto projection = mgPortCurrentProjection();
+    minimum[0] += projection.offset_x;
+    maximum[0] += projection.offset_x;
+    minimum[1] += projection.offset_y;
+    maximum[1] += projection.offset_y;
+}
+
 void mgCFrameAttr::Initialize() {
     memset(this, 0, sizeof(mgCFrameAttr));
     mgCVisualAttr::Initialize();
@@ -901,6 +911,7 @@ int mgCFrame::Draw(unsigned int *packet) {
                 }
 
                 test2(box_max, box_min);
+                TranslateProjectedBounds(box_min, box_max);
 
                 const mgPortExtent extent = mgPortVisibleExtent();
                 const float        centre_x = 0.5f * static_cast<float>(mgScreenWidth);
@@ -1081,6 +1092,7 @@ int mgInsideScreen(float (*corners)[4], float (*matrix)[4], float *out_max, floa
     DivideByW(divided, transformed);
     BoxOf(divided, out_max, out_min);
 
+    TranslateProjectedBounds(out_min, out_max);
     return mgClipBoxW(out_max, out_min, render_info->screen_box_max, render_info->screen_box_min);
 }
 
@@ -1300,6 +1312,9 @@ int mgCFrame::GetDrawRect(mgVu0FBOX *rect, mgCDrawManager *manager) {
         DivideByW(divided, transformed);
         BoxOf(divided, rect_max, rect_min);
 
+        // The outline's cropped composite must follow the same optical centre
+        // as its model, including independently drawn heads and attachments.
+        TranslateProjectedBounds(rect_min, rect_max);
         // Cull against what the target shows, not the 4:3 screen: a wider window shows more at the sides.
         const mgPortExtent extent = mgPortVisibleExtent();
         const float        left = extent.left - 0.5f * mgScreenWidth;

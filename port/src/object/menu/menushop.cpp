@@ -1,3 +1,4 @@
+#include "ui/menu_layout.hpp"
 #include <format>
 
 #include "text/bounded.hpp"
@@ -2308,6 +2309,7 @@ void MenuNPCQuestViewDraw() {
         {0, 66, 26, 26, 26, 66, 6, 26, 32, 66, 26, 26}
     };
 
+    const auto board = dc2::ui::MenuOffset(Menu_Memo_ViewMode == QUEST_VIEW_MODE_SCOOP ? "scoop" : "quest", "list");
     int mark_u = {};
 
     if (Tex_QuestMemo == nullptr) {
@@ -2326,30 +2328,32 @@ void MenuNPCQuestViewDraw() {
     mgRect<int> board_rect(0, 0xBA, 0x184, 0x146);
     mgRect<int> line_rect(0, 0xB4, 0x138, 6);
     prim->Color(0, 0, 0, 0x30);
-    PrimQuad(prim, 66.0f, 60.0f, board_rect);
+    PrimQuad(prim, 66.0f + board.x, 60.0f + board.y, board_rect);
     prim->Color(0x80, 0x80, 0x80, 0x80);
-    PrimQuad(prim, 60.0f, 54.0f, board_rect);
+    PrimQuad(prim, 60.0f + board.x, 54.0f + board.y, board_rect);
     prim->End();
-    SetMenuScissor(mgRect<int>(0, 0x52, mgScreenWidth - 1, 0x142));
+    mgRect<int> clip(0, 0x52 + board.y, mgScreenWidth - 1, 0x142 + board.y);
+    MenuClipRectCheck(clip);
+    SetMenuScissor(clip);
     int       font_num = 0;
     CMenuFont fonts[16];
-    int       y = static_cast<int>(QuestListTopY);
+    int       y = static_cast<int>(QuestListTopY) + board.y;
     int       i = {};
 
     if (Menu_Memo_ViewMode == QUEST_VIEW_MODE_QUEST) {
         for (i = 0; i < MenuQuestView->SelectMax() + 1; i++, y += 0x22) {
-            if (y + 0x22 < 0x52) {
+            if (y + 0x22 < 0x52 + board.y) {
                 continue;
             }
 
-            if (y >= 0x143) {
+            if (y >= 0x143 + board.y) {
                 break;
             }
 
             prim->Begin(MG_PRIM_SPRITE);
             prim->Texture(Tex_QuestMemo);
             prim->Color(0x80, 0x80, 0x80, 0x80);
-            PrimQuad(prim, 118.0f, static_cast<float>(y - 2), line_rect);
+            PrimQuad(prim, 118.0f + board.x, static_cast<float>(y - 2), line_rect);
             QUEST_INFO      *info = QuestMan->GetQuestInfo(i);
             QUEST_PLAY_DATA *play = QuestDataPtr->GetPlayQuestData(i);
 
@@ -2364,7 +2368,7 @@ void MenuNPCQuestViewDraw() {
                 mark_u = 0x3A;
             }
 
-            PrimQuad(prim, 124.0f, static_cast<float>(y + 0xB), mgRect<int>(mark_u, 0x30, 0xE, 0xE));
+            PrimQuad(prim, 124.0f + board.x, static_cast<float>(y + 0xB), mgRect<int>(mark_u, 0x30, 0xE, 0xE));
             int stamp_y = y + 5;
             int stamp_v = 0x18;
 
@@ -2372,7 +2376,7 @@ void MenuNPCQuestViewDraw() {
                 stamp_v = 0;
             }
 
-            PrimQuad(prim, 376.0f, static_cast<float>(stamp_y), mgRect<int>(0x3A, stamp_v, 0x1C, 0x18));
+            PrimQuad(prim, 376.0f + board.x, static_cast<float>(stamp_y), mgRect<int>(0x3A, stamp_v, 0x1C, 0x18));
             prim->End();
             CMenuFont *font = &fonts[font_num];
             font->SetColor(0x80132333);
@@ -2384,7 +2388,7 @@ void MenuNPCQuestViewDraw() {
                 font->SetStr(GetHatena());
             }
 
-            font->SetPos(0x90, y + 8);
+            font->SetPos(0x90 + board.x, y + 8);
             font_num++;
         }
     }
@@ -2397,18 +2401,18 @@ void MenuNPCQuestViewDraw() {
         }
 
         for (i = 0; i < MenuQuestView->SelectMax() + 1; i++, y += 0x22) {
-            if (y + 0x22 < 0x52) {
+            if (y + 0x22 < 0x52 + board.y) {
                 continue;
             }
 
-            if (y >= 0x143) {
+            if (y >= 0x143 + board.y) {
                 break;
             }
 
             prim->Begin(MG_PRIM_SPRITE);
             prim->Texture(Tex_QuestMemo);
             prim->Color(0x80, 0x80, 0x80, 0x80);
-            PrimQuad(prim, 118.0f, static_cast<float>(y - 2), line_rect);
+            PrimQuad(prim, 118.0f + board.x, static_cast<float>(y - 2), line_rect);
             SCOOP_DATA *scoop = GetScoopDataTableIndex(i);
 
             if (scoop == nullptr) {
@@ -2429,7 +2433,7 @@ void MenuNPCQuestViewDraw() {
                 mark_u = 0x3A;
             }
 
-            PrimQuad(prim, 124.0f, static_cast<float>(y + 0xB), mgRect<int>(mark_u, 0x30, 0xE, 0xE));
+            PrimQuad(prim, 124.0f + board.x, static_cast<float>(y + 0xB), mgRect<int>(mark_u, 0x30, 0xE, 0xE));
             int stamp_v = 0x18;
             int stamp_y = y + 5;
 
@@ -2438,10 +2442,10 @@ void MenuNPCQuestViewDraw() {
                 stamp_v = 0;
             }
 
-            PrimQuad(prim, 376.0f, static_cast<float>(stamp_y), mgRect<int>(0x3A, stamp_v, 0x1C, 0x18));
+            PrimQuad(prim, 376.0f + board.x, static_cast<float>(stamp_y), mgRect<int>(0x3A, stamp_v, 0x1C, 0x18));
 
             if (scoop_info->obtained != 0) {
-                PrimQuad(prim, 370.0f, static_cast<float>(stamp_y - 2),
+                PrimQuad(prim, 370.0f + board.x, static_cast<float>(stamp_y - 2),
                          mgRect<int>(randam_checktbl[i] * 0x28 + 0x56, 0x18, 0x28, 0x1E));
             }
 
@@ -2458,7 +2462,7 @@ void MenuNPCQuestViewDraw() {
                 font->SetStr(GetHatena());
             }
 
-            font->SetPos(0x90, y + 8);
+            font->SetPos(0x90 + board.x, y + 8);
             font_num++;
         }
     }
@@ -2474,8 +2478,8 @@ void MenuNPCQuestViewDraw() {
     prim->Begin(MG_PRIM_SPRITE);
     prim->Texture(Tex_QuestMemo);
     prim->Color(0x80, 0x80, 0x80, 0x80);
-    PrimQuad(prim, 412.0f, 75.0f, mgRect<int>(0x1F4, 0x104, 0xC, 0xFC));
-    mgRect<int> bar_rect(0x19E, static_cast<int>(QuestScrlBarY), 8, 0xA);
+    PrimQuad(prim, 412.0f + board.x, 75.0f + board.y, mgRect<int>(0x1F4, 0x104, 0xC, 0xFC));
+    mgRect<int> bar_rect(0x19E + board.x, static_cast<int>(QuestScrlBarY) + board.y, 8, 0xA);
     PrimQuad(prim, bar_rect, mgRect<int>(0x3A, 0x3E, 8, 0xA));
     bar_rect.bottom = static_cast<int>(QuestScrlBarH - 20.0f);
     bar_rect.top += 0xA;
@@ -2488,7 +2492,8 @@ void MenuNPCQuestViewDraw() {
 
     if (cursor != nullptr && QuestViewCommentFlag == 0) {
         textures->ReloadTexture(cursor->block, (sceVif1Packet *) nullptr);
-        MenuCursorDraw(cursor, QuestCursorPos, 0.0f, 0x80);
+        float cursor_position[2] = {QuestCursorPos[0] + board.x, QuestCursorPos[1] + board.y};
+        MenuCursorDraw(cursor, cursor_position, 0.0f, 0x80);
     }
 
     if (QuestViewCommentFlag != 0) {

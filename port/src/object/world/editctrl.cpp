@@ -893,7 +893,6 @@ static void CharaControl(CScene *scene, CPadControl *pad) {
     float             max_extent = {};
     float             target_angle = {};
     float             next_angle = {};
-    float             angle_error = {};
     float             strength = {};
     int               in_water = {};
     int               event_check = {};
@@ -921,8 +920,13 @@ static void CharaControl(CScene *scene, CPadControl *pad) {
     character->GetPosition(position);
     std::memmove(velocity, character->velocity, sizeof(float) * 4);
     angle = camera->GetAngle();
+#ifdef KZ_PORT_RASTER_ONLY
+    stick_x = pad->MovementAnalog(PAD_ANALOG_LEFT_X_2);
+    stick_y = pad->MovementAnalog(PAD_ANALOG_LEFT_Y_2);
+#else
     stick_x = pad->Analog(PAD_ANALOG_LEFT_X_2);
     stick_y = pad->Analog(PAD_ANALOG_LEFT_Y_2);
+#endif
     speed_x = stick_x * cosf(angle) + stick_y * sinf(angle);
     speed_z = -stick_x * sinf(angle) + stick_y * cosf(angle);
     speed_x *= 5.0f * frame_rate;
@@ -983,9 +987,13 @@ static void CharaControl(CScene *scene, CPadControl *pad) {
     } else if (speed_x != 0.0f || speed_z != 0.0f) {
         character->GetRotation(rotation);
         target_angle = atan2f(speed_x, speed_z);
+#ifdef KZ_PORT_RASTER_ONLY
+        // Travel follows the stick immediately while the model turns at its reference angular speed.
+        next_angle = mgAngleInterpolate(rotation[1], target_angle, 0.3f * frame_rate, MG_INTERPOLATE_STEP);
+#else
         const float turn_blend = 1.0f - powf(0.7f, frame_rate);
         next_angle = mgAngleInterpolate(rotation[1], target_angle, turn_blend, 0);
-        angle_error = target_angle - next_angle;
+        float angle_error = target_angle - next_angle;
 
         if (angle_error < 0.0f) {
             angle_error = -angle_error;
@@ -995,6 +1003,7 @@ static void CharaControl(CScene *scene, CPadControl *pad) {
             velocity[0] *= 0.5f;
             velocity[2] *= 0.5f;
         }
+#endif
 
         character->SetRotation(0.0f, next_angle, 0.0f);
         strength = sqrtf(stick_x * stick_x + stick_y * stick_y);

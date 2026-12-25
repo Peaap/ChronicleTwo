@@ -93,6 +93,18 @@ void FirstPersonShiftSavedEye(float *saved, const float *before, const float *af
 
 // The retail eye routines read these float getters; keyboard movement goes through its own channel,
 // so controller look still works.
+#ifdef KZ_PORT_RASTER_ONLY
+InputMovementStick PortMovementStick() {
+    if (GamePad__2.key_lock) return {};
+    if (walking_script) return {script_stick.x, script_stick.y};
+    if (GamePad__2.capture_mode == PAD_CAPTURE_PLAY) {
+        const auto &pad = GamePad__2.pad[0];
+        return InputMovementStickFromBytes(pad.left_x, pad.left_y);
+    }
+    return InputGetMovementStick();
+}
+#endif
+
 float CGamePad::GetLXf() {
     if (this == &GamePad__2 && walking_script) {
         return script_stick.x;

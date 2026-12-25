@@ -16,6 +16,8 @@
 #include <vector>
 
 #include "gfx/gfx.hpp"
+#include "desktop_ui.hpp"
+#include "desktop_ui_state.hpp"
 #include "gfx_fixture.hpp"
 #include "menu_mouse.hpp"
 #include "menuaqua.hpp"
@@ -36,6 +38,9 @@
 #include "render/primitive_submission.hpp"
 #include "render/renderer.hpp"
 #include "scoped_global_object.hpp"
+#ifdef KZ_PORT_RASTER_ONLY
+#include "ui/menu_backdrop.hpp"
+#endif
 
 // dngmenu.hpp and font.hpp bring libgraph.h, whose register macros must follow the host and test headers.
 // clang-format off
@@ -293,6 +298,45 @@ TEST(MglibAspect, FrameBorderStaysAtVisibleEdges) {
     }
 }
 
+TEST(MglibAspect, AutosaveBannerSlidesAtHudEdgeAndExpires) {
+    AspectRenderer renderer(960, 540);
+    gfx::SetFrameLayout({.aspect = gfx::AspectMode::Fill, .ui_scale = 0.5f, .hud_scale = 1.0f});
+    desktop_ui::LoadAutosaveArt();
+    desktop_ui::SaveNotice notice;
+    notice.Complete(true, 10);
+    int first[4]{};
+    int index = 0;
+    for (double now : {10.12, 11.0, 12.86, 13.0}) {
+        mgSetBackGround(0, 0, 0, 128);
+        mgBeginFrame(nullptr);
+        desktop_ui::DrawAutosave(notice, now);
+        mgEndFrame(nullptr);
+        std::vector<uint8_t> rgba;
+        uint32_t w = 0, h = 0;
+        ASSERT_TRUE(mgPortCanonicalReadColor(gfx::kMainTarget, rgba, w, h));
+        first[index] = w;
+        int lettering = 0;
+        for (unsigned y = 0; y < h; ++y) for (unsigned x = 0; x < w; ++x) {
+            const auto p = (y*w+x)*4;
+            if (index == 1 && x > 820 && x < 928 && y > 493 && y < 515 &&
+                rgba[p] > 175 && rgba[p+1] > 155 && rgba[p+2] > 140) ++lettering;
+            if (rgba[p] > 150 && rgba[p+1] > 75 && rgba[p+2] < 140) {
+                first[index] = std::min(first[index], static_cast<int>(x));
+                ASSERT_GT(y, h*4/5);
+            }
+        }
+        if (std::getenv("DC2_CAPTURE_DIR")) WriteFailureFrame(std::to_string(index), rgba, w, h);
+        if (index == 1) EXPECT_GT(lettering, 15);
+        ++index;
+    }
+    EXPECT_LT(first[1], first[0]);
+    EXPECT_LT(first[1], first[2]);
+    EXPECT_LT(first[0], 960);
+    EXPECT_LT(first[2], 960);
+    EXPECT_EQ(first[3], 960);
+    desktop_ui::ReleaseAutosaveArt();
+}
+
 namespace {
 // The menu backdrop is 704 pixels wide and slides left by 192 pixels for the
 // item page. Its lens at texture x=350 must land at logical x=158, alongside
@@ -374,6 +418,28 @@ void ExpectMenuLensAtRetailPosition(int window_width, int window_height) {
 TEST(MglibAspect, ItemMenuLensStaysWithModelAtSixteenNine) {
     ExpectMenuLensAtRetailPosition(1920, 1080);
 }
+
+#ifdef KZ_PORT_RASTER_ONLY
+TEST(MglibAspect, SharedMenuBackdropLoadsAllFiveCropsAndReleasesTexture) {
+    AspectRenderer renderer(1280, 720);
+    using namespace dc2::ui;
+    LoadMenuBackdrop();
+    EXPECT_NE(MenuBackdropTexture(), gfx::kNullTexture);
+    for (const auto page : {BackdropPage::Main, BackdropPage::Character, BackdropPage::Invention,
+                            BackdropPage::Options, BackdropPage::Help}) {
+        const auto crop = MenuBackdropCrop(page);
+        EXPECT_GT(crop.w, 0);
+        EXPECT_GT(crop.h, 0);
+        EXPECT_LE(crop.x + crop.w, BackdropWidth);
+        EXPECT_LE(crop.y + crop.h, BackdropHeight);
+    }
+    const auto texture = MenuBackdropTexture();
+    LoadMenuBackdrop();
+    EXPECT_EQ(MenuBackdropTexture(), texture);
+    ReleaseMenuBackdrop();
+    EXPECT_EQ(MenuBackdropTexture(), gfx::kNullTexture);
+}
+#endif
 
 TEST(MglibAspect, ItemMenuLensStaysWithModelAtFourThree) {
     ExpectMenuLensAtRetailPosition(640, 480);

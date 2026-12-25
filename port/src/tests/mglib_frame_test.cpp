@@ -26,7 +26,7 @@ namespace {
 // The window is 640x480 so the 512x480 frame is letterboxed, as it is in a windowed run.
 class OffscreenRenderer {
 public:
-    OffscreenRenderer() {
+    explicit OffscreenRenderer(bool initialise_game = true) {
         SetEnv("VK_LAYER_VALIDATE_SYNC", "1", 0);
         WindowConfig window{.width = 640, .height = 480, .headless = true};
         window.vulkan = false;
@@ -45,7 +45,7 @@ public:
 
         // Unbounded so mgEndFrame's WaitVSync does not sleep for real ticks.
         ClockSetUnbounded(true);
-        mgInit(MG_SCREEN_MODE_512X480, 3);
+        if (initialise_game) mgInit(MG_SCREEN_MODE_512X480, 3);
     }
 
     ~OffscreenRenderer() {
@@ -185,6 +185,38 @@ TEST(MglibProjection, DepthRoundTrip) {
 
     EXPECT_EQ(mgPortGsDepth(mgPortDepth(123456)), 123456u);
     EXPECT_FLOAT_EQ(mgPortDepth(0), 0.0f);
+}
+
+TEST(MglibProjection, PreviewMovesTheOpticalCentreAtEveryDepthAndRestoresIt) {
+    // Only the target mapping is required. Keep the game's frame and input
+    // state available for the renderer-free menu tests in the same process.
+    OffscreenRenderer renderer(false);
+    const auto matrix = [](float (&out)[16]) {
+        auto projection = mgPortCurrentProjection();
+        projection.eye = 400;
+        projection.near_z = 10;
+        projection.far_z = 10000;
+        projection.aspect_y = 1;
+        projection.width = 512;
+        projection.height = 480;
+        mgPortEyeToClip(projection, gfx::kMainTarget, out);
+    };
+    const auto mapping = gfx::GetLogicalMapping(gfx::kMainTarget);
+    float original[16], moved[16], restored[16];
+    matrix(original);
+    {
+        const mgPortProjectionOffsetScope preview(40, -25);
+        matrix(moved);
+    }
+    matrix(restored);
+    for (float z : {100.0f, 1000.0f}) {
+        const auto a = Apply(original, {20, 10, z, 1});
+        const auto b = Apply(moved, {20, 10, z, 1});
+        EXPECT_NEAR((b[0] / b[3] - a[0] / a[3]) * mapping.pixel_width / (2 * mapping.scale_x), 40.0f, 1e-4f);
+        EXPECT_NEAR((b[1] / b[3] - a[1] / a[3]) * mapping.pixel_height / (2 * mapping.scale_y), -25.0f, 1e-4f);
+        EXPECT_FLOAT_EQ(a[2], b[2]);
+    }
+    for (int i = 0; i < 16; ++i) EXPECT_FLOAT_EQ(original[i], restored[i]);
 }
 
 TEST(MglibFrameDeathTest, ExitAfterFramesWritesScreenshot) {

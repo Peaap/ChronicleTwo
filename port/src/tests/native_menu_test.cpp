@@ -19,6 +19,7 @@
 #include "platform/arena.hpp"
 #include "platform/datapacks.hpp"
 #include "texture_source.hpp"
+#include "ui/menu_layout.hpp"
 
 namespace {
 using Json = nlohmann::json;
@@ -191,6 +192,54 @@ TEST_F(NativeMenu, LayoutFillsTablesAtTheirCursors) {
     EXPECT_EQ(fill.effect[1].type, MENU_PARTS_EFFECT_FILLBOX);
     EXPECT_FLOAT_EQ(fill.effect[1].param[3], 4.0f);
 }
+
+#ifdef KZ_PORT_RASTER_ONLY
+TEST_F(NativeMenu, YogaMovesOriginalMenuFormsAndTheirAnimationTargets) {
+    const auto path = directory / "game-menus.json";
+    std::ofstream(path) << R"({"version":1,"screens":{
+        "shop":{"children":[{"id":"goods","left":28,"top":80}]},
+        "invention":{"children":[{"id":"recipe","left":174,"top":55}]},
+        "georama":{"children":[{"id":"recipe","left":95,"top":42}]}
+    }})";
+    struct Reset {
+        ~Reset() { dc2::ui::ResetMenuLayout(); }
+    } reset;
+    ASSERT_TRUE(dc2::ui::LoadMenuLayout(path));
+
+    auto operations = BaseOperations();
+    for (auto &op : operations) {
+        if (op.value("name", "") == "board") op["name"] = "shopclip1";
+    }
+    Layout("shop.cfg.json", operations);
+    auto *clip = MenuPosData->GetFormInfo("shopclip1");
+    ASSERT_NE(clip, nullptr);
+    EXPECT_EQ(clip->x, 620);
+    EXPECT_EQ(clip->y, 4);
+    EXPECT_EQ(clip->action[0].move->x, 242);
+    EXPECT_EQ(clip->action[0].move->y, 0);
+    EXPECT_EQ(clip->clip_h, 50);
+
+    auto &script = Load("shop_com.cfg.json", "menu_commands", Json::parse(R"({
+        "blocks":[{"name":"open","commands":[{"op":"form_set_pos","form":"shopclip1","xy":[3,15]}]}]
+    })"));
+    dc2::menu::AnalyzeCommands(script.data(), static_cast<int>(script.size()), "open");
+    EXPECT_EQ(clip->x, 23);
+    EXPECT_EQ(clip->y, 5);
+
+    for (bool georama : {false, true}) {
+        auto page = BaseOperations();
+        for (auto &op : page) {
+            if (op.value("name", "") == "board") op["name"] = "makebrd";
+            if (op.value("name", "") == "top" && georama) op["name"] = "field_title";
+        }
+        Layout(georama ? "geo.cfg.json" : "invent.cfg.json", page);
+        auto *recipe = MenuPosData->GetFormInfo("makebrd");
+        ASSERT_NE(recipe, nullptr);
+        EXPECT_EQ(recipe->x, georama ? 595 : 604);
+        EXPECT_EQ(recipe->y, georama ? 16 : 29);
+    }
+}
+#endif
 
 TEST_F(NativeMenu, LayoutCursorsAndCurrentEntriesCarryIntoTheNextScript) {
     Layout("base.cfg.json", BaseOperations());

@@ -1,4 +1,5 @@
 #include "platform/event_clock.hpp"
+#include "ui/menu_layout.hpp"
 #include "asset_directory.hpp"
 #include "platform/native_60.hpp"
 #include "common.h"
@@ -16,6 +17,7 @@
 #include "font.hpp"
 #include "gaiji.hpp"
 #include "gamepad.hpp"
+#include "gfx/gfx.hpp"
 #include "hddinstall.hpp"
 #include "log/game_output.hpp"
 #include "mainloop.hpp"
@@ -1846,6 +1848,16 @@ static int TitleModeKey() {
     return TITLE_KEY_NONE;
 }
 
+dc2::ui::Rect TitleMenuLayout::Row(int screen_width, int row) const {
+    const auto offset = dc2::ui::MenuOffset("title", "buttons");
+    return {(screen_width - Width) / 2 + offset.x, (has_installer ? 76 : 100) + 58 * row + offset.y, Width, Height};
+}
+
+dc2::ui::Rect TitleMenuLayout::ExtraRow(int screen_width, int count, int row) {
+    const auto offset = dc2::ui::MenuOffset("title", "buttons");
+    return {(screen_width - Width) / 2 + offset.x, 208 - 27 * count + 60 * row + offset.y, Width, Height};
+}
+
 void TitleModeDraw() {
     // PUSH START texture rectangles indexed by the selected language.
     static MENU_SHORT_RECT start_button_tbl[7] = {
@@ -1867,9 +1879,8 @@ void TitleModeDraw() {
         {302, 148},
     };
 
-    int row_y[2];
-    int row = {};
     TitleMapDraw();
+    const gfx::UiAnchorScope page({.layer = gfx::UiLayer::Menu});
     mgTexManager.ReloadTexture(0x40, (sceVif1Packet *) nullptr);
     mgCDrawPrim prim;
     SetSpriteEnv(&prim, MENU_SPRITE_ENV_TEXTURE);
@@ -1911,7 +1922,7 @@ void TitleModeDraw() {
     }
 
     const TitleMenuLayout layout{.has_installer = TitleHDDCheckFlag != 0, .has_quit = desktop_ui::CanQuit()};
-    const int x = layout.Left(mgScreenWidth);
+    const int x = layout.Row(mgScreenWidth, 0).x;
     const int menu_alpha = fptosi(TitleInfo->menu_alpha);
     mgRect<int> button_rect(0x12E, 0x28, TitleMenuLayout::Width, TitleMenuLayout::Height);
     float       cursor_goal_y = 0.0f;
@@ -1925,7 +1936,7 @@ void TitleModeDraw() {
     constexpr TitleButton main_buttons[] = {TitleButton::NewGame, TitleButton::Continue, TitleButton::Extras,
                                             TitleButton::Options, TitleButton::Install};
     for (int i = 0; i < layout.Rows(); ++i) {
-        const int y = layout.Top(i);
+        const int y = layout.Row(mgScreenWidth, i).y;
         if (i == TitleInfo->select) {
             cursor_goal_y = static_cast<float>(y);
         }
@@ -1975,25 +1986,23 @@ void TitleModeDraw() {
         prim.TextureMapEnable(1);
         prim.Begin(6);
         prim.Texture(Tex_Logo);
-        row = 0;
-        row_y[0] = 0xD0 - TitleInfo->omake_num * 0x1B;
-        row_y[1] = row_y[0] + 0x3C;
-        cursor_goal_y = static_cast<float>(row_y[TitleInfo->omake_select]);
+        int row = 0;
+        cursor_goal_y = static_cast<float>(layout.ExtraRow(mgScreenWidth, TitleInfo->omake_num, TitleInfo->omake_select).y);
         prim.Color(0x80, 0x80, 0x80, static_cast<int>(TitleInfo->omake_alpha));
 
         if (OmakePlayEnableAttr & 2) {
             mgRect<int> dungeon_rect(0x5C, 0x100, 0xD2, 0x36);
-            const float button_y = static_cast<float>(row_y[row++]);
-            if (!dc2::text::DrawTitleButton(prim, 151.0f, button_y, TitleButton::SphedaPractice)) {
-                PrimQuad(&prim, 151.0f, button_y, dungeon_rect);
+            const auto bounds = layout.ExtraRow(mgScreenWidth, TitleInfo->omake_num, row++);
+            if (!dc2::text::DrawTitleButton(prim, bounds.x, bounds.y, TitleButton::SphedaPractice)) {
+                PrimQuad(&prim, static_cast<float>(bounds.x), static_cast<float>(bounds.y), dungeon_rect);
             }
         }
 
         if (OmakePlayEnableAttr & 1) {
             mgRect<int> gyorace_rect(0x5C, 0xCA, 0xD2, 0x36);
-            const float button_y = static_cast<float>(row_y[row]);
-            if (!dc2::text::DrawTitleButton(prim, 151.0f, button_y, TitleButton::FreeRace)) {
-                PrimQuad(&prim, 151.0f, button_y, gyorace_rect);
+            const auto bounds = layout.ExtraRow(mgScreenWidth, TitleInfo->omake_num, row);
+            if (!dc2::text::DrawTitleButton(prim, bounds.x, bounds.y, TitleButton::FreeRace)) {
+                PrimQuad(&prim, static_cast<float>(bounds.x), static_cast<float>(bounds.y), gyorace_rect);
             }
         }
 
@@ -3075,6 +3084,7 @@ void DrawMenuDl(int x, int y, int width, int alpha, float rate) {
  *
  */
 void TitleHDDInstallDraw() {
+    const gfx::UiAnchorScope page({.layer = gfx::UiLayer::Menu});
     // Installation progress captions indexed by the selected language.
     static char *infomsg[7] = {
         " ",
@@ -3272,6 +3282,7 @@ int GetSelectLanguageNo() {
 }
 
 void TitleLangSelDraw() {
+    const gfx::UiAnchorScope page({.layer = gfx::UiLayer::Menu});
     if (lang_tex != nullptr) {
         mgTexManager.ReloadTexture(lang_tex->block, (sceVif1Packet *) nullptr);
         int         x = mgScreenWidth / 2 - 0x69;
@@ -3436,6 +3447,7 @@ constexpr int kReadingCardMessage = 0x66;
 
 // The PC save folder needs no boot scan notice. The no-space and no-card notices still draw.
 void TitleMCCheckDraw() {
+    const gfx::UiAnchorScope page({.layer = gfx::UiLayer::Menu});
     if (TitleMCCheckMes != nullptr && TitleMCCheckMes->mes_no != kReadingCardMessage) {
         mgTexManager.ReloadTexture(0x46, static_cast<sceVif1Packet *>(nullptr));
         TitleMCCheckMes->Step();

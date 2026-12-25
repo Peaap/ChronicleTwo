@@ -1,4 +1,5 @@
 #include <algorithm>
+#include "ui/menu_layout.hpp"
 #include <array>
 #include <cstdio>
 
@@ -91,7 +92,8 @@ void Position(CSaveMenuClass &menu) {
         menu.cursor_form->SetAction(actions[menu.select - menu.top]);
     }
     if (menu.list_form) {
-        CalcMenu1(164.0f - 80.0f * menu.top, &menu.list_form->y, 4, 4, menu.list_jump);
+        const auto files = dc2::ui::MenuOffset("save", "files");
+        CalcMenu1(164.0f + files.y - 80.0f * menu.top, &menu.list_form->y, 4, 4, menu.list_jump);
     }
     MenuPosData->FormStep();
     // Neither opening, cancelling, nor completing an operation exposes a card.
@@ -378,7 +380,10 @@ void SaveFileListDraw(int &tex_block, float *pos, int alpha) {
     int         last = std::min(count, menu.top + 4);
     mgRect<int> panel;
     panel.Set(0, 0x42, LanguageCode > 0 ? 0x1CA : 0x17E, 0x4A);
-    SetMenuScissor({0, 162, mgScreenWidth - 1, 402});
+    const auto files = dc2::ui::MenuOffset("save", "files");
+    mgRect<int> clip(0, 162 + files.y, mgScreenWidth - 1, 402 + files.y);
+    MenuClipRectCheck(clip);
+    SetMenuScissor(clip);
     MenuReloadTexture(tex_block, menu.tex_block[1]);
     auto *prim = GetMenuPrim();
     SetSpriteEnv(prim, MENU_SPRITE_ENV_TEXTURE);
@@ -400,12 +405,12 @@ void SaveFileListDraw(int &tex_block, float *pos, int alpha) {
     for (int row = first; row < last; ++row) {
         int x = static_cast<int>(pos[0]) + 18;
         int y = static_cast<int>(pos[1] + 80.0f * row);
-        if (y + 18 < 100 || y + 18 > mgScreenHeight) {
+        if (y + 18 < 100 + files.y || y + 18 > mgScreenHeight) {
             continue;
         }
         // Message drawing changes the shared clip. Restore it for each row,
         // including an unused-file row following a chapter message.
-        SetMenuScissor({0, 162, mgScreenWidth - 1, 402});
+        SetMenuScissor(clip);
         auto      &row_message = row_messages[row - first];
         const auto messages = GetMenuMainMessageBuffer();
         row_message.SetMessData(messages, messages);

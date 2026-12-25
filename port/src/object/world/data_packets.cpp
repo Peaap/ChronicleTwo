@@ -50,6 +50,15 @@ int PacketQuadwords(DataPacketMode mode) {
 }
 } // namespace
 
+void ResetPacketBuffer(mgCMemory &buffer, std::size_t quadwords) {
+    if (quadwords == 0 || quadwords > INT_MAX) {
+        throw std::length_error("invalid packet buffer size");
+    }
+    buffer.stSetBuffer(nullptr, 0);
+    auto *storage = ArenaBlock(&buffer, quadwords * sizeof(u_long128));
+    buffer.stSetBuffer(reinterpret_cast<u_long128 *>(storage), static_cast<int>(quadwords));
+}
+
 void BindCharacterPrefix(mgCMemory &parent, mgCMemory &characters, int quadwords) {
     if (&parent == &characters || quadwords <= 0) {
         throw std::invalid_argument("invalid character prefix binding");
@@ -83,10 +92,7 @@ PreparedDataPackets DataPacketStorage::Prepare(DataPacketMode requested_mode, mg
         return {buffers, false};
     }
     for (auto &buffer : buffers) {
-        // Retire the old logical extent before reusing or resizing its independent root mapping.
-        buffer.stSetBuffer(nullptr, 0);
-        auto *storage = ArenaBlock(&buffer, static_cast<std::size_t>(quadwords) * sizeof(u_long128));
-        buffer.stSetBuffer(reinterpret_cast<u_long128 *>(storage), quadwords);
+        ResetPacketBuffer(buffer, quadwords);
     }
     mode = requested_mode;
     return {buffers, true};

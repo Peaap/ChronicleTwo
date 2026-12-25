@@ -11,6 +11,7 @@
 #include "gamepad.hpp"
 #include "mainloop.hpp"
 #include "menu_mouse_item.hpp"
+#include "menu_world.hpp"
 #include "menudraw.hpp"
 #include "mglib.hpp"
 #include "platform/config.hpp"
@@ -206,6 +207,7 @@ bool PadOrFocusOwnsPointer() {
 }
 
 void MovePointer(MenuMouseSample &point, float dx, float dy) {
+    const gfx::UiAnchorScope page({.layer = menuworld::PointerLayer()});
     const auto extent = mgPortVisibleUiExtent(gfx::kMainTarget);
     // Captured motion bypasses the OS pointer settings, so the menu hand has its own speed and
     // acceleration. An uncaptured hand follows the desktop cursor 1:1 so it reaches every edge.
@@ -504,6 +506,7 @@ bool MenuMousePointerVisible() {
 }
 
 void MenuMouseDraw() {
+    const gfx::UiAnchorScope page({.layer = menuworld::PointerLayer()});
     const bool visible = MenuMousePointerVisible();
     MouseSetPointerCursor(visible);
     if (!visible) {

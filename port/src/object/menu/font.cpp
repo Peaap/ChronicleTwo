@@ -1,3 +1,4 @@
+#include "gfx/texture_init.hpp"
 #include "common.h"
 #include "mw_runtime.h"
 
@@ -804,11 +805,11 @@ const Ink *GetInk(const InkKey &key) {
     gfx::TextureDesc desc;
     desc.width = static_cast<std::uint32_t>(ink.width + 2);
     desc.height = static_cast<std::uint32_t>(ink.height + 2);
-    ink.texture = gfx::CreateTexture(desc);
+    const gfx::InitialMip base{desc.width, desc.height, rgba.data()};
+    ink.texture = gfx::CreateInitializedTexture(desc, {&base, 1}, gfx::UploadTiming::Immediate);
     if (ink.texture == gfx::kNullTexture) {
         return nullptr;
     }
-    gfx::UpdateTextureNow(ink.texture, 0, 0, 0, desc.width, desc.height, rgba.data());
     bytes_used += ink.bytes;
     ink.used = frame;
     return &cache.insert_or_assign(key, ink).first->second;

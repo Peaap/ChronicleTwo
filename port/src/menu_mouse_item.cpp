@@ -169,7 +169,9 @@ Target PartnerHit(CMenuItemInfo &menu, Point p) {
     // the name row's top (name, 14 to 16 above the form), above the part slots.
     const Point cursor = FormPoint(form, "chr_cur");
     const Point origin = FormPoint(form);
-    if (ModelArea(origin.x - 16, cursor.y - 64, origin.y - 16).Contains(p)) {
+    const auto offset = menuworld::ItemFormOffset(*form);
+    const auto model = menuworld::ItemModelOffset();
+    if (ModelArea(origin.x - offset.x + model.x - 16, cursor.y - 64, origin.y - offset.y + model.y - 16).Contains(p)) {
         return {.panel = robo ? ITEM_MENU_PANEL_RIDEPOD : ITEM_MENU_PANEL_MONSTER, .cursor = 0};
     }
     return {};
@@ -192,7 +194,7 @@ Target BaitHit(CMenuItemInfo &menu, CMenuPosDataForm *form, Point p) {
     return Rect{.x = q.x - 4, .y = q.y - 4, .w = bait->w + 8, .h = bait->h + 8}.Contains(p) ? Target{.panel = ITEM_MENU_PANEL_FISHING_BAIT, .cursor = 0} : Target{};
 }
 
-Target Hit(CMenuItemInfo &menu, Point p, int count) {
+Target Hit(CMenuItemInfo &menu, Point p, Point model_point, int count) {
     Target target = GridHit(p, {.x = MenuItemBrdUnderBrdPosXY[0], .y = MenuItemBrdUnderBrdPosXY[1]}, BoardClip(menu), count);
     if (target) {
         return target;
@@ -228,14 +230,15 @@ Target Hit(CMenuItemInfo &menu, Point p, int count) {
         if (MenuMouseFindPart(form, "chrpos")) {
             const Point cursor = FormPoint(form, "chrpos");
             const Point board = FormPoint(form);
-            if (ModelArea(cursor.x - 8, cursor.y - 112, board.y - 20).Contains(p)) {
+            const float board_y = board.y + menuworld::ItemModelOffset().y - menuworld::ItemFormOffset(*form).y;
+            if (ModelArea(cursor.x - 8, cursor.y - 112, board_y - 20).Contains(model_point)) {
                 return {.panel = menu.view_mode == MENU_ITEM_VIEW_WEAPON ? ITEM_MENU_PANEL_WEAPON : ITEM_MENU_PANEL_FISHING_ROD, .cursor = 0};
             }
         }
         return {};
     }
     if (menu.view_mode == MENU_ITEM_VIEW_ROBO || menu.view_mode == MENU_ITEM_VIEW_MONSTER) {
-        if (const Target target = PartnerHit(menu, p)) {
+        if (const Target target = PartnerHit(menu, model_point)) {
             return target;
         }
     }
@@ -288,7 +291,10 @@ Target Hit(CMenuItemInfo &menu, Point p, int count) {
     // The model occupies the space between the active items and the weapons.
     Point active = FormPoint(form, "c_i0");
     Point weapon = FormPoint(form, "c_w0");
-    if (Rect{.x = active.x + 20, .y = active.y + 48, .w = 180, .h = weapon.y - active.y - 62}.Contains(p)) {
+    const auto offset = menuworld::ItemFormOffset(*form);
+    const auto model = menuworld::ItemModelOffset();
+    if (Rect{.x = active.x - offset.x + model.x + 20, .y = active.y - offset.y + model.y + 48,
+             .w = 180, .h = weapon.y - active.y - 62}.Contains(model_point)) {
         return {.panel = ITEM_MENU_PANEL_CHARA, .cursor = 0};
     }
     return {};
@@ -380,10 +386,13 @@ void Question(CMenuItemInfo &menu, CMenuKeyFunc &keys, const Take &take) {
     }
     if (menu.mode == MENU_ASK_MODE_EXTEND && menu.ask_para.ask_mode == MENU_ITEM_EXTEND_BUILD_UP) {
         // The planner stays centered while the underlying weapon and item panels spread.
-        const auto &sample = MenuMouseTake();
+        auto sample = MenuMouseTake();
         namespace plan = weapon_build_up::layout;
         const bool click = (take.pressed & 1) != 0;
         if (menu.step == plan::menu_step) {
+            const auto origin = dc2::ui::MenuOffset("weapon_planner", "panel");
+            sample.x -= origin.x;
+            sample.y -= origin.y;
             const bool tree = MenuWeaponPlanShowsTree();
             const auto &previous = tree ? plan::tree_left_button : plan::previous_stage_button;
             const auto &next = tree ? plan::tree_right_button : plan::next_stage_button;
@@ -598,7 +607,7 @@ void MenuMouseUpdate(CMenuKeyFunc &keys) {
         return;
     }
     if (menu.mode == MENU_ASK_MODE_ROD_POINTS && menu.step == 0) {
-        const Target hit = Hit(menu, pointer.pos, 0);
+        const Target hit = Hit(menu, pointer.pos, pointer.pos, 0);
         if (hit.panel == ITEM_MENU_PANEL_FISHING_ROD_STATS && take.moved) {
             // KeyStepLocal already sounds changes to the keyboard cursor.
             keys.cursor = hit.cursor;
@@ -632,8 +641,21 @@ void MenuMouseUpdate(CMenuKeyFunc &keys) {
     if (menu.key_arg_no == ITEM_MENU_PANEL_BAG) {
         bag_top = keys.top_line;
     }
+    const auto bag_offset = menuworld::ItemFormOffset(*menu.item_board_form);
+    const auto equipment_offset = dc2::ui::MenuOffset("equipment", "panel");
+    bool over_bag = BoardClip(menu).Contains(pointer.pos);
+    Point model_point = pointer.pos;
+    if (bag_offset.x || equipment_offset.x || menuworld::ItemModelOffset().x) {
+        const float screen_x = MenuMouseTake().x;
+        pointer.pos.x = screen_x - menuworld::ItemRegionShift(menuworld::ItemRegion::Bag);
+        model_point.x = screen_x - menuworld::ItemRegionShift(menuworld::ItemRegion::Preview);
+        over_bag = BoardClip(menu).Contains(pointer.pos);
+        if (!over_bag) {
+            pointer.pos.x = screen_x - menuworld::ItemRegionShift(menuworld::ItemRegion::Equipment);
+        }
+    }
     bool scrolled = false;
-    if (take.wheel && BoardClip(menu).Contains(pointer.pos)) {
+    if (take.wheel && over_bag) {
         int top = ScrollTop(bag_top, count, layouts[ITEM_MENU_PANEL_BAG].disp_lines, take.wheel);
         if (top != bag_top) {
             bag_top = top;
@@ -644,7 +666,7 @@ void MenuMouseUpdate(CMenuKeyFunc &keys) {
             scrolled = true;
         }
     }
-    Target hit = Hit(menu, pointer.pos, count);
+    Target hit = Hit(menu, pointer.pos, model_point, over_bag ? count : 0);
     if (hit.panel == ITEM_MENU_PANEL_BAG && !VisibleRow(hit.cursor, bag_top, layouts[ITEM_MENU_PANEL_BAG].disp_lines)) {
         hit = {}; // A row still sliding out of the eased board is no longer selectable.
     }

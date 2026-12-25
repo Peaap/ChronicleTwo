@@ -515,10 +515,10 @@ static int MenuLoop() {
      *
      */
     static char *menu[] = {
-        "game start ", "map        ", "dungeon    ", "title      ",
-        "chrview    ", "texview    ", "mapview    ", "sound view ",
-        "movie view ", "Language   ", "Item       ", "Save Data  ",
-        "Load cfg   ", "Convert Save Data ", ""};
+        "Start Scenario     ", "Map                ", "Dungeon            ", "Title Screen       ",
+        "Character Viewer   ", "Texture Viewer     ", "Map Viewer         ", "Sound Player       ",
+        "Movie Player       ", "Language           ", "Grant Item Set     ", "Edit Save Data     ",
+        "Load Game Preset   ", "Convert Save Data  ", ""};
 
     mgCTextureManager *textures = &mgTexManager;
     int                map_result = {};
@@ -565,7 +565,7 @@ static int MenuLoop() {
     char *language[] = {
         "Japanese", "English", "French", "German",
         "Italian", "Spanish", "Chinese", "Korean"};
-    char       *item_set[] = {"Presentation", "GameStart", "StartDebug", "WeaponOnly"};
+    char       *item_set[] = {"Presentation", "Starting Gear", "Debug Gear", "Weapons Only"};
     int         item_set_no[] = {0, 1, 2, 6};
     std::string text;
     std::string config_name;
@@ -640,13 +640,13 @@ static int MenuLoop() {
 
     switch (CaptureMode) {
         case CAPTURE_RECORD:
-            text += "Capture Input Key\n";
+            text += "Record Input\n";
             break;
         case CAPTURE_PLAY:
-            text += "Play Input Key\n";
+            text += "Replay Input\n";
             break;
         case CAPTURE_PLAY_SCREEN:
-            text += "Play Input Key and Capture Screen\n";
+            text += "Replay Input and Capture Screen\n";
             break;
         default:
             text += '\n';
@@ -766,17 +766,17 @@ static int EventSelect() {
      *
      */
     static char *menu[DEBUG_EVENT_ROW_NUM + 1] = {
-        "It begins in the beginning:",
-        "From each chapter(normal) :",
-        "From each chapter(debug)  :",
-        "sub game                  :",
-        "PalmBrink's               :",
-        "event                     :",
-        "boss battle               :",
-        "future map                :",
-        "diorama map               :",
-        "HDD                       :",
-        "extra                     :",
+        "Start from the Beginning",
+        "Chapter Start           ",
+        "Chapter Start (Debug)   ",
+        "Minigame                ",
+        "Palm Brinks             ",
+        "Event Viewer            ",
+        "Boss Battles            ",
+        "Future Maps             ",
+        "Georama Map             ",
+        "Hard Drive              ",
+        "Extras                  ",
         ""};
 
     int result = {};
@@ -822,7 +822,7 @@ static int EventSelect() {
     }
 
     std::string display;
-    char       *subgame_name[DEBUG_SUB_GAME_NUM] = {"Spheda", "GyoRace", "Fishing"};
+    char       *subgame_name[DEBUG_SUB_GAME_NUM] = {"Spheda", "Finny Frenzy", "Fishing"};
     int         row = 0;
     char       *map_name = {};
     static int  select = 0;
@@ -898,8 +898,7 @@ static int EventSelect() {
             break;
     }
 
-    display = "\n\x83\x5F\x81\x5B\x83\x4E\x83\x4E\x83\x8D\x83\x6A\x83\x4E\x83\x8B\x83\x56\x83\x58\x83\x65\x83\x80\x92\xB2\x90\xAE"
-              "ROM 2003/07/29 Ver0.334\n";
+    display = "\nDark Chronicle - Scenario Select\nBuild 2003/07/29 Ver0.334\n";
 
     for (; menu[row][0] != '\0'; row++) {
         display += std::format("{}{}", cursor[row == select], menu[row]);
@@ -907,7 +906,7 @@ static int EventSelect() {
         switch (row) {
             case DEBUG_EVENT_ROW_CHAPTER:
             case DEBUG_EVENT_ROW_CHAPTER_DEBUG:
-                display += std::format("{}\x8F\xCD", menu_sel[row] + 1);
+                display += std::format("Chapter {}", menu_sel[row] + 1);
                 break;
             case DEBUG_EVENT_ROW_SUB_GAME:
             case DEBUG_EVENT_ROW_EXTRA:
@@ -929,10 +928,10 @@ static int EventSelect() {
     switch (select) {
         case DEBUG_EVENT_ROW_CHAPTER_DEBUG:
         case DEBUG_EVENT_ROW_CHAPTER:
-            display += "\x95\xFB\x8C\xFC\x83\x4C\x81\x5B\x8D\xB6\x89\x45\x82\xC5\x8F\xCD\x91\x49\x91\xF0\n";
+            display += "Left/Right: choose a chapter\n";
             break;
         case DEBUG_EVENT_ROW_SUB_GAME:
-            display += "\x95\xFB\x8C\xFC\x83\x4C\x81\x5B\x8D\xB6\x89\x45\x82\xC5\x83\x54\x83\x75\x83\x51\x81\x5B\x83\x80\x82\xCC\x8E\xED\x97\xDE\x91\x49\x91\xF0\n";
+            display += "Left/Right: choose a minigame\n";
             break;
     }
 
@@ -1561,6 +1560,7 @@ void InitSaveData() {
 }
 
 void PortDrawFrameBorder() {
+    const gfx::UiAnchorScope viewport({.layer = gfx::UiLayer::Backdrop});
     const auto  edge = mgPortVisibleExtent();
     mgCDrawPrim frame_border;
     frame_border.Initialize(nullptr, nullptr);

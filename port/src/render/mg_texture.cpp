@@ -1,3 +1,4 @@
+#include "gfx/texture_init.hpp"
 #include "common.h"
 #include "mw_runtime.h"
 
@@ -908,17 +909,11 @@ gfx::TextureHandle UploadMemory16(const mgCTexture *texture, Entry &entry) {
     const std::vector<uint8_t> *hd = texture->width == 64 && texture->height == 64 ? PhotoHdFind(raw, bytes) : nullptr;
     entry.physical_scale = hd != nullptr ? kPhotoHdSize / 64 : 1;
     const auto extent = MgTexturePhysicalExtent(texture);
-    auto       handle = gfx::CreateTexture({.width = extent.width, .height = extent.height, .format = gfx::TextureFormat::Rgba8, .mip_levels = 1, .has_alpha = true});
-    if (handle == gfx::kNullTexture) {
-        return handle;
-    }
-    if (hd != nullptr) {
-        gfx::UpdateTexture(handle, 0, 0, 0, kPhotoHdSize, kPhotoHdSize, hd->data());
-    } else {
-        const auto rgba = DecodeMemory16(texture);
-        gfx::UpdateTexture(handle, 0, 0, 0, texture->width, texture->height, rgba.data());
-    }
-    return handle;
+    const auto rgba = hd ? std::vector<uint8_t>{} : DecodeMemory16(texture);
+    const gfx::InitialMip base{hd ? uint32_t(kPhotoHdSize) : uint32_t(texture->width),
+                               hd ? uint32_t(kPhotoHdSize) : uint32_t(texture->height),
+                               hd ? hd->data() : rgba.data()};
+    return gfx::CreateInitializedTexture({extent.width, extent.height}, {&base, 1});
 }
 
 gfx::TextureHandle UploadPixels(const mgCTexture *texture) {
@@ -931,27 +926,21 @@ gfx::TextureHandle UploadPixels(const mgCTexture *texture) {
     while (levels < MG_TEXTURE_LEVEL_MAX && texture->image[levels]) {
         ++levels;
     }
-    if (levels == 0) {
-        levels = 1; // Animation destinations and render targets start empty.
+    gfx::InitialMip data[MG_TEXTURE_LEVEL_MAX]{};
+    for (uint32_t mip = 0; mip < levels; ++mip) {
+        if (pixels != catalog_pixels.end()) {
+            data[mip] = {std::max(1u, canvas_width >> mip), std::max(1u, canvas_height >> mip),
+                         pixels->second.levels[mip].data()};
+        } else {
+            data[mip] = {uint32_t(std::max(1, texture->width >> mip)), uint32_t(std::max(1, texture->height >> mip)),
+                         static_cast<const void *>(texture->image[mip])};
+        }
     }
     datapacks::TraceTimer create_timer("mg_texture.create_texture_us");
-    auto                  handle = gfx::CreateTexture({.width = canvas_width, .height = canvas_height, .format = gfx::TextureFormat::Rgba8, .mip_levels = levels, .has_alpha = texture->bpp != 24});
+    const gfx::TextureDesc desc{canvas_width, canvas_height, gfx::TextureFormat::Rgba8,
+                                std::max(1u, levels), texture->bpp != 24};
+    const auto handle = gfx::CreateInitializedTexture(desc, {data, levels});
     create_timer.Stop();
-    if (handle == gfx::kNullTexture) {
-        return handle;
-    }
-    for (uint32_t mip = 0; mip < levels; ++mip) {
-        if (!texture->image[mip]) {
-            continue;
-        }
-        const uint32_t width = pixels != catalog_pixels.end() ? std::max(1u, canvas_width >> mip)
-                                                              : std::max(1, texture->width >> mip);
-        const uint32_t height = pixels != catalog_pixels.end() ? std::max(1u, canvas_height >> mip)
-                                                               : std::max(1, texture->height >> mip);
-        gfx::UpdateTexture(handle, mip, 0, 0, width, height,
-                           pixels != catalog_pixels.end() ? pixels->second.levels[mip].data()
-                                                          : static_cast<const void *>(texture->image[mip]));
-    }
     return handle;
 }
 

@@ -204,7 +204,7 @@ int                   MapSelect();
  *
  */
 static char *map_sel_type[MAP_SEL_TYPE_NUM] = {
-    "New", "Georama", "PalmBlinks", "Submap", "Future", "Dungeon", "Event", "Special"};
+    "New", "Georama", "Palm Brinks", "Submap", "Future", "Dungeon", "Event", "Special"};
 
 /**
  *
@@ -636,7 +636,7 @@ int SaveDataEditLoop() {
         progress_name = progress->name;
     }
 
-    dc2::text::AppendFormatted(display, "Save Data Editer\n\n");
+    dc2::text::AppendFormatted(display, "Save Data Editor\n\n");
     dc2::text::AppendFormatted(display, "%sPROGRESS  %d(%s)\n", marker.text[SedSel == SED_PROGRESS], SedSelData[SED_PROGRESS], progress_name);
     dc2::text::AppendFormatted(display, "%sTIME      %5.1f\n", marker.text[SedSel == SED_TIME], save->now_time);
     dc2::text::AppendFormatted(display, "%sFLAG      %4d = %s\n", marker.text[SedSel == SED_FLAG], SedSelData[SED_FLAG], on_off.text[save->GetBitFlag(SedSelData[SED_FLAG]) != 0]);
@@ -806,6 +806,201 @@ int SaveDataEditLoop() {
     return 0;
 }
 
+namespace {
+const char *EnglishEventCaption(const EVENT_VIEW_INFO &entry) {
+    switch (entry.event_no) {
+        case 10010: return "Opening 1";
+        case 10020: return "Opening 1.5";
+        case 10030: return "Opening 2";
+        case 10040: return "Opening 3";
+        case 10050: return "Opening 4";
+        case 10060: return "Opening 5";
+        case 10070: return "Opening 6";
+        case 10500: return "Monica's prologue battle";
+        case 11000: return "First call from the dungeon";
+        case 11010: return "Memory: Max eats with Gerald";
+        case 11020: return "Memory: Max's mother";
+        case 11030: return "Linda appears";
+        case 11040: return "Retreat from Linda";
+        case 11051: return "The next morning";
+        case 11052: return "Cedric's invention hint";
+        case 11053: return "Invention complete";
+        case 11060: return "Starting up Steve";
+        case 11070: return "Rematch with Linda";
+        case 11081: return "Linda falls and Flotsam retreats";
+        case 11082: return "Defeat by Linda";
+        case 11083: return "Challenging Linda again";
+        case 11091: return "The mayor's secret";
+        case 11092: return "The railway runs again";
+        case 11100: return "Halloween appears";
+        case 11110: return "Halloween is destroyed";
+        case 12010: return "Leaving town";
+        case 12020: return "Boarding the train";
+        case 12030: return "Aboard the train";
+        case 12040: return "Flotsam returns";
+        case 12050: return "The train breaks down";
+        case 12060: return "Monica drives off Flotsam";
+        case 12070: return "Monica explains in the forest";
+        case 12080: return "Meeting the Firbits";
+        case 12090: return "The Firbits explain";
+        case 12150: return "Finding the Firbits at the swamp";
+        case 12200: return "Speaking with the gnome";
+        case 12300: return "Master Utan falls ill";
+        case 12350: return "At the edge of the swamp";
+        case 12400: return "Catching the King Mardan";
+        case 12450: return "The Mardan breaks the spell";
+        case 12470: return "The three recover and return";
+        case 12500: return "Carpenterion launches";
+        case 12530: return "Master Utan moves the boulder";
+        case 12541: return "Introduction to Georama";
+        case 12542: return "Recruiting residents";
+        case 12551: return "Growing the Rafflesia: seed";
+        case 12552: return "Growing the Rafflesia: Sun Drop";
+        case 12560: return "On top of the flower";
+        case 12570: return "The Rainbow Butterfly appears";
+        case 12600: return "Farewell to Holly";
+        case 12700: return "Georama: Jurak returns";
+        case 12720: return "Speaking with Jurak";
+        case 12750: return "Georama: Jurak Mall opens";
+        case 12770: return "Monster transformation";
+        case 12800: return "Georama: Jurak tells his story";
+        case 12830: return "Leaving for Balance Valley";
+        case 12850: return "Georama completion reward";
+        case 12900: return "Himarra gives a Sun Drop";
+        case 13000: return "Arriving at Balance Valley";
+        case 13020: return "Exploring Balance Valley";
+        case 13040: return "Lin is in danger";
+        case 13050: return "Fetching the doctor";
+        case 13060: return "The doctor arrives";
+        case 13070: return "Memory: Mother's care";
+        case 13080: return "An empty Barga's Valley";
+        case 13120: return "Trouble in Barga's Valley";
+        case 13140: return "Learning Spheda";
+        case 13150: return "Monica sinks the shot";
+        case 13160: return "Max sinks the shot";
+        case 13170: return "Saving the nest: Wind Flower";
+        case 13200: return "Meeting Lao Chao";
+        case 13240: return "Lao Chao cooks";
+        case 13280: return "Returning to Lin's house";
+        case 13300: return "Lin recovers";
+        case 13320: return "Arriving at Yorda's Tree";
+        case 13360: return "Lin and the Memo Eater";
+        case 13400: return "Defeating the Memo Eater";
+        case 13440: return "Mayor Need's fishing contest";
+        case 13480: return "First visit to the lighthouse";
+        case 13520: return "Using the Starlight Hourglass";
+        case 13560: return "Gaspard retreats; farewell to Crest";
+        case 13600: return "Leaving Balance Valley";
+        case 13640: return "Georama: Lao Chao's Bistro";
+        case 13680: return "Georama: Starlight Temple shop";
+        case 13720: return "Georama: Sage Crest returns";
+        case 13760: return "Georama completion reward";
+        case 14000: return "Arriving at Veniccio";
+        case 14020: return "Seeing the sea for the first time";
+        case 14040: return "Meeting Pau and Shingala";
+        case 14060: return "Memory: What is the sea like?";
+        case 14080: return "Shingala under mind control";
+        case 14100: return "Reaching Shingala without the item";
+        case 14120: return "Meeting Osmond after event 408";
+        case 14140: return "Finding Osmond asleep";
+        case 14160: return "Challenging Shingala";
+        case 14200: return "Shingala regains his senses";
+        case 14240: return "Mayor Need opens Finny Frenzy";
+        case 14280: return "Meeting Dr. Dell";
+        case 14320: return "Arriving at Shigura Village";
+        case 14340: return "Speaking with the elder";
+        case 14360: return "Visiting without the translator";
+        case 14380: return "Shingala returns; village attacked";
+        case 14400: return "Dr. Jaming controls the dragons";
+        case 14440: return "Farewell to Shingala";
+        case 14480: return "Building a time-traveling train";
+        case 14520: return "Leaving for Mount Gundor";
+        case 14560: return "Georama: Osmond's lab returns";
+        case 14600: return "Georama: The doctor returns";
+        case 14640: return "Georama: Central Lab returns";
+        case 14680: return "Georama completion reward";
+        case 15000: return "Heim Rada under fire";
+        case 15040: return "The warship overhead";
+        case 15080: return "The foreman's time bomb";
+        case 15120: return "First visit to the crater";
+        case 15160: return "Setting the bomb; warship appears";
+        case 15200: return "The warship falls; where is Monica?";
+        case 15220: return "The red Atlamillia glows blue";
+        case 15230: return "Traveling back with the red stone";
+        case 15240: return "Meeting the rebel leader";
+        case 15260: return "The lava river parts";
+        case 15280: return "The final fight with Gaspard";
+        case 15320: return "Gaspard's confession";
+        case 15360: return "Gaspard's final memory";
+        case 15400: return "The rebels counterattack";
+        case 15480: return "Georama: The workshop returns";
+        case 15520: return "Georama: Operations room";
+        case 15560: return "Georama: Paznos is complete";
+        case 15600: return "Georama reward: Father's sword";
+        case 16000: return "Ixion departs for the future";
+        case 16040: return "Arriving at Moon Flower Palace";
+        case 16080: return "Meeting Griffon at the palace";
+        case 16100: return "Griffon's explanation";
+        case 16120: return "The stones are stolen; palace rises";
+        case 16160: return "Returning for Elena's orders";
+        case 16240: return "Finding the Earth Gem";
+        case 16280: return "Finding the Wind Gem";
+        case 16320: return "Finding the Water Gem";
+        case 16360: return "Finding the Fire Gem";
+        case 16400: return "The stones activate the Chrono Union";
+        case 16480: return "Returning to the palace";
+        case 17000: return "Alexandra's vision: Georama";
+        case 17020: return "The painting in the hall";
+        case 17040: return "Memories of the garden";
+        case 17080: return "Memory: Picking flowers";
+        case 17120: return "Sun Chamber: The master's name";
+        case 17160: return "Griffon appears";
+        case 17200: return "Battle memory 1";
+        case 17240: return "Battle memory 2";
+        case 17280: return "Sirus remembers; Dark Element appears";
+        case 17320: return "Ending 1: Rebirth of the star";
+        case 17360: return "Ending 2: Farewell";
+        case 17440: return "Georama: The flower bed returns";
+        case 17480: return "Georama: The garden is complete";
+        case 18000: return "Mayor Need plans a railway expansion";
+        case 18040: return "Monica returns";
+        case 18080: return "Metal Flotsam appears";
+        case 18120: return "Defeating Metal Flotsam";
+        case 18160: return "The Dark Genie appears";
+        case 18200: return "Defeating the Dark Genie";
+        case 18240: return "Bonus ending: A new era";
+        case 21010: return "Battle: Linda";
+        case 21020: return "Battle: Halloween";
+        case 22010: return "Battle: Flotsam (Minigame)";
+        case 22020: return "Battle: King Mardan(Fishing)";
+        case 22030: return "Battle: Butterfly";
+        case 23010: return "Battle: Boss Spheda";
+        case 23020: return "Battle: Memo Eater";
+        case 23030: return "Battle: Gaspard and Fire";
+        case 24010: return "Battle: Puppet Shigura";
+        case 24020: return "Battle: Jaming and Shingala";
+        case 25010: return "Battle: Death Ark";
+        case 25020: return "Battle: Gaspard 2";
+        case 25030: return "Battle: Monster Gaspard";
+        case 26010: return "Battle: Trentos";
+        case 26020: return "Battle: Lapis Garter";
+        case 26030: return "Battle: Sea Dragon";
+        case 26040: return "Battle: Inferno";
+        case 26050: return "Battle: Sirus";
+        case 27010: return "Battle: Emperor Griffon 1-3";
+        case 27020: return "Battle: Dream Spiral 1";
+        case 27030: return "Battle: Dream Spiral 2";
+        case 27040: return "Battle: Dream Spiral 3";
+        case 27050: return "Battle: Dream Spiral 4";
+        case 27060: return "Battle: Dream Spiral 5";
+        case 27070: return "Battle: Dark Element";
+        case 28010: return "Battle: Metal Flotsam";
+        case 28020: return "Battle: Dark Genie";
+        default: return entry.detail;
+    }
+}
+} // namespace
+
 int EventViewLoop() {
     const auto entries = dc2::debug::EventViewEntries();
     if (entries.empty()) {
@@ -839,7 +1034,7 @@ int EventViewLoop() {
 
         if (info->name != nullptr) {
             dc2::text::AppendFormatted(text, "%s%s   %s\n", marker.text[index == top_event + sel_event],
-                                       info->name, info->detail);
+                                       info->name, EnglishEventCaption(*info));
         }
     }
 

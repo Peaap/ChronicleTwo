@@ -1,9 +1,11 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <fstream>
 #include <memory>
 
 #include "../menu_mouse_item.hpp"
+#include "../menu_world.hpp"
 #include "gamepad.hpp"
 #include "mainloop.hpp"
 #include "menuaqua.hpp"
@@ -15,7 +17,9 @@
 #include "mglib.hpp"
 #include "platform/clock.hpp"
 #include "platform/input.hpp"
+#include "platform_fixture.hpp"
 #include "savedata.hpp"
+#include "ui/menu_layout.hpp"
 
 extern CSaveData *PortActiveSaveData asm("MainLoop_ActiveSaveData");
 
@@ -259,6 +263,78 @@ TEST_F(ItemMouse, HoverUpdatesRetailGridSelectionWithoutPressingAnything) {
     EXPECT_TRUE(keys.CheckKeyInput());
     EXPECT_EQ(GamePad__2.GetPadDown(), 0);
 }
+
+#ifdef KZ_PORT_RASTER_ONLY
+TEST_F(ItemMouse, LayoutMovesBagMouseAndDpadFocusAndEquipmentSlotsTogether) {
+    const auto path = std::filesystem::temp_directory_path() /
+                      ("dc2_item_layout_" + std::to_string(dc::test::ProcessId()) + ".json");
+    std::ofstream(path) << R"({"version":1,"screens":{
+        "item":{"children":[{"id":"bag","left":166,"top":64}]},
+        "equipment":{"children":[{"id":"panel","left":12,"top":8},{"id":"preview","left":45,"top":10}]}
+    }})";
+    const bool loaded = dc2::ui::LoadMenuLayout(path);
+    std::filesystem::remove(path);
+    struct Restore {
+        s8 manner = MenuItemBrdCalcManner;
+        ~Restore() {
+            MenuItemBrdCalcManner = manner;
+            dc2::ui::ResetMenuLayout();
+        }
+    } restore;
+    ASSERT_TRUE(loaded);
+    forms.form = &board;
+    forms.form_num = 1;
+    board.name = const_cast<char *>("itembrd");
+    board.draw_flag = board.active = true;
+    board.action_no = -1;
+    board.mtype = MENUFORM_MTYPE_N;
+    MenuItemBrdCalcManner = MENU_ITEM_BRD_CALC_JUMP;
+    Func_MenuItemBrdPosStep(0);
+
+    EXPECT_EQ(ItemBoardClip(&board).x, 182);
+    EXPECT_EQ(ItemBoardClip(&board).y, 84);
+    EXPECT_EQ(PanelAt(202, 115), (Target{ITEM_MENU_PANEL_BAG, 0}));
+    keys.key_arg->type = MENU_INPUTKEY_TYPE_GLID;
+    keys.key_arg->step[3] = 1;
+    keys.CheckMoveSelect(MENU_SELECT_KEY_RIGHT);
+    ASSERT_EQ(keys.cursor, 1);
+    int icon[2]{};
+    forms.GetPosMenuItemOnItemBrd(icon, keys.cursor, 1);
+    EXPECT_EQ(icon[0], 226);
+    EXPECT_EQ(icon[1], 94);
+    EXPECT_EQ(PanelAt(icon[0] + 16, icon[1] + 21), (Target{ITEM_MENU_PANEL_BAG, 1}));
+    EXPECT_EQ(PanelAt(72, 439), (Target{ITEM_MENU_PANEL_EQUIPMENT, 0}));
+    EXPECT_EQ(FormPoint(&character, "wep0").x, 42);
+    EXPECT_EQ(FormPoint(&character, "wep0").y, 408);
+    EXPECT_EQ(PanelAt(108, 220), (Target{ITEM_MENU_PANEL_CHARA, 0}));
+    EXPECT_EQ(PanelAt(90, 220), miss);
+
+    // The board's authored position can still animate independently.
+    board.x += 10;
+    Func_MenuItemBrdPosStep(0);
+    forms.GetPosMenuItemOnItemBrd(icon, 1, 1);
+    EXPECT_EQ(icon[0], 236);
+    EXPECT_EQ(ItemBoardClip(&board).x, 192);
+
+    // The same mod can swap the siblings using normal Yoga flow. The bag's
+    // rendered side, controller focus and mouse region must all follow it.
+    std::ofstream(path) << R"({"version":1,"screens":{"item":{"direction":"row","children":[
+        {"id":"bag","width":270,"marginTop":24},{"screen":"equipment","id":"panel","width":226}
+    ]}}})";
+    const bool swapped = dc2::ui::LoadMenuLayout(path);
+    std::filesystem::remove(path);
+    ASSERT_TRUE(swapped);
+    board.x = 226;
+    Func_MenuItemBrdPosStep(0);
+    EXPECT_EQ(menuworld::ItemPanelSide(board, 224), -1);
+    EXPECT_EQ(menuworld::ItemPanelSide(character, 224), 1);
+    EXPECT_TRUE(menuworld::ItemLensOnRight());
+    forms.GetPosMenuItemOnItemBrd(icon, 0, 1);
+    EXPECT_EQ(icon[0], 20);
+    EXPECT_EQ(PanelAt(36, 75), (Target{ITEM_MENU_PANEL_BAG, 0}));
+    EXPECT_EQ(PanelAt(318, 420), (Target{ITEM_MENU_PANEL_EQUIPMENT, 0}));
+}
+#endif
 
 TEST_F(ItemMouse, AllActiveAndEquippedSlotsUseTheirDrawnIconPositions) {
     Tick(-196, -1); // First slot centre (66,74).

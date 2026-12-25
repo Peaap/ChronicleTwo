@@ -13,6 +13,9 @@ void FirstPersonShiftSavedEye(float *saved, const float *before, const float *af
 bool TownFirstPersonOwns(CScene *scene, CPadControl *pad);
 bool DungeonFirstPersonOwns(CCameraControl *camera);
 bool FirstPersonLookOwns();
+#ifdef KZ_PORT_RASTER_ONLY
+InputMovementStick PortMovementStick();
+#endif
 bool TownFirstPersonWalk(CScene *scene, CPadControl *pad);
 void DungeonFirstPersonWalk(CCameraControl &camera);
 

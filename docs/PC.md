@@ -6,6 +6,27 @@ The port runs the retail main loop on the shared renderer and mixer, reading ext
 
 The PC controls include keyboard menu navigation, mouse menus and item drag/drop, town, dungeon and Georama mouse camera control, optional wheel zoom, a PC settings page, JSON save files and Georama towns without a part limit. The message font draws the game's own letters as outlines at any resolution. Presentation can interpolate between logic frames independently of the display rate. Ordinary boots leave debug controls disabled; `game.debug_mode=true` or `--jump` enables them explicitly.
 
+## Game menu layouts in the pre-ray-tracing build
+
+The executable reads `ui/game-menus.json` beside the game. To keep a separate layout mod across builds, set `DC2_MENU_LAYOUT` to the absolute path of your JSON file before launch. The game reads the file on first menu use. Restart to pick up edits.
+
+This example moves the Item bag sixty menu units to the left. Widgets omitted from a mod use the game's original placement.
+
+```json
+{
+  "version": 1,
+  "screens": {
+    "item": {
+      "children": [{ "id": "bag", "left": 166, "top": 24 }]
+    }
+  }
+}
+```
+
+The shipped file lists the supported screen and widget IDs. Each screen describes a Yoga tree. Use `direction` (`row` or `column`), `children`, `gap`, `padding`, `marginTop`, `width`, `height`, and `grow` to arrange widgets in flow. Use `left`, `right`, `top`, or `bottom` for absolute placement inside a parent. A child can specify `screen` to place a related panel in the same tree, as the stock Item layout does with Equipment. Sizes reserve space in the layout. The native widgets draw their original artwork and slot grids at the calculated origins. Coordinates use the original page's logical units before display scaling. Invalid files produce a diagnostic and the game can start with its built-in positions.
+
+The pre-RT build uses one continuous background painting for the main/Item frame, Character, Make, Options and Help. `ui/menu-backdrop.json` gives the source rectangle for each view in pixels of `ui/menu-backdrop.png`. Options and Help use the same part of the painting. The transparent circles reveal the scene or portraits behind the page. [Original menu artwork and alignment reference](https://github.com/TheMoonPeople/ChronicleTwo/issues/227).
+
 ## Building and running
 
 ### Linux
@@ -722,7 +743,7 @@ Writes are atomic: the file is written as `config.json.tmp` and renamed over `co
 | `video.width` | int | 0 | 0 or more | window width; 0 is the monitor's |
 | `video.height` | int | 0 | 0 or more | window height; 0 is the monitor's |
 | `video.fullscreen` | bool | false | | fullscreen |
-| `video.aspect` | string | auto | auto, 4:3 | `auto` fills the window; `4:3` letterboxes |
+| `video.aspect` | string | auto | auto, 4:3 | Widescreen fills the display. The HUD design reference is 1920×1080. The optional 4:3 setting applies letterboxing. |
 | `video.ui_scale` | number | 1 | 0.25 to 4 | 2D UI scale |
 | `video.show_fps` | bool | true | | FPS counter (windowed runs; `--show-fps` forces it headless) |
 | `video.fps_detail` | string | all | fps, ticks, all | FPS counter text |
@@ -732,7 +753,7 @@ Writes are atomic: the file is written as `config.json.tmp` and renamed over `co
 | `audio.dualsense_speaker` | bool | true | | plays the Ridepod's voice lines, the treasure chests' opening and the menus' sound effects on a DualSense speaker; see "Controller speaker" |
 | `audio.controller_volume` | number | 1 | 0 to 2 | controller speaker gain, applied after `audio.master_volume` |
 | `input.mouse_sensitivity` | number | 0.1 | above 0 | mouse look speed |
-| `input.stick_sensitivity` | number | 1.33 | above 0 | stick look speed |
+| `input.stick_sensitivity` | number | 1.33 | above 0 | stick sensitivity for look and legacy pad input. Pre-RT character movement uses the full stick travel with a fixed 15% radial dead zone and linear response. |
 | `input.stick_invert_x` | bool | false | | invert the stick's X axis |
 | `input.stick_invert_y` | bool | false | | invert the stick's Y axis |
 | `input.gyro` | string | held | off, always, first_person, held | gyro aiming mode |

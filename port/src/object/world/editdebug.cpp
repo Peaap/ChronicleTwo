@@ -150,16 +150,16 @@ static int *SelData[EDIT_DEBUG_PAGE_COUNT][8] = {
  * Labels displayed for each debug-menu row.
  */
 static char *SelText[EDIT_DEBUG_PAGE_COUNT][8] = {
-    {"Debug Camera    ", "RunEvent        ", "Georama Debug   ", "CharaMove       ", "SubGame         ", "ParamOff        ", "InventDebug     ", nullptr},
-    {"All Clear       ", "Save File       ", "Load File       ", "Con ",             "Map Flag  ",       nullptr,            nullptr,            nullptr},
-    {"Map Jump        ", "Load Gyorace    ", nullptr,            nullptr,            nullptr,            nullptr,            nullptr,            nullptr},
+    {"Debug Camera    ", "Run Event        ", "Georama Debug   ", "Player Movement  ", "Minigame         ", "Hide Parameters  ", "Invention Debug  ", nullptr},
+    {"Clear All        ", "Save File       ", "Load File       ", "Condition        ",             "Map Flag  ",       nullptr,            nullptr,            nullptr},
+    {"Map Jump        ", "Load Finny Frenzy", nullptr,            nullptr,            nullptr,            nullptr,            nullptr,            nullptr},
 };
 
 /**
  * Help text displayed for each debug-menu row.
  */
 static char *SelHelp[EDIT_DEBUG_PAGE_COUNT][8] = {
-    {"", "\x81\x9B:run \x81\xA2:reload", "", "1:sp up 2:col off", "", "", "",      nullptr},
+    {"", "Circle: run  Triangle: reload", "", "1: Faster   2: No collision", "", "", "",      nullptr},
     {"", "",                             "", "",                  "", "", nullptr, nullptr},
     {"", "",                             "", "",                  "", "", nullptr, nullptr},
 };

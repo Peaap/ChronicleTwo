@@ -13,6 +13,8 @@
 #include "dng_effect.hpp"
 #include "dng_main.hpp"
 #include "dng_status.hpp"
+#include "object/dun/dng_hud_layout.hpp"
+#include "ui/hud_anchor.hpp"
 #include "effscript.hpp"
 #include "event.hpp"
 #include "event_func.hpp"
@@ -274,15 +276,12 @@ void DrawMainUnitStatusBord(float rate) {
     CActionChara     *character = {};
     CBattleCharaInfo *info = {};
     CGameDataUsed    *active_items = {};
-    int               weapon_x = {};
-    int               second_weapon_x = {};
     int               hp_max = {};
     int               hp_now = {};
     int               whp[2];
     int               second_whp[2];
     int               weapon_abs[2];
     int               second_abs[2];
-    int               second_weapon_y = {};
     int               event_running = {};
     float             hp_rate = {};
     float             whp_rate[2];
@@ -311,18 +310,12 @@ void DrawMainUnitStatusBord(float rate) {
     color.g = 0x80;
     color.b = 0x80;
     color.a = 0x80;
-    int weapon_y = static_cast<int>(80.0f * rate) - 72;
-    int hp_y = weapon_y;
-    weapon_x = 280;
-    second_weapon_x = 580 - static_cast<int>(300.0f * rate);
-    second_weapon_y = 8;
-
-    if (SubGameRunning() != 0) {
-        weapon_y = -72;
-        weapon_x = 280;
-        second_weapon_x = 580;
-        second_weapon_y = 8;
-    }
+    const auto board = dc2::ui::HumanHud(rate, SubGameRunning() != 0);
+    const auto &hp = board.health;
+    const auto &items = board.items;
+    const int weapon_x = board.primary.x;
+    const int weapon_y = board.primary.y;
+    const auto &second = board.secondary;
 
     event_running = false;
     character = static_cast<CActionChara *>(DngMainScene->GetCharacter(0));
@@ -361,22 +354,22 @@ void DrawMainUnitStatusBord(float rate) {
     sprite.Bilinear(0);
     sprite.Texture(TEX_SystenFrame);
     sprite.Color(0x80, 0x80, 0x80, 0x80);
-    sprite.SetIRect(24, hp_y, 203, 21, 0, 0x8C);
-    DrawStatusSeparator(sprite, 212, hp_y + 14);
-    sprite.SetIRect(48, hp_y + 18, 149, 47, 0xEC, 0);
+    sprite.SetIRect(hp.x, hp.y, hp.w, hp.h, 0, 0x8C);
+    DrawStatusSeparator(sprite, hp.x + 188, hp.y + 14);
+    sprite.SetIRect(items.x, items.y, items.w, items.h, 0xEC, 0);
     active_items = info->GetActiveItemInfo(0);
     sprite.Texture(TEX_DummyIcon1);
 
     if (active_items[0].GetNum() > 0) {
-        sprite.SetIStretch(54, hp_y + 20, 28, 35, 0, 0, 31, 31);
+        sprite.SetIStretch(items.x + 6, items.y + 2, 28, 35, 0, 0, 31, 31);
     }
 
     if (active_items[1].GetNum() > 0) {
-        sprite.SetIStretch(96, hp_y + 20, 28, 35, 32, 0, 31, 31);
+        sprite.SetIStretch(items.x + 48, items.y + 2, 28, 35, 32, 0, 31, 31);
     }
 
     if (active_items[2].GetNum() > 0) {
-        sprite.SetIStretch(138, hp_y + 20, 28, 35, 0, 32, 31, 31);
+        sprite.SetIStretch(items.x + 90, items.y + 2, 28, 35, 0, 32, 31, 31);
     }
 
     sprite.End();
@@ -395,49 +388,43 @@ void DrawMainUnitStatusBord(float rate) {
         }
     }
 
-    DrawActiveItemCursor(DngStatus.active_item * 42 + 68, hp_y + 38, DngStatus.cursor_fade);
+    DrawActiveItemCursor(items.x + 20 + DngStatus.active_item * 42, items.y + 20, DngStatus.cursor_fade);
 
     for (index = 0, item_x = 0; index < 3; index++, active_items++, item_x += 41) {
         if (active_items->GetNum() > 1) {
-            PrintV(item_x + 64, hp_y + 45, active_items->GetNum(), TEX_SystenFrame, mgRect<int>(0, 0xE8, 12, 12), 2, true, 10, nullptr);
+            PrintV(items.x + 16 + item_x, items.y + 27, active_items->GetNum(), TEX_SystenFrame, mgRect<int>(0, 0xE8, 12, 12), 2, true, 10, nullptr);
         }
     }
 
-    charge_max = info->GetMagicSwordCounterMax();
-    element = info->GetMagicSwordElem();
-    charge_now = info->GetMagicSwordCounterNow();
-    int charge_position[7][2] = {
-        {270, 18},
-        {266, 33},
-        {270, 48},
-        {281, 59},
-        {296, 63},
-        {311, 59},
-        {322, 48}
-    };
-    int charge_glyph[4][2] = {
-        {218, 206},
-        {228, 206},
-        {218, 216},
-        {228, 216}
-    };
+    {
+        const gfx::UiAnchorScope weapon_anchor(dc2::ui::HudAnchor(dc2::ui::Anchor::TopRight, true));
+        charge_max = info->GetMagicSwordCounterMax();
+        element = info->GetMagicSwordElem();
+        charge_now = info->GetMagicSwordCounterNow();
+        int charge_glyph[4][2] = {
+            {218, 206},
+            {228, 206},
+            {218, 216},
+            {228, 216}
+        };
 
-    sprite.Initialize(nullptr, nullptr);
-    sprite.Preset2D();
-    sprite.Begin(MG_PRIM_SPRITE);
-    sprite.Texture(TEX_SystenFrame);
-    sprite.Color(0x80, 0x80, 0x80, static_cast<int>(128.0f * rate));
+        sprite.Initialize(nullptr, nullptr);
+        sprite.Preset2D();
+        sprite.Begin(MG_PRIM_SPRITE);
+        sprite.Texture(TEX_SystenFrame);
+        sprite.Color(0x80, 0x80, 0x80, static_cast<int>(128.0f * rate));
 
-    for (int i = 0; i < charge_max; i++) {
-        if (i < charge_now) {
-            sprite.SetIRect(charge_position[i][0], charge_position[i][1], 10, 10,
-                            charge_glyph[element][0], charge_glyph[element][1]);
-        } else {
-            sprite.SetIRect(charge_position[i][0], charge_position[i][1], 10, 10, 0xD0, 0xD8);
+        for (int i = 0; i < std::min(charge_max, 7); i++) {
+            if (i < charge_now) {
+                sprite.SetIRect(board.charges.x + 12 * i, board.charges.y, 10, 10,
+                                charge_glyph[element][0], charge_glyph[element][1]);
+            } else {
+                sprite.SetIRect(board.charges.x + 12 * i, board.charges.y, 10, 10, 0xD0, 0xD8);
+            }
         }
-    }
 
-    sprite.End();
+        sprite.End();
+    }
     status_attr = info->GetAttr();
     int status_mask[7] = {CHARA_STATUS_POISON, CHARA_STATUS_SLOW, CHARA_STATUS_STOP, CHARA_STATUS_CURSE, CHARA_STATUS_POWER, CHARA_STATUS_STONE, CHARA_STATUS_DRY};
     s16 status_glyph[7][2] = {
@@ -451,7 +438,7 @@ void DrawMainUnitStatusBord(float rate) {
     };
 
     if (status_attr != 0) {
-        status_x = 24;
+        status_x = board.status.x;
         sprite.Initialize(nullptr, nullptr);
         sprite.Preset2D();
         sprite.Begin(MG_PRIM_SPRITE);
@@ -460,7 +447,7 @@ void DrawMainUnitStatusBord(float rate) {
 
         for (int i = 0; i < 7; i++) {
             if (status_attr & status_mask[i]) {
-                sprite.SetIRect(status_x, 74, 24, 24, status_glyph[i][0], status_glyph[i][1]);
+                sprite.SetIRect(status_x, board.status.y, 24, 24, status_glyph[i][0], status_glyph[i][1]);
                 status_x += 26;
             }
         }
@@ -487,30 +474,31 @@ void DrawMainUnitStatusBord(float rate) {
     sprite.Color(red, green, blue, 0x80);
 
     if (hp_now > 0) {
-        top_right = width + 45;
+        top_right = width + hp.x + 21;
         bottom_right = top_right;
 
-        if (top_right < 50) {
-            top_right = 50;
+        if (top_right < hp.x + 26) {
+            top_right = hp.x + 26;
         }
 
-        if (bottom_right > 211) {
-            bottom_right = 211;
+        if (bottom_right > hp.x + 187) {
+            bottom_right = hp.x + 187;
         }
 
         sprite.TextureCrd(0x46, 0xA2);
-        sprite.Vertex(50, hp_y + 6, 0);
+        sprite.Vertex(hp.x + 26, hp.y + 6, 0);
         sprite.TextureCrd(0x4E, 0xA2);
-        sprite.Vertex(top_right, hp_y + 6, 0);
+        sprite.Vertex(top_right, hp.y + 6, 0);
         sprite.TextureCrd(0x46, 0xA7);
-        sprite.Vertex(45, hp_y + 11, 0);
+        sprite.Vertex(hp.x + 21, hp.y + 11, 0);
         sprite.TextureCrd(0x4E, 0xA7);
-        sprite.Vertex(bottom_right, hp_y + 11, 0);
+        sprite.Vertex(bottom_right, hp.y + 11, 0);
     }
 
     sprite.End();
-    PrintV(161, hp_y + 14, hp_now, TEX_SystenFrame, mgRect<int>(0, 0xE8, 12, 12), 5, true, 10, nullptr);
-    PrintV(221, hp_y + 14, hp_max, TEX_SystenFrame, mgRect<int>(0, 0xE8, 12, 12), 5, false, 10, nullptr);
+    PrintV(hp.x + 137, hp.y + 14, hp_now, TEX_SystenFrame, mgRect<int>(0, 0xE8, 12, 12), 5, true, 10, nullptr);
+    PrintV(hp.x + 197, hp.y + 14, hp_max, TEX_SystenFrame, mgRect<int>(0, 0xE8, 12, 12), 5, false, 10, nullptr);
+    const gfx::UiAnchorScope weapon_anchor(dc2::ui::HudAnchor(dc2::ui::Anchor::TopRight, true));
     weapon_no = info->equip[0].item_no;
     second_weapon_no = info->equip[1].item_no;
 
@@ -538,7 +526,7 @@ void DrawMainUnitStatusBord(float rate) {
     sprite.Preset2D();
     sprite.Begin(MG_PRIM_SPRITE);
     sprite.Color(color.r, color.g, color.b, color.a);
-    sprite.SetIRect(weapon_x, weapon_y, 148, 50, 0xEC, 0x2E);
+    sprite.SetIRect(weapon_x, weapon_y, board.primary.w, board.primary.h, 0xEC, 0x2E);
     DrawStatusSeparator(sprite, weapon_x + 64, weapon_y + 19);
 
     if (weapon_no > 0) {
@@ -610,53 +598,53 @@ void DrawMainUnitStatusBord(float rate) {
     sprite.Preset2D();
     sprite.Begin(MG_PRIM_SPRITE);
     sprite.Color(color.r, color.g, color.b, color.a);
-    sprite.SetIRect(second_weapon_x + 58, second_weapon_y + 9, 148, 50, 0xEC, 0x60);
-    DrawStatusSeparator(sprite, second_weapon_x + 129, second_weapon_y + 28);
+    sprite.SetIRect(second.x, second.y, second.w, second.h, 0xEC, 0x60);
+    DrawStatusSeparator(sprite, second.x + 71, second.y + 19);
 
     if (second_weapon_no > 0) {
         sprite.Texture(TEX_DummyIcon2);
-        sprite.SetIStretch(second_weapon_x + 170, second_weapon_y + 10, 28, 35, 32, 0, 31, 31);
+        sprite.SetIStretch(second.x + 112, second.y + 1, 28, 35, 32, 0, 31, 31);
         sprite.Texture(TEX_SystenFrame);
 
         if (second_whp[0] <= 0) {
-            sprite.SetIRect(second_weapon_x + 186, weapon_y + 28, 14, 16, 0x50, 0xBA);
+            sprite.SetIRect(second.x + 128, second.y + 19, 14, 16, 0x50, 0xBA);
         }
     }
 
     sprite.End();
     width = static_cast<int>(95.0f * whp_rate[1]);
-    gauge_left = second_weapon_x + 74;
+    gauge_left = second.x + 16;
     gauge_right = gauge_left + width;
     sprite.Preset2D();
     sprite.Begin(MG_PRIM_TRIANGLE_STRIP);
     sprite.TextureCrd(0x46, 0xB2);
-    sprite.Vertex(gauge_left, second_weapon_y + 47, 0);
+    sprite.Vertex(gauge_left, second.y + 38, 0);
     sprite.TextureCrd(0x4E, 0xB2);
-    sprite.Vertex(gauge_right, second_weapon_y + 47, 0);
+    sprite.Vertex(gauge_right, second.y + 38, 0);
     sprite.TextureCrd(0x46, 0xB6);
-    sprite.Vertex(gauge_left, second_weapon_y + 51, 0);
+    sprite.Vertex(gauge_left, second.y + 42, 0);
     sprite.TextureCrd(0x4E, 0xB6);
-    sprite.Vertex(gauge_right, second_weapon_y + 51, 0);
+    sprite.Vertex(gauge_right, second.y + 42, 0);
     sprite.End();
     info->GetNowAbs(1, second_abs);
     width = static_cast<int>(95.0f * (static_cast<float>(second_abs[0]) / static_cast<float>(second_abs[1])));
-    gauge_left = second_weapon_x + 76;
+    gauge_left = second.x + 18;
     gauge_right = gauge_left + width;
     sprite.Initialize(nullptr, nullptr);
     sprite.Preset2D();
     sprite.Begin(MG_PRIM_TRIANGLE_STRIP);
     sprite.TextureCrd(0x46, 0xB6);
-    sprite.Vertex(gauge_left, second_weapon_y + 52, 0);
+    sprite.Vertex(gauge_left, second.y + 43, 0);
     sprite.TextureCrd(0x4E, 0xB6);
-    sprite.Vertex(gauge_right, second_weapon_y + 52, 0);
+    sprite.Vertex(gauge_right, second.y + 43, 0);
     sprite.TextureCrd(0x46, 0xBA);
-    sprite.Vertex(gauge_left, second_weapon_y + 55, 0);
+    sprite.Vertex(gauge_left, second.y + 46, 0);
     sprite.TextureCrd(0x4E, 0xBA);
-    sprite.Vertex(gauge_right, second_weapon_y + 55, 0);
+    sprite.Vertex(gauge_right, second.y + 46, 0);
     sprite.End();
-    number_x = second_weapon_x + 142;
-    PrintV(number_x - 61, second_weapon_y + 28, second_whp[0], TEX_SystenFrame, mgRect<int>(0, 0xE8, 12, 12), 5, true, 10, &color);
-    PrintV(number_x - 4, second_weapon_y + 28, second_whp[1], TEX_SystenFrame, mgRect<int>(0, 0xE8, 12, 12), 5, false, 10, &color);
+    number_x = second.x + 84;
+    PrintV(number_x - 61, second.y + 19, second_whp[0], TEX_SystenFrame, mgRect<int>(0, 0xE8, 12, 12), 5, true, 10, &color);
+    PrintV(number_x - 4, second.y + 19, second_whp[1], TEX_SystenFrame, mgRect<int>(0, 0xE8, 12, 12), 5, false, 10, &color);
 
     if (rate < 1.0f || SubGameRunning() != 0) {
         return;
@@ -687,10 +675,7 @@ void DrawMainUnitStatusBord(float rate) {
 }
 
 void DrawRoboUnitStatusBord(float rate) {
-    // Fuel stays at the left edge, EXP stays near center, and the weapon
-    // gauge follows the right edge. Keep their primitives in separate batches.
-    const gfx::UiAnchorScope panels({.left_until = 219.0f, .right_from = 319.0f,
-                                    .top_until = INFINITY, .bottom_from = -INFINITY, .scissor = true});
+    const gfx::UiAnchorScope cluster(dc2::ui::HudAnchor(dc2::ui::Anchor::TopLeft, true));
     int               color[4];
     CBattleCharaInfo *info = {};
     int               hp_max = {};
@@ -709,13 +694,16 @@ void DrawRoboUnitStatusBord(float rate) {
     color[1] = 0x80;
     color[2] = 0x80;
     color[3] = 0x80;
-    int y = static_cast<int>(80.0f * rate) - 72;
+    const auto board = dc2::ui::RidepodHud(rate);
+    const auto &fuel = board.fuel;
+    const auto &arm = board.arm;
+    const auto &exp = board.experience;
     info = GetBattleCharaInfo();
     hp_max = info->GetMaxHp_i();
     hp_now = info->GetNowHp_i();
     info->GetNowWhp(0, whp);
-    hp_rate[0] = static_cast<float>(hp_now) / static_cast<float>(hp_max);
-    whp_rate = static_cast<float>(whp[0]) / static_cast<float>(whp[1]);
+    hp_rate[0] = hp_max > 0 ? std::clamp(static_cast<float>(hp_now) / hp_max, 0.0f, 1.0f) : 0.0f;
+    whp_rate = whp[1] > 0 ? std::clamp(static_cast<float>(whp[0]) / whp[1], 0.0f, 1.0f) : 0.0f;
 
     if (!init_1223) {
         palanim_1222 = 0.0f;
@@ -758,65 +746,65 @@ void DrawRoboUnitStatusBord(float rate) {
     sprite.Bilinear(0);
     sprite.Texture(TEX_SystenFrame);
     sprite.Color(0x80, 0x80, 0x80, 0x80);
-    sprite.SetIRect(186, y + 8, 42, 22, 0xC0, 0);
-    sprite.SetIRect(16, y, 192, 42, 0, 0);
-    DrawStatusSeparator(sprite, 106, y + 20);
+    sprite.SetIRect(fuel.x + 170, fuel.y + 8, 42, 22, 0xC0, 0);
+    sprite.SetIRect(fuel.x, fuel.y, 192, fuel.h, 0, 0);
+    DrawStatusSeparator(sprite, fuel.x + 90, fuel.y + 20);
     sprite.Texture(TEX_DummyIcon2);
     sprite.Color(0x80, 0x80, 0x80, 0x80);
-    sprite.SetIStretch(22, y + 6, 28, 35, 0, 0, 31, 31);
+    sprite.SetIStretch(fuel.x + 6, fuel.y + 6, 28, 35, 0, 0, 31, 31);
     sprite.End();
 
     sprite.Begin(MG_PRIM_SPRITE);
     sprite.Texture(TEX_SystenFrame);
     sprite.Color(0x80, 0x80, 0x80, 0x80);
-    sprite.SetIRect(219, y, 96, 46, 0x120, 0x92);
+    sprite.SetIRect(exp.x, exp.y, exp.w, exp.h, 0x120, 0x92);
     sprite.End();
 
     sprite.Begin(MG_PRIM_SPRITE);
     sprite.Texture(TEX_SystenFrame);
     sprite.Color(color[0], color[1], color[2], 0x80);
-    sprite.SetIRect(320, y, 176, 40, 0, 0x2A);
-    DrawStatusSeparator(sprite, 420, y + 18);
+    sprite.SetIRect(arm.x, arm.y, arm.w, 40, 0, 0x2A);
+    DrawStatusSeparator(sprite, arm.x + 100, arm.y + 18);
     sprite.Texture(TEX_DummyIcon2);
     sprite.Color(color[0], color[1], color[2], 0x80);
-    sprite.SetIStretch(460, y + 6, 28, 35, 32, 0, 31, 31);
+    sprite.SetIStretch(arm.x + 140, arm.y + 6, 28, 35, 32, 0, 31, 31);
     sprite.End();
     sprite.Initialize(nullptr, nullptr);
     sprite.Preset2D();
     sprite.Begin(MG_PRIM_TRIANGLE_STRIP);
     sprite.Texture(TEX_SystenFrame);
     sprite.Color(0x80, 0x80, 0x80, 0x80);
-    top_right = (width = static_cast<int>(141.0f * hp_rate[0])) + 58;
+    top_right = (width = static_cast<int>(141.0f * hp_rate[0])) + fuel.x + 42;
     bottom_right = top_right;
-    int limit = 196;
+    int limit = fuel.x + 180;
 
     if (bottom_right > limit) {
         bottom_right = limit;
     }
 
     sprite.TextureCrd(0x50, 0xB4);
-    sprite.Vertex(62, y + 5, 0);
+    sprite.Vertex(fuel.x + 46, fuel.y + 5, 0);
     sprite.TextureCrd(0x58, 0xB4);
-    sprite.Vertex(top_right, y + 5, 0);
+    sprite.Vertex(top_right, fuel.y + 5, 0);
     sprite.TextureCrd(0x50, 0xB9);
-    sprite.Vertex(58, y + 9, 0);
+    sprite.Vertex(fuel.x + 42, fuel.y + 9, 0);
     sprite.TextureCrd(0x58, 0xB9);
-    sprite.Vertex(bottom_right, y + 9, 0);
+    sprite.Vertex(bottom_right, fuel.y + 9, 0);
     sprite.End();
     sprite.Initialize(nullptr, nullptr);
     sprite.Preset2D();
     sprite.Begin(MG_PRIM_TRIANGLE_STRIP);
     sprite.Texture(TEX_SystenFrame);
     sprite.Color(color[0], color[1], color[2], 0x80);
-    top_right = static_cast<int>(107.0f * (static_cast<float>(whp[0]) / static_cast<float>(whp[1]))) + 337;
+    top_right = static_cast<int>(107.0f * whp_rate) + arm.x + 17;
     sprite.TextureCrd(0x46, 0xB2);
-    sprite.Vertex(337, y + 8, 0);
+    sprite.Vertex(arm.x + 17, arm.y + 8, 0);
     sprite.TextureCrd(0x4E, 0xB2);
-    sprite.Vertex(top_right, y + 8, 0);
+    sprite.Vertex(top_right, arm.y + 8, 0);
     sprite.TextureCrd(0x46, 0xB6);
-    sprite.Vertex(337, y + 12, 0);
+    sprite.Vertex(arm.x + 17, arm.y + 12, 0);
     sprite.TextureCrd(0x4E, 0xB6);
-    sprite.Vertex(top_right, y + 12, 0);
+    sprite.Vertex(top_right, arm.y + 12, 0);
     sprite.End();
     int blue = (reinterpret_cast<SP_RGBA *>(&color[2]))->r;
     int green = (reinterpret_cast<SP_RGBA *>(&color[1]))->r;
@@ -824,25 +812,25 @@ void DrawRoboUnitStatusBord(float rate) {
     color[2] = blue;
     color[3] = 0x80;
     mgRect<int> whp_now_glyph(0, 0xE8, 12, 12);
-    PrintV(370, y + 18, whp[0], TEX_SystenFrame, whp_now_glyph, 5, true, 10, reinterpret_cast<SP_RGBA *>(color));
+    PrintV(arm.x + 50, arm.y + 18, whp[0], TEX_SystenFrame, whp_now_glyph, 5, true, 10, reinterpret_cast<SP_RGBA *>(color));
     mgRect<int> whp_max_glyph(0, 0xE8, 12, 12);
-    PrintV(430, y + 18, whp[1], TEX_SystenFrame, whp_max_glyph, 5, false, 10, reinterpret_cast<SP_RGBA *>(color));
+    PrintV(arm.x + 110, arm.y + 18, whp[1], TEX_SystenFrame, whp_max_glyph, 5, false, 10, reinterpret_cast<SP_RGBA *>(color));
     color[0] = 0x80;
     color[1] = 0x80;
     color[2] = 0x80;
     color[3] = 0x80;
     mgRect<int> hp_now_glyph(0, 0xE8, 12, 12);
-    PrintV(56, y + 20, hp_now, TEX_SystenFrame, hp_now_glyph, 5, true, 10, reinterpret_cast<SP_RGBA *>(color));
+    PrintV(fuel.x + 40, fuel.y + 20, hp_now, TEX_SystenFrame, hp_now_glyph, 5, true, 10, reinterpret_cast<SP_RGBA *>(color));
     mgRect<int> hp_max_glyph(0, 0xE8, 12, 12);
-    PrintV(116, y + 20, hp_max, TEX_SystenFrame, hp_max_glyph, 5, false, 10, reinterpret_cast<SP_RGBA *>(color));
+    PrintV(fuel.x + 100, fuel.y + 20, hp_max, TEX_SystenFrame, hp_max_glyph, 5, false, 10, reinterpret_cast<SP_RGBA *>(color));
     info->GetNowAbs(0, abs);
-    DrawDrumCounter(230, y + 19, abs[0]);
+    DrawDrumCounter(exp.x + 11, exp.y + 19, abs[0]);
     sprite.Initialize(nullptr, nullptr);
     sprite.Preset2D();
     sprite.Begin(MG_PRIM_SPRITE);
     sprite.Texture(TEX_SystenFrame);
     sprite.Color(0x80, 0x80, 0x80, 0x80);
-    sprite.SetIRect(width + 57, y - 3, 8, 24, 0xB0, 0x2A);
+    sprite.SetIRect(fuel.x + width + 41, fuel.y - 3, 8, 24, 0xB0, 0x2A);
     sprite.End();
 
     if (hp_rate[0] < 0.3f) {
@@ -887,7 +875,8 @@ void DrawMonsterUnitStatusBord(float rate) {
     info->GetNowWhp(0, whp);
 
     CPreSprite  prim;
-    CPreSprite  spare;
+    constexpr auto health = dc2::ui::AtViewportAnchor({202, 22}, dc2::ui::Anchor::TopLeft, 16, 8);
+    constexpr auto weapon = dc2::ui::AtViewportAnchor({200, 36}, dc2::ui::Anchor::TopRight, -12, 8);
     SP_RGBA     color{};
     mgRect<int> rect0;
     mgRect<int> rect1;
@@ -899,10 +888,8 @@ void DrawMonsterUnitStatusBord(float rate) {
     prim.Bilinear(0);
     prim.Texture(TEX_SystenFrame);
     prim.Color(0x80, 0x80, 0x80, 0x80);
-    prim.SetIRect(0x10, 8, 0xCA, 0x16, 0, 0x52);
-    prim.SetIRect(0x12C, 8, 0xC8, 0x24, 0, 0x68);
-    DrawStatusSeparator(prim, 0xA2, 0x18);
-    DrawStatusSeparator(prim, 0x177, 0x1D);
+    prim.SetIRect(health.x, health.y, health.w, health.h, 0, 0x52);
+    DrawStatusSeparator(prim, health.x + 146, health.y + 16);
     prim.End();
     prim.Initialize(nullptr, nullptr);
     prim.Preset2D();
@@ -910,21 +897,40 @@ void DrawMonsterUnitStatusBord(float rate) {
     prim.Texture(TEX_SystenFrame);
     prim.Color(0x80, 0x80, 0x80, 0x80);
     hp_rate = static_cast<float>(now_hp) / static_cast<float>(max_hp);
-    hp_right = fptosi(176.0f * hp_rate) + 0x20;
+    hp_right = fptosi(176.0f * hp_rate) + health.x + 16;
     hp_bottom_right = hp_right;
 
-    if (hp_bottom_right > 0xC8) {
-        hp_bottom_right = 0xC8;
+    if (hp_bottom_right > health.x + 184) {
+        hp_bottom_right = health.x + 184;
     }
 
     prim.TextureCrd(0x46, 0xA2);
-    prim.Vertex(0x28, 0xE, 0);
+    prim.Vertex(health.x + 24, health.y + 6, 0);
     prim.TextureCrd(0x4E, 0xA2);
-    prim.Vertex(hp_right, 0xE, 0);
+    prim.Vertex(hp_right, health.y + 6, 0);
     prim.TextureCrd(0x46, 0xA7);
-    prim.Vertex(0x20, 0x13, 0);
+    prim.Vertex(health.x + 16, health.y + 11, 0);
     prim.TextureCrd(0x4E, 0xA7);
-    prim.Vertex(hp_bottom_right, 0x13, 0);
+    prim.Vertex(hp_bottom_right, health.y + 11, 0);
+    prim.End();
+    color.r = 0x80;
+    color.g = 0x80;
+    color.b = 0x80;
+    color.a = 0x80;
+    rect0.Set(0, 0xE8, 0xC, 0xC);
+    PrintV(health.x + 94, health.y + 16, now_hp, TEX_SystenFrame, rect0, 5,
+           true, 0xA, &color);
+    rect1.Set(0, 0xE8, 0xC, 0xC);
+    PrintV(health.x + 156, health.y + 16, max_hp, TEX_SystenFrame, rect1, 5,
+           false, 0xA, &color);
+    const gfx::UiAnchorScope weapon_anchor(dc2::ui::HudAnchor(dc2::ui::Anchor::TopRight, true));
+    prim.Initialize(nullptr, nullptr);
+    prim.Preset2D();
+    prim.Begin(MG_PRIM_SPRITE);
+    prim.Texture(TEX_SystenFrame);
+    prim.Color(128, 128, 128, 128);
+    prim.SetIRect(weapon.x, weapon.y, weapon.w, weapon.h, 0, 0x68);
+    DrawStatusSeparator(prim, weapon.x + 75, weapon.y + 21);
     prim.End();
     prim.Initialize(nullptr, nullptr);
     prim.Preset2D();
@@ -932,64 +938,42 @@ void DrawMonsterUnitStatusBord(float rate) {
     prim.Bilinear(0);
     prim.Texture(TEX_SystenFrame);
     prim.Color(0x80, 0x80, 0x80, 0x80);
-    whp_right = fptosi(137.0f * (static_cast<float>(whp[0]) / static_cast<float>(whp[1]))) + 0x157;
-    whp_left = 0x157;
-    whp_bottom_right = whp_right + 4;
-    whp_left -= 4;
-
-    if (whp_left < 0x153) {
-        whp_left = 0x153;
-    }
-
-    if (whp_bottom_right > 0x1E1) {
-        whp_bottom_right = 0x1E1;
-    }
+    whp_right = fptosi(137.0f * (static_cast<float>(whp[0]) / static_cast<float>(whp[1]))) + weapon.x + 43;
+    whp_left = weapon.x + 39;
+    whp_bottom_right = std::min(whp_right + 4, weapon.x + 181);
 
     prim.TextureCrd(0x46, 0xA8);
-    prim.Vertex(whp_left, 0xD, 0);
+    prim.Vertex(whp_left, weapon.y + 5, 0);
     prim.TextureCrd(0x4E, 0xA8);
-    prim.Vertex(whp_right, 0xD, 0);
+    prim.Vertex(whp_right, weapon.y + 5, 0);
     prim.TextureCrd(0x46, 0xAC);
-    prim.Vertex(0x157, 0x12, 0);
+    prim.Vertex(weapon.x + 43, weapon.y + 10, 0);
     prim.TextureCrd(0x4E, 0xAC);
-    prim.Vertex(whp_bottom_right, 0x12, 0);
+    prim.Vertex(whp_bottom_right, weapon.y + 10, 0);
     prim.End();
     info->GetNowAbs(0, abs);
-    abs_right = fptosi(137.0f * (static_cast<float>(abs[0]) / static_cast<float>(abs[1]))) + 0x157;
+    abs_right = fptosi(137.0f * (static_cast<float>(abs[0]) / static_cast<float>(abs[1]))) + weapon.x + 43;
     prim.Preset2D();
     prim.Begin(MG_PRIM_TRIANGLE_STRIP);
     prim.TextureCrd(0x46, 0xB6);
-    prim.Vertex(0x157, 0x14, 0);
+    prim.Vertex(weapon.x + 43, weapon.y + 12, 0);
     prim.TextureCrd(0x4E, 0xB6);
-    prim.Vertex(abs_right, 0x14, 0);
+    prim.Vertex(abs_right, weapon.y + 12, 0);
     prim.TextureCrd(0x46, 0xBA);
-    prim.Vertex(0x157, 0x17, 0);
+    prim.Vertex(weapon.x + 43, weapon.y + 15, 0);
     prim.TextureCrd(0x4E, 0xBA);
-    prim.Vertex(abs_right, 0x17, 0);
+    prim.Vertex(abs_right, weapon.y + 15, 0);
     prim.End();
 
-    color.g = 0x80;
-    color.b = 0x80;
-    color.a = 0x80;
-    color.r = 0x80;
-    color.g = 0x80;
-    color.b = 0x80;
-    color.a = 0x80;
-    rect0.Set(0, 0xE8, 0xC, 0xC);
-    PrintV(0x6E, 0x18, now_hp, TEX_SystenFrame, rect0, 5,
-           true, 0xA, &color);
-    rect1.Set(0, 0xE8, 0xC, 0xC);
-    PrintV(0xAC, 0x18, max_hp, TEX_SystenFrame, rect1, 5,
-           false, 0xA, &color);
     color.r = 0x80;
     color.g = 0x80;
     color.b = 0x80;
     color.a = 0x80;
     rect2.Set(0, 0xE8, 0xC, 0xC);
-    PrintV(0x160, 0x1D, whp[1], TEX_SystenFrame, rect2, 5,
+    PrintV(weapon.x + 52, weapon.y + 21, whp[1], TEX_SystenFrame, rect2, 5,
            true, 0xA, &color);
     rect3.Set(0, 0xE8, 0xC, 0xC);
-    PrintV(0x163, 0x1D, whp[0], TEX_SystenFrame, rect3, 5,
+    PrintV(weapon.x + 55, weapon.y + 21, whp[0], TEX_SystenFrame, rect3, 5,
            false, 0xA, &color);
 
     if (hp_rate < 0.3f) {
@@ -1019,7 +1003,7 @@ void DrawStatusBord();
 void DrawStatusBord() {
     // Draws a slot's new picture, if one is due, before the board's anchor applies to anything.
     PortQuickLoadoutPrepare();
-    gfx::UiAnchorScope anchor(gfx::UiAnchor::Hud(-1, -1, true));
+    gfx::UiAnchorScope anchor(dc2::ui::HudAnchor(dc2::ui::Anchor::TopLeft, true));
 
     float rate = NAN;
     int   chara = 0;
@@ -1037,9 +1021,6 @@ void DrawStatusBord() {
     switch (chara) {
         case USER_CHARA_MAX:
         case USER_CHARA_MONICA: {
-            // Retail batches each human panel separately: HP/items are left of the midpoint;
-            // both weapon panels and the magic-sword charges are right of it. Move each draw whole.
-            gfx::UiAnchorScope panels({.left_until = 256.0f, .right_from = 256.0f, .top_until = INFINITY, .bottom_from = -INFINITY, .scissor = true});
             DrawMainUnitStatusBord(rate);
             break;
         }

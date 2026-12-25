@@ -304,6 +304,12 @@ TEST(MglibPresent, ScalesMenuAndHudIndependentlyOfInternalResolution) {
     const auto check_scales = [] {
         const auto world = gfx::GetLogicalMapping(gfx::kMainTarget);
         EXPECT_FLOAT_EQ(gfx::GetUiMapping(gfx::kMainTarget).scale_x, world.scale_x * 1.25f);
+        {
+            const gfx::UiAnchorScope page({.layer = gfx::UiLayer::Menu});
+            const auto fitted = gfx::GetUiMapping(gfx::kMainTarget);
+            EXPECT_FLOAT_EQ(fitted.scale_x, world.scale_x);
+            EXPECT_FLOAT_EQ(fitted.scale_y, world.scale_y);
+        }
         const gfx::UiAnchorScope hud(gfx::UiAnchor::Hud(1, -1, true));
         const gfx::UiAnchorScope hud_side(gfx::UiAnchor::Side(-1, -1, true));
         EXPECT_FLOAT_EQ(gfx::GetUiMapping(gfx::kMainTarget).scale_x, world.scale_x * 0.75f);
@@ -2442,33 +2448,39 @@ TEST(MglibPresent, MenuPointerKeepsOneFacingWithItsFingertipOnTheHotspot) {
 }
 
 namespace {
-void CaptureRidepodWarning(bool wide) {
+void CaptureRidepodWarning(int output_width, int output_height) {
     const char *data = std::getenv("DC2_DATA");
-    if (!data) {
-        GTEST_SKIP() << "DC2_DATA supplies the extracted glyph atlas";
-    }
-    if (FirstRunDataMissing(data)) {
-        GTEST_SKIP() << "DC2_DATA needs the current published PNG extraction";
+    if (!data || FirstRunDataMissing(data)) {
+        GTEST_SKIP() << "DC2_DATA supplies the extracted system-frame atlas";
     }
     DataReadIndex(data);
     std::string native_error;
-    const auto  texture_set = SystemFrameTextureSet(native_error);
+    const auto texture_set = SystemFrameTextureSet(native_error);
     ASSERT_TRUE(texture_set.has_value()) << native_error;
-    PresentRenderer renderer(wide ? 1280 : 640, wide ? 720 : 480);
-    gfx::SetFrameLayout({.aspect = gfx::AspectMode::Fill, .ui_scale = 1.0f});
-    PresentSetSettings(PresentSettings{.interpolation = true});
+    PresentRenderer renderer(output_width, output_height);
     std::vector<u_long128> backing(131072);
-    mgCMemory              memory;
+    mgCMemory memory;
     memory.stSetBuffer(backing.data(), static_cast<int>(backing.size()));
     mgCTextureManager manager;
     manager.SetTableBuffer(64, 8, &memory);
     manager.Initialize(0x1000, -1);
+    struct Restore {
+        mgCTextureManager &manager;
+        mgCTexture *frame = TEX_SystenFrame;
+        gfx::FrameLayout layout = gfx::CurrentFrameLayout();
+        std::array<float, 4> background = std::to_array(mgBackColor);
+        ~Restore() {
+            TEX_SystenFrame = frame;
+            mgSetBackGround(background.data());
+            gfx::SetFrameLayout(layout);
+            manager.Initialize(0x1000, -1);
+        }
+    } restore{manager};
     ASSERT_TRUE(model_assets::LoadTextureSet("dungeon/articles/tex01_1.gltf", *texture_set, manager, 0, memory, native_error)) << native_error;
-    auto *saved = TEX_SystenFrame;
-    char  texture_name[] = "frame";
+    char texture_name[] = "frame";
     TEX_SystenFrame = manager.GetTexture(texture_name, -1);
     ASSERT_NE(TEX_SystenFrame, nullptr);
-    mgSetDataBuffer(&memory, &memory, 0);
+    gfx::SetFrameLayout({.aspect = gfx::AspectMode::Fill, .ui_scale = 0.5f, .hud_scale = 1.0f});
 
     CWarningGage2 warning{};
     warning.layout = WARNING_GAGE_LAYOUT_ROBO;
@@ -2479,48 +2491,51 @@ void CaptureRidepodWarning(bool wide) {
     mgBeginFrame(nullptr);
     warning.Draw();
     mgEndFrame(nullptr);
-    std::vector<uint8_t> anchored;
-    std::vector<uint8_t> old;
-    uint32_t             width = 0;
-    uint32_t             height = 0;
-    ASSERT_TRUE(mgPortCanonicalReadColor(gfx::kMainTarget, anchored, width, height));
-    gfx::BeginRecording();
-    bool fuel_warning = false;
-    bool weapon_warning = false;
-    for (auto entry : mgPortLastList()->entries) {
-        if (auto *draw = std::get_if<gfx::detail::Draw2DEntry>(&entry)) {
-            EXPECT_TRUE(draw->side.x == -1 || draw->side.x == 1);
-            fuel_warning |= draw->side.x == -1;
-            weapon_warning |= draw->side.x == 1;
-            EXPECT_EQ(draw->side.y, -1);
-            draw->side = {}; // Unanchored draws are the pixel reference.
+    std::vector<uint8_t> rgba;
+    uint32_t width = 0, height = 0;
+    ASSERT_TRUE(mgPortCanonicalReadColor(gfx::kMainTarget, rgba, width, height));
+    ASSERT_EQ(width, static_cast<uint32_t>(output_width));
+    ASSERT_EQ(height, static_cast<uint32_t>(output_height));
+    ASSERT_EQ(rgba.size(), static_cast<size_t>(width) * height * 4);
+
+    // At 480 lines the fuel and arm plates start at (16,101) and (103,101).
+    // These half-open ink bounds exclude the transparent texels of the real atlas.
+    struct Bounds { int left, top, right, bottom; };
+    constexpr Bounds ink[] = {{17, 102, 95, 145}, {104, 102, 169, 137}};
+    const float scale = output_height / 480.0f;
+    const int gap = static_cast<int>(99 * scale);
+    Bounds actual[2] = {{output_width, output_height, 0, 0}, {output_width, output_height, 0, 0}};
+    for (int y = 0; y < output_height; ++y) {
+        for (int x = 0; x < output_width; ++x) {
+            const auto *pixel = &rgba[(static_cast<size_t>(y) * width + x) * 4];
+            if (std::abs(pixel[0] - 20) + std::abs(pixel[1] - 30) + std::abs(pixel[2] - 45) < 10) continue;
+            auto &bounds = actual[x >= gap];
+            bounds.left = std::min(bounds.left, x);
+            bounds.top = std::min(bounds.top, y);
+            bounds.right = std::max(bounds.right, x + 1);
+            bounds.bottom = std::max(bounds.bottom, y + 1);
         }
-        gfx::detail::RecordEntry(std::move(entry));
     }
-    EXPECT_TRUE(fuel_warning);
-    EXPECT_TRUE(weapon_warning);
-    auto reference = gfx::EndRecording();
-    ASSERT_TRUE(gfx::RenderList(*reference, 1, gfx::RenderOptions{.canonical = true}));
-    ASSERT_TRUE(gfx::ReadbackTexture(gfx::kPreviousFrame, old, width, height));
-    if (wide) {
-        EXPECT_NE(anchored, old);
-    } else {
-        EXPECT_EQ(anchored, old); // 4:3 remains byte-identical.
+    for (int i = 0; i < 2; ++i) {
+        SCOPED_TRACE(i == 0 ? "fuel warning" : "arm warning");
+        ASSERT_LT(actual[i].left, actual[i].right);
+        ASSERT_LT(actual[i].top, actual[i].bottom);
+        EXPECT_NEAR(actual[i].left, ink[i].left * scale, 2);
+        EXPECT_NEAR(actual[i].top, ink[i].top * scale, 2);
+        EXPECT_NEAR(actual[i].right, ink[i].right * scale, 2);
+        EXPECT_NEAR(actual[i].bottom, ink[i].bottom * scale, 2);
     }
     if (const char *capture = std::getenv("DC2_CAPTURE_DIR")) {
         std::filesystem::create_directories(capture);
-        const auto *const name = wide ? "ridepod-16x9.png" : "ridepod-4x3.png";
-        ASSERT_TRUE(gfx::WritePng(std::filesystem::path(capture) / name, anchored.data(), width, height));
-        ASSERT_TRUE(gfx::WritePng(std::filesystem::path(capture) / (std::string("before-") + name), old.data(), width, height));
+        const char *name = output_width == 640 ? "ridepod-4x3.png" : "ridepod-16x9.png";
+        ASSERT_TRUE(gfx::WritePng(std::filesystem::path(capture) / name, rgba.data(), width, height));
     }
-    TEX_SystenFrame = saved;
-    manager.Initialize(0x1000, -1);
 }
 } // namespace
 
-TEST(MglibPresent, RidepodWarningsAnchorAtSixteenNine) { CaptureRidepodWarning(true); }
+TEST(MglibPresent, RidepodWarningsAnchorAtSixteenNine) { CaptureRidepodWarning(1280, 720); }
 
-TEST(MglibPresent, RidepodWarningsStayIdenticalAtFourThree) { CaptureRidepodWarning(false); }
+TEST(MglibPresent, RidepodWarningsAnchorAtFourThree) { CaptureRidepodWarning(640, 480); }
 
 TEST(MglibPresent, RetailTownEyeMovementPairsAndRendersIntermediateCamera) {
     PresentRenderer renderer(640, 480);

@@ -428,7 +428,7 @@ int CheckHitsSphere(CCPoly *polys, int count, float *sphere, int max_hits, int *
  * @address 0x14FAB0
  * @size 0x608
  */
-int MoveCheck(float *pos, float *velocity, float *out_pos, MoveCheckInfo *info, CCPoly *polys, int count, int ignore_mask);
+int MoveCheck(float *pos, float *velocity, float *out_pos, MoveCheckInfo *info, CCPoly *polys, int count, int ignore_mask, bool allow_step = false);
 
 /**
  *

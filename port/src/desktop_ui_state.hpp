@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 
 namespace desktop_ui {
 
@@ -56,14 +57,21 @@ enum class SaveResult { None, Saved, Failed };
 
 struct SaveNotice {
     SaveResult result = SaveResult::None;
+    double start = 0;
     double until = 0;
 
     void Complete(bool success, double now) {
+        start = now;
         result = success ? SaveResult::Saved : SaveResult::Failed;
         until = now + (success ? 3.0 : 8.0);
     }
 
     SaveResult At(double now) const { return now < until ? result : SaveResult::None; }
+    float VisibleFraction(double now) const {
+        if (At(now) == SaveResult::None) return 0;
+        const double t = std::clamp(std::min((now - start) / 0.25, (until - now) / 0.30), 0.0, 1.0);
+        return static_cast<float>(t * t * (3 - 2 * t));
+    }
 };
 
 } // namespace desktop_ui

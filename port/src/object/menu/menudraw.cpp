@@ -1,4 +1,8 @@
+#include "ui/menu_layout.hpp"
+#include "ui/menu_backdrop.hpp"
 #include "menudraw.hpp"
+#include "drawwin.hpp"
+#include "object/menu/menu_panel.hpp"
 #include "mw_runtime.h"
 
 #include <algorithm>
@@ -696,6 +700,7 @@ void InitInitBuildUpInfoEffectPos();
 #include "platform/model_assets.hpp"
 #include "platform/texture_bundle.hpp"
 #include "render/renderer.hpp"
+#include "render/primitive_submission.hpp"
 #include "render/texture_runtime.hpp"
 #include "stubs/menudraw.hpp"
 #include "text/bounded.hpp"
@@ -1360,6 +1365,37 @@ void PrimQuad(mgCDrawPrim *prim, mgCTexture *texture, mgRect<int> dest, mgRect<i
     prim->End();
 }
 
+void DrawMenuPanel(float x, float y, float width, float height, float scale, int alpha) {
+    const float border = 12 * scale;
+    constexpr int pieces[3][3] = {
+        {VWIN_TOP_L, VWIN_TOP_C, VWIN_TOP_R},
+        {VWIN_SIDE_L, VWIN_SIDE_C, VWIN_SIDE_R},
+        {VWIN_BOTTOM_L, VWIN_BOTTOM_C, VWIN_BOTTOM_R}
+    };
+    DrawMenuFillBox(x + 5 * scale, y + 5 * scale, width - 10 * scale, height - 10 * scale, alpha, 32, 24, 23);
+    auto *texture = mgTexManager.GetTexture("gaiji", -1);
+    if (!texture) return;
+    const float xs[] = {x, x + border, x + width - border, x + width};
+    const float ys[] = {y, y + border, y + height - border, y + height};
+    auto *prim = GetMenuPrim();
+    SetSpriteEnv(prim, MENU_SPRITE_ENV_TEXTURE);
+    prim->Bilinear(1);
+    prim->Begin(MG_PRIM_SPRITE);
+    prim->Texture(texture);
+    prim->Color(128, 128, 128, alpha);
+    for (int row = 0; row < 3; ++row) {
+        for (int col = 0; col < 3; ++col) {
+            if (row == 1 && col == 1) continue;
+            const auto &uv = data[pieces[row][col]];
+            prim->TextureCrd(uv[0], uv[1]);
+            prim->Vertex(xs[col], ys[row], 0.0f);
+            prim->TextureCrd(uv[0] + uv[2], uv[1] + uv[3]);
+            prim->Vertex(xs[col + 1], ys[row + 1], 0.0f);
+        }
+    }
+    prim->End();
+}
+
 void MenuClipRectCheck(mgRect<int> &rect) {
     if (rect.left < 0) {
         rect.left = 0;
@@ -1980,26 +2016,37 @@ void MenuReloadCLUT(int index);
 void DrawMenuFillBox(int alpha, int red, int green, int blue);
 
 void DrawMenuFillBox(float x, float y, float width, float height, int alpha, int red, int green, int blue) {
-    mgCDrawPrim *prim = {};
-
-    prim = GetMenuPrim();
-    SetSpriteEnv(prim, MENU_SPRITE_ENV_COLOR);
-    prim->DepthTestEnable(0);
-    prim->Begin(MG_PRIM_SPRITE);
-    prim->Color(red, green, blue, alpha);
-    prim->Vertex(x, y, 0.0f);
-    prim->Vertex(x + width, y + height, 0.0f);
-    prim->End();
+    DrawMenuFillBox(GetMenuPrim(), x, y, width, height, alpha, red, green, blue);
 }
 
 void DrawMenuFillBox(mgCDrawPrim *prim, float x, float y, float width, float height, int alpha, int red,
                      int green, int blue) {
+    std::optional<gfx::UiAnchorScope> backdrop;
+    if (x == 0 && y == 0 && width == mgScreenWidth && height == mgScreenHeight) {
+        backdrop.emplace(gfx::UiAnchor{.layer = gfx::UiLayer::Backdrop});
+    }
     SetSpriteEnv(prim, MENU_SPRITE_ENV_COLOR);
     prim->DepthTestEnable(0);
+    // A PC quad keeps fractional layout coordinates all the way to the renderer.
+    // The submission bridge retains the active target, scissor and draw ordering.
     prim->Begin(MG_PRIM_SPRITE);
     prim->Color(red, green, blue, alpha);
-    prim->Vertex(x, y, 0.0f);
-    prim->Vertex(x + width, y + height, 0.0f);
+    uint8_t rgba[4];
+    mgPortPrimColor(*prim, rgba);
+    const gfx::Vertex2D quad[] = {
+        mgPortPrimVertex(*prim, x, y, 0, 0, 0, rgba),
+        mgPortPrimVertex(*prim, x + width, y, 0, 0, 0, rgba),
+        mgPortPrimVertex(*prim, x + width, y + height, 0, 0, 0, rgba),
+        mgPortPrimVertex(*prim, x, y + height, 0, 0, 0, rgba)
+    };
+    if (gfx::CurrentUiAnchor().layer == gfx::UiLayer::Menu) {
+        // A partial fill is a control, even when its edge touches the authored frame.
+        // The renderer extends rectangular screen covers into the window margins.
+        const gfx::Vertex2D triangles[] = {quad[0], quad[1], quad[2], quad[0], quad[2], quad[3]};
+        mgPortPrimSubmit(*prim, gfx::Primitive::Triangles, triangles);
+    } else {
+        mgPortPrimSubmit(*prim, gfx::Primitive::Quads, quad);
+    }
     prim->End();
 }
 
@@ -2508,6 +2555,29 @@ int GetMenuMainFrameEndFlag() {
     return MenuMainFrame_ActionEndFlag;
 }
 
+#ifdef KZ_PORT_RASTER_ONLY
+int GetMenuMainFrameBackdropMode() {
+    return MenuMainFrame_Display_Mode;
+}
+
+static dc2::ui::MenuTranslation ItemBackdropOffset() {
+    if (MenuMainFrame_Display_Mode != MENU_MAIN_FRAME_SLIDE_LEFT &&
+        MenuMainFrame_Display_Mode != MENU_MAIN_FRAME_SLIDE_BACK) return {};
+    // The frame moves from x=0 to x=-192. Apply the model's layout offset
+    // over the same slide in both directions, including after leaving Item.
+    const float fraction = std::clamp(-MenuMainFrame_PutRect.left / 192.0f, 0.0f, 1.0f);
+    const auto panel = dc2::ui::MenuOffset("equipment", "panel");
+    const auto preview = dc2::ui::MenuOffset("equipment", "preview");
+    const gfx::UiAnchorScope menu({.layer = gfx::UiLayer::Menu});
+    const auto ui = gfx::GetUiMapping(gfx::kMainTarget);
+    const auto scene = gfx::GetLogicalMapping(gfx::kMainTarget);
+    const float sx = scene.scale_x > 0 ? ui.scale_x / scene.scale_x : 1.0f;
+    const float sy = scene.scale_y > 0 ? ui.scale_y / scene.scale_y : 1.0f;
+    return {static_cast<int>(std::round((panel.x + preview.x) * fraction * sx)),
+            static_cast<int>(std::round((panel.y + preview.y) * fraction * sy))};
+}
+#endif
+
 float *GetMenuMainFrameLeftTopPos(int frame) {
     return MenuMainFrame_LeftTop_Pos;
 }
@@ -2561,6 +2631,26 @@ void MenuMainFrameDraw(int &loaded_tex, int unused) {
     x4 = MenuMainFrame_Lenze_Pos[0] - radius_x * cosf(turn);
     y4 = MenuMainFrame_Lenze_Pos[1] - radius_x * sinf(turn);
     size = 3.0 * 16.0 * scale;
+    auto backdrop_rect = MenuMainFrame_PutRect;
+#ifdef KZ_PORT_RASTER_ONLY
+    if (dc2::ui::MenuBackdropTexture() != gfx::kNullTexture) {
+        const auto offset = ItemBackdropOffset();
+        backdrop_rect.left += offset.x;
+        backdrop_rect.top += offset.y;
+        x0 += offset.x; y0 += offset.y;
+        x1 += offset.x; y1 += offset.y;
+        x2 += offset.x; y2 += offset.y;
+        x3 += offset.x; y3 += offset.y;
+        x4 += offset.x; y4 += offset.y;
+    } else
+#endif
+    if (menuworld::ItemLensOnRight()) {
+        x0 = mgScreenWidth - x0;
+        x1 = mgScreenWidth - x1;
+        x2 = mgScreenWidth - x2;
+        x3 = mgScreenWidth - x3;
+        x4 = mgScreenWidth - x4 - size;
+    }
     MenuReloadTexture(loaded_tex, background->block);
     mgCDrawPrim *prim = GetMenuPrim();
     SetSpriteEnv(prim, MENU_SPRITE_ENV_TEXTURE);
@@ -2569,7 +2659,7 @@ void MenuMainFrameDraw(int &loaded_tex, int unused) {
     prim->Texture(background);
     int alpha_int = {};
     prim->Color(0x80, 0x80, 0x80, alpha_int = fptosi(alpha));
-    PrimQuad(prim, MenuMainFrame_PutRect, screen_rect);
+    PrimQuad(prim, backdrop_rect, screen_rect);
     prim->End();
     mgCTexture *ornament = textures->GetTexture("mnmain", -1);
     prim->AlphaBlend(MG_ALPHA_BLEND_ADD);
@@ -2891,8 +2981,11 @@ void CMenuPosDataForm::GetPutPosXY(char *part_name, float &out_x, float &out_y) 
     CMenuPosDataForm *form = {};
     int               form_pos[2];
 
-    put_x = x;
-    put_y = y;
+    // The model target follows the preview's optical centre.
+    const bool model_target = part_name && (strcmp(part_name, "chr_cur") == 0 || strcmp(part_name, "chrpos") == 0);
+    const auto offset = model_target ? menuworld::ItemModelOffset() : menuworld::ItemFormOffset(*this);
+    put_x = x + offset.x;
+    put_y = y + offset.y;
 
     if (vibe_cnt[0] != 0) {
         put_x += 10.0f * cosf((PI / vibe_cnt[0]) * counter);
@@ -5219,6 +5312,9 @@ void CMenuPosDataManage::GetPosMenuItemBrdKoma(int *position, int item_index, in
 
     if (form != nullptr) {
         form->GetNextMovePos(position);
+        const auto offset = menuworld::ItemFormOffset(*form);
+        position[0] += offset.x;
+        position[1] += offset.y;
         position[0] += (item_index % 6) * 40 + 16;
         int minimum_y = position[1] + 20;
         int maximum_y = position[1] + 270;
@@ -7607,6 +7703,14 @@ void MainFrameImageDrawCore(int &loaded_tex_no) {
 
     mgRect<int> screen(0, 0, mgScreenWidth, mgScreenHeight);
     DrawMenuMainFrmImg(loaded_tex_no, screen, source, 0x80, 0x80, 0x80, alpha, 0);
+#ifdef KZ_PORT_RASTER_ONLY
+    if (dc2::ui::MenuBackdropTexture() != gfx::kNullTexture) {
+        const auto offset = ItemBackdropOffset();
+        dest.left += offset.x;
+        dest.top += offset.y;
+    } else
+#endif
+    if (menuworld::ItemLensOnRight()) dest.left = mgScreenWidth - dest.left - dest.right;
     dest.bottom += 1;
     DrawMenuMainFrmImg(loaded_tex_no, dest, source, 0x80, 0x80, 0x80, alpha, 0);
 }
@@ -7634,6 +7738,7 @@ int CMenuPosDataManage::MoveMainMenuIconsCore(int *icons, int select, int mode) 
 
     act_offset = actposoffsettbl1_4195[language];
     slot = 0;
+    const auto rows = dc2::ui::MenuOffset("pause", "rows");
 
     for (i = 0; (icon = icons[i]) >= 0 && count < 19; i++, count++) {
         form = GetFormInfo(dc2::menu::MainIconName(icon).data());
@@ -7651,6 +7756,8 @@ int CMenuPosDataManage::MoveMainMenuIconsCore(int *icons, int select, int mode) 
             }
 
             target.pos[1] = basepos_4190[1] + xyoffset_4192[1] * slot;
+            target.pos[0] += rows.x;
+            target.pos[1] += rows.y;
             highlight = true;
 
             if (select >= 0 && select == icon && (mode == 2 || mode == 3)) {
@@ -7868,6 +7975,7 @@ void DrawMenuTilePattern(mgCDrawPrim *prim, mgCTexture *tex, float x, float y, m
         return;
     }
 
+    const gfx::UiAnchorScope backdrop({.layer = gfx::UiLayer::Backdrop});
     const auto extent = mgPortVisibleExtent();
     // One logical pixel protects negative fractional origins from truncation toward zero.
     const float column_first = MenuTilePatternFirst(x, tex_rect.right, std::floor(extent.left) - 1.0f);
@@ -8197,6 +8305,11 @@ void MenuAlignCharacterSlot(CMenuPosDataForm &form) {
 }
 
 void CMenuPosDataForm::MenuFormDraw(int &state) {
+    // This message belongs to the pause menu's area plate. The root leaves it
+    // parked outside the original frame while the inventory is displayed.
+    if (menuworld::ItemPage() && this == MenuMesForm[1] && GetMenuMainFrameEndFlag()) {
+        return;
+    }
     if (MenuCommonInfo != nullptr && MenuCommonInfo->now_mode == MENU_MODE_CHARA_CHANGE) {
         MenuAlignCharacterSlot(*this);
     }
@@ -8251,8 +8364,9 @@ void CMenuPosDataForm::MenuFormDraw(int &state) {
     const mgPortScreenClipScope clip(place == FormPlace::Parked || idea_board || idea_text);
     const CDC2Mes *const        saved_message = form_message;
     form_message = dtype == MENUFORM_DTYPE_MSGFORM && sub_no < std::size(MenuDCMsg) ? MenuDCMsg[sub_no] : nullptr;
-    int draw_x = fptosi(x);
-    int draw_y = fptosi(y);
+    const auto offset = menuworld::ItemFormOffset(*this);
+    int draw_x = fptosi(x + offset.x);
+    int draw_y = fptosi(y + offset.y);
     MenuFormDraw(draw_x, draw_y, state);
     form_message = saved_message;
 }

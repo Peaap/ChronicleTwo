@@ -1254,6 +1254,26 @@ void CMap::CollectRayGeometry(bool record_instances) {
                 (record_instances && !CheckTime(time, piece.time_start, piece.time_end))) {
                 continue;
             }
+            if (window && capture_lights) {
+                // The window also lights nearby surfaces directly, as an area light over its panes.
+                mgVu0FBOX box;
+                if (piece.GetBoundBox(&box)) {
+                    sceVu0FVECTOR centre;
+                    float extent = 0.0f;
+                    for (int axis = 0; axis < 3; ++axis) {
+                        centre[axis] = 0.5f * (box.max[axis] + box.min[axis]);
+                        extent = std::max(extent, box.max[axis] - box.min[axis]);
+                    }
+                    centre[3] = 1.0f;
+                    static int traces = 0; // TEMP-WINDOW-TRACE
+                    if (traces++ < 4) {
+                        std::fprintf(stderr, "rtgi-window-light %s centre=%g,%g,%g size=%g,%g,%g\n", piece.name, centre[0],
+                                     centre[1], centre[2], box.max[0] - box.min[0], box.max[1] - box.min[1],
+                                     box.max[2] - box.min[2]);
+                    }
+                    gfx::RecordRayGiEmitter(gfx::RayGiLightSource::Window, centre, 0.5f * extent, {0.90f, 0.70f, 0.30f});
+                }
+            }
             const bool moon_crystal = capture_lights && dc2::text::View(part.name) == "moon_crystal" &&
                 piece.name && std::string_view(piece.name) == "moon_crystal_m";
             if (moon_crystal && piece.type == MDS_TYPE_CHARA) {

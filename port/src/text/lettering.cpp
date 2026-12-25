@@ -1,3 +1,4 @@
+#include "gfx/texture_init.hpp"
 #include "text/lettering.hpp"
 
 #include <algorithm>
@@ -213,11 +214,11 @@ const Image *GetImage(const ttffont::Face &face, const ImageKey &key) {
     gfx::TextureDesc desc;
     desc.width = static_cast<std::uint32_t>(image.width + 2);
     desc.height = static_cast<std::uint32_t>(image.height + 2);
-    image.texture = gfx::CreateTexture(desc);
+    const gfx::InitialMip base{desc.width, desc.height, rgba.data()};
+    image.texture = gfx::CreateInitializedTexture(desc, {&base, 1}, gfx::UploadTiming::Immediate);
     if (image.texture == gfx::kNullTexture) {
         return nullptr;
     }
-    gfx::UpdateTextureNow(image.texture, 0, 0, 0, desc.width, desc.height, rgba.data());
     image.used = frame;
     return &cache.insert_or_assign(key, image).first->second;
 }

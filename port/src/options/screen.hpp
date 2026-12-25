@@ -4,6 +4,8 @@
 #include <cstdint>
 
 #include "desktop_ui_state.hpp"
+#include "ui/layout.hpp"
+#include "ui/pointer.hpp"
 #include "gfx/gfx.hpp"
 
 struct Config;
@@ -20,7 +22,9 @@ constexpr int kPages = 6;
 // The keyboard's and the controller's bindings, two sets apart.
 constexpr int kBindingsPage = kPages - 2;
 constexpr int kPadBindingsPage = kPages - 1;
-constexpr int kTabStep = (kRight - kLeft) / kPages;
+using Box = dc2::ui::Rect;
+constexpr Box CategoryBox(int index) { return {20, 120 + index * 28, 84, 25}; }
+constexpr int kListLeft = 116;
 constexpr int kGraphicsPage = 0;
 constexpr int kActionY = 343;
 constexpr int kActionHeight = 27;
@@ -31,6 +35,19 @@ constexpr int kConfirmY = 252;
 constexpr int kConfirmCancelX = 127;
 constexpr int kConfirmRestartX = 265;
 constexpr int kConfirmWidth = 120;
+constexpr Box kEntryButton{284, 51, 160, 25};
+constexpr Box kBackButton{kLeft, kActionY, 105, kActionHeight};
+constexpr Box kResetButton{272, kActionY, kRight - 272, kActionHeight};
+constexpr Box kApplyButton{kApplyX, kActionY, kGraphicsActionWidth, kActionHeight};
+constexpr Box kRestartButton{kRestartX, kActionY, kGraphicsActionWidth, kActionHeight};
+constexpr Box kConfirmCancel{kConfirmCancelX, kConfirmY, kConfirmWidth, kActionHeight};
+constexpr Box kConfirmRestart{kConfirmRestartX, kConfirmY, kConfirmWidth, kActionHeight};
+constexpr Box kRows{kListLeft, kRowY, kRight - kListLeft, kVisibleRows * kRowStep};
+
+constexpr Box RowBox(int slot, int visible_rows) {
+    return dc2::ui::Cell(kRows, 0, slot, 1, visible_rows);
+}
+
 #ifdef _WIN32
 inline constexpr bool kGameRestart = true;
 #else
@@ -48,6 +65,7 @@ struct State {
     std::array<int, kPages> row{};
     std::array<int, kPages> first{};
     int                     binding = -1;
+    int                     visible_rows = kVisibleRows;
     bool                    save_failed = false;
     bool                    graphics_saved = false;
     bool                    graphics_restart_needed = false;
@@ -75,14 +93,11 @@ struct Hit {
     int     direction = 0;
 };
 
-struct Point {
-    float x;
-    float y;
-};
+using Point = dc2::ui::Point;
 
 // The PC SETTINGS entry and page, in UI units with a 4-unit margin.
 constexpr gfx::LogicalRect kEntryBounds{.x = 280, .y = 47, .w = 168, .h = 33};
-constexpr gfx::LogicalRect kPageBounds{.x = 44, .y = 51, .w = 428, .h = 401};
+constexpr gfx::LogicalRect kPageBounds{.x = 8, .y = 45, .w = 496, .h = 409};
 
 // Places the page's coordinates in UI space: scaled by scale about the logical frame's centre, which
 // is also where the UI scale scales from.

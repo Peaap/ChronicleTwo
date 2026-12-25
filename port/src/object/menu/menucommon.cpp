@@ -1,4 +1,5 @@
 #include "platform/event_clock.hpp"
+#include "ui/menu_layout.hpp"
 #include <limits>
 // clang-format off
 // Load JSON before legacy game headers define conflicting macros.
@@ -2001,16 +2002,39 @@ void InitDrawType(CMenuPosDataForm *form, const DrawTypeSetting &setting) {
     }
 }
 
-/**
- * Applies one attribute to the current form; every attribute needs one.
- */
-void ApplySetting(const FormSetting &setting) {
+enum class FormPage { Other, Georama, Save };
+
+dc2::ui::MenuTranslation FormLayoutOffset(std::string_view name, FormPage page) {
+    // These names arrive in the same Shift-JIS encoding as GetFormInfo's keys.
+    if (name == "\x95\x69\x95\xA8\x83\x7B\x81\x5B\x83\x68" ||
+        name == "\x95\x69\x95\xA8\x83\x8A\x83\x58\x83\x67" || name == "shopclip1") {
+        return dc2::ui::MenuOffset("shop", "goods");
+    }
+    if (name == "\x94\x84\x94\x83\x83\x7B\x81\x5B\x83\x68") {
+        return dc2::ui::MenuOffset("shop", "quantity");
+    }
+    if (name == "\x93\x58\x96\xBC\x83\x7B\x81\x5B\x83\x68") {
+        return dc2::ui::MenuOffset("shop", "name");
+    }
+    if (name == "makebrd") {
+        return dc2::ui::MenuOffset(page == FormPage::Georama ? "georama" : "invention", "recipe");
+    }
+    if (name == "Album_sw") return dc2::ui::MenuOffset("invention", "album_button");
+    if (name == "chr_bg") return dc2::ui::MenuOffset("character", "portraits");
+    if (page == FormPage::Save && (name == "LIST" || name == "CLIP1" || name == "CURSOR" || name == "SCRLBAR")) {
+        return dc2::ui::MenuOffset("save", "files");
+    }
+    return {};
+}
+
+/** Applies a form attribute, including the layout offset in absolute animation targets. */
+void ApplySetting(const FormSetting &setting, dc2::ui::MenuTranslation offset) {
     CMenuPosDataForm *form = menu_formPt;
     if (form == nullptr) {
         return;
     }
     std::visit(
-        [form](const auto &value) {
+        [form, offset](const auto &value) {
             using T = std::decay_t<decltype(value)>;
             if constexpr (std::is_same_v<T, PartsCapacitySetting>) {
                 form->parts_num = value.count;
@@ -2038,8 +2062,8 @@ void ApplySetting(const FormSetting &setting) {
                 form->rate_x = value.rate[0];
                 form->rate_y = value.rate[1];
             } else if constexpr (std::is_same_v<T, PositionSetting>) {
-                form->x = value.xy[0];
-                form->y = value.xy[1];
+                form->x = value.xy[0] + offset.x;
+                form->y = value.xy[1] + offset.y;
             } else if constexpr (std::is_same_v<T, RgbaSetting>) {
                 form->rgba[0] = value.rgba[0];
                 form->rgba[1] = value.rgba[1];
@@ -2082,8 +2106,8 @@ void ApplySetting(const FormSetting &setting) {
                     menu_spi_form_action_info->move = AllocateRecords<MENU_FORM_ACTION_MOVE>(1);
                     MENU_FORM_ACTION_MOVE *move = menu_spi_form_action_info->move;
                     move->mtype = action.move_type;
-                    move->x = action.xy[0];
-                    move->y = action.xy[1];
+                    move->x = action.xy[0] + offset.x;
+                    move->y = action.xy[1] + offset.y;
                     move->rate_x = action.rate[0];
                     move->rate_y = action.rate[1];
                     menu_spi_form_action_info++;
@@ -2347,7 +2371,7 @@ void ApplyPart(const Part &spec) {
     }
 }
 
-void Apply(const FormOp &op) {
+void Apply(const FormOp &op, FormPage page) {
     int form_no = menu_analyze_formno + menu_analyze_formno_offset;
     if (op.slot) {
         form_no = menu_analyze_formno + *op.slot;
@@ -2364,8 +2388,9 @@ void Apply(const FormOp &op) {
             menu_analyze_formno_offset += 1;
         }
     }
+    const auto offset = FormLayoutOffset(op.name, page);
     for (const auto &setting : op.settings) {
-        ApplySetting(setting);
+        ApplySetting(setting, offset);
     }
     for (const auto &part : op.parts) {
         ApplyPart(part);
@@ -2718,8 +2743,11 @@ void Execute(const MenuScriptCommand &command) {
             } else if constexpr (std::is_same_v<T, FormSetPosCommand>) {
                 CMenuPosDataForm *form = MenuPosData->GetFormInfo(Arg(value.form));
                 if (form != nullptr && value.language.value_or(LanguageCode) == LanguageCode) {
-                    form->x = value.xy[0];
-                    form->y = value.xy[1];
+                    const auto page = MenuPosData->GetFormInfo("SAVE_BG") ? FormPage::Save :
+                                      MenuPosData->GetFormInfo("field_title") ? FormPage::Georama : FormPage::Other;
+                    const auto offset = FormLayoutOffset(value.form, page);
+                    form->x = value.xy[0] + offset.x;
+                    form->y = value.xy[1] + offset.y;
                 }
             } else if constexpr (std::is_same_v<T, FormSetActionCommand>) {
                 if (CMenuPosDataForm *form = MenuPosData->GetFormInfo(Arg(value.form))) {
@@ -2895,8 +2923,23 @@ int MenuDataAnalyze(char *script, int size, mgCMemory *memory) {
     MenuSpiStack = memory;
     try {
         if (const auto layout = ReadScript<MenuLayout>(script, size, "menu_layout", ParseLayout)) {
+            // A form's draw list can be linked after its declarations. Identify the
+            // page from the document before applying its shared form names.
+            FormPage page = FormPage::Other;
             for (const auto &op : layout->operations) {
-                std::visit([](const auto &value) { Apply(value); }, op);
+                if (const auto *form = std::get_if<FormOp>(&op)) {
+                    if (form->name == "SAVE_BG") page = FormPage::Save;
+                    if (form->name == "field_title") page = FormPage::Georama;
+                }
+            }
+            for (const auto &op : layout->operations) {
+                std::visit([page](const auto &value) {
+                    if constexpr (std::is_same_v<std::decay_t<decltype(value)>, FormOp>) {
+                        Apply(value, page);
+                    } else {
+                        Apply(value);
+                    }
+                }, op);
             }
         }
     } catch (const std::length_error &error) {

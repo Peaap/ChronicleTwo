@@ -48,6 +48,17 @@ struct mgPortProjection {
     float aspect_y = 1.0f; // retail vertical pixel scale, mgRENDER_INFO::aspect[1][1]
     float width = 0.0f;    // target size the 2048-centred screen matrix is centred on
     float height = 0.0f;
+    float offset_x = 0.0f, offset_y = 0.0f; // optical centre displacement in logical scene units
+};
+
+class mgPortProjectionOffsetScope {
+public:
+    mgPortProjectionOffsetScope(float x, float y);
+    ~mgPortProjectionOffsetScope();
+    mgPortProjectionOffsetScope(const mgPortProjectionOffsetScope &) = delete;
+    mgPortProjectionOffsetScope &operator=(const mgPortProjectionOffsetScope &) = delete;
+private:
+    float saved_x, saved_y;
 };
 
 mgPortProjection mgPortCurrentProjection();

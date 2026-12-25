@@ -278,6 +278,21 @@ TEST(MenuWorld, ReturningMenuChromeKeepsCanonicalCoordinates) {
     }
 }
 
+TEST(MenuWorld, FrameCaptureAndSpectrumiseDimmerUseBackdropMapping) {
+    CMenuPosDataForm form{};
+    for (const auto type : {MENUFORM_DTYPE_MAINFRM, MENUFORM_DTYPE_MAINIMG}) {
+        form.dtype = type;
+        const auto anchor = menuworld::FormAnchor(form);
+        ASSERT_TRUE(anchor);
+        EXPECT_EQ(anchor->layer, gfx::UiLayer::Backdrop);
+    }
+    form.dtype = MENUFORM_DTYPE_NORMAL;
+    form.name = const_cast<char *>("SPEFADE");
+    const auto dimmer = menuworld::FormAnchor(form);
+    ASSERT_TRUE(dimmer);
+    EXPECT_EQ(dimmer->layer, gfx::UiLayer::Backdrop);
+}
+
 TEST(MenuCharacterLayout, EnglishPalCentralBackingMatchesTheOtherPalBoards) {
     MENUFORMPARTS_TYPE parts[3]{};
     parts[0].name = const_cast<char *>("fcb1");

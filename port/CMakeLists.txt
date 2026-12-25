@@ -48,6 +48,16 @@ file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/generated/include/icon/chronicletwo.hp
     CONTENT "#pragma once\n#include <cstdint>\ninline constexpr int kIconSize = 128;\ninline constexpr std::uint8_t kIconRgba[] = {${icon_bytes}};\n")
 
 include(${KZ_ROOT}/cmake/KazarovPort.cmake)
+if(NOT KZ_PORT_RAY_TRACING)
+    add_compile_definitions(KZ_PORT_RASTER_ONLY)
+    include(FetchContent)
+    FetchContent_Declare(yoga
+        URL https://codeload.github.com/facebook/yoga/tar.gz/refs/tags/v3.2.1
+        URL_HASH SHA256=86b399ac31fd820d8ffa823c3fae31bb690b6fc45301b2a8a966c09b5a088b55
+        SOURCE_SUBDIR yoga
+        DOWNLOAD_EXTRACT_TIMESTAMP FALSE)
+    FetchContent_MakeAvailable(yoga)
+endif()
 if(NINTENDO_SWITCH)
     set(KZ_SWITCH_APPLICATION_NAME "Dark Chronicle")
     set(KZ_SWITCH_LOG_FILE "darkchronicle.log")
@@ -363,6 +373,9 @@ if(NOT WIN32)
     find_package(Iconv REQUIRED)
 endif()
 add_library(ct_port OBJECT ${PORT_LIB_SOURCES} ${CT_SCE_SOURCES})
+if(TARGET yogacore)
+    target_link_libraries(ct_port PRIVATE yogacore)
+endif()
 add_library(ct_port_bridge OBJECT ${PORT_BRIDGE_SOURCES})
 # SDK implementations are dependencies even when they are linked into the port object target.
 set_property(SOURCE ${CT_SCE_SOURCES} APPEND PROPERTY COMPILE_OPTIONS -w)
@@ -413,9 +426,12 @@ else()
 endif()
 
 function(ct_link_game target)
+    if(TARGET yogacore)
+        target_link_libraries(${target} PRIVATE yogacore)
+    endif()
     target_sources(${target} PRIVATE $<TARGET_OBJECTS:ct_port> $<TARGET_OBJECTS:ct_port_bridge> $<TARGET_OBJECTS:ct_host> $<TARGET_OBJECTS:ct_native>)
     target_link_libraries(${target} PRIVATE ct_options kz_port_headers SDL3::SDL3 kz::vulkan fastgltf::fastgltf)
-    if(KZ_PORT_NRD)
+    if(KZ_PORT_NRD AND KZ_PORT_RAY_TRACING)
         target_link_libraries(${target} PRIVATE NRD)
     endif()
     if(NOT NINTENDO_SWITCH)
@@ -485,6 +501,9 @@ if(WIN32)
 endif()
 
 include(GNUInstallDirs)
+if(TARGET yogacore)
+    install(FILES "${yoga_SOURCE_DIR}/LICENSE" DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/chronicletwo RENAME Yoga-LICENSE)
+endif()
 install(TARGETS darkchronicle RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} BUNDLE DESTINATION .)
 if(CT_ENABLE_TRACY)
     install(FILES ${CMAKE_BINARY_DIR}/Tracy-LICENSE.txt
@@ -495,7 +514,13 @@ endif()
 # port/glyphs, to glyphs/; and the text fonts (docs/PC.md "Message font"), with their licences and the notice of what
 # was changed, to fonts/. The ray GI area tuning ships in rtgi/.
 # Each copy is a declared output, so an up-to-date build runs nothing and a deleted copy is restored.
-foreach(asset_dir IN ITEMS glyphs fonts rtgi)
+set(ct_asset_dirs glyphs fonts notifications)
+if(KZ_PORT_RAY_TRACING)
+    list(APPEND ct_asset_dirs rtgi)
+else()
+    list(APPEND ct_asset_dirs ui)
+endif()
+foreach(asset_dir IN LISTS ct_asset_dirs)
     file(GLOB asset_sources CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/assets/${asset_dir}/*)
     set(asset_copies "")
     foreach(asset IN LISTS asset_sources)

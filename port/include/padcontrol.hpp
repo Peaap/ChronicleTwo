@@ -198,6 +198,9 @@ public:
      * @size 0x30
      */
     float Analog(int no);
+#ifdef KZ_PORT_RASTER_ONLY
+    float MovementAnalog(int no);
+#endif
 
     /**
      *

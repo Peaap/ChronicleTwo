@@ -1,3 +1,4 @@
+#include "ui/menu_layout.hpp"
 #include "common.h"
 #include "asset_directory.hpp"
 #include "mw_runtime.h"
@@ -163,6 +164,18 @@ static float MoviePreBattleBGMVol;
  *
  */
 static CMenuPosDataForm *LocalMenuBGForm;
+
+// Both pages animate the retail background form. Its local parts include the
+// anchors read by the list, cursor, mouse, scissor, messages and scrollbar.
+static void PositionListParts(CMenuPosDataForm *background, std::string_view screen) {
+    if (!background) return;
+    const auto offset = dc2::ui::MenuOffset(screen, "list");
+    for (int i = 0; i < background->parts_num; ++i) {
+        auto &part = background->parts[i];
+        part.x += offset.x;
+        part.y += offset.y;
+    }
+}
 
 /**
  *
@@ -522,6 +535,7 @@ void MenuManualInit(mgCMemory *memory, int *tex_block, int open_type) {
     StaticMenuLocalStack2.stShareBuffer(StaticMenuLocalStack, std::span(StaticMenuLocalStack.stGetTop(), static_cast<std::size_t>(free_size)));
     AttachMessageForm();
     LocalMenuBGForm = MenuPosData->GetFormInfo("op_bg");
+    PositionListParts(LocalMenuBGForm, "help");
     LocalMenuClipForm = MenuPosData->GetFormInfo("clip0");
     CManualPtr->script = reinterpret_cast<char *>(AssetDirectoryRead(pack, "manual_com.cfg.json", &CManualPtr->script_size));
     main_messages = GetMenuMainMessageBuffer();
@@ -628,12 +642,13 @@ void MenuManualDraw() {
                 if (picture != nullptr) {
                     textures->ReloadTexture(picture->block, (sceVif1Packet *) nullptr);
                     PrimQuad(picture, mgRect<int>(0, 0, 0x200, mgScreenHeight), mgRect<int>(0, 0, 0x200, 0x1A0), 0x80, 0x80, 0x80, 0x80);
-                    DrawMenuFillBox(35.0f, static_cast<float>(mgScreenHeight - 0x28), static_cast<float>(fillw_1125[LanguageCode]),
+                    const auto hint = dc2::ui::MenuOffset("help", "picture_hint");
+                    DrawMenuFillBox(35.0f + hint.x, static_cast<float>(mgScreenHeight - 0x28 + hint.y), static_cast<float>(fillw_1125[LanguageCode]),
                                     30.0f, 0x40, 0, 0, 0);
 
                     if (MenuDCMsg[7] != nullptr) {
                         textures->ReloadTexture(MenuArg.mes_tex_block, (sceVif1Packet *) nullptr);
-                        MenuDCMsg[7]->SetPutPos(0x28, mgScreenHeight - 0x24, -1, -1);
+                        MenuDCMsg[7]->SetPutPos(0x28 + hint.x, mgScreenHeight - 0x24 + hint.y, -1, -1);
                         MenuDCMsg[7]->StepMsg();
                         MenuDCMsg[7]->DrawMsg();
                     }
@@ -1153,6 +1168,7 @@ void CManualMenu::CalcTex() {
     shifted = false;
     list_tbl = manual_list_mesclstbl;
 
+    const auto list_offset = dc2::ui::MenuOffset("help", "list");
     for (list = 0; list < 5; list++) {
         first_y = xy[1];
         mes = MenuDCMsg[list_tbl[list]];
@@ -1171,7 +1187,7 @@ void CManualMenu::CalcTex() {
 
         mes->SetMsgItemPos(&item_pos[0][0], 10);
 
-        if (xy[1] < 0x48 || first_y > 0x186) {
+        if (xy[1] < 0x48 + list_offset.y || first_y > 0x186 + list_offset.y) {
             panel->draw_flag = false;
         } else {
             panel->draw_flag = true;
@@ -1757,6 +1773,7 @@ void MenuOptionInit(mgCMemory *memory, int *tex_block, int open_type) {
 
     AttachMessageForm();
     LocalMenuBGForm = MenuPosData->GetFormInfo("op_bg");
+    PositionListParts(LocalMenuBGForm, "options");
     LocalMenuClipForm = MenuPosData->GetFormInfo("clip0");
     OptionButtonForm = MenuPosData->GetFormInfo("Op_Switch");
 

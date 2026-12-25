@@ -614,7 +614,7 @@ public:
      * @address 0x1CCCF0
      * @size 0x430
      */
-    void Draw();
+    void Draw(float board_visibility = 1.0f);
 };
 
 STATIC_ASSERT(sizeof(CWarningGage2) == 0x20);

@@ -42,6 +42,7 @@ struct FpsOverlay {
     bool                on = false;
     OverlayRate         frames;
     OverlayRate         ticks;
+    int                 fields_per_tick = 1;
     gfx::DisplayListRef list;
 };
 
@@ -51,7 +52,6 @@ bool              tick_shown = true;
 PresentPacer      pacer;
 Clock::time_point last_log;
 FpsOverlay        overlay;
-std::int64_t      counted_tick = 0;
 int               wait_start = 0;
 int               wait_frames = 0;
 
@@ -396,9 +396,7 @@ gfx::DisplayListRef RecordHostOverlay(bool fps) {
         return nullptr;
     }
     if (fps) {
-        const int pixel = OverlayPixelSize(gfx::GetPresentationMapping());
-        OverlayDrawText(PresentFpsText(), gfx::GetPresentationMapping(true), pixel,
-                        pixel * kOverlayPadding, pixel * kOverlayPadding);
+        OverlayDrawBottomLeft(PresentFpsText());
     }
     MenuMouseDraw();
     return gfx::EndRecording();
@@ -1181,7 +1179,7 @@ void PresentResetStats() {
     async_held_frames = 0;
 }
 
-void PresentTickRendered() {
+void PresentTickRendered(int fields_per_tick) {
     const gfx::DisplayList *list = mgPortLastList();
 
     if (list == nullptr) {
@@ -1194,15 +1192,8 @@ void PresentTickRendered() {
     CT_PROFILE_PLOT("Scene mesh draws", static_cast<std::int64_t>(draws.mesh_draws));
     CT_PROFILE_PLOT("Scene 2D draws", static_cast<std::int64_t>(draws.draws_2d));
 
-    // Capped so a long stall does not replay an unbounded number of ticks into the rate window.
-    const Clock::time_point now = Clock::now();
-    const std::int64_t      now_tick = ClockTickCount();
-
-    for (std::int64_t t = counted_tick; t < now_tick && t < counted_tick + 16; ++t) {
-        overlay.ticks.Count(now);
-    }
-
-    counted_tick = now_tick;
+    overlay.fields_per_tick = std::max(fields_per_tick, 1);
+    overlay.ticks.Count(Clock::now());
     tick_shown = false;
 }
 
@@ -1345,7 +1336,8 @@ std::string PresentFpsText() {
     std::string text = piece;
 
     if (settings.fps_detail != ConfigFpsDetail::Fps) {
-        std::snprintf(piece, sizeof piece, "  TICK %.1f/%g", overlay.ticks.PerSecond(), ClockTickRate());
+        std::snprintf(piece, sizeof piece, "  TICK %.1f/%g", overlay.ticks.PerSecond(),
+                      ClockTickRate() / overlay.fields_per_tick);
         text += piece;
     }
 

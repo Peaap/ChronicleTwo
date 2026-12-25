@@ -1,0 +1,14 @@
+# Native 60 Hz, --jump event:26010 --invincible --fast-load, interpolation disabled.
+# 1380 mounted HUD; 2180 equipped arm; 2370 energy pack; 3050 back in combat.
+800 l1 l2 r1 r2 r3
+812
+1500 triangle
+1512
+1780 cross
+1792
+2250 left
+2262
+2420 circle
+2432
+2700 circle
+2712

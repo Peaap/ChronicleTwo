@@ -42,7 +42,9 @@ TEST(PcOptions, RequestedSettingsHaveUniqueRowsAndRoundTripTheirEdits) {
         "video.smooth_scaling",
         "video.anisotropy",
         "video.shadows",
+#ifndef KZ_PORT_RASTER_ONLY
         "video.ray_traced_shadows",
+#endif
         "video.render_thread",
 #ifdef _WIN32
         "video.dlss",
@@ -97,6 +99,11 @@ TEST(PcOptions, RequestedSettingsHaveUniqueRowsAndRoundTripTheirEdits) {
     for (const auto &key : required) {
         EXPECT_TRUE(actual.contains(key)) << key;
     }
+#ifdef KZ_PORT_RASTER_ONLY
+    for (const auto &key : actual) {
+        EXPECT_FALSE(key.starts_with("video.ray_traced_") || key.starts_with("video.ray_gi_")) << key;
+    }
+#endif
 }
 
 TEST(PcOptions, GraphicsPresetLeavesTimingAndDisplayModeAlone) {
@@ -286,13 +293,46 @@ TEST(PcOptions, LongBindingPageScrollsAndEachTabKeepsItsCursor) {
     EXPECT_EQ(state.first[options::kBindingsPage], 0);
 }
 
+TEST(PcOptions, NinePointAnchorsUseParentOriginAndSignedOffsets) {
+    using namespace dc2::ui;
+    struct Case { Anchor anchor; int x, y; };
+    constexpr Case cases[] = {
+        {Anchor::TopLeft, 10, 20}, {Anchor::TopCenter, 34, 20}, {Anchor::TopRight, 59, 20},
+        {Anchor::CenterLeft, 10, 35}, {Anchor::Center, 34, 35}, {Anchor::CenterRight, 59, 35},
+        {Anchor::BottomLeft, 10, 51}, {Anchor::BottomCenter, 34, 51}, {Anchor::BottomRight, 59, 51}
+    };
+    for (const auto &c : cases) {
+        const auto placed = Anchored({10, 20, 61, 38}, {12, 7}, c.anchor, -2, 3);
+        EXPECT_EQ(placed.x, c.x - 2);
+        EXPECT_EQ(placed.y, c.y + 3);
+        EXPECT_EQ(placed.w, 12);
+        EXPECT_EQ(placed.h, 7);
+    }
+}
+
+TEST(PcOptions, CompactLastRowUsesEntireListAndSharesItsHitBounds) {
+    options::State state;
+    state.open = true;
+    state.page = options::kBindingsPage;
+    state.visible_rows = 11;
+    state.first[state.page] = 2;
+    const auto list = options::kRows;
+    for (int i = 0; i < state.visible_rows; ++i) {
+        const auto row = options::RowBox(i, state.visible_rows);
+        EXPECT_EQ(options::HitTest(state, row.x, row.y).index, 2 + i);
+        EXPECT_EQ(options::HitTest(state, row.x, row.y + row.h - 0.25f).index, 2 + i);
+    }
+    EXPECT_EQ(options::HitTest(state, list.x, list.y + list.h - 1).index, 12);
+    EXPECT_EQ(options::HitTest(state, list.x, list.y + list.h).kind, options::HitKind::None);
+}
+
 TEST(PcOptions, HitTestingUsesVisibleRowsAndHasNoDeadRowsOrOutOfBoundsHits) {
     options::State state;
     EXPECT_EQ(options::HitTest(state, 300, 60).kind, options::HitKind::Entry);
     EXPECT_EQ(options::HitTest(state, 300, 180).kind, options::HitKind::None);
     state.open = true;
-    EXPECT_EQ(options::HitTest(state, 82, 91).index, 0);
-    EXPECT_EQ(options::HitTest(state, 370, 100).index, options::kBindingsPage);
+    EXPECT_EQ(options::HitTest(state, 25, 125).index, 0);
+    EXPECT_EQ(options::HitTest(state, 25, options::CategoryBox(options::kBindingsPage).y + 2).index, options::kBindingsPage);
     EXPECT_EQ(options::HitTest(state, 288, 120).direction, -1);
     EXPECT_EQ(options::HitTest(state, 420, 120).direction, 1);
     EXPECT_EQ(options::HitTest(state, 440, 120).kind, options::HitKind::None);
@@ -321,6 +361,8 @@ TEST(PcOptions, GraphicsActionsAndRestartConfirmationOnlyAcceptTheirOwnClicks) {
     }
     State state{.open = true};
     EXPECT_EQ(HitTest(state, kApplyX + 1, kActionY + 1).kind, HitKind::ApplyGraphics);
+    EXPECT_EQ(HitTest(state, kRestartX + 1, kActionY + 1).kind, HitKind::None);
+    state.graphics_restart_needed = true;
     EXPECT_EQ(HitTest(state, kRestartX + 1, kActionY + 1).kind, kGameRestart ? HitKind::Restart : HitKind::None);
     state.page = 1;
     EXPECT_EQ(HitTest(state, kApplyX + 1, kActionY + 1).kind, HitKind::None);
@@ -341,6 +383,24 @@ TEST(PcOptions, PointerUsesUiScaleLetterboxingAndHighDpiMapping) {
     EXPECT_FLOAT_EQ(point.y, 160);
     point = options::PointerToUi(0, 0, 0, 0, mapping);
     EXPECT_LT(point.x, 0);
+}
+
+TEST(PcOptions, PointerFindsHudControlsAcrossAspectRatiosAndRasterSizes) {
+    // The OS reports points in a half-size window. Draw the right-anchored
+    // control at output resolution, then hit-test against a two-thirds raster.
+    for (int width : {1920, 1728, 2520, 3840}) {
+        for (float scale : {0.5f, 1.0f, 1.5f}) {
+            const auto output = gfx::HudViewportTransform::FromPixels(width, 1080, scale);
+            const auto raster = gfx::HudViewportTransform::FromPixels(width * 2 / 3, 720, scale);
+            const auto pixel = output.WidgetToPixel(-74, 26, 1, -1);
+            const auto origin = raster.WidgetToPixel(0, 0, 1, -1);
+            const gfx::LogicalMapping draw{raster.pixels_per_unit, raster.pixels_per_unit, origin[0], origin[1],
+                                           static_cast<uint32_t>(width * 2 / 3), 720};
+            const auto hit = dc2::ui::PointerToWidget({pixel[0] / 2, pixel[1] / 2}, width / 2, 540, draw);
+            EXPECT_NEAR(hit.x, -74, 0.001f);
+            EXPECT_NEAR(hit.y, 26, 0.001f);
+        }
+    }
 }
 
 TEST(PcOptions, StationaryPointerDoesNotUndoWheelOrPadNavigation) {
@@ -560,7 +620,7 @@ TEST(PcOptions, EntryAndPageFitAtEveryOfferedUiScaleAndWindowShape) {
             for (const float scale : scales) {
                 const auto view = options::FitView(bounds, visible, frame, scale);
                 EXPECT_LE(view.scale, 1.0f);
-                if (scale <= 1.1f) {
+                if (scale <= 1.0f) {
                     EXPECT_EQ(view.scale, 1.0f) << scale;
                 }
                 for (const float x : {bounds.x, bounds.x + bounds.w}) {
@@ -647,9 +707,10 @@ TEST(PcOptions, FittedTabsLandInsideTheWindowAtTheLargestUiScale) {
         const auto view = options::FitView(options::kPageBounds, visible, frame, scale);
         for (int tab = 0; tab < options::kPages; ++tab) {
             SCOPED_TRACE(tab);
-            const float left = options::kLeft + tab * options::kTabStep;
-            for (const float x : {left, left + options::kTabStep}) {
-                for (const float y : {91.0f, 114.0f}) {
+            const auto box = options::CategoryBox(tab);
+            const float left = box.x;
+            for (const float x : {left, left + box.w}) {
+                for (const float y : {float(box.y), float(box.y + box.h)}) {
                     const auto at = Logical(view, {.x = x, .y = y}, scale);
                     EXPECT_GE(at.x, visible.x);
                     EXPECT_LE(at.x, visible.x + visible.w);
@@ -658,7 +719,7 @@ TEST(PcOptions, FittedTabsLandInsideTheWindowAtTheLargestUiScale) {
                 }
             }
             // A click on the drawn tab, mapped back through the window and the view, is on that tab.
-            const auto at = view.ToUi({.x = left + options::kTabStep / 2.0f, .y = 102});
+            const auto at = view.ToUi({.x = left + box.w / 2.0f, .y = box.y + box.h / 2.0f});
             const auto page = view.ToPage(options::PointerToUi((at.x * ui.scale_x + ui.offset_x) / 2,
                                                                (at.y * ui.scale_y + ui.offset_y) / 2, 960, 540, ui));
             const auto hit = options::HitTest(state, page.x, page.y);

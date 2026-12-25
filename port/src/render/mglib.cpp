@@ -1,5 +1,6 @@
 #define MGLIB_IMPLICIT_TEX0_ASSIGNMENT
 #include "platform/native_60.hpp"
+#include "ui/pointer.hpp"
 #include "platform/replay_timing.hpp"
 #include "common.h"
 #include "mw_runtime.h"
@@ -1393,6 +1394,19 @@ void mgPortSetScreenshotOptions(const mgPortScreenshotOptions &options) {
 
 // Projection
 
+static float projection_offset_x{}, projection_offset_y{};
+
+mgPortProjectionOffsetScope::mgPortProjectionOffsetScope(float x, float y)
+    : saved_x(projection_offset_x), saved_y(projection_offset_y) {
+    projection_offset_x += x;
+    projection_offset_y += y;
+}
+
+mgPortProjectionOffsetScope::~mgPortProjectionOffsetScope() {
+    projection_offset_x = saved_x;
+    projection_offset_y = saved_y;
+}
+
 mgPortProjection mgPortCurrentProjection() {
     mgPortProjection projection;
     projection.eye = mgRenderInfo.projection;
@@ -1401,6 +1415,8 @@ mgPortProjection mgPortCurrentProjection() {
     projection.aspect_y = mgRenderInfo.aspect[1][1];
     projection.width = static_cast<float>(mgScreenWidth);
     projection.height = static_cast<float>(mgScreenHeight);
+    projection.offset_x = projection_offset_x;
+    projection.offset_y = projection_offset_y;
     return projection;
 }
 
@@ -1422,10 +1438,10 @@ void mgPortEyeToClip(const mgPortProjection &projection, gfx::TextureHandle targ
 
     std::memset(out, 0, 16 * sizeof(float));
     out[0] = 2.0f * mapping.scale_x * projection.eye / pixel_width;
-    out[8] = 2.0f * mapping.scale_x * (projection.width / 2.0f) / pixel_width +
+    out[8] = 2.0f * mapping.scale_x * (projection.width / 2.0f + projection.offset_x) / pixel_width +
              2.0f * mapping.offset_x / pixel_width - 1.0f;
     out[5] = 2.0f * mapping.scale_y * projection.aspect_y * projection.eye / pixel_height;
-    out[9] = 2.0f * mapping.scale_y * (projection.height / 2.0f) / pixel_height +
+    out[9] = 2.0f * mapping.scale_y * (projection.height / 2.0f + projection.offset_y) / pixel_height +
              2.0f * mapping.offset_y / pixel_height - 1.0f;
     out[10] = -projection.near_z / depth_span;
     out[14] = projection.near_z * projection.far_z / depth_span;
@@ -1504,9 +1520,16 @@ mgPortExtent mgPortVisibleUiExtent(gfx::TextureHandle target) {
     if (mgPortRendererReady()) {
         const gfx::LogicalMapping scene = gfx::GetLogicalMapping(target);
         const gfx::LogicalMapping ui = gfx::GetUiMapping(target);
-        const auto                ui_x = [&](float x) { return (x * scene.scale_x + scene.offset_x - ui.offset_x) / ui.scale_x; };
-        const auto                ui_y = [&](float y) { return (y * scene.scale_y + scene.offset_y - ui.offset_y) / ui.scale_y; };
-        extent = ExtentOf(ui_x(extent.left), ui_y(extent.top), ui_x(extent.right), ui_y(extent.bottom));
+        if (target == gfx::kMainTarget && gfx::CurrentUiAnchor().layer == gfx::UiLayer::ViewportHud) {
+            // The visible bounds for native HUD input cover the entire target, even
+            // if the underlying scene is letterboxed.
+            const auto tl = dc2::ui::PointerToWidget({0, 0}, ui.pixel_width, ui.pixel_height, ui);
+            const auto br = dc2::ui::PointerToWidget({float(ui.pixel_width), float(ui.pixel_height)}, ui.pixel_width, ui.pixel_height, ui);
+            return ExtentOf(tl.x, tl.y, br.x, br.y);
+        }
+        const auto tl = dc2::ui::RemapPointer({extent.left, extent.top}, scene, ui);
+        const auto br = dc2::ui::RemapPointer({extent.right, extent.bottom}, scene, ui);
+        extent = ExtentOf(tl.x, tl.y, br.x, br.y);
     }
 
     return extent;
@@ -1634,7 +1657,9 @@ void mgPortApplyTexa(gfx::DrawState &state, uint64_t texa) {
 }
 
 void mgPortApplyScissor(gfx::DrawState &state, const int scissor[4]) {
-    if (screen_clip) {
+    // Native HUD clips can have negative coordinates relative to a right or
+    // bottom anchor. Vulkan intersects the mapped rectangle with the viewport.
+    if (screen_clip && gfx::CurrentUiAnchor().layer != gfx::UiLayer::ViewportHud) {
         // Not carried past the screen's edges, as a scissor that reaches them otherwise is.
         state.extend_scissor = false;
         const int left = std::max(0, scissor[0]);
@@ -2304,6 +2329,7 @@ void mgEndFrame(mgCDrawManager *manager) {
 
             previous_list = std::move(last_list);
             last_list = std::move(list);
+            PresentTickRendered(mgFrameRate);
             if (queue_render) {
                 queued_render = [render = last_list, before = previous_list, frames = std::max(mgFrameRate, 1),
                                  publish = PresentPrepareTick(old_vcount, mgFrameRate, true)] {
@@ -2323,7 +2349,6 @@ void mgEndFrame(mgCDrawManager *manager) {
                 CT_PROFILE_ZONE("Letterbox display render");
                 gfx::RenderList(*last_list, 1.0f, gfx::RenderOptions{});
             }
-            PresentTickRendered();
             tick_rendered = last_list != nullptr;
 
             {

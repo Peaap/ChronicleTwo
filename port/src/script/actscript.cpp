@@ -11,6 +11,7 @@
 #include <iterator>
 
 #include "actionchara.hpp"
+#include "object/dun/action_movement.hpp"
 #include "actscript.hpp"
 #include "cameracontrol.hpp"
 #include "character.hpp"
@@ -980,20 +981,15 @@ int _CHECK_FRONT_KEY(dc2::script::RunArguments stack, int argc) {
     }
     float facing[4];
     float stick[4];
-    float stick_x = {};
-    float stick_y = {};
-    float camera_angle = {};
 
     if (argc != 1) {
         return false;
     }
 
-    camera_angle = action_info.camera->GetAngle();
     sceVu0CopyVector(facing, action_info.chara->front_vec);
-    stick_x = GamePad__2.GetLXf();
-    stick_y = GamePad__2.GetLYf();
-    stick[0] = stick_x * cosf(camera_angle) + stick_y * sinf(camera_angle);
-    stick[2] = -stick_x * sinf(camera_angle) + stick_y * cosf(camera_angle);
+    const auto [x, z] = dc2::action::CameraRelativeMovement(action_info.camera->GetAngle());
+    stick[0] = x;
+    stick[2] = z;
     stick[3] = 1.0f;
     stick[1] = 0.0f;
     sceVu0Normalize(stick, stick);
@@ -1024,18 +1020,19 @@ int _CHECK_BACK_KEY(dc2::script::RunArguments stack, int argc) {
     }
 
     action_info.chara->GetRotation(rot);
-    float camera_angle = action_info.camera->GetAngle();
-    float stick_x = GamePad__2.GetLXf();
-    float stick_y = GamePad__2.GetLYf();
-    float x = stick_x * cosf(camera_angle) + stick_y * sinf(camera_angle);
-    float z = -stick_x * sinf(camera_angle) + stick_y * cosf(camera_angle);
+    const auto [x, z] = dc2::action::CameraRelativeMovement(action_info.camera->GetAngle());
     float back = rot[1] - PI;
 
     if (back < -PI) {
         back += TWO_PI;
     }
 
-    if (x != 0.0f && z != 0.0f && mgAngleCmp(back, atan2f(x, z), 1.2566371f) == 0) {
+#ifdef KZ_PORT_RASTER_ONLY
+    const bool moving = x != 0.0f || z != 0.0f;
+#else
+    const bool moving = x != 0.0f && z != 0.0f;
+#endif
+    if (moving && mgAngleCmp(back, atan2f(x, z), 1.2566371f) == 0) {
         SetStack(stack, 1);
         return true;
     }

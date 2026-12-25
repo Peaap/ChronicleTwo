@@ -1,16 +1,25 @@
 #include "common.h"
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <vector>
 
 #include "mainloop.hpp"
 #include "menu_mouse.hpp"
+#include "menu_world.hpp"
 #include "menudraw.hpp"
 #include "mg_drawprim.hpp"
 #include "mg_texture.hpp"
 #include "mglib.hpp"
 #include "render/primitive_submission.hpp"
 #include "render/renderer.hpp"
+#include "ui/menu_backdrop.hpp"
+#ifdef KZ_PORT_RASTER_ONLY
+#include "menumain.hpp"
+#include "menusys.hpp"
+#include "options/screen.hpp"
+#endif
 
 namespace {
 
@@ -23,7 +32,87 @@ bool IsBackdrop(mgCDrawPrim *prim, mgRect<int> uv, char *name, int width, int he
     return texture && prim->texture.tex0_bits == texture->tex0_bits;
 }
 
-void DrawBackdrop(mgCDrawPrim &prim, mgRect<float> rect, mgRect<int> uv, float artwork_width) {
+using dc2::ui::BackdropPage;
+
+#ifdef KZ_PORT_RASTER_ONLY
+// The two page forms meet at a moving cut. Use the whole visible extent for
+// its travel, so even the widescreen flanks switch over when the slide ends.
+mgPortExtent PageBounds(BackdropPage page) {
+    auto bounds = mgPortVisibleExtent();
+    const int mode = GetMenuMainFrameBackdropMode();
+    const bool main = page == BackdropPage::Main;
+    if (mode == MENU_MAIN_FRAME_LEAVE_RIGHT || mode == MENU_MAIN_FRAME_RETURN_RIGHT) {
+        const float t = std::clamp(MenuMainFrame_PutRect.left / 510.0f, 0.0f, 1.0f);
+        const float cut = std::lerp(bounds.left, bounds.right, t);
+        (main ? bounds.left : bounds.right) = cut;
+    } else if (mode == MENU_MAIN_FRAME_LEAVE_DOWN || mode == MENU_MAIN_FRAME_RETURN_DOWN) {
+        const float t = std::clamp(MenuMainFrame_PutRect.top / 480.0f, 0.0f, 1.0f);
+        const float cut = std::lerp(bounds.top, bounds.bottom, t);
+        (main ? bounds.top : bounds.bottom) = cut;
+    } else if (mode == MENU_MAIN_FRAME_LEAVE_UP || mode == MENU_MAIN_FRAME_RETURN_UP) {
+        const float t = std::clamp(-MenuMainFrame_PutRect.top / 500.0f, 0.0f, 1.0f);
+        const float cut = std::lerp(bounds.bottom, bounds.top, t);
+        (main ? bounds.bottom : bounds.top) = cut;
+    }
+    return bounds;
+}
+
+bool DrawAtlas(mgCDrawPrim &prim, mgRect<float> rect, mgRect<int> uv, BackdropPage page) {
+    const auto texture = dc2::ui::MenuBackdropTexture(page);
+    if (texture == gfx::kNullTexture || options::g_screen.open || options::FromPauseMenu() || !MenuCommonInfo)
+        return false;
+    const auto bounds = PageBounds(page);
+    if (bounds.left >= bounds.right || bounds.top >= bounds.bottom || rect.right <= 0 || rect.bottom <= 0)
+        return true;
+
+    const auto crop = dc2::ui::MenuBackdropCrop(page);
+    const int source_width = page == BackdropPage::Main ? 768 : 512;
+    const int source_height = page == BackdropPage::Character ? 768 : 512;
+    const auto atlas_u = [&](float x) {
+        const float u = uv.left + (x - rect.left) * uv.right / rect.right;
+        return std::clamp(crop.x + u * crop.w / source_width, 0.5f, dc2::ui::BackdropWidth - 0.5f);
+    };
+    const auto atlas_v = [&](float y) {
+        const float v = uv.top + (y - rect.top) * uv.bottom / rect.bottom;
+        return std::clamp(crop.y + v * crop.h / source_height, 0.5f, dc2::ui::BackdropHeight - 0.5f);
+    };
+    // Preserve the authored frame's sampling. At extreme aspect ratios the
+    // remaining canvas stretches across the margins up to its last texel.
+    // Splitting the frame also keeps the full-screen sprite stretch heuristic
+    // from remapping the lens independently of the moving frame.
+    const auto cuts = [](float low, float high, float frame_size) {
+        return std::array{low, std::clamp(0.0f, low, high), std::clamp(frame_size * 0.5f, low, high),
+                          std::clamp(frame_size, low, high), high};
+    };
+    const auto xs = cuts(bounds.left, bounds.right, mgScreenWidth);
+    const auto ys = cuts(bounds.top, bounds.bottom, mgScreenHeight);
+    uint8_t color[4];
+    mgPortPrimColor(prim, color);
+    const auto vertex = [&](float x, float y) {
+        return mgPortPrimVertex(prim, x, y, 0, atlas_u(x), atlas_v(y), color);
+    };
+    std::array<gfx::Vertex2D, 64> vertices;
+    size_t count = 0;
+    for (size_t j = 1; j < ys.size(); ++j) {
+        if (ys[j] == ys[j-1]) continue;
+        for (size_t i = 1; i < xs.size(); ++i) {
+            if (xs[i] == xs[i-1]) continue;
+            vertices[count++] = vertex(xs[i-1], ys[j-1]);
+            vertices[count++] = vertex(xs[i],   ys[j-1]);
+            vertices[count++] = vertex(xs[i],   ys[j]);
+            vertices[count++] = vertex(xs[i-1], ys[j]);
+        }
+    }
+    mgPortPrimSubmitTexture(prim, std::span(vertices).first(count), {.texture = texture});
+    return true;
+}
+#endif
+
+void DrawBackdrop(mgCDrawPrim &prim, mgRect<float> rect, mgRect<int> uv, float artwork_width, BackdropPage page, bool mirror = false) {
+    const gfx::UiAnchorScope backdrop({.layer = gfx::UiLayer::Backdrop});
+#ifdef KZ_PORT_RASTER_ONLY
+    if (DrawAtlas(prim, rect, uv, page)) return;
+#endif
     const auto extent = mgPortVisibleExtent();
     const bool wide = extent.left < 0 || extent.right > mgScreenWidth;
     uint8_t    color[4];
@@ -45,8 +134,9 @@ void DrawBackdrop(mgCDrawPrim &prim, mgRect<float> rect, mgRect<int> uv, float a
             u1 = std::clamp(u1, 0.5f, artwork_width - 0.5f);
         }
         for (const auto &corner : corners) {
+            const float x = corner[0] ? right : left;
             vertices.push_back(mgPortPrimVertex(prim,
-                                                corner[0] ? right : left, corner[1] ? rect.top + rect.bottom : rect.top, 0,
+                                                mirror ? mgScreenWidth - x : x, corner[1] ? rect.top + rect.bottom : rect.top, 0,
                                                 corner[0] ? u1 : u0, corner[1] ? uv.top + uv.bottom : uv.top, color));
         }
     };
@@ -120,12 +210,20 @@ void PrimQuad<float>(mgCDrawPrim *prim, mgRect<float> put_rect, mgRect<int> tex_
     static char character_name[] = "chr_bg";
     static char invent_name[] = "inv_bg";
     static char options_name[] = "op_bg";
-    const auto  extent = mgPortVisibleExtent();
-    if ((extent.left < 0 || extent.right > mgScreenWidth) &&
-        (IsBackdrop(prim, tex_rect, character_name, 513, 768) ||
-         IsBackdrop(prim, tex_rect, invent_name, 512, 416, 48) ||
-         IsBackdrop(prim, tex_rect, options_name, 512, 448, 46))) {
-        DrawBackdrop(*prim, put_rect, tex_rect, 512);
+    if (IsBackdrop(prim, tex_rect, character_name, 513, 768)) {
+        DrawBackdrop(*prim, put_rect, tex_rect, 512, BackdropPage::Character);
+        return;
+    }
+    if (IsBackdrop(prim, tex_rect, invent_name, 512, 416, 48)) {
+        DrawBackdrop(*prim, put_rect, tex_rect, 512, BackdropPage::Invention);
+        return;
+    }
+    if (IsBackdrop(prim, tex_rect, options_name, 512, 448, 46)) {
+        auto page = BackdropPage::Options;
+#ifdef KZ_PORT_RASTER_ONLY
+        if (MenuCommonInfo && MenuCommonInfo->now_mode == MENU_MODE_MANUAL) page = BackdropPage::Help;
+#endif
+        DrawBackdrop(*prim, put_rect, tex_rect, 512, page);
         return;
     }
     PrimQuad_f_(prim, mgRect_f_{.left = put_rect.left, .top = put_rect.top, .right = put_rect.right, .bottom = put_rect.bottom},
@@ -138,7 +236,8 @@ void PrimQuad<int>(mgCDrawPrim *prim, mgRect<int> put_rect, mgRect<int> tex_rect
     if (IsBackdrop(prim, tex_rect, frame_name, 704, 416)) {
         // Preserve the authored lens position. Full-frame sprite cover scaling
         // moves its alpha mask away from the model camera, even at 4:3.
-        DrawBackdrop(*prim, mgRect<float>(put_rect.left, put_rect.top, put_rect.right, put_rect.bottom), tex_rect, 700);
+        DrawBackdrop(*prim, mgRect<float>(put_rect.left, put_rect.top, put_rect.right, put_rect.bottom), tex_rect, 700, BackdropPage::Main,
+                     menuworld::ItemLensOnRight());
         return;
     }
     PrimQuad_i_(prim, mgRect_i_{.left = put_rect.left, .top = put_rect.top, .right = put_rect.right, .bottom = put_rect.bottom},

@@ -1,4 +1,5 @@
 #include "memory/tracked_copy.hpp"
+#include "ui/menu_layout.hpp"
 #include "asset_directory.hpp"
 #include "platform/event_clock.hpp"
 #include "platform/config.hpp"
@@ -6466,7 +6467,8 @@ void CAquarium::Draw() {
     textures->ReloadTexture(menu_tex_block, static_cast<sceVif1Packet *>(nullptr));
 
     if (fish_info_draw != 0 && 0 <= sel_fish && fish[sel_fish] != nullptr) {
-        DrawFishParam(mgScreenWidth - 0x152, 2, Tex_Aqualium, fish[sel_fish]->data);
+        const auto offset = dc2::ui::MenuOffset("aquarium", "fish_stats");
+        DrawFishParam(mgScreenWidth - 0x152 + offset.x, 2 + offset.y, Tex_Aqualium, fish[sel_fish]->data);
     }
 
     if (AQUA_EVENT_NONE < love_phase && love_chara != nullptr) {
@@ -6569,8 +6571,9 @@ void MenuAquaInit(mgCMemory *memory, int *tex_block, int) {
 
     StopEnvSoundMenu(1);
     MenuScreenBlackBeltSet(0);
-    AQUA_TITLE_X = 10;
-    AQUA_TITLE_Y = 6;
+    const auto title = dc2::ui::MenuOffset("aquarium", "title");
+    AQUA_TITLE_X = 10 + title.x;
+    AQUA_TITLE_Y = 6 + title.y;
     AQUA_TITLE_W = 0x9E;
     AQUA_TITLE_H = 0x42;
 

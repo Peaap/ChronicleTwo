@@ -84,6 +84,34 @@ private:
 
 } // namespace
 
+TEST(MenuDrawGrab, HalfScaleMenuFillsCornersAndScalesForeground) {
+    OffscreenRenderer renderer;
+    gfx::SetFrameLayout({.aspect = gfx::AspectMode::Fill, .ui_scale = 0.5f, .hud_scale = 1.0f});
+    mgSetBackGround(200, 0, 0, 128);
+    mgBeginFrame(nullptr);
+    {
+        const gfx::UiAnchorScope page({.layer = gfx::UiLayer::Menu});
+        DrawMenuFillBox(128, 0, 200, 0);
+        DrawMenuFillBox(0, 0, mgScreenWidth / 4, mgScreenHeight / 4, 128, 0, 0, 200);
+    }
+    mgEndFrame(nullptr);
+    std::vector<uint8_t> rgba;
+    uint32_t width = 0, height = 0;
+    ASSERT_TRUE(mgPortCanonicalReadColor(gfx::kMainTarget, rgba, width, height));
+    ASSERT_GT(width, 2u);
+    ASSERT_GT(height, 2u);
+    for (uint32_t y : {1u, height - 2}) {
+        for (uint32_t x : {1u, width - 2}) {
+            const auto offset = (static_cast<size_t>(y) * width + x) * 4;
+            EXPECT_GT(rgba[offset + 1], 150);
+            EXPECT_LT(rgba[offset], 10);
+        }
+    }
+    const auto foreground = (static_cast<size_t>(height * 5 / 16) * width + width * 5 / 16) * 4;
+    EXPECT_GT(rgba[foreground + 2], 150);
+    gfx::SetFrameLayout({.aspect = gfx::AspectMode::Fill, .ui_scale = 1.0f});
+}
+
 TEST(MenuDrawGrab, GrabRoundTrip) {
     OffscreenRenderer renderer;
     TextureTable      table;

@@ -56,6 +56,18 @@ float CPadControl::Analog(int no) {
 #include "object/character/quick_change_presentation.hpp"
 #include "padcontrol.hpp"
 #include "platform/input.hpp"
+#ifdef KZ_PORT_RASTER_ONLY
+#include "first_person_walk.hpp"
+
+float CPadControl::MovementAnalog(int no) {
+    if (this != &PadCtrl || no < 0 || no >= PAD_CTRL_ANALOG_MAX) return Analog(no);
+    switch (analog[no].axis) {
+        case PAD_CTRL_AXIS_LX: return PortMovementStick().x;
+        case PAD_CTRL_AXIS_LY: return PortMovementStick().y;
+        default: return Analog(no);
+    }
+}
+#endif
 
 void CPadControl::Update(CGamePad *pad) {
     // Latch the mouse with the once-per-frame pad read, even while menus own input, so motion during a

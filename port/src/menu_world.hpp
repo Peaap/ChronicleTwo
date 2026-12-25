@@ -4,6 +4,7 @@
 #include <unordered_set>
 
 #include "gfx/gfx.hpp"
+#include "ui/menu_layout.hpp"
 
 class CMenuPosDataForm;
 struct MENU_INIT_ARG;
@@ -14,6 +15,15 @@ struct DisplayList;
 
 // Layout helpers for the Items page inside the town and dungeon pause menus.
 namespace menuworld {
+
+// The form animation remains in its original coordinates. Drawing, targeting
+// and hit testing add this translation to the current animation sample.
+dc2::ui::MenuTranslation ItemFormOffset(const CMenuPosDataForm &form);
+dc2::ui::MenuTranslation ItemModelOffset();
+enum class ItemRegion { Bag, Equipment, Preview };
+// Horizontal spread applied after layout, in logical UI units.
+float ItemRegionShift(ItemRegion region);
+bool ItemLensOnRight();
 
 /**
  * Interpolation key that tags the 2D draws of the player's effects on the dungeon pause frame.
@@ -39,6 +49,7 @@ void BuildPlayerlessReplay(const gfx::DisplayList &source, const PlayerlessFilte
 // Tracks the field menu for widescreen Item panel placement.
 void MenuOpening(const MENU_INIT_ARG *arg);
 void MenuClosed();
+gfx::UiLayer PointerLayer();
 
 bool ItemPage();
 
@@ -125,6 +136,7 @@ float CursorFrameShift();
  * The retail layout's x under a pointer at logical x on the spread Item page.
  */
 float RetailPointerX(float x);
+
 
 /**
  * Maps a pointer x on the spread Item page, with the left panels moved by shift (zero or negative) and the

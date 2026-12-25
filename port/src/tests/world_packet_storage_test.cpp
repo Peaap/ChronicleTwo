@@ -13,6 +13,17 @@
 #include "scene.hpp"
 #include "userdata.hpp"
 
+TEST(WorldPacketStorage, EditDrawCanRegrowWithinAPreviouslyLargerMapping) {
+    mgCMemory work;
+    dc2::world::ResetPacketBuffer(work, 8192);
+    dc2::world::ResetPacketBuffer(work, 2048);
+    const auto old = dc2::memory::ArenaLifetime::Capture(work);
+    dc2::world::ResetPacketBuffer(work, 6144);
+    EXPECT_FALSE(old.IsLive());
+    EXPECT_EQ(work.stack_size, 6144);
+    EXPECT_NE(work.Alloc(6000), nullptr);
+}
+
 TEST(WorldPacketStorage, ReloadingEveryPartyLayoutPreservesTheTownMapProducer) {
     const int character_quads = GetCharaMemAllocSize() + CHARA_MEM_STACK_NUM * 4;
     const int parent_quads = character_quads + 4096;

@@ -1,3 +1,4 @@
+#include "ui/menu_layout.hpp"
 #include "common.h"
 #include "asset_directory.hpp"
 #include "mw_runtime.h"
@@ -320,6 +321,9 @@ void CDngFreeMap::CalcGlidPutPos(GLID_INFO *glid, float &x, float &y, int board)
 }
 
 void CDngFreeMap::CheckIsViewMove(int x, int y, float &move_x, float &move_y) {
+    const auto tree = mode == DNGMAP_MODE_MENU ? dc2::ui::MenuOffset("dungeon_map", "rooms") : dc2::ui::MenuTranslation{};
+    x -= tree.x;
+    y -= tree.y;
     int clipped_x = x;
     int clipped_y = y;
 
@@ -419,8 +423,9 @@ void CDngFreeMap::ResetDngMapPos(int room_no, int at_once) {
         }
 
         CalcGlidPutPos(glid, board_pos[0], board_pos[1], 1);
-        next_pos_x = 256.0f - board_pos[0];
-        next_pos_y = 208.0f - board_pos[1];
+        const auto tree = mode == DNGMAP_MODE_MENU ? dc2::ui::MenuOffset("dungeon_map", "rooms") : dc2::ui::MenuTranslation{};
+        next_pos_x = 256.0f + tree.x - board_pos[0];
+        next_pos_y = 208.0f + tree.y - board_pos[1];
 
         if (at_once) {
             pos_x = next_pos_x;
@@ -461,6 +466,8 @@ void CDngFreeMap::DrawBackPattern(int opacity) {
 
 void CDngFreeMap::DrawDngName(int opacity) {
     if (name_tex != nullptr) {
+        const auto title = mode == DNGMAP_MODE_MENU ? dc2::ui::MenuOffset("dungeon_map", "title") : dc2::ui::MenuTranslation{};
+        const float x = static_cast<float>(title.x), y = static_cast<float>(title.y);
         mgRect<int> tex_rect;
         tex_rect.Set(0, 0, 256, 96);
         mgCDrawPrim *prim = GetMenuPrim();
@@ -468,12 +475,12 @@ void CDngFreeMap::DrawDngName(int opacity) {
         prim->Begin(MG_PRIM_SPRITE);
         prim->Texture(name_tex);
         prim->Color(10, 10, 10, static_cast<int>(0.25f * static_cast<float>(opacity)));
-        if (!dc2::text::DrawMapTitle(*prim, {4.0f, 4.0f, 256.0f, 96.0f}, dng_no)) {
-            PrimQuad(prim, 4.0f, 4.0f, tex_rect);
+        if (!dc2::text::DrawMapTitle(*prim, {x + 4, y + 4, 256.0f, 96.0f}, dng_no)) {
+            PrimQuad(prim, x + 4, y + 4, tex_rect);
         }
         prim->Color(128, 128, 128, 128);
-        if (!dc2::text::DrawMapTitle(*prim, {0.0f, 0.0f, 256.0f, 96.0f}, dng_no)) {
-            PrimQuad(prim, 0.0f, 0.0f, tex_rect);
+        if (!dc2::text::DrawMapTitle(*prim, {x, y, 256.0f, 96.0f}, dng_no)) {
+            PrimQuad(prim, x, y, tex_rect);
         }
         prim->End();
     }

@@ -1,6 +1,7 @@
 // clang-format off
 // Load JSON before legacy game headers define conflicting macros.
 #include "platform/native_config.hpp"
+#include "ui/menu_layout.hpp"
 #include "asset_directory.hpp"
 // clang-format on
 
@@ -1032,7 +1033,8 @@ void CWorldMapMenu::Draw() {
                 y = now_area->name_y;
             }
 
-            name_mes->SetMovePosGyou(0, x, y);
+            const auto offset = dc2::ui::MenuOffset("world_map", "area_label");
+            name_mes->SetMovePosGyou(0, x + offset.x, y + offset.y);
         }
 
         name_mes->line_pos[0][0] -= 10;

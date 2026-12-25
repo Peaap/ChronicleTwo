@@ -840,6 +840,15 @@ void mgCDrawPrim::TextureCrd4(int u, int v) {
     run->v = static_cast<float>(v) / 16.0f;
 }
 
+void mgCDrawPrim::SetLocalScissor(int x, int y, int width, int height) {
+    FlushPending(this);
+    auto &clip = mgPortGs().scissor;
+    clip[0] = x;
+    clip[1] = y;
+    clip[2] = x + width - 1;
+    clip[3] = y + height - 1;
+}
+
 void mgCDrawPrim::Direct(unsigned long long reg, unsigned long long data) {
     // The pending batch was built under the state that is about to change.
     FlushPending(this);

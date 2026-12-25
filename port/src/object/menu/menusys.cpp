@@ -1,3 +1,4 @@
+#include "ui/menu_layout.hpp"
 #include "common.h"
 #include "asset_directory.hpp"
 #include "mw_runtime.h"
@@ -25,6 +26,7 @@
 #include "dynamicanime.hpp"
 #include "effscript.hpp"
 #include "font.hpp"
+#include "object/menu/menu_panel.hpp"
 #include "gamedata.hpp"
 #include "inventmn.hpp"
 #include "log/log.hpp"
@@ -32,7 +34,9 @@
 #include "maintex.hpp"
 #include "map.hpp"
 #include "memory/tracked_copy.hpp"
+#include "menu_mouse_item.hpp"
 #include "menu_world.hpp"
+#include "render/renderer.hpp"
 #include "menuaqua.hpp"
 #include "platform/native_60.hpp"
 #include "platform/replay_timing.hpp"
@@ -67,6 +71,7 @@
 #include "text/lettering.hpp"
 #include "text/menu_label.hpp"
 #include "userdata.hpp"
+#include "ui/layout.hpp"
 
 bool dc2::text::DrawInventoryFormLabel(mgCDrawPrim &prim, mgRect<float> put, const char *form_name,
                                       const char *part_name) {
@@ -6903,8 +6908,9 @@ void CMenuItemInfo::CalcTex() {
 
             sceVu0IVECTOR screen_pos;
             Trans3DPosTo2DPos(&MenuDrawEnv->camera, frame, screen_pos);
-            effect_pos[0] = screen_pos[0] >> 4;
-            effect_pos[1] = screen_pos[1] >> 4;
+            const auto model = menuworld::ItemModelOffset();
+            effect_pos[0] = (screen_pos[0] >> 4) + model.x;
+            effect_pos[1] = (screen_pos[1] >> 4) + model.y;
             MenuEffect[0]->base_info[0] = effect_pos[0];
             MenuEffect[0]->base_info[1] = effect_pos[1];
         }
@@ -6971,12 +6977,19 @@ void CMenuItemInfo::CalcTex() {
     for (i = 0; i < 6; i++) {
         view_form[i]->GetPutPosXY("name", name_pos[i][0], name_pos[i][1]);
         name_pos[i][1] += 4;
+        // All six names share one message form. A hidden page's name must
+        // disappear with that page even if layout reordering brings its
+        // parked animation coordinates back inside the viewport.
+        if (!view_form[i]->draw_flag) {
+            name_pos[i][1] = static_cast<int>(mgPortVisibleUiExtent(gfx::kMainTarget).top)
+                             - std::max(32, static_cast<int>(status_mes->font_h) * 2);
+        }
 
         if (i == 2) {
             continue;
         }
 
-        if (name_pos[i][0] < 10) {
+        if (name_pos[i][0] - menuworld::ItemFormOffset(*view_form[i]).x < 10) {
             item_mes[mes_index] = 1;
         }
 
@@ -7241,6 +7254,11 @@ void CMenuItemInfo::CalcCursorPosition() {
     if (arg_no < ITEM_MENU_PANEL_NUM) {
         std::snprintf(name, sizeof(name), "cur_off%d", arg_no);
         MenuPosData->GetEtcTblValue(name, cursor_offset[0], cursor_offset[1]);
+    }
+
+    if (arg_no == ITEM_MENU_PANEL_RIDEPOD_PARTS && cursor == 1 && mode == MENU_ASK_MODE_NONE && robo_parts[4]) {
+        // The ring stays on the arm. Move the hand below its WHP line by half an icon.
+        cursor_offset[1] += static_cast<int>(robo_parts[4]->h / 2);
     }
 
     MenuCommonInfo->MenuPosStep(pos, cursor_offset);
@@ -9876,22 +9894,38 @@ std::string PlanWeaponName(int item) {
     return name && *name ? name : std::format("Weapon {}", item);
 }
 
-void DrawPlanTreeLine(int x0, int y0, int x1, int y1, bool highlighted) {
+struct PlannerPanel {
+    dc2::ui::MenuTranslation origin;
+
+    void Fill(int x, int y, int w, int h, int alpha, int r, int g, int b) const {
+        DrawMenuFillBox(x + origin.x, y + origin.y, w, h, alpha, r, g, b);
+    }
+    void Text(std::string text, int x, int y, int w, int size = 12, bool gold = false) const {
+        PlanText(std::move(text), x + origin.x, y + origin.y, w, size, gold);
+    }
+    void Button(plan_layout::Rect box, const std::string& text, bool enabled = true) const {
+        box.x += origin.x;
+        box.y += origin.y;
+        PlanButton(box, text, enabled);
+    }
+};
+
+void DrawPlanTreeLine(const PlannerPanel& panel, int x0, int y0, int x1, int y1, bool highlighted) {
     const auto view = plan_layout::tree_view;
     const int left = std::max(std::min(x0, x1), view.x);
     const int top = std::max(std::min(y0, y1), view.y);
     const int right = std::min(std::max(x0, x1) + 2, view.x + view.w);
     const int bottom = std::min(std::max(y0, y1) + 2, view.y + view.h);
     if (left < right && top < bottom) {
-        DrawMenuFillBox(left, top, right - left, bottom - top, 128, highlighted ? 126 : 79,
+        panel.Fill(left, top, right - left, bottom - top, 128, highlighted ? 126 : 79,
                         highlighted ? 103 : 68, highlighted ? 57 : 53);
     }
 }
 
-void DrawWeaponPlanTree(int source, const Route &route) {
+void DrawWeaponPlanTree(const PlannerPanel& panel, int source, const Route &route) {
     const auto &tree = weapon_plan.tree;
     const auto find_node = [&](int id) { return std::ranges::find(tree.nodes, id, &TreeNode::item_id); };
-    PlanText("Goal  " + PlanWeaponName(route.goal), 47, 99, 415, 12, true);
+    panel.Text("Goal  " + PlanWeaponName(route.goal), 47, 99, 415, 12, true);
 
     // Draw the selected path last so it stays visible where branches merge.
     for (bool highlighted : {false, true}) {
@@ -9913,9 +9947,9 @@ void DrawWeaponPlanTree(int source, const Route &route) {
             const int start_y = from.y + from.h / 2;
             const int end_y = to.y + to.h / 2;
             const int bend_x = start_x + 11;
-            DrawPlanTreeLine(start_x, start_y, bend_x, start_y, on_route);
-            DrawPlanTreeLine(bend_x, start_y, bend_x, end_y, on_route);
-            DrawPlanTreeLine(bend_x, end_y, to.x, end_y, on_route);
+            DrawPlanTreeLine(panel, start_x, start_y, bend_x, start_y, on_route);
+            DrawPlanTreeLine(panel, bend_x, start_y, bend_x, end_y, on_route);
+            DrawPlanTreeLine(panel, bend_x, end_y, to.x, end_y, on_route);
         }
     }
     for (const auto &node : tree.nodes) {
@@ -9925,15 +9959,15 @@ void DrawWeaponPlanTree(int source, const Route &route) {
         const auto box = weapon_plan.NodeRect(node);
         const bool on_route = node.item_id == source || std::ranges::find(route.steps, node.item_id) != route.steps.end();
         const int rim = node.item_id == route.goal ? 2 : 1;
-        DrawMenuFillBox(box.x, box.y, box.w, box.h, 128, on_route ? 126 : 78,
+        panel.Fill(box.x, box.y, box.w, box.h, 128, on_route ? 126 : 78,
                         on_route ? 103 : 64, on_route ? 57 : 49);
-        DrawMenuFillBox(box.x + rim, box.y + rim, box.w - 2 * rim, box.h - 2 * rim, 128,
+        panel.Fill(box.x + rim, box.y + rim, box.w - 2 * rim, box.h - 2 * rim, 128,
                         on_route ? 57 : 40, on_route ? 42 : 31, on_route ? 25 : 24);
-        PlanText(PlanWeaponName(node.item_id), box.x + 5, box.y + 6, box.w - 10, 11, on_route);
+        panel.Text(PlanWeaponName(node.item_id), box.x + 5, box.y + 6, box.w - 10, 11, on_route);
     }
-    PlanText("Up / Down  Goal     Left / Right  Pan", 47, 343, 405, 11);
-    PlanButton(plan_layout::tree_left_button, "<", weapon_plan.column > 0);
-    PlanButton(plan_layout::tree_right_button, ">", weapon_plan.column < weapon_plan.LastColumn());
+    panel.Text("Up / Down  Goal     Left / Right  Pan", 47, 343, 405, 11);
+    panel.Button(plan_layout::tree_left_button, "<", weapon_plan.column > 0);
+    panel.Button(plan_layout::tree_right_button, ">", weapon_plan.column < weapon_plan.LastColumn());
 }
 
 void DrawWeaponPlan(const CGameDataUsed &weapon) {
@@ -9942,21 +9976,22 @@ void DrawWeaponPlan(const CGameDataUsed &weapon) {
     }
     gfx::UiAnchorScope anchor(gfx::UiAnchor{});
     ResetMenuScissor();
+    const PlannerPanel panel{dc2::ui::MenuOffset("weapon_planner", "panel")};
     const auto box = plan_layout::panel;
-    DrawMenuFillBox(box.x, box.y, box.w, box.h, 128, 104, 80, 46);
-    DrawMenuFillBox(box.x + 2, box.y + 2, box.w - 4, box.h - 4, 128, 29, 22, 17);
-    PlanText("Build Up Planner", 47, 55, 414, 17, true);
-    PlanText("From  " + PlanWeaponName(weapon.item_no), 47, 80, 414);
-    PlanButton(plan_layout::toggle_view_button,
+    panel.Fill(box.x, box.y, box.w, box.h, 128, 104, 80, 46);
+    panel.Fill(box.x + 2, box.y + 2, box.w - 4, box.h - 4, 128, 29, 22, 17);
+    panel.Text("Build Up Planner", 47, 55, 414, 17, true);
+    panel.Text("From  " + PlanWeaponName(weapon.item_no), 47, 80, 414);
+    panel.Button(plan_layout::toggle_view_button,
                std::string(weapon_plan.show_tree ? "Details  " : "Tree  ") + options::ButtonName("triangle", ConfigGet()));
-    PlanButton(plan_layout::close_button, "Back  " + options::ButtonName("circle", ConfigGet()));
+    panel.Button(plan_layout::close_button, "Back  " + options::ButtonName("circle", ConfigGet()));
     const auto &route = weapon_plan.routes[weapon_plan.target];
     if (weapon_plan.show_tree) {
-        DrawWeaponPlanTree(weapon.item_no, route);
+        DrawWeaponPlanTree(panel, weapon.item_no, route);
         return;
     }
-    DrawMenuFillBox(224, 110, 1, 230, 128, 77, 58, 35);
-    PlanText(std::format("Goal  {}/{}", weapon_plan.target + 1, weapon_plan.routes.size()), 47, 100, 168, 11, true);
+    panel.Fill(224, 110, 1, 230, 128, 77, 58, 35);
+    panel.Text(std::format("Goal  {}/{}", weapon_plan.target + 1, weapon_plan.routes.size()), 47, 100, 168, 11, true);
 
     const auto &target_box = plan_layout::targets;
     for (int row = 0; row < plan_layout::visible_targets; ++row) {
@@ -9966,23 +10001,23 @@ void DrawWeaponPlan(const CGameDataUsed &weapon) {
         }
         const int y = target_box.y + row * plan_layout::target_row_height;
         if (index == weapon_plan.target) {
-            DrawMenuFillBox(target_box.x, y, target_box.w, plan_layout::target_row_height, 128, 61, 44, 24);
+            panel.Fill(target_box.x, y, target_box.w, plan_layout::target_row_height, 128, 61, 44, 24);
         }
-        PlanText(PlanWeaponName(weapon_plan.routes[index].goal), target_box.x + 5, y + 3,
+        panel.Text(PlanWeaponName(weapon_plan.routes[index].goal), target_box.x + 5, y + 3,
                  target_box.w - 10, 12, index == weapon_plan.target);
     }
 
     const int stage = weapon_plan.stage;
     const int next = route.steps[stage];
     const int previous = stage == 0 ? weapon.item_no : route.steps[stage - 1];
-    PlanText("From  " + PlanWeaponName(previous), 233, 102, 230, 12);
-    PlanText("To      " + PlanWeaponName(next), 233, 124, 230, 13, true);
-    PlanButton(plan_layout::previous_stage_button, "<", stage > 0);
-    PlanButton(plan_layout::next_stage_button, ">", stage + 1 < static_cast<int>(route.steps.size()));
-    PlanText(std::format("Step {} of {}", stage + 1, route.steps.size()), 267, 153, 165);
+    panel.Text("From  " + PlanWeaponName(previous), 233, 102, 230, 12);
+    panel.Text("To      " + PlanWeaponName(next), 233, 124, 230, 13, true);
+    panel.Button(plan_layout::previous_stage_button, "<", stage > 0);
+    panel.Button(plan_layout::next_stage_button, ">", stage + 1 < static_cast<int>(route.steps.size()));
+    panel.Text(std::format("Step {} of {}", stage + 1, route.steps.size()), 267, 153, 165);
     const auto requirements = dc2::weapon_build_up::GetRequirements(next, stage == 0 ? &weapon : nullptr);
     if (requirements) {
-        PlanText(requirements->current ? "Current / Required" : "Required Stats", 233, 175, 230, 11, true);
+        panel.Text(requirements->current ? "Current / Required" : "Required Stats", 233, 175, 230, 11, true);
         constexpr const char *labels[] = {"Attack", "Flame", "Chill", "Lightning", "Cyclone",
                                           "Smash", "Exorcism", "Beast", "Scale"};
         int row = 0;
@@ -9995,9 +10030,9 @@ void DrawWeaponPlan(const CGameDataUsed &weapon) {
             const int y = 193 + (row / 2) * 21;
             if (requirements->current) {
                 const int current = (*requirements->current)[i];
-                PlanText(std::format("{} {}/{}", labels[i], current, required), x, y, 110, 11, current < required);
+                panel.Text(std::format("{} {}/{}", labels[i], current, required), x, y, 110, 11, current < required);
             } else {
-                PlanText(std::format("{} {}", labels[i], required), x, y, 110, 11);
+                panel.Text(std::format("{} {}", labels[i], required), x, y, 110, 11);
             }
             ++row;
         }
@@ -10006,12 +10041,12 @@ void DrawWeaponPlan(const CGameDataUsed &weapon) {
             if (enemy >= 0) {
                 const char *name = GetMonsterName(enemy);
                 const std::string description = name && *name ? name : std::format("Enemy {}", enemy);
-                PlanText((requirements->defeated[i] ? "Defeated  " : "Defeat  ") + description,
+                panel.Text((requirements->defeated[i] ? "Defeated  " : "Defeat  ") + description,
                          233, 293 + static_cast<int>(i) * 19, 231, 11, !requirements->defeated[i]);
             }
         }
     }
-    PlanText("Up / Down  Goal     Left / Right  Step", 47, 343, 173, 11);
+    panel.Text("Up / Down  Goal     Left / Right  Step", 47, 343, 173, 11);
 }
 
 } // namespace
@@ -11219,6 +11254,43 @@ void MenuItemInfoCursorSet(int mode) {
     }
 }
 
+// The aperture and the surrounding frame travel together. Allow the same vertical
+// rim below the last row as above the first, then start the equipment footer.
+static dc2::ui::Rect ItemBoardFooter(CMenuPosDataForm &bag) {
+    const auto aperture = menumouse::ItemBoardClip(&bag);
+    const auto origin = menumouse::FormPoint(&bag);
+    const int rim = std::lround(aperture.y - origin.y);
+    return {static_cast<int>(std::lround(aperture.x)), static_cast<int>(std::lround(aperture.y + aperture.h)) + rim,
+            static_cast<int>(std::lround(aperture.w)), 39};
+}
+
+static void DrawRidepodEquipmentList() {
+    auto *form = CMenuItemInfoPt->view_form[3];
+    if (!form || !form->active || !form->draw_flag || !MenuUserParam.robo ||
+        CMenuItemInfoPt->mode != MENU_ASK_MODE_NONE || CMenuItemInfoPt->key_arg_no == ITEM_MENU_PANEL_BAG ||
+        !GetMenuMainFrameEndFlag()) return;
+    auto *bag = CMenuItemInfoPt->item_board_form;
+    if (!bag || !bag->active || !bag->draw_flag || bag->action_state == MENUFORM_ACTION_STATE_RUN) return;
+    const auto anchor = menuworld::FormAnchor(*bag);
+    std::optional<gfx::UiAnchorScope> panel;
+    if (anchor) panel.emplace(*anchor);
+    const auto footer = ItemBoardFooter(*bag);
+    const auto grid = Inset(footer, 6, 4);
+    const int slots[] = {ROBO_PART_ARM, ROBO_PART_BODY, ROBO_PART_PACK, ROBO_PART_LEG};
+    DrawMenuPanel(footer.x, footer.y, footer.w, footer.h, 0.65f, form->rgba[3]);
+    for (int i = 0; i < 4; ++i) {
+        const int slot = slots[i];
+        auto &part = MenuUserParam.robo->parts[slot];
+        if (part.item_no <= 0) continue;
+        const char *name = part.GetName(ITEM_NAME_TYPE_PLAIN);
+        const bool focused = CMenuItemInfoPt->key_arg_no == ITEM_MENU_PANEL_RIDEPOD_PARTS &&
+            ((MenuCommonInfo->cursor == 0 && slot == ROBO_PART_PACK) ||
+             (MenuCommonInfo->cursor == 1 && slot == ROBO_PART_ARM));
+        const auto cell = Inset(Cell(grid, i % 2, i / 2, 2, 2), 2, 0);
+        if (name) PlanText(name, cell.x, cell.y, cell.w, cell.h - 4, focused);
+    }
+}
+
 void MenuCharaStatusDraw(int &tex_block) {
     /**
      *
@@ -11269,6 +11341,10 @@ void MenuCharaStatusDraw(int &tex_block) {
      */
     static u32 draw_tbl[12] = {MENU_WEAPON_ABILITY_RICH, MENU_WEAPON_ABILITY_POOR, MENU_WEAPON_ABILITY_POISON, MENU_WEAPON_ABILITY_STOP, MENU_WEAPON_ABILITY_STEAL, MENU_WEAPON_ABILITY_BREAK_EASY, MENU_WEAPON_ABILITY_BREAK_HARD, MENU_WEAPON_ABILITY_DRAIN, MENU_WEAPON_ABILITY_HEAL, MENU_WEAPON_ABILITY_DARK, MENU_WEAPON_ABILITY_CRITICAL, MENU_WEAPON_ABILITY_ABS2};
 
+    if (MenuStatusMode == 0 && CMenuItemInfoPt->view_mode == MENU_ITEM_VIEW_ROBO) {
+        DrawRidepodEquipmentList();
+    }
+
     if (MenuStatusTex == nullptr) {
         return;
     }
@@ -11281,8 +11357,9 @@ void MenuCharaStatusDraw(int &tex_block) {
 
             if (status != 0 && form != nullptr) {
                 MenuReloadTexture(tex_block, MenuStatusTex->block);
-                float x = 16.0f + form->x;
-                float y = form->y - 200.0f;
+                const auto offset = menuworld::ItemFormOffset(*form);
+                float x = 16.0f + form->x + offset.x;
+                float y = form->y - 200.0f + offset.y;
 
                 for (int i = 0; i < 7; i++) {
                     if (status & status_table[i]) {
@@ -11307,8 +11384,9 @@ void MenuCharaStatusDraw(int &tex_block) {
 
             if (special != 0 && form != nullptr) {
                 MenuReloadTexture(tex_block, MenuStatusTex->block);
-                float x = 26.0f + form->x;
-                float y = form->y - 42.0f;
+                const auto offset = menuworld::ItemFormOffset(*form);
+                float x = 26.0f + form->x + offset.x;
+                float y = form->y - 42.0f + offset.y;
 
                 for (int i = 0; i < 12; i++) {
                     if (special & draw_tbl[i]) {
@@ -11352,12 +11430,13 @@ void MenuItemInfoCursorDraw(int &tex_block) {
     prim->Color(0x80, 0x80, 0x80, 0x80);
     s16 view_mode = CMenuItemInfoPt->view_mode;
 
+    const auto offset = dc2::ui::MenuOffset("equipment", "panel");
     if (view_mode == MENU_ITEM_VIEW_MAX || view_mode == MENU_ITEM_VIEW_MONICA) {
         int   i = {};
         float bob_x = 7.5f * wave;
         float bob_y = 10.0f * wave;
-        int   x = 0x36;
-        put_rect.top = static_cast<int>(91.0f - bob_y);
+        int   x = 0x36 + offset.x;
+        put_rect.top = static_cast<int>(91.0f - bob_y) + offset.y;
 
         for (i = 0; i < 3; i++) {
             if (MenuItemCursorInfo.arrow[i] != 0) {
@@ -11368,15 +11447,15 @@ void MenuItemInfoCursorDraw(int &tex_block) {
             x += 0x2A;
         }
 
-        put_rect.top = static_cast<int>(294.0f - bob_y);
+        put_rect.top = static_cast<int>(294.0f - bob_y) + offset.y;
 
         if (MenuItemCursorInfo.arrow[3] != 0) {
-            put_rect.left = static_cast<int>(46.0f + bob_x);
+            put_rect.left = static_cast<int>(46.0f + bob_x) + offset.x;
             PrimQuad(prim, put_rect, up_rect);
         }
 
         if (MenuItemCursorInfo.arrow[4] != 0) {
-            put_rect.left = static_cast<int>(180.0f - bob_x);
+            put_rect.left = static_cast<int>(180.0f - bob_x) + offset.x;
             PrimQuad(prim, put_rect, left_rect);
         }
     }
@@ -11384,17 +11463,17 @@ void MenuItemInfoCursorDraw(int &tex_block) {
     if (CMenuItemInfoPt->view_mode == MENU_ITEM_VIEW_ROBO) {
         float bob_x = 7.5f * wave;
         float bob_y = 10.0f * wave;
-        put_rect.top = static_cast<int>(310.0f - bob_y);
+        put_rect.top = static_cast<int>(310.0f - bob_y) + offset.y;
 
         if (MenuItemCursorInfo.arrow[3] != 0) {
-            put_rect.left = static_cast<int>(166.0f - bob_x);
+            put_rect.left = static_cast<int>(166.0f - bob_x) + offset.x;
             PrimQuad(prim, put_rect, left_rect);
         }
 
         put_rect.top -= 0x30;
 
         if (MenuItemCursorInfo.arrow[4] != 0) {
-            put_rect.left = static_cast<int>(166.0f + bob_x - 120.0f);
+            put_rect.left = static_cast<int>(166.0f + bob_x - 120.0f) + offset.x;
             PrimQuad(prim, put_rect, up_rect);
         }
     }
@@ -11423,6 +11502,11 @@ void MenuItemInfoCursorDraw(int &tex_block) {
             put_rect.top = static_cast<int>(230.0f + bob_y);
         }
 
+        const auto model = menuworld::ItemModelOffset();
+        const float shift = menuworld::ItemRegionShift(menuworld::ItemRegion::Preview)
+                            - menuworld::ItemRegionShift(menuworld::ItemRegion::Equipment);
+        put_rect.left += model.x + static_cast<int>(std::round(shift));
+        put_rect.top += model.y;
         int put_x2 = put_rect.left + put_rect.bottom;
         int put_y2 = put_rect.top + put_rect.right;
         int tex_right = up_rect.left + up_rect.right;
@@ -11449,19 +11533,37 @@ enum class Sort { Manual, Category, Name, Recent };
 constexpr std::array category_labels{"All", "Weapons", "Consumables", "Synthesis", "Materials", "Key Items", "Gear", "Other"};
 constexpr std::array sort_labels{"Manual", "Category", "Name", "Recent"};
 
-struct Rect {
-    int x, y, w, h;
-    bool Hit(float px, float py) const { return px >= x && px < x + w && py >= y && py < y + h; }
-};
+using dc2::ui::Rect;
+using dc2::ui::Anchor;
 
-constexpr Rect open_button{326, 43, 145, 21};
-constexpr Rect close_button{361, 393, 99, 23};
-constexpr Rect sort_button{287, 76, 173, 22};
-constexpr Rect category_area{50, 110, 106, 224};
-constexpr Rect item_area{165, 110, 295, 260};
-constexpr int category_height = 28;
-constexpr int item_height = 26;
-constexpr int visible_rows = item_area.h / item_height;
+// The free strip below the bag grid travels with the right-hand panel.
+Rect BrowseButton(CMenuPosDataForm &bag) {
+    const int shift = static_cast<int>(std::round(menuworld::ItemRegionShift(menuworld::ItemRegion::Bag)));
+    const auto footer = ItemBoardFooter(bag);
+    const auto button = Inset(footer, footer.w / 6, 8);
+    return {button.x + shift, button.y, button.w, button.h};
+}
+constexpr Rect browser_panel{37, 46, 438, 383};
+constexpr Rect content = Inset(browser_panel, 13, 12);
+constexpr int visible_rows = 10;
+constexpr int category_count = static_cast<int>(category_labels.size());
+constexpr Rect category_area = Anchored(content, {content.w / 4, category_count * 28}, Anchor::TopLeft, 0, 52);
+constexpr int column_gap = 10;
+constexpr Rect item_area = Beside(category_area, {content.w - category_area.w - column_gap, visible_rows * 26}, column_gap);
+constexpr Rect close_button = Anchored(content, {99, 23}, Anchor::BottomRight);
+constexpr Rect sort_button = Anchored(content, {173, 22}, Anchor::TopRight, 0, 18);
+
+constexpr Rect CategoryButton(int i) {
+    auto row = Cell(category_area, 0, i, 1, category_count);
+    row.h -= 3;
+    return row;
+}
+
+constexpr Rect ItemRow(int i) {
+    auto row = Cell(item_area, 0, i, 1, visible_rows);
+    --row.h;
+    return row;
+}
 
 struct Entry {
     int place;
@@ -11603,7 +11705,9 @@ void SetSort(int value) {
 }
 
 bool CanOpen(const CMenuItemInfo &menu) {
-    return menu.mode == MENU_ASK_MODE_NONE && menu.key_arg_no == ITEM_MENU_PANEL_BAG && !menu_debug_flag &&
+    return menu.item_board_form && menu.item_board_form->active && menu.item_board_form->draw_flag &&
+           menu.item_board_form->action_state != MENUFORM_ACTION_STATE_RUN && menu.mode == MENU_ASK_MODE_NONE &&
+           menu.key_arg_no == ITEM_MENU_PANEL_BAG && !menu_debug_flag &&
            MenuCommonInfo->have_item.item_no <= 0 && !CheckTrushMenu();
 }
 
@@ -11646,38 +11750,69 @@ bool Step(CMenuItemInfo &menu, int directions, int button) {
     return true;
 }
 
-void Fill(Rect box, int r, int g, int b) {
+// The list is smaller than the full Item page. Spend its spare space on larger
+// rows and lettering. Drawing and pointer input both use the rounded rectangles.
+struct BrowserView {
+    float scale = 1.0f;
+    int X(int x) const { return std::lround(256 + (x - 256) * scale); }
+    int Y(int y) const { return std::lround(240 + (y - 240) * scale); }
+    Rect Map(Rect r) const { return {X(r.x), Y(r.y), X(r.x+r.w)-X(r.x), Y(r.y+r.h)-Y(r.y)}; }
+};
+
+BrowserView ListView() {
+    if (!browser.open || !mgPortRendererReady() || ConfigGet().ui_scale <= 1.0f) return {};
+    const gfx::UiAnchorScope page({.layer = gfx::UiLayer::Menu});
+    const auto world = gfx::GetLogicalMapping(gfx::kMainTarget);
+    const auto menu = gfx::GetUiMapping(gfx::kMainTarget);
+    if (!(menu.scale_x > 0 && world.scale_x > 0)) return {};
+    const auto bounds = mgPortVisibleUiExtent(gfx::kMainTarget);
+    const float requested = ConfigGet().ui_scale * world.scale_x / menu.scale_x;
+    constexpr int margin = 4;
+    return {std::max(1.0f, std::min({requested,
+        (256 - bounds.left) / (256 - browser_panel.x + margin),
+        (bounds.right - 256) / (browser_panel.x + browser_panel.w - 256 + margin),
+        (240 - bounds.top) / (240 - browser_panel.y + margin),
+        (bounds.bottom - 240) / (browser_panel.y + browser_panel.h - 240 + margin)}))};
+}
+
+void Fill(BrowserView view, Rect box, int r, int g, int b) {
+    box = view.Map(box);
     DrawMenuFillBox(box.x, box.y, box.w, box.h, 128, r, g, b);
 }
 
-void Button(Rect box, std::string label, bool selected = false) {
-    Fill(box, selected ? 108 : 79, selected ? 83 : 59, selected ? 42 : 37);
-    Fill({box.x + 1, box.y + 1, box.w - 2, box.h - 2}, selected ? 62 : 39, selected ? 45 : 30, selected ? 24 : 22);
-    PlanText(std::move(label), box.x + 5, box.y + 4, box.w - 10, 12, selected);
+void ListText(BrowserView view, std::string text, int x, int y, int w, int size = 12, bool gold = false) {
+    PlanText(std::move(text), view.X(x), view.Y(y), view.X(x+w)-view.X(x), std::lround(size*view.scale), gold);
+}
+
+void Button(BrowserView view, Rect box, std::string label, bool selected = false) {
+    Fill(view, box, selected ? 108 : 79, selected ? 83 : 59, selected ? 42 : 37);
+    Fill(view, {box.x + 1, box.y + 1, box.w - 2, box.h - 2}, selected ? 62 : 39, selected ? 45 : 30, selected ? 24 : 22);
+    ListText(view, std::move(label), box.x + 5, box.y + 4, box.w - 10, 12, selected);
 }
 
 void Draw(const CMenuItemInfo &menu) {
     if (!browser.open && !CanOpen(menu)) {
         return;
     }
-    gfx::UiAnchorScope anchor(gfx::UiAnchor{});
+    gfx::UiAnchorScope anchor({.layer = menuworld::PointerLayer()});
     ResetMenuScissor();
+    const BrowserView view = ListView();
     const auto prompt = [](const char *action) { return options::ButtonName(action, ConfigGet()); };
     if (!browser.open) {
-        Button(open_button, "Browse  " + prompt("select"));
+        Button(view, BrowseButton(*menu.item_board_form), "Browse  " + prompt("select"));
         return;
     }
-    Fill({37, 46, 438, 383}, 104, 80, 46);
-    Fill({39, 48, 434, 379}, 29, 22, 17);
-    PlanText("Inventory", 50, 58, 230, 17, true);
-    PlanText(std::format("{} occupied slots", browser.entries.size()), 50, 85, 228, 12);
-    Button(sort_button, "Sort  " + std::string(sort_labels[static_cast<int>(browser.sort)]));
+    Fill(view, browser_panel, 104, 80, 46);
+    Fill(view, Inset(browser_panel, 2, 2), 29, 22, 17);
+    ListText(view, "Inventory", content.x, content.y, content.w, 17, true);
+    ListText(view, std::format("{} occupied slots", browser.entries.size()), content.x, sort_button.y + 6,
+             sort_button.x - content.x - 8, 12);
+    Button(view, sort_button, "Sort  " + std::string(sort_labels[static_cast<int>(browser.sort)]));
     for (int i = 0; i < static_cast<int>(category_labels.size()); ++i) {
-        Button({category_area.x, category_area.y + i * category_height, category_area.w, category_height - 3},
-               category_labels[i], i == static_cast<int>(browser.category));
+        Button(view, CategoryButton(i), category_labels[i], i == static_cast<int>(browser.category));
     }
     if (browser.entries.empty()) {
-        PlanText("No items in this category", item_area.x + 9, item_area.y + 8, item_area.w - 18);
+        ListText(view, "No items in this category", item_area.x + 9, item_area.y + 8, item_area.w - 18);
     }
     for (int i = 0; i < visible_rows; ++i) {
         const int index = browser.top + i;
@@ -11687,20 +11822,21 @@ void Draw(const CMenuItemInfo &menu) {
         const auto &entry = browser.entries[index];
         auto &item = MenuUserParam.used_data[entry.place];
         const bool selected = index == browser.selected;
-        const int y = item_area.y + i * item_height;
-        Fill({item_area.x, y, item_area.w, item_height - 1}, selected ? 65 : 37, selected ? 48 : 29, selected ? 26 : 23);
+        const Rect row = ItemRow(i);
+        Fill(view, row, selected ? 65 : 37, selected ? 48 : 29, selected ? 26 : 23);
         u8 color[4] = {0x80, 0x80, 0x80, 0x80};
-        DrawOneItem(GetMenuPrim(), mgRect<float>(item_area.x + 3, y + 1, 23, 23),
+        const Rect icon = view.Map({row.x + 3, row.y + 1, row.h - 2, row.h - 2});
+        DrawOneItem(GetMenuPrim(), mgRect<float>(icon.x, icon.y, icon.w, icon.h),
                     item.item_no, 0, nullptr, color, 0);
-        PlanText(entry.name, item_area.x + 33, y + 5, item_area.w - 78, 13, selected);
+        ListText(view, entry.name, row.x + row.h + 8, row.y + 5, row.w - row.h - 53, 13, selected);
         const int count = item.GetNum();
         if (count > 1) {
-            PlanText(std::format("x{}", count), item_area.x + item_area.w - 38, y + 6, 33, 11);
+            ListText(view, std::format("x{}", count), row.x + row.w - 38, row.y + 6, 33, 11);
         }
     }
-    PlanText(prompt("l1") + " / " + prompt("r1") + "  Category     " + prompt("l2") + " / " +
-                 prompt("r2") + "  Sort", 50, 398, 303, 11);
-    Button(close_button, "Back  " + prompt(LanguageCode > 0 ? "circle" : "cross"));
+    ListText(view, prompt("l1") + " / " + prompt("r1") + "  Category     " + prompt("l2") + " / " +
+                 prompt("r2") + "  Sort", content.x, close_button.y + 5, close_button.x - content.x - 8, 11);
+    Button(view, close_button, "Back  " + prompt(LanguageCode > 0 ? "circle" : "cross"));
 }
 
 } // namespace
@@ -11722,26 +11858,32 @@ void ResetAcquisitions(const CUserDataManager &owner) {
 
 bool Mouse(const CMenuItemInfo &menu, float x, float y, int pressed, float wheel, int &pad) {
     if (!browser.open) {
-        if ((pressed & 1) != 0 && CanOpen(menu) && open_button.Hit(x, y)) {
+        if ((pressed & 1) != 0 && CanOpen(menu) && BrowseButton(*menu.item_board_form).Contains(x, y)) {
             pad = PAD_SELECT;
             return true;
         }
         return false;
     }
-    if ((pressed & 2) != 0 || ((pressed & 1) != 0 && close_button.Hit(x, y))) {
+    const BrowserView view = ListView();
+    const bool clicked = (pressed & 1) != 0;
+    if ((pressed & 2) != 0 || (clicked && view.Map(close_button).Contains(x, y))) {
         pad = LanguageCode > 0 ? PAD_CIRCLE : PAD_CROSS;
-    } else if ((pressed & 1) != 0 && sort_button.Hit(x, y)) {
+    } else if (clicked && view.Map(sort_button).Contains(x, y)) {
         SetSort(static_cast<int>(browser.sort) + 1);
-    } else if ((pressed & 1) != 0 && category_area.Hit(x, y)) {
-        SetCategory(static_cast<int>((y - category_area.y) / category_height));
-    } else if (item_area.Hit(x, y)) {
-        if (wheel != 0) {
-            Select(browser.selected - static_cast<int>(wheel));
-        } else if ((pressed & 1) != 0) {
-            const int index = browser.top + static_cast<int>((y - item_area.y) / item_height);
-            if (index < static_cast<int>(browser.entries.size())) {
-                Select(index);
+    } else if (wheel != 0 && view.Map(item_area).Contains(x, y)) {
+        Select(browser.selected - static_cast<int>(wheel));
+    } else if (clicked) {
+        for (int i = 0; i < category_count; ++i) {
+            if (view.Map(CategoryButton(i)).Contains(x, y)) {
+                SetCategory(i);
+                return true;
+            }
+        }
+        for (int i = 0; i < visible_rows && browser.top + i < static_cast<int>(browser.entries.size()); ++i) {
+            if (view.Map(ItemRow(i)).Contains(x, y)) {
+                Select(browser.top + i);
                 pad = LanguageCode > 0 ? PAD_CROSS : PAD_CIRCLE;
+                break;
             }
         }
     }
@@ -12467,7 +12609,9 @@ void CItemSelect::Draw() {
     mgRect<int>  frame_rect;
     frame_rect.Set(1, 0, 0x110, 0xFE);
     mgRect<float> *list = &list_rect;
-    SetMenuScissor(mgRect<int>(0, static_cast<int>(37.0f + list_rect.top), mgScreenWidth - 1, static_cast<int>(147.0f + list_rect.top)));
+    mgRect<int> clip(0, static_cast<int>(37.0f + list_rect.top), mgScreenWidth - 1, static_cast<int>(147.0f + list_rect.top));
+    MenuClipRectCheck(clip);
+    SetMenuScissor(clip);
     SetSpriteEnv(prim, MENU_SPRITE_ENV_TEXTURE);
     prim->Begin(MG_PRIM_SPRITE);
     float scroll_top = 37.0f + list->top - 55.0f * top_line;
@@ -12484,11 +12628,12 @@ void CItemSelect::Draw() {
     int line = {};
     int column = {};
     int drawn = 0;
+    const auto picker = dc2::ui::MenuOffset("item_picker", "panel");
 
     for (line = 0; line < 50; line++) {
         float y = item_rect.top + 55.0f * line;
 
-        if (!(y <= 90.0f)) {
+        if (y > 90.0f + picker.y) {
             float x = item_rect.left;
 
             for (column = 0; column < ITEM_SELECT_COLUMNS; column++) {
@@ -12675,7 +12820,8 @@ inline CItemSelect::CItemSelect() {
     cursor_x = 0.0f;
     scroll = 0.0f;
     texture = nullptr;
-    list_rect.Set(120.0f, static_cast<float>(mgScreenHeight - 0x10A), 0.0f, 200.0f);
+    const auto picker = dc2::ui::MenuOffset("item_picker", "panel");
+    list_rect.Set(120.0f + picker.x, static_cast<float>(mgScreenHeight - 0x10A + picker.y), 0.0f, 200.0f);
     item_rect.Set(20.0f + list_rect.left, 370.0f + list_rect.top, 44.0f, 55.0f);
     top_line = 0;
     cursor = 0;
@@ -13263,6 +13409,17 @@ void MenuItemDrawCore() {
 
     switch (CMenuItemInfoPt->sub_menu) {
         case MENU_ITEM_SUB_MENU_NONE: {
+            std::optional<mgPortProjectionOffsetScope> preview_projection;
+            const auto offset = menuworld::ItemModelOffset();
+            if (offset.x || offset.y) {
+                const gfx::UiAnchorScope layer({.layer = gfx::UiLayer::Menu});
+                const auto scene = gfx::GetLogicalMapping(gfx::kMainTarget);
+                const auto ui = gfx::GetUiMapping(gfx::kMainTarget);
+                if (scene.scale_x > 0.0f && scene.scale_y > 0.0f) {
+                    preview_projection.emplace(offset.x * ui.scale_x / scene.scale_x,
+                                               offset.y * ui.scale_y / scene.scale_y);
+                }
+            }
             if (CMenuItemInfoPt->view_mode == MENU_ITEM_VIEW_WEAPON || CMenuItemInfoPt->view_mode == MENU_ITEM_VIEW_FISHING_ROD) {
                 MenuDrawEnv->camera.SetRef(CMenuItemInfoPt->camera_ref);
                 MenuDrawEnv->camera.SetPos(CMenuItemInfoPt->camera_pos);
@@ -13466,10 +13623,19 @@ int MenuItemInitCore(mgCMemory *stack, int *tex_block, int mode) {
 
     item_menu_argtbl[ITEM_MENU_PANEL_BAG].max = MenuItemBoardTotalNum;
     item_menu_argtbl[ITEM_MENU_PANEL_BAG].rows = MenuItemBoardTotalLine;
-    MenuCommonInfo->cursor = MenuItem_ItemBoardTopSelect;
-    MenuCommonInfo->top_line = MenuItem_ItemBoardTopLine;
+    if (chara_no == USER_CHARA_ROBO && !trush && menu_debug_flag == 0) {
+        CMenuItemInfoPt->key_arg_no = ITEM_MENU_PANEL_RIDEPOD_PARTS;
+        MenuCommonInfo->cursor = 1;
+        if (CursorSaveOptionState() && MenuSystemDataPtr->item_key_arg_no == ITEM_MENU_PANEL_RIDEPOD_PARTS) {
+            MenuCommonInfo->cursor = std::clamp<int>(MenuSystemDataPtr->item_cursor, 0, 1);
+        }
+        MenuCommonInfo->top_line = 0;
+    } else {
+        MenuCommonInfo->cursor = MenuItem_ItemBoardTopSelect;
+        MenuCommonInfo->top_line = MenuItem_ItemBoardTopLine;
+    }
     MenuCommonInfo->key_arg = &item_menu_argtbl[CMenuItemInfoPt->key_arg_no];
-    MenuItemBrdSetInfo(MenuCommonInfo->cursor, MenuCommonInfo->top_line, MenuItemBoardTotalLine, MENU_ITEM_BOARD_ROWS);
+    MenuItemBrdSetInfo(MenuItem_ItemBoardTopSelect, MenuItem_ItemBoardTopLine, MenuItemBoardTotalLine, MENU_ITEM_BOARD_ROWS);
     MenuItemBrdCalcManner = MENU_ITEM_BRD_CALC_EASE;
     itemmenu_chr_rotflag = true;
 

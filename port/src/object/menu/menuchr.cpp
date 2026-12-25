@@ -1,3 +1,4 @@
+#include "ui/menu_layout.hpp"
 #include "common.h"
 #include "asset_directory.hpp"
 #include "mw_runtime.h"
@@ -1414,7 +1415,8 @@ int CMenuChrCngMenu::CheckBGNPCModel() {
         npc_chara->SetPosition(position);
         npc_chara->Step();
 
-        if (npc_chara_form->counter >= 0xF && npc_sub_form->y < 60.0f) {
+        const auto portraits = dc2::ui::MenuOffset("character", "portraits");
+        if (npc_chara_form->counter >= 0xF && npc_sub_form->y < 60.0f + portraits.y) {
             ExeScript("CHRFADEIN");
         }
 
@@ -1432,7 +1434,7 @@ int CMenuChrCngMenu::CheckBGNPCModel() {
             npc_show = false;
         }
 
-        if (-166.0f < form->y) {
+        if (-166.0f + portraits.y < form->y) {
             npc_show = false;
         }
 
@@ -2713,8 +2715,9 @@ void CMenuChrCngMenu::CalcTex() {
     const float elapsed = event_clock::StepFraction();
 
     float *frame_top = GetMenuMainFrameLeftTopPos(0);
-    int    x = static_cast<int>(frame_top[0] - 512.0f);
-    int    y = static_cast<int>(frame_top[1]);
+    const auto portraits = dc2::ui::MenuOffset("character", "portraits");
+    int    x = static_cast<int>(frame_top[0] - 512.0f) + portraits.x;
+    int    y = static_cast<int>(frame_top[1]) + portraits.y;
 
     if (GetMenuMainFrameEndFlag() == 0) {
         SetFormPoint(form, x, y);
@@ -2748,7 +2751,7 @@ void CMenuChrCngMenu::CalcTex() {
 
             icon->draw_flag = 1;
 
-            if (form->y + shadow->y <= 10.0f) {
+            if (form->y + shadow->y <= 10.0f + portraits.y) {
                 icon->draw_flag = 0;
                 shadow->draw_flag = 0;
             }
@@ -2894,7 +2897,7 @@ void CMenuChrCngMenu::CalcTex() {
     if (MenuFormMI2 != nullptr) {
         form->GetPutPosXY("mi2", frame_pos[0], frame_pos[1]);
 
-        if (abs(static_cast<int>(static_cast<float>(frame_pos[0]) - MenuFormMI2->x)) < 8) {
+        if (abs(static_cast<int>(static_cast<float>(frame_pos[0] - portraits.x) - MenuFormMI2->x)) < 8) {
             item_brd_arrived = true;
         }
 

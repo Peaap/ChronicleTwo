@@ -6,8 +6,14 @@
 #include <utility>
 
 #include "font.hpp"
+#include "object/menu/menu_panel.hpp"
+#include "text/menu_label.hpp"
 #include "mainloop.hpp"
 #include "menudraw.hpp"
+#include "menumain.hpp"
+#include "mg_drawprim.hpp"
+#include "mg_texture.hpp"
+#include "mglib.hpp"
 #include "options/rows.hpp"
 #include "options/screen.hpp"
 #include "platform/display.hpp"
@@ -65,10 +71,38 @@ void Plate(int x, int y, int width, int height, bool selected) {
     }
 }
 
-// The page's ground over retail's Options contents.
-void Backdrop() {
-    Fill(72, 90, 366, 236, 18, 17, 16);
-    Fill(48, 386, 420, 60, 18, 17, 16);
+void Plate(Box box, bool selected) { Plate(box.x, box.y, box.w, box.h, selected); }
+
+void GameWindow(Box box) {
+    const auto at = g_view.ToUi({float(box.x), float(box.y)});
+    DrawMenuPanel(at.x, at.y, box.w * g_view.scale, box.h * g_view.scale, g_view.scale, 128);
+}
+
+// Full-bleed artwork uses the target bounds. Widgets keep the independently fitted page view.
+void DrawPageSurface() {
+    const auto mapping = gfx::GetUiMapping(gfx::kMainTarget);
+    if (mapping.scale_x <= 0 || mapping.scale_y <= 0) return;
+    const float x = -mapping.offset_x / mapping.scale_x;
+    const float y = -mapping.offset_y / mapping.scale_y;
+    const float w = mapping.pixel_width / mapping.scale_x;
+    const float h = mapping.pixel_height / mapping.scale_y;
+    DrawMenuFillBox(x, y, w, h, 128, 34, 25, 19);
+    if (auto *texture = mgTexManager.GetTexture("bg16", -1)) {
+        auto *prim = GetMenuPrim();
+        SetSpriteEnv(prim, MENU_SPRITE_ENV_TEXTURE);
+        prim->Bilinear(1);
+        prim->Begin(MG_PRIM_SPRITE);
+        prim->Texture(texture);
+        prim->Color(90, 86, 80, 128);
+        prim->TextureCrd(0, 0);
+        prim->Vertex(x, y, 0.0f);
+        prim->TextureCrd(704, 416);
+        prim->Vertex(x + w, y + h, 0.0f);
+        prim->End();
+    }
+    GameWindow({10, 103, 103, 205});
+    GameWindow({112, 102, 350, 231});
+    GameWindow({38, 377, 436, 81});
 }
 
 void Help(const std::string &help) {
@@ -85,8 +119,8 @@ void DrawRestartDialog(const Hit &hit) {
     Text("Restart Game?", 116, 179, 280, true, 17);
     Text("Graphics settings will be saved.", 116, 207, 280, false, 13);
     Text("Progress since your last game save will be lost.", 116, 225, 280, false, 12);
-    Plate(kConfirmCancelX, kConfirmY, kConfirmWidth, kActionHeight, !restart || hit.kind == HitKind::CancelRestart);
-    Plate(kConfirmRestartX, kConfirmY, kConfirmWidth, kActionHeight, restart || hit.kind == HitKind::ConfirmRestart);
+    Plate(kConfirmCancel, !restart || hit.kind == HitKind::CancelRestart);
+    Plate(kConfirmRestart, restart || hit.kind == HitKind::ConfirmRestart);
     Text("Cancel", kConfirmCancelX + 7, kConfirmY + 4, kConfirmWidth - 14, false, 14);
     Text("Restart Game", kConfirmRestartX + 7, kConfirmY + 4, kConfirmWidth - 14, false, 14);
 }
@@ -94,8 +128,6 @@ void DrawRestartDialog(const Hit &hit) {
 } // namespace
 
 void Draw() {
-    // Retail owns the textured background, gold frame, title and transitions. Cover only its
-    // contents while on the PC page; no form or message state is rewritten.
     ResetMenuScissor();
     if (FromPauseMenu() && !g_screen.open) {
         return;
@@ -103,20 +135,15 @@ void Draw() {
     const auto &config = ConfigGet();
     const auto  point = PointerPosition();
     const auto  hit = Pointing() ? HitTest(g_screen, point.x, point.y) : Hit{};
+    std::optional<gfx::UiAnchorScope> page_layer;
+    if (g_screen.open) page_layer.emplace(gfx::UiAnchor{.layer = gfx::UiLayer::Backdrop});
     g_view = CurrentView(g_screen);
-    if (g_screen.open && g_view.scale < 1) {
-        // Drawn smaller than the UI scale, the page still covers retail's contents at the UI's size.
-        const View page = std::exchange(g_view, View{});
-        Backdrop();
-        g_view = page;
-    }
     if (!g_screen.open) {
-        Plate(284, 51, 160, 25, hit.kind == HitKind::Entry);
+        Plate(kEntryButton, hit.kind == HitKind::Entry);
         Text(ButtonName("select", config) + ": " + kPageTitle, 291, 54, 147, true, 13);
     } else {
-        Backdrop();
-        // The original scrollbar remains a useful track, with this page's own thumb and count.
-        Fill(446, 98, 5, 225, 16, 13, 9);
+        DrawPageSurface();
+        Fill(446, kRowY, 4, kVisibleRows * kRowStep, 16, 13, 9);
         const auto &page = Pages()[g_screen.page];
         const bool graphics = !kAppPage && g_screen.page == kGraphicsPage;
         std::optional<Config> pending;
@@ -125,51 +152,65 @@ void Draw() {
         }
         const int   count = static_cast<int>(page.rows.size());
         const int   first = g_screen.first[g_screen.page];
-        const int   shown = std::min(kVisibleRows, count);
-        const int   thumb_h = 221 * shown / count;
-        const int   thumb_y = 100 + (count > shown ? (221 - thumb_h) * first / (count - shown) : 0);
+        const int shown = std::min(g_screen.visible_rows, count);
+        const int track_h = kVisibleRows * kRowStep;
+        const int thumb_h = track_h * shown / count;
+        const int   thumb_y = kRowY + (count > shown ? (track_h - thumb_h) * first / (count - shown) : 0);
         Fill(447, thumb_y, 3, thumb_h, 95, 67, 35);
-        Text(kPageTitle, 83, 55, 190, true, 18);
+        const auto title = g_view.ToUi({20, 84});
+        const std::string_view heading = kAppPage ? kPageTitle : "PC Settings";
+        if (!dc2::text::DrawPauseMenuLabel(*GetMenuPrim(), heading, title.x, title.y, 180 * g_view.scale)) {
+            Text(kPageTitle, 23, 57, 190, true, 18);
+        }
         Text(std::format("{} / {}", g_screen.page + 1, Pages().size()), 385, 56, 60, false, 14);
         for (int p = 0; p < kPages; ++p) {
-            const int  x = kLeft + p * kTabStep;
+            const Box box = CategoryBox(p);
             const bool selected = p == g_screen.page;
-            Plate(x, 91, kTabStep - 3, 23, selected || (hit.kind == HitKind::Tab && hit.index == p));
-            Text(Pages()[p].name, x + 4, 93, kTabStep - 9, selected, 13);
+            if (selected || (hit.kind == HitKind::Tab && hit.index == p)) {
+                Plate(box.x, box.y, box.w, box.h, true);
+            }
+            Text(Pages()[p].name, box.x + 5, box.y + 3, box.w - 10, selected, 13);
         }
-        for (int row = first; row < std::min(count, first + kVisibleRows); ++row) {
-            int         y = kRowY + (row - first) * kRowStep;
+        for (int row = first; row < std::min(count, first + shown); ++row) {
+            const Box bounds = RowBox(row - first, g_screen.visible_rows);
+            const int y = bounds.y;
+            const int row_step = bounds.h;
+            const int row_font = std::clamp(row_step - 9, 12, 19);
             const auto &item = page.rows[row];
             const bool  selected = g_screen.row[g_screen.page] == row;
             if (selected) {
-                Fill(kLeft - 6, y, kRight - kLeft + 6, 23, 42, 33, 23);
-                Text(">", kLeft - 5, y + 1, 12, true, 14);
+                Fill(kListLeft, y, kRight - kListLeft, row_step - 1, 42, 33, 23);
+                const auto tip = g_view.ToUi({float(kListLeft - 6), float(y + 1)});
+                float pos[] = {tip.x, tip.y};
+                MenuCursorDraw(mgTexManager.GetTexture("mnmain", -1), pos, 0, 0, 128, 0.43f * g_view.scale);
             }
-            Text(item.label, kLeft + 8, y + 1, kValueX - kLeft - 18, false, 15);
-            Plate(kValueX, y + 1, kRight - kValueX, 21, selected);
+            Text(item.label, kListLeft + 12, y + 1, kValueX - kListLeft - 17, false, row_font);
+            if (selected) {
+                Plate(kValueX, y + 1, kRight - kValueX, row_step - 3, true);
+            }
             std::string value;
             if (g_screen.binding == row) {
                 value = item.pad ? "Press a button..." : "Press a key...";
             } else {
                 value = item.value(pending ? *pending : config);
             }
-            Text(value, kValueX + 15, y + 2, kRight - kValueX - 29, selected, 14);
+            Text(value, kValueX + 15, y + 2, kRight - kValueX - 29, selected, row_font - 1);
             if (selected && item.step) {
                 Text("<", kValueX + 3, y + 2, 10, true, 14);
                 Text(">", kRight - 11, y + 2, 10, true, 14);
             }
         }
-        Text(std::format("{}-{} of {}", first + 1, std::min(first + kVisibleRows, count), count),
+        Text(std::format("{}-{} of {}", first + 1, std::min(first + shown, count), count),
              332, 314, 103, false, 12);
-        Plate(kLeft, 343, 105, 27, hit.kind == HitKind::Back);
+        Plate(kBackButton, hit.kind == HitKind::Back);
         Text(g_screen.binding >= 0 ? "Cancel capture" : FromPauseMenu() ? "Back to Pause" : "Back to Options",
              kLeft + 5, 348, 96, false, 12);
         if (graphics) {
-            Plate(kApplyX, kActionY, kGraphicsActionWidth, kActionHeight, hit.kind == HitKind::ApplyGraphics);
+            Plate(kApplyButton, hit.kind == HitKind::ApplyGraphics);
             Text(ButtonName("square", config) + ": Save & Apply", kApplyX + 5, kActionY + 5,
                  kGraphicsActionWidth - 10, false, 11);
-            if (kGameRestart) {
-                Plate(kRestartX, kActionY, kGraphicsActionWidth, kActionHeight, hit.kind == HitKind::Restart);
+            if (kGameRestart && g_screen.graphics_restart_needed) {
+                Plate(kRestartButton, hit.kind == HitKind::Restart);
                 Text(ButtonName("triangle", config) + ": Restart Game", kRestartX + 5, kActionY + 5,
                      kGraphicsActionWidth - 10, false, 11);
             }
@@ -181,7 +222,7 @@ void Draw() {
             }
         }
         if (BindingPage(g_screen.page) && g_screen.binding < 0) {
-            Plate(272, 343, kRight - 272, 27, hit.kind == HitKind::ResetBinding);
+            Plate(kResetButton, hit.kind == HitKind::ResetBinding);
             Text(ButtonName("square", config) + ": Restore binding", 278, 348, kRight - 284, false, 12);
         }
         if (g_screen.save_failed) {

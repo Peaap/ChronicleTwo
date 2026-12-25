@@ -604,6 +604,9 @@ public:
      */
     void Direct(unsigned long long reg, unsigned long long data);
 
+    // Clip in signed local sprite coordinates, before the viewport anchor is applied.
+    void SetLocalScissor(int x, int y, int width, int height);
+
     /**
      *
      * Makes a texture the one the primitives are drawn with, writing a

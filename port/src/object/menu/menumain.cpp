@@ -1,4 +1,5 @@
 #include "platform/native_60.hpp"
+#include "ui/menu_layout.hpp"
 #include "common.h"
 
 #include <cstdio>
@@ -1570,12 +1571,13 @@ int MenuInternInit(mgCMemory *stack, int open_type, int capture) {
         }
 
         MovePoint origin = {50, 40};
-        MovePoint pos = {-260, 0};
+        const auto rows = dc2::ui::MenuOffset("pause", "rows");
+        MovePoint pos = {-260 + rows.x, 0};
         MovePoint step = {20, 40};
 
         for (int icon = 0; icon < icon_count; icon++) {
             auto name = dc2::menu::MainIconName(CMenuInterPt->mode_list[icon]);
-            pos.y = origin.y + step.y * icon;
+            pos.y = origin.y + step.y * icon + rows.y;
             MenuPosData->SetFormPos(name.data(), &pos.x);
         }
 
@@ -1777,7 +1779,8 @@ MenuMouseRect CMenuInter::RowBounds(int row) const {
         auto *form = MenuPosData->GetFormInfo(dc2::menu::MainIconName(mode_list[row]).data());
         return form ? MenuMouseRect{.x = form->x - 20, .y = form->y - 4, .w = 190, .h = 30} : MenuMouseRect{};
     }
-    return {.x = 36, .y = 338.0f + 31.0f * (row - select_num), .w = 177, .h = 28};
+    const auto offset = dc2::ui::MenuOffset("pause", "desktop_rows");
+    return {.x = 36.0f + offset.x, .y = 338.0f + offset.y + 31.0f * (row - select_num), .w = 177, .h = 28};
 }
 
 void CMenuInter::PushOk() {

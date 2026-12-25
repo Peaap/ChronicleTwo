@@ -1,4 +1,7 @@
 #include "platform/event_clock.hpp"
+#include "object/dun/minimap_layout.hpp"
+#include "object/dun/dng_hud_layout.hpp"
+#include "ui/hud_anchor.hpp"
 // clang-format off
 #include "platform/native_config.hpp"
 #include "log/game_output.hpp"
@@ -2552,10 +2555,24 @@ std::span<const AUTOMAP_ROOM_INFO> CAutoMapGen::RoomInfoView() const {
     return std::span(room_storage->rooms).first(static_cast<std::size_t>(room_info_num));
 }
 
+void dc2::ui::PlaceMiniMap(CMiniMapSymbol &map, MiniMapView view) {
+    const bool expanded = view == MiniMapView::Expanded;
+    const int side = view == MiniMapView::Spheda ? 144 : 112;
+    // Reserve the top-right weapon stack even while it slides, so the map stays put.
+    const int top = PlaceHuman(8, 8).charges.Bottom() + 6;
+    const Rect bounds = expanded ? AtViewportAnchor({320, 280}, Anchor::Center)
+                                 : AtViewportAnchor({side, side}, Anchor::TopRight, -12, top);
+    map.large = expanded;
+    map.x = bounds.x + bounds.w / 2;
+    map.y = bounds.y + bounds.h / 2;
+    map.w = bounds.w;
+    map.h = bounds.h;
+}
+
 namespace {
 
 constexpr gfx::UiAnchor MiniMapAnchor(bool expanded) {
-    return expanded ? gfx::UiAnchor::Hud() : gfx::UiAnchor::Hud(1, -1, true);
+    return dc2::ui::HudAnchor(expanded ? dc2::ui::Anchor::Center : dc2::ui::Anchor::TopRight, true);
 }
 
 /**
@@ -2721,7 +2738,7 @@ void CMiniMapSymbol::DrawSymbolOpen() {
     prim.Begin(MG_PRIM_SPRITE);
     prim.Color(0x80, 0x80, 0x80, 0x60);
     prim.Texture(TEX_SystenFrame);
-    prim.SetScirror(x - w / 2, y - h / 2, w, h);
+    prim.SetLocalScissor(x - w / 2, y - h / 2, w, h);
     // Symbols other objects draw between Open and Close are part of the map, so they stay anchored with it.
     gfx::SetUiAnchor(MiniMapAnchor(large != 0));
 }
@@ -2761,7 +2778,7 @@ void CMiniMapSymbol::DrawSymbol_Chara(CCharacter2 *chara) {
     sprite.Begin(MG_PRIM_TRIANGLE_STRIP);
     sprite.Color(0x80, 0x80, 0x80, 0x60);
     sprite.Texture(TEX_SystenFrame);
-    sprite.SetScirror(x - w / 2, y - h / 2, w, h);
+    sprite.SetLocalScissor(x - w / 2, y - h / 2, w, h);
     float off_x = -7.0f * sinf(angle) + 6.0f * cosf(angle);
     float off_y = -6.0f * sinf(angle) - 7.0f * cosf(angle);
     sprite.TextureCrd(0xC4, 0xF2);
@@ -2817,7 +2834,7 @@ void CMiniMapSymbol::Draw(float *pos) {
     sprite.Begin(MG_PRIM_SPRITE);
     sprite.Texture(texture);
     sprite.Color(0x80, 0x80, 0x80, 0x60);
-    sprite.SetScirror(x - w / 2, y - h / 2, w, h);
+    sprite.SetLocalScissor(x - w / 2, y - h / 2, w, h);
 
     for (std::size_t i = 0; i < live_parts.size(); i++) {
         if (parts->name[0] != 0) {

@@ -1,3 +1,4 @@
+#include "ui/menu_layout.hpp"
 #include "common.h"
 #include "asset_directory.hpp"
 
@@ -2473,11 +2474,12 @@ void CNameRegiMenu::DrawBaseBoard() {
     }
 
     if (NameRegiTex1 != nullptr) {
+        const auto keyboard = dc2::ui::MenuOffset("name_entry", "keyboard");
         MenuReloadTexture(OldReloadTexNumber, NameRegiTex1->block);
         s16 board_heights[4] = {100, 0, 32, 0};
         board_heights[1] = 0x80;
-        int put_x = 0x13;
-        int put_y = 0xA9;
+        int put_x = 0x13 + keyboard.x;
+        int put_y = 0xA9 + keyboard.y;
         int tex_y = 0;
         int pass = 0;
 
@@ -2500,8 +2502,8 @@ void CNameRegiMenu::DrawBaseBoard() {
             } while (part < 3);
 
             tex_y = 0;
-            put_x = 0x10;
-            put_y = 0xA6;
+            put_x = 0x10 + keyboard.x;
+            put_y = 0xA6 + keyboard.y;
             pass++;
         } while (pass < 2);
 
@@ -2515,12 +2517,12 @@ void CNameRegiMenu::DrawBaseBoard() {
 
         mode_tex.Set(mode_rect->x, mode_rect->y, mode_rect->w, mode_rect->h);
         constexpr EntryLabel modes[] = {EntryLabel::Letters, EntryLabel::Hiragana, EntryLabel::Katakana, EntryLabel::Kanji, EntryLabel::Symbols};
-        DrawNameEntryButton(*prim, mode_pos->x + 0x10, mode_pos->y + 0xA6, mode_tex, modes[font_mode]);
+        DrawNameEntryButton(*prim, mode_pos->x + 0x10 + keyboard.x, mode_pos->y + 0xA6 + keyboard.y, mode_tex, modes[font_mode]);
 
         if (LanguageCode <= 0) {
             extra_tex.Set(0x58, 0x144, 0x58, 0x1E);
             const auto &extra = nameregist_baseboard_upper_table[LanguageCode][10];
-            DrawNameEntryButton(*prim, extra.x + 0x10, extra.y + 0xA6, extra_tex, EntryLabel::Hiragana);
+            DrawNameEntryButton(*prim, extra.x + 0x10 + keyboard.x, extra.y + 0xA6 + keyboard.y, extra_tex, EntryLabel::Hiragana);
         }
 
         int button = 5;
@@ -2532,9 +2534,9 @@ void CNameRegiMenu::DrawBaseBoard() {
                 button_tex.Set(button_rect->x, button_rect->y, button_rect->w, button_rect->h);
                 if (button >= 7) {
                     constexpr EntryLabel commands[] = {EntryLabel::Backspace, EntryLabel::Delete, EntryLabel::Insert, EntryLabel::Default};
-                    DrawNameEntryButton(*prim, button_pos->x + 0x10, button_pos->y + 0xA6, button_tex, commands[button - 7]);
+                    DrawNameEntryButton(*prim, button_pos->x + 0x10 + keyboard.x, button_pos->y + 0xA6 + keyboard.y, button_tex, commands[button - 7]);
                 } else {
-                    PrimQuad(NameRegiTex1, static_cast<float>(button_pos->x + 0x10), static_cast<float>(button_pos->y + 0xA6), button_tex, 0x80, 0x80, 0x80, 0x80);
+                    PrimQuad(NameRegiTex1, static_cast<float>(button_pos->x + 0x10 + keyboard.x), static_cast<float>(button_pos->y + 0xA6 + keyboard.y), button_tex, 0x80, 0x80, 0x80, 0x80);
                 }
                 button_flash[button]--;
             }
@@ -2543,14 +2545,14 @@ void CNameRegiMenu::DrawBaseBoard() {
         } while (button < 11);
 
         if (key_arg_no == 1 && font_mode == NAMEREGI_FONT_MODE_KANJI) {
-            float arrow_y = 246.0f + 6.0f * sinf(wave_angle);
+            float arrow_y = keyboard.y + 246.0f + 6.0f * sinf(wave_angle);
 
             if (NameregiGaiji != nullptr) {
                 MenuReloadTexture(OldReloadTexNumber, NameregiGaiji->block);
                 arrow_tex.Set(0x20, 0x84, 0x20, 0x16);
-                PrimQuad(NameregiGaiji, 16.0f, arrow_y, arrow_tex, 0x80, 0x80, 0x80, 0x80);
+                PrimQuad(NameregiGaiji, 16.0f + keyboard.x, arrow_y, arrow_tex, 0x80, 0x80, 0x80, 0x80);
                 arrow_tex_right.Set(0x40, 0x84, 0x20, 0x16);
-                PrimQuad(NameregiGaiji, static_cast<float>(mgScreenWidth - 0x2A), arrow_y, arrow_tex_right, 0x80, 0x80, 0x80, 0x80);
+                PrimQuad(NameregiGaiji, static_cast<float>(mgScreenWidth - 0x2A + keyboard.x), arrow_y, arrow_tex_right, 0x80, 0x80, 0x80, 0x80);
             }
         }
     }
@@ -2571,6 +2573,7 @@ void CNameRegiMenu::DrawActiveFont() {
     CFont      *font = {};
     mgRect<int> mark_rect;
     FontTables *tables = {};
+    const auto keyboard = dc2::ui::MenuOffset("name_entry", "keyboard");
     y = 0x104;
     font_mode = GetActiveFontMode();
 
@@ -2582,30 +2585,30 @@ void CNameRegiMenu::DrawActiveFont() {
     tables = &NameRegistFont_Table[font_mode];
 
     if (key_arg_no == 1) {
-        DrawMenuFillBox(select_box_x, select_box_y, 14.0f, 21.0f, 0x40, 0x80, 0x20, 0x20);
+        DrawMenuFillBox(select_box_x + keyboard.x, select_box_y + keyboard.y, 14.0f, 21.0f, 0x40, 0x80, 0x20, 0x20);
     }
 
     switch (font_mode) {
         case NAMEREGI_FONT_MODE_HIRA:
         case NAMEREGI_FONT_MODE_KATA:
-            font->SetPos(0x3E, 0x104);
+            font->SetPos(0x3E + keyboard.x, 0x104 + keyboard.y);
             font->SetStr(tables->first.data());
             font->DrawDirect(font->str, font->pos_x, font->pos_y);
-            font->SetPos(0xC6, 0x104);
+            font->SetPos(0xC6 + keyboard.x, 0x104 + keyboard.y);
             font->SetStr(tables->second.data());
             font->DrawDirect(font->str, font->pos_x, font->pos_y);
-            font->SetPos(0x14E, 0x104);
+            font->SetPos(0x14E + keyboard.x, 0x104 + keyboard.y);
             font->SetStr(tables->third.data());
             font->DrawDirect(font->str, font->pos_x, font->pos_y);
             break;
         case NAMEREGI_FONT_MODE_ALPHA:
-            font->SetPos(0x64, 0x110);
+            font->SetPos(0x64 + keyboard.x, 0x110 + keyboard.y);
             font->SetStr(tables->first.data());
             font->DrawDirect(font->str, font->pos_x, font->pos_y);
-            font->SetPos(0x64, 0x140);
+            font->SetPos(0x64 + keyboard.x, 0x140 + keyboard.y);
             font->SetStr(tables->second.data());
             font->DrawDirect(font->str, font->pos_x, font->pos_y);
-            font->SetPos(0x64, 0x170);
+            font->SetPos(0x64 + keyboard.x, 0x170 + keyboard.y);
             font->SetStr(tables->third.data());
             font->DrawDirect(font->str, font->pos_x, font->pos_y);
             break;
@@ -2636,7 +2639,7 @@ void CNameRegiMenu::DrawActiveFont() {
                     } else {
                         glyph[0] = 0;
                         font->SetStr(line);
-                        font->SetPos(0x34, y);
+                        font->SetPos(0x34 + keyboard.x, y + keyboard.y);
                         font->DrawDirect(font->str, font->pos_x, font->pos_y);
                         break;
                     }
@@ -2645,7 +2648,7 @@ void CNameRegiMenu::DrawActiveFont() {
 
                     if (column >= 0x26) {
                         font->SetStr(line);
-                        font->SetPos(0x34, y);
+                        font->SetPos(0x34 + keyboard.x, y + keyboard.y);
                         font->DrawDirect(font->str, font->pos_x, font->pos_y);
                         y += 0x18;
                         column = 0;
@@ -2663,7 +2666,7 @@ void CNameRegiMenu::DrawActiveFont() {
             if (0 < mark_num) {
                 do {
                     mgRect<int> mark_tex;
-                    mark_rect.Set(marks[mark].x, marks[mark].y, 0x1A, 0x19);
+                    mark_rect.Set(marks[mark].x + keyboard.x, marks[mark].y + keyboard.y, 0x1A, 0x19);
                     mark_tex.Set(0x1E2, 0, 0x1E, 0x1C);
                     PrimQuad(NameRegiTex1, mark_rect, mark_tex, 0x80, 0x80, 0x80, 0x80);
                     mark++;
@@ -2680,7 +2683,7 @@ void CNameRegiMenu::DrawActiveFont() {
                         int glyph_y = marks[i].y + 3;
                         glyph_x = marks[i].x + 6;
                         font->SetStr(glyphs[i]);
-                        font->SetPos(glyph_x, glyph_y);
+                        font->SetPos(glyph_x + keyboard.x, glyph_y + keyboard.y);
                         font->DrawDirect(font->str, font->pos_x, font->pos_y);
                         i++;
                     } while (i < mark_num);
@@ -2690,10 +2693,10 @@ void CNameRegiMenu::DrawActiveFont() {
             break;
         }
         case NAMEREGI_FONT_MODE_KIGOU:
-            font->SetPos(0x52, 0x104);
+            font->SetPos(0x52 + keyboard.x, 0x104 + keyboard.y);
             font->SetStr(tables->first.data());
             font->DrawDirect(font->str, font->pos_x, font->pos_y);
-            font->SetPos(0x52, 0x134);
+            font->SetPos(0x52 + keyboard.x, 0x134 + keyboard.y);
             font->SetStr(tables->second.data());
             font->DrawDirect(font->str, font->pos_x, font->pos_y);
             break;
@@ -2776,8 +2779,9 @@ void CNameRegiMenu::StepMarkCursor() {
 
 void CNameRegiMenu::DrawMarkCursor() {
     float pos[2];
-    pos[0] = cursor_x + 6.0f * cosf(mgAngleLimit(0.05235988f * static_cast<float>(cursor_cnt)));
-    pos[1] = cursor_y + 4.0f * sinf(mgAngleLimit(0.10471976f * static_cast<float>(cursor_cnt)));
+    const auto keyboard = dc2::ui::MenuOffset("name_entry", "keyboard");
+    pos[0] = keyboard.x + cursor_x + 6.0f * cosf(mgAngleLimit(0.05235988f * static_cast<float>(cursor_cnt)));
+    pos[1] = keyboard.y + cursor_y + 4.0f * sinf(mgAngleLimit(0.10471976f * static_cast<float>(cursor_cnt)));
     MenuCursorDraw(NameRegiCursor, pos, 0.0f, 0, 0x80, 0.8f);
 }
 
@@ -2786,16 +2790,17 @@ void CNameRegiMenu::DrawSelectedWord() {
     mgRect<int> frame;
     MenuReloadTexture(OldReloadTexNumber, NameRegiTex1->block);
     int          box_width = NameRegistMax * 0xC + 0x3E;
-    int          box_left = (mgScreenWidth - box_width) >> 1;
+    const auto field = dc2::ui::MenuOffset("name_entry", "name");
+    int          box_left = ((mgScreenWidth - box_width) >> 1) + field.x;
     mgCDrawPrim *prim = GetMenuPrim();
     SetSpriteEnv(prim, MENU_SPRITE_ENV_TEXTURE);
     prim->Begin(MG_PRIM_SPRITE);
     prim->Texture(NameRegiTex1);
     prim->Color(0, 0, 0, 0x33);
-    shadow.Set(box_left + 3, 0x59, box_width, gettbl0_2012[3]);
+    shadow.Set(box_left + 3, 0x59 + field.y, box_width, gettbl0_2012[3]);
     Menu3DivideTextureDraw(prim, shadow, gettbl0_2012, 1);
     prim->Color(0x80, 0x80, 0x80, 0x80);
-    frame.Set(box_left, 0x56, box_width, gettbl0_2012[3]);
+    frame.Set(box_left, 0x56 + field.y, box_width, gettbl0_2012[3]);
     Menu3DivideTextureDraw(prim, frame, gettbl0_2012, 1);
     prim->End();
     int underscore_x = box_left + 0x20;
@@ -2805,8 +2810,8 @@ void CNameRegiMenu::DrawSelectedWord() {
     int i = 0;
 
     while (i < NameRegistMax) {
-        prim->Vertex(underscore_x, 0x7F, 0);
-        prim->Vertex(underscore_x + 8, 0x81, 0);
+        prim->Vertex(underscore_x, 0x7F + field.y, 0);
+        prim->Vertex(underscore_x + 8, 0x81 + field.y, 0);
         underscore_x += 0xC;
         i++;
     }
@@ -2821,11 +2826,11 @@ void CNameRegiMenu::DrawSelectedWord() {
     int cursor_left = box_left + 0x1E + name_pos * 0xC;
     prim->Begin(MG_PRIM_SPRITE);
     prim->Color(0xDC, 0xDC, 0xDC, cursor_alpha);
-    prim->Vertex(cursor_left, 0x65, 0);
-    prim->Vertex(cursor_left + 0xC, 0x7C, 0);
+    prim->Vertex(cursor_left, 0x65 + field.y, 0);
+    prim->Vertex(cursor_left + 0xC, 0x7C + field.y, 0);
     prim->End();
     MenuReloadTexture(OldReloadTexNumber, MenuArg.mes_tex_block);
-    name_font.SetPos(box_left + 0x1F, 0x67);
+    name_font.SetPos(box_left + 0x1F, 0x67 + field.y);
     name_font.SetStr(name);
     CFont *font = &name_font;
     font->DrawDirect(font->str, font->pos_x, font->pos_y);

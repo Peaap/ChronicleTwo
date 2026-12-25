@@ -8,6 +8,7 @@
 #include "mg_memory.hpp"
 #include "savedata.hpp"
 #include "scenesnd.hpp"
+#include "ui/layout.hpp"
 
 /**
  * @file
@@ -88,8 +89,8 @@ struct TitleMenuLayout {
     constexpr int RetailRows() const { return has_installer ? 5 : 4; }
     constexpr int Rows() const { return RetailRows() + has_quit; }
     constexpr bool IsQuit(int row) const { return has_quit && row == RetailRows(); }
-    constexpr int Left(int screen_width) const { return (screen_width - Width) >> 1; }
-    constexpr int Top(int row) const { return (has_installer ? 76 : 100) + 58 * row; }
+    dc2::ui::Rect Row(int screen_width, int row) const;
+    static dc2::ui::Rect ExtraRow(int screen_width, int count, int row);
 };
 
 /**

@@ -1,8 +1,10 @@
+#include "gfx/texture_init.hpp"
 #include "common.h"
 
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <format>
 #include <set>
 #include <string>
@@ -10,6 +12,7 @@
 #include <vector>
 
 #include "desktop_ui.hpp"
+#include "ui/hud_anchor.hpp"
 #include "desktop_ui_state.hpp"
 #include "font.hpp"
 #include "gamepad.hpp"
@@ -20,12 +23,16 @@
 #include "menudraw.hpp"
 #include "mglib.hpp"
 #include "options/rows.hpp"
+#include "platform/imagefile.hpp"
+#include "platform/paths.hpp"
+#include "text/lettering.hpp"
 #include "object/world/upgrade_tracking.hpp"
 
 namespace desktop_ui {
 namespace {
 QuitDialog quit_dialog;
 SaveNotice save_notice;
+gfx::TextureHandle save_art = gfx::kNullTexture;
 bool quit_failed = false;
 bool restart_requested = false;
 
@@ -288,24 +295,81 @@ void StepUpgradeNotice(bool in_game) {
         upgrade_notice_initialized = true;
     }
     if (now < upgrade_notice_until && !upgrades_open) {
-        gfx::UiAnchorScope anchor(gfx::UiAnchor::Hud(1, -1));
-        const int x = mgScreenWidth - 238;
-        DrawMenuFillBox(x, 66, 226, 44, 112, 38, 29, 17);
+        gfx::UiAnchorScope anchor(dc2::ui::HudAnchor(dc2::ui::Anchor::TopRight));
+        constexpr auto notice = dc2::ui::AtViewportAnchor({226, 44}, dc2::ui::Anchor::TopRight, -12, 66);
+        DrawMenuFillBox(notice.x, notice.y, notice.w, notice.h, 112, 38, 29, 17);
         UpgradeText(upgrade_notice_count == 1 ? "Permanent upgrade available" :
-                    std::format("{} permanent upgrades available", upgrade_notice_count), x + 8, 70, 209, 13, true);
-        UpgradeText("Pause menu: Upgrades", x + 8, 89, 209, 10);
+                    std::format("{} permanent upgrades available", upgrade_notice_count), notice.x + 8, notice.y + 4, notice.w - 17, 13, true);
+        UpgradeText("Pause menu: Upgrades", notice.x + 8, notice.y + 23, notice.w - 17, 10);
     }
 }
 
 void AutosaveCompleted(bool success) { save_notice.Complete(success, Now()); }
 
-void DrawAutosave() {
-    const auto result = save_notice.At(Now());
-    if (result == SaveResult::None) {
-        return;
-    }
-    const int x = mgScreenWidth - 196;
-    DrawMenuFillBox(static_cast<float>(x), 12, 184, 30, 112, result == SaveResult::Failed ? 90 : 38, 29, 17);
-    Text(result == SaveResult::Saved ? "Autosaved" : "Autosave failed", x + 10, 17, 14, result == SaveResult::Saved);
+void LoadAutosaveArt() {
+    if (save_art != gfx::kNullTexture) return;
+    std::vector<uint8_t> pixels;
+    int width = 0, height = 0;
+    if (!imagefile::LoadPng(PathsExecutable().parent_path() / "notifications/autosave.png", width, height, pixels) ||
+        width != 2172 || height != 724) return;
+    const gfx::InitialMip base{uint32_t(width), uint32_t(height), pixels.data()};
+    save_art = gfx::CreateInitializedTexture({base.width, base.height}, {&base, 1}, gfx::UploadTiming::Immediate);
 }
+
+void ReleaseAutosaveArt() {
+    if (save_art != gfx::kNullTexture) gfx::DestroyTexture(std::exchange(save_art, gfx::kNullTexture));
+}
+
+void DrawAutosave(const SaveNotice &notice, double now) {
+    const float visible = notice.VisibleFraction(now);
+    if (visible <= 0) return;
+    constexpr auto corner = dc2::ui::Anchor::BottomRight;
+    const gfx::UiAnchorScope anchor(dc2::ui::HudAnchor(corner));
+    constexpr int width = 146, height = 44, margin = 10;
+    constexpr auto plate = dc2::ui::AtViewportAnchor({width, height}, corner, -margin, -margin);
+    const float x = std::lerp(0.0f, float(plate.x), visible);
+    const int y = plate.y;
+    if (save_art != gfx::kNullTexture) {
+        // Preserve the book and both frame ends. Stretch the unlettered middle
+        // of the supplied plate so status text can report either write outcome.
+        const auto strip = [&](float left, float right, float u0, float u1) {
+            gfx::Vertex2D v[4]{};
+            for (int i = 0; i < 4; ++i) {
+                v[i].x = x + ((i & 1) ? right : left);
+                v[i].y = y + ((i & 2) ? height : 0);
+                v[i].u = (i & 1) ? u1 : u0;
+                v[i].v = (i & 2) ? 562 : 156;
+                std::fill_n(v[i].color, 4, 128);
+            }
+            gfx::Draw2D(gfx::Primitive::TriangleStrip, v, {.texture = save_art}, {.blend = true});
+        };
+        strip(0, 55, 274, 877);
+        strip(55, 135, 877, 927);
+        strip(135, width, 1780, 1898);
+    } else {
+        DrawMenuFillBox(x, y, width, height, 122, 54, 37, 27);
+    }
+    const bool saved = notice.At(now) == SaveResult::Saved;
+    const char *label = saved ? "Autosaved" : "Autosave failed";
+    static constexpr dc2::text::LetteringStyle style{
+        .typeface = dc2::font::Typeface::Message, .rim = 0.25f, .shadow_x = 0.8f, .shadow_y = 1.0f,
+        .shadow_floor = 0.85f, .fill = 250, .dark = {20, 14, 10}};
+    mgCDrawPrim ink;
+    ink.Initialize(nullptr, nullptr);
+    ink.AlphaBlendEnable(true);
+    ink.DepthTestEnable(false);
+    ink.ZMask(MG_Z_MASK_MASKED);
+    ink.Begin(MG_PRIM_SPRITE);
+    ink.Color(128, saved ? 120 : 92, saved ? 101 : 65, 128);
+    const float advance = dc2::text::LetteringAdvance(style.typeface, label);
+    const float em = advance > 0 ? std::min(18.0f, 78.0f / advance) : 18.0f;
+    const bool drawn = dc2::text::DrawLettering(ink, style, label, x + 96, y + 29, em, 18, 1, 1,
+                                                dc2::text::LetteringAlign::InkCentre);
+    ink.End();
+    if (!drawn) {
+        UpgradeText(label, static_cast<int>(x + 55), static_cast<int>(y + 12), 80, 15, !saved);
+    }
+}
+
+void DrawAutosave() { DrawAutosave(save_notice, Now()); }
 } // namespace desktop_ui

@@ -1126,8 +1126,11 @@ int CheckHitsSphere(CCPoly *polys, int count, float *sphere, int max_hits,
     return hits;
 }
 
+static int CheckGroundedWidth(CCPoly *polys, int count, float *pos, float radius,
+                              float *out, int mask, bool allow_step);
+
 int MoveCheck(float *pos, float *vel, float *out, MoveCheckInfo *info,
-              CCPoly *polys, int count, int mask) {
+              CCPoly *polys, int count, int mask, bool allow_step) {
     float         point[4];
     float         start[4];
     float         end[4];
@@ -1223,7 +1226,8 @@ int MoveCheck(float *pos, float *vel, float *out, MoveCheckInfo *info,
 
     std::memcpy(probe, out, sizeof probe);
     probe[1] += 5.0f;
-    wall_sides = CheckWidth(polys, count, probe, radius, end, mask);
+    wall_sides = CheckGroundedWidth(polys, count, probe, radius, end, mask,
+                                   allow_step && info->landed && vel[1] <= 0.1f);
     info->width_result = wall_sides;
 
     if (wall_sides) {
@@ -1392,8 +1396,61 @@ void GetCPolyAttr(MoveCheckInfo *info, float *from, float *to, float dy,
     }
 }
 
+// A radius probe can reach a landing's vertical front before the actor's feet
+// have finished climbing the approach ramp. Only clear a low, supported lip.
+static int CheckStepRay(CCPoly *polys, int count, float *from, float *to,
+                        float *hit, int mask, bool allow_step) {
+    const int wall = CheckHit(polys, count, from, to, hit, 1, mask);
+    if (!allow_step || wall < 0) {
+        return wall;
+    }
+
+    float normal[4];
+    sceVu0Normalize(normal, polys[wall].normal);
+    if (std::abs(normal[1]) >= 0.5f) {
+        return wall;
+    }
+
+    constexpr float maxRiseAboveProbe = 5.0f; // probe is already 5 above the feet
+    constexpr float clearance = 34.0f;
+    const float     dx = to[0] - from[0];
+    const float     dz = to[2] - from[2];
+    const float     length = std::hypot(dx, dz);
+    if (length == 0.0f) {
+        return wall;
+    }
+    float     beyond[4] = {hit[0] + dx / length, from[1] + maxRiseAboveProbe,
+                           hit[2] + dz / length, 1};
+    float     bottom[4] = {beyond[0], from[1] - 0.01f, beyond[2], 1};
+    float     surface[4];
+    const int floor = CheckHit(polys, count, beyond, bottom, surface, 1, mask);
+    if (floor < 0) {
+        return wall;
+    }
+    sceVu0Normalize(normal, polys[floor].normal);
+    if (normal[1] < 0.5f) {
+        return wall;
+    }
+
+    // Verify the raised horizontal ray as well as headroom over the landing.
+    float raisedFrom[4] = {from[0], surface[1] + 0.05f, from[2], 1};
+    float raisedTo[4] = {to[0], raisedFrom[1], to[2], 1};
+    float obstruction[4];
+    if (CheckHit(polys, count, raisedFrom, raisedTo, obstruction, 1, mask) >= 0) {
+        return wall;
+    }
+    surface[1] = raisedFrom[1];
+    beyond[1] = surface[1] + clearance;
+    return CheckHit(polys, count, surface, beyond, obstruction, 1, mask) >= 0 ? wall : -1;
+}
+
 int CheckWidth(CCPoly *polys, int count, float *pos, float radius, float *out,
                int mask) {
+    return CheckGroundedWidth(polys, count, pos, radius, out, mask, false);
+}
+
+static int CheckGroundedWidth(CCPoly *polys, int count, float *pos, float radius,
+                              float *out, int mask, bool allow_step) {
     float probe_end[4];
     float hit_first[4];
     float hit_second[4];
@@ -1414,7 +1471,7 @@ int CheckWidth(CCPoly *polys, int count, float *pos, float radius, float *out,
     probe_end[0] = probe[0] + diagonal;
     probe_end[1] = probe[1];
     probe_end[2] = probe[2] + diagonal;
-    index = CheckHit(polys, count, probe, probe_end, hit_first, 1, mask);
+    index = CheckStepRay(polys, count, probe, probe_end, hit_first, mask, allow_step);
 
     if (index >= 0) {
         sceVu0Normalize(normal, polys[index].normal);
@@ -1428,7 +1485,7 @@ int CheckWidth(CCPoly *polys, int count, float *pos, float radius, float *out,
     probe_end[0] = probe[0] - diagonal;
     probe_end[1] = probe[1];
     probe_end[2] = probe[2] - diagonal;
-    index = CheckHit(polys, count, probe, probe_end, hit_second, 1, mask);
+    index = CheckStepRay(polys, count, probe, probe_end, hit_second, mask, allow_step);
 
     if (index >= 0) {
         sceVu0Normalize(normal, polys[index].normal);
@@ -1460,7 +1517,7 @@ int CheckWidth(CCPoly *polys, int count, float *pos, float radius, float *out,
     probe_end[0] = probe[0] + diagonal;
     probe_end[1] = probe[1];
     probe_end[2] = probe[2] - diagonal;
-    index = CheckHit(polys, count, probe, probe_end, hit_first, 1, mask);
+    index = CheckStepRay(polys, count, probe, probe_end, hit_first, mask, allow_step);
 
     if (index >= 0) {
         sceVu0Normalize(normal, polys[index].normal);
@@ -1474,7 +1531,7 @@ int CheckWidth(CCPoly *polys, int count, float *pos, float radius, float *out,
     probe_end[0] = probe[0] - diagonal;
     probe_end[1] = probe[1];
     probe_end[2] = probe[2] + diagonal;
-    index = CheckHit(polys, count, probe, probe_end, hit_second, 1, mask);
+    index = CheckStepRay(polys, count, probe, probe_end, hit_second, mask, allow_step);
 
     if (index >= 0) {
         sceVu0Normalize(normal, polys[index].normal);
@@ -1506,7 +1563,7 @@ int CheckWidth(CCPoly *polys, int count, float *pos, float radius, float *out,
     probe_end[0] = probe[0] + radius;
     probe_end[1] = probe[1];
     probe_end[2] = probe[2];
-    index = CheckHit(polys, count, probe, probe_end, hit_first, 1, mask);
+    index = CheckStepRay(polys, count, probe, probe_end, hit_first, mask, allow_step);
 
     if (index >= 0) {
         sceVu0Normalize(normal, polys[index].normal);
@@ -1520,7 +1577,7 @@ int CheckWidth(CCPoly *polys, int count, float *pos, float radius, float *out,
     probe_end[0] = probe[0] - radius;
     probe_end[1] = probe[1];
     probe_end[2] = probe[2];
-    index = CheckHit(polys, count, probe, probe_end, hit_second, 1, mask);
+    index = CheckStepRay(polys, count, probe, probe_end, hit_second, mask, allow_step);
 
     if (index >= 0) {
         sceVu0Normalize(normal, polys[index].normal);
@@ -1549,7 +1606,7 @@ int CheckWidth(CCPoly *polys, int count, float *pos, float radius, float *out,
     probe_end[0] = probe[0];
     probe_end[1] = probe[1];
     probe_end[2] = probe[2] + radius;
-    index = CheckHit(polys, count, probe, probe_end, hit_first, 1, mask);
+    index = CheckStepRay(polys, count, probe, probe_end, hit_first, mask, allow_step);
 
     if (index >= 0) {
         sceVu0Normalize(normal, polys[index].normal);
@@ -1563,7 +1620,7 @@ int CheckWidth(CCPoly *polys, int count, float *pos, float radius, float *out,
     probe_end[0] = probe[0];
     probe_end[1] = probe[1];
     probe_end[2] = probe[2] - radius;
-    index = CheckHit(polys, count, probe, probe_end, hit_second, 1, mask);
+    index = CheckStepRay(polys, count, probe, probe_end, hit_second, mask, allow_step);
 
     if (index >= 0) {
         sceVu0Normalize(normal, polys[index].normal);

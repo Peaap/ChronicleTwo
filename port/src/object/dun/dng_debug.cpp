@@ -50,18 +50,18 @@
  *
  */
 static char *command_str[] = {
-    "RunEvent      ",
-    "EnemyLoader   ",
-    "DebugCamera   ",
-    "CharaMove     ",
-    "EnemyReset    ",
-    "LockOnMode    ",
-    "Infomation    ",
-    "SkipFloor     ",
+    "Run Event        ",
+    "Load Enemy       ",
+    "Debug Camera     ",
+    "Player Movement  ",
+    "Reset Enemies    ",
+    "Lock-on Mode     ",
+    "Information      ",
+    "Skip Floor       ",
     "Sound Flag    ",
     "Monster Talk  ",
-    "Effect_id     ",
-    "Effect_Vol    ",
+    "Effect ID        ",
+    "Effect Volume    ",
     nullptr,
 };
 

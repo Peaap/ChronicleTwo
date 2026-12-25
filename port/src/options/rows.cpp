@@ -404,6 +404,14 @@ bool PcOnly(std::string_view key) {
 }
 
 std::vector<Page> MakePages() {
+#ifdef _WIN32
+#ifdef KZ_PORT_RASTER_ONLY
+    constexpr auto dlss_help = "RTX and restart required. DLAA uses full resolution.";
+#else
+    constexpr auto dlss_help = "RTX and restart required. DLAA uses full resolution.\n"
+                               "Quality/Balanced/Performance skip GI on outlined actors.";
+#endif
+#endif
     std::vector<Page> pages{
         {.name = "Graphics", .rows = {
                                 Choice<&Config::fullscreen>("video.fullscreen", "Window mode", "Applies immediately. Fullscreen uses the desktop.", {"Windowed", "Fullscreen"}),
@@ -411,8 +419,8 @@ std::vector<Page> MakePages() {
                                 VSync(),
                                 Number<&Config::max_fps>("video.max_fps", "Frame cap", "Limits display frames, not game speed.", {0, 30, 50, 60, 75, 90, 100, 120, 144, 165, 180, 240, 360}, 1, " FPS"),
                                 Choice<&Config::interpolation>("video.interpolation", "Interpolation", "Smooths display frames between game ticks.\nDLSS keeps interpolation off.", {"Off", "On"}),
-                                Choice<&Config::aspect>("video.aspect", "Aspect ratio", "Auto fills the window. 4:3 adds black side bars.", {"Auto", "4:3"}),
-                                Number<&Config::ui_scale>("video.ui_scale", "Menu scale", "Resizes menus and dialogue. PC Settings fits inside\nthe screen so all controls stay reachable.", {0.5, 0.65, 0.75, 0.85, 1, 1.1, 1.25, 1.5}, 100, "%"),
+                                Choice<&Config::aspect>("video.aspect", "Aspect ratio", "Widescreen uses your full window. 4:3 uses the original game framing.", {"Widescreen", "4:3"}),
+                                Number<&Config::ui_scale>("video.ui_scale", "Menu scale", "Resizes menus and dialogue. Full pages fit within\nthe window to keep controls reachable.", {0.5, 0.65, 0.75, 0.85, 1, 1.1, 1.25, 1.5}, 100, "%"),
                                 HudScale(),
                                 Choice<&Config::font_sharp>("video.text_font", "Text font", "Sharp draws the letters as outlines, clear at any\n"
                                                                                             "resolution, each spaced by its own width.",
@@ -426,8 +434,9 @@ std::vector<Page> MakePages() {
                                 Choice<&Config::smooth_scaling>("video.smooth_scaling", "Output scaling filter", "Filters the final image when render and display sizes differ.\nSupersampling always uses the smooth filter.", {"Sharp", "Smooth"}),
                                 Choice<&Config::render_thread>("video.render_thread", "Render thread", "Async queues graphics work separately.\nChanges take effect after restarting the game.", {"Off", "Lockstep", "Async"}),
 #ifdef _WIN32
-                                Choice<&Config::dlss>("video.dlss", "NVIDIA DLSS", "RTX and restart required. DLAA uses full resolution.\nQuality/Balanced/Performance skip GI on outlined actors.", {"Off", "Quality", "Balanced", "Performance", "DLAA"}),
+                                Choice<&Config::dlss>("video.dlss", "NVIDIA DLSS", dlss_help, {"Off", "Quality", "Balanced", "Performance", "DLAA"}),
 #endif
+#ifndef KZ_PORT_RASTER_ONLY
                                 Choice<&Config::ray_traced_shadows>("video.ray_traced_shadows", "Ray-traced ambient occlusion", "Adds contact darkening in towns and dungeons.\nRequires Vulkan ray queries and a game restart.", {"Off", "On"}),
                                 Choice<&Config::ray_traced_gi>("video.ray_traced_gi", "Ray-traced GI", "Denoised diffuse bounce lighting.\nRequires Vulkan ray queries and a game restart.", {"Off", "Low", "Medium", "High"}),
                                 Choice<&Config::ray_gi_auto_quality>("video.ray_gi_auto_quality", "Automatic GI quality", "Adapts GI quality up to the selected preset.\nRequires a game restart.", {"Off", "On"}),
@@ -441,6 +450,7 @@ std::vector<Page> MakePages() {
                                 Number<&ConfigRayGiStyle::contribution_cap, &Config::ray_gi_style>("video.ray_gi_contribution_cap", "GI brightness cap", "Limits how much bounced light can brighten the scene.", {0, 0.03, 0.06, 0.09, 0.12, 0.18, 0.25, 0.35, 0.5}, 100, "%"),
                                 Number<&ConfigRayGiStyle::emitter_strength, &Config::ray_gi_style>("video.ray_gi_emitter_strength", "GI light source strength", "Scales light from lamps, fires, lit windows and point lights.", {0, 0.5, 1, 1.5, 2, 3, 4, 6, 8}, 100, "%"),
                                 Number<&ConfigRayGiStyle::emitter_cap, &Config::ray_gi_style>("video.ray_gi_emitter_cap", "GI light source cap", "Limits how bright a scaled light source can get.", {1, 1.5, 2, 3, 4, 6, 8}, 100, "%"),
+#endif
                             }  },
         {.name = "Audio",    .rows = {
                               Number<&Config::master_volume>("audio.master_volume", "Master volume", "Adjusts all sound, including music and movies.", {0, .05, .1, .15, .2, .25, .3, .35, .4, .45, .5, .55, .6, .65, .7, .75, .8, .85, .9, .95, 1}, 100, "%"),

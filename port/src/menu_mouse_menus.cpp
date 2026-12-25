@@ -1,3 +1,4 @@
+#include "ui/menu_layout.hpp"
 #include "common.h"
 
 #include <algorithm>
@@ -58,10 +59,13 @@ void ItemPopupMouse() {
     }
     auto                      &items = *MouseItemSelect;
     std::vector<MenuMouseRect> cells(items.item_num);
+    const MenuMouseRect clip{.x = items.item_rect.left, .y = items.list_rect.top + 37.0f,
+                             .w = static_cast<float>(44 * ITEM_SELECT_COLUMNS), .h = 110};
     for (int i = 0; i < items.item_num; ++i) {
         int row = i / ITEM_SELECT_COLUMNS;
         if (row >= items.top_line && row < items.top_line + 2) {
-            cells[i] = {.x = items.item_rect.left + 44 * (i % ITEM_SELECT_COLUMNS), .y = items.item_rect.top + 55 * row, .w = 44, .h = 55};
+            cells[i] = MenuMouseClip({.x = items.item_rect.left + 44 * (i % ITEM_SELECT_COLUMNS),
+                                      .y = items.item_rect.top + 55 * row, .w = 44, .h = 55}, clip);
         }
     }
     int selected = MenuMouseRows(cells, items.cursor, ITEM_SELECT_COLUMNS);
@@ -142,17 +146,21 @@ void TitleMouse() {
     if (GetNowLoopNo() != LOOP_TITLE || !MouseTitle || MouseTitle->mode != TITLE_MODE_TITLE) {
         return;
     }
-    if (MouseTitlePhase == TITLE_PHASE_MENU) {
+    if (MouseTitlePhase == TITLE_PHASE_MENU || MouseTitlePhase == TITLE_PHASE_OMAKE_MENU) {
         const TitleMenuLayout layout{.has_installer = MouseTitleHDD != 0, .has_quit = desktop_ui::CanQuit()};
+        const bool extras = MouseTitlePhase == TITLE_PHASE_OMAKE_MENU;
+        const int count = extras ? std::clamp<int>(MouseTitle->omake_num, 0, 2) : layout.Rows();
+        auto &selection = extras ? MouseTitle->omake_select : MouseTitle->select;
         MenuMouseRect rows[TitleMenuLayout::MaxRows]{};
-        for (int i = 0; i < layout.Rows(); ++i) {
-            rows[i] = {.x = static_cast<float>(layout.Left(mgScreenWidth)), .y = static_cast<float>(layout.Top(i)),
-                       .w = TitleMenuLayout::Width, .h = TitleMenuLayout::Height};
+        for (int i = 0; i < count; ++i) {
+            const auto bounds = extras ? layout.ExtraRow(mgScreenWidth, count, i) : layout.Row(mgScreenWidth, i);
+            rows[i] = {.x = static_cast<float>(bounds.x), .y = static_cast<float>(bounds.y),
+                       .w = static_cast<float>(bounds.w), .h = static_cast<float>(bounds.h)};
         }
-        const int selected = MenuMouseRows({rows, static_cast<std::size_t>(layout.Rows())}, MouseTitle->select);
+        const int selected = MenuMouseRows({rows, static_cast<std::size_t>(count)}, selection);
         MenuMouseLanguageClicks();
-        if (selected != MouseTitle->select) {
-            MouseTitle->select = selected;
+        if (selected != selection) {
+            selection = selected;
             MouseTitle->idle_count = 0;
             MenuMouseCursorSound();
         }
@@ -243,11 +251,12 @@ void SaveListMouse(CSaveMenuClass &save) {
         return;
     }
     const int                  count = SaveSlotRows(SaveSlots, save.mode == SAVE_MENU_MODE_SAVE);
+    const auto files = dc2::ui::MenuOffset("save", "files");
     std::vector<MenuMouseRect> rows(count);
     for (int i = std::max(0, save.top - 1); i < std::min(save.top + 4, count); ++i) {
         const float y = save.list_form->y + 80 * i;
-        const float top = std::max(162.0f, y);
-        const float bottom = std::min(402.0f, y + 76);
+        const float top = std::max(162.0f + files.y, y);
+        const float bottom = std::min(402.0f + files.y, y + 76);
         if (bottom > top) {
             rows[i] = {.x = save.list_form->x, .y = top, .w = 458, .h = bottom - top};
         }

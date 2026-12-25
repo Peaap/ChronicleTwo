@@ -5,12 +5,15 @@
 #include <span>
 #include <vector>
 
+#include "automap.hpp"
 #include "dng_hud.hpp"
 #include "dng_main.hpp"
 #include "dng_status.hpp"
 #include "gfx/gfx.hpp"
 #include "maintex.hpp"
 #include "mg_drawprim.hpp"
+#include "object/dun/dng_hud_layout.hpp"
+#include "object/dun/minimap_layout.hpp"
 #include "mglib.hpp"
 #include "render/primitive_submission.hpp"
 #include "render/renderer.hpp"
@@ -130,8 +133,12 @@ TEST(DngStatus, HumanPanelsKeepTheirOwnScreenSide) {
             lo = std::min(lo, vertex.x);
             hi = std::max(hi, vertex.x);
         }
-        // Retail emits HP/items and weapons as separate batches, wholly on their own side.
-        const int expected = (lo + hi) * 0.5f < 256.0f ? -1 : 1;
+        // Each panel extends inward from its viewport edge.
+        const int expected = lo >= 0.0f ? -1 : 1;
+        if (expected == 1) {
+            EXPECT_LT(hi, 0.0f);
+        }
+        EXPECT_EQ(batch.anchor.layer, gfx::UiLayer::ViewportHud);
         EXPECT_EQ(AnchorX(batch), expected) << "batch bounds " << lo << "," << hi;
         EXPECT_EQ(batch.anchor.top_until, INFINITY);
         EXPECT_TRUE(batch.anchor.scissor);
@@ -143,21 +150,93 @@ TEST(DngStatus, HumanPanelsKeepTheirOwnScreenSide) {
     EXPECT_EQ(gfx::CurrentUiAnchor().right_from, INFINITY);
 }
 
-TEST(DngStatus, RidepodFuelExperienceAndWeaponUseSeparateAnchors) {
+TEST(DngStatus, MaxAndMonicaStackBothWeaponPanelsAtTheRightEdge) {
+    for (int character : {USER_CHARA_MAX, USER_CHARA_MONICA}) {
+        HumanHudRig rig(character);
+        const auto board = dc2::ui::HumanHud(1.0f);
+        DrawStatusBord();
+        bool primary = false, secondary = false;
+        for (const auto &batch : rig.batches) {
+            if (AnchorX(batch) == 1) {
+                for (const auto &vertex : batch.vertices) {
+                    primary |= board.primary.Contains(vertex.x, vertex.y);
+                    secondary |= board.secondary.Contains(vertex.x, vertex.y);
+                }
+            }
+        }
+        EXPECT_TRUE(primary);
+        EXPECT_TRUE(secondary);
+    }
+}
+
+TEST(DngStatus, HudRootsUseLocalInsetsAndSlideOutOfView) {
+    const auto human = dc2::ui::HumanHud(1);
+    EXPECT_EQ(human.health.x, 16);
+    EXPECT_EQ(human.primary.Right(), -16);
+    EXPECT_EQ(human.health.y, 8);
+    EXPECT_EQ(human.secondary.Right(), human.primary.Right());
+    const auto hidden = dc2::ui::HumanHud(0);
+    EXPECT_LE(hidden.status.Bottom(), 0);
+    EXPECT_LE(hidden.charges.Bottom(), 0);
+    const auto mounted = dc2::ui::RidepodHud(1);
+    EXPECT_EQ(mounted.fuel.x, human.health.x);
+    EXPECT_EQ(mounted.fuel.y, human.health.y);
+    EXPECT_LE(dc2::ui::RidepodHud(0).fuel_warning.Bottom(), 0);
+}
+
+TEST(DngStatus, MinimapClipAndSymbolsShareTheViewportAnchor) {
+    HumanHudRig rig;
+    CMiniMapSymbol map;
+    for (auto view : {dc2::ui::MiniMapView::Dungeon, dc2::ui::MiniMapView::Spheda, dc2::ui::MiniMapView::Expanded}) {
+        dc2::ui::PlaceMiniMap(map, view);
+        map.DrawSymbolOpen();
+        const auto anchor = gfx::CurrentUiAnchor();
+        const auto &clip = mgPortGs().scissor;
+        EXPECT_EQ(anchor.layer, gfx::UiLayer::ViewportHud);
+        EXPECT_TRUE(anchor.scissor);
+        EXPECT_EQ(clip[0], map.x - map.w / 2);
+        EXPECT_EQ(clip[1], map.y - map.h / 2);
+        EXPECT_EQ(clip[2], clip[0] + map.w - 1);
+        EXPECT_EQ(clip[3], clip[1] + map.h - 1);
+        if (view == dc2::ui::MiniMapView::Expanded) {
+            EXPECT_EQ(map.x, 0);
+            EXPECT_EQ(map.y, 0);
+        } else {
+            EXPECT_EQ(map.x + map.w / 2, -12);
+            EXPECT_GT(map.y - map.h / 2, dc2::ui::HumanHud(1).charges.Bottom());
+        }
+        map.DrawSymbolClose();
+    }
+}
+
+TEST(DngStatus, RidepodGaugesFormOneHudCluster) {
     HumanHudRig rig(USER_CHARA_ROBO);
     DrawStatusBord();
-    int groups[3]{};
+    ASSERT_FALSE(rig.batches.empty());
+    const auto board = dc2::ui::RidepodHud(1.0f);
+    bool fuel = false, arm = false, experience = false;
     for (const auto &batch : rig.batches) {
-        const auto x = std::ranges::minmax_element(batch.vertices, {}, &gfx::Vertex2D::x);
-        if (x.min == batch.vertices.end()) {
-            continue;
+        EXPECT_EQ(AnchorX(batch), -1);
+        EXPECT_EQ(batch.anchor.layer, gfx::UiLayer::ViewportHud);
+        EXPECT_TRUE(batch.anchor.scissor);
+        for (const auto &vertex : batch.vertices) {
+            EXPECT_LE(vertex.x, board.experience.x + board.experience.w + 1);
+            fuel |= board.fuel.Contains(vertex.x, vertex.y);
+            arm |= board.arm.Contains(vertex.x, vertex.y);
+            experience |= board.experience.Contains(vertex.x, vertex.y);
         }
-        const int expected = x.max->x <= 228.0f && x.min->x < 219.0f ? -1 : x.min->x >= 319.0f ? 1 : 0;
-        EXPECT_EQ(AnchorX(batch), expected) << "batch bounds " << x.min->x << "," << x.max->x;
-        ++groups[expected + 1];
     }
-    for (const int count : groups) {
-        EXPECT_GT(count, 0);
+    EXPECT_TRUE(fuel);
+    EXPECT_TRUE(arm);
+    EXPECT_TRUE(experience);
+
+    rig.area.statusbar_rate = 0;
+    rig.batches.clear();
+    DrawStatusBord();
+    for (const auto &batch : rig.batches) {
+        for (const auto &vertex : batch.vertices) {
+            EXPECT_LE(vertex.y, 0);
+        }
     }
 }
 
@@ -176,9 +255,17 @@ TEST(DngStatus, WarningIconsFollowTheirPanel) {
         for (const auto &batch : rig.batches) {
             EXPECT_EQ(AnchorX(batch), i == 0 ? -1 : 1);
             EXPECT_EQ(batch.texture, 42u);
+            const auto bounds = dc2::ui::HumanHud(1.0f).warnings[i];
+            for (const auto &vertex : batch.vertices) {
+                EXPECT_GE(vertex.x, bounds.x - 1);
+                EXPECT_LE(vertex.x, bounds.x + bounds.w + 1);
+                EXPECT_GE(vertex.y, bounds.y - 1);
+                EXPECT_LE(vertex.y, bounds.y + bounds.h + 1);
+            }
         }
     }
     warning.layout = WARNING_GAGE_LAYOUT_ROBO;
+    const auto board = dc2::ui::RidepodHud(1.0f);
     for (int i = 0; i < 2; ++i) {
         rig.batches.clear();
         warning.warning[0] = warning.warning[1] = warning.warning[2] = 0;
@@ -187,9 +274,16 @@ TEST(DngStatus, WarningIconsFollowTheirPanel) {
         warning.Draw();
         ASSERT_FALSE(rig.batches.empty());
         for (const auto &batch : rig.batches) {
-            EXPECT_EQ(AnchorX(batch), i == 0 ? -1 : 1);
+            EXPECT_EQ(AnchorX(batch), -1);
             EXPECT_EQ(batch.anchor.top_until, INFINITY);
             EXPECT_TRUE(batch.anchor.scissor);
+            const auto &bounds = i == 0 ? board.fuel_warning : board.arm_warning;
+            for (const auto &vertex : batch.vertices) {
+                EXPECT_GE(vertex.x, bounds.x - 1);
+                EXPECT_LE(vertex.x, bounds.x + bounds.w + 1);
+                EXPECT_GE(vertex.y, bounds.y - 1);
+                EXPECT_LE(vertex.y, bounds.y + bounds.h + 1);
+            }
         }
     }
 }

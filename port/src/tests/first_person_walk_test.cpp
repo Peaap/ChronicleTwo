@@ -119,6 +119,29 @@ struct RestoreFirstPersonState {
 
     ~RestoreFirstPersonState() { restore(); }
 };
+
+class TownWalkFloor : public CMap {
+public:
+    int GetColPoly(CCPoly *out, mgVu0FBOX & /*box*/, int capacity) override {
+        if (capacity < 1) {
+            return 0;
+        }
+        CCPoly      floor{};
+        const float points[3][2] = {
+            {-2000, -2000},
+            {0,     2000 },
+            {2000,  -2000}
+        };
+        for (int i = 0; i < 3; ++i) {
+            floor.vertex[i][0] = points[i][0];
+            floor.vertex[i][2] = points[i][1];
+            floor.vertex[i][3] = 1;
+        }
+        floor.normal[1] = 1;
+        out[0] = floor;
+        return 1;
+    }
+};
 } // namespace
 
 TEST(FirstPersonWalk, AcceptedDisplacementRestoresThirdPersonEyeAtNewPlayerPosition) {
@@ -463,16 +486,16 @@ TEST(FirstPersonWalk, DungeonGatesPhotoRidepodPauseEventsAndActions) {
     DngUserData = nullptr;
 }
 
-extern int                 PortTownFallFlag asm("EditCtrl_FallFlag");
+extern float               PortTownFallFlag asm("EditCtrl_FallFlag");
 extern EditCharaMotionMode PortTownMotionMode asm("EditCtrl_MotionMode");
-extern int                 PortTownMotionCount asm("EditCtrl_MotionCount");
+extern float               PortTownMotionCount asm("EditCtrl_MotionCount");
 
 TEST(FirstPersonWalk, TownLocomotionAirborneAndLandingKeepFreshMouseLook) {
     const int old_rate = mgFrameRate;
     mgFrameRate = 2;
     auto           save = dc2::test::BindGlobalOwner<PortActiveSaveData>(std::make_unique<CSaveData>());
-    const int      old_fall = PortTownFallFlag;
-    const int      old_count = PortTownMotionCount;
+    const float    old_fall = PortTownFallFlag;
+    const float    old_count = PortTownMotionCount;
     const auto     old_motion = PortTownMotionMode;
     const float    old_heading = PortEditEyeHeading;
     const float    old_tilt = PortEditEyeTilt;
@@ -590,34 +613,13 @@ TEST(FirstPersonWalk, DungeonEyeEntryExitPublishCutsBeforeDrawing) {
 TEST(FirstPersonWalk, TownReleasedWalkFallsLandsAndRestoresFollowOffset) {
     RestoreFirstPersonState restore;
     const int               old_rate = mgFrameRate;
-    const int               old_fall = PortTownFallFlag;
+    const float             old_fall = PortTownFallFlag;
     const auto              old_motion = PortTownMotionMode;
     const auto              old_saved_eye = std::to_array(PortTownSavedEye);
     auto                    save = dc2::test::BindGlobalOwner<PortActiveSaveData>(std::make_unique<CSaveData>());
     mgFrameRate = 2;
 
-    class FloorMap : public CMap {
-    public:
-        int GetColPoly(CCPoly *out, mgVu0FBOX & /*box*/, int capacity) override {
-            if (capacity < 1) {
-                return 0;
-            }
-            CCPoly      floor{};
-            const float points[3][2] = {
-                {-2000, -2000},
-                {0,     2000 },
-                {2000,  -2000}
-            };
-            for (int i = 0; i < 3; ++i) {
-                floor.vertex[i][0] = points[i][0];
-                floor.vertex[i][2] = points[i][1];
-                floor.vertex[i][3] = 1;
-            }
-            floor.normal[1] = 1;
-            out[0] = floor;
-            return 1;
-        }
-    } map;
+    TownWalkFloor map;
 
     CScene         scene;
     auto           chara_owner = std::make_shared<CCharacter2>();
@@ -640,7 +642,8 @@ TEST(FirstPersonWalk, TownReleasedWalkFallsLandsAndRestoresFollowOffset) {
     PortLoopNo = LOOP_EDIT;
     PortTownLoopMode = EDIT_LOOP_WALK;
     PortTownControlMode = EDIT_CONTROL_PLAYER;
-    PortTownLockChara = PortTownPause = PortEditLadderMode = PortTownFallFlag = 0;
+    PortTownLockChara = PortTownPause = PortEditLadderMode = 0;
+    PortTownFallFlag = 0;
     PortTownMotionMode = EDIT_CHARA_MOTION_FREE;
     PortEditViewMode = EDIT_VIEW_MODE_EYE;
     GamePad__2.key_lock = DebugInfo.debug_camera = 0;
@@ -676,3 +679,55 @@ TEST(FirstPersonWalk, TownReleasedWalkFallsLandsAndRestoresFollowOffset) {
     PortTownMotionMode = old_motion;
     mgFrameRate = old_rate;
 }
+
+#ifdef KZ_PORT_RASTER_ONLY
+TEST(TownLocomotion, CameraRelativeTravelIgnoresFacingAndScalesWithStickAndTime) {
+    RestoreFirstPersonState restore;
+    const int               old_rate = mgFrameRate;
+    const float             old_fall = PortTownFallFlag;
+    const auto              old_motion = PortTownMotionMode;
+    auto                    save = dc2::test::BindGlobalOwner<PortActiveSaveData>(std::make_unique<CSaveData>());
+
+    TownWalkFloor  map;
+    CCameraControl camera;
+    CScene         scene;
+    auto           player = std::make_shared<CCharacter2>();
+    CPadControl    pad{};
+    scene.AssignMap(0, &map, const_cast<char *>("map"));
+    scene.map[0].status |= SCENE_DATA_ACTIVE;
+    scene.AssignCamera(0, &camera, const_cast<char *>("MainCam"));
+    scene.AssignChara(0, dc2::scene::CharacterResource::FromOwned(player), "player");
+    scene.active_camera = scene.active_map = scene.player_chara = 0;
+    PortEditViewMode = EDIT_VIEW_MODE_WALK;
+    PortEditLadderMode = EDIT_LADDER_MODE_NONE;
+    PortTownMotionMode = EDIT_CHARA_MOTION_FREE;
+    camera.SetAngleSoon(std::numbers::pi_v<float> / 2);
+    for (const int rate : {1, 2}) {
+        mgFrameRate = rate;
+        for (const float strength : {0.0f, 0.01f, 0.5f, 0.79f, 0.81f, 1.0f}) {
+            SCOPED_TRACE(::testing::Message() << "rate=" << rate << " strength=" << strength);
+            // In this camera orientation (0.8, -0.6) travels towards world (-0.6, -0.8).
+            pad.analog[PAD_ANALOG_LEFT_X_2].value = 0.8f * strength;
+            pad.analog[PAD_ANALOG_LEFT_Y_2].value = -0.6f * strength;
+            const float facing = std::atan2(0.6f, 0.8f) + 0.05f;
+            player->SetPosition(0, 0, 0);
+            player->SetRotation(0, facing, 0);
+            PortTownFallFlag = 0;
+            for (int tick = 0; tick < 2 / rate; ++tick) {
+                PortEditCharaControl(&scene, &pad);
+                EXPECT_TRUE(EditOnGround());
+                EXPECT_NEAR(player->velocity[0], -0.6f * strength * 2.5f * rate, 0.0001f);
+                EXPECT_NEAR(player->velocity[2], -0.8f * strength * 2.5f * rate, 0.0001f);
+            }
+            EXPECT_NEAR(player->position[0], -3.0f * strength, 0.0001f);
+            EXPECT_NEAR(player->position[2], -4.0f * strength, 0.0001f);
+            sceVu0FVECTOR rotation;
+            player->GetRotation(rotation);
+            EXPECT_NEAR(rotation[1], facing + (strength > 0 ? 0.3f : 0.0f), 0.0001f);
+        }
+    }
+    PortTownFallFlag = old_fall;
+    PortTownMotionMode = old_motion;
+    mgFrameRate = old_rate;
+}
+#endif

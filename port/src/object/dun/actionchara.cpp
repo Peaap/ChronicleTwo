@@ -4,12 +4,15 @@
 
 #include <libvu0.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <new>
 
 #include "actionchara.hpp"
+#include "object/dun/action_movement.hpp"
 #include "actscript.hpp"
 #include "automap.hpp"
 #include "cameracontrol.hpp"
@@ -81,7 +84,9 @@ struct ThrowItemTable {
  * Previous stick direction used by character movement.
  *
  */
+#ifndef KZ_PORT_RASTER_ONLY
 static float old_angle;
+#endif
 int          RockOn_TargetSel(CScene *scene, int index);
 int          DistCheck_Action2(CScene *scene, float unused, float range, float *out_dist, int rank, int *out_rank);
 int          Check_LockOn(CScene *scene, float range, int index);
@@ -1532,22 +1537,84 @@ static float ActionStepFraction() {
     return PortFirstFloorHalfStep ? 0.5f : event_clock::StepFraction();
 }
 
+// The script produces a displacement for MoveCheck. Human speeds are authored
+// in units per field, while Ridepod speeds use units per authored step.
+static float PlayerMovementFields() {
+#ifdef KZ_PORT_RASTER_ONLY
+    return ActionStepFraction() * native60::authored_fields;
+#else
+    return mgFrameRate;
+#endif
+}
+
+static float StrafeAnimationStrength(float x, float z) {
+#ifdef KZ_PORT_RASTER_ONLY
+    return std::hypot(x, z);
+#else
+    return std::max(mgAbs(x), mgAbs(z));
+#endif
+}
+
+static float MovementFacing(CActionChara &chara, float target) {
+#ifdef KZ_PORT_RASTER_ONLY
+    sceVu0FVECTOR rotation;
+    chara.GetRotation(rotation);
+    return mgAngleInterpolate(rotation[1], target, PI / 10.0f * ActionStepFraction(), MG_INTERPOLATE_STEP);
+#else
+    return unitRotation(chara.CObjectFrame::frame, target, 5.0f);
+#endif
+}
+
+static void SetFreeMovementGait(CActionChara &chara, float x, float z, bool monster) {
+#ifdef KZ_PORT_RASTER_ONLY
+    const float strength = std::min(std::hypot(x, z), 1.0f);
+#else
+    sceVu0FVECTOR stick_vector = {x, 0.0f, z, 1.0f};
+    const float strength = std::clamp(mgDistVector(stick_vector), monster ? 0.45f : 0.0f, 1.0f);
+#endif
+    if (strength >= 0.65f) {
+        chara.SetMotion("\x91\x96\x82\xE8", 0, 1);
+#ifdef KZ_PORT_RASTER_ONLY
+        if (chara.next_key) {
+            chara.SetStep(chara.next_key->step * strength);
+        }
+#endif
+    } else {
+        chara.SetMotion("\x95\xE0\x82\xAB", 0, 1);
+        chara.SetStep(strength);
+    }
+}
+
+// Return the multiplier for this displacement and retain the ending speed for the next tick.
+static float StepMoveAcceleration(float &acceleration, float speed, float x, float z) {
+    const float rate = std::min(speed / 8.0f, 0.5f);
+    const float elapsed = ActionStepFraction();
+#ifdef KZ_PORT_RASTER_ONLY
+    const float start = acceleration;
+    acceleration = std::min(1.0f, start + rate * elapsed);
+    if (elapsed <= 0.0f || rate <= 0.0f) {
+        return acceleration;
+    }
+    // Integrate the ramp up to the speed limit, then travel at that limit for the remaining time.
+    const float ramp_time = (acceleration - start) / rate;
+    return acceleration - 0.5f * (acceleration - start) * ramp_time / elapsed;
+#else
+    acceleration = std::min(1.0f, acceleration + rate * elapsed);
+    const float direction = atan2f(x, z);
+    const float angle_change = mgAbs(mgAngleLimit(old_angle - direction));
+    old_angle = direction;
+    acceleration = std::max(0.0f, acceleration - std::min(1.0f, 1.5f * angle_change / PI));
+    return acceleration;
+#endif
+}
+
 int CActionChara::HumanMoveIF() {
     sceVu0FVECTOR   position;
     sceVu0FVECTOR   rotation;
     sceVu0FVECTOR   move_velocity;
     CActiveMonster *target = {};
-    float           camera_angle = {};
-    float           stick_x = {};
-    float           stick_y = {};
-    float           move_x = {};
-    float           move_z = {};
     float           move_speed = {};
-    float           acceleration_step = {};
-    float           acceleration = {};
-    float           stick_direction = {};
     float           angle_change = {};
-    float           turn_penalty = {};
     float           relative_angle = {};
     float           facing = {};
     float           motion_speed = {};
@@ -1556,18 +1623,13 @@ int CActionChara::HumanMoveIF() {
     GetRotation(rotation);
     sceVu0CopyVector(move_velocity, velocity);
     GetPosition(old_pos);
-    camera_angle = action_info.camera->GetAngle();
-    stick_x = GamePad__2.GetLXf();
-    stick_y = GamePad__2.GetLYf();
-    move_x = stick_x * cosf(camera_angle) + stick_y * sinf(camera_angle);
-    move_z = -stick_x * sinf(camera_angle) + stick_y * cosf(camera_angle);
+    auto [move_x, move_z] = dc2::action::CameraRelativeMovement(action_info.camera->GetAngle());
 
     if (GetBattleCharaInfo()->GetAttr() & CHARA_STATUS_SLOW) {
         move_x *= 0.5f;
         move_z *= 0.5f;
     }
 
-    sceVu0FVECTOR stick_vector = {move_x, 0.0f, move_z, 1.0f};
     sceVu0FVECTOR target_position;
     move_speed = 3.0f;
 
@@ -1575,48 +1637,10 @@ int CActionChara::HumanMoveIF() {
         move_speed = 1.8f;
     }
 
-    acceleration = move_accel;
-    acceleration_step = move_speed / 8.0f;
-
-    if (acceleration_step > 0.5f) {
-        acceleration_step = 0.5f;
-    }
-
-    acceleration += acceleration_step * ActionStepFraction();
-
-    if (acceleration > 1.0f) {
-        acceleration = 1.0f;
-    }
-
-    move_accel = acceleration;
-    stick_direction = atan2f(move_x, move_z);
-    angle_change = old_angle - stick_direction;
-
-    if (angle_change > PI) {
-        angle_change -= TWO_PI;
-    }
-
-    if (angle_change < -PI) {
-        angle_change += TWO_PI;
-    }
-
-    angle_change = mgAbs(angle_change);
-    old_angle = stick_direction;
-    turn_penalty = 1.5f * (angle_change / PI);
-
-    if (turn_penalty > 1.0f) {
-        turn_penalty = 1.0f;
-    }
-
-    acceleration -= turn_penalty;
-
-    if (acceleration < 0.0f) {
-        acceleration = 0.0f;
-    }
-
-    move_accel = acceleration;
-    move_velocity[0] = acceleration * (mgFrameRate * (move_x * move_speed));
-    move_velocity[2] = acceleration * (mgFrameRate * (move_z * move_speed));
+    const float acceleration = StepMoveAcceleration(move_accel, move_speed, move_x, move_z);
+    const float distance = acceleration * move_speed * PlayerMovementFields();
+    move_velocity[0] = move_x * distance;
+    move_velocity[2] = move_z * distance;
     relative_angle = atan2f(move_x, move_z) - rotation[1];
 
     if (relative_angle > PI) {
@@ -1691,11 +1715,7 @@ int CActionChara::HumanMoveIF() {
                     relative_angle -= TWO_PI;
                 }
 
-                if (mgAbs(move_x) > mgAbs(move_z)) {
-                    motion_speed = mgAbs(move_x);
-                } else {
-                    motion_speed = mgAbs(move_z);
-                }
+                motion_speed = StrafeAnimationStrength(move_x, move_z);
 
                 if (relative_angle > -1.0f && relative_angle < 1.0f) {
                     SetMotion("\x83o\x83g\x83\x8B\x95\xE0\x82\xAB\x81i\x91O\x81j", 0, 1);
@@ -1723,19 +1743,8 @@ int CActionChara::HumanMoveIF() {
             }
         }
     } else if (move_x != 0.0f || move_z != 0.0f) {
-        SetRotation(0.0f, unitRotation(CObjectFrame::frame, atan2f(move_x, move_z), 5.0f), 0.0f);
-        motion_speed = mgDistVector(stick_vector);
-
-        if (motion_speed > 1.0f) {
-            motion_speed = 1.0f;
-        }
-
-        if (motion_speed >= 0.65f) {
-            SetMotion("\x91\x96\x82\xE8", 0, 1);
-        } else {
-            SetMotion("\x95\xE0\x82\xAB", 0, 1);
-            SetStep(motion_speed);
-        }
+        SetRotation(0.0f, MovementFacing(*this, atan2f(move_x, move_z)), 0.0f);
+        SetFreeMovementGait(*this, move_x, move_z, false);
     } else {
         if (battle_stance != 0 || boss != 0) {
             SetMotion("\x83o\x83g\x83\x8B\x97\xA7\x82\xBF", 0, 1);
@@ -1791,25 +1800,16 @@ int CActionChara::HumanMoveIF() {
 }
 
 int CActionChara::HumanShrowMoveIF() {
-    float         camera_angle = {};
     sceVu0FVECTOR position;
-    float         stick_x = {};
-    float         stick_y = {};
     sceVu0FVECTOR move_velocity;
     CActionChara *target = {};
-    float         move_z = {};
     sceVu0FVECTOR target_position;
     float         rotation = {};
     float         speed = {};
-    float         move_x = {};
 
     GetPosition(position);
     sceVu0CopyVector(move_velocity, velocity);
-    camera_angle = action_info.camera->GetAngle();
-    stick_x = GamePad__2.GetLXf();
-    stick_y = GamePad__2.GetLYf();
-    move_x = stick_x * cosf(camera_angle) + stick_y * sinf(camera_angle);
-    move_z = -stick_x * sinf(camera_angle) + stick_y * cosf(camera_angle);
+    auto [move_x, move_z] = dc2::action::CameraRelativeMovement(action_info.camera->GetAngle());
 
     if (GetBattleCharaInfo()->GetAttr() & CHARA_STATUS_SLOW) {
         move_x *= 0.5f;
@@ -1818,8 +1818,9 @@ int CActionChara::HumanShrowMoveIF() {
 
     move_x *= 0.8f;
     move_z *= 0.8f;
-    move_velocity[0] = 2.0f * move_x * mgFrameRate;
-    move_velocity[2] = 2.0f * move_z * mgFrameRate;
+    const float fields = PlayerMovementFields();
+    move_velocity[0] = 2.0f * move_x * fields;
+    move_velocity[2] = 2.0f * move_z * fields;
 
     if (move_x != 0.0f || move_z != 0.0f) {
         stand_flag = false;
@@ -1830,14 +1831,10 @@ int CActionChara::HumanShrowMoveIF() {
     SetMotion("\x8E\x9D\x82\xBF\x8F\xE3\x82\xB0\x92\xE2\x8E~", 0, 1);
 
     if (move_x != 0.0f || move_z != 0.0f) {
-        rotation = unitRotation(CObjectFrame::frame, atan2f(move_x, move_z), 5.0f);
+        rotation = MovementFacing(*this, atan2f(move_x, move_z));
         SetRotation(0.0f, rotation, 0.0f);
 
-        if (mgAbs(move_x) > mgAbs(move_z)) {
-            speed = mgAbs(move_x);
-        } else {
-            speed = mgAbs(move_z);
-        }
+        speed = StrafeAnimationStrength(move_x, move_z);
 
         if (speed > 0.5f) {
             speed = 0.5f;
@@ -1863,23 +1860,15 @@ int CActionChara::HumanShrowMoveIF() {
 int CActionChara::HumanTameMoveIF() {
     float position[4];
     float movement[4];
-    float camera_angle = {};
-    float stick_x = {};
-    float stick_y = {};
-    float world_x = {};
-    float world_z = {};
 
     GetPosition(position);
     sceVu0CopyVector(movement, velocity);
-    camera_angle = action_info.camera->GetAngle();
-    stick_x = GamePad__2.GetLXf();
-    stick_y = GamePad__2.GetLYf();
-    world_x = stick_x * cosf(camera_angle) + stick_y * sinf(camera_angle);
-    world_z = -stick_x * sinf(camera_angle) + stick_y * cosf(camera_angle);
+    auto [world_x, world_z] = dc2::action::CameraRelativeMovement(action_info.camera->GetAngle());
     world_x *= 0.4f;
     world_z *= 0.4f;
-    movement[0] = 2.0f * world_x * mgFrameRate;
-    movement[2] = 2.0f * world_z * mgFrameRate;
+    const float fields = PlayerMovementFields();
+    movement[0] = 2.0f * world_x * fields;
+    movement[2] = 2.0f * world_z * fields;
 
     if (world_x != 0.0f || world_z != 0.0f) {
         stand_flag = false;
@@ -1903,23 +1892,15 @@ int CActionChara::HumanGunMoveIF(char *stand_motion, char *move_motion) {
     sceVu0FVECTOR move_velocity;
     sceVu0FVECTOR target_position;
     CActionChara *target = {};
-    float         camera_angle = {};
-    float         stick_x = {};
-    float         stick_y = {};
 
     GetPosition(position);
-    float move_x = {}, move_z = {};
     sceVu0CopyVector(move_velocity, velocity);
-    camera_angle = action_info.camera->GetAngle();
-    CGamePad *pad = &GamePad__2;
-    stick_x = pad->GetLXf();
-    stick_y = pad->GetLYf();
-    move_x = stick_x * cosf(camera_angle) + stick_y * sinf(camera_angle);
-    move_z = -stick_x * sinf(camera_angle) + stick_y * cosf(camera_angle);
+    auto [move_x, move_z] = dc2::action::CameraRelativeMovement(action_info.camera->GetAngle());
     move_x *= 0.2f;
     move_z *= 0.2f;
-    move_velocity[0] = 2.0f * move_x * mgFrameRate;
-    move_velocity[2] = 2.0f * move_z * mgFrameRate;
+    const float fields = PlayerMovementFields();
+    move_velocity[0] = 2.0f * move_x * fields;
+    move_velocity[2] = 2.0f * move_z * fields;
     SetMotion(stand_motion, 0, 1);
 
     if (move_x != 0.0f || move_z != 0.0f) {
@@ -1942,7 +1923,7 @@ int CActionChara::HumanGunMoveIF(char *stand_motion, char *move_motion) {
         }
     } else if (move_x != 0.0f || move_z != 0.0f) {
         float move_angle = atan2f(move_x, move_z);
-        SetRotation(0.0f, unitRotation(CObjectFrame::frame, move_angle, 5.0f), 0.0f);
+        SetRotation(0.0f, MovementFacing(*this, move_angle), 0.0f);
         SetMotion(move_motion, 0, 1);
     }
 
@@ -1959,20 +1940,11 @@ int CActionChara::RoboWalkMoveIF(int mode) {
     sceVu0FVECTOR rotation;
     CActionChara *target = {};
     CActionChara *arm = {};
-    float         camera_angle = {};
-    float         stick_x = {};
-    float         stick_y = {};
-    float         move_z = {};
     float         target_angle = {};
 
     GetPosition(position);
     sceVu0CopyVector(move_velocity, velocity);
-    camera_angle = action_info.camera->GetAngle();
-    stick_x = GamePad__2.GetLXf();
-    stick_y = GamePad__2.GetLYf();
-    float stick_world_x = stick_x * cosf(camera_angle) + stick_y * sinf(camera_angle);
-    float move_x = stick_world_x;
-    move_z = -stick_x * sinf(camera_angle) + stick_y * cosf(camera_angle);
+    auto [move_x, move_z] = dc2::action::CameraRelativeMovement(action_info.camera->GetAngle());
     move_x *= 4.0f;
     move_z *= 4.0f;
     const bool running = std::hypot(move_x, move_z) >= 0.8f * max_speed;
@@ -2049,20 +2021,13 @@ int CActionChara::RoboTankMoveIF(int mode) {
     sceVu0FVECTOR rotation;
     CActionChara *target = {};
     CActionChara *arm = {};
-    float         camera_angle = {};
-    float         stick_x = {};
     float         target_angle = {};
     mgCFrame     *wheel = {};
     float         wheel_step = {};
 
     GetPosition(position);
     sceVu0CopyVector(move_velocity, velocity);
-    camera_angle = action_info.camera->GetAngle();
-    stick_x = GamePad__2.GetLXf();
-    float stick_y = GamePad__2.GetLYf();
-    float stick_world_x = stick_x * cosf(camera_angle) + stick_y * sinf(camera_angle);
-    float move_x = stick_world_x;
-    float move_z = -stick_x * sinf(camera_angle) + stick_y * cosf(camera_angle);
+    auto [move_x, move_z] = dc2::action::CameraRelativeMovement(action_info.camera->GetAngle());
     move_x *= 4.0f;
     move_z *= 4.0f;
 
@@ -2201,8 +2166,6 @@ int CActionChara::RoboBikeMoveIF(int mode) {
     CActionChara *arm = {};
     CActionChara *target = {};
     CMap         *map = {};
-    float         stick_x = {};
-    float         stick_y = {};
     float         target_angle = {};
     CActionChara *leg = {};
     float         slope_angle = {};
@@ -2218,8 +2181,7 @@ int CActionChara::RoboBikeMoveIF(int mode) {
 
     GetPosition(position);
     leg->GetRotation(leg_rotation);
-    stick_x = GamePad__2.GetLXf();
-    stick_y = GamePad__2.GetLYf();
+    const auto [stick_x, stick_y] = dc2::action::MovementStick();
     stand_flag = false;
 
     if (move_check.width_result & 0x8) {
@@ -2424,11 +2386,6 @@ int CActionChara::RoboAirMoveIF(int unused, int mode) {
     sceVu0FVECTOR move_velocity;
     CActionChara *target = {};
     CActionChara *arm = {};
-    float         camera_angle = {};
-    float         stick_x = {};
-    float         stick_y = {};
-    float         move_x = {};
-    float         move_z = {};
     float         target_angle = {};
     sceVu0FVECTOR propeller_rotation;
     mgCFrame     *propeller = {};
@@ -2437,14 +2394,13 @@ int CActionChara::RoboAirMoveIF(int unused, int mode) {
 
     GetPosition(position);
     sceVu0CopyVector(move_velocity, velocity);
-    camera_angle = action_info.camera->GetAngle();
-    stick_x = GamePad__2.GetLXf();
-    stick_y = GamePad__2.GetLYf();
-    move_x = stick_x * cosf(camera_angle) + stick_y * sinf(camera_angle);
-    move_z = -stick_x * sinf(camera_angle) + stick_y * cosf(camera_angle);
+    auto [move_x, move_z] = dc2::action::CameraRelativeMovement(action_info.camera->GetAngle());
     stand_flag = false;
     speed_limit = 7.0f;
     turn_speed = 8.0f;
+#ifdef KZ_PORT_RASTER_ONLY
+    const float previous_speed = std::hypot(accele.accele[0], accele.accele[2]);
+#endif
     accele.accele[0] += move_x * elapsed;
     accele.accele[2] += move_z * elapsed;
 
@@ -2453,23 +2409,22 @@ int CActionChara::RoboAirMoveIF(int unused, int mode) {
         turn_speed = 4.0f;
     }
 
-    if (accele.accele[0] > speed_limit) {
-        accele.accele[0] = speed_limit;
+#ifdef KZ_PORT_RASTER_ONLY
+    // Retain momentum when easing off, and preserve the heading at the speed limit.
+    const float limit = std::max(previous_speed, speed_limit * std::hypot(move_x, move_z));
+    const float speed = std::hypot(accele.accele[0], accele.accele[2]);
+    if (speed > limit) {
+        accele.accele[0] *= limit / speed;
+        accele.accele[2] *= limit / speed;
     }
-
-    if (accele.accele[0] < -speed_limit) {
-        accele.accele[0] = -speed_limit;
-    }
-
-    if (accele.accele[2] > speed_limit) {
-        accele.accele[2] = speed_limit;
-    }
-
-    if (accele.accele[2] < -speed_limit) {
-        accele.accele[2] = -speed_limit;
-    }
-
+#else
+    accele.accele[0] = std::clamp(accele.accele[0], -speed_limit, speed_limit);
+    accele.accele[2] = std::clamp(accele.accele[2], -speed_limit, speed_limit);
+#endif
     move_x = accele.accele[0];
+#ifdef KZ_PORT_RASTER_ONLY
+    move_z = accele.accele[2];
+#endif
     const bool running = std::hypot(move_x, move_z) >= 0.8f * max_speed;
     move_velocity[0] = move_x * elapsed;
     move_z = accele.accele[2];
@@ -2576,89 +2531,32 @@ int CActionChara::MonsterMoveIF() {
     sceVu0FVECTOR rotation;
     sceVu0FVECTOR move_velocity;
     CActionChara *target = {};
-    float         camera_angle = {};
-    float         stick_x = {};
-    float         stick_y = {};
-    float         move_x = {};
-    float         move_z = {};
     float         move_speed = {};
-    float         acceleration_step = {};
-    float         acceleration = {};
-    float         stick_direction = {};
     float         angle_change = {};
-    float         turn_penalty = {};
     float         relative_angle = {};
-    float         motion_speed = {};
-    float         abs_x = {};
-    float         abs_z = {};
 
     GetPosition(position);
     GetRotation(rotation);
     sceVu0CopyVector(move_velocity, velocity);
     GetPosition(old_pos);
     stand_flag = false;
-    camera_angle = action_info.camera->GetAngle();
-    stick_x = GamePad__2.GetLXf();
-    stick_y = GamePad__2.GetLYf();
-    move_x = stick_x * cosf(camera_angle) + stick_y * sinf(camera_angle);
-    move_z = -stick_x * sinf(camera_angle) + stick_y * cosf(camera_angle);
+    auto [move_x, move_z] = dc2::action::CameraRelativeMovement(action_info.camera->GetAngle());
 
     if (GetBattleCharaInfo()->GetAttr() & CHARA_STATUS_SLOW) {
         move_x *= 0.5f;
         move_z *= 0.5f;
     }
 
-    sceVu0FVECTOR stick_vector = {0.0f, 0.0f, 0.0f, 1.0f};
-    stick_vector[0] = move_x;
-    stick_vector[2] = move_z;
     move_speed = accele.move_speed;
 
     if (lock_on != 0) {
         move_speed *= 0.6f;
     }
 
-    acceleration = move_accel;
-    acceleration_step = move_speed / 8.0f;
-
-    if (acceleration_step > 0.5f) {
-        acceleration_step = 0.5f;
-    }
-
-    acceleration += acceleration_step * ActionStepFraction();
-
-    if (acceleration > 1.0f) {
-        acceleration = 1.0f;
-    }
-
-    move_accel = acceleration;
-    stick_direction = atan2f(move_x, move_z);
-    angle_change = old_angle - stick_direction;
-
-    if (angle_change > PI) {
-        angle_change -= TWO_PI;
-    }
-
-    if (angle_change < -PI) {
-        angle_change += TWO_PI;
-    }
-
-    angle_change = angle_change < 0.0f ? -angle_change : angle_change;
-    old_angle = stick_direction;
-    turn_penalty = 1.5f * (angle_change / PI);
-
-    if (turn_penalty > 1.0f) {
-        turn_penalty = 1.0f;
-    }
-
-    acceleration -= turn_penalty;
-
-    if (acceleration < 0.0f) {
-        acceleration = 0.0f;
-    }
-
-    move_accel = acceleration;
-    move_velocity[0] = acceleration * (mgFrameRate * (move_x * move_speed));
-    move_velocity[2] = acceleration * (mgFrameRate * (move_z * move_speed));
+    const float acceleration = StepMoveAcceleration(move_accel, move_speed, move_x, move_z);
+    const float distance = acceleration * move_speed * PlayerMovementFields();
+    move_velocity[0] = move_x * distance;
+    move_velocity[2] = move_z * distance;
     relative_angle = atan2f(move_x, move_z) - rotation[1];
 
     if (relative_angle > PI) {
@@ -2694,23 +2592,8 @@ int CActionChara::MonsterMoveIF() {
     }
 
     if (move_x != 0.0f || move_z != 0.0f) {
-        SetRotation(0.0f, unitRotation(CObjectFrame::frame, atan2f(move_x, move_z), 5.0f), 0.0f);
-        motion_speed = mgDistVector(stick_vector);
-
-        if (motion_speed > 1.0f) {
-            motion_speed = 1.0f;
-        }
-
-        if (motion_speed < 0.45f) {
-            motion_speed = 0.45f;
-        }
-
-        if (motion_speed >= 0.65f) {
-            SetMotion("\x91\x96\x82\xE8", 0, 1);
-        } else {
-            SetMotion("\x95\xE0\x82\xAB", 0, 1);
-            SetStep(motion_speed);
-        }
+        SetRotation(0.0f, MovementFacing(*this, atan2f(move_x, move_z)), 0.0f);
+        SetFreeMovementGait(*this, move_x, move_z, true);
     } else if (lock_on != 0) {
         SetMotion("\x97\xA7\x82\xBF", 0, 1);
         target = static_cast<CActionChara *>(nowScene__2->GetCharacter(target_no));
@@ -3308,7 +3191,22 @@ void CActionChara::RunScript(CScene *scene, RUN_SCRIPT_ENV *env) {
     }
 
     move_check.radius = MoveCheckRadius(body_width);
+#ifdef KZ_PORT_RASTER_ONLY
+    MoveCheck(position, adjusted_velocity, new_position, &move_check, polys, poly_count, 1, this == MainChara__2);
+    static const bool trace_movement = std::getenv("DC2_TRACE_LOCOMOTION") != nullptr;
+    if (trace_movement && this == MainChara__2 && action_info.camera) {
+        const auto stick = dc2::action::MovementStick();
+        sceVu0FVECTOR facing;
+        GetRotation(facing);
+        std::fprintf(stderr, "locomotion-trace %d stick %.5f %.5f camera %.5f face %.5f wanted %.5f %.5f actual %.5f %.5f pos %.3f %.3f %.3f grounded %d lock %d\n",
+                     mgGetVSyncCount(), stick.x, stick.y, action_info.camera->GetAngle(), facing[1],
+                     adjusted_velocity[0], adjusted_velocity[2], new_position[0] - position[0],
+                     new_position[2] - position[2], new_position[0], new_position[1], new_position[2],
+                     int(move_check.landed), int(lock_on));
+    }
+#else
     MoveCheck(position, adjusted_velocity, new_position, &move_check, polys, poly_count, 1);
+#endif
     adjusted_velocity[0] = new_position[0] - position[0];
     adjusted_velocity[2] = new_position[2] - position[2];
     battle = GetBattleCharaInfo();

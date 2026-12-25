@@ -17,5 +17,9 @@ void RequestRestart();
 bool RestartRequested();
 // Called with the real synchronous autosave result; never claims an unwritten save succeeded.
 void AutosaveCompleted(bool success);
+struct SaveNotice;
+void LoadAutosaveArt();
+void ReleaseAutosaveArt();
+void DrawAutosave(const SaveNotice &notice, double now);
 void DrawAutosave();
 } // namespace desktop_ui

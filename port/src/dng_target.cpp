@@ -5,6 +5,7 @@
 #include <unordered_map>
 
 #include "dng_hud.hpp"
+#include "ui/hud_anchor.hpp"
 #include "maintex.hpp"
 #include "mglib.hpp"
 #include "monster.hpp"
@@ -119,20 +120,22 @@ void CEnemyLifeGage::Draw(int hide_gekirin) {
         return;
     }
     if (screen != 0) {
-        const gfx::UiAnchorScope hud(gfx::UiAnchor::Hud(-1, 1, true));
+        constexpr auto corner = dc2::ui::Anchor::BottomLeft;
+        const gfx::UiAnchorScope hud(dc2::ui::HudAnchor(corner, true));
+        const auto bar = dc2::ui::AtViewportAnchor({218, 34}, corner, 16, -10);
         CPreSprite prim;
         prim.Initialize(nullptr, nullptr);
         prim.Preset2D();
         prim.Begin(MG_PRIM_SPRITE);
         prim.Bilinear(0);
         prim.Texture(TEX_SystenFrame);
-        int y = mgScreenHeight - 44;
+        int y = bar.y;
         prim.Color(128, 128, 128, 128);
-        prim.SetIRect(16, y, 34, 34, 210, 146);
+        prim.SetIRect(bar.x, y, 34, 34, 210, 146);
         for (int i = 0; i < 15; ++i) {
-            prim.SetIRect(50 + i * 10, y, 10, 34, 244, 146);
+            prim.SetIRect(bar.x + 34 + i * 10, y, 10, 34, 244, 146);
         }
-        prim.SetIRect(200, y, 34, 34, 254, 146);
+        prim.SetIRect(bar.Right() - 34, y, 34, 34, 254, 146);
         prim.End();
         prim.Initialize(nullptr, nullptr);
         prim.Preset2D();
@@ -142,16 +145,16 @@ void CEnemyLifeGage::Draw(int hide_gekirin) {
         prim.Begin(MG_PRIM_TRIANGLE_STRIP);
         float hp_width = 170.0f * (static_cast<float>(hp) / max_hp);
         int   width = static_cast<int>(hp_width * scale);
-        y = mgScreenHeight - 39;
+        y = bar.y + 5;
         prim.Color(255, 96, 0, 128);
-        prim.Vertex(48, y + 12, 0);
+        prim.Vertex(bar.x + 32, y + 12, 0);
         prim.Color(255, 255, 0, 128);
-        prim.Vertex(width + 48, y + 12, 0);
-        y = mgScreenHeight - 35;
+        prim.Vertex(bar.x + 32 + width, y + 12, 0);
+        y = bar.y + 9;
         prim.Color(255, 96, 0, 128);
-        prim.Vertex(48, y + 12, 0);
+        prim.Vertex(bar.x + 32, y + 12, 0);
         prim.Color(255, 255, 0, 128);
-        prim.Vertex(width + 48, y + 12, 0);
+        prim.Vertex(bar.x + 32 + width, y + 12, 0);
         prim.End();
         return;
     }

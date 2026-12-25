@@ -34,6 +34,7 @@
 #include "platform/paths.hpp"
 #include "prespr.hpp"
 #include "quick_loadout.hpp"
+#include "object/dun/dng_hud_layout.hpp"
 #include "render/renderer.hpp"
 #include "scenesnd.hpp"
 #include "snd_mngr.hpp"
@@ -54,16 +55,12 @@ constexpr int kFadeTicks = 6;
 
 // The panel is put together from the dungeon's own system frame texture (TEX_SystenFrame), as the active item board
 // is, so it wears the same gold and plum: the EXP gauge's box round it, and the item circles' halves stretched into the
-// slots, the title bar and the buttons' discs. Positions are on the status board's 640-wide frame, from the panel's
+// slots, the title bar and the buttons' discs. Positions are relative to the panel's
 // top left corner, sliding with the board.
 struct Rect {
     int x, y, w, h;
 };
 
-constexpr int kPanelX = 52;   // under the active items' circles
-constexpr int kRidepodX = 42; // the Ridepod's board has none
-constexpr int kPanelOffsetY = 66;
-constexpr int kRidepodOffsetY = 54;
 // The two title styles of PC settings: a bar shrunk from the item circles, over the box's top edge, or a plate like
 // the EXP gauge's, standing on it, with the box a little lower to make room.
 constexpr Rect kBox = {.x = 0, .y = 8, .w = 176, .h = 134};
@@ -822,11 +819,18 @@ void PortQuickLoadoutDraw(float statusbar_rate) {
     static int top = 0;
     if (panel_open || chara < 0) {
         chara = ActiveChara();
-        // The Ridepod's board has no active items, so its panel sits higher, under its numbers and clear of the
-        // danger sign.
-        const bool ridepod = chara == USER_CHARA_ROBO;
-        left = ridepod ? kRidepodX : kPanelX;
-        top = static_cast<int>(80.0f * statusbar_rate) - 72 + (ridepod ? kRidepodOffsetY : kPanelOffsetY);
+        if (chara == USER_CHARA_ROBO) {
+            const auto board = dc2::ui::RidepodHud(statusbar_rate);
+            left = board.fuel.x + 26;
+            top = board.loadout_y;
+        } else if (chara == USER_CHARA_MAX || chara == USER_CHARA_MONICA) {
+            const auto board = dc2::ui::HumanHud(statusbar_rate);
+            left = board.items.x;
+            top = board.loadout_y;
+        } else {
+            left = 52;
+            top = static_cast<int>(80.0f * statusbar_rate) - 6;
+        }
     }
     const auto alpha = static_cast<uint8_t>(0x80 * fade / kFadeTicks);
     DrawPanel(left, top, alpha);

@@ -1,3 +1,4 @@
+#include "object/dun/minimap_layout.hpp"
 #include "common.h"
 #include "platform/native_60.hpp"
 
@@ -1046,19 +1047,11 @@ void CSphida::Draw() {
             CCharacter2 *player = DngMainScene->GetCharacter(0);
 
             if (config->map == SV_CONFIG_MAP_SMALL) {
-                AutoMapGen.mini_map.large = 0;
-                AutoMapGen.mini_map.x = 428;
-                AutoMapGen.mini_map.y = 168;
-                AutoMapGen.mini_map.w = 144;
-                AutoMapGen.mini_map.h = 144;
+                dc2::ui::PlaceMiniMap(AutoMapGen.mini_map, dc2::ui::MiniMapView::Spheda);
             }
 
             if (config->map == SV_CONFIG_MAP_LARGE) {
-                AutoMapGen.mini_map.large = 1;
-                AutoMapGen.mini_map.x = mgScreenWidth / 2;
-                AutoMapGen.mini_map.y = mgScreenHeight / 2;
-                AutoMapGen.mini_map.w = 320;
-                AutoMapGen.mini_map.h = 280;
+                dc2::ui::PlaceMiniMap(AutoMapGen.mini_map, dc2::ui::MiniMapView::Expanded);
             }
 
             if (GamePad__2.On(PAD_RIGHT)) {
@@ -1120,19 +1113,11 @@ void CSphida::Draw() {
             player->GetPosition(player_pos);
 
             if (config->map == SV_CONFIG_MAP_SMALL) {
-                AutoMapGen.mini_map.large = 0;
-                AutoMapGen.mini_map.x = 444;
-                AutoMapGen.mini_map.y = 152;
-                AutoMapGen.mini_map.w = 112;
-                AutoMapGen.mini_map.h = 112;
+                dc2::ui::PlaceMiniMap(AutoMapGen.mini_map, dc2::ui::MiniMapView::Dungeon);
             }
 
             if (config->map == SV_CONFIG_MAP_LARGE) {
-                AutoMapGen.mini_map.x = mgScreenWidth / 2;
-                AutoMapGen.mini_map.y = mgScreenHeight / 2;
-                AutoMapGen.mini_map.w = 320;
-                AutoMapGen.mini_map.h = 280;
-                AutoMapGen.mini_map.large = 1;
+                dc2::ui::PlaceMiniMap(AutoMapGen.mini_map, dc2::ui::MiniMapView::Expanded);
             }
 
             AutoMapGen.mini_map.Draw(player_pos);

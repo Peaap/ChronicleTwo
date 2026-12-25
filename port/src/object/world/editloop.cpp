@@ -3199,7 +3199,7 @@ int EditDrawCore() {
 #include "mapselect.hpp"
 #include "mg_drawprim.hpp"
 #include "object/world/treasure_flags.hpp"
-#include "platform/arena.hpp"
+#include "object/world/data_packets.hpp"
 #include "scene.hpp"
 #include "stubs/editloop.hpp"
 
@@ -3232,7 +3232,7 @@ void FitWorkBuffer() {
     if (std::cmp_less_equal(quadwords, WorkBuffer.stack_size)) {
         return;
     }
-    WorkBuffer.stSetBuffer(reinterpret_cast<u_long128 *>(ArenaBlock(&WorkBuffer, quadwords * sizeof(u_long128))), static_cast<int>(quadwords));
+    dc2::world::ResetPacketBuffer(WorkBuffer, quadwords);
 }
 
 void NoteWorkBufferUse() {

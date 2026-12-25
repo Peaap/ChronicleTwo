@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "screens": {
+    "item": {"direction":"row", "children":[
+      {"screen":"equipment", "id":"panel", "width":226},
+      {"id":"bag", "marginTop":24, "width":270, "height":288}
+    ]},
+    "equipment": {"children":[{"id":"preview", "left":0, "top":0}]},
+    "weapon_planner": {"children": [{"id":"panel", "left":34, "top":46}]},
+    "title": {"children": [{"id":"buttons", "left":0, "top":0}]},
+    "shop": {"children": [
+      {"id":"goods", "left":8, "top":90},
+      {"id":"quantity", "left":120, "top":90},
+      {"id":"name", "left":16, "top":18}
+    ]},
+    "invention": {"children": [{"id":"recipe", "left":170, "top":40}, {"id":"album_button", "left":260, "top":280}]},
+    "georama": {"children": [{"id":"recipe", "left":100, "top":40}]},
+    "help": {"children": [{"id":"list", "left":88, "top":106}, {"id":"picture_hint", "left":35, "top":376}]},
+    "options": {"children": [{"id":"list", "left":86, "top":116}]},
+    "character": {"children": [{"id":"portraits", "left":0, "top":0}]},
+    "name_entry": {"children": [{"id":"keyboard", "left":16, "top":166}, {"id":"name", "left":256, "top":86}]},
+    "item_picker": {"children": [{"id":"panel", "left":120, "top":150}]},
+    "quest": {"children": [{"id":"list", "left":60, "top":54}]},
+    "scoop": {"children": [{"id":"list", "left":60, "top":54}]},
+    "save": {"children": [{"id":"files", "left":20, "top":164}]},
+    "aquarium": {"children": [{"id":"title", "left":10, "top":6}, {"id":"fish_stats", "left":174, "top":2}]},
+    "world_map": {"children": [{"id":"area_label", "left":30, "top":0}]},
+    "dungeon_map": {"children": [{"id":"rooms", "left":256, "top":208}, {"id":"title", "left":0, "top":0}]},
+    "pause": {"children": [{"id":"rows", "left":50, "top":40}, {"id":"desktop_rows", "left":36, "top":338}]}
+  }
+}

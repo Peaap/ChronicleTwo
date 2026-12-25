@@ -1,3 +1,4 @@
+#include "ui/hud_anchor.hpp"
 #include "common.h"
 #include "mw_runtime.h"
 #include "platform/event_clock.hpp"
@@ -3064,7 +3065,11 @@ void EventTimeDraw() {
     CSaveData *save_data = GetSaveData();
 
     if (save_data != nullptr && EdEventInfo.stopwatch_start != 0) {
-        const gfx::UiAnchorScope hud(gfx::UiAnchor::Hud());
+        // Scripts supply the pen position in their authored canvas. Convert it
+        // once to an offset from top-center for the digits, title and frame.
+        const int clock_x = EdEventInfo.stopwatch_x - mgScreenWidth / 2;
+        const int clock_y = EdEventInfo.stopwatch_y;
+        const gfx::UiAnchorScope hud(dc2::ui::HudAnchor(dc2::ui::Anchor::TopCenter));
         u64 elapsed;
         if (EdEventInfo.stopwatch_style == EVENT_STOPWATCH_STYLE_COUNTDOWN) {
             elapsed = static_cast<u64>(std::max<s64>(0, EdEventInfo.stopwatch_limit));
@@ -3123,8 +3128,8 @@ void EventTimeDraw() {
             window.width = 0x9E;
             window.height = 0x36;
             window_color.r = window_color.g = window_color.b = window_color.a = 0x80;
-            window.x = EdEventInfo.stopwatch_x - 0x10;
-            window.y = EdEventInfo.stopwatch_y - 0x12;
+            window.x = clock_x - 0x10;
+            window.y = clock_y - 0x12;
             DrawVersatileWin_4(&prim, window, &window_color, 0x80);
             prim.End();
         }
@@ -3138,8 +3143,8 @@ void EventTimeDraw() {
                 RECT texture = GetRectFontTex(glyph[i], &page);
                 MySetTex(page, &prim);
                 RECT destination{};
-                destination.x = EdEventInfo.stopwatch_x + texture.width * i;
-                destination.y = EdEventInfo.stopwatch_y;
+                destination.x = clock_x + texture.width * i;
+                destination.y = clock_y;
 
                 if (EdEventInfo.stopwatch_style == EVENT_STOPWATCH_STYLE_COUNTDOWN) {
                     destination.y += 0x40;
@@ -3252,25 +3257,25 @@ void EventTimeDraw() {
 
                     switch (LanguageCode) {
                         case LANG_JAPANESE:
-                            destination.x = EdEventInfo.stopwatch_x + texture.width * i + 0x18;
+                            destination.x = clock_x + texture.width * i + 0x18;
                             break;
                         case LANG_FRENCH:
                         case LANG_SPANISH:
-                            destination.x = static_cast<int>(EdEventInfo.stopwatch_x + 0.75 * texture.width * i - 28.0);
+                            destination.x = static_cast<int>(clock_x + 0.75 * texture.width * i - 28.0);
                             break;
                         case LANG_GERMAN:
-                            destination.x = static_cast<int>(8.0 + (EdEventInfo.stopwatch_x + 0.75 * texture.width * i));
+                            destination.x = static_cast<int>(8.0 + (clock_x + 0.75 * texture.width * i));
                             break;
                         case LANG_ITALIAN:
-                            destination.x = static_cast<int>(EdEventInfo.stopwatch_x + 0.5 * texture.width * i - 28.0);
+                            destination.x = static_cast<int>(clock_x + 0.5 * texture.width * i - 28.0);
                             break;
                         case LANG_ENGLISH:
                         default:
-                            destination.x = EdEventInfo.stopwatch_x + texture.width * i - 4;
+                            destination.x = clock_x + texture.width * i - 4;
                             break;
                     }
 
-                    destination.y = EdEventInfo.stopwatch_y - 0x18;
+                    destination.y = clock_y - 0x18;
 
                     if (EdEventInfo.stopwatch_style == EVENT_STOPWATCH_STYLE_COUNTDOWN) {
                         destination.y += 0x40;

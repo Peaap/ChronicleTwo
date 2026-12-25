@@ -2890,6 +2890,9 @@ extern mgCTexture *MenuFrameTex;
  *
  */
 extern mgRect<int> MenuMainFrame_PutRect;
+#ifdef KZ_PORT_RASTER_ONLY
+int GetMenuMainFrameBackdropMode();
+#endif
 
 /**
  *

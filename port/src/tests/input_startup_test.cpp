@@ -1,6 +1,8 @@
 #include <SDL3/SDL.h>
 #include <gtest/gtest.h>
 
+#include <cmath>
+#include <numbers>
 #include <utility>
 
 #include "platform/input.hpp"
@@ -41,7 +43,9 @@ protected:
 
     void TearDown() override {
         SDL_CloseJoystick(joystick);
-        SDL_DetachVirtualJoystick(joystick_id);
+        if (joystick_id != 0) {
+            SDL_DetachVirtualJoystick(joystick_id);
+        }
         InputShutdown();
         SDL_ResetHint(SDL_HINT_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT);
         SDL_ResetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS);
@@ -84,6 +88,88 @@ TEST(InputStartup, HeadlessLeavesControllerSubsystemsOff) {
     ASSERT_EQ(SDL_WasInit(SDL_INIT_GAMEPAD | SDL_INIT_JOYSTICK), 0u);
     InputInitForRun(true);
     EXPECT_EQ(SDL_WasInit(SDL_INIT_GAMEPAD | SDL_INIT_JOYSTICK), 0u);
+    InputShutdown();
+}
+
+TEST_F(InputStickSettings, LocomotionRetainsShallowAnglesAndSubByteTravelAcrossLatches) {
+    ASSERT_TRUE(SDL_SetJoystickVirtualAxis(joystick, SDL_GAMEPAD_AXIS_LEFTX, 30000));
+    ASSERT_TRUE(SDL_SetJoystickVirtualAxis(joystick, SDL_GAMEPAD_AXIS_LEFTY, -4000));
+    InputPoll();
+    InputLatchPad(0);
+    const auto first = InputGetMovementStick();
+    EXPECT_NEAR(first.y / first.x, (-4000.0f / 32768.0f) / (30000.0f / 32767.0f), 1e-6f);
+    EXPECT_LT(std::hypot(first.x, first.y), 0.95f);
+
+    const auto legacy_x = InputGetPad(0).left_x;
+    ASSERT_TRUE(SDL_SetJoystickVirtualAxis(joystick, SDL_GAMEPAD_AXIS_LEFTX, 30001));
+    InputPoll();
+    EXPECT_EQ(InputGetPad(0).left_x, legacy_x);
+    EXPECT_EQ(InputGetMovementStick().x, first.x);
+    InputLatchPad(0);
+    EXPECT_GT(InputGetMovementStick().x, first.x);
+
+    ASSERT_TRUE(SDL_SetJoystickVirtualAxis(joystick, SDL_GAMEPAD_AXIS_LEFTX, 32767));
+    ASSERT_TRUE(SDL_SetJoystickVirtualAxis(joystick, SDL_GAMEPAD_AXIS_LEFTY, 32767));
+    InputPoll();
+    InputLatchPad(0);
+    const auto diagonal = InputGetMovementStick();
+    EXPECT_FLOAT_EQ(diagonal.x, diagonal.y);
+    EXPECT_NEAR(std::hypot(diagonal.x, diagonal.y), 1.0f, 1e-6f);
+
+    ASSERT_TRUE(SDL_DetachVirtualJoystick(joystick_id));
+    joystick_id = 0;
+    InputPoll();
+    EXPECT_EQ(InputGetMovementStick().x, 0.0f);
+    EXPECT_EQ(InputGetMovementStick().y, 0.0f);
+}
+
+TEST_F(InputStickSettings, FullCircleUsesTheSameRadialResponseAtEveryHeading) {
+    for (float radius : {0.149f, 0.151f, 0.35f, 0.70f, 1.0f}) {
+        for (int degree = 0; degree < 360; ++degree) {
+            SCOPED_TRACE(::testing::Message() << "radius=" << radius << " degree=" << degree);
+            const float angle = degree * (std::numbers::pi_v<float> / 180.0f);
+            const float x = std::cos(angle), y = std::sin(angle);
+            const auto raw = [radius](float axis) {
+                return static_cast<Sint16>(std::lround(axis * radius * (axis < 0 ? 32768.0f : 32767.0f)));
+            };
+            ASSERT_TRUE(SDL_SetJoystickVirtualAxis(joystick, SDL_GAMEPAD_AXIS_LEFTX, raw(x)));
+            ASSERT_TRUE(SDL_SetJoystickVirtualAxis(joystick, SDL_GAMEPAD_AXIS_LEFTY, raw(y)));
+            InputPoll();
+            InputLatchPad(0);
+            const auto stick = InputGetMovementStick();
+            const float expected = radius <= 0.15f ? 0.0f : (radius - 0.15f) / 0.85f;
+            // Allow for rounding the ideal circle to SDL's two 16-bit axis samples.
+            EXPECT_NEAR(stick.x, x * expected, 0.00004f);
+            EXPECT_NEAR(stick.y, y * expected, 0.00004f);
+        }
+    }
+}
+
+TEST(InputStartup, ScriptedLocomotionUsesRadialStickBeforeKeyboardWalk) {
+    InputShutdown();
+    InputInitForRun(true);
+    InputApplyGameConfig(HostSettings{});
+    InputScript script;
+    std::string error;
+    ASSERT_TRUE(InputScriptParse("0 key:w key:left_shift 134 135 255 128\n1 key:w 224 144 255 128\n", script, error)) << error;
+    InputScriptInstall(std::move(script));
+    InputLatchPad(0);
+    EXPECT_FLOAT_EQ(InputGetMovementStick().x, 0.0f);
+    EXPECT_FLOAT_EQ(InputGetMovementStick().y, -0.5f);
+    InputScriptApply(1);
+    InputLatchPad(0);
+    const auto stick = InputGetMovementStick();
+    EXPECT_GT(stick.x, 0.0f);
+    EXPECT_NEAR(stick.y / stick.x, 16.0f / 96.0f, 1e-6f);
+    EXPECT_EQ(InputGetLookPad(0).left_y, 144);
+    InputSetMovementLocked(true);
+    EXPECT_EQ(InputGetMovementStick().x, 0.0f);
+    InputSetMovementLocked(false);
+    SDL_Event focus{};
+    focus.type = SDL_EVENT_WINDOW_FOCUS_LOST;
+    InputHandleEvent(focus);
+    EXPECT_EQ(InputGetMovementStick().x, 0.0f);
+    InputScriptInstall({});
     InputShutdown();
 }
 

@@ -1,3 +1,4 @@
+#include "object/dun/minimap_layout.hpp"
 #include "common.h"
 #include "platform/event_clock.hpp"
 #include "mw_runtime.h"
@@ -1671,7 +1672,7 @@ void DngMainDraw() {
     }
 
     if (show && debag_param) {
-        WarningGage2.Draw();
+        WarningGage2.Draw(BattleAreaScene->statusbar_rate);
 
         if (!BattleAreaScene->script.running && !(BattleAreaScene->pause_flag & DNG_PAUSE_MINIMAP) && config->map != SV_CONFIG_MAP_OFF) {
             tex_man->ReloadTexture(0x66, (sceVif1Packet *) nullptr);
@@ -1680,19 +1681,11 @@ void DngMainDraw() {
             MainChara__2->GetPosition(pos);
 
             if (config->map == SV_CONFIG_MAP_SMALL) {
-                AutoMapGen.mini_map.large = 0;
-                AutoMapGen.mini_map.x = 444;
-                AutoMapGen.mini_map.y = 152;
-                AutoMapGen.mini_map.w = 112;
-                AutoMapGen.mini_map.h = 112;
+                dc2::ui::PlaceMiniMap(AutoMapGen.mini_map, dc2::ui::MiniMapView::Dungeon);
             }
 
             if (config->map == SV_CONFIG_MAP_LARGE) {
-                AutoMapGen.mini_map.x = mgScreenWidth / 2;
-                AutoMapGen.mini_map.y = mgScreenHeight / 2;
-                AutoMapGen.mini_map.w = 320;
-                AutoMapGen.mini_map.h = 280;
-                AutoMapGen.mini_map.large = 1;
+                dc2::ui::PlaceMiniMap(AutoMapGen.mini_map, dc2::ui::MiniMapView::Expanded);
             }
 
             AutoMapGen.mini_map.Draw(pos);

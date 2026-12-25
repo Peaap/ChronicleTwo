@@ -187,7 +187,7 @@ int FutureMapSelect() {
         select = 0;
     }
 
-    text = "\x96\xA2\x97\x88\x83\x7D\x83\x62\x83\x76\x91\x49\x91\xF0\n";
+    text = "Future Map Select\n";
     text += std::format("{}map  {} {} {}\n", cursor[select == 0], previous[sel_map > 0],
                         GetMapTitle(map_ids[sel_map]), next[sel_map < 3]);
 
