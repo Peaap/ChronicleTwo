@@ -4,7 +4,7 @@
  "kinds": {
   "action": {
    "enum": "ACTION_PROG",
-   "header": "ps2/include/actionchara.hpp",
+   "header": "port/include/actionchara.hpp",
    "programs": [
     {
      "no": 100,
@@ -64,7 +64,7 @@
   },
   "monster": {
    "enum": "MONSTER_PROG",
-   "header": "ps2/include/monster.hpp",
+   "header": "port/include/monster.hpp",
    "programs": [
     {
      "no": 100,
@@ -142,7 +142,7 @@
   },
   "effect": {
    "enum": "EFFECT_SCRIPT_PROG",
-   "header": "ps2/include/effscript.hpp",
+   "header": "port/include/effscript.hpp",
    "programs": [
     {
      "no": 100,

@@ -24,11 +24,11 @@ class KindSource:
 
 
 KIND_SOURCES = {
-    Kind.ACTION: KindSource(Kind.ACTION, "ps2/include/actscript.hpp", "ACTION_EXT_NUMBER", "ACTION_EXT_", "ps2/src/actscript.cpp", "ext_func_info", 256, "action"),
-    Kind.EFFECT: KindSource(Kind.EFFECT, "ps2/include/effscript.hpp", "EffectExternalCommand", "EFF_EXT_", "ps2/src/effscript.cpp", "ext_func_info", 256, "effect"),
-    Kind.MONSTER: KindSource(Kind.MONSTER, "ps2/include/runscript_opcodes.hpp", "RS_MONSTER_EXTFUNC", "RS_MONSTER_EXT_", "ps2/src/runscript_opcodes.cpp", "ext_func_info", 256, "monster"),
-    Kind.EVENT: KindSource(Kind.EVENT, "ps2/include/event_func.hpp", "EventExternalCommand", "EVENT_EXT_", "ps2/src/event_func.cpp", "ext_func_info", 0x5DC, "event"),
-    Kind.EVENT_ARG: KindSource(Kind.EVENT_ARG, "ps2/include/event_func.hpp", "EventArgumentCommand", "EVENT_ARG_", "ps2/src/event_func.cpp", "esa_ext_func_info", 3, "event_arg"),
+    Kind.ACTION: KindSource(Kind.ACTION, "port/include/actscript.hpp", "ACTION_EXT_NUMBER", "ACTION_EXT_", "port/src/script/actscript.cpp", "ext_func_info", 256, "action"),
+    Kind.EFFECT: KindSource(Kind.EFFECT, "port/include/effscript.hpp", "EffectExternalCommand", "EFF_EXT_", "port/src/script/effscript.cpp", "ext_func_info", 256, "effect"),
+    Kind.MONSTER: KindSource(Kind.MONSTER, "port/include/runscript_opcodes.hpp", "RS_MONSTER_EXTFUNC", "RS_MONSTER_EXT_", "port/src/script/runscript_opcodes.cpp", "ext_func_info", 256, "monster"),
+    Kind.EVENT: KindSource(Kind.EVENT, "port/include/event_func.hpp", "EventExternalCommand", "EVENT_EXT_", "port/src/object/event/event_func.cpp", "ext_func_info", 0x5DC, "event"),
+    Kind.EVENT_ARG: KindSource(Kind.EVENT_ARG, "port/include/event_func.hpp", "EventArgumentCommand", "EVENT_ARG_", "port/src/object/event/event_func.cpp", "esa_ext_func_info", 3, "event_arg"),
 }
 
 _ENUM_ENTRY = re.compile(r"^\s*(\w+)\s*=\s*(-?(?:0x[0-9A-Fa-f]+|\d+))\s*,?\s*(?:/\*\*<\s*(.*?)\s*\*/)?\s*$")

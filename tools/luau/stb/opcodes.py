@@ -1,4 +1,4 @@
-"""Enumerations of the script virtual machine, mirroring ps2/include/runscript.hpp."""
+"""Enumerations of the script virtual machine, mirroring port/include/runscript.hpp."""
 
 import enum
 

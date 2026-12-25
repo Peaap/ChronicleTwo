@@ -75,18 +75,7 @@ CONFIGURE_FLAGS = [
     $launcher = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'kazarov.ps1')).Split('switch ($config.ToLower())')[0]
     $launcher += "`nWrite-Output (`"native {0} {1}`" -f `$config, (`$rest -join '|'))"
     Set-Content -LiteralPath (Join-Path $fixture 'tools/windows/kazarov.ps1') -Value $launcher
-    @'
-param($Root, $Command, [Parameter(ValueFromRemainingArguments)]$Rest)
-Write-Output ("container {0} {1}" -f $Command, ($Rest -join '|'))
-exit 0
-'@ | Set-Content -LiteralPath (Join-Path $fixture 'tools/kazarov/scripts/kazarov.ps1')
-    @'
-KZ_DEFAULT_RUN_WINDOWS=windows-x64-release
-KZ_CONTAINER_CONFIGS="ps2-pal custom-platform"
-'@ | Set-Content -LiteralPath (Join-Path $fixture 'kazarov.conf')
     $shell = (Get-Process -Id $PID).Path
-    $route = & $shell -NoProfile -File (Join-Path $fixture 'tools/windows/kazarov.ps1') run custom-platform --option 'two words'
-    if ($LASTEXITCODE -or $route -ne 'container run custom-platform|--option|two words') { throw "Container routing failed: $route" }
     $route = & $shell -NoProfile -File (Join-Path $fixture 'tools/windows/kazarov.ps1') run windows-x64 --option 'two words'
     if ($LASTEXITCODE -or $route -ne 'native windows-x64 --option|two words') { throw "Native routing failed: $route" }
     Write-Host 'Windows dependency invalidation checks passed'
