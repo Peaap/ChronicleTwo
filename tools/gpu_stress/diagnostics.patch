@@ -1,0 +1,566 @@
+--- a/tools/kazarov/src/cpp/gfx/renderer.cpp
++++ b/tools/kazarov/src/cpp/gfx/renderer.cpp
+@@ -2176,8 +2176,202 @@
+     kz::Log(kz::LogLevel::Error, "gfx", message);
+ }
+
++namespace {
++struct AssetNote { unsigned handle; char name[128]; };
++AssetNote names[512];
++unsigned num_names;
++struct ResourceNote { unsigned serial; const char* what; uint64_t obj,mem,offset,size; unsigned w,h,format; };
++ResourceNote notes[4096];
++unsigned used_notes;
++FILE* ProbeFile(const char* name, const char* mode) {
++    auto dir=std::getenv("KZ_PROBE_DIR");
++    return std::fopen((std::string(dir ? dir : ".")+"/"+name).c_str(),mode);
++}
++void SaveResources(){
++    if(auto f=ProbeFile("lab-resources.txt","w")){
++        for(unsigned i=0;i<used_notes;i++){
++            auto &n=notes[i];
++            std::fprintf(f,"%u %s %llx %llx %llx %llx %u %u %u\n",n.serial,n.what,n.obj,n.mem,n.offset,n.size,n.w,n.h,n.format);
++        }
++        for(unsigned i=0;i<num_names;++i) std::fprintf(f,"0 asset %x 0 0 0 0 0 0 %.127s\n",names[i].handle,names[i].name);
++        std::fclose(f);
++    }
++}
++PFN_vkGetDeviceFaultInfoEXT read_fault = nullptr;
++PFN_vkCmdSetCheckpointNV mark_gpu = nullptr;
++PFN_vkGetQueueCheckpointDataNV read_gpu = nullptr;
++bool trace_startup = false;
++bool overlap_startup = false;
++constexpr const char *markers[] = {"uploads begin", "uploads end", "draw begin", "render end", "queries end"};
++unsigned marker_ids[7][5]{};
++struct BindingEvent {
++    uint64_t base, size, handle;
++    unsigned type, action, flags;
++};
++std::mutex binding_lock;
++std::vector<BindingEvent> binding_events;
++void SaveBindings() {
++    std::lock_guard guard(binding_lock);
++    if (auto f = ProbeFile("lab-bind.txt","w")) {
++        for (auto &e: binding_events)
++            std::fprintf(f,"%llx %llx %llx %u %u %u\n",e.base,e.size,e.handle,e.type,e.action,e.flags);
++        std::fclose(f);
++    }
++}
++bool trace_bindings = false;
++
++
++VkBuffer progress_buffer{};
++VkDeviceMemory progress_memory{};
++void *progress_words{};
++struct Progress { unsigned serial, kind; VkCommandBuffer cmd; };
++Progress stamps[128]{};
++unsigned stamp_count;
++struct FenceSample { uint64_t serial; unsigned slot; const char* tag; int result; int status[4]; };
++FenceSample samples[256]{};
++unsigned sample_count;
++
++void ProbeInit(){
++    VkBufferCreateInfo ci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
++    ci.size=4096;
++    ci.usage=VK_BUFFER_USAGE_TRANSFER_DST_BIT;
++    Check(vkCreateBuffer(g.device,&ci,nullptr,&progress_buffer),"progress buffer");
++    VkMemoryRequirements req{};
++    vkGetBufferMemoryRequirements(g.device,progress_buffer,&req);
++    VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
++    ai.allocationSize=req.size;
++    const auto flags=VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT|VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
++    for (;ai.memoryTypeIndex<g.memory_properties.memoryTypeCount;++ai.memoryTypeIndex) {
++        if((req.memoryTypeBits & (1u<<ai.memoryTypeIndex)) &&
++           (g.memory_properties.memoryTypes[ai.memoryTypeIndex].propertyFlags & flags)==flags)break;
++    }
++    if(ai.memoryTypeIndex==g.memory_properties.memoryTypeCount) Fatal("no coherent progress memory");
++    Check(vkAllocateMemory(g.device,&ai,nullptr,&progress_memory),"progress allocation");
++    Check(vkBindBufferMemory(g.device,progress_buffer,progress_memory,0),"progress bind");
++    Check(vkMapMemory(g.device,progress_memory,0,4096,0,&progress_words),"progress map");
++    std::memset(progress_words,0,4096);
++}
++
++void ProbeFences(const char* tag,VkResult rc) {
++    if(!trace_startup || !g.device)return;
++    static_assert(kFramesInFlight==4);
++    auto &rec=samples[std::min(sample_count++,255u)];
++    rec={g.frame_serial,g.frame_slot,tag,int(rc),{}};
++    for(unsigned i=0;i<4;i++) rec.status[i]=g.frames[i].fence?int(vkGetFenceStatus(g.device,g.frames[i].fence)):-999;
++}
++void ProbeSave() {
++    if(auto f=ProbeFile("lab-progress.txt","w")){
++        for(unsigned i=0;i<std::min(sample_count,256u);i++){
++            auto& a=samples[i];
++            std::fprintf(f,"fence %llu slot=%u %s rc=%d states=%d,%d,%d,%d\n",(unsigned long long)a.serial,a.slot,a.tag,a.result,a.status[0],a.status[1],a.status[2],a.status[3]);
++        }
++        for(unsigned i=0;progress_words && i<stamp_count;i++){
++            auto &a=stamps[i];
++            auto v=static_cast<volatile uint32_t*>(progress_words)[i];
++            std::fprintf(f,"marker %u serial=%u cmd=%p %s %s value=%08x\n",i,a.serial,(void*)a.cmd,markers[a.kind],v==(0xace00000u+i)?"reached":"unknown",v);
++        }
++        std::fclose(f);
++    }
++}
++void ProbeSubmit(const VkSubmitInfo2 &info,VkFence fence,const char *tag) {
++    for(unsigned j=0;j<info.commandBufferInfoCount;++j)
++        for(unsigned i=0;i<stamp_count;i++)
++            if(stamps[i].cmd==info.pCommandBufferInfos[j].commandBuffer && !stamps[i].serial)
++                stamps[i].serial=unsigned(g.frame_serial);
++    auto rc=vkQueueSubmit2(g.queue,1,&info,fence);
++    ProbeFences(tag,rc);
++    Check(rc,tag);
++}
++void StartupMarker(VkCommandBuffer cmd, unsigned index) {
++    if (trace_startup && g.frame_serial<=6 && stamp_count<128 && !std::getenv("KZ_PROBE_NO_MARKERS")) {
++        if(!progress_buffer)ProbeInit();
++        unsigned i=stamp_count++;
++        stamps[i]={0,index,cmd};
++        VkMemoryBarrier2 order{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
++        order.srcStageMask=VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
++        order.dstStageMask=VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
++        VkDependencyInfo dep{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
++        dep.memoryBarrierCount=1; dep.pMemoryBarriers=&order;
++        vkCmdPipelineBarrier2(cmd,&dep);
++        vkCmdFillBuffer(cmd,progress_buffer,i*4,4,0xace00000u+i);
++        order.srcStageMask=VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
++        order.srcAccessMask=VK_ACCESS_2_TRANSFER_WRITE_BIT;
++        order.dstStageMask=VK_PIPELINE_STAGE_2_HOST_BIT;
++        order.dstAccessMask=VK_ACCESS_2_HOST_READ_BIT;
++        vkCmdPipelineBarrier2(cmd,&dep);
++    }
++    if (mark_gpu && g.frame_serial <= 6)
++        mark_gpu(cmd, &marker_ids[g.frame_serial][index]);
++}
++
++void ReportDeviceLost(const char *call) {
++    ProbeFences("loss",VK_ERROR_DEVICE_LOST); ProbeSave(); SaveResources(); SaveBindings(); using enum kz::LogLevel;
++    kz::Logf(Error, "gfx", "device lost at {} serial={} slot={} committed={}", call, g.frame_serial,
++             g.frame_slot, g.canonical_commit_serial);
++    if (read_fault && g.device) {
++        VkDeviceFaultCountsEXT counts{VK_STRUCTURE_TYPE_DEVICE_FAULT_COUNTS_EXT};
++        VkResult status = read_fault(g.device, &counts, nullptr);
++        if (status == VK_SUCCESS) {
++            VkDeviceFaultAddressInfoEXT addresses[16]{};
++            VkDeviceFaultVendorInfoEXT vendors[16]{};
++            counts.addressInfoCount = std::min(counts.addressInfoCount, 16u);
++            counts.vendorInfoCount = std::min(counts.vendorInfoCount, 16u);
++            std::vector<unsigned char> dump(std::min<VkDeviceSize>(counts.vendorBinarySize, 64ull<<20));
++            counts.vendorBinarySize = dump.size();
++            VkDeviceFaultInfoEXT info{VK_STRUCTURE_TYPE_DEVICE_FAULT_INFO_EXT};
++            info.pAddressInfos = addresses;
++            info.pVendorInfos = vendors; info.pVendorBinaryData = dump.data();
++            status = read_fault(g.device, &counts, &info);
++            if (status == VK_SUCCESS || status == VK_INCOMPLETE) {
++                if (auto f = ProbeFile("lab-vendor.bin","wb")) {
++                    std::fwrite(dump.data(),1,std::min<size_t>(dump.size(), counts.vendorBinarySize),f);
++                    std::fclose(f);
++                }
++                kz::Logf(Error, "gfx", "GPU fault '{}', result={}", info.description, int(status));
++                for (unsigned i = 0; i < counts.addressInfoCount; ++i) {
++                    kz::Logf(Error, "gfx", "fault type={} address={:#x} precision={}", int(addresses[i].addressType),
++                             addresses[i].reportedAddress, addresses[i].addressPrecision);
++                    const auto addr = addresses[i].reportedAddress;
++                    std::lock_guard guard(binding_lock);
++                    kz::Logf(Error, "gfx", "binding records={}", binding_events.size());
++                    for (const auto &e : binding_events)
++                        if (addr + 65536 >= e.base && addr < e.base + e.size + 65536)
++                            kz::Logf(Error, "gfx", "near fault {} base={:#x} size={:#x} object={} handle={:#x} flags={}",
++                                     e.action ? "unbind" : "bind", e.base, e.size, e.type, e.handle, e.flags);
++                }
++                for (unsigned i = 0; i < counts.vendorInfoCount; ++i)
++                    kz::Logf(Error, "gfx", "vendor fault {} code={:#x} data={:#x}", vendors[i].description,
++                             vendors[i].vendorFaultCode, vendors[i].vendorFaultData);
++            }
++        }
++        if (status != VK_SUCCESS)
++            kz::Logf(Error, "gfx", "device fault query returned {}", int(status));
++    }
++    if (read_gpu && g.queue && g.frame_serial <= 7) {
++        VkCheckpointDataNV data[16]{};
++        for (auto &entry : data) entry.sType = VK_STRUCTURE_TYPE_CHECKPOINT_DATA_NV;
++        uint32_t count = 16;
++        read_gpu(g.queue, &count, data);
++        kz::Logf(Error,"gfx","checkpoint count={}",count);
++        for (unsigned i = 0; i < count; ++i)
++            for (unsigned s = 0; s < 7; ++s)
++                for (unsigned j = 0; j < 5; ++j)
++                    if (data[i].pCheckpointMarker == &marker_ids[s][j])
++                        kz::Logf(Error, "gfx", "GPU stage {:#x} last reached serial={} {}", unsigned(data[i].stage), s, markers[j]);
++    }
++}
++} // namespace
++
++void NameResource(unsigned handle,const char* name){
++ if(num_names>=512 || !name)return;
++ auto& n=names[num_names++]; n.handle=handle; std::snprintf(n.name,sizeof(n.name),"%s",name);
++}
++void NoteResource(const char* what,uint64_t obj,uint64_t mem,uint64_t off,uint64_t size,unsigned w,unsigned h,unsigned fmt){
++    if (g.frame_serial<=6 && used_notes<4096) notes[used_notes++]={unsigned(g.frame_serial),what,obj,mem,off,size,w,h,fmt};
++}
+ void Check(VkResult result, const char *call) {
+     if (result != VK_SUCCESS) {
++        if (result == VK_ERROR_DEVICE_LOST) ReportDeviceLost(call);
+         if (optional_ray_gi_setup && RayGiFailure(result) == RayGiFailureAction::Bypass) {
+             throw RayGiSetupFailure{result, call};
+         }
+@@ -2209,6 +2403,19 @@
+ VKAPI_ATTR VkBool32 VKAPI_CALL DebugCallback(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
+                                              VkDebugUtilsMessageTypeFlagsEXT             types,
+                                              const VkDebugUtilsMessengerCallbackDataEXT *data, void *) {
++    if (types & VK_DEBUG_UTILS_MESSAGE_TYPE_DEVICE_ADDRESS_BINDING_BIT_EXT) {
++        const auto *entry = static_cast<const VkBaseInStructure *>(data->pNext);
++        for (; entry; entry = entry->pNext) {
++            if (entry->sType != VK_STRUCTURE_TYPE_DEVICE_ADDRESS_BINDING_CALLBACK_DATA_EXT) continue;
++            const auto &b = *reinterpret_cast<const VkDeviceAddressBindingCallbackDataEXT *>(entry);
++            std::lock_guard guard(binding_lock);
++            if (binding_events.size() < 262144)
++                binding_events.push_back({b.baseAddress,b.size,data->objectCount ? data->pObjects->objectHandle : 0,
++                    data->objectCount ? unsigned(data->pObjects->objectType) : 0u,unsigned(b.bindingType),b.flags});
++        }
++        return VK_FALSE;
++    }
++    if (severity < VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT) return VK_FALSE;
+     const auto level = severity == VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT ? kz::LogLevel::Error
+                                                                                : kz::LogLevel::Warning;
+     kz::Log(level, "Vulkan validation", data->pMessage);
+@@ -2269,8 +2476,12 @@
+     if (wanted && !validation) {
+         Error("validation requested but VK_LAYER_KHRONOS_validation is not installed");
+     }
++    trace_bindings = std::getenv("KZ_TRACE_STARTUP") && std::getenv("KZ_TRACE_BINDINGS") &&
++                     InstanceHasExtension(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
+     if (validation) {
+         layers.push_back("VK_LAYER_KHRONOS_validation");
++    }
++    if (validation || trace_bindings) {
+         extensions.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
+     }
+
+@@ -2295,6 +2506,11 @@
+                             VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT |
+                             VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT;
+     messenger.pfnUserCallback = DebugCallback;
++    if (trace_bindings) {
++        messenger.messageType |= VK_DEBUG_UTILS_MESSAGE_TYPE_DEVICE_ADDRESS_BINDING_BIT_EXT;
++        messenger.messageSeverity |= VK_DEBUG_UTILS_MESSAGE_SEVERITY_INFO_BIT_EXT;
++        binding_events.clear(); binding_events.reserve(4096);
++    }
+
+     VkInstanceCreateInfo info = {};
+     info.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
+@@ -2313,7 +2529,7 @@
+     }
+     Check(created, "vkCreateInstance");
+
+-    if (validation) {
++    if (validation || trace_bindings) {
+         auto create = reinterpret_cast<PFN_vkCreateDebugUtilsMessengerEXT>(
+             vkGetInstanceProcAddr(g.instance, "vkCreateDebugUtilsMessengerEXT"));
+         Check(create(g.instance, &messenger, nullptr, &g.messenger), "vkCreateDebugUtilsMessengerEXT");
+@@ -2679,6 +2895,37 @@
+         }
+     }
+
++    extensions.push_back(VK_NVX_IMAGE_VIEW_HANDLE_EXTENSION_NAME);
++    num_names=used_notes=stamp_count=sample_count=0; trace_startup = std::getenv("KZ_TRACE_STARTUP") != nullptr;
++    overlap_startup = trace_startup && g.offscreen && std::getenv("KZ_TEST_STARTUP_OVERLAP") != nullptr;
++    read_fault = nullptr;
++    read_gpu = nullptr;
++    mark_gpu = nullptr;
++    VkPhysicalDeviceFaultFeaturesEXT fault{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FAULT_FEATURES_EXT};
++    VkPhysicalDeviceAddressBindingReportFeaturesEXT binding{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ADDRESS_BINDING_REPORT_FEATURES_EXT};
++    if (trace_bindings && HasExtension(g.physical_device, VK_EXT_DEVICE_ADDRESS_BINDING_REPORT_EXTENSION_NAME)) {
++        VkPhysicalDeviceFeatures2 check{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
++        check.pNext = &binding;
++        vkGetPhysicalDeviceFeatures2(g.physical_device, &check);
++        if (binding.reportAddressBinding) {
++            extensions.push_back(VK_EXT_DEVICE_ADDRESS_BINDING_REPORT_EXTENSION_NAME);
++            binding.pNext = features.pNext;
++            features.pNext = &binding;
++        }
++    }
++    if (trace_startup && HasExtension(g.physical_device, VK_EXT_DEVICE_FAULT_EXTENSION_NAME)) {
++        VkPhysicalDeviceFeatures2 check{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
++        check.pNext = &fault;
++        vkGetPhysicalDeviceFeatures2(g.physical_device, &check);
++        if (fault.deviceFault) {
++            extensions.push_back(VK_EXT_DEVICE_FAULT_EXTENSION_NAME);
++            kz::Logf(kz::LogLevel::Info,"gfx","vendor binary supported={}",bool(fault.deviceFaultVendorBinary));
++            fault.pNext = features.pNext;
++            features.pNext = &fault;
++        }
++    }
++    const bool checkpoints = trace_startup && HasExtension(g.physical_device, VK_NV_DEVICE_DIAGNOSTIC_CHECKPOINTS_EXTENSION_NAME);
++    if (checkpoints) extensions.push_back(VK_NV_DEVICE_DIAGNOSTIC_CHECKPOINTS_EXTENSION_NAME);
+     VkDeviceCreateInfo info = {};
+     info.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
+     info.pNext = &features;
+@@ -2697,6 +2944,15 @@
+     LoadCoreDeviceCommands(g.device);
+ #endif
+     vkGetDeviceQueue(g.device, g.queue_family, 0, &g.queue);
++    if (fault.deviceFault)
++        read_fault = reinterpret_cast<PFN_vkGetDeviceFaultInfoEXT>(vkGetDeviceProcAddr(g.device, "vkGetDeviceFaultInfoEXT"));
++    if (checkpoints) {
++        mark_gpu = reinterpret_cast<PFN_vkCmdSetCheckpointNV>(vkGetDeviceProcAddr(g.device, "vkCmdSetCheckpointNV"));
++        read_gpu = reinterpret_cast<PFN_vkGetQueueCheckpointDataNV>(vkGetDeviceProcAddr(g.device, "vkGetQueueCheckpointDataNV"));
++    }
++    if (trace_startup)
++        kz::Logf(kz::LogLevel::Info, "gfx", "startup fault={} checkpoints={} overlap={}", read_fault != nullptr,
++                 mark_gpu && read_gpu, overlap_startup);
+     if (g.dynamic_color_write_mask) {
+         g.cmd_set_color_write_mask = reinterpret_cast<PFN_vkCmdSetColorWriteMaskEXT>(
+             vkGetDeviceProcAddr(g.device, "vkCmdSetColorWriteMaskEXT"));
+@@ -3881,13 +4137,20 @@
+         NoteFramePhase(&sample, FramePhase::Wait, phase_start, now);
+         phase_start = now;
+     }
++    if (g.frame_serial <= 5 && trace_startup)
++        kz::Logf(kz::LogLevel::Info,"gfx","retiring slot={} deletions={} chunks={} staging={}",g.frame_slot,frame.deletions.size(),frame.chunks.size(),frame.staging_chunks.size());
++    if (g.frame_serial==5 && std::getenv("KZ_LAB_KEEP_IMAGES")) {
++        auto &later=g.frames[0].deletions;
++        for(auto &f:frame.deletions) later.emplace_back(std::move(f));
++        frame.deletions.clear();
++    }
+     RunDeletions(frame);
+     if (trace) {
+         const auto now = TimingClock::now();
+         NoteFramePhase(&sample, FramePhase::Deletions, phase_start, now);
+         phase_start = now;
+     }
+-    ResetTransients(frame);
++    if (!(g.frame_serial==5 && std::getenv("KZ_LAB_KEEP_CHUNKS"))) ResetTransients(frame);
+     if (trace) {
+         const auto now = TimingClock::now();
+         NoteFramePhase(&sample, FramePhase::Transients, phase_start, now);
+@@ -3913,6 +4176,7 @@
+     if (frame.upload_open) {
+         FinishRayShadowUploadTiming(frame.upload_cmd);
+         KZ_PROFILE_GPU_END(upload_zone);
++        StartupMarker(frame.upload_cmd, 1);
+         Check(vkEndCommandBuffer(frame.upload_cmd), "vkEndCommandBuffer");
+         frame.upload_open = false;
+         commands.push_back({VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO, nullptr, frame.upload_cmd, 0});
+@@ -3947,7 +4211,7 @@
+         auto replay = submit;
+         replay.waitSemaphoreInfoCount = 0;
+         replay.signalSemaphoreInfoCount = 0;
+-        Check(vkQueueSubmit2(g.queue, 1, &replay, VK_NULL_HANDLE), "vkQueueSubmit2 replay");
++        ProbeSubmit(replay,VK_NULL_HANDLE,"vkQueueSubmit2 replay");
+         if (g_guarded_samples) {
+             ++g_guarded_samples->submit_sequence;
+         }
+@@ -3957,7 +4221,14 @@
+         submit.pCommandBufferInfos = &final_info;
+     }
+     // Partial submission cannot fall back or release resources before the final fence.
+-    Check(vkQueueSubmit2(g.queue, 1, &submit, frame.fence), "vkQueueSubmit2");
++
++    if (trace_startup && g.frame_serial <= 6) {
++        std::lock_guard guard(binding_lock);
++        kz::Logf(kz::LogLevel::Info, "gfx", "submitting serial={} slot={} buffers={} draw={} committed={} meshes={} 2d={} passes={} bindings={}",
++                 g.frame_serial, g.frame_slot, submit.commandBufferInfoCount, with_draw, g.canonical_commit_serial,
++                 g.counters.mesh_draws, g.counters.draws_2d, g.counters.passes, binding_events.size());
++    }
++    ProbeSubmit(submit,frame.fence,"vkQueueSubmit2");
+     if (g_guarded_samples) {
+         ++g_guarded_samples->submit_sequence;
+     }
+@@ -4033,6 +4304,7 @@
+     Frame &frame = CurrentFrame();
+     if (!frame.upload_open) {
+         BeginCommands(frame.upload_cmd);
++        StartupMarker(frame.upload_cmd, 0);
+         frame.upload_open = true;
+         // Tracy needs a zone's begin and end on one thread; with a render thread the open and the submit can differ.
+         if (ActiveRenderThreadMode() == RenderThreadMode::Off) {
+@@ -4102,7 +4374,7 @@
+     submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
+     submit.commandBufferInfoCount = 1;
+     submit.pCommandBufferInfos = &command;
+-    Check(vkQueueSubmit2(g.queue, 1, &submit, fence), "vkQueueSubmit2");
++    ProbeSubmit(submit,fence,"vkQueueSubmit2");
+     WaitFence(fence, "one-shot submission");
+     // Synchronous readback completes earlier submissions; publish their depth answers oldest first.
+     for (uint32_t frame_offset = 1; frame_offset <= kFramesInFlight; ++frame_offset) {
+@@ -4503,6 +4775,11 @@
+     for (VkSampler sampler : g.samplers) {
+         vkDestroySampler(g.device, sampler, nullptr);
+     }
++    if(trace_startup){ProbeSave(); SaveResources(); SaveBindings();}
++    if(progress_words)vkUnmapMemory(g.device,progress_memory);
++    if(progress_buffer)vkDestroyBuffer(g.device,progress_buffer,nullptr);
++    if(progress_memory)vkFreeMemory(g.device,progress_memory,nullptr);
++    progress_words=nullptr; progress_buffer={}; progress_memory={};
+     ShutdownMemory();
+     if (g.surface != VK_NULL_HANDLE) {
+         DestroyPresentationSurface();
+@@ -4569,6 +4846,7 @@
+ bool OpenFrame(FrameRole role = FrameRole::Direct) {
+     AssertDeviceThread(__func__);
+     BeginCommands(CurrentFrame().draw_cmd);
++    StartupMarker(CurrentFrame().draw_cmd, 2);
+     OpenGuardedQueries(CurrentFrame().draw_cmd);
+     OpenFragmentInvocationQueries(CurrentFrame().draw_cmd);
+     OpenTimestamps(CurrentFrame().draw_cmd, role == FrameRole::CanonicalRender);
+@@ -5025,6 +5303,7 @@
+     ReleaseTarget();
+     PlotFrameCounters();
+     if (canonical) {
++        StartupMarker(cmd, 3);
+         if (RayGiAutoQualityEnabled() && frame.ray_gi_sample_epoch == 0) {
+             g.ray_gi_adaptive.Invalidate();
+         }
+@@ -5032,11 +5311,12 @@
+             KZ_PROFILE_GPU_ZONE(cmd, "Kazarov depth queries");
+             RecordDepthQueries(cmd);
+         }
++        StartupMarker(cmd, 4);
+         SubmitWithoutPresent(cmd, CurrentMainColor());
+         // NVIDIA offscreen launches have lost the device on the second canonical
+         // submission. Drain the initial upload/draw before recycling any startup
+         // resources. Leave normal slot retirement and windowed pacing alone.
+-        if (g.offscreen && g.properties.vendorID == 0x10de && g.canonical_commit_serial == 0) {
++        if (!overlap_startup && g.offscreen && g.properties.vendorID == 0x10de && g.canonical_commit_serial == 0) {
+             WaitFence(frame.fence, "initial offscreen canonical frame");
+             kz::Logf(kz::LogLevel::Debug, "gfx", "initial offscreen canonical frame completed");
+         }
+@@ -5061,6 +5341,7 @@
+     if (present && !g.offscreen) {
+         PresentImage(frame, cmd, g.display_color);
+     } else {
++        StartupMarker(cmd, 3);
+         SubmitWithoutPresent(cmd, g.display_color);
+     }
+     EndGuardedExecution();
+--- a/tools/kazarov/src/cpp/gfx/memory.cpp
++++ b/tools/kazarov/src/cpp/gfx/memory.cpp
+@@ -10,6 +10,8 @@
+ #include "kazarov/log.hpp"
+
+ namespace gfx::detail {
++void NoteResource(const char*,uint64_t,uint64_t,uint64_t,uint64_t,unsigned,unsigned,unsigned);
++
+
+ namespace {
+
+@@ -198,3 +200,9 @@
++Allocation ProbePrivate(const VkMemoryRequirements &req) {
++    Allocation a{};
++    a.size = req.size;
++    a.memory = AllocateRaw(req.size, FindMemoryType(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 0), &a.mapped);
++    return a;
++}
+ Allocation AllocateMemory(const VkMemoryRequirements &requirements, VkMemoryPropertyFlags required,
+                           VkMemoryPropertyFlags preferred, bool linear, VkImage dedicated_image, bool addressable, bool transient) {
+     AssertDeviceThread(__func__);
+@@ -285,6 +293,7 @@
+         }
+         Check(vkBindBufferMemory(g.device, buffer.buffer, buffer.memory.memory, buffer.memory.offset),
+               "vkBindBufferMemory");
++        NoteResource("buffer",(uint64_t)buffer.buffer,(uint64_t)buffer.memory.memory,buffer.memory.offset,buffer.memory.size,0,0,usage);
+     } catch (const RayGiSetupFailure &) {
+         DestroyBuffer(buffer);
+         throw;
+@@ -295,6 +298,7 @@
+
+ void DestroyBuffer(Buffer &buffer) {
+     if (buffer.buffer != VK_NULL_HANDLE) {
++        NoteResource("free-buffer",(uint64_t)buffer.buffer,(uint64_t)buffer.memory.memory,buffer.memory.offset,buffer.memory.size,0,0,0);
+         vkDestroyBuffer(g.device, buffer.buffer, nullptr);
+     }
+     FreeMemory(buffer.memory);
+@@ -374,6 +378,7 @@
+         vkFreeMemory(g.device, memory, nullptr);
+         throw;
+     }
++    NoteResource("chunk",(uint64_t)handle,(uint64_t)memory,0,requirements.size,0,0,0);
+     g_device_transient_bytes += requirements.size;
+     ReportFirstDeviceTransient(std::format("transient chunks in device-local memory: type {} of heap {} ({} MiB), "
+                                            "cap {} MiB",
+--- a/tools/kazarov/src/cpp/gfx/resources.cpp
++++ b/tools/kazarov/src/cpp/gfx/resources.cpp
+@@ -17,6 +17,8 @@
+ namespace gfx {
+
+ namespace detail {
++void NoteResource(const char*,uint64_t,uint64_t,uint64_t,uint64_t,unsigned,unsigned,unsigned);
++
+
+ namespace {
+
+@@ -302,5 +304,11 @@
+     bool        use_dedicated = dedicated.requiresDedicatedAllocation ||
+                                 (dedicated.prefersDedicatedAllocation && !(setting && std::strcmp(setting, "0") == 0));
++    if (std::getenv("CT_STRESS_DEDICATED") && format == kColorFormat && g.frame_serial == 1 &&
++        (usage & VK_IMAGE_USAGE_SAMPLED_BIT) && !(usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT))
++        use_dedicated = true;
++    if (std::getenv("CT_STRESS_ALIGN") && format == kColorFormat && g.frame_serial == 1 &&
++        (usage & VK_IMAGE_USAGE_SAMPLED_BIT) && !(usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT))
++        requirements.memoryRequirements.alignment = std::max<VkDeviceSize>(std::getenv("CT_STRESS_PAGE") ? 4096 : 65536, requirements.memoryRequirements.alignment);
+     VkImageViewCreateInfo view = {};
+     view.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+     view.image = image.image;
+@@ -310,5 +318,9 @@
+     try {
+-        image.memory = AllocateMemory(requirements.memoryRequirements, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 0,
++        extern Allocation ProbePrivate(const VkMemoryRequirements &);
++        const bool separate = std::getenv("CT_STRESS_PRIVATE") && !dedicated.requiresDedicatedAllocation &&
++            format == kColorFormat && g.frame_serial == 1 && (usage & VK_IMAGE_USAGE_SAMPLED_BIT) &&
++            !(usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
++        image.memory = separate ? ProbePrivate(requirements.memoryRequirements) : AllocateMemory(requirements.memoryRequirements, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 0,
+                                       false, use_dedicated ? image.image : VK_NULL_HANDLE, false, target_storage);
+         Check(vkBindImageMemory(g.device, image.image, image.memory.memory, image.memory.offset), "vkBindImageMemory");
+         Check(vkCreateImageView(g.device, &view, nullptr, &image.view), "vkCreateImageView");
+@@ -319,6 +331,13 @@
+         FreeMemory(image.memory);
+         throw;
+     }
++    if(g.frame_serial<=6){
++        auto address = reinterpret_cast<PFN_vkGetImageViewAddressNVX>(vkGetDeviceProcAddr(g.device,"vkGetImageViewAddressNVX"));
++        VkImageViewAddressPropertiesNVX props{VK_STRUCTURE_TYPE_IMAGE_VIEW_ADDRESS_PROPERTIES_NVX};
++        if(address && address(g.device,image.view,&props)==VK_SUCCESS)
++            NoteResource("nvx",(uint64_t)image.image,(uint64_t)image.memory.memory,props.deviceAddress,props.size,image.width,image.height,unsigned(image.format));
++    }
++    NoteResource("image",(uint64_t)image.image,(uint64_t)image.memory.memory,image.memory.offset,image.memory.size,image.width,image.height,unsigned(image.format));
+     image.alpha_trace_allocation = AttachmentAlphaAllocation();
+     return image;
+ }
+@@ -325,5 +344,6 @@
+
+ void DestroyImage(Image &image) {
++    if(image.image)NoteResource("free-image",(uint64_t)image.image,(uint64_t)image.memory.memory,image.memory.offset,image.memory.size,image.width,image.height,unsigned(image.format));
+     if (image.image != VK_NULL_HANDLE && AttachmentAlphaTraceRecording()) {
+         AlphaTraceEvent event;
+         event.kind = AlphaTraceKind::Destroy;
+@@ -343,6 +353,7 @@
+ }
+
+ void Transition(VkCommandBuffer cmd, Image &image, const ImageState &to) {
++    NoteResource("layout",(uint64_t)image.image,(uint64_t)cmd,0,0,image.width,image.height,unsigned(to.layout));
+     ImageState &from = image.state;
+     if (from.layout == to.layout && !(from.access & kWriteAccess) && !(to.access & kWriteAccess)) {
+         from.stage |= to.stage;
+@@ -1180,5 +1191,6 @@
+         WriteTextureDescriptor(slot, texture.image.view);
+         handle = MakeHandle(texture.generation, slot);
++        NoteResource("texture",(uint64_t)texture.image.image,handle,0,0,texture.image.width,texture.image.height,slot);
+     });
+     return handle;
+ }
+@@ -1242,6 +1254,7 @@
+         }
+         WriteTextureDescriptor(slot, texture.image.view);
+         handle = MakeHandle(texture.generation, slot);
++        NoteResource("texture",(uint64_t)texture.image.image,handle,0,0,texture.image.width,texture.image.height,slot);
+     });
+     return handle;
+ }
+@@ -1383,6 +1396,7 @@
+         region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, mip, 0, 1};
+         region.imageOffset = {static_cast<int32_t>(x), static_cast<int32_t>(y), 0};
+         region.imageExtent = {w, h, 1};
++        NoteResource("copy",(uint64_t)image.image,(uint64_t)staging.buffer,staging.offset,0,w,h,mip);
+         vkCmdCopyBufferToImage(cmd, staging.buffer, image.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1,
+                                &region);
+         ++texture->content_revision;
