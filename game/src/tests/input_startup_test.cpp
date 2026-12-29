@@ -22,9 +22,10 @@ protected:
 
     std::atomic<unsigned> updates{0};
     std::atomic<bool> stall{false}, stalled{false};
+    std::atomic<Uint64> resumed{0};
 
     void PollUpdated() {
-        // Wait for publication of one full device sample after changing virtual axes.
+        // Allow an ordinary update to complete. SDL callbacks precede worker publication.
         const auto target = updates.load() + 2;
         const auto deadline = SDL_GetTicks() + 3000;
         while (updates < target && SDL_GetTicks() < deadline) SDL_Delay(1);
@@ -50,6 +51,7 @@ protected:
             if (self.stall.exchange(false)) {
                 self.stalled = true;
                 SDL_Delay(500);
+                self.resumed = SDL_GetTicks();
                 self.stalled = false;
             }
             ++self.updates;
@@ -106,8 +108,23 @@ TEST_F(InputStickSettings, SlowControllerDoesNotBlockEventsInputOrFeedback) {
     EXPECT_TRUE(stalled) << "Main thread waited for controller I/O";
     EXPECT_EQ(InputGetMovementStick().x, 0);
     EXPECT_EQ(InputGetPad(0).buttons, 0);
-    PollUpdated();
+
+    // The stalled update is already stale when it returns. Its successor's
+    // SDL callback can finish before GamepadIO publishes the new sample.
+    // Check the game-facing state within one freshness window after resume.
+    while (stalled && SDL_GetTicks() < deadline) SDL_Delay(1);
+    ASSERT_FALSE(stalled);
+    const auto recovery_deadline = resumed.load() + 100;
+    do {
+        InputPoll();
+        InputLatchPad(0);
+        if (InputGetMovementStick().x > 0 && InputGetPad(0).left_x > kInputAxisCentre &&
+            InputGetPad(0).buttons != 0) break;
+        SDL_Delay(1);
+    } while (SDL_GetTicks() < recovery_deadline);
+    EXPECT_GT(InputGetMovementStick().x, 0);
     EXPECT_GT(InputGetPad(0).left_x, kInputAxisCentre);
+    EXPECT_NE(InputGetPad(0).buttons, 0);
 }
 
 TEST_F(InputStickSettings, ReplacementControllerRecoversAfterUnplug) {
