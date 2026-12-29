@@ -74,7 +74,7 @@ function script.start_flotsam_rematch_scene()
 		event.set_character_position(25, -120.88, -13.05, -215.36)
 		event.set_character_rotation(25, 0.0, 0.0, 0.0)
 		resume_step = 1
-		vm.wait(1)
+		palm_brinks_shop_house.wait_for_corridor_load(1)
 		print("スティーブ読み込んだ-------------\n")
 		event.load_event_script("i01h01/i01h01c_1.stb", 510)
 		print("いべんとe108b--------------\n")

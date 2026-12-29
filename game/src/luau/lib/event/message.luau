@@ -3061,7 +3061,9 @@ function message.wait_voice(window: s32, duration: any, close_frame: any)
 		if previous_voice_state ~= 0 and voice_state == 0 then
 			event.trigger_mouth_motion(2)
 			if duration == -1 then
-				running = 0
+				-- The original track waits one frame after observing the end.
+				-- Keep mouth sampling live until that boundary.
+				duration = math.ceil(frame) + 1
 			end
 		end
 		previous_audible = audible
@@ -3213,7 +3215,9 @@ function message.wait_voice_stopping(window: s32, duration: any, close_frame: an
 		if previous_voice_state ~= 0 and voice_state == 0 then
 			event.trigger_mouth_motion(2)
 			if duration == -1 then
-				running = 0
+				-- The original track waits one frame after observing the end.
+				-- Keep mouth sampling live until that boundary.
+				duration = math.ceil(frame) + 1
 			end
 		end
 		previous_audible = audible

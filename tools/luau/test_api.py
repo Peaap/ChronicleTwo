@@ -99,8 +99,12 @@ declare vmhost: {{
 \tskipping: () -> boolean,
 \tskip_end: () -> boolean,
 \tstep_fraction: () -> number,
+\tgun_timing: (number) -> (number, number),
+\tinstant_spells: () -> boolean,
 \tdialogue_auto_delay: (window: number, finished_voice: boolean) -> number?,
 \tused_item: () -> number?,
+\tcan_offer_plus: () -> boolean,
+\tcreate_plus: () -> number,
 }}
 """
 

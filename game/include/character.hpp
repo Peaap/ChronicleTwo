@@ -424,10 +424,13 @@ public:
     float                   frame{};                                /**< Frame of the motion that plays. */
     float                   frame_ratio{};                          /**< Part of the motion played, from 0.0 to 1.0. */
     float                   step{};                                 /**< Frames that the motion advances each step. */
+    float                   event_step_start{}; // Authored origin of the current pair of cinematic samples.
     CHRINFO_KEY_SET        *posed_key{};                            /**< Motion that the model is posed by; differs from now_key while blending. */
     s32                     prev_flags{};                           /**< Playback flags of the previous motion. */
     s32                     prev_set{};                             /**< Motion set of the previous motion. */
     float                   prev_frame{};                           /**< Frame that the previous motion stood on. */
+    bool                    event_motion{};
+    bool                    event_midpoint{};
     CHRINFO_SEQ_HEADER     *next_seq{};                             /**< Motion sequence to play from the next step. */
     CHRINFO_SEQ_HEADER     *now_seq{};                              /**< Motion sequence that plays. */
     CHRINFO_SEQ            *seq_step{};                             /**< Step of the motion sequence that plays. */

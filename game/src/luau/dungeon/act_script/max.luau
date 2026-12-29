@@ -172,6 +172,7 @@ local function run_gun_attack()
 		action.run_aim_movement("銃狙う", "銃回転")
 		if aim_button ~= 0 then
 			if fire_button ~= 0 then
+				timing.begin_gun_cycle()
 				action.play_motion("発砲", -1, 6)
 				action.set_murderous(1, 3)
 				action.set_program_value(prog + 1)
@@ -185,11 +186,12 @@ local function run_gun_attack()
 		action.play_motion("発砲", -1, 6)
 		motion_progress = action.get_motion_progress() or motion_progress
 		if motion_progress > vm.f32(0.3) and motion_progress < vm.f32(0.4) then
-			action.fire_shot(6, "n_gun", 2, 5)
+			timing.fire_single_shot()
 		end
 		motion_status = action.get_motion_status() or motion_status
 		if motion_status == 4 then
 			action.play_motion("銃狙う", -1, 4)
+			timing.finish_gun_cycle(0)
 			action.set_program_value(prog - 1)
 		end
 	end

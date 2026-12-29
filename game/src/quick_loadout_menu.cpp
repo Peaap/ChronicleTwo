@@ -11,6 +11,7 @@
 #include "menusys.hpp"
 #include "nd_meswin.hpp"
 #include "quick_loadout.hpp"
+#include "object/menu/inventory_browser.hpp"
 #include "snd_mngr.hpp"
 
 // The item menu's "Equip Slot" command: on a weapon of Max or Monica or a Ridepod arm or leg part, it lists the quick
@@ -75,7 +76,12 @@ void ShowSlots(CBaseMenuClass *menu) {
     CDC2Mes *message = MenuDCMsg[ask.mes_no];
     message->SetMsgItemNo(ask.cmd_msg, 5);
     message->MakeMsg(4);
-    message->SetMsgCursor(first);
+    if (inventory_browser::CommandsActive(*menu)) {
+        inventory_browser::SetCommandIndex(*menu, first);
+        message->StepMsg();
+    } else {
+        message->SetMsgCursor(first);
+    }
     message->rows = 4;
     for (int slot = 0; slot < 4; slot++) {
         message->line_shade[slot] = ask.cmd_color[slot] == kColorDisabled ? MES_SHADE_FAINT : MES_SHADE_AUTO;
@@ -94,9 +100,10 @@ bool SlotCommand(CBaseMenuClass *menu, int push_button) {
         picking = nullptr;
         return false;
     }
-    if (picking != menu || message->item_mes[0] != kSlotMessage[0]) {
+    const bool native = inventory_browser::CommandsActive(*menu);
+    if (picking != menu || menu->ask_para.cmd_msg[0] != kSlotMessage[0]) {
         picking = nullptr;
-        const int cursor = message->GetMsgCursor();
+        const int cursor = native ? inventory_browser::CommandIndex(*menu) : message->GetMsgCursor();
         if (!Decide(push_button) || cursor < 0 ||
             std::cmp_greater_equal(cursor, std::size(menu->ask_para.cmd_msg)) ||
             cursor >= menu->ask_para.cmd_num || menu->ask_para.cmd_msg[cursor] != kEquipSlotMessage) {
@@ -108,10 +115,10 @@ bool SlotCommand(CBaseMenuClass *menu, int push_button) {
         return true;
     }
 
-    message->CommandMsgCursor();
+    if (!native) message->CommandMsgCursor();
     MenuItemCmdRet.menu_cmd = -2;
     if (Decide(push_button)) {
-        const int slot = message->GetMsgCursor();
+        const int slot = native ? inventory_browser::CommandIndex(*menu) : message->GetMsgCursor();
         if (slot < 0 || slot >= 4 || menu->ask_para.cmd_color[slot] == kColorDisabled ||
             !PortQuickLoadoutAssign(menu->ask_para.item, slot)) {
             MenuSePlay(SYSTEM_SE_DENIED);

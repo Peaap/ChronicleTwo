@@ -616,6 +616,98 @@ TEST(CameraMouse, TownMouseKeepsTurningAfterAnEventTurnsFollowOff) {
     InputSetOverride(0, nullptr);
 }
 
+TEST(CameraMouse, NearForwardTravelStaysStraightAndDeliberateTurnsOrbit) {
+    auto camera = Camera();
+    CScene &scene = *GetMainScene();
+    GlobalCameraCleanup clear_camera{scene};
+    scene.AssignCamera(0, &camera, const_cast<char *>("MainCam"));
+    scene.active_camera = 0;
+    scene.event_run = 0;
+    PortLoopNo = LOOP_EDIT;
+    GamePad__2.key_lock = 0;
+    InputResetBindings();
+    InputPadState input{.connected = true};
+    input.left_x = 131;
+    input.left_y = 0;
+    InputSetOverride(0, &input);
+    InputSetScriptedDevices({});
+    InputLatchPad(0);
+    CPadControl pad{};
+    pad.Initialize();
+    float rotation[4]{};
+    for (int i = 1; i <= 150; ++i) {
+        camera.SetFollow(0.07f * i, 10, -3.0f * i);
+        camera.MoveCamera(&pad, rotation, nullptr, 0);
+        camera.Step(1);
+        EXPECT_NEAR(camera.next_pos[0], camera.next_ref[0], 0.0001f);
+    }
+    EXPECT_NEAR(camera.GetAngle(), 0.0f, 0.002f);
+    // Apply the same lateral target displacement at different stick angles.
+    // The camera should absorb it near forward and orbit freely for a turn.
+    for (int sign : {-1, 1}) {
+        auto swing = [&](int offset, int forward) {
+            auto view = Camera();
+            // Match eye and target easing to isolate steering on the first step.
+            view.SetSpeed(3, 3);
+            scene.AssignCamera(0, &view, const_cast<char *>("MainCam"));
+            input.left_x = 128 + sign * offset;
+            input.left_y = 128 - forward;
+            InputSetOverride(0, &input);
+            InputLatchPad(0);
+            view.SetFollow(sign * 3.0f, 10, 0);
+            view.MoveCamera(&pad, rotation, nullptr, 0);
+            view.Step(1);
+            scene.AssignCamera(0, &camera, const_cast<char *>("MainCam"));
+            return -sign * view.GetAngle();
+        };
+        const float shallow = swing(3, 100);
+        const float partial = swing(25, 100);
+        const float diagonal = swing(90, 90);
+        EXPECT_NEAR(shallow, 0, 0.0001f);
+        EXPECT_GT(partial, shallow);
+        EXPECT_GT(diagonal, partial);
+        EXPECT_NEAR(swing(100, 0), diagonal, 0.0001f);
+        EXPECT_NEAR(swing(45, 45), diagonal, 0.0001f);
+    }
+    InputSetOverride(0, nullptr);
+}
+
+TEST(CameraStick, ReleasedTurnAndMovingResetSettleBehindFinalFacing) {
+    CScene &scene = *GetMainScene();
+    GlobalCameraCleanup clear_camera{scene};
+    scene.active_camera = 0;
+    scene.event_run = 0;
+    PortLoopNo = LOOP_EDIT;
+    GamePad__2.key_lock = 0;
+    InputResetBindings();
+    InputSetScriptedDevices({});
+    for (bool reset : {false, true}) {
+        for (float sign : {-1.f, 1.f}) {
+            auto camera = Camera();
+            scene.AssignCamera(0, &camera, const_cast<char *>("MainCam"));
+            CPadControl pad{};
+            pad.Initialize();
+            InputPadState input{.connected = true};
+            float rotation[4]{};
+            for (int i = 0; i < 115; ++i) {
+                input.left_x = i < 10 ? (sign < 0 ? 0 : 255) : 128;
+                input.left_y = 128;
+                InputSetOverride(0, &input);
+                InputLatchPad(0);
+                pad.btn[PAD_BTN_L2].value = reset && i == 8;
+                rotation[1] = sign * (i < 11 ? 1.9f : 1.3f);
+                camera.SetFollow(sign * 2 * std::min(i, 10), 10, 0);
+                camera.MoveCamera(&pad, rotation, nullptr, 0);
+                camera.Step(1);
+            }
+            const float error = std::remainder(camera.GetAngle() - rotation[1] + std::numbers::pi_v<float>,
+                                               2 * std::numbers::pi_v<float>);
+            EXPECT_NEAR(error, 0, 0.001f);
+        }
+    }
+    InputSetOverride(0, nullptr);
+}
+
 TEST(CameraMouse, TownControlConsumesOneSampleAndDoesNotReplayLockedMotion) {
     auto                camera = Camera();
     CScene             &scene = *GetMainScene();

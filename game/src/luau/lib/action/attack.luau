@@ -6,6 +6,43 @@ local timing = vm.module("@lib/action/timing")
 
 local attack = {}
 
+-- Enhanced keeps the normal casting cue and repeat window, without a charge phase.
+local spell_fired = false
+function attack.cast_instant_spell(program: s32)
+	local aiming = (action.get_button_state_2(53) or 0) ~= 0
+	local casting = (action.get_button_state_2(50) or 0) ~= 0
+	if program == 800 then
+		action.run_aim_movement("魔法狙う", "魔法回転")
+		if not aiming then
+			action.set_program_value(0)
+		elseif casting then
+			spell_fired = false
+			action.play_motion("発動", -1, 6)
+			action.set_program_value(801)
+		end
+	elseif program == 801 then
+		action.play_motion("発動", -1, 6)
+		local progress = action.get_motion_progress() or 0
+		-- ResetMotion leaves the preceding cast's progress visible for one field.
+		-- Only the authored release window belongs to this new cast.
+		if not spell_fired and progress >= 0.25 and progress < vm.f32(0.3) then
+			spell_fired = true
+			action.fire_shot(6, "spell01", 2, 5, vm.f32(1.3))
+		elseif spell_fired and aiming and casting and progress > vm.f32(0.65) then
+			action.reset_motion()
+			spell_fired = false
+			action.set_program_value(801)
+		elseif action.get_motion_status() == 4 then
+			action.play_motion("魔法狙う", -1, 4)
+			action.set_program_value(800)
+		end
+	end
+end
+
+-- The first half-step elapses before collision. Eight steps protect 15 native
+-- ticks (250 ms), then program 1202 retains armor until the swing finishes.
+local release_protection = 8
+
 local function update_charge_windup(button_held: s32)
 	-- The hold clock can still round to zero on the first native field after a reset.
 	if button_held == 0 then
@@ -36,7 +73,7 @@ function attack.max_charge_attack()
 	end
 	if program_value == 1201 then
 		if is_attack_button_held == 0 then
-			action.set_invulnerable_time(30)
+			action.set_invulnerable_time(release_protection)
 			action.play_motion("ため攻撃", -1, 6)
 			action.get_position()
 			action.create_effect_1("ユリス溜め攻撃")
@@ -117,7 +154,7 @@ function attack.monica_charge_attack()
 	end
 	if program_value == 1201 then
 		if is_attack_button_held == 0 then
-			action.set_invulnerable_time(30)
+			action.set_invulnerable_time(release_protection)
 			action.play_motion("ため攻撃", -1, 6)
 			action.create_effect_1("モニカ溜め攻撃")
 			action.set_program_value(program_value + 1)

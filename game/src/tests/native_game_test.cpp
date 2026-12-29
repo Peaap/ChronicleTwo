@@ -1,3 +1,6 @@
+#include "platform/gameplay_events.hpp"
+#include <optional>
+#include <thread>
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 
@@ -12,13 +15,28 @@
 #include "charasetup.hpp"
 #include "config_bridges.hpp"
 #include "dataread.hpp"
+#include "dng_effect.hpp"
+#include "dng_main.hpp"
+#include "dng_object.hpp"
 #include "gamedata.hpp"
+#include "party_specialist.hpp"
+#include "platform/party_affinity.hpp"
 #include "log_capture.hpp"
 #include "mainloop.hpp"
 #include "mapselect.hpp"
 #include "platform/datapacks.hpp"
 #include "platform/game_loop_state.hpp"
+#include "platform/weapon_abs.hpp"
+#include "object/subgame/fishing_points.hpp"
+#include "object/menu/weapon_build_up_plan.hpp"
 #include "savedata.hpp"
+#include "platform/content_registry.hpp"
+#include "save_slots.hpp"
+#include "platform/gameplay_services.hpp"
+#include "scenesnd.hpp"
+#include "save_json.hpp"
+#include "menusys.hpp"
+#include "menushop.hpp"
 #include "userdata.hpp"
 
 int LoadGameDataAnalyze(char *name);
@@ -65,6 +83,7 @@ protected:
     }
 
     void TearDown() override {
+        GameItemDataManage.Initialize();
         if (previous_root.empty()) {
             DataReadIndex(directory / "empty/data");
             datapacks::Clear();
@@ -274,6 +293,927 @@ TEST_F(NativeGame, RidepodPartNamesAndHatPathKeepOwnedStorageAndValidateBodyType
     parts = GetRoboPartsInfo(user.get());
     EXPECT_EQ(parts->arm_name, nullptr);
     body->offset_no = previous_offset;
+}
+
+TEST_F(NativeGame, RejectsDuplicateItemsAndInvalidBuildUpIds) {
+    WriteItemTables();
+    const auto path = directory / "data/menu/cfg7";
+    auto common = Json::parse(std::ifstream(path / "comdat.cfg.json"));
+    auto weapons = Json::parse(std::ifstream(path / "wepdat.cfg.json"));
+    Json duplicate = common["records"][0];
+    common["records"].push_back(duplicate);
+    weapons["weapons"][0]["buildup_weapon"][0] = MaxSavedItemId + 1;
+    Write("menu/cfg7/comdat.cfg.json", "item_common", common);
+    Write("menu/cfg7/wepdat.cfg.json", "weapons", weapons);
+    Index();
+    char items[] = "comdat.cfg.json", stats[] = "wepdat.cfg.json";
+    EXPECT_EQ(LoadGameDataAnalyze(items), 0);
+    EXPECT_EQ(LoadGameDataAnalyze(stats), 0);
+}
+
+TEST_F(NativeGame, ExtendedWeaponIdsAcrossPresetsAndSaves) {
+    const char *src = std::getenv("DC2_GAME_SRC");
+    if (!src || !*src) GTEST_SKIP() << "Set DC2_GAME_SRC to game/src for the campaign tables";
+    const auto tables = std::filesystem::path(src).parent_path() / "gameplay/menu/cfg7";
+    std::filesystem::copy(tables, directory / "data/menu/cfg7", std::filesystem::copy_options::recursive);
+    auto common = Json::parse(std::ifstream(tables / "comdat.cfg.json"));
+    auto stats = Json::parse(std::ifstream(tables / "wepdat.cfg.json"));
+    auto names = Json::parse(std::ifstream(tables / "comdatmes1.cfg.json"));
+    const auto originals = common["records"];
+    constexpr int firstSyntheticId = 431;
+    const std::string largeName(80, 'W');
+    constexpr int lastSyntheticId = 1031;
+    constexpr int firstCarriedId = lastSyntheticId - 100;
+    const auto firstSlot = stats["weapons"].size();
+    const std::array<int,4> prototypes{1, 22, 41, 91};
+    for (int id = firstSyntheticId; id <= lastSyntheticId; ++id) {
+        const int prototype = prototypes[(id - ITEM_EXTENSION_FIRST) % prototypes.size()];
+        auto found = std::find_if(originals.begin(), originals.end(), [=](const auto &r) { return r.at("item_no") == prototype; });
+        ASSERT_NE(found, originals.end());
+        auto entry = *found;
+        Json weapon = stats["weapons"].at(entry["list_no"].get<int>());
+        weapon["buildup_weapon"] = {id + 4 <= lastSyntheticId ? id + 4 : (id == lastSyntheticId ? MaxSavedItemId : 0), 0, 0};
+        entry["list_no"] = stats["weapons"].size();
+        entry["item_no"] = entry["message_no"] = id;
+        common["records"].push_back(entry);
+        stats["weapons"].push_back(weapon);
+        names["messages"].push_back({{"item_no", id}, {"name", largeName}});
+    }
+    auto boundary = common["records"].back();
+    boundary["item_no"] = MaxSavedItemId;
+    boundary["list_no"] = stats["weapons"].size();
+    common["records"].push_back(boundary);
+    auto finalWeapon = stats["weapons"].back();
+    finalWeapon["buildup_weapon"] = {0, 0, 0};
+    stats["weapons"].push_back(finalWeapon);
+    names["messages"].push_back({{"item_no", MaxSavedItemId}, {"name", "Final test gun"}});
+    stats["count"] = stats["weapons"].size();
+    Json goods = Json::array();
+    for (int id = firstSyntheticId; id < firstSyntheticId + 100; ++id) goods.push_back(id);
+    goods.push_back(MaxSavedItemId);
+    Json shopDocument = {
+        {"shops", Json::array({Json{{"id", 1}, {"items", goods}}})},
+        {"prices", Json::array({Json{{"item", MaxSavedItemId}, {"buy", 1234}, {"sell", 456}}})}
+    };
+    Write("menu/cfg7/shop.cfg.json", "shop_lists", shopDocument);
+    Write("menu/cfg7/comdat.cfg.json", "item_common", common);
+    Write("menu/cfg7/wepdat.cfg.json", "weapons", stats);
+    Write("menu/cfg7/comdatmes1.cfg.json", "item_messages", names);
+    Index();
+    GameItemDataManage.LoadData();
+    ASSERT_TRUE(GameItemDataManage.LoadItemSystemMes(1));
+    ASSERT_NE(GetCommonItemData(ITEM_ID_BACK_ROOM_KEY), nullptr);
+    EXPECT_EQ(GetWeaponInfoData(ITEM_ID_BACK_ROOM_KEY), nullptr);
+    EXPECT_EQ(GetCommonItemData(MaxSavedItemId + 1), nullptr);
+    EXPECT_EQ(GetCommonItemData(lastSyntheticId + 1), nullptr);
+    EXPECT_EQ(GameItemDataManage.max_item_no, MaxSavedItemId);
+    ASSERT_GT(GameItemDataManage.weapon_num, 512);
+    ASSERT_NE(GetWeaponInfoData(MaxSavedItemId), nullptr);
+    EXPECT_STREQ(GetItemMessage(MaxSavedItemId), "Final test gun");
+    for (const auto &original : originals) {
+        const auto *row = GetCommonItemData(original["item_no"].get<int>());
+        ASSERT_NE(row, nullptr);
+        EXPECT_EQ(row->list_no, original["list_no"].get<int>());
+        EXPECT_EQ(row->type, original["type"].get<int>());
+    }
+    ScopedGameSave save;
+    static CShop shop;
+    shop = CShop{};
+    shop.shop_id = 1;
+    auto bytes = shopDocument.dump();
+    DataReadRegisterAsset(bytes.data(), "menu/cfg7/shop.cfg.json", bytes.size());
+    shop.AnalyzeShopList(bytes.data(), static_cast<int>(bytes.size()));
+    ASSERT_EQ(shop.item_num, 101);
+    EXPECT_EQ(shop.GetItemNo(100), MaxSavedItemId);
+    EXPECT_EQ(shop.PriceFor(MaxSavedItemId).buy, 1234);
+    EXPECT_EQ(shop.PriceFor(MaxSavedItemId).sell, 456);
+    EXPECT_EQ(shop.PriceFor(2000).buy, 0);
+    for (auto preset : {"Original", "Enhanced", "Hardcore", "Custom"}) {
+        SCOPED_TRACE(preset);
+        std::ofstream(directory / "balance.json") << Json{{"preset", preset}};
+        balance::Load(directory);
+        ASSERT_EQ(balance::Get().preset, preset);
+        auto doc = std::make_unique<SaveDocument>();
+        auto &user = doc->image.save_data.user_data;
+        for (int id = firstSyntheticId; id <= lastSyntheticId; ++id) {
+            const int offset = id - firstSyntheticId;
+            ASSERT_NE(GetWeaponInfoData(id), nullptr);
+            ASSERT_EQ(GetCommonItemData(id)->list_no, firstSlot + offset);
+            EXPECT_STREQ(GetItemMessage(id), largeName.c_str());
+            if (id >= firstCarriedId) ASSERT_TRUE(user.used_data[id - firstCarriedId].CopyDataWeapon(id));
+        }
+        EXPECT_STREQ(GetItemMessage(430), "Aga's Sword");
+        ASSERT_EQ(GetWeaponInfoData(75)->buildup_weapon[0], 430);
+        auto *aga = GetWeaponInfoData(430);
+        ASSERT_NE(aga, nullptr);
+        EXPECT_EQ(aga->buildup_weapon[0], 78);
+        EXPECT_EQ(aga->buildup_weapon[1], 83);
+        EXPECT_EQ(aga->buildup_weapon[2], 57);
+        auto &gun = user.chara_data[0].equip[CHARA_EQUIP_SUB];
+        ASSERT_TRUE(gun.CopyDataWeapon(lastSyntheticId));
+        ASSERT_TRUE(BuildUpWeaponTrans(&gun, MaxSavedItemId));
+        ASSERT_EQ(gun.item_no, MaxSavedItemId);
+        ATTACH_USED attachment{};
+        attachment.attribute[0] = 7;
+        SetItemSpectolPoint(MaxSavedItemId, &attachment, 1);
+        EXPECT_EQ(attachment.attribute[0], 7);
+        ASSERT_TRUE(dc2::gameplay::GrantReward(user, MaxSavedItemId, 1));
+        EXPECT_EQ(dc2::gameplay::CarriedCounts(user).at(MaxSavedItemId), 1);
+        EXPECT_EQ(user.CheckItemLimmitOver(), 0);
+        auto restored = std::make_unique<SaveDocument>();
+        ASSERT_EQ(SaveJsonRead(SaveJsonWrite(*doc), *restored), SaveJsonError::None);
+        const auto &loaded = restored->image.save_data.user_data;
+        EXPECT_EQ(loaded.chara_data[0].equip[CHARA_EQUIP_SUB].item_no, MaxSavedItemId);
+        for (int id = firstCarriedId; id <= lastSyntheticId; ++id)
+            EXPECT_EQ(loaded.used_data[id - firstCarriedId].item_no, id);
+    }
+    auto *previous = GetCommonItemData(MaxSavedItemId);
+    common["records"].back()["item_no"] = MaxSavedItemId + 1;
+    Write("menu/cfg7/comdat.cfg.json", "item_common", common);
+    Index();
+    EXPECT_EQ(GameItemDataManage.LoadData(), -1);
+    EXPECT_EQ(GetCommonItemData(MaxSavedItemId), previous);
+    EXPECT_STREQ(GetItemMessage(MaxSavedItemId), "Final test gun");
+    balance::Load(directory / "defaults");
+}
+
+TEST_F(NativeGame, CatalogGrowsAttachmentStorageAndRollsBackBadFamily) {
+    WriteItemTables();
+    auto path = directory / "data/menu/cfg7";
+    auto common = Json::parse(std::ifstream(path / "comdat.cfg.json"));
+    auto attachments = Json::parse(std::ifstream(path / "atdat.cfg.json"));
+    for (int i = 1; i <= 40; ++i) {
+        auto record = common["records"][4];
+        record["item_no"] = 430 + i;
+        record["list_no"] = i;
+        common["records"].push_back(record);
+        auto stat = attachments["attachments"][0];
+        stat["status"][0] = 100 + i;
+        attachments["attachments"].push_back(stat);
+    }
+    attachments["count"] = 41;
+    Write("menu/cfg7/comdat.cfg.json", "item_common", common);
+    Write("menu/cfg7/atdat.cfg.json", "attachments", attachments);
+    Index();
+    ASSERT_NE(GameItemDataManage.LoadData(), -1);
+    auto *original = GameItemDataManage.GetAttachData(470);
+    ASSERT_NE(original, nullptr);
+    EXPECT_EQ(original->status[0], 140);
+    EXPECT_EQ(dc2::catalog::ItemIds().size(), 45u);
+    EXPECT_EQ(dc2::catalog::ItemIds().back(), 470);
+    attachments["count"] = 40;
+    Write("menu/cfg7/atdat.cfg.json", "attachments", attachments);
+    Index();
+    EXPECT_EQ(GameItemDataManage.LoadData(), -1);
+    ASSERT_EQ(original, GameItemDataManage.GetAttachData(470));
+    EXPECT_EQ(original->status[0], 140);
+}
+
+TEST_F(NativeGame, CampaignRejectsReassignedIdsAndBrokenBuildUpLinks) {
+    const char *src = std::getenv("DC2_GAME_SRC");
+    if (!src) GTEST_SKIP();
+    const auto path = directory / "data/menu/cfg7";
+    std::filesystem::copy(std::filesystem::path(src).parent_path() / "gameplay/menu/cfg7", path,
+                          std::filesystem::copy_options::recursive);
+    Index();
+    ASSERT_TRUE(dc2::catalog::LoadCampaign());
+    auto *old = GetCommonItemData(1);
+    ASSERT_NE(old, nullptr);
+    auto common = Json::parse(std::ifstream(path / "comdat.cfg.json"));
+    auto stats = Json::parse(std::ifstream(path / "wepdat.cfg.json"));
+    auto invalid = common;
+    invalid["records"][0]["type"] = 2;
+    Write("menu/cfg7/comdat.cfg.json", "item_common", invalid);
+    Index();
+    EXPECT_FALSE(dc2::catalog::LoadCampaign());
+    EXPECT_EQ(old, GetCommonItemData(1));
+    Write("menu/cfg7/comdat.cfg.json", "item_common", common);
+    stats["weapons"][0]["buildup_weapon"][0] = 500;
+    Write("menu/cfg7/wepdat.cfg.json", "weapons", stats);
+    Index();
+    EXPECT_FALSE(dc2::catalog::LoadCampaign());
+    EXPECT_EQ(old, GetCommonItemData(1));
+}
+
+TEST_F(NativeGame, SaveRejectsUnknownOrMismatchedItemsWithoutReplacingFile) {
+    WriteItemTables();
+    Index();
+    ASSERT_NE(GameItemDataManage.LoadData(), -1);
+    auto doc = std::make_unique<SaveDocument>();
+    auto loaded = std::make_unique<SaveDocument>();
+    auto &user = doc->image.save_data.user_data;
+    auto &item = user.used_data[149];
+    ASSERT_TRUE(item.CopyDataWeapon(11));
+    const auto path = directory / "data/test.json";
+    ASSERT_EQ(SaveSlotWrite(path, *doc, false), FilesResult::kWritten);
+    ASSERT_EQ(SaveSlotRead(path, *loaded), SaveSlotState::Ready);
+    item.item_no = 499;
+    EXPECT_EQ(SaveSlotWrite(path, *doc, true), FilesResult::kFailed);
+    EXPECT_EQ(SaveJsonRead(SaveJsonWrite(*doc), *loaded), SaveJsonError::BadValue);
+    ASSERT_EQ(SaveSlotRead(path, *loaded), SaveSlotState::Ready);
+    EXPECT_EQ(loaded->image.save_data.user_data.used_data[149].item_no, 11);
+    const auto missing = SaveJsonWrite(*doc);
+    std::ofstream(path, std::ios::binary) << missing;
+    item.item_no = 11;
+    EXPECT_EQ(SaveSlotWrite(path, *doc, true), FilesResult::kFailed);
+    EXPECT_EQ(std::filesystem::file_size(path), missing.size());
+    item.item_type = ITEM_DATA_MAX_GUN;
+    EXPECT_FALSE(dc2::catalog::ValidInventory(*doc));
+    item.item_type = ITEM_DATA_MAX_MELEE;
+    item.item_no = 172;
+    EXPECT_FALSE(dc2::catalog::ValidInventory(*doc));
+    item.item_no = 11;
+    user.aquarium.breed_tank[1] = item;
+    EXPECT_FALSE(dc2::catalog::ValidInventory(*doc));
+}
+
+
+TEST_F(NativeGame, GameplayEventsRespectListenerScopeAndThread) {
+    using namespace dc2::events;
+    int calls = 0;
+    auto count = [&](const Event &) noexcept { ++calls; };
+    {
+        Subscription listener(count);
+        {
+            LoadoutSetup startup;
+            {
+                LoadoutSetup defaults;
+                Publish({.kind = Kind::EquipmentChanged});
+            }
+            Publish({.kind = Kind::ItemAcquired});
+        }
+        std::thread worker([] { Publish({.kind = Kind::FloorClear}); });
+        worker.join();
+        EXPECT_EQ(calls, 0);
+        Publish({.kind = Kind::FloorClear});
+        EXPECT_EQ(calls, 1);
+    }
+    Publish({.kind = Kind::FloorClear});
+    EXPECT_EQ(calls, 1);
+}
+
+TEST_F(NativeGame, GameplayEventsAllowNestedRemovalAndRegistration) {
+    using namespace dc2::events;
+    std::optional<Subscription> pending, first, replacement;
+    int removed = 0, added = 0, entered = 0;
+    auto old = [&](const Event &) noexcept { ++removed; };
+    auto later = [&](const Event &) noexcept { ++added; };
+    auto callback = [&](const Event &event) noexcept {
+        ++entered;
+        if (event.kind == Kind::FloorEnter) {
+            replacement.emplace(later);
+            Publish({.kind = Kind::FloorClear});
+        } else {
+            pending.reset();
+            first.reset();
+        }
+    };
+    pending.emplace(old);
+    first.emplace(callback);
+    Publish({.kind = Kind::FloorEnter});
+    EXPECT_EQ(entered, 2);
+    EXPECT_EQ(removed, 0);
+    EXPECT_EQ(added, 1);
+    Publish({.kind = Kind::FloorExit});
+    EXPECT_EQ(added, 2);
+    replacement.reset();
+}
+
+TEST_F(NativeGame, GameplayServicesBagEquipmentAndClaims) {
+    const char *src = std::getenv("DC2_GAME_SRC");
+    if (!src) GTEST_SKIP();
+    std::filesystem::copy(std::filesystem::path(src).parent_path() / "gameplay/menu/cfg7",
+                          directory / "data/menu/cfg7", std::filesystem::copy_options::recursive);
+    Index();
+    balance::Load(directory);
+    ASSERT_TRUE(dc2::catalog::LoadCampaign());
+    ASSERT_TRUE(GameItemDataManage.LoadItemSystemMes(1));
+    ScopedGameSave save;
+    auto &user = save.active->user_data;
+    using dc2::events::Kind;
+    std::map<Kind, int> seen;
+    bool released = false;
+    dc2::events::Event equipment{}, acquired{}, collected{};
+    auto watch = [&](const dc2::events::Event &event) noexcept {
+        ++seen[event.kind];
+        if (event.kind == Kind::EquipmentChanged) equipment = event;
+        if (event.kind == Kind::ItemAcquired) acquired = event;
+        if (event.kind == Kind::ExpeditionCollected) {
+            released = party::Role(user.party_chara[3]) == party::Free;
+            collected = event;
+        }
+    };
+    dc2::events::Subscription listener(watch);
+    for (int flag : {0, 1}) {
+        save.active->SetBitFlag(SAVE_FLAG_ITEM_BOARD_EXPANDED, flag);
+        EXPECT_EQ(user.GetItemBoardMaxNum(ITEM_BOARD_MAIN), 240);
+        EXPECT_EQ(user.GetItemBoardOverNum(), 6);
+    }
+    EXPECT_EQ(dc2::gameplay::Capacity(user, -1, 1), 0);
+    CGameDataUsed weapon;
+    ASSERT_TRUE(user.CopyGameData(&weapon, 1));
+    ASSERT_FALSE(user.SetChrEquip(USER_CHARA_MONICA, &weapon));
+    ASSERT_TRUE(user.SetChrEquip(USER_CHARA_MAX, &weapon));
+    ASSERT_TRUE(user.CopyGameData(&weapon, 2));
+    ASSERT_TRUE(user.SetChrEquip(USER_CHARA_MAX, &weapon));
+    EXPECT_EQ(weapon.item_no, 1);
+    ASSERT_TRUE(user.CopyGameData(&weapon, ITEM_ID_LAMBS_SWORD));
+    ASSERT_TRUE(user.SetChrEquip(USER_CHARA_MONICA, &weapon));
+    ASSERT_TRUE(user.CopyGameData(&weapon, ITEM_ID_DRUM_CAN_BODY));
+    ASSERT_TRUE(user.SetChrEquip(USER_CHARA_ROBO, &weapon));
+    EXPECT_EQ(seen[Kind::EquipmentChanged], 4);
+    EXPECT_EQ(equipment.item, ITEM_ID_DRUM_CAN_BODY);
+    EXPECT_EQ(equipment.character, USER_CHARA_ROBO);
+    user.SetPartyCharaStatus(1, PARTY_CHARA_STATUS_IN_PARTY);
+    user.SetPartyCharaStatus(4, PARTY_CHARA_STATUS_JOINED);
+    ASSERT_TRUE(party::Assign(user, 4, party::Treasure));
+    for (int i = 1; i <= 3; ++i) {
+        auto area = std::make_unique<DNG_BATTLE_AREA>();
+        ASSERT_TRUE(dc2::gameplay::CreditFloor(*area, &user));
+        EXPECT_FALSE(dc2::gameplay::CreditFloor(*area, &user));
+        EXPECT_FLOAT_EQ(dc2::gameplay::PickupAbs(&user, 100), 100 + 2 * i);
+    }
+    EXPECT_EQ(seen[Kind::FloorClear], 3);
+    user.party_chara[3].unk_6[4] = 0;
+    for (int i = 0; i < MainBagSlots - 1; ++i) ASSERT_TRUE(user.CopyGameData(&user.used_data[i], 1));
+    auto &last = user.used_data[MainBagSlots - 1];
+    ASSERT_EQ(dc2::gameplay::Capacity(user, 3, 2), 1);
+    EXPECT_FALSE(dc2::gameplay::GrantReward(user, 3, 2));
+    EXPECT_LE(last.item_no, 0);
+    ASSERT_TRUE(dc2::gameplay::GrantReward(user, 3, 1));
+    ASSERT_FALSE(dc2::gameplay::CollectExpedition(user, 4, 0));
+    EXPECT_EQ(seen[Kind::RewardGranted], 1);
+    EXPECT_EQ(seen[Kind::ExpeditionCollected], 0);
+    EXPECT_EQ(last.item_no, 3);
+    last.Init();
+    ASSERT_TRUE(dc2::gameplay::CollectExpedition(user, 4, 0));
+    EXPECT_FALSE(dc2::gameplay::CollectExpedition(user, 4, 0));
+    EXPECT_EQ(last.item_no, party::RewardAt(party::Treasure, 0)->item);
+    ASSERT_TRUE(user.CopyGameData(&user.used_data[BagSlots - 1], 3));
+    auto doc = std::make_unique<SaveDocument>();
+    doc->image.save_data.user_data = user;
+    auto loaded = std::make_unique<SaveDocument>();
+    ASSERT_EQ(SaveJsonRead(SaveJsonWrite(*doc), *loaded), SaveJsonError::None);
+    auto &copy = loaded->image.save_data.user_data;
+    EXPECT_EQ(copy.used_data[MainBagSlots - 1].item_no, last.item_no);
+    EXPECT_EQ(copy.used_data[BagSlots - 1].item_no, 3);
+    EXPECT_EQ(copy.chara_data[USER_CHARA_MAX].equip[0].item_no, 2);
+    EXPECT_FALSE(dc2::gameplay::CollectExpedition(copy, 4, 0));
+    EXPECT_EQ(dc2::gameplay::Remove(user, 3, 1), 1);
+    EXPECT_LE(user.used_data[BagSlots - 1].item_no, 0);
+    last.Init();
+    constexpr int flame = 175;
+    ASSERT_EQ(user.GetItemNotOver(flame, 2), 2);
+    ASSERT_TRUE(dc2::gameplay::GrantReward(user, flame, 2));
+    EXPECT_EQ(last.GetNum(), 4);
+    EXPECT_FALSE(dc2::gameplay::GrantReward(user, flame, 9999));
+    EXPECT_EQ(last.GetNum(), 4);
+    EXPECT_TRUE(released);
+    EXPECT_EQ(collected.item, party::RewardAt(party::Treasure, 0)->item);
+    EXPECT_EQ(collected.companion, 4);
+    EXPECT_EQ(seen[Kind::ExpeditionCollected], 1);
+    EXPECT_EQ(seen[Kind::RewardGranted], 3);
+    EXPECT_EQ(seen[Kind::ItemAcquired], 1);
+    EXPECT_EQ(acquired.item, flame);
+    EXPECT_EQ(acquired.amount, 2);
+    EXPECT_EQ(seen[Kind::ItemRemoved], 1);
+    EXPECT_EQ(dc2::gameplay::Remove(user, -1, 100), 0);
+    EXPECT_EQ(seen[Kind::ItemRemoved], 1);
+}
+
+TEST_F(NativeGame, ExistingProfileWeaponRoundTrip) {
+    const char *folder = std::getenv("DC2_TEST_SAVE_COPIES");
+    const char *src = std::getenv("DC2_GAME_SRC");
+    if (!folder || !src) GTEST_SKIP() << "Optional read-only check of copied profile saves";
+    std::filesystem::copy(std::filesystem::path(src).parent_path() / "gameplay/menu/cfg7",
+                          directory / "data/menu/cfg7", std::filesystem::copy_options::recursive);
+    Index();
+    ASSERT_TRUE(dc2::catalog::LoadCampaign());
+    int count = 0;
+    for (const auto &file : std::filesystem::directory_iterator(folder)) {
+        if (file.path().extension() != ".json") continue;
+        SCOPED_TRACE(file.path().filename().string());
+        std::ifstream input(file.path(), std::ios::binary);
+        std::string text((std::istreambuf_iterator<char>(input)), {});
+        auto doc = std::make_unique<SaveDocument>();
+        ASSERT_EQ(SaveJsonRead(text, *doc), SaveJsonError::None);
+        const auto &user = doc->image.save_data.user_data;
+        auto check = [](const CGameDataUsed &item) {
+            if (item.used_type == USED_ITEM_TYPE_WEAPON) EXPECT_NE(GetWeaponInfoData(item.item_no), nullptr);
+        };
+        for (auto &item : user.used_data) check(item);
+        for (int i : {0, 1}) for (auto &item : user.chara_data[i].equip) check(item);
+        auto canonical = SaveJsonWrite(*doc);
+        auto reloaded = std::make_unique<SaveDocument>();
+        ASSERT_EQ(SaveJsonRead(canonical, *reloaded), SaveJsonError::None);
+        EXPECT_TRUE(canonical == SaveJsonWrite(*reloaded));
+        ++count;
+    }
+    EXPECT_GT(count, 0);
+}
+
+TEST_F(NativeGame, EveryEnhancedUpgradeSurvivesSaveReload) {
+    const char *src = std::getenv("DC2_GAME_SRC");
+    if (!src || !*src) GTEST_SKIP() << "Set DC2_GAME_SRC to game/src for the campaign tables";
+    const auto tables = std::filesystem::path(src).parent_path() / "gameplay/menu/cfg7";
+    std::filesystem::copy(tables, directory / "data/menu/cfg7", std::filesystem::copy_options::recursive);
+    Index();
+    GameItemDataManage.LoadData();
+    ASSERT_TRUE(GameItemDataManage.LoadItemSystemMes(1));
+    balance::Load(directory);
+    ASSERT_EQ(balance::Get().preset, "Enhanced");
+    ScopedGameSave save;
+    auto doc = std::make_unique<SaveDocument>();
+    auto &bag = doc->image.save_data.user_data.used_data;
+    auto *sword = GameItemDataManage.GetWeaponData(53);
+    ASSERT_NE(sword, nullptr);
+    EXPECT_STREQ(GetItemMessage(53), "Macho Sword");
+    EXPECT_EQ(ItemFilePath(53, 0), "mainchr/ws013.gltf");
+    EXPECT_EQ(sword->status[0], 56);
+    EXPECT_EQ(sword->status[1], 40);
+    EXPECT_EQ(sword->durability, 68);
+    EXPECT_EQ(sword->levelup_exp, 224);
+    EXPECT_EQ(sword->buildup_weapon[0], 86);
+    EXPECT_EQ(GameItemDataManage.GetCommonData(54)->list_no, 52);
+    int upgrades = 0;
+    auto common = Json::parse(std::ifstream(tables / "comdat.cfg.json"));
+    for (const auto &record : common.at("records")) {
+        const int id = record.at("item_no"), family = record.at("type");
+        if (family < 1 || family > 4 || id == 302 || id == 303) continue;
+        auto *source = GameItemDataManage.GetWeaponData(id);
+        ASSERT_NE(source, nullptr);
+        for (int target : source->buildup_weapon) {
+            if (target <= 0) continue;
+            SCOPED_TRACE(std::to_string(id) + " -> " + std::to_string(target));
+            ASSERT_LT(upgrades, std::size(bag));
+            auto &item = bag[upgrades++];
+            ASSERT_TRUE(item.CopyDataWeapon(id));
+            auto *to = GameItemDataManage.GetWeaponData(target);
+            ASSERT_NE(to, nullptr);
+            const auto required = dc2::weapon_build_up::StatRequirements(*to, target);
+            auto &w = item.data.weapon;
+            w.status[0] = std::max<int>(w.status[0], required[0]);
+            for (int i = 0; i < 8; ++i) w.attribute[i] = std::max<int>(w.attribute[i], required[i + 1]);
+            w.abs.now = w.abs.max / 2;
+            item.CheckParamLimmit();
+            int ids[3]{}, flags[3]{}, count{};
+            item.IsBuildUp(&count, ids, flags);
+            const auto match = std::ranges::find(ids, target);
+            ASSERT_NE(match, std::end(ids));
+            ASSERT_TRUE(flags[match - ids]);
+            ASSERT_NE(GetItemMessage(id), nullptr);
+            ASSERT_NE(GetItemMessage(target), nullptr);
+            ASSERT_TRUE(BuildUpWeaponTrans(&item, target));
+            ASSERT_EQ(item.item_no, target);
+            EXPECT_EQ(w.level, 0);
+            EXPECT_FLOAT_EQ(w.abs.now, w.abs.max / 2);
+        }
+    }
+    ASSERT_EQ(upgrades, 136);
+    auto restored = std::make_unique<SaveDocument>();
+    ASSERT_EQ(SaveJsonRead(SaveJsonWrite(*doc), *restored), SaveJsonError::None);
+    for (int i = 0; i < upgrades; ++i) {
+        SCOPED_TRACE(i);
+        const auto &loaded = restored->image.save_data.user_data.used_data[i];
+        EXPECT_EQ(loaded.item_no, bag[i].item_no);
+        EXPECT_EQ(std::memcmp(&loaded.data.weapon, &bag[i].data.weapon, sizeof(WEAPON_USED)), 0);
+    }
+}
+
+TEST_F(NativeGame, EnhancedMaxMeleeBranchesAndSigmaGate) {
+    WriteItemTables();
+    const auto tables = directory / "data/menu/cfg7";
+    auto common = Json::parse(std::ifstream(tables / "comdat.cfg.json"));
+    auto weapons = Json::parse(std::ifstream(tables / "wepdat.cfg.json"));
+    auto &records = common["records"];
+    records[0]["item_no"] = 5;
+    auto guards = Json::parse(std::ifstream(tables / "grddat.cfg.json"));
+    guards["guards"][0]["item_no"] = 5;
+    Write("menu/cfg7/grddat.cfg.json", "guards", guards);
+    auto dest = records[0];
+    dest["item_no"] = 19;
+    dest["list_no"] = 1;
+    records.push_back(dest);
+    auto &rows = weapons["weapons"];
+    rows[0]["buildup_weapon"] = {19, 0, 0};
+    auto sigma = rows[0];
+    sigma["buildup_weapon"] = {0, 0, 0};
+    sigma["attribute"] = {0, 0, 120, 120, 0, 0, 100, 95};
+    sigma["status"] = {101, 80};
+    sigma["buildup_monster"] = {45, 30, -1};
+    rows.push_back(sigma);
+    weapons["count"] = 2;
+    Write("menu/cfg7/comdat.cfg.json", "item_common", common);
+    Write("menu/cfg7/wepdat.cfg.json", "weapons", weapons);
+    Index();
+    GameItemDataManage.LoadData();
+    balance::Load(directory);
+    CGameDataUsed item{};
+    ASSERT_TRUE(item.CopyDataWeapon(5));
+    item.data.weapon.status[0] = 91;
+    std::ranges::fill(item.data.weapon.attribute, 108);
+    auto &cyclone = item.data.weapon.attribute[3];
+    auto eligible = [&] {
+        int count = 0, ids[3]{}, flags[3]{};
+        item.IsBuildUp(&count, ids, flags);
+        EXPECT_EQ(ids[0], 19);
+        return flags[0] != 0;
+    };
+    const auto preview = dc2::weapon_build_up::GetRequirements(19, &item);
+    ASSERT_TRUE(preview);
+    EXPECT_EQ(preview->required[4], 42);
+    EXPECT_EQ(preview->required[3], 108);
+    EXPECT_EQ(preview->monsters[0], 45);
+    EXPECT_EQ(preview->monsters[1], 30);
+    cyclone = 41;
+    EXPECT_FALSE(eligible());
+    cyclone = 42;
+    EXPECT_TRUE(eligible());
+    for (auto [wrench, hammer] : {std::pair{4, 6}, {5, 7}, {19, 8}, {20, 21}}) {
+        EXPECT_EQ(balance::MeleeFor(wrench).Attack(100), 125);
+        EXPECT_EQ(balance::MeleeFor(hammer).Attack(100), 95);
+        EXPECT_FLOAT_EQ(balance::MeleeFor(wrench).Wear(0.4f), 0.5f);
+        EXPECT_FLOAT_EQ(balance::MeleeFor(hammer).Wear(0.4f), 0.3f);
+    }
+    EXPECT_GT(balance::MeleeFor(20).Attack(300), balance::MeleeFor(21).Attack(500));
+    EXPECT_EQ(balance::BuildUpMinimum(8, 6, 110), 72);
+    EXPECT_EQ(balance::BuildUpMinimum(21, 6, 150), 108);
+    for (int stat : {4, 7, 8}) EXPECT_EQ(balance::BuildUpMinimum(21, stat, 150), 45);
+    EXPECT_EQ(balance::BuildUpMinimum(21, 5, 150), 135);
+    for (int id : {1, 3, 16, 22, 41, 91, 302}) {
+        EXPECT_EQ(balance::MeleeFor(id).Attack(100), 100);
+        EXPECT_FLOAT_EQ(balance::MeleeFor(id).Wear(0.4f), 0.4f);
+    }
+    for (auto name : {"Original", "Custom", "Hardcore"}) {
+        std::ofstream(directory / "balance.json") << Json{{"preset", name}};
+        balance::Load(directory);
+        EXPECT_EQ(balance::MeleeFor(20).Attack(300), 300);
+        EXPECT_EQ(balance::MeleeFor(21).Attack(500), 500);
+        EXPECT_FALSE(eligible());
+        EXPECT_EQ(cyclone, 42);
+        cyclone = 108;
+        EXPECT_TRUE(eligible());
+        cyclone = 42;
+    }
+    balance::Load(directory / "defaults");
+}
+
+TEST_F(NativeGame, GunSwordAndArmbandRulesStayInEnhanced) {
+    balance::Load(directory);
+    EXPECT_EQ(balance::GunFor(40).Attack(150), 120);
+    EXPECT_FLOAT_EQ(balance::GunFor(40).interval, 2.5f);
+    EXPECT_FLOAT_EQ(balance::GunFor(38).interval, 2.75f);
+    EXPECT_EQ(balance::GunFor(34).Attack(500), 366);
+    EXPECT_EQ(balance::GunFor(34).recovery, 2);
+    EXPECT_EQ(balance::GunFor(39).recovery, 10);
+    EXPECT_EQ(balance::GunFor(39).Attack(312), 452);
+    EXPECT_EQ(balance::MonicaFor(88).Attack(500), 439);
+    EXPECT_EQ(balance::MonicaFor(109).Attack(500), 348);
+    EXPECT_EQ(balance::MonicaFor(108).Attack(150), 173);
+    EXPECT_FLOAT_EQ(balance::MonicaFor(101).Wear(1), 0.7f);
+    EXPECT_FLOAT_EQ(balance::MonicaFor(60).Wear(1), 0.7f);
+    for (auto name : {"Original", "Custom", "Hardcore"}) {
+        std::ofstream(directory / "balance.json") << Json{{"preset", name}};
+        balance::Load(directory);
+        for (int id = 1; id <= 110; ++id) {
+            EXPECT_EQ(balance::GunFor(id).Attack(500), 500);
+            EXPECT_EQ(balance::GunFor(id).recovery, -1);
+            EXPECT_EQ(balance::GunFor(id).interval, 0);
+            EXPECT_EQ(balance::GunFor(id).Wear(1), 1);
+            EXPECT_EQ(balance::MonicaFor(id).Attack(500), 500);
+            EXPECT_EQ(balance::MonicaFor(id).Wear(1), 1);
+        }
+    }
+    balance::Load(directory / "defaults");
+}
+
+TEST_F(NativeGame, AbsPickupGroundTimeByPreset) {
+    float position[4] = {0, 0, 0, 1};
+    float velocity[4] = {};
+    for (const char *name : {"Enhanced", "Custom", "Original", "Hardcore"}) {
+        SCOPED_TRACE(name);
+        std::ofstream(directory / "balance.json") << Json{{"preset", name}};
+        balance::Load(directory);
+        CPullItem item{};
+        item.exp = 4.5f;
+        item.SetItem(position, velocity, PULL_ITEM_WEAPON_EXP);
+        const bool extended = std::string_view(name) == "Enhanced" || std::string_view(name) == "Custom";
+        EXPECT_FLOAT_EQ(item.wait_time / 30.f, extended ? 30.f : 6.f);
+        EXPECT_FLOAT_EQ(item.get_range, 4.5f);
+        EXPECT_EQ(item.get_delay, 30);
+        EXPECT_FLOAT_EQ(item.exp, 4.5f);
+        if (item.wire_index >= 0) afterWire[item.wire_index].SetMode(false);
+        item.SetItem(position, velocity, PULL_ITEM_MONEY);
+        EXPECT_EQ(item.wait_time, 180);
+    }
+    balance::Load(directory / "defaults");
+}
+
+TEST_F(NativeGame, GameplayBalancePresetsAndCustomValues) {
+    WriteItemTables();
+    Index();
+    GameItemDataManage.LoadData();
+    ScopedGameSave save;
+    auto &user = save.active->user_data;
+    auto &item = user.chara_data[USER_CHARA_MAX].equip[0];
+    ASSERT_TRUE(item.CopyDataWeapon(11));
+    auto &weapon = item.data.weapon;
+    const auto load = [&](const char *text) {
+        std::ofstream(directory / "balance.json") << text;
+        balance::Load(directory);
+        weapon_abs::UpdateLegacyGauges(user);
+    };
+    balance::Load(directory);
+    EXPECT_EQ(balance::Get().preset, "Enhanced");
+    EXPECT_EQ(user.AddAbs(USER_CHARA_MAX, 0, 84), 20);
+    EXPECT_EQ(weapon.level, 2);
+    EXPECT_EQ(weapon.abs.max, 40);
+    load(R"({"preset":"Original"})");
+    EXPECT_FLOAT_EQ(weapon.abs.now, 24);
+    EXPECT_FLOAT_EQ(weapon.abs.max, 48);
+    EXPECT_EQ(fishing::CatchPoints(50, 1, 1, true), 100);
+    EXPECT_EQ(user.AddAbs(USER_CHARA_MAX, 0, 500), 0);
+    EXPECT_EQ(weapon.level, 3);
+    EXPECT_EQ(weapon.abs.max, 64);
+    load(R"({"preset":"Hardcore"})");
+    EXPECT_EQ(weapon.abs.max, 80);
+    EXPECT_EQ(fishing::CatchPoints(100, 1, 1, false), 85);
+    load(R"({"preset":"Custom","custom":{"abs_growth_percent":0,"abs_overflow":true,"fp_percent":150,"lure_multiplier":3}})");
+    EXPECT_EQ(weapon.abs.max, 32);
+    EXPECT_EQ(user.AddAbs(USER_CHARA_MAX, 0, 80), 16);
+    EXPECT_EQ(weapon.level, 5);
+    EXPECT_EQ(fishing::CatchPoints(50, 1, 1, true), 225);
+    load(R"({"preset":"Custom","custom":{"fp_percent":-1,"lure_multiplier":0,"abs_overflow":"no","abs_growth_percent":1234}})");
+    EXPECT_EQ(weapon.abs.max, 64);
+    EXPECT_EQ(weapon.abs.now, 32);
+    EXPECT_TRUE(balance::Get().abs_overflow);
+    EXPECT_EQ(fishing::CatchPoints(50, 1, 1, true), 116);
+    load("bad JSON");
+    EXPECT_EQ(balance::Get().preset, "Enhanced");
+}
+
+TEST_F(NativeGame, PartyTrainingRolesAndOldSave) {
+    balance::Load(directory);
+    auto doc = std::make_unique<SaveDocument>();
+    auto &user = doc->image.save_data.user_data;
+    user.SetPartyCharaStatus(1, PARTY_CHARA_STATUS_IN_PARTY);
+    for (int id : {2, 3, 4}) user.SetPartyCharaStatus(id, PARTY_CHARA_STATUS_JOINED);
+    auto &m = user.party_chara[0];
+    m.point = 0;
+    m.unk_6[0] = 0xA4;
+    m.unk_6[1] = 1;
+    m.unk_6[2] = 8;
+    m.unk_6[3] = 9;
+    EXPECT_EQ(party::AbsPercent(&user), 4);
+    ASSERT_TRUE(party::Assign(user, 2, party::Support));
+    ASSERT_TRUE(party::Assign(user, 3, party::Reserve));
+    EXPECT_TRUE(party::Passive(user, 2));
+    EXPECT_FALSE(party::Passive(user, 3));
+    EXPECT_FALSE(party::Assign(user, 2, party::Treasure));
+    EXPECT_FALSE(party::Assign(user, 1, party::Supply));
+    party::Restore(m, 20, 2);
+    EXPECT_EQ(m.point, 0);
+    party::Restore(m, 20, 3);
+    EXPECT_EQ(m.point, 1);
+    party::Restore(m, 20, 25);
+    EXPECT_EQ(m.point, 6);
+    party::Restore(m, 20, 100);
+    EXPECT_EQ(m.point, 20);
+    using Guide = party::Coordinator;
+    auto guide = party::CoordinatorState(user);
+    EXPECT_EQ(guide.Next(), Guide::Introduction);
+    guide.Acknowledge(Guide::Introduction);
+    guide.completed = 4;
+    ASSERT_TRUE(party::Assign(user, 4, party::Treasure));
+    EXPECT_FALSE(party::Promote(user, 4));
+    party::CreditClear(user);
+    EXPECT_FLOAT_EQ(party::Abs(&user, 100), 106);
+    EXPECT_FLOAT_EQ(party::Abs(&user, -10), -10);
+    ASSERT_TRUE(party::Promote(user, 3));
+    EXPECT_EQ(user.NowPartyCharaID(), 3);
+    EXPECT_EQ(party::Slot(user, party::Reserve), 1);
+    auto restored = std::make_unique<SaveDocument>();
+    ASSERT_EQ(SaveJsonRead(SaveJsonWrite(*doc), *restored), SaveJsonError::None);
+    auto &loaded = restored->image.save_data.user_data;
+    EXPECT_EQ(party::Slot(loaded, party::Support), 2);
+    EXPECT_EQ(party::Slot(loaded, party::Reserve), 1);
+    auto &away = loaded.party_chara[3];
+    EXPECT_EQ(away.unk_6[4], 4);
+    auto restoredGuide = party::CoordinatorState(loaded);
+    EXPECT_EQ(restoredGuide.Next(), Guide::Regular);
+    for (int n = 0; n < 6; ++n) party::CreditClear(loaded);
+    EXPECT_EQ(party::AbsPercent(&loaded), 6);
+    EXPECT_FALSE(party::Claim(away, 0, [](int, int) { return false; }));
+    EXPECT_EQ(party::Role(away), party::Treasure);
+    int grants = 0;
+    auto grant = [&](int item, int qty) { ++grants; return item == 183 && qty == 1; };
+    EXPECT_TRUE(party::Claim(away, 0, grant));
+    EXPECT_FALSE(party::Claim(away, 0, grant));
+    EXPECT_EQ(grants, 1);
+    EXPECT_EQ(restoredGuide.completed, 5);
+    EXPECT_EQ(restoredGuide.Next(), Guide::Five);
+    restoredGuide.Acknowledge(Guide::Five);
+    EXPECT_EQ(restoredGuide.Next(), Guide::Regular);
+    restoredGuide.completed = 15;
+    EXPECT_EQ(restoredGuide.Next(), Guide::Fifteen);
+    restoredGuide.Acknowledge(Guide::Fifteen);
+    EXPECT_EQ(restoredGuide.Next(), Guide::Regular);
+    ASSERT_TRUE(party::Assign(loaded, 4, party::CrystalHunt));
+    for (int n = 0; n < 4; ++n) party::CreditClear(loaded);
+    EXPECT_FALSE(party::Claim(away, 1, [](int, int) { return false; }));
+    EXPECT_EQ(party::Notes(loaded), 0);
+    EXPECT_TRUE(party::Claim(away, 1, [](int id, int qty) { return id == 179 && qty == 2; }));
+    EXPECT_EQ(party::Notes(loaded), 0);
+    for (int job = party::Gather; job < party::End; ++job) {
+        for (int choice = 0; choice < (job >= party::Treasure ? 1 : 3); ++choice) {
+            const auto *reward = party::RewardAt(job, choice);
+            ASSERT_NE(reward, nullptr);
+            ASSERT_TRUE(party::Assign(loaded, 4, static_cast<party::Job>(job)));
+            for (int n = 0; n < party::jobs[job].floors; ++n) party::CreditClear(loaded);
+            EXPECT_FALSE(party::Claim(away, 3, grant));
+            int received = 0;
+            auto take = [&](int id, int qty) {
+                EXPECT_EQ(id, reward->item);
+                received += qty;
+                return true;
+            };
+            EXPECT_FALSE(party::Claim(away, choice, [](int, int) { return false; }));
+            EXPECT_TRUE(party::Claim(away, choice, take));
+            EXPECT_FALSE(party::Claim(away, choice, take));
+            EXPECT_EQ(received, reward->quantity);
+        }
+    }
+    party::StoreRotation(loaded, 0);
+    const auto board = party::Offers(loaded);
+    ASSERT_EQ(board[3], party::CrystalHunt);
+    ASSERT_EQ(board[4], party::Treasure);
+    ASSERT_TRUE(party::Dispatch(loaded, 4, board[0]));
+    EXPECT_EQ(party::Offers(loaded)[0], party::End);
+    EXPECT_FALSE(party::Dispatch(loaded, 7, board[0]));
+    loaded.party_chara[6].status = PARTY_CHARA_STATUS_JOINED;
+    ASSERT_TRUE(party::Dispatch(loaded, 7, party::CrystalHunt));
+    const auto locked = party::Role(loaded.party_chara[6]);
+    ASSERT_TRUE(party::HuntResult(locked));
+    ASSERT_EQ(SaveJsonRead(SaveJsonWrite(*restored), *doc), SaveJsonError::None);
+    EXPECT_EQ(party::Offers(user), party::Offers(loaded));
+    user.party_chara[7].status = PARTY_CHARA_STATUS_JOINED;
+    EXPECT_FALSE(party::CanDispatch(user));
+    EXPECT_FALSE(party::Dispatch(user, 8, party::Treasure));
+    party::RefreshBoard(user, 0, 5.999f);
+    EXPECT_EQ(party::Offers(user)[0], party::End);
+    for (unsigned block = 1; block <= 4; ++block) {
+        party::RefreshBoard(user, block / 4, float(block % 4) * 6);
+        EXPECT_EQ(party::Rotation(user), block);
+        EXPECT_NE(party::Offers(user)[0], party::End);
+        EXPECT_FALSE(party::Dispatch(user, 8, party::CrystalHunt));
+    }
+    party::RefreshBoard(user, 2, 1.5f);
+    EXPECT_EQ(party::Rotation(user), 8u);
+    EXPECT_EQ(party::Role(user.party_chara[6]), locked);
+    for (int n = 0; n < 4; ++n) party::CreditClear(user);
+    EXPECT_EQ(party::Rotation(user), 8u);
+    EXPECT_TRUE(party::CanDispatch(user));
+    EXPECT_TRUE(party::Dispatch(user, 8, party::Treasure));
+    EXPECT_FALSE(party::Claim(user.party_chara[6], 0, [](int, int) { return false; }));
+    EXPECT_EQ(party::Role(user.party_chara[6]), locked);
+    EXPECT_TRUE(party::Claim(user.party_chara[6], 0, [](int item, int qty) {
+        return qty == 2 && item >= 175 && item <= 184 && item != 183;
+    }));
+    std::array<bool, party::End> appeared{};
+    for (int roll = 0; roll < 1000; ++roll) {
+        party::StoreRotation(user, roll);
+        const auto offers = party::Offers(user);
+        for (int i = 0; i < 3; ++i) {
+            ASSERT_GE(offers[i], party::Stamina);
+            ASSERT_LE(offers[i], party::Experience);
+            appeared[offers[i]] = true;
+            EXPECT_NE(offers[i], offers[(i+1)%3]);
+        }
+    }
+    for (int job = party::Stamina; job <= party::Experience; ++job) EXPECT_TRUE(appeared[job]);
+    std::ofstream(directory / "balance.json") << R"({"preset":"Original"})";
+    balance::Load(directory);
+    EXPECT_EQ(party::AbsPercent(&loaded), 0);
+    std::filesystem::remove(directory / "balance.json");
+    balance::Load(directory);
+}
+
+TEST_F(NativeGame, PartySpecialistCreditsOnlyActualGainsAcrossLevelsAndSwitches) {
+    WriteItemTables();
+    Index();
+    GameItemDataManage.LoadData();
+    ScopedGameSave save;
+    auto &user = save.active->user_data;
+    auto &human = user.chara_data[USER_CHARA_MAX];
+    auto &item = human.equip[0];
+    CBattleCharaInfo battle{};
+    battle.chara_type = BATTLE_CHARA_HUMAN;
+    battle.chr_no = USER_CHARA_MAX;
+    battle.chara_data.human = &human;
+    battle.equip = human.equip;
+    user.SetPartyCharaStatus(1, PARTY_CHARA_STATUS_IN_HOUSE);
+    for (const auto &role : WeaponSpecialists) {
+        SCOPED_TRACE(role.npc);
+        user.SetPartyCharaStatus(role.npc, PARTY_CHARA_STATUS_IN_PARTY);
+        ASSERT_TRUE(item.CopyDataWeapon(11));
+        item.item_type = role.weapon_type;
+        auto &w = item.data.weapon;
+        const int start = w.fusion_point;
+        SpecialistAward award{};
+        int leveled = 0;
+        battle.AddAbs(0, 104, &leveled, &award);
+        EXPECT_EQ(leveled, 1);
+        EXPECT_EQ(w.level, 3);
+        EXPECT_EQ(w.fusion_point, start + 12);
+        EXPECT_EQ(award.npc, role.npc);
+        EXPECT_EQ(award.synthesis, 3);
+        EXPECT_EQ(award.attributes, 3);
+        w.fusion_point = 996;
+        award = {};
+        battle.AddAbs(0, w.abs.max, nullptr, &award);
+        EXPECT_EQ(award.synthesis, 0);
+        EXPECT_EQ(award.attributes, 1);
+        for (auto &value : w.attribute) value = 9;
+        award = {};
+        battle.AddAbs(0, w.abs.max, nullptr, &award);
+        EXPECT_EQ(w.fusion_point, 999);
+        EXPECT_EQ(award.npc, 0);
+        EXPECT_EQ(award.synthesis, 0);
+        EXPECT_EQ(award.attributes, 0);
+    }
+    EXPECT_EQ(user.GetPartyCharaStatus(1), PARTY_CHARA_STATUS_IN_HOUSE);
+    auto doc = std::make_unique<SaveDocument>();
+    auto &saved = doc->image.save_data.user_data;
+    std::ranges::copy(user.party_chara, saved.party_chara);
+    // The specialist loop temporarily borrowed this wrench as each weapon type.
+    item.item_type = GameItemDataManage.GetDataType(item.item_no);
+    saved.chara_data[USER_CHARA_MAX].equip[0] = item;
+    auto restored = std::make_unique<SaveDocument>();
+    ASSERT_EQ(SaveJsonRead(SaveJsonWrite(*doc), *restored), SaveJsonError::None);
+    auto &loaded = restored->image.save_data.user_data;
+    EXPECT_EQ(loaded.NowPartyCharaID(), 26);
+    EXPECT_EQ(loaded.GetPartyCharaStatus(1), PARTY_CHARA_STATUS_IN_HOUSE);
+    EXPECT_EQ(loaded.chara_data[USER_CHARA_MAX].equip[0].data.weapon.fusion_point, 999);
+    ASSERT_TRUE(item.CopyDataWeapon(11));
+    SpecialistAward award{};
+    item.LevelUp(&award);
+    EXPECT_EQ(award.npc, 0);
+    user.SetPartyCharaStatus(26, 0);
+    EXPECT_EQ(user.NowPartyCharaID(), -1);
+    item.LevelUp(&award);
+    EXPECT_EQ(award.npc, 0);
+}
+
+TEST_F(NativeGame, WeaponAbsOverflowAndLegacyProgress) {
+    WriteItemTables();
+    Index();
+    GameItemDataManage.LoadData();
+    ScopedGameSave save;
+    auto &user = save.active->user_data;
+    auto &human = user.chara_data[USER_CHARA_MAX];
+    auto &item = human.equip[0];
+    ASSERT_TRUE(item.CopyDataWeapon(11));
+    auto &weapon = item.data.weapon;
+    ASSERT_EQ(weapon.abs.max, 32);
+    CBattleCharaInfo battle{};
+    battle.chara_type = BATTLE_CHARA_HUMAN;
+    battle.chr_no = USER_CHARA_MAX;
+    battle.chara_data.human = &human;
+    battle.equip = human.equip;
+    int leveled = 0;
+    battle.AddAbs(0, 31.5f, &leveled);
+    EXPECT_EQ(leveled, 0);
+    EXPECT_EQ(weapon.level, 0);
+    EXPECT_FLOAT_EQ(battle.AddAbs(0, 4, &leveled), 1);
+    EXPECT_EQ(leveled, 1);
+    EXPECT_EQ(weapon.level, 1);
+    EXPECT_EQ(weapon.abs.now, 3.5f);
+    EXPECT_EQ(weapon.abs.max, 32);
+    const int points = weapon.fusion_point;
+    battle.AddAbs(0, 32 + 40, nullptr);
+    EXPECT_EQ(weapon.level, 3);
+    EXPECT_EQ(weapon.abs.max, 48);
+    EXPECT_EQ(weapon.abs.now, 3.5f);
+    EXPECT_EQ(weapon.fusion_point, points + 6);
+    battle.AddAbsRate(0, 1, nullptr);
+    EXPECT_EQ(weapon.level, 4);
+    EXPECT_EQ(weapon.abs.now, 3.5f);
+    EXPECT_EQ(weapon.abs.max, 56);
+    weapon.abs.now = 40;
+    weapon.abs.max = 80;
+    user.used_data[0] = item;
+    weapon_abs::UpdateLegacyGauges(user);
+    weapon_abs::UpdateLegacyGauges(user);
+    EXPECT_EQ(weapon.abs.now, 28);
+    EXPECT_EQ(weapon.abs.max, 56);
+    EXPECT_EQ(user.used_data[0].data.weapon.abs.now, 28);
+    EXPECT_EQ(user.AddAbs(USER_CHARA_MAX, 0, 38), 10);
+    EXPECT_EQ(weapon.level, 5);
+    weapon.level = 98;
+    weapon.abs.max = weapon_abs::Requirement(32, 98);
+    user.AddAbs(USER_CHARA_MAX, 0, 100000);
+    EXPECT_EQ(weapon.level, 99);
+    EXPECT_LE(weapon.abs.now, weapon.abs.max);
 }
 
 TEST_F(NativeGame, ItemTablesFillEveryRecordFamilyAndTheItemLookup) {

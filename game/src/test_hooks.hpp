@@ -265,6 +265,8 @@ bool GameParseGive(std::string_view text, std::vector<int> &items);
 bool GameSetJump(std::string_view text);
 bool GameSetGive(std::string_view text);
 bool GameHasJump();
+bool GamePreparePickerReplay();
+bool GameRacePickerReplay();
 bool GameDebugEnabled();
 void GameSetFastLoad(bool fast);
 bool GameFastLoad();

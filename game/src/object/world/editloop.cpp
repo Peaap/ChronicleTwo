@@ -9,8 +9,10 @@
 #include "actionchara.hpp"
 #include "cameracontrol.hpp"
 #include "character.hpp"
+#include "object/world/world_session.hpp"
 #include "dataread.hpp"
 #include "dbg_font.hpp"
+#include "font.hpp"
 #include "dng_effect.hpp"
 #include "editanalyze.hpp"
 #include "editctrl.hpp"
@@ -84,27 +86,6 @@ static float LoopCounter;
  *
  */
 static CScene *MainScene;
-
-/**
- *
- * Background submap loading state.
- *
- */
-static int SubMapLoadBG;
-
-/**
- *
- * Map number selected by the current submap load.
- *
- */
-static int now_load_map_no;
-
-/**
- *
- * Map number currently loaded by the town loop.
- *
- */
-static int MapNo;
 
 /**
  *
@@ -351,7 +332,6 @@ dc2::world::DataPacketStorage data_packet_storage; /**< Packet arenas independen
  */
 static CCameraControl *EventCamera;
 
-void InitSubMapLoadStep();
 void LoadMap();
 void InitEditEvent();
 void ResetEditEvent();
@@ -497,8 +477,11 @@ void ConfigureDataPackets(dc2::world::DataPacketMode mode) {
 } // namespace
 
 void dc2::world::PrepareEditMapJumpStorage(CScene &scene, DataPacketMode mode) {
-    scene.DeleteVillager();
-    scene.DeleteSubVillager();
+    // ClearStack also retires every higher stack. Release dependants first.
+    scene.DeleteSubVillager(); // stack 4
+    CancelSubmap(scene);
+    scene.DeleteMap(1, 1);    // stack 3
+    scene.DeleteVillager();   // stack 2
     DeleteMapJumpMaps(scene);
     // Retire what the main data stack holds while it is live, so extension packs detach from their characters
     // rather than dropping them once the rebind below invalidates the stack.
@@ -571,7 +554,7 @@ void EditInit(INIT_LOOP_ARG arg) {
 
     MainScene = GetMainScene();
     DeleteFileCache();
-    MapNo = -1;
+    dc2::world::Session().town = {};
     mgInitFont();
     PauseFlag = 0;
     LoopMode = EDIT_LOOP_WALK;
@@ -583,7 +566,6 @@ void EditInit(INIT_LOOP_ARG arg) {
     EditDrawCancelFlag = 0;
     mgInitLighting();
     InitInterior();
-    InitSubMapLoadStep();
     EventSquareJump = 0;
     mgActiveLighting(0, 0);
     mgInitActiveLighting();
@@ -886,15 +868,19 @@ void EditInit(INIT_LOOP_ARG arg) {
     InitEditFlag();
     SetCurrentDir(nullptr);
 
-    if (MapNo == 10) {
+    if (GetMainMapNo() == 10) {
         LoadMap();
     }
 
-    MainCharaBuff.Align64();
-    MainCharaBuff.stSetLocked(true);
-    data_size = MainCharaBuff.stGetRest();
-    SubDataBuff.stSetBorrowedBuffer(MainCharaBuff, std::span(MainCharaBuff.stGetTop(), static_cast<std::size_t>(data_size)));
-    SubDataBuff.stReset();
+    // EditMapJump may already have populated stack 3 with a Palm Brinks district.
+    // Rebinding it here invalidates both the loaded scenery and its collision.
+    if (MainScene->GetMap(1) == nullptr) {
+        MainCharaBuff.Align64();
+        MainCharaBuff.stSetLocked(true);
+        data_size = MainCharaBuff.stGetRest();
+        SubDataBuff.stSetBorrowedBuffer(MainCharaBuff, std::span(MainCharaBuff.stGetTop(), static_cast<std::size_t>(data_size)));
+        SubDataBuff.stReset();
+    }
     SetCurrentDir(nullptr);
     sceVu0FVECTOR position = {0.0f, 0.0f, 0.0f, 0.0f};
     player = MainScene->GetCharacter(MainScene->player_chara);
@@ -964,6 +950,7 @@ void EditInit(INIT_LOOP_ARG arg) {
 }
 
 void EditExit() {
+    dc2::world::CancelSubmap(*MainScene);
     sndSeAllStop(1);
     MainScene->InitSeSrc();
     mgCloseFont();
@@ -975,40 +962,15 @@ void EditExit() {
     }
 }
 
-/**
- *
- * Resets background submap loading state.
- *
- */
-void InitSubMapLoadStep() {
-    SubMapLoadBG = 0;
-    now_load_map_no = -1;
-}
-
-/**
- *
- * Advances background submap loading and initializes its villagers and events.
- *
- */
-int SubMapLoadStep() {
-    CScene *scene = {};
-
-    if (MainScene->LoadMapBGStep(nullptr) != 0) {
-        if (SubMapLoadBG != 0) {
-            SubMapLoadBG = 0;
-            MainScene->SetActive(SCENE_DATA_MAP, 1);
-            MainScene->LoadSubVillager(GetSubMapNo(), 0x5E);
-            MainScene->PreLoadVillagerEnd();
-            char *name = GetMapName(now_load_map_no, nullptr);
-            scene = MainScene;
-            EditMapInitEvent(now_load_map_no, static_cast<CEditMap *>(scene->GetMap(scene->GetMapID(name))));
-            now_load_map_no = -1;
-        }
-
-        return 0;
+// This is the only pump for an edit-mode submap. A completed or cancelled
+// request cannot be observed a second time by the proximity checks.
+static void StepSubmap(bool wait) {
+    const auto &job = dc2::world::Session().town.pending;
+    const int target = job.Destination();
+    const int slot = job.Slot();
+    if (dc2::world::AdvanceSubmap(*MainScene, wait) == dc2::world::Progress::Ready) {
+        EditMapInitEvent(target, static_cast<CEditMap *>(MainScene->GetMap(slot)));
     }
-
-    return 1;
 }
 
 int EditLoop() {
@@ -1147,7 +1109,8 @@ int EditLoop() {
             sceVu0FVECTOR load_position = {1400.0f, -6.0f, -218.0f, 1.0f};
             next_sub_map = -1;
 
-            if (MainScene->LoadMapBGStep(nullptr) == 0) {
+            const int loading = dc2::world::Session().town.pending.Destination();
+            if (loading >= 0) {
                 line_start[0] = 1900.0f;
                 line_start[1] = 0.0f;
                 line_start[2] = 1200.0f;
@@ -1211,8 +1174,7 @@ int EditLoop() {
             line_end[1] = 0.0f;
             line_end[2] = -245.0f;
 
-            if (now_load_map_no != 11 &&
-                mgDistLinePoint(ground_position, line_start, line_end, closest) < 20.0f && MainScene->GetMapID("m02") != 1) {
+            if (mgDistLinePoint(ground_position, line_start, line_end, closest) < 20.0f && MainScene->GetMapID("m02") != 1) {
                 next_sub_map = 11;
             }
 
@@ -1232,7 +1194,7 @@ int EditLoop() {
                             sgExitSubGame();
                         }
                     }
-                } else if (now_load_map_no != 12 && MainScene->GetMapID("m03") != 1) {
+                } else if (MainScene->GetMapID("m03") != 1) {
                     next_sub_map = 12;
                 }
             }
@@ -1247,8 +1209,7 @@ int EditLoop() {
                 line_end[1] = 0.0f;
                 line_end[2] = -187.0f;
 
-                if (now_load_map_no != 13 &&
-                    mgDistLinePoint(ground_position, line_start, line_end, closest) < 50.0f && MainScene->GetMapID("m04") != 1) {
+                if (mgDistLinePoint(ground_position, line_start, line_end, closest) < 50.0f && MainScene->GetMapID("m04") != 1) {
                     next_sub_map = 13;
                 }
             }
@@ -1257,7 +1218,7 @@ int EditLoop() {
             load_position[1] = 185.0f;
             load_position[2] = 851.0f;
 
-            if (now_load_map_no != 13 && mgDistVectorXZ(position, load_position) < 150.0f && MainScene->GetMapID("m04") != 1) {
+            if (mgDistVectorXZ(position, load_position) < 150.0f && MainScene->GetMapID("m04") != 1) {
                 next_sub_map = 13;
             }
 
@@ -1265,7 +1226,7 @@ int EditLoop() {
             load_position[1] = 256.0f;
             load_position[2] = 1207.0f;
 
-            if (now_load_map_no != 14 && mgDistVectorXZ(position, load_position) < 150.0f && MainScene->GetMapID("m05") != 1) {
+            if (mgDistVectorXZ(position, load_position) < 150.0f && MainScene->GetMapID("m05") != 1) {
                 next_sub_map = 14;
             }
 
@@ -1292,21 +1253,15 @@ int EditLoop() {
 
             std::memmove(CharaOldPos, position, sizeof(float) * 4);
 
-            if (next_sub_map > 0) {
-                now_load_map_no = next_sub_map;
-                LoadSubMap(MainScene, next_sub_map, 1);
+            if (loading < 0 && next_sub_map > 0 && LoadSubMap(MainScene, next_sub_map, 1)) {
                 MainScene->PreLoadVillager(next_sub_map, ReadBufferLease());
-                SubMapLoadBG = 1;
             }
         }
 
         break;
     }
 
-    if (SubMapLoadStep() != 0) {
-        while (wait_for_map != 0 && SubMapLoadStep() != 0) {
-        }
-    }
+    StepSubmap(wait_for_map != 0);
 
     if (LoopMode == EDIT_LOOP_WALK_MENU || LoopMode == EDIT_LOOP_EDIT_MENU) {
         PAUSE_INFO menu_pause{};
@@ -1385,7 +1340,15 @@ int EditLoop() {
                         NextLoop(MenuInfo->result[0], next_loop);
                     } else {
                         BurnEditParts();
-                        EditMapJump(MenuInfo->result[1]);
+                        const int destination = MenuInfo->result[1];
+                        EditMapJump(destination);
+                        // Boarding normally moves the player in the station script.
+                        // The world map bypasses it, so discard the old town coordinates.
+                        if (destination == SearchMapNo("s07") || destination == SearchMapNo("s38")) {
+                            auto *car = MainScene->GetMap(0);
+                            auto *player = MainScene->GetCharacter(MainScene->player_chara);
+                            if (car && player) player->SetPosition(car->map_info.chara_pos);
+                        }
                         MainScene->RunEvent(100, nullptr);
                     }
                 }
@@ -1830,7 +1793,7 @@ int EditLoop() {
                     if (GetGameChapter(GetSaveData()->game_progress) < 8) {
                         change_event = -1;
 
-                        if (MapNo == 0 && GetSaveData()->GetBitFlag(0x21) != 0 && GetSaveData()->GetBitFlag(0x22) == 0) {
+                        if (GetMainMapNo() == 0 && GetSaveData()->GetBitFlag(0x21) != 0 && GetSaveData()->GetBitFlag(0x22) == 0) {
                             change_event = 507;
                         }
 
@@ -2159,7 +2122,7 @@ int EditStep() {
         camera->Step(1);
     }
 
-    EditExceptionStep(MapNo, MainScene);
+    EditExceptionStep(GetMainMapNo(), MainScene);
     const float message_elapsed = event_clock::StepFraction();
     EventMes1.Step(message_elapsed, true);
     GetSystemMessage()->Step(message_elapsed, true);
@@ -2279,8 +2242,6 @@ int EditMapJump(int map_no) {
     int                used_quads = {};
     int                used_kb = {};
 
-    InitEditEvent();
-    DeleteFileCache();
     textures = &mgTexManager;
     sub_map_no = map_no;
 
@@ -2290,14 +2251,16 @@ int EditMapJump(int map_no) {
         sub_map_no = -1;
     }
 
-    InitSubMapLoadStep();
     map_name = GetMapName(map_no, nullptr);
 
-    if (map_name == nullptr) {
+    if (!map_name || !*map_name) {
         dc2::log::PrintGame("not found map %d\n", map_no);
         return 0;
     }
 
+    InitEditEvent();
+    dc2::world::CancelSubmap(*MainScene);
+    DeleteFileCache();
     MainScene->SeAllStop();
     EditDataSave();
     MainScene->ResetWind();
@@ -2322,7 +2285,7 @@ int EditMapJump(int map_no) {
         dc2::text::Append(load_info.files[0].ipk_name, dc2::text::View("_2"));
     }
 
-    MapJump(MainScene, &load_info, map_no);
+    if (!MapJump(MainScene, &load_info, map_no)) return 0;
     EditMapInitEvent(map_no, static_cast<CEditMap *>(MainScene->GetMap(0)));
     main_data = &MainDataBuff;
     ResetNpcTalkMes();
@@ -2333,11 +2296,9 @@ int EditMapJump(int map_no) {
     }
 
     NowLoadingBarStep();
-    MapNo = SearchMapNo(map_name);
-    MainScene->SetNowMapNo(MapNo);
     EdEventMapInit();
 
-    if (GetMapType(MapNo) == MAP_TYPE_GEORAMA) {
+    if (GetMapType(GetMainMapNo()) == MAP_TYPE_GEORAMA) {
         used_before = main_data->stack_used;
         map = static_cast<CEditMap *>(MainScene->GetMap(0));
         map->CreateTable(main_data, 0x100, 0xA000);
@@ -2368,7 +2329,7 @@ int EditMapJump(int map_no) {
     NowLoadingBarStep();
     MainScene->LoadGameObject(map_no, 0xA4, main_data);
 
-    if (GetMapType(MapNo) == MAP_TYPE_FUTURE) {
+    if (GetMapType(GetMainMapNo()) == MAP_TYPE_FUTURE) {
         area_no = 0;
         SearchMapNo("f01");
 
@@ -2397,7 +2358,7 @@ int EditMapJump(int map_no) {
     if (map != nullptr) {
         if (TreasureBox != nullptr) {
             map->CreateTrBox(TreasureBox, 0xAD, main_data);
-            UpdateTrBoxFlag(MapNo);
+            UpdateTrBoxFlag(GetMainMapNo());
         }
 
         map->now_time = MainScene->time;
@@ -2410,7 +2371,7 @@ int EditMapJump(int map_no) {
     editLoadSound(map_no);
     NowLoadingBarStep();
     MainScene->DeleteVillager();
-    MainScene->LoadVillager(MapNo, 0x4E);
+    MainScene->LoadVillager(GetMainMapNo(), 0x4E);
     NowLoadingBarStep();
 
     if (sub_map_no > 0) {
@@ -2429,21 +2390,21 @@ int EditMapJump(int map_no) {
         NowLoadingBarStep();
     }
 
-    area_no = MapNo;
+    area_no = GetMainMapNo();
 
     if (area_no == SearchMapNo("f01")) {
         area_no = 0;
     }
 
-    if (MapNo == SearchMapNo("f02")) {
+    if (GetMainMapNo() == SearchMapNo("f02")) {
         area_no = 1;
     }
 
-    if (MapNo == SearchMapNo("f03")) {
+    if (GetMainMapNo() == SearchMapNo("f03")) {
         area_no = 2;
     }
 
-    if (MapNo == SearchMapNo("f04")) {
+    if (GetMainMapNo() == SearchMapNo("f04")) {
         area_no = 3;
     }
 
@@ -2476,6 +2437,9 @@ int EditMapJump(int map_no) {
 }
 
 int EditGotoInterior(int interior_no, int delete_villagers) {
+    const auto *name = GetMapName(interior_no, nullptr);
+    if (interior_no < 0 || !name || !*name) return 0;
+    StepSubmap(true);
     float      door_pos[4];
     mgCMemory *stack = {};
     CMap      *map = {};
@@ -2483,19 +2447,38 @@ int EditGotoInterior(int interior_no, int delete_villagers) {
     DeleteFileCache();
     EditDataSave();
     MainScene->StopSeSrc();
-    DelMainNPCflag = 0;
-
-    if (delete_villagers != 0) {
+    const bool nested = InInterior();
+    const int previous = GetSubMapNo();
+    if (!nested) DelMainNPCflag = 0;
+    if (delete_villagers && !DelMainNPCflag) {
+        // Stack 2 backs the replacement interior on stack 3. Retire the old
+        // resources before loading it or the villager reset deletes the room.
+        MainScene->DeleteSubVillager();
+        MainScene->DeleteMap(1, 1);
         MainScene->DeleteVillager();
         DelMainNPCflag = 1;
     }
-
-    MainScene->DeleteSubVillager();
-
-    if (InInterior() != 0) {
-        InteriorMapJump(MainScene, interior_no);
+    if (nested) {
+        if (!InteriorMapJump(MainScene, interior_no)) {
+            // The old interior and the replacement share a stack.
+            // Restore the exterior, including camera, music and villagers.
+            EditExitInterior(0);
+            return 0;
+        }
     } else {
         GotoInterior(MainScene, interior_no);
+        if (!InInterior()) {
+            if (DelMainNPCflag) MainScene->LoadVillager(GetMainMapNo(), 0x4E);
+            if (previous >= 0 && LoadSubMap(MainScene, previous, 0)) {
+                MainScene->SetActive(SCENE_DATA_MAP, 1);
+                MainScene->LoadSubVillager(previous, 0x5E);
+                EditMapInitEvent(previous, static_cast<CEditMap *>(MainScene->GetMap(1)));
+            }
+            MainScene->SetActiveVillager();
+            EditControlInit(MainScene);
+            MainScene->UpDateMapInfo();
+            return 0;
+        }
     }
 
     editLoadSound(interior_no);
@@ -2541,8 +2524,10 @@ int EditExitInterior(int interior_no) {
 
     exit_map_no = -1;
     ExitInterior(MainScene, &exit_map_no);
-    EditMapInitEvent(exit_map_no, static_cast<CEditMap *>(MainScene->GetMap(1)));
-    MainScene->LoadSubVillager(GetSubMapNo(), 0x5E);
+    if (exit_map_no >= 0 && MainScene->GetMap(1)) {
+        EditMapInitEvent(exit_map_no, static_cast<CEditMap *>(MainScene->GetMap(1)));
+        MainScene->LoadSubVillager(exit_map_no, 0x5E);
+    }
     MainScene->SetActiveVillager();
     EditControlInit(MainScene);
 
@@ -2561,7 +2546,7 @@ void EditDataSave() {
     CEditMap  *map = {};
 
     if (InInterior() == 0) {
-        edit_data = GetSaveData()->GetEditData(MapNo);
+        edit_data = GetSaveData()->GetEditData(GetMainMapNo());
 
         if (edit_data != nullptr) {
             map = static_cast<CEditMap *>(MainScene->GetMap(MainScene->active_map));
@@ -2574,8 +2559,8 @@ void EditDataSave() {
                 map->GroundBalance(0);
                 map->UpdateHouse();
 
-                if ((DebugInfo.georama_debug == 0) && (GetMapType(MapNo) == MAP_TYPE_GEORAMA)) {
-                    AnalyzeEditMap(MapNo, map);
+                if ((DebugInfo.georama_debug == 0) && (GetMapType(GetMainMapNo()) == MAP_TYPE_GEORAMA)) {
+                    AnalyzeEditMap(GetMainMapNo(), map);
                 }
             }
         }
@@ -2592,7 +2577,7 @@ void EditDataLoad() {
     CEditMap *map = static_cast<CEditMap *>(MainScene->GetMap(MainScene->active_map));
 
     if (map != nullptr) {
-        data = GetSaveData()->GetEditData(MapNo);
+        data = GetSaveData()->GetEditData(GetMainMapNo());
 
         if (data != nullptr && strcmp(map->Iam(), "CEditMap") == 0 && map != nullptr) {
             map->ClearAllParts();
@@ -2601,13 +2586,13 @@ void EditDataLoad() {
             map->GroundBalance(0);
             map->UpdateHouse();
 
-            if (DebugInfo.georama_debug == 0 && GetMapType(MapNo) == MAP_TYPE_GEORAMA) {
-                AnalyzeEditMap(MapNo, map);
+            if (DebugInfo.georama_debug == 0 && GetMapType(GetMainMapNo()) == MAP_TYPE_GEORAMA) {
+                AnalyzeEditMap(GetMainMapNo(), map);
             }
 
             save = GetSaveData();
 
-            if (MapNo == 0 && save->GetBitFlag(0xFA) != 0 && save->GetBitFlag(0x3D) == 0) {
+            if (GetMainMapNo() == 0 && save->GetBitFlag(0xFA) != 0 && save->GetBitFlag(0x3D) == 0) {
                 info = map->GetePartsInfoAtID(19);
                 sceVu0FVECTOR positions[2] = {
                     {54.0f,   0.0f, 454.0f, 0.0f},
@@ -2634,10 +2619,10 @@ void EditDataLoad() {
 }
 
 void KeepEditAnalyze() {
-    CEditData *edit_data = GetSaveData()->GetEditData(MapNo);
+    CEditData *edit_data = GetSaveData()->GetEditData(GetMainMapNo());
 
     for (int entry = 0; entry < 16; entry++) {
-        beforeAnalyze[entry] = edit_data->GetAnalyzeFlag(MapNo, entry);
+        beforeAnalyze[entry] = edit_data->GetAnalyzeFlag(GetMainMapNo(), entry);
     }
 }
 
@@ -2646,10 +2631,10 @@ int EditAnalyzeChanged() {
         return 0;
     }
 
-    CEditData *edit_data = GetSaveData()->GetEditData(MapNo);
+    CEditData *edit_data = GetSaveData()->GetEditData(GetMainMapNo());
 
     for (int entry = 0; entry < 16; entry++) {
-        int analyze_flag = edit_data->GetAnalyzeFlag(MapNo, entry);
+        int analyze_flag = edit_data->GetAnalyzeFlag(GetMainMapNo(), entry);
 
         if (analyze_flag != beforeAnalyze[entry]) {
             return 1;
@@ -2720,6 +2705,35 @@ void UpdateTreasureFlagsCore(int map_no) {
     }
 }
 
+// The mine has no passenger-name window. Only label the coordinator in her
+// dedicated mine slot (see expedition.spawnAtMine).
+static void DrawMineCoordinatorName() {
+    constexpr int slot = 36;
+    if (MainScene->GetCharaNo(slot) != 35 || !MainScene->IsActive(SCENE_DATA_CHARA, slot)) return;
+    auto *rose = MainScene->GetCharacter(slot);
+    auto *player = MainScene->GetCharacter(MainScene->player_chara);
+    if (!rose || !player || !rose->CheckDraw()) return;
+
+    sceVu0FVECTOR head, origin;
+    rose->GetPosition(head);
+    player->GetPosition(origin);
+    if (mgDistVector(head, origin) > 100.0f) return;
+    head[1] += 45.0f;
+    head[3] = 1.0f;
+    int screen[4];
+    if (!mgTransWorldScreen(screen, head)) return;
+
+    char name[] = "Ros[UNI00e9]";
+    CFont font;
+    font.SetFuchi(FUCHI_OUTLINE);
+    font.SetDrawSize(14, 18);
+    font.SetClearance(14, 18);
+    font.SetColor(120, 120, 120, 128);
+    int width = 0, height = 0;
+    font.CalcDrawWH(name, &width, &height);
+    font.DrawDirect(name, screen[0] / 16 - width / 2, screen[1] / 16 - height);
+}
+
 int EditDrawCore() {
     static int             flag;
     static char            init;
@@ -2769,7 +2783,7 @@ int EditDrawCore() {
 
     gfx::SceneCamera scene_camera{};
     if (camera != nullptr) {
-        if (DebugFlag != 0 && MapNo == 10 && !InInterior() && std::getenv("DC2_RTGI_REPLAY_LAMP")) {
+        if (DebugFlag != 0 && GetMainMapNo() == 10 && !InInterior() && std::getenv("DC2_RTGI_REPLAY_LAMP")) {
             // Face the authored exterior lamp on Palm Brinks part p01_e01h08-3.
             float eye[4]{104.0f, 46.0f, 44.0f, 1.0f};
             float target[4]{108.0f, 38.0f, 139.0f, 1.0f};
@@ -3034,7 +3048,7 @@ int EditDrawCore() {
     if (map_draw != 0) {
         MainScene->DrawEffect(0x42);
         tex_manager->ReloadTexture(0xA4, (sceVif1Packet *) nullptr);
-        MainScene->DrawGameObject(MapNo);
+        MainScene->DrawGameObject(GetMainMapNo());
     }
 
     sgDrawSubGameEffect();
@@ -3176,10 +3190,15 @@ int EditDrawCore() {
     }
 
     tex_manager->ReloadTexture(0x9A, (sceVif1Packet *) nullptr);
-    EventMes1.DrawMesWin(false);
-    GetSystemMessage()->DrawMesWin(false);
-    GetSystemMessage(1)->DrawMesWin(false);
-    GetSystemMessage(2)->DrawMesWin(false);
+    // The menu captures this last walk frame before switching loop modes.
+    const bool menu_capture = (EditDrawFlag & 0x1) != 0;
+    if (!menu_capture && map_draw && LoopMode == EDIT_LOOP_WALK && ControlMode == EDIT_CONTROL_PLAYER &&
+        !LockChara && !MainScene->event_run && IsWalkMode() && !NowTakePhoto() && !SubGameRunning()) {
+        DrawMineCoordinatorName();
+    }
+    for (auto *message : {&EventMes1, GetSystemMessage(), GetSystemMessage(1), GetSystemMessage(2)}) {
+        if (!menu_capture || !message->npc_name_mode) message->DrawMesWin(false);
+    }
     DrawHelpMes();
     DrawEditHelpMes();
     EventTimeDraw();

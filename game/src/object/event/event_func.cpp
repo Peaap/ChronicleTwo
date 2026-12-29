@@ -1,7 +1,10 @@
+#include "dungeon_lab.hpp"
+#include "platform/party_affinity.hpp"
 #include "ui/hud_anchor.hpp"
 #include "common.h"
 #include "mw_runtime.h"
 #include "platform/event_clock.hpp"
+#include "platform/gameplay_events.hpp"
 #include "platform/replay_timing.hpp"
 
 #include <libcdvd.h>
@@ -26,6 +29,7 @@
 #include "colprim.hpp"
 #include "dataread.hpp"
 #include "dng_event.hpp"
+#include "object/dun/floor_snapshot.hpp"
 #include "dng_main.hpp"
 #include "dngmenu.hpp"
 #include "drawwin.hpp"
@@ -902,12 +906,14 @@ int CEohMother::SetMotion(int slot, char *name, int type, float blend) {
             }
 
             chara->SetMotion(name, type);
+            chara->event_motion = true;
 
             if (blend != -1.0f) {
                 (*held)->NormalDrive();
                 (*held)->SetStep(blend);
                 chara = *held;
                 chara->frame = static_cast<float>(chara->now_key->start_frame);
+                chara->event_midpoint = false;
             }
 
             return true;
@@ -932,6 +938,11 @@ int CEohMother::CheckMotionEnd(int slot) {
                 return false;
             }
 
+            if (replay_timing::TracesScripts()) {
+                std::fprintf(stderr, "timing motion %d %d %.6f %.6f %.6f %d %d\n",
+                             replay_timing::TraceField(), slot, chara->frame, chara->frame_ratio,
+                             chara->blend, static_cast<int>(chara->seq_state), chara->CheckMotionEnd());
+            }
             if (chara->seq_mode == 0) {
                 return chara->CheckMotionEnd();
             }
@@ -4539,15 +4550,17 @@ static int _SET_TB_STATUS(dc2::script::RunArguments stack) {
         return false;
     }
 
-    int           near_box = manager->near_box;
-    int           box_no = near_box;
-    CTreasureBox *box = &manager->box[box_no];
-
-    if (box == nullptr) {
-        return false;
-    }
-
-    box->state = dc2::script::RunInteger(stack);
+    const int box_no = manager->near_box;
+    if (box_no < 0 || box_no >= TREASURE_BOX_MAX) return false;
+    // The script animates the lid before awarding the item. On a back floor
+    // GrantCache owns the logical state so skipping cannot consume the loot.
+    if (box_no == 0 && dc2::floor::BackFloor()) return true;
+    auto &box = manager->box[box_no];
+    const int state = dc2::script::RunInteger(stack);
+    if (box.state == TREASURE_BOX_STATE_UNOPENED && state > TREASURE_BOX_STATE_UNOPENED &&
+        !(box.flags & TREASURE_BOX_FLAG_MIMIC))
+        party::Recover(GetUserDataMan(), 3);
+    box.state = state;
     return true;
 }
 
@@ -4587,6 +4600,7 @@ static int _SET_TB_ANGLE(dc2::script::RunArguments stack) {
  *
  */
 static int _ADD_ITEM(dc2::script::RunArguments stack, int argc) {
+    if (dc2::floor::TrialLoadoutLocked()) return true;
     int item_no = dc2::script::RunInteger(stack++);
     int count = 1;
 
@@ -4605,7 +4619,14 @@ static int _ADD_ITEM(dc2::script::RunArguments stack, int argc) {
         return false;
     }
 
-    return user_data->GetItem(item_no, count);
+    if (const int granted = dc2::floor::GrantCache(item_no, count); granted >= 0) return granted;
+
+    // GetItem returns only the portion placed directly in the bag. A full bag
+    // can still accept the whole award in the overflow area for the item menu.
+    const int before = count > 0 && item_no > 0 ? user_data->GetNumSameItem(item_no) : 0;
+    const int fit = user_data->GetItem(item_no, count);
+    if (fit || count <= 0 || item_no <= 0) return fit;
+    return user_data->GetNumSameItem(item_no) - before == count;
 }
 
 /**
@@ -13633,7 +13654,8 @@ static int _LOAD_BGM(dc2::script::RunArguments stack) {
     bgm_no = dc2::script::RunInteger(stack);
 
     if (EventScene->CheckLoadBGM(bgm_no) == 0) {
-        return false;
+        // The Finny results host can request the track already loaded by the race.
+        return bgm_no >= 0;
     }
 
     return EventScene->LoadBGM(bgm_no, ReadBufferBytes());
@@ -15423,6 +15445,8 @@ static int _SPHIDA_SET_PLAY_FLAG(dc2::script::RunArguments stack) {
         return false;
     }
 
+    if (sphida->play_flag && !flag)
+        dc2::events::Publish({.kind = dc2::events::Kind::SphedaPlayStopped, .amount = static_cast<double>(sphida->par_count)});
     sphida->play_flag = flag;
     return true;
 }
@@ -15658,6 +15682,8 @@ static int _SPHIDA_SET_PAR_COUNT(dc2::script::RunArguments stack) {
         if (replay_timing::Scenario().starts_with("spheda")) {
             std::fprintf(stderr, "timing spheda-par %d %d %d\n", replay_timing::Elapsed(), sphida->par_count, par_count);
         }
+        if (sphida->par_count > par_count)
+            dc2::events::Publish({.kind = dc2::events::Kind::SphedaStrokesConsumed, .amount = static_cast<double>(sphida->par_count - par_count)});
         sphida->par_count = par_count;
     }
 
@@ -17321,6 +17347,7 @@ static int _GET_NEXT_FLOOR(dc2::script::RunArguments stack, int argc) {
     }
 
     argc = floor_manager->GetDngMapNextFloorID(floor, route);
+    if (dungeon_lab::active && argc >= 0) dungeon_lab::advance = true;
     SetStack(stack, argc);
     return true;
 }
@@ -18312,6 +18339,7 @@ static int _SET_CHARA_CHANGE_MASK(dc2::script::RunArguments stack) {
  *
  */
 static int _SET_CHARA_EQUIP(dc2::script::RunArguments stack) {
+    if (dc2::floor::TrialLoadoutLocked()) return true;
     int        chara_no = {};
     int        item_no = {};
     CSaveData *save = GetSaveData();
@@ -20197,6 +20225,7 @@ static int _DNG_SET_WEATHER(dc2::script::RunArguments stack) {
  *
  */
 static int _SET_CHARA_MAXHP(dc2::script::RunArguments stack, int argc) {
+    if (dc2::floor::TrialLoadoutLocked()) return true;
     int               chara_no = {};
     auto              args = stack;
     int               max_hp = {};
@@ -20230,6 +20259,7 @@ static int _SET_CHARA_MAXHP(dc2::script::RunArguments stack, int argc) {
  *
  */
 static int _SET_CHARA_DEFENCE(dc2::script::RunArguments stack, int argc) {
+    if (dc2::floor::TrialLoadoutLocked()) return true;
     int               chara_no = {};
     auto              args = stack;
     int               defence = {};

@@ -9,6 +9,7 @@ local party = vm.module("@lib/event/party")
 local sound = vm.module("@lib/event/sound")
 local wait = vm.module("@lib/event/wait")
 
+local minigame = vm.module("@lib/event/minigame")
 local dungeon = {}
 
 --- Asks whether to leave and fades out when confirmed, returning 1 when leaving.
@@ -1640,6 +1641,22 @@ end
 --- Resets the dungeon subject counter and shows the floor episode title.
 function dungeon.show_floor_title()
 	event.reset_dungeon_subject_counter(-1)
+	if event.can_revisit_sphida() then
+		event.set_message_window_mode(0, 4)
+		event.open_message_window_2(0, "Enter normally\nPlay Spheda only")
+		event.set_message_selection_top_line(0, 0)
+		local choice = message.ask_choice(0, -1, 8, 0, 0, 2, 0)
+		if choice == 1 and event.begin_sphida_revisit() then
+			event.clear_event_battle_monsters(-1)
+			event.clear_random_stones()
+			minigame.set_up_sphida_course_with_draw_distance(0, -1)
+			local x, y, z = event.get_sphida_ball_position()
+			if x and y and z then
+				event.set_character_position(0, x, y - 3, z)
+				event.reset_follow_camera(0)
+			end
+		end
+	end
 	event.show_floor_episode_title(1)
 end
 

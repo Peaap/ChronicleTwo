@@ -11,6 +11,9 @@ local sphida_course = {}
 
 --- Ends a Sphida hole by resetting the player and camera, awarding the dungeon floor medal or recording the bonus course score, and loading the next hole or the final results.
 function sphida_course.finish_hole(hole_cleared: s32)
+	if hole_cleared == 1 then
+		event.record_sphida_result(1)
+	end
 	local is_bonus_course: s32 = 0
 	local saved_hole: s32 = 0
 	local par: s32 = 0
@@ -62,9 +65,10 @@ function sphida_course.finish_hole(hole_cleared: s32)
 			stage_id = event.get_dungeon_stage_id() or stage_id
 			floor_number = event.get_dungeon_floor() or floor_number
 			floor_state = event.get_dungeon_floor_info(stage_id, floor_number, 4) or floor_state
-			if floor_state == 1 then
+			if floor_state == 1 and bit32.band(event.get_dungeon_floor_info(stage_id, floor_number, 5) or 0, 128) == 0 then
 				event.set_dungeon_floor_info(stage_id, floor_number, 5, 128)
 				event.add_yarikomi_medals(1)
+				event.record_sphida_result(2)
 				do
 					local out1, out2, out3 = event.get_previous_camera_next_position()
 					reward_camera_x = out1 or reward_camera_x
@@ -85,8 +89,13 @@ function sphida_course.finish_hole(hole_cleared: s32)
 			end
 		end
 	end
+	if hole_cleared == 1 and is_bonus_course == 0 then minigame.dungeon_sphida_result(true) end
 	current_par = event.get_sphida_par() or current_par
+	if hole_cleared == 0 and current_par > 0 then
+		event.record_sphida_result(3)
+	end
 	if hole_cleared == 0 and current_par <= 0 then
+		event.record_sphida_result(0)
 		do
 			local out1, out2, out3 = event.get_previous_camera_next_position()
 			sphere_lost_camera_x = out1 or sphere_lost_camera_x
@@ -103,7 +112,7 @@ function sphida_course.finish_hole(hole_cleared: s32)
 		event.set_camera_look_at(sphere_lost_camera_x, sphere_lost_camera_y, sphere_lost_camera_z)
 		event.set_message_window_mode(0, 4)
 		if is_bonus_course == 0 then
-			message.show_and_wait(0, 2003, 8, 0, 0)
+			minigame.dungeon_sphida_result(false)
 		else
 			if saved_hole == 8 then
 				message.show_and_wait(0, 2003, 8, 0, 0)

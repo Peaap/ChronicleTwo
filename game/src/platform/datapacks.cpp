@@ -1,4 +1,5 @@
 #include "platform/datapacks.hpp"
+#include "platform/texture_report.hpp"
 
 #include <nlohmann/json.hpp>
 
@@ -294,6 +295,42 @@ bool ChainFits(uint32_t width, uint32_t height, std::size_t count) {
 }
 
 } // namespace
+
+namespace {
+std::mutex report_mutex;
+std::ofstream report;
+std::unordered_set<std::string> reported;
+}
+
+void BeginTextureReport(const std::filesystem::path &root) {
+    const std::scoped_lock lock(report_mutex);
+    reported.clear();
+    report = std::ofstream(root / "texture-uploads.jsonl", std::ios::trunc);
+    if (report) report << "{\"session\":1}" << std::endl;
+}
+
+// Carry provenance through prefetch and cache hits. Only the renderer confirms uploads.
+void TrackReplacement(DecodedTexture &image, const vfs::Ref &file) {
+    if (file.mount() == base) return;
+    for (const auto &pack : packs) {
+        if (file.mount() != pack.mount) continue;
+        auto name = Display(pack.location.filename());
+        if (vfs::FoldKey(name).ends_with(".zip")) name.resize(name.size() - 4);
+        image.replacements.push_back({std::move(name), file.Name()});
+        return;
+    }
+}
+
+void ReportUploads(std::span<const Replacement> replacements) {
+    if (replacements.empty()) return;
+    const std::scoped_lock lock(report_mutex);
+    if (!report.is_open()) return;
+    for (const auto &entry : replacements) {
+        if (!reported.insert(entry.pack + '\0' + entry.path).second) continue;
+        report << nlohmann::json{{"pack", entry.pack}, {"path", entry.path}}
+                      .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace) << std::endl;
+    }
+}
 
 bool DecodePng(std::span<const uint8_t> bytes, uint32_t &width, uint32_t &height, std::vector<uint8_t> &rgba,
                std::string &error) {
@@ -704,6 +741,7 @@ bool DecodeUncached(const texture_catalog::Entry &entry, std::size_t variant_ind
             }
             decoded.levels.push_back(Pad(std::move(pixels), width, height,
                                          std::max(1u, decoded.width >> mip), std::max(1u, decoded.height >> mip)));
+            TrackReplacement(decoded, path);
             selected = true;
             break;
         }

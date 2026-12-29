@@ -208,6 +208,10 @@ def _namespace(kind: dict) -> str:
                 lines.append(f"\t{name}_{signature['argc']}: {_function(signature)},")
     if kind["namespace"] == "event":
         lines += [
+            "\trecord_sphida_result: (result: s32) -> (),",
+            "\tfinny_crystal_count: () -> s32,",
+            "\tretry_sphida: () -> boolean,",
+            "\tsphida_best: (stage: s32, floor: s32, won: boolean) -> (s32, s32),",
             "\t--- Assigns semantic text to an event sprite. The texture rectangle supplies its bitmap fallback.",
             "\tset_event_sprite_label: (sprite: s32, label: string, value: s32?) -> (),",
         ]
@@ -230,8 +234,12 @@ def _types() -> str:
         "\tskipping: () -> boolean,",
         "\tskip_end: () -> boolean,",
         "\tstep_fraction: () -> number,",
+        "\tgun_timing: (number) -> (number, number),",
+        "\tinstant_spells: () -> boolean,",
         "\tdialogue_auto_delay: (window: number, finished_voice: boolean) -> number?,",
         "\tused_item: () -> number?,",
+        "\tcan_offer_plus: () -> boolean,",
+        "\tcreate_plus: () -> number,",
         "}",
     ]
     return "\n".join(lines) + "\n"

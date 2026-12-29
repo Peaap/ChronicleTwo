@@ -18,6 +18,7 @@
 #include "mg_texture.hpp"
 #include "mglib.hpp"
 #include "platform/paths.hpp"
+#include "platform/event_clock.hpp"
 #include "scene.hpp"
 #include "scoped_global_object.hpp"
 
@@ -107,7 +108,7 @@ TEST(MenuChapter, MissingNarrationTimesOutAndReopeningRestartsFade) {
     MenuChapterInit(&stack, blocks, 0, 0);
     EXPECT_EQ(MenuMainScene->fade.end, 0);
     int finished = 0;
-    for (int frame = 0; frame < 2500 && !finished; ++frame) {
+    for (int frame = 0; frame < 2500 / event_clock::StepFraction() && !finished; ++frame) {
         MenuMainScene->fade.FadeStep();
         finished = MenuChapterKey();
     }
@@ -135,11 +136,12 @@ TEST(GameplayTimingChapter, NarrationFallbackAndHoldUseNtscFrames) {
     MenuChapterInit(&stack, blocks, 0, 0);
     scene->fade.end = 1;
     // ceil(128 / 3) logo steps enter SHOW; none of these count as narration.
-    for (int frame = 0; frame < 43; ++frame) {
+    const int fields = static_cast<int>(1.0f / event_clock::StepFraction());
+    for (int frame = 0; frame < 43 * fields; ++frame) {
         EXPECT_EQ(MenuChapterKey(), 0);
     }
-    const int fallback = 1800;
-    const int hold = 406;
+    const int fallback = 1800 * fields;
+    const int hold = 406 * fields;
     for (int frame = 0; frame < fallback; ++frame) {
         EXPECT_EQ(MenuChapterKey(), 0);
         EXPECT_EQ(scene->fade.mode, FADE_MODE_IN);
@@ -151,6 +153,7 @@ TEST(GameplayTimingChapter, NarrationFallbackAndHoldUseNtscFrames) {
     EXPECT_EQ(MenuChapterKey(), 0);
     EXPECT_EQ(scene->fade.mode, FADE_MODE_OUT);
     scene->fade.end = 1;
+    for (int field = 1; field < fields; ++field) EXPECT_EQ(MenuChapterKey(), 0);
     EXPECT_EQ(MenuChapterKey(), 1);
     std::filesystem::remove_all(root);
 }

@@ -1,5 +1,7 @@
 #include "common.h"
 #include "mw_runtime.h"
+#include "platform/replay_timing.hpp"
+#include "platform/input_startup.hpp"
 
 #include <libvu0.h>
 
@@ -735,7 +737,14 @@ int _GET_BTN(dc2::script::RunArguments stack, int argc) {
     }
 
     int button = GetStackInt(stack++);
-    SetStack(stack, PadCtrl.Btn(button));
+    int state = PadCtrl.Btn(button);
+    // lib/action/attack.luau reads 56 in both melee windup and ready.
+    // Keep the same logical button untouched for firing, catching and Ridepod.
+    if (button == PAD_BTN_ACTION_HELD && action_info.chara &&
+        (action_info.chara->prog == 1200 || action_info.chara->prog == 1201)) {
+        state = InputMeleeChargeHeld(state != 0) ? 1 : 0;
+    }
+    SetStack(stack, state);
     return true;
 }
 
@@ -1766,6 +1775,9 @@ void ShotMonicaMagic(float *position, float *direction, float scale) {
         prim->range = 500.0f;
         SetDamageParam(prim, 1);
         prim->damage = fptosi((float) prim->damage * scale);
+        if (replay_timing::Scenario() == "combat")
+            std::fprintf(stderr, "spell-test field=%d power=%.3f damage=%d\n", replay_timing::Elapsed(),
+                         scale, static_cast<int>(prim->damage));
         action_info.chara->effect_man->SetColPrim(prim, -1, -1);
         calcWeaponParam2(5, prim->param->hit_count);
     }
@@ -1811,20 +1823,35 @@ void ShotNormalGun(float *position, float *direction) {
  *
  */
 void ShotMachineGun(float *position, float *direction, char *damage_name, float damage) {
-    MachineGun.Set(position, direction);
     CColPrim *prim = ColPrimMan.GetPrim();
-    int       col_prim_id = -1;
-
-    if (prim != nullptr) {
-        prim->SetDamage(damage_name, 0);
-        prim->SetCoord(position, position, 5.0f);
-        prim->range = damage;
-        SetDamageParam(prim, 1);
-        col_prim_id = prim->id;
-        calcWeaponParam2(1, prim->param->hit_count);
+    if (prim == nullptr) {
+        return;
     }
 
-    MachineGun.col_prim_id[MachineGun.index] = col_prim_id;
+    auto *shooter = action_info.chara;
+    float point[4]{};
+    float *target = nullptr;
+    if (shooter->lock_on && shooter->target_no >= 0 && nowScene__2 != nullptr) {
+        auto *enemy = nowScene__2->GetCharacter(shooter->target_no);
+        if (enemy != nullptr && enemy != shooter &&
+            enemy->GetEntryObjectPos(CHARA_ENTRY_GROUP_TARGET, 0, point) != nullptr) {
+            target = point;
+        }
+    }
+
+    // A saturated pool must not steal a live bullet's collider or spend WHP.
+    if (!MachineGun.Set(position, direction, target)) {
+        return;
+    }
+    if (!prim->SetDamage(damage_name, 0)) {
+        MachineGun.active[MachineGun.index] = false;
+        return;
+    }
+    prim->SetCoord(position, position, 5.0f);
+    prim->range = damage;
+    SetDamageParam(prim, 1);
+    MachineGun.col_prim_id[MachineGun.index] = prim->id;
+    calcWeaponParam2(1, prim->param->hit_count);
     action_info.chara->effect_man->CreateEffSpt("\x83}\x83Y\x83\x8B\x83t\x83\x89\x83"
                                                 "b\x83V\x83\x85",
                                                 0, 0);

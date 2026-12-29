@@ -25,9 +25,7 @@ struct MakeLists {
     int   item_cursor = 0, item_top = 0, item_count = 0;
     Point card_list;     // Eased origin of the first card.
     float card_clip = 0; // Top of the first visible card row.
-    Point board_origin;  // Eased origin of the first bag cell.
     Rect  board_clip;    // Visible aperture of the item board.
-    Point board_rest;    // Resting origin of the first bag cell at top line 0.
 };
 
 struct MakeListsResult {

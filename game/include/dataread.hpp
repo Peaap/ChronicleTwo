@@ -195,6 +195,9 @@ FileRead ReadResourceFile(std::string_view name);
 /**
  *
  * Queues an independently owned read without a borrowed destination buffer.
+ * Large ordinary assets load on a worker. Poll ReadBGSync on the owner thread
+ * until idle, then check the handle again for late failure. Size is available
+ * immediately. Requesting Bytes, PaddedBytes or Retain early waits for the read.
  *
  */
 FileRead QueueBackgroundRead(std::string_view name);

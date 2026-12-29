@@ -1,3 +1,4 @@
+#include "ui/item_picker.hpp"
 #include "ui/menu_layout.hpp"
 #include "ui/menu_backdrop.hpp"
 #include "menudraw.hpp"
@@ -473,21 +474,18 @@ void SetPartEffectInfoRandFunc(MENU_PARTS_EFFECT_STRUCT1 *effect, short *values,
  * Holds the total number of item-board rows.
  *
  */
-static int MenuItemBrdMaxLine;
 
 /**
  *
  * Holds the number of visible item-board rows.
  *
  */
-static int MenuItemBrdViewLine;
 
 /**
  *
  * Holds the item-board scroll cursor length.
  *
  */
-static float MenuItemBrdScrlCurLen;
 
 /**
  *
@@ -508,14 +506,12 @@ static signed char DrawItemDefCounter;
  * Holds the current item-board scroll bar position.
  *
  */
-static float MenuItemBrdScrlBarY;
 
 /**
  *
  * Holds the next vertical position of the item-board cells.
  *
  */
-static float MenuItemBrdUnderBrdPosY_Next;
 
 /**
  *
@@ -1441,10 +1437,14 @@ int SetModeMenuDrawItemBoard(int mode) {
     CGameDataUsed *used = {};
 
     MenuDrawItemInfoNum = 0;
+    // Invention can initialize its forms before the bag is attached.
+    // Do not construct slot addresses from a null base or reuse the previous list.
+    std::fill_n(MenuDrawItemInfo, std::size(MenuDrawItemInfo), nullptr);
+    if (!MenuUserParam.used_data) return 0;
     party = GetUserDataMan()->GetNowPartyMember();
 
     if (mode == MENU_ITEM_BOARD_BAG) {
-        for (k = 0; k < 150; k++) {
+        for (k = 0; k < MENU_BAG_PLACE_MAX; k++) {
             MenuDrawItemInfo[k] = &MenuUserParam.used_data[k];
         }
 
@@ -1468,7 +1468,7 @@ int SetModeMenuDrawItemBoard(int mode) {
 
         item = MenuUserParam.used_data;
 
-        for (k = 0; k < 150; k++, item++) {
+        for (k = 0; k < MENU_BAG_PLACE_MAX; k++, item++) {
             if (item->used_type == USED_ITEM_TYPE_WEAPON) {
                 MenuDrawItemInfo[MenuDrawItemInfoNum] = item;
                 MenuDrawItemInfoNum++;
@@ -1484,7 +1484,7 @@ int SetModeMenuDrawItemBoard(int mode) {
 
         item = MenuUserParam.used_data;
 
-        for (k = 0; k < 150; k++, item++) {
+        for (k = 0; k < MENU_BAG_PLACE_MAX; k++, item++) {
             if (item->item_type == ITEM_DATA_ROBO_ARM) {
                 MenuDrawItemInfo[MenuDrawItemInfoNum] = item;
                 MenuDrawItemInfoNum++;
@@ -1500,7 +1500,7 @@ int SetModeMenuDrawItemBoard(int mode) {
 
         item = MenuUserParam.used_data;
 
-        for (k = 0; k < 150; k++, item++) {
+        for (k = 0; k < MENU_BAG_PLACE_MAX; k++, item++) {
             if (item->item_type == ITEM_DATA_ROBO_ENERGY_PACK) {
                 MenuDrawItemInfo[MenuDrawItemInfoNum] = item;
                 MenuDrawItemInfoNum++;
@@ -1526,16 +1526,12 @@ int SetModeMenuDrawItemBoard(int mode) {
 
         item = MenuUserParam.used_data;
 
-        for (k = 0; k < 150; k++, item++) {
+        for (k = 0; k < MENU_BAG_PLACE_MAX; k++, item++) {
             if (item->used_type == USED_ITEM_TYPE_FISH) {
                 MenuDrawItemInfo[MenuDrawItemInfoNum] = item;
                 MenuDrawItemInfoNum++;
             }
         }
-    }
-
-    for (k = MenuDrawItemInfoNum; k < 150; k++) {
-        MenuDrawItemInfo[k] = nullptr;
     }
 
     return MenuDrawItemInfoNum;
@@ -1576,7 +1572,9 @@ void InitSpectolRasterTable(mgCMemory *memory) {
 
 void DrawOneItem(mgCDrawPrim *prim, mgRect<float> rect, int item, int mode, MENU_PARTS_EFFECT_STRUCT1 *effect, u8 *rgba,
                  int item_flag) {
-    if (rect.top + rect.bottom >= 0.0f && mgScreenWidth - 1 >= rect.left) {
+    // Item panels can extend past the logical page on widescreen. Let the
+    // viewport clip those icons, just like their equipment frames.
+    if (rect.top + rect.bottom >= 0.0f && (rect.left < mgScreenWidth || menuworld::ItemPage())) {
         mgCTextureManager *textures = &mgTexManager;
         mgCTexture *tex = GetMenuItemIconTexInfo(item, mode);
 
@@ -1706,13 +1704,16 @@ void DrawOneItem(mgCDrawPrim *prim, mgRect<float> rect, int item, int mode, MENU
                 prim->Begin(MG_PRIM_SPRITE);
                 prim->Texture(tex);
                 prim->Color(rgba[0], rgba[1], rgba[2], rgba[3] >> 2);
-                prim->TextureCrd(uv.left, uv.top);
+                // Additive sampling is bilinear. Stay inside the source icon's atlas cell.
+                const int leftUV = uv.left*16+12;
+                const int rightUV = uv_right*16-12;
+                prim->TextureCrd4(leftUV, uv.top*16+12);
                 prim->Vertex(rect.left, rect.top, 0.0f);
-                prim->TextureCrd(uv_right, uv_bottom);
+                prim->TextureCrd4(rightUV, uv_bottom*16-12);
                 prim->Vertex(right, bottom, 0.0f);
                 prim->Flush();
 
-                if (effect != nullptr) {
+                if (effect != nullptr && spectol_raster_xtbl) {
                     u8    blue = {};
                     int   raster = static_cast<int>(effect->param[0]) * 32;
                     u8    red = {};
@@ -1722,17 +1723,21 @@ void DrawOneItem(mgCDrawPrim *prim, mgRect<float> rect, int item, int mode, MENU
                     u8    green = {};
 
                     for (int line = 0; line < 32; line++, line_v++) {
-                        float line_x = rect.left + static_cast<int>(spectol_raster_xtbl[raster + line]);
-                        float line_h = spectol_y_addtbl_1245[line];
-                        red = 255.0f * sinf(hue);
-                        green = 255.0f * sinf(2.0943952f + hue);
-                        blue = 255.0f * sinf(4.1887903f + hue);
+                        const float line_x = rect.left + spectol_raster_xtbl[raster + line] * rect.right / 32.f;
+                        // The 32 source scanlines expand to 38 authored pixels.
+                        const float line_h = spectol_y_addtbl_1245[line] * rect.bottom / 38.f;
+                        const auto channel = [](float phase) {
+                            return static_cast<u8>(255.f * std::max(0.f, sinf(phase)));
+                        };
+                        red = channel(hue);
+                        green = channel(2.0943952f + hue);
+                        blue = channel(4.1887903f + hue);
                         prim->Color(red, green, blue, rgba[3] / 3);
-                        prim->TextureCrd(uv.left, line_v);
+                        prim->TextureCrd4(leftUV, line_v*16+8);
                         prim->Vertex(line_x, line_y, 0.0f);
-                        prim->TextureCrd(uv.left + 32, line_v + 1);
+                        prim->TextureCrd4(rightUV, line_v*16+8);
                         line_y += line_h;
-                        prim->Vertex(32.0f + line_x, line_y, 0.0f);
+                        prim->Vertex(rect.right + line_x, line_y, 0.0f);
                         hue += 0.049087387f;
                     }
                 }
@@ -3263,7 +3268,7 @@ void CMenuPosDataForm::MenuPartsStep() {
  * Draws the sparkles of a spectrumised item icon.
  *
  */
-static void DrawItemIconEffect2(mgCDrawPrim *prim, mgCTexture *tex, MENUFORMPARTS_TYPE *part, mgRect<float> rect) {
+static void DrawItemIconEffect2(mgCDrawPrim *prim, mgCTexture *tex, MENUFORMPARTS_TYPE *part, mgRect<float> rect, int opacity = 128) {
     MENU_PARTS_EFFECT_STRUCT1 *effect = {};
     int                        i = {};
     int                        k = {};
@@ -3304,7 +3309,7 @@ static void DrawItemIconEffect2(mgCDrawPrim *prim, mgCTexture *tex, MENUFORMPART
                 angle = 0.34906587f * effect->param[6];
                 sin_angle = sinf(angle);
                 cos_angle = cosf(angle);
-                alpha = static_cast<int>(64.0f * sinf((PI / effect->param[1]) * effect->param[0]));
+                alpha = static_cast<int>(0.5f * opacity * sinf((PI / effect->param[1]) * effect->param[0]));
                 color = &star_color_table[static_cast<int>(3.0f * effect->param[4])];
                 prim->Color(color[0], color[1], color[2], alpha);
 
@@ -3315,7 +3320,7 @@ static void DrawItemIconEffect2(mgCDrawPrim *prim, mgCTexture *tex, MENUFORMPART
                     corners[k][1] = center_y + dx * sin_angle + dy * cos_angle;
                     n = k * 2;
                     prim->TextureCrd(uv[n], uv[n + 1]);
-                    prim->Vertex(static_cast<int>(corners[0][n]), static_cast<int>(corners[0][n + 1]), 0);
+                    prim->Vertex(static_cast<int>(corners[k][0]), static_cast<int>(corners[k][1]), 0);
                 }
 
                 prim->Flush();
@@ -3326,459 +3331,35 @@ static void DrawItemIconEffect2(mgCDrawPrim *prim, mgCTexture *tex, MENUFORMPART
     }
 }
 
-void MenuItemBrdSetInfo(int unused, int pos, int max_line, int view_line) {
-    float hidden_lines = {};
-    MenuItemBrdMaxLine = max_line;
-    MenuItemBrdViewLine = view_line;
-    hidden_lines = static_cast<float>(max_line - view_line);
-
-    if (hidden_lines < 1.0f) {
-        hidden_lines = 1.0f;
+void DrawSpectolIcon(int source, float x, float y, float width, float height, int alpha) {
+    if (!MenuPosData || width <= 0 || height <= 0) return;
+    // Reconstruct the two counters and five stars from menu time. Redrawing the
+    // same item in a popup or drag preview must not advance it or consume game RNG.
+    const int tick = MenuItemCommandCounter + source;
+    MENU_PARTS_EFFECT_STRUCT1 effects[7]{};
+    effects[0].param[0] = (tick % 300) * 0.5f;
+    effects[1].param[0] = (tick % 720) * 0.5f;
+    u8 rgba[] = {128,128,128,static_cast<u8>(alpha)};
+    auto *prim = GetMenuPrim();
+    mgRect<float> rect(x,y,width,height);
+    DrawOneItem(prim, rect, source, MENU_ICON_MODE_SPECTRUM, effects, rgba, 0);
+    if (!MenuPosData->icon_effect_tex) return;
+    for (int i = 0; i < 5; ++i) {
+        auto &p = effects[i+2].param;
+        const int duration = 34 + (7*i + source) % 20;
+        const int phase = tick + i*17;
+        const int cycle = phase / (2*duration);
+        p[0] = (phase % (2*duration)) * 0.5f;
+        p[1] = duration;
+        p[2] = width * (0.2f + 0.15f * ((i+cycle)%5)) - 4.f;
+        p[3] = height * (0.2f + 0.15f * ((3*i+cycle)%5)) - 4.f;
+        p[4] = (i+cycle)%3;
+        p[5] = (1.f + 0.2f * (i%4)) * std::min(width/32.f, height/40.f);
+        p[6] = (i+cycle)%9;
     }
-
-    MenuItemBrdScrlCurLen = 256.0f / hidden_lines;
-    MenuItemBrdCalcManner = MENU_ITEM_BRD_CALC_JUMP;
-    Func_MenuItemBrdPosStep(pos);
-}
-
-void MenuItemBrdFrameDraw(int x, int y, int &tex_block, int a, int r, int g, int b) {
-    int          edge = {};
-    int          clip_left = {};
-    int          shadow_alpha = {};
-    int          j = {};
-    int          clip_top = {};
-    int          row_top = {};
-    mgCDrawPrim *prim = GetMenuPrim();
-    mgRect<int>  put(0, 0, 0, 0);
-    mgRect<int>  top_left(0, 0, 32, 32);
-    mgRect<int>  top(32, 0, 32, 32);
-    mgRect<int>  top2(64, 0, 32, 32);
-    mgRect<int>  top_right(96, 0, 32, 32);
-    mgRect<int>  left(0, 32, 32, 32);
-    mgRect<int>  right(96, 32, 32, 32);
-    mgRect<int>  left2(0, 64, 32, 32);
-    mgRect<int>  right2(96, 64, 32, 32);
-    mgRect<int>  bottom_left(0, 96, 32, 32);
-    mgRect<int>  bottom(32, 96, 32, 32);
-    mgRect<int>  bottom2(64, 96, 32, 32);
-    mgRect<int>  bottom_right(96, 96, 32, 32);
-    mgRect<int> *parts[12] = {&top_left, &top, &top2, &top_right, &left, &right,
-                              &left2, &right2, &bottom_left, &bottom, &bottom2, &bottom_right};
-    int          i = {};
-    float        put_x = {};
-    float        put_y = {};
-    mgCTexture  *tex = mgTexManager.GetTexture("mt0", -1);
-
-    if (tex != nullptr) {
-        MenuReloadTexture(tex_block, tex->block);
-        put.right = 40;
-        put_x = x;
-        put_y = y;
-        put_x += 4.0f;
-        put_y += 262.0f;
-        clip_left = put_x;
-        clip_top = static_cast<int>(put_y + 20.0f);
-        int         clip_right = static_cast<int>(put_x + 300.0f);
-        mgRect<int> clip(clip_left, clip_top, clip_right, static_cast<int>(put_y + 50.0f));
-        MenuClipRectCheck(clip);
-        SetMenuScissor(clip);
-        SetSpriteEnv(prim, MENU_SPRITE_ENV_TEXTURE);
-        prim->Bilinear(1);
-        prim->Begin(MG_PRIM_SPRITE);
-        prim->Texture(tex);
-        prim->Color(r, g, b, a);
-        int part = {};
-        part = 8;
-        prim->Color(0, 0, 0, shadow_alpha = static_cast<int>(2.0f * a / 3.0f));
-        PrimQuad(prim, mgRect<float>(put_x, put_y, 40.0f, 32.0f), *parts[frmtbl0_2922[part++]]);
-        put_x += 40.0f;
-        int put_top = {};
-
-        for (j = 0; j < 5; j++) {
-            edge = static_cast<int>(put_x);
-            PrimQuad(prim, mgRect<int>(edge, clip_left = static_cast<int>(put_y), 40, 32), *parts[frmtbl0_2922[part++]]);
-            put_x += 40.0f;
-        }
-
-        PrimQuad(prim, mgRect<int>(static_cast<int>(put_x), clip_left, 32, 32), *parts[11]);
-        prim->End();
-        ResetMenuScissor();
-        SetSpriteEnv(prim, MENU_SPRITE_ENV_TEXTURE);
-        put_y = y;
-        prim->Begin(MG_PRIM_SPRITE);
-        prim->Texture(tex);
-        prim->Color(r, g, b, a);
-        part = 0;
-
-        for (i = 0; i < 2; i++) {
-            put_x = x;
-            edge = static_cast<int>(put_x);
-            PrimQuad(prim, mgRect<int>(edge, row_top = static_cast<int>(put_y), 32, 40), *parts[frmtbl0_2922[part++]]);
-            PrimQuad(prim, mgRect<int>(static_cast<int>(put_x + 32.0f), row_top, 8, 40), *parts[frmtbl0_2922[part++]]);
-            put_x += 40.0f;
-
-            for (j = 0; j < 5; j++) {
-                PrimQuad(prim, mgRect<int>(static_cast<int>(put_x), row_top, 40, 40), *parts[frmtbl0_2922[part++]]);
-                put_x += 40.0f;
-            }
-
-            PrimQuad(prim, mgRect<int>(static_cast<int>(put_x - 8.0f), row_top, 6, 40), *parts[frmtbl0_2922[part - 1]]);
-            PrimQuad(prim, mgRect<int>(static_cast<int>(put_x - 2.0f), row_top, 32, 40), *parts[frmtbl0_2922[part++]]);
-            put_y += 250.0f;
-        }
-
-        put.right = 32;
-        part = 0;
-        put_x = x;
-
-        for (i = 0; i < 2; i++) {
-            put_y = y + 40;
-            int put_left{};
-
-            for (j = 0; j < 5; ++j) {
-                put_left = static_cast<int>(put_x);
-                PrimQuad(prim, mgRect<int>(put_left, static_cast<int>(put_y), 32, 40), *parts[frmtbl1_2938[part++]]);
-                put_y += 40.0f;
-            }
-
-            PrimQuad(prim, mgRect<int>(put_left, static_cast<int>(put_y), 32, 10), *parts[frmtbl1_2938[part - 1]]);
-            put_x += 238.0f;
-        }
-
-        prim->End();
-        float            bar_x = x + 260;
-        int              heights[3] = {ItemBoardScrlBar1.bottom, 0x102, ItemBoardScrlBar3.bottom};
-        int              layers[10] = {4, 0, 0, 0, shadow_alpha, 0, r, g, b, a};
-        scroll_bar_parts bars = {
-            {&ItemBoardScrlBar1, &ItemBoardScrlBar2, &ItemBoardScrlBar3}
-        };
-        prim->Begin(MG_PRIM_SPRITE);
-        prim->Texture(tex);
-
-        for (int i = 0; i < 2; i++) {
-            int pos = i * 5;
-            prim->Color(layers[pos + 1], layers[pos + 2], layers[pos + 3], layers[pos + 4]);
-            float bar_y = y + 9;
-
-            for (j = 0; j < 3; j++) {
-                mgRect<int> *bar = bars.rect[j];
-                prim->TextureCrd(bar->left, bar->top);
-                prim->Vertex(bar_x + layers[pos], bar_y + layers[pos], 0.0f);
-                prim->TextureCrd(bar->left + bar->right, bar->top + bar->bottom);
-                prim->Vertex(bar_x + bar->right + layers[pos], bar_y + heights[j] + layers[pos], 0.0f);
-                bar_y += heights[j];
-            }
-        }
-
-        prim->End();
-        float bar_top = y + 9 + layers[0];
-
-        if (MenuItemBrdScrlBarY < bar_top) {
-            MenuItemBrdScrlBarY = bar_top;
-        }
-
-        prim->Bilinear(1);
-        prim->Begin(MG_PRIM_SPRITE);
-        PrimQuad(prim, mgRect<float>(8.0f + bar_x, MenuItemBrdScrlBarY, ItemBoardCursor.right, MenuItemBrdScrlCurLen), ItemBoardCursor);
-        prim->End();
-    }
-}
-
-void MenuItemBrdDraw(float *pos, mgRect<int> clip_rect, int &tex_block, int a, int r, int g, int b) {
-    mgCDrawPrim *prim = {};
-    mgCTexture  *tex = {};
-    int          bottom = {};
-    int          last_row = {};
-    int          row = {};
-    int          col = {};
-    int          line_x0 = {};
-    int          line_x1 = {};
-    int          line_y = {};
-    mgRect<int>  koma;
-    mgRect<int>  scissor;
-
-    prim = GetMenuPrim();
-    koma = MenuItemBrdKomaRect;
-    tex = mgTexManager.GetTexture("mt0", -1);
-
-    if (tex != nullptr && !(mgScreenWidth < pos[0])) {
-        scissor.left = clip_rect.left;
-        scissor.top = clip_rect.top;
-        scissor.right = clip_rect.right;
-        scissor.bottom = bottom = clip_rect.bottom;
-        MenuClipRectCheck(scissor);
-        MenuReloadTexture(tex_block, tex->block);
-        last_row = GetNowBagMax(ITEM_BOARD_MAIN) / 6;
-        mgRect<int> put(0, 0, 0, 0);
-        SetSpriteEnv(prim, MENU_SPRITE_ENV_TEXTURE);
-        prim->Begin(MG_PRIM_SPRITE);
-        prim->Texture(tex);
-        prim->Color(r, g, b, a);
-        prim->Direct(SCE_GS_SCISSOR_1, scissor.left | (static_cast<s64>(scissor.right) << 16) | (static_cast<s64>(scissor.top) << 32) |
-                                           (static_cast<s64>(scissor.bottom) << 48));
-        put.top = static_cast<int>(pos[1]);
-        put.right = 40;
-        put.bottom = 50;
-        mgRect<int> unused(0, 0, 0, 0);
-
-        for (row = 0; row < 26; row++) {
-            if (bottom < put.top) {
-                break;
-            }
-
-            put.left = static_cast<int>(pos[0]);
-
-            for (col = 0; col < 6; col++) {
-                if (mgScreenWidth < put.left) {
-                    break;
-                }
-
-                PrimQuad(prim, put, koma);
-                put.left += put.right;
-            }
-
-            if (row == last_row && OmakeFlag == 0) {
-                prim->End();
-                prim->TextureMapEnable(0);
-                prim->Bilinear(1);
-                prim->Shading(1);
-                prim->Begin(MG_PRIM_SPRITE);
-                prim->Color(0xDE, 0xDE, 0xDE, a);
-                line_x0 = static_cast<int>(pos[0] - 2.0f);
-                line_x1 = static_cast<int>(pos[0] + static_cast<float>(put.right * 6));
-                line_y = put.top - 1;
-                prim->Vertex(line_x0, line_y, 0);
-                prim->Vertex(line_x1, line_y + 1, 0);
-                prim->End();
-                prim->Begin(MG_PRIM_SPRITE);
-                prim->Color(0xAC, 0xAC, 0xAC, a * 3 / 5);
-                prim->Vertex(line_x0, line_y + 2, 0);
-                prim->Vertex(line_x1, line_y + 3, 0);
-                prim->End();
-                prim->Begin(MG_PRIM_SPRITE);
-                prim->Color(0x80, 0x80, 0x80, a / 5);
-                prim->Vertex(line_x0, line_y + 4, 0);
-                prim->Vertex(line_x1, line_y + 5, 0);
-                prim->End();
-                prim->TextureMapEnable(1);
-                prim->Bilinear(0);
-                prim->Shading(0);
-                prim->Begin(MG_PRIM_SPRITE);
-                prim->Color(r, g, b, a);
-            }
-
-            put.top += put.bottom;
-        }
-
-        prim->Direct(SCE_GS_SCISSOR_1, (static_cast<s64>(mgScreenWidth - 1) << 16) | (static_cast<s64>(mgScreenHeight - 1) << 48));
-        prim->End();
-    }
-}
-
-/**
- *
- * Returns the item number of a used item.
- *
- */
-static inline int UsedItemNo(CGameDataUsed *used) { return used->item_no; }
-
-void MenuItemModeItemDraw(int &tex_block, mgRect<int> clip_rect, float *pos, MENUFORMPARTS_TYPE *parts,
-                          mgCTexture *num_tex, mgRect<int> num_rect, int unused_arg) {
-    float              height = {};
-    mgCTextureManager *textures = {};
-    mgCDrawPrim       *prim = {};
-    MENU_ICON_MODE     icon_mode;
-    mgCTexture        *effect_tex = {};
-    int                left = {};
-    int                y = {};
-    int                num_x = {};
-    int                num_y = {};
-    int                bag_max = {};
-    int                row = {};
-    int                col = {};
-    int                item_flag = {};
-    int                num_space = {};
-    int                num_vertical_spacing = {};
-    int                num = {};
-    int                x = {};
-    prim = GetMenuPrim();
-    textures = &mgTexManager;
-    mgCTexture *icon_tex = MenuPosData->item_icon_tex[0][0];
-    mgCTexture *icon_tex2 = MenuPosData->item_icon_tex[0][1];
-
-    if (icon_tex == nullptr || icon_tex2 == nullptr) {
-        return;
-    }
-
-    effect_tex = MenuPosData->icon_effect_tex;
-    left = static_cast<int>(4.0f + pos[0]);
-    y = static_cast<int>(4.0f + pos[1]);
-    mgRect<int> scissor;
-    scissor.left = clip_rect.left;
-    scissor.top = clip_rect.top;
-    scissor.right = clip_rect.right;
-    scissor.bottom = clip_rect.bottom;
-    MenuClipRectCheck(scissor);
-    mgRect<float> item_rect(0.0f, 0.0f, 0.0f, 0.0f);
-    item_rect.right = 32.0f;
-    item_rect.bottom = 40.0f;
-    mgRect<int> unused(0, 0, 32, 32);
-    MenuReloadTexture(tex_block, icon_tex->block);
-    SetMenuScissor(scissor);
-    bag_max = GetNowBagMax(ITEM_BOARD_MAIN);
-    int no = 0;
-
-    for (row = 0; row < 25; row++, y += 50) {
-        if (y > clip_rect.bottom) {
-            break;
-        }
-
-        for (col = 0, x = 0; col < 6; x += 40, col++, no++) {
-            if (y < -40 || (parts != nullptr && parts->draw_flag == 0)) {
-                if (parts != nullptr) {
-                    parts++;
-                }
-
-                continue;
-            }
-
-            if (no >= MenuDrawItemInfoNum) {
-                break;
-            }
-
-            item_rect.left = left + x;
-            item_rect.top = y;
-            CGameDataUsed *used = MenuDrawItemInfo[no];
-            int            item_no = UsedItemNo(used);
-
-            if (mgScreenWidth < item_rect.left || item_no <= 0) {
-                if (parts != nullptr) {
-                    parts++;
-                }
-
-                continue;
-            }
-
-            num_x = static_cast<int>(33.0f + item_rect.left);
-            num_y = static_cast<int>(26.0f + item_rect.top);
-            num = used->GetNum();
-            MENU_PARTS_EFFECT_STRUCT1 *effect = nullptr;
-            u8                        *rgba = static_rgba_table_3128;
-            item_flag = 0;
-            num_space = 0;
-            num_vertical_spacing = 0;
-
-            if (parts != nullptr) {
-                effect = parts->effect;
-                item_flag = parts->item_flag;
-                rgba = parts->rgba;
-                num_space = static_cast<int>(parts->x);
-                num_vertical_spacing = static_cast<int>(parts->y);
-            }
-
-            icon_mode = MENU_ICON_MODE_NORMAL;
-
-            if (item_no == ITEM_ID_SPECTOL) {
-                item_no = used->GetSpectolNo();
-                icon_mode = MENU_ICON_MODE_SPECTRUM;
-            } else if (item_no == ITEM_ID_BOILED_FISH) {
-                item_no = used->data.item.num;
-                icon_mode = MENU_ICON_MODE_BOILED_FISH;
-            } else if (used->used_type == USED_ITEM_TYPE_FISH && effect != nullptr) {
-                float *wait = &MenuPosData->fish_jump_wait[no];
-
-                if (*wait > 0.0f) {
-                    *wait -= 1.0f;
-
-                    if (*wait <= 0.0f) {
-                        effect[1].param[0] = 0.0f;
-                        MenuPosData->fish_jump_height[no] = 3.0f + GetRandF(7.0f);
-                        MenuPosData->fish_jump_count[no] = 2;
-                    }
-                } else {
-                    height = MenuPosData->fish_jump_height[no] *
-                             sinf(effect[1].param[0] * rottbl_3145[MenuPosData->fish_jump_count[no]]);
-
-                    if (height > 0.0f) {
-                        item_rect.top -= height;
-                    } else {
-                        effect[1].param[0] = 0.0f;
-                        MenuPosData->fish_jump_height[no] *= 0.4f;
-                        MenuPosData->fish_jump_count[no]--;
-
-                        if (MenuPosData->fish_jump_count[no] <= 0) {
-                            *wait = 16.0f + GetRandF(12.0f);
-                        }
-                    }
-                }
-            } else if (item_no == ITEM_ID_MEDAL_HOLDER) {
-                num = GetUserDataMan()->yarikomi_medal;
-            }
-
-            if (no < bag_max) {
-                DrawOneItem(prim, item_rect, item_no, icon_mode, effect, rgba, item_flag);
-
-                if (num >= 2 || item_no == ITEM_ID_MEDAL_HOLDER) {
-                    prim->Begin(MG_PRIM_SPRITE);
-                    prim->Texture(num_tex);
-
-                    if (item_no == ITEM_ID_MEDAL_HOLDER) {
-                        prim->Color(0xA4, 0xA4, 0x40, rgba[3]);
-                    } else if (static_cast<s8>(menu_limmit_displayflag[no]) == 1) {
-                        prim->Color(0x52, 0x52, 0x94, rgba[3]);
-                    } else {
-                        prim->Color(rgba[0], rgba[1], rgba[2], rgba[3]);
-                    }
-
-                    PrimDrawNumber(prim, num, MENU_NUMBER_ALIGN_RIGHT, num_x, num_y, num_rect, num_space, num_vertical_spacing);
-                    prim->End();
-                }
-            } else {
-                dc2::memory::CopyTrackedBytes(localrgba_3166, rgba, sizeof(localrgba_3166));
-                rgba[0] = fptoui(160.0f + 32.0f * sinf(item_board_counter));
-                rgba[1] = 0x40;
-                rgba[2] = 0x40;
-
-                if (OmakeFlag == 1) {
-                    rgba[0] = 0x80;
-                    rgba[1] = 0x80;
-                    rgba[2] = 0x80;
-                }
-
-                DrawOneItem(prim, item_rect, item_no, icon_mode, effect, rgba, item_flag);
-
-                if (num >= 2 || item_no == ITEM_ID_MEDAL_HOLDER) {
-                    prim->Begin(MG_PRIM_SPRITE);
-                    prim->Texture(num_tex);
-                    prim->Color(rgba[0], rgba[1], rgba[2], rgba[3]);
-                    PrimDrawNumber(prim, num, MENU_NUMBER_ALIGN_RIGHT, num_x, num_y, num_rect, num_space, num_vertical_spacing);
-                    prim->End();
-                }
-
-                dc2::memory::CopyTrackedBytes(rgba, localrgba_3166, sizeof(localrgba_3166));
-            }
-
-            if (icon_mode != MENU_ICON_MODE_NORMAL) {
-                if (icon_mode == MENU_ICON_MODE_SPECTRUM) {
-                    DrawItemIconEffect2(prim, effect_tex, parts, item_rect);
-                }
-
-                textures->ReloadCLUT(MenuPosData->item_icon_tex[0][use_trans_rect], (sceVif1Packet *) nullptr);
-            }
-
-            if (parts != nullptr) {
-                parts++;
-            }
-        }
-    }
-
-    item_board_counter += 0.06829549f;
-
-    if (item_board_counter > PI) {
-        item_board_counter -= TWO_PI;
-    }
-
-    ResetMenuScissor();
+    MENUFORMPARTS_TYPE part{};
+    part.effect = effects;
+    DrawItemIconEffect2(prim, MenuPosData->icon_effect_tex, &part, rect, alpha);
 }
 
 int CMenuPosDataForm::MenuFormStep() {
@@ -4399,22 +3980,8 @@ void CMenuPosDataForm::MenuFormDraw(int x, int y, int &tex_block) {
     } else if (type == MENUFORM_DTYPE_MAINIMG) {
         MenuMainFrameImgDraw(tex_block);
     } else if (type == MENUFORM_DTYPE_ITEMBRD) {
-        float       board_y = 20.0f + draw_y;
-        float       board_x = 16.0f + draw_x;
-        int         clip_left = static_cast<int>(board_x);
-        int         clip_top = static_cast<int>(board_y - 2.0f);
-        int         clip_right = static_cast<int>(board_x + 240.0f + 5.0f);
-        mgRect<int> clip(clip_left, clip_top, clip_right, static_cast<int>(board_y + 250.0f + 2.0f));
-
-        if (mgScreenWidth > draw_x && clip.bottom > 0) {
-            MENU_BASETEXINFO *num_info = MenuPosData->GetTexGetInfo("num0");
-            mgCTexture       *num_tex = textures->GetTexture("mnmain", -1);
-            mgRect<int>       num_rect = num_info->rect;
-            MenuItemBrdUnderBrdPosXY[0] = board_x;
-            MenuItemBrdDraw(MenuItemBrdUnderBrdPosXY, clip, tex_block, 0x80, 0x80, 0x80, 0x80);
-            MenuItemModeItemDraw(tex_block, clip, MenuItemBrdUnderBrdPosXY, parts, num_tex, num_rect, 0);
-            MenuItemBrdFrameDraw(static_cast<int>(draw_x), static_cast<int>(draw_y), tex_block, rgba[3], rgba[0], rgba[1], rgba[2]);
-        }
+        picker::Draw(std::lround(draw_x), std::lround(draw_y), rgba[3]);
+        tex_block = -1;
     } else if (type == MENUFORM_DTYPE_GIFTVIEW) {
         mgCTexture *board_tex = textures->GetTexture("makebrd", -1);
         mgCTexture *cursor_tex = textures->GetTexture("mnmain", -1);
@@ -4980,7 +4547,11 @@ void CPosDataManage::FormDraw() {
 
     if (form != nullptr) {
         do {
-            form->MenuFormDraw(state);
+            // Cedric's biography occupies the same area as the repair list and WHP panel.
+            const bool repair = MenuCommonInfo && MenuCommonInfo->now_mode == MENU_MODE_CHARA_CHANGE &&
+                                picker::page == picker::Page::Repair && MenuMesForm[7] && MenuMesForm[7]->draw_flag;
+            if (!repair || (form != MenuMesForm[3] && (!form->name || std::strcmp(form->name, "polywin") != 0)))
+                form->MenuFormDraw(state);
             form = form->next;
 
             if (form == nullptr) {
@@ -5021,65 +4592,6 @@ int CheckItemUseVariable(CGameDataUsed *item, CItemUseTarget *target) {
     }
 
     return result;
-}
-
-void Func_MenuItemBrdPrepare(MENUFORMPARTS_TYPE *parts, CGameDataUsed *items, CGameDataUsed *used,
-                             int target_kind) {
-    CGameDataUsed *item = {};
-    int            count = {};
-    int            i = {};
-
-    if (parts != nullptr) {
-        CItemUseTarget target;
-        count = GetNowBagMax(ITEM_BOARD_ALL);
-        i = 0;
-
-        if (0 < count) {
-            do {
-
-                item = &items[i];
-                target.SetPtr(target_kind, item);
-                parts->item_flag = CheckItemUseVariable(used, &target);
-                i++;
-                parts++;
-            } while (i < count);
-        }
-    }
-}
-
-void Func_MenuItemBrdPrepare2(MENUFORMPARTS_TYPE *parts, CGameDataUsed *items,
-                              CGameDataUsed *used) {
-    int count = {};
-    int i = {};
-    int item_no = {};
-
-    if (parts == nullptr) {
-        return;
-    }
-
-    if (used == nullptr) {
-        return;
-    }
-
-    count = GetNowBagMax(ITEM_BOARD_ALL);
-    item_no = used->item_no;
-    i = 0;
-
-    if (0 < count) {
-
-        do {
-            if (item_no == ITEM_ID_RIDEPOD_FUEL) {
-                parts->item_flag = 0;
-            } else {
-                CItemUseTarget target;
-                target.SetPtr(ITEM_USE_TARGET_ITEM, &items[i]);
-                parts->item_flag = CheckItemUseVariable(used, &target);
-            }
-
-            i++;
-            parts++;
-        } while (i < count);
-    }
 }
 
 int NowUseNeedItemCheck(CUserDataManager *manager) {
@@ -5249,99 +4761,25 @@ void Func_MenuIconDrawPrepare(MENUFORMPARTS_TYPE *part, CGameDataUsed *item, int
     }
 }
 
-void CheckItemBoardFunc_MenuIconDrawPrepare(CUserDataManager *manager, MENUFORMPARTS_TYPE *parts) {
-    int            need_item = {};
-    CGameDataUsed *item = {};
-    int            count = {};
-    int            i = {};
-
-    need_item = NowUseNeedItemCheck(manager);
-    item = manager->GetUsedDataPtr(0);
-    count = GetNowBagMax(ITEM_BOARD_ALL);
-
-    for (i = 0; i < count; i++) {
-        Func_MenuIconDrawPrepare(&parts[i], item, need_item);
-
-        if (CheckBuildUp(item, nullptr, nullptr, nullptr) != 0) {
-            parts[i].item_flag |= MENU_ITEM_ICON_BUILD_UP;
-        }
-
-        item++;
+void picker::Position(int *out, int slot, Anchor anchor) {
+    // The authored form supplies only the animated origin. Drawing, input
+    // and effects resolve the same compact row inside the Yoga list.
+    out[0] = out[1] = 0;
+    auto *form = MenuPosData ? MenuPosData->GetFormInfo("itembrd") : nullptr;
+    if (!form || slot < 0 || !board.count) return;
+    int origin[2]{};
+    form->GetNextMovePos(origin);
+    const auto offset = menuworld::ItemFormOffset(*form);
+    const auto row = Row(Bounds(origin[0] + offset.x, origin[1] + offset.y), board.Position(slot));
+    const auto icon = Icon(row);
+    if (anchor == Anchor::Cursor) {
+        // Offset from the pointing hand's origin to its tip.
+        out[0] = row.x - 4;
+        out[1] = row.y + row.h / 2 - 31;
+    } else {
+        out[0] = icon.x + (anchor == Anchor::Effect ? icon.w / 2 : 0);
+        out[1] = icon.y + (anchor == Anchor::Effect ? icon.h / 2 : 0);
     }
-}
-
-void MenuItemBrdScrlBarStep(int line, int height, int mode) {
-    int pos =
-        CalcScrlBarPutPos(height, 252.0f, line, static_cast<float>(MenuItemBrdMaxLine - MenuItemBrdViewLine));
-
-    if (mode == MENU_ITEM_BRD_CALC_EASE) {
-        CalcMenu1(static_cast<float>(pos), &MenuItemBrdScrlBarY, 4.0f, 4.0f, 0);
-    }
-
-    if (mode == MENU_ITEM_BRD_CALC_JUMP) {
-        MenuItemBrdScrlBarY = static_cast<float>(pos);
-    }
-}
-
-void Func_MenuItemBrdPosStep(int top_line) {
-    int               pos[2] = {0, 24};
-    CMenuPosDataForm *form = MenuPosData->GetFormInfo("itembrd");
-
-    if (form != nullptr) {
-        form->GetPutPosXY(nullptr, pos[0], pos[1]);
-    }
-
-    int x = pos[0];
-    MenuItemBrdUnderBrdPosXY[0] = x + 16;
-    MenuItemBrdUnderBrdPosY_Next = pos[1] + 26;
-    MenuItemBrdUnderBrdPosY_Next -= 50.0f * top_line;
-
-    if (MenuItemBrdCalcManner == MENU_ITEM_BRD_CALC_EASE) {
-        CalcMenu1(MenuItemBrdUnderBrdPosY_Next, &MenuItemBrdUnderBrdPosXY[1], 4.0f, 2.0f, 0);
-    }
-
-    if (MenuItemBrdCalcManner == MENU_ITEM_BRD_CALC_JUMP) {
-        MenuItemBrdUnderBrdPosXY[1] = MenuItemBrdUnderBrdPosY_Next;
-    }
-
-    MenuItemBrdScrlBarStep(top_line, pos[1] + 18, MenuItemBrdCalcManner);
-}
-
-void CMenuPosDataManage::GetPosMenuItemBrdKoma(int *position, int item_index, int clip) {
-    CMenuPosDataForm *form = GetFormInfo("itembrd");
-
-    if (form != nullptr) {
-        form->GetNextMovePos(position);
-        const auto offset = menuworld::ItemFormOffset(*form);
-        position[0] += offset.x;
-        position[1] += offset.y;
-        position[0] += (item_index % 6) * 40 + 16;
-        int minimum_y = position[1] + 20;
-        int maximum_y = position[1] + 270;
-        position[1] = static_cast<int>(MenuItemBrdUnderBrdPosY_Next + static_cast<float>((item_index / 6) * 50));
-
-        if (clip != 0) {
-            if (position[1] < minimum_y) {
-                position[1] = minimum_y;
-            }
-
-            if (maximum_y < position[1]) {
-                position[1] = maximum_y;
-            }
-        }
-    }
-}
-
-void CMenuPosDataManage::GetPosMenuItemOnItemBrd(int *pos, int item_no, int clip) {
-    GetPosMenuItemBrdKoma(pos, item_no, clip);
-    pos[0] += 4;
-    pos[1] += 4;
-}
-
-void CMenuPosDataManage::GetPosMenuItemBrdForEffect(int *pos, int item_no, int clip) {
-    GetPosMenuItemOnItemBrd(pos, item_no, clip);
-    pos[0] += 0x12;
-    pos[1] += 0x15;
 }
 
 void Func_MenuItemIconSetEffectOne(MENUFORMPARTS_TYPE *part) {
@@ -5372,28 +4810,6 @@ void Func_MenuItemIconSetEffectOne(MENUFORMPARTS_TYPE *part) {
         part->effect[i].active = true;
         part->effect[i].repeat = true;
     }
-}
-
-void MenuItemBrdItemIconEffectMalloc(mgCMemory *memory, MENUFORMPARTS_TYPE *parts, int count) {
-    if (memory == nullptr || parts == nullptr || count <= 0) {
-        return;
-    }
-    auto *name = dc2::memory::CopyText(*memory, "icon");
-    if (name == nullptr) {
-        return;
-    }
-    int i = {};
-
-    for (i = 0; i < count; i++) {
-        MenuPosDataTypeInit(&parts[i]);
-        parts[i].active = true;
-        Func_MallocPartEffectInfo(&parts[i], memory, 8);
-        Func_MenuItemIconSetEffectOne(&parts[i]);
-    }
-
-    parts->name = name;
-    parts->w = 32.0f;
-    parts->h = 40.0f;
 }
 
 void CMenuPosDataManage::InitializeCMenuPosDataManage() {
@@ -7416,19 +6832,17 @@ std::span<int[2]> RandomLinePoints() {
 
 int MenuCursorReverseFlag;
 
-s8 MenuItemBrdCalcManner;
 
-float MenuItemBrdUnderBrdPosXY[2];
 
 CMenuPosDataManage *MenuPosData;
 
 mgCTexture *MenuFrameTex;
 
-u8 menu_limmit_displayflag[0x9C];
+u8 menu_limmit_displayflag[BagSlots + 6];
 
 CMenuPosDataForm *MenuMesForm[9];
 
-CGameDataUsed *MenuDrawItemInfo[150];
+CGameDataUsed *MenuDrawItemInfo[BagSlots + 6];
 
 mgRect<int> GiftBoxWindowPutPos(0, 0, 0, 0);
 
@@ -7444,15 +6858,6 @@ mgRect<int> MenuMainIMG_PutRect(0, 0, 0, 0);
 
 mgRect<int> star_light(0, 32, 8, 8);
 
-mgRect<int> MenuItemBrdKomaRect(32, 32, 40, 50);
-
-mgRect<int> ItemBoardScrlBar1(96, 128, 22, 11);
-
-mgRect<int> ItemBoardScrlBar2(96, 138, 22, 4);
-
-mgRect<int> ItemBoardScrlBar3(96, 140, 22, 12);
-
-mgRect<int> ItemBoardCursor(118, 128, 8, 30);
 
 namespace {
 void MainFrameModeSetCore(int mode, int restart) {
@@ -8340,7 +7745,12 @@ void CMenuPosDataForm::MenuFormDraw(int &state) {
         const gfx::UiAnchorScope unanchored(gfx::UiAnchor{});
         int                      draw_x = fptosi(x + held_x - 26.0f - tip_x);
         int                      draw_y = fptosi(y + held_y - 14.0f - tip_y);
-        MenuFormDraw(draw_x, draw_y, state);
+        // Dim the stock and bag under the translucent transaction question.
+    if (MenuCommonInfo && MenuCommonInfo->now_mode == MENU_MODE_SHOP && this == MenuMesForm[4] && draw_flag) {
+        DrawMenuFillBox(0, 0, mgScreenWidth, mgScreenHeight, 91, 12, 8, 6);
+        state = -1;
+    }
+    MenuFormDraw(draw_x, draw_y, state);
         return;
     }
     // The cursor and its frame take the cursor's shift, which eases across the spread, so they never change sides
@@ -8367,6 +7777,11 @@ void CMenuPosDataForm::MenuFormDraw(int &state) {
     const auto offset = menuworld::ItemFormOffset(*this);
     int draw_x = fptosi(x + offset.x);
     int draw_y = fptosi(y + offset.y);
+    // Dim the stock and bag under the translucent transaction question.
+    if (MenuCommonInfo && MenuCommonInfo->now_mode == MENU_MODE_SHOP && this == MenuMesForm[4] && draw_flag) {
+        DrawMenuFillBox(0, 0, mgScreenWidth, mgScreenHeight, 91, 12, 8, 6);
+        state = -1;
+    }
     MenuFormDraw(draw_x, draw_y, state);
     form_message = saved_message;
 }

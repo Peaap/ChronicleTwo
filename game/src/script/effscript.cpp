@@ -322,21 +322,12 @@ void CEffectScriptMan::SetWorkBuffer(mgCMemory *memory) {
 }
 
 int CEffectScriptMan::SearchBaseNo(char *name) {
-    int index = 0;
-
-    while (true) {
-        EFF_SPT_BASE_DEF *base = GetEffSptBaseDefPtr(index);
-
-        if (base == nullptr) {
-            return -1;
-        }
-
-        if (strcmp(base->name, name) == 0) {
-            return index;
-        }
-
-        index++;
+    if (!name || !*name) return -1;
+    for (int index = 0; index < EFF_SPT_BASE_DEF_NUM; ++index) {
+        auto *row = GetEffSptBaseDefPtr(index);
+        if (row && strcmp(row->name, name) == 0) return index;
     }
+    return -1;
 }
 
 int CEffectScriptMan::LoadBaseEffSpt(char *name, mgCMemory *memory, int level) {
@@ -358,6 +349,7 @@ void CEffectScriptMan::ClearBaseFromLevel(int level, std::span<int> cleared) {
             }
 
             base[i] = nullptr;
+            if (base_num > 0) --base_num;
         }
     }
 
@@ -385,7 +377,7 @@ CCharacter2 *CEffectScriptMan::GetBaseChara(int base_no) {
             EFF_SPT_BASE_DEF *current = GetEffSptBaseDefPtr(base[i]->base_no);
 
             if (current == nullptr) {
-                return nullptr;
+                continue;
             }
 
             EFF_SPT_BASE_DEF *wanted = GetEffSptBaseDefPtr(base_no);
@@ -1163,7 +1155,7 @@ int CEffectScriptMan::SetTexb(int texb, int group, int slot) {
  *
  */
 EFF_SPT_BASE_DEF *GetEffSptBaseDefPtr(int index) {
-    if (index < 0) {
+    if (index < 0 || index >= EFF_SPT_BASE_DEF_NUM) {
         return nullptr;
     }
 

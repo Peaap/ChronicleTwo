@@ -5,6 +5,7 @@
 #include "collision.hpp"
 #include "colprim.hpp"
 #include "intersection.hpp"
+#include "object/dun/player_hit.hpp"
 #include "platform/arena.hpp"
 #include "platform/native_60.hpp"
 #include "scenesnd.hpp"
@@ -87,6 +88,36 @@ TEST(CollisionAsm, SingleHitHistoryCoversEverySceneCharacterSlotAndResets) {
     damage.multi_hit = true;
     EXPECT_TRUE(primitive.IsHit(scene.get(), 64));
     EXPECT_TRUE(primitive.IsHit(scene.get(), 64));
+
+    // Reuse the live scene hit volumes to test simultaneous contacts. Only
+    // one-shot shapes touching the player should lose eligibility.
+    CColPrimMan manager{};
+    manager.Initialize(scene.get());
+    damage.multi_hit = false;
+    DAMAGE_PARAM repeated = damage;
+    repeated.multi_hit = true;
+    for (int i = 0; i < 4; ++i) {
+        auto &attack = manager.prim[i];
+        attack.param = i == 2 ? &repeated : &damage;
+        attack.target = DAMAGE_TARGET_PLAYER;
+        attack.SetCoord(position, 1.0f);
+        attack.active = true;
+    }
+    manager.prim[3].pos[0][0] = 1000;
+    EXPECT_EQ(manager.CheckHit(0), &manager.prim[0]);
+    dc2::combat::TrackProtectedContacts(manager);
+    auto &overlap = manager.prim[1];
+    EXPECT_EQ(overlap.hit_num, 0);
+    EXPECT_FALSE(overlap.IsHit(scene.get(), 0));
+    EXPECT_TRUE(overlap.IsHit(scene.get(), 64));
+    EXPECT_TRUE(manager.prim[2].IsHit(scene.get(), 0));
+    manager.prim[3].SetCoord(position, 1.0f);
+    EXPECT_TRUE(manager.prim[3].IsHit(scene.get(), 0));
+    overlap.Initialize();
+    overlap.active = true;
+    overlap.param = &damage;
+    overlap.SetCoord(position, 1.0f);
+    EXPECT_TRUE(overlap.IsHit(scene.get(), 0));
 }
 
 TEST(CollisionAsm, BoxIntersectionAcceptsFloatAlignedVectorsAndSortsItsHits) {

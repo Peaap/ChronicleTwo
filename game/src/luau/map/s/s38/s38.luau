@@ -1,6 +1,7 @@
 --!strict
 --- Ixion guest room carriages with doors between carriages and passengers.
 
+local expedition = require("@lib/event/expedition")
 local vm = require("@lib/vm")
 local character = require("@lib/event/character")
 local cutscene = require("@lib/event/cutscene")
@@ -471,7 +472,9 @@ function script.talk_to_passenger()
 	local character_counter: s32 = 0
 	character_slot = event.get_triggered_event_data_2(13) or character_slot
 	character_counter = event.get_local_event_counter(character_slot) or character_counter
-	if character_counter == 34 then
+	if character_counter == 35 then
+		expedition.talk(character_slot)
+	elseif character_counter == 34 then
 		npc.open_shop()
 	else
 		open_companion_menu(character_slot, 0)

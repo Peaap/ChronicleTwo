@@ -1,4 +1,7 @@
+#include "platform/runtime_ownership.hpp"
 #include "common.h"
+#include "gfx/tim2.hpp"
+#include "platform/load_pipeline.hpp"
 
 #include <fastgltf/core.hpp>
 #include <fastgltf/tools.hpp>
@@ -203,6 +206,7 @@ std::unordered_map<std::string, std::shared_ptr<Document>> documents;
  * Standard glTF inverse binds of a skin and the hierarchy they were loaded with.
  */
 struct InverseBinds {
+    dc2::memory::ArenaLifetime lifetime;
     mgCFrame          **frames = nullptr; /**< Frame table the skin's joints index. */
     int                 frame_id = 0;     /**< Frame holding the skinned mesh. */
     std::vector<Matrix> matrices;         /**< Inverse bind of each joint. */
@@ -214,6 +218,7 @@ std::unordered_map<const mgVertexWeight *, InverseBinds> inverse_binds;
  * An animation sampler retained alongside a native channel for exact glTF interpolation.
  */
 struct NativeChannel {
+    dc2::memory::ArenaLifetime lifetime;
     std::shared_ptr<Document>  document;                /**< Document retaining the channel's accessor buffers. */
     fastgltf::AnimationSampler sampler;                 /**< Standard interpolation and input/output accessors. */
     std::vector<float>         times;                   /**< Exact key times in game frames. */
@@ -303,7 +308,10 @@ struct CharacterImages {
 /**
  * Associates entered native image sets with the character slots that own them.
  */
-std::unordered_map<CCharacter2 *, std::vector<CharacterImages>> character_images;
+auto &ImageBindings() {
+    static std::unordered_map<CCharacter2 *, std::vector<CharacterImages>> bindings;
+    return bindings;
+}
 
 /**
  * Owns parsed monster texture resources until their reserved slots are replaced.
@@ -316,7 +324,10 @@ struct ReservedImages {
 /**
  * Keeps reserved native resource objects alive without serialized image buffers.
  */
-std::unordered_map<CActiveMonster *, std::array<ReservedImages, 2>> reserved_images;
+auto &Reservations() {
+    static std::unordered_map<CActiveMonster *, std::array<ReservedImages, 2>> bindings;
+    return bindings;
+}
 
 /**
  * Converts readable or escaped model names to the byte strings used by game frame and texture lookups.
@@ -1055,6 +1066,23 @@ bool DecodePng(std::span<const std::byte> png, datapacks::DecodedTexture &image)
     }
     image.levels.clear();
     image.levels.push_back(std::move(rgba));
+    // Older PAL imports stored these four T8 facial sheets in transfer order.
+    // Match decoded content so reimports and replacement art never get reordered twice.
+    if (image.width == 128 && (image.height == 680 || image.height == 748 || image.height == 876)) {
+        auto &rgba = image.levels.front();
+        uint64_t fingerprint = 0xcbf29ce484222325ULL;
+        for (auto byte : rgba) fingerprint = (fingerprint ^ byte) * 0x100000001b3ULL;
+        if (fingerprint == 0xb01fd6d577ca8769ULL || fingerprint == 0xadb0d66f98adb1acULL || // Max 240, 732
+            fingerprint == 0xd3dba70b200413edULL || fingerprint == 0x8e0645aa107ceae4ULL) { // Monica 255, 304
+            const auto raw = rgba;
+            for (uint32_t y = 0; y < image.height; ++y) {
+                for (uint32_t x = 0; x < image.width; ++x) {
+                    const auto src = gfx::tim2::SwizzledIndex(x, y, image.width);
+                    std::memcpy(&rgba[4 * (y * image.width + x)], &raw[4 * src], 4);
+                }
+            }
+        }
+    }
     return true;
 }
 
@@ -1066,6 +1094,7 @@ bool DecodeOverlay(std::span<const vfs::Ref> candidates, datapacks::DecodedTextu
         std::vector<uint8_t> png;
         if (datapacks::ReadFileBytes(candidate, png) && DecodePng(std::as_bytes(std::span(png)), image)) {
             datapacks::Trace("model.overlay_decodes");
+            datapacks::TrackReplacement(image, candidate);
             return true;
         }
     }
@@ -1125,6 +1154,7 @@ void PrefetchImages(std::span<const std::shared_ptr<const ImageSource>> sources)
  * Appends a decoded image as the next mip level, placed at the top-left of its power-of-two canvas.
  */
 void AppendCanvas(const datapacks::DecodedTexture &image, datapacks::DecodedTexture &decoded) {
+    decoded.replacements.insert(decoded.replacements.end(), image.replacements.begin(), image.replacements.end());
     const auto  physical_width = std::bit_ceil(image.width);
     const auto  physical_height = std::bit_ceil(image.height);
     const auto &rgba = image.levels.at(0);
@@ -1297,7 +1327,8 @@ void Mesh(Document &document, const fastgltf::Node &node, const Json &detail, mg
         if (gltf_material < document.asset.materials.size()) {
             const auto &pbr = document.asset.materials[gltf_material].pbrData;
             if (pbr.baseColorTexture && (!visual.material[index].texture || document.overlaid)) {
-                const auto texture_name = document.overlaid ? "gltf_" + std::to_string(std::hash<std::string>{}(document.relative.generic_string()) & 0xffffffffu) + "_" + std::to_string(index) : game_name;
+                // Material slots restart at zero for every mesh. The glTF texture index is document-wide.
+                const auto texture_name = document.overlaid ? "gltf_" + std::to_string(std::hash<std::string>{}(document.relative.generic_string()) & 0xffffffffu) + "_" + std::to_string(pbr.baseColorTexture->textureIndex) : game_name;
                 visual.material[index].texture = Image(document, pbr.baseColorTexture->textureIndex, memory, textures, texture_name);
             }
         }
@@ -1455,7 +1486,7 @@ void Skin(Document &document, const fastgltf::Node &node, const Json &detail, mg
             inverse[index][0] = inverse[index][5] = inverse[index][10] = inverse[index][15] = 1;
         }
     }
-    inverse_binds.insert_or_assign(visual.weight, InverseBinds{.frames = visual.frame, .frame_id = visual.frame_id, .matrices = std::move(inverse)});
+    inverse_binds.insert_or_assign(visual.weight, InverseBinds{.lifetime = dc2::memory::ArenaLifetime::Capture(memory, visual.weight), .frames = visual.frame, .frame_id = visual.frame_id, .matrices = std::move(inverse)});
     const auto &mesh = document.asset.meshes.at(*node.meshIndex);
     for (std::size_t primitive_index = 0; primitive_index < mesh.primitives.size(); ++primitive_index) {
         const auto                                      &primitive = mesh.primitives[primitive_index];
@@ -1570,14 +1601,32 @@ std::string PictureName(const texture_catalog::Entry &entry, const std::string &
 
 } // namespace
 
+void ForgetReservations(CActiveMonster &monster) { Reservations().erase(&monster); }
+
+void RetireModeAssets() {
+    // Never dereference object keys during retirement. The producer may
+    // already be gone. Live, shared actor resources survive the transition.
+    const auto expired = [](const auto &item) { return !item.second.lifetime.IsLive(); };
+    std::erase_if(native_channels, expired);
+    std::erase_if(inverse_binds, expired);
+    std::erase_if(native_morphs, expired);
+    Reservations().clear();
+    for (auto &[owner, images] : ImageBindings()) {
+        std::erase_if(images, [](const auto &image) {
+            return image.lifetime.HasValue() && !image.lifetime.IsLive();
+        });
+    }
+    std::erase_if(ImageBindings(), [](const auto &item) { return item.second.empty(); });
+}
+
 void Clear() {
     character_motion::Clear();
     documents.clear();
     inverse_binds.clear();
     native_channels.clear();
     native_morphs.clear();
-    character_images.clear();
-    reserved_images.clear();
+    ImageBindings().clear();
+    Reservations().clear();
     FrameConventions().clear();
 }
 
@@ -2334,7 +2383,7 @@ Mot_List *BuildChannels(const std::shared_ptr<Document> &document, std::optional
             const auto   &input = document->asset.accessors.at(sampler.inputAccessor);
             const auto   &output = document->asset.accessors.at(sampler.outputAccessor);
             const bool    cubic = sampler.interpolation == fastgltf::AnimationInterpolation::CubicSpline;
-            NativeChannel retained{.document = document, .sampler = sampler, .times = {}};
+            NativeChannel retained{.lifetime = dc2::memory::ArenaLifetime::Capture(memory, list), .document = document, .sampler = sampler, .times = {}};
             retained.helper_scale = channel.path == fastgltf::AnimationPath::Scale && document->rotation_nodes.contains(*channel.nodeIndex);
             retained.retail_rotation = !document->overlaid && document->asset.assetInfo && document->asset.assetInfo->generator == "Kazarov";
             if (channel.path == fastgltf::AnimationPath::Weights) {
@@ -2764,7 +2813,7 @@ void EnterTextureSet(const std::shared_ptr<Document> &document, std::size_t inde
     }
     bool owned = false;
     if (character) {
-        auto &images = character_images[character];
+        auto &images = ImageBindings()[character];
         for (const auto &entered : images) {
             if ((!entered.lifetime.HasValue() || entered.lifetime.IsLive()) && entered.source == cached && entered.manager == textures && entered.block == options.texture_block &&
                 entered.slot == slot && entered.suffix == textures->name_suffix) {
@@ -2777,7 +2826,17 @@ void EnterTextureSet(const std::shared_ptr<Document> &document, std::size_t inde
     resolved->document = document;
     {
         std::vector<std::shared_ptr<const ImageSource>> sources;
+        std::future<void> first_batch;
+        bool started = false;
         for (const auto &entry : cached->entries) {
+            // Resolve document references on the owner. Only immutable image
+            // sources cross threads while the rest of the set is resolved.
+            if (!started && sources.size() >= 16 && dc2::loading::PipelineEnabled()) {
+                started = true;
+                datapacks::Trace("pipeline.model_batches");
+                first_batch = dc2::loading::LookAhead([batch = std::move(sources)] { PrefetchImages(batch); });
+                sources.clear();
+            }
             if (entry.type == "cfg" || entry.no_image) {
                 continue;
             }
@@ -2792,6 +2851,7 @@ void EnterTextureSet(const std::shared_ptr<Document> &document, std::size_t inde
             }
         }
         datapacks::TraceTimer prefetch_timer("model.prefetch_images_us");
+        if (first_batch.valid()) first_batch.get();
         PrefetchImages(sources);
     }
     datapacks::TraceTimer native_timer("model.enter_native_set_us");
@@ -2834,7 +2894,7 @@ void EnterTextureSet(const std::shared_ptr<Document> &document, std::size_t inde
         return;
     }
     if (!owned) {
-        auto &images = character_images[character];
+        auto &images = ImageBindings()[character];
         // A producer reset renews ownership without accumulating duplicate cleanup records.
         std::erase_if(images, [&](const auto &image) {
             return image.slot == slot && image.block == options.texture_block && image.manager == textures &&
@@ -3265,7 +3325,7 @@ void CharacterProfile(CCharacter2 &character, const std::shared_ptr<Document> &d
             ApplyCharacterMetadata(tag_name.c_str(), stack, strings, skin);
         }
     }
-    if (const auto images = character_images.find(&character); images != character_images.end()) {
+    if (const auto images = ImageBindings().find(&character); images != ImageBindings().end()) {
         std::erase_if(resource_state.producers, [&](const auto &entry) {
             return entry.channel == dc2::character::ResourceChannel::Image &&
                    std::ranges::any_of(images->second, [&](const auto &image) {
@@ -3308,8 +3368,8 @@ void CharacterProfile(CCharacter2 &character, const std::shared_ptr<Document> &d
 } // namespace
 
 void DeleteCharacterTextures(CCharacter2 &character, int first_slot, int last_slot) {
-    auto found = character_images.find(&character);
-    if (found == character_images.end()) {
+    auto found = ImageBindings().find(&character);
+    if (found == ImageBindings().end()) {
         return;
     }
     auto &images = found->second;
@@ -3335,7 +3395,7 @@ void DeleteCharacterTextures(CCharacter2 &character, int first_slot, int last_sl
         entry = images.erase(entry);
     }
     if (images.empty()) {
-        character_images.erase(found);
+        ImageBindings().erase(found);
     }
 }
 
@@ -3422,7 +3482,7 @@ void ReplaceTextures(CCharacter2 &character, const std::shared_ptr<texture_catal
     auto                          *manager = &mgTexManager;
     std::string                    suffix(dc2::text::View(manager->name_suffix));
     std::optional<CharacterImages> previous;
-    if (const auto found = character_images.find(&character); found != character_images.end()) {
+    if (const auto found = ImageBindings().find(&character); found != ImageBindings().end()) {
         for (const auto &image : found->second) {
             if (image.slot == slot && (!image.lifetime.HasValue() || image.lifetime.IsLive())) {
                 previous = image;
@@ -3432,7 +3492,7 @@ void ReplaceTextures(CCharacter2 &character, const std::shared_ptr<texture_catal
     }
     // Copied characters share their base character's native textures and animation arena.
     if (!previous) {
-        for (const auto &[owner, images] : character_images) {
+        for (const auto &[owner, images] : ImageBindings()) {
             for (const auto &image : images) {
                 if (image.slot == slot && image.block == block && (!image.lifetime.HasValue() || image.lifetime.IsLive())) {
                     previous = image;
@@ -3480,7 +3540,7 @@ void ReplaceTextures(CCharacter2 &character, const std::shared_ptr<texture_catal
             }
         }
     }
-    auto &owned = character_images[&character];
+    auto &owned = ImageBindings()[&character];
     std::erase_if(owned, [slot](const auto &image) { return image.slot == slot; });
     dc2::text::Copy(manager->name_suffix, suffix);
     if (!pixels) {
@@ -3541,7 +3601,7 @@ bool ReserveMonsterTextureDocument(CActiveMonster &monster, int slot, const std:
         }
         auto pixels = std::make_shared<std::vector<std::vector<datapacks::DecodedTexture>>>();
         auto source = ReadReplacementTextures(document, pixels.get());
-        reserved_images[&monster][slot] = {.source = source, .pixels = pixels};
+        Reservations()[&monster][slot] = {.source = source, .pixels = pixels};
         monster.reserv_img[slot] = source.get();
         monster.reserv_img_size[slot] = 0;
     });
@@ -3549,8 +3609,8 @@ bool ReserveMonsterTextureDocument(CActiveMonster &monster, int slot, const std:
 
 bool ApplyReservedMonsterTexture(CActiveMonster &monster, int slot, std::string &error) {
     return Attempt(error, [&] {
-        const auto found = reserved_images.find(&monster);
-        if (slot < 0 || slot >= 2 || found == reserved_images.end() || !found->second[slot].source ||
+        const auto found = Reservations().find(&monster);
+        if (slot < 0 || slot >= 2 || found == Reservations().end() || !found->second[slot].source ||
             monster.reserv_img[slot] != found->second[slot].source.get()) {
             throw std::runtime_error("reserved monster image slot is empty");
         }
@@ -3645,7 +3705,7 @@ bool PrepareSkinArenaReset(CCharacter2 &character, mgCMemory &memory, std::strin
                 }
             }
         }
-        if (auto images = character_images.find(&character); images != character_images.end()) {
+        if (auto images = ImageBindings().find(&character); images != ImageBindings().end()) {
             std::erase_if(images->second, [&](const auto &image) {
                 return image.lifetime.WouldRetireOnReset(memory);
             });
@@ -3662,7 +3722,7 @@ bool ApplySkin(mgCVisualMotionMDT &visual, float (*matrix)[4]) {
     const auto found = inverse_binds.find(visual.weight);
     // The binds hold only in the hierarchy the skin was loaded with. A visual attached to another character's frames,
     // such as a costume piece, skins from that character's base matrices instead.
-    if (found == inverse_binds.end() || found->second.frames != visual.frame || found->second.frame_id != visual.frame_id) {
+    if (found == inverse_binds.end() || !found->second.lifetime.IsLive() || found->second.frames != visual.frame || found->second.frame_id != visual.frame_id) {
         return false;
     }
     float inverse_mesh[4][4];
@@ -3946,12 +4006,13 @@ void ApplyValue(mgCFrame &frame, const NativeChannel &native, int type, const st
 } // namespace
 
 bool IsNativeChannel(const Mot_List &channel) {
-    return native_channels.contains(&channel);
+    const auto found = native_channels.find(&channel);
+    return found != native_channels.end() && found->second.lifetime.IsLive();
 }
 
 bool ApplyChannel(mgCFrame &root, float from, float to, float blend, Mot_List &channel) {
     const auto found = native_channels.find(&channel);
-    if (found == native_channels.end()) {
+    if (found == native_channels.end() || !found->second.lifetime.IsLive()) {
         return false;
     }
     auto *frame = root.GetFrame(channel.frame);
@@ -3978,13 +4039,13 @@ bool ApplyChannel(mgCFrame &root, float from, float to, float blend, Mot_List &c
 void BlendActions(mgCFrame &root, const Mot_List *from, float from_time, const Mot_List *to, float to_time, float blend) {
     std::map<std::pair<int, int>, const Mot_List *> sources;
     for (const auto *channel = from; channel; channel = channel->next) {
-        if (channel->key_count && native_channels.contains(channel)) {
+        if (IsNativeChannel(*channel) && channel->key_count) {
             sources.insert_or_assign({channel->frame, channel->type}, channel);
         }
     }
     for (const auto *channel = to; channel; channel = channel->next) {
         const auto target = native_channels.find(channel);
-        if (!channel->key_count || target == native_channels.end()) {
+        if (target == native_channels.end() || !target->second.lifetime.IsLive() || !channel->key_count) {
             continue;
         }
         auto *frame = root.GetFrame(channel->frame);

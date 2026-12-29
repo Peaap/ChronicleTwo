@@ -26,6 +26,27 @@
 #include "platform/native_60.hpp"
 #include "texture_source.hpp"
 
+TEST(NativeEffectPath, ExpandedEffectTableChecksIdsAndReleasesHighSlots) {
+    static_assert(EFF_SPT_BASE_MAX >= 256 && EFF_SPT_BASE_DEF_NUM >= 256);
+    CEffectScriptMan manager{};
+    EFF_SPT_BASE invalid{}, valid{};
+    invalid.base_no = 0x65b1b730;
+    valid.base_no = 0;
+    valid.level = 3;
+    CCharacter2 model{};
+    valid.chara = &model;
+    manager.base[0] = &invalid;
+    manager.base[EFF_SPT_BASE_MAX - 1] = &valid;
+    manager.base_num = 2;
+    EXPECT_EQ(manager.GetBaseChara(0), &model);
+    EXPECT_EQ(manager.GetBaseChara(EFF_SPT_BASE_DEF_NUM), nullptr);
+    EXPECT_EQ(manager.GetBaseChara(EFF_SPT_BASE_DEF_NUM - 1), nullptr);
+    manager.ClearBaseFromLevel(3);
+    EXPECT_EQ(manager.base[EFF_SPT_BASE_MAX - 1], nullptr);
+    EXPECT_EQ(manager.base_num, 1);
+    manager.base[0] = nullptr;
+}
+
 TEST(NativeEffectPath, RejectsInsufficientOutputAndUnterminatedDefinitionNames) {
     CEffectScriptMan      manager;
     std::array<char, 128> resource{};

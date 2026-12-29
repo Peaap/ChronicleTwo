@@ -198,12 +198,14 @@ TEST(DngStatus, MinimapClipAndSymbolsShareTheViewportAnchor) {
         EXPECT_EQ(clip[1], map.y - map.h / 2);
         EXPECT_EQ(clip[2], clip[0] + map.w - 1);
         EXPECT_EQ(clip[3], clip[1] + map.h - 1);
+        EXPECT_EQ(anchor.right_from, -INFINITY);
+        EXPECT_EQ(anchor.top_until, INFINITY);
+        EXPECT_EQ(map.x + map.w / 2, -12);
+        EXPECT_GT(map.y - map.h / 2, dc2::ui::HumanHud(1).charges.Bottom());
         if (view == dc2::ui::MiniMapView::Expanded) {
-            EXPECT_EQ(map.x, 0);
-            EXPECT_EQ(map.y, 0);
-        } else {
-            EXPECT_EQ(map.x + map.w / 2, -12);
-            EXPECT_GT(map.y - map.h / 2, dc2::ui::HumanHud(1).charges.Bottom());
+            EXPECT_EQ(map.w, 320);
+            EXPECT_EQ(map.h, 280);
+            EXPECT_LE(map.y + map.h / 2, 480);
         }
         map.DrawSymbolClose();
     }
@@ -236,6 +238,20 @@ TEST(DngStatus, RidepodGaugesFormOneHudCluster) {
     for (const auto &batch : rig.batches) {
         for (const auto &vertex : batch.vertices) {
             EXPECT_LE(vertex.y, 0);
+        }
+    }
+}
+
+TEST(DngStatus, DurabilityBadgesTrackTheirOwnGaugeDuringSlide) {
+    for (float visibility : {0.0f, 0.5f, 1.0f}) {
+        const auto board = dc2::ui::HumanHud(visibility);
+        for (int i : {1, 2}) {
+            const auto gauge = i == 1 ? board.primary : board.secondary;
+            const auto badge = board.warnings[i];
+            EXPECT_EQ(badge.Right(), gauge.x - 6);
+            EXPECT_EQ(badge.y * 2 + badge.h, gauge.y * 2 + gauge.h);
+            EXPECT_GE(badge.y, gauge.y);
+            EXPECT_LE(badge.Bottom(), gauge.Bottom());
         }
     }
 }

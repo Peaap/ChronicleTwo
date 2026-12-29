@@ -1,5 +1,7 @@
 # Headless replay timing
 
+See [Native 60 Hz verification](native60-verification.md) for fast probes, parallel smoke tests and failed-case retries.
+
 `--headless` advances the logic clock without waiting for wall time. It also advances the complete
 sound mixer from those same ticks, without opening a playback device. Voice sample levels,
 stream completion and MIDI status therefore describe the same audio position at the same game tick

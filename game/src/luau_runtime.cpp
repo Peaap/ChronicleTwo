@@ -1,3 +1,14 @@
+#include "platform/gameplay_services.hpp"
+#include "platform/gameplay_events.hpp"
+#include "platform/party_affinity.hpp"
+#include "mainloop.hpp"
+#include "savedata.hpp"
+#include "gamedata.hpp"
+#include "platform/datapacks.hpp"
+#include "campaign_save.hpp"
+#include "object/dun/spheda_attempt.hpp"
+#include "platform/gameplay_balance.hpp"
+#include "platform/aquarium_balance.hpp"
 #include "lua.h"
 #include "luacode.h"
 #include "luacodegen.h"
@@ -41,6 +52,7 @@
 #include "nd_meswin.hpp"
 #include "platform/config.hpp"
 #include "platform/event_clock.hpp"
+#include "platform/replay_timing.hpp"
 #include "platform/native_60.hpp"
 #include "platform/legacy_encoding.hpp"
 #include "platform/paths.hpp"
@@ -656,6 +668,23 @@ bool HasTagged(const luau_bindings::Signature &signature) {
     return std::ranges::any_of(signature.params, &luau_bindings::Param::tagged);
 }
 
+// Optional replay evidence. Keep native slots and pointers out of the trace.
+static void TraceCall(CRunScript *script, lua_State *lua, std::string_view name, int number, int first) {
+    auto &instances = Instances();
+    const auto it = instances.find(script);
+    if (it == instances.end()) return;
+    const auto &instance = *it->second;
+    std::string line = std::format("timing call {} {} {} {} {}", replay_timing::TraceField(),
+                                   instance.module, instance.running_no, number, name);
+    for (int i = first; i <= lua_gettop(lua); ++i) {
+        if (lua_type(lua, i) == LUA_TNUMBER)
+            line += std::format(" {:.9g}", lua_tonumberx(lua, i, nullptr));
+        else
+            line += " _";
+    }
+    std::fprintf(stderr, "%s\n", line.c_str());
+}
+
 /**
  *
  * Calls a native command with a signature's parameters, typed for a variant, returning its outputs to the script.
@@ -731,6 +760,7 @@ int CallTyped(lua_State *lua, const luau_bindings::Command &command, const luau_
         writable = std::span(&deferred_output, 1);
         factory = CaptureDeferredOutput;
     }
+    if (replay_timing::TracesScripts()) TraceCall(script, lua, command.name, command.no, 1);
     script->ext(std::span(slots).first(param_count + 1), std::span(text_sources).first(text_count), writable, factory,
                 nullptr);
     ActiveScript(lua);
@@ -764,6 +794,7 @@ int CallGeneric(lua_State *lua, int no, int first, const luau_bindings::Command 
     }
     CRunScript *script = ActiveScript(lua);
     if (script->skip_wait == 0) {
+        if (replay_timing::TracesScripts()) TraceCall(script, lua, "generic", no, first);
         script->ext(std::span(slots).first(static_cast<std::size_t>(count + 1)),
                     std::span(text_sources).first(text_count));
         ActiveScript(lua);
@@ -1032,6 +1063,125 @@ void RegisterNamespaces(lua_State *lua) {
         lua_setfield(lua, -2, "call_command");
         if (kind.space == "event") {
             lua_pushcfunction(lua, [](lua_State *vm) {
+                const int result = luaL_checkinteger(vm, 1);
+                switch (result) {
+                case 0: dc2::events::Publish({.kind = dc2::events::Kind::SphedaLoss}); break;
+                case 1: dc2::events::Publish({.kind = dc2::events::Kind::SphedaWin}); break;
+                case 2: dc2::events::Publish({.kind = dc2::events::Kind::SphedaMedal}); break;
+                // The player can return to the ball for another stroke.
+                case 3: dc2::events::Publish({.kind = dc2::events::Kind::SphedaUnfinished}); break;
+                }
+                return 0;
+            }, "record_sphida_result");
+            lua_setfield(lua, -2, "record_sphida_result");
+            lua_pushcfunction(lua, [](lua_State *vm) {
+                lua_pushinteger(vm, FinnyCrystalCount());
+                return 1;
+            }, "finny_crystal_count");
+            lua_setfield(lua, -2, "finny_crystal_count");
+            lua_pushcfunction(lua, [](lua_State *vm) {
+                const std::string_view op = luaL_checkstring(vm, 1);
+                const int id = luaL_checkinteger(vm, 2);
+                const int job = luaL_checkinteger(vm, 3);
+                auto *user = GetUserDataMan();
+                std::string result;
+                if (user && party::Enabled()) {
+                    if (op == "offer" || op == "send") {
+                        if (const auto *save = GetSaveData())
+                            party::RefreshBoard(*user, save->day, save->now_time);
+                    }
+                    if (op == "capacity") {
+                        result = party::CanDispatch(*user) ? "open" : "full";
+                    } else if (op == "model") {
+                        result = datapacks::Asset("chara/expedition.gltf") ? "chara/expedition.gltf" : "chara/p00_07a.gltf";
+                    } else if (op == "greeting") {
+                        result = std::to_string(party::CoordinatorState(*user).Next());
+                    } else if (op == "heard") {
+                        party::CoordinatorState(*user).Acknowledge(id);
+                    } else if (op == "bonus") {
+                        result = std::to_string(party::AbsPercent(user));
+                    } else if (op == "offer" && job >= 0 && job < 5) {
+                        const auto offer = party::Offers(*user)[job];
+                        if (offer != party::End) result = std::to_string(offer);
+                    } else if (op == "option") {
+                        if (const auto *reward = party::RewardAt(id, job)) result = reward->label;
+                    } else if (op == "duration" && job >= party::Gather && job < party::End) {
+                        result = std::to_string(party::jobs[job].floors);
+                    } else if (op == "job" && job >= party::Gather && job < party::End) {
+                        result = std::format("{} ({} floors)", party::jobs[job].name, party::jobs[job].floors);
+                    } else if (id > 0 && id < party::count) {
+                        auto &member = user->party_chara[id - 1];
+                        const auto role = party::Role(member);
+                        if (member.status && !party::Active(member)) {
+                            if ((op == "name" || (op == "idle" && role == party::Free)) && GetNPCName(id)) {
+                                result = GetNPCName(id);
+                            } else if (op == "send" && job >= party::Gather && job < party::End) {
+                                if (party::Dispatch(*user, id, static_cast<party::Job>(job))) {
+                                    dc2::events::Publish({.kind = dc2::events::Kind::ExpeditionSent, .companion = id, .job = job});
+                                    result = "sent";
+                                }
+                            } else if (role >= party::Gather) {
+                                const int left = member.unk_6[4];
+                                if (op == "away") result = std::to_string(left);
+                                if (op == "route") result = std::to_string(role);
+                                if (op == "status" && GetNPCName(id))
+                                    result = std::format("{} - {}", GetNPCName(id), left ? std::to_string(left) + " left" : "Ready");
+                                if (op == "collect" && !left) {
+                                    const auto *reward = party::RewardAt(role, job);
+                                    if (reward) {
+                                        if (dc2::gameplay::CollectExpedition(*user, id, job)) {
+                                            result = reward->label;
+                                        } else result = "full";
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                lua_pushstring(vm, result.c_str());
+                return 1;
+            }, "expedition");
+            lua_setfield(lua, -2, "expedition");
+            lua_pushcfunction(lua, [](lua_State *vm) {
+                auto *hole = GetSphidaPtr();
+                bool ok = hole && dc2::sphida::current_tee.Retry(*hole);
+                if (ok) dc2::events::Publish({.kind = dc2::events::Kind::SphedaRetry});
+                lua_pushboolean(vm, ok);
+                return 1;
+            }, "retry_sphida");
+            lua_setfield(lua, -2, "retry_sphida");
+            lua_pushcfunction(lua, [](lua_State *vm) {
+                lua_pushboolean(vm, dc2::sphida::CanRevisit());
+                return 1;
+            }, "can_revisit_sphida");
+            lua_setfield(lua, -2, "can_revisit_sphida");
+            lua_pushcfunction(lua, [](lua_State *vm) {
+                lua_pushboolean(vm, dc2::sphida::BeginRevisit());
+                return 1;
+            }, "begin_sphida_revisit");
+            lua_setfield(lua, -2, "begin_sphida_revisit");
+            lua_pushcfunction(lua, [](lua_State *vm) {
+                const auto *hole = GetSphidaPtr();
+                lua_pushboolean(vm, hole && !hole->omake_mode && balance::Get().guaranteed_spheda);
+                return 1;
+            }, "guaranteed_sphida_shot");
+            lua_setfield(lua, -2, "guaranteed_sphida_shot");
+            lua_pushcfunction(lua, [](lua_State *vm) {
+                auto *hole = GetSphidaPtr();
+                int shots = 0;
+                int best = 0;
+                if (hole && !hole->omake_mode && dc2::sphida::current_tee.par > 0) {
+                    if (lua_toboolean(vm, 3))
+                        shots = dc2::sphida::current_tee.par - hole->par_count;
+                    best = dc2::sphida::Best(PathsSaveRoot(), luaL_checkinteger(vm, 1),
+                                             luaL_checkinteger(vm, 2), balance::Get().guaranteed_spheda ? 0 : shots);
+                }
+                lua_pushinteger(vm, shots);
+                lua_pushinteger(vm, best);
+                return 2;
+            }, "sphida_best");
+            lua_setfield(lua, -2, "sphida_best");
+            lua_pushcfunction(lua, [](lua_State *vm) {
                 lua_pushboolean(vm, SetEventSpriteLabel(luaL_checkinteger(vm, 1), luaL_checkstring(vm, 2),
                                                         luaL_optinteger(vm, 3, -1)));
                 return 1;
@@ -1118,10 +1268,32 @@ void RegisterVmHost(lua_State *lua) {
     lua_pushcfunction(lua, VmHostUsedItem, "used_item");
     lua_setfield(lua, -2, "used_item");
     lua_pushcfunction(lua, [](lua_State *vm) {
+        lua_pushboolean(vm, campaign::CanOfferPlus());
+        return 1;
+    }, "can_offer_plus");
+    lua_setfield(lua, -2, "can_offer_plus");
+    lua_pushcfunction(lua, [](lua_State *vm) {
+        lua_pushinteger(vm, campaign::CreatePlusAfterCredits());
+        return 1;
+    }, "create_plus");
+    lua_setfield(lua, -2, "create_plus");
+    lua_pushcfunction(lua, [](lua_State *vm) {
         lua_pushnumber(vm, native60::StepFraction());
         return 1;
     }, "step_fraction");
     lua_setfield(lua, -2, "step_fraction");
+    lua_pushcfunction(lua, [](lua_State *vm) {
+        const auto gun = balance::GunFor(luaL_checkinteger(vm, 1));
+        lua_pushnumber(vm, gun.interval);
+        lua_pushinteger(vm, gun.recovery);
+        return 2;
+    }, "gun_timing");
+    lua_setfield(lua, -2, "gun_timing");
+    lua_pushcfunction(lua, [](lua_State *vm) {
+        lua_pushboolean(vm, balance::Get().preset == "Enhanced");
+        return 1;
+    }, "instant_spells");
+    lua_setfield(lua, -2, "instant_spells");
     lua_pushcfunction(lua, [](lua_State *vm) {
         const int window = luaL_checkinteger(vm, 1);
         if (!ConfigGet().dialogue_auto_advance || window < 0) {
@@ -1294,6 +1466,13 @@ void Step(CRunScript *script, Instance &instance, lua_State *co, int nargs) {
         instance.broken = true;
         ReleaseRef(instance.thread_ref);
         return;
+    }
+    if (replay_timing::TracesScripts()) {
+        const bool field = status == LUA_YIELD && lua_gettop(co) == 1 && lua_type(co, 1) == LUA_TSTRING &&
+            std::string_view(lua_tostring(co, 1)) == "dc2-next-simulation-field";
+        std::fprintf(stderr, "timing resume %d %s %d %s\n", replay_timing::TraceField(),
+                     instance.module.c_str(), instance.running_no, status == LUA_YIELD ? (field ? "field" : "plain")
+                     : (status == LUA_OK ? "complete" : "interrupt"));
     }
     if (status == LUA_YIELD) {
         instance.waiting_for_field = lua_gettop(co) == 1 && lua_type(co, 1) == LUA_TSTRING &&

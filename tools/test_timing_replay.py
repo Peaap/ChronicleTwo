@@ -1,9 +1,52 @@
 import unittest
+from unittest.mock import Mock
 
-from timing_replay import check_weapon_combat, compare_combat, compare_markers, compare_opening, paired
+from campaign_timing import input_schedule
+
+from timing_replay import parse_trace, failed_cases, script_summary, check_weapon_combat, compare_combat, compare_markers, compare_opening, paired
 
 
 class TimingReplayTests(unittest.TestCase):
+    def test_cut_after_unterminated_game_log(self):
+        log = Mock()
+        log.read_text.return_value = "Retiming cut 2682 eye\ntiming cut 2682 target\n"
+        self.assertEqual(parse_trace(log)["cut"], [(2682, "eye"), (2682, "target")])
+
+    def test_story_input_deadlines(self):
+        self.assertTrue(input_schedule(150).startswith("80 cross\n85\n130 circle\n"))
+        for tick in (1, 2):
+            lines = input_schedule(150, tick).splitlines()
+            self.assertEqual([int(row.split()[0]) + tick for row in lines], [80, 85, 130, 135])
+
+    def test_repeat_only_failed_cases(self):
+        self.assertEqual(failed_cases({"combat": {"errors": []}, "charge": {"errors": ["miss"]}}), ["charge"])
+        self.assertEqual(failed_cases({"opening": {"errors": []}}), [])
+        for bad in ({}, {"combat": {}}, {"unknown": {"errors": []}}):
+            with self.assertRaises(ValueError):
+                failed_cases(bad)
+
+    def test_script_trace_separates_requests_from_confirmed_hits(self):
+        report = script_summary({
+            "call": [(0, "mainchr/max", "100", "5", "fire_shot"),
+                     (1, "mainchr/max", "100", "5", "fire_shot")],
+            "resume": [(0, "mainchr/max", "100", "field")],
+            "hit": [(7, "3", "6", "31")],
+        })
+        self.assertEqual(report["modules"]["mainchr/max"]["calls"]["fire_shot"], 2)
+        self.assertEqual(report["confirmed_hit_fields"], [7])
+
+    def test_phase_difference_keeps_strict_camera_count(self):
+        def pose(field, x):
+            return field, "4", "0", str(x), "0", "0", "0", "0", "0"
+
+        original = [pose(field, field) for field in range(0, 210, 2)]
+        native = [pose(field, field+1) for field in range(210)]
+        errors = []
+        report = compare_opening({"camera": original, "cue": [(0, "event", "500")]},
+                                 {"camera": native, "cue": [(0, "event", "500")]}, errors)
+        self.assertEqual(report["camera_mismatches"], 105)
+        self.assertEqual(report["outside_one_field"], 1)
+
     def test_matches_by_simulation_field_instead_of_row_index(self):
         self.assertEqual(
             paired([(0, "a"), (2, "b")], [(0, "c"), (1, "d"), (2, "e")]),

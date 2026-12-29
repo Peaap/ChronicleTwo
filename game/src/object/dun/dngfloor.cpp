@@ -1,4 +1,5 @@
 // clang-format off
+#include "object/dun/spheda_attempt.hpp"
 #include "platform/native_config.hpp"
 // clang-format on
 
@@ -8,6 +9,7 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include "platform/replay_timing.hpp"
 #include <cstdlib>
 #include <cstring>
 #include <limits>
@@ -456,6 +458,8 @@ int CDngFloorManager::IsGeoStone(int floor_id) {
 }
 
 int CDngFloorManager::GetSphedaPrize(int floor_id, int index, int *prize, int *count) {
+    if (replay_timing::Scenario().starts_with("spheda"))
+        std::fprintf(stderr, "timing spheda-prize %d %d\n", replay_timing::Elapsed(), index);
     DNGMAP_ROOM_INFO *info = GetDngMapFloorInfo(floor_id);
 
     if (info == nullptr) {
@@ -552,6 +556,7 @@ int CDngFloorManager::IsSealFloor(int floor_id) {
 }
 
 int CDngFloorManager::IsClearMostFastDestroy() {
+    if (dc2::sphida::revisiting) return DNGMAP_FAST_DESTROY_NONE;
     DNG_BATTLE_AREA  *scene = menu_GetBattleAreaScene();
     CSaveData        *save = GetSaveData();
     CSaveDataDungeon *dungeon = &save->save_dungeon;
@@ -587,6 +592,7 @@ int CDngFloorManager::IsClearMostFastDestroy() {
 }
 
 int CDngFloorManager::IsClearPractice(int difficulty) {
+    if (dc2::sphida::revisiting) return DNGMAP_PRACTICE_NONE;
     CSaveDataDungeon *dungeon = menu_GetSaveDataDungeon();
     DNG_BATTLE_AREA  *scene = menu_GetBattleAreaScene();
     int               floor = dungeon->floor_id[dungeon->stage_id];

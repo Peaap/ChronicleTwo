@@ -131,6 +131,16 @@ function palm_brinks_shop_house.hide_house_owner()
 	event.set_character_active(0, 24)
 end
 
+-- Steve needs one setup frame. The replacement script queues its first
+-- camera sample for the following update, which supplies the last field.
+function palm_brinks_shop_house.wait_for_corridor_load(site: number)
+	local remaining = 2 - vm.step_fraction()
+	while remaining > 0 do
+		vm.wait_field(site)
+		remaining -= vm.step_fraction()
+	end
+end
+
 --- Initializes the event and removes the memo pickup once the player owns the memo item.
 function palm_brinks_shop_house.initialize_event_hiding_memo()
 	local memo_count: s32 = 0

@@ -6,6 +6,22 @@ The port runs the retail main loop on the shared renderer and mixer, reading ext
 
 The PC controls include keyboard menu navigation, mouse menus and item drag/drop, town, dungeon and Georama mouse camera control, optional wheel zoom, a PC settings page, JSON save files and Georama towns without a part limit. The message font draws the game's own letters as outlines at any resolution. Presentation can interpolate between logic frames independently of the display rate. Ordinary boots leave debug controls disabled; `game.debug_mode=true` or `--jump` enables them explicitly.
 
+## Auto-fishing
+
+Equip a rod and bait or a lure, stand facing fishable water and click the left
+stick (L3, keyboard V by default). Press it again for manual control. The assist
+casts, sets the hook on a bite, reels according to tension and advances catch
+messages. After consuming bait it equips one more of the same kind from the
+main bag. It stops when that bait runs out, storage needs attention or the cast
+needs repositioning. It never switches bait types or replaces a lost lure.
+Each new fishing session starts in manual mode.
+
+In Launcher > Gameplay, Fast Fishing speeds up automatic fishing only. It
+accelerates bait waits and lure charging, runs two fight steps per tick and
+shortens the catch display. Manual fishing retains its normal timing. The
+Custom preset allows up to 10× fishing points for both modes. The separate
+lure multiplier stacks with that setting.
+
 ## Game menu layouts in the Windows-native build
 
 The executable reads `ui/game-menus.json` beside the game. To keep a separate layout mod across builds, set `DC2_MENU_LAYOUT` to the absolute path of your JSON file before launch. The game reads the file on first menu use. Restart to pick up edits.
@@ -23,7 +39,7 @@ This example moves the Item bag sixty menu units to the left. Widgets omitted fr
 }
 ```
 
-The shipped file lists the supported screen and widget IDs. Each screen describes a Yoga tree. Use `direction` (`row` or `column`), `children`, `gap`, `padding`, `marginTop`, `width`, `height`, and `grow` to arrange widgets in flow. Use `left`, `right`, `top`, or `bottom` for absolute placement inside a parent. A child can specify `screen` to place a related panel in the same tree, as the stock Item layout does with Equipment. Sizes reserve space in the layout. The native widgets draw their original artwork and slot grids at the calculated origins. Coordinates use the original page's logical units before display scaling. Invalid files produce a diagnostic and the game can start with its built-in positions.
+The shipped file lists the supported screen and widget IDs. Each screen describes a Yoga tree. Use `direction` (`row` or `column`), `children`, `gap`, `padding`, `marginTop`, `width`, `height`, and `grow` to arrange widgets in flow. Use `left`, `right`, `top`, or `bottom` for absolute placement inside a parent. A child can specify `screen` to place a related panel in the same tree, as the stock Item layout does with Equipment. Sizes reserve space in the layout. The Item list and equipment slots use the calculated bounds for drawing and mouse selection. Up and down move through visible items in the current sort order. To move between equipment and the bag, press toward the other panel. Reversing the panels in JSON also reverses that direction. Shared item pickers navigate occupied slots in list order. Coordinates use the original page's logical units before display scaling. Invalid files produce a diagnostic and the game can start with its built-in positions.
 
 The Windows-native build uses one continuous background painting for the main/Item frame, Character, Make, Options and Help. `ui/menu-backdrop.json` gives the source rectangle for each view in pixels of `ui/menu-backdrop.png`. Options and Help use the same part of the painting. The transparent circles reveal the scene or portraits behind the page. [Original menu artwork and alignment reference](https://github.com/TheMoonPeople/ChronicleTwo/issues/227).
 
@@ -229,6 +245,10 @@ the row does not query the disk. Loading always rereads and checks the complete
 file before changing game state. Files over 64 MiB are refused before they are
 parsed. Files are never removed automatically; unrelated names and temporary files
 are not rows.
+
+The Save and Load menus reserve the first row for **Autosave**. It shows **Empty**
+until a save exists. Load can open it, while Save starts on a manual slot and
+protects the automatic row against overwrites. Manual file numbers stay the same.
 
 The autosave is `<save root>/saves/autosave.json`, the same document as a numbered
 save, and never written by the save screen. It is written as a town save
@@ -729,6 +749,40 @@ Three PC SETTINGS > Game settings retune Monica's monster transformations. Each 
 
 Monica's defence starts at 8 and rises by 4 with each Witch Parfait, up to 128. The badge that adds a quarter to a transformation's attack and defence applies after these rules. Absorption and shared absorption apply at once; stats are read when Monica transforms, so they apply from the next transformation. Turning a setting off never changes a saved badge's level.
 
+### Gameplay action bindings
+
+In PC Settings, open **Keyboard** or **Gamepad**. In the Windows launcher, open
+**Controls → Gameplay only**. Both editors use the same profile. Close the game
+before editing in the launcher.
+
+| When active | Actions |
+| --- | --- |
+| Dungeon | Attack, Charged attack, Ranged attack, Guard, Lock on, Dungeon map, Ridepod |
+| Town | Town interact |
+| Both | Use item / key, Swap character, First person, Open menu |
+
+**Charged attack** defaults to **Hold Attack** independently for keyboard/mouse
+and gamepad. Assign a separate input to start Max or Monica's melee charge
+without a normal swing. Hold until ready and release to strike. On that device
+holding Attack alone will no longer charge. Clearing Charged attack disables
+charging on that device. Resetting it restores Hold Attack. Choose a free input
+or reassign the previous action first, since a dedicated charge has no spare
+button to give a displaced action. Gunfire and catching still use Attack.
+
+Auto follows the indicated base control, including the Japanese confirm/cancel
+layout. Assigning Attack to the right shoulder leaves menu Confirm alone.
+During field control a displaced button with no other binding takes the
+previous input. Assigning the same input to two explicit actions in overlapping
+contexts clears it from the older assignment. Movement axes and host shortcuts
+remain independent, so avoid assigning their keys to combat actions.
+
+In game, confirm a row to capture input or use Square to restore Auto. During
+gamepad capture Esc clears the binding. During keyboard capture Esc cancels.
+In the launcher use Default for gamepad or Delete during key capture to reset.
+The overrides live under input.bindings and input.gamepad_bindings with
+field_ names. An empty array disables an action and removing it restores Auto.
+Existing profiles need no migration.
+
 ### Controller bindings
 
 The controller has a set of bindings apart from the keyboard's, `input.gamepad_bindings`, which the **Gamepad** page
@@ -748,8 +802,10 @@ controller follows the one set. The sticks stay the sticks.
 }
 ```
 
-On the Gamepad page, confirm on an action and press the button or trigger to give it; Escape, a right click,
-**Cancel capture** or five seconds without a press cancels, since every pad button can be bound. A pad button
+On the Gamepad page, confirm an action and press a controller button or trigger to bind it.
+Press Escape during capture to clear that action's gamepad buttons. Right-click, select **Cancel capture**
+or wait five seconds to cancel. In the launcher's Controls tab, open a gamepad dropdown and press
+Escape or choose **Unbound**. Choose **Default** to restore it. A pad button
 another pad button's action has moves over, and that action takes the buttons this one had, so the two swap. The
 port's own actions (quick loadout, FPS, debug menu, gyro hold) share buttons with the pad's: the button presses both.
 Square or **Restore binding** restores the action's default the same way. Button names follow the glyph style,
@@ -867,7 +923,7 @@ Continue, a file-row click and its confirmation using a copied flat-save fixture
 `title-mouse-newgame.input` clicks New Game and reaches costume selection.
 File-list clicks wait through the retail cursor-settling delay before confirming.
 
-Shops support hovering and clicking the goods list and bag grid. The wheel acts
+Shops support hovering and clicking the goods list and bag list. The wheel acts
 on the pane under the pointer: a goods list or bag longer than its window scrolls
 one row a notch with the retail eased scroll, stopping at its ends, and the cursor
 takes the entry that settles under the pointer, or stays in view; a list that
@@ -1084,12 +1140,19 @@ Photo aiming, fishing, Ridepod, menus and scripted control keep their own contro
 
 ### Item menu mouse
 
-The town and dungeon main menu's Item page accepts the mouse. Move over a grid
-cell, an active-item slot, an equipped weapon or the model on the left to move the
-retail selection there. Mouse1 opens the selected item's command list; move over
-a command and click to confirm it. Mouse2 backs out like Circle. The command
-window stays attached to the item, using the game's own placement and disabled
-commands.
+Item uses a sortable, filterable list. Mouse1 opens a row's commands on
+release. Mouse2 backs out. Moving the pointer over equipment or a character
+selects that target.
+
+Shop sales, Make ingredients, Cedric repairs and Finny Frenzy registration use
+ten visible rows. Up and Down move through the list. Left and Right retain the
+screen's panel navigation. Use Item and Select Fish display five rows and use
+Left and Right to page. The wheel scrolls vertically. Each list maps the visible
+row back to the original storage slot, so browsing leaves the bag order intact.
+
+Edit the `picker_list` section in `game/assets/ui/game-menus.json` to position
+the lists relative to their forms. Drawing and hit testing share the same
+bounds. The `popup` entry is shared by Use Item and Select Fish.
 
 Quantity prompts accept the wheel or clicks on their arrows; click the number
 to continue. Yes/No choices and build-up choices can be selected and confirmed
@@ -1097,14 +1160,10 @@ with the mouse. Weapon and fishing-rod stat rows and Ridepod equipment cells acc
 pointer selection. Informational item popups retain their retail confirm/cancel
 flow.
 
-Press Mouse1 on a bag item or an active item, move at least four logical units,
-then release over a cell or active slot to move or swap it. The held icon rides
-the mouse. A short click opens commands on release. Swapped items return to the
-original slot through the retail return animation. Dropping outside a target or
-pressing Mouse2 returns the held item; it does not discard it. Equipment, use,
-stack limits and refusal checks remain the game's own. Wheel notches over the
-grid scroll one row each, stopping at the bag's ends, with the board's retail
-eased scroll; the cell that settles under the pointer is selected.
+Drag a bag or active item onto a row, character or equipment slot.
+The drag preview leaves the source intact until release. Dropping outside a
+target cancels the drag. The game checks equipment compatibility, stack
+limits and item use.
 
 The panel left of the bag follows its page: the character model on Max's and
 Monica's pages, the turning weapon or fishing rod on a Status page, the Ridepod,
@@ -1132,15 +1191,18 @@ the page must be released before clicking, and a held button cannot become a
 gameplay press when leaving it. Losing window focus cancels the mouse gesture
 without dropping an item. Other inventory submenus retain their existing controls.
 
-`tools/input/item-menu-mouse.input` replays grid hover and commands at 1280x720
-with `--jump town:10 --fast-load`. Capture frame 700 with
-`--screenshot-display 1` to inspect the opened command list.
-The same replay clicks Status by frame 800 and backs out with Mouse2.
-`item-menu-mouse-drag.input` covers held-item rendering (660), grid swaps (800),
-active-slot placement (1100), active-slot moves (1300), and return after a drop
-outside the menu (1550). `item-menu-mouse-dungeon.input` reaches the dungeon's
-Item page and opens Bread's commands by frame 2850. These two scripts also use
-1280x720; scale `mouse:dx,dy` counts with the window dimensions for other sizes.
+Use `tools/input/item-yoga-equip.input` for a bag-to-equipment drag at
+960×540 and `tools/input/shop-yoga.input` for a shop sale. Both scripts list
+the native 60 Hz replay settings in their headers. The older grid-coordinate
+scripts do not target the new rows.
+
+Run `python tools/pc-build/test_inventory_pickers.py <exe> <data>` to check
+mouse and controller selection at 960×540. Each run creates a fresh directory
+with input recordings, logs, captures and isolated saves. The race scenarios
+start at the chooser with two fish in nonadjacent aquarium slots, bypassing
+the desk and save browser. The Underground Channel scenario puts both keys
+beside each other at a generated cyan gate. The Key Handle must leave that
+gate closed. The Back Room Key must enter a room with three guards.
 
 A weapon's Build Up list takes the mouse too. Hovering a target's name board,
 or the gap before it where the retail hand points, selects that target and

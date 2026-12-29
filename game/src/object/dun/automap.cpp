@@ -1,5 +1,7 @@
+#include "dungeon_lab.hpp"
 #include "platform/event_clock.hpp"
 #include "object/dun/minimap_layout.hpp"
+#include "object/dun/floor_snapshot.hpp"
 #include "object/dun/dng_hud_layout.hpp"
 #include "ui/hud_anchor.hpp"
 // clang-format off
@@ -32,6 +34,7 @@
 #include "mapparts.hpp"
 #include "mg_math.hpp"
 #include "mg_memory.hpp"
+#include "texture_color.hpp"
 #include "mglib.hpp"
 #include "savedatadungeon.hpp"
 #include "scenesnd.hpp"
@@ -1519,11 +1522,25 @@ void CAutoMapGen::SetPartsIndex() {
     }
 }
 
+// Stack 2 can only be cleared at floor setup. Later stacks own live scene data.
+static mgCMemory *sidePlacement = nullptr;
+
+void BindDungeonAreaParts() {
+    constexpr int words = 512 * 1024;
+    static auto storage = std::make_unique<u_long128[]>(words);
+    static mgCMemory placement;
+    placement.stReset();
+    placement.stSetBuffer(storage.get(), words);
+    sidePlacement = &placement;
+    AutoMapGen.IndexToPartsPlace();
+    sidePlacement = nullptr;
+}
+
 void CAutoMapGen::SetDummyMountain() {
     CMap *map = DngMainScene->GetMap(0);
 
     if (map != nullptr) {
-        mgCMemory *stack = DngMainScene->GetStack(2);
+        mgCMemory *stack = sidePlacement ? sidePlacement : DngMainScene->GetStack(2);
         float      pos[4] = {0.0f, 0.0f, 0.0f, 1.0f};
         float      scale[4] = {1.0f, 1.0f, 1.0f, 1.0f};
         map->PlaceParts("o00", pos, pos, scale, stack);
@@ -1644,7 +1661,7 @@ void CAutoMapGen::SetDummyTree() {
         }
     }
 
-    mgCMemory *stack = DngMainScene->GetStack(2);
+    mgCMemory *stack = sidePlacement ? sidePlacement : DngMainScene->GetStack(2);
     if (stack == nullptr) {
         return;
     }
@@ -1711,6 +1728,8 @@ void CAutoMapGen::SearchHealingPoint(CMap *map) {
 }
 
 void CAutoMapGen::IndexToPartsPlace() {
+    // Generate the second layout without disturbing the live map's placement arena.
+    if (dc2::floor::BuildingBackArea()) return;
     auto *grid = GridCells().data();
     if (grid == nullptr) {
         return;
@@ -1724,9 +1743,12 @@ void CAutoMapGen::IndexToPartsPlace() {
         return;
     }
 
-    DngMainScene->ClearStack(2);
-    DngMainScene->AssignStack(2);
-    mgCMemory *stack = DngMainScene->GetStack(2);
+    if (!sidePlacement) {
+        dc2::floor::InstallBackExit();
+        DngMainScene->ClearStack(2);
+        DngMainScene->AssignStack(2);
+    }
+    mgCMemory *stack = sidePlacement ? sidePlacement : DngMainScene->GetStack(2);
 
     if (stack == nullptr) {
         return;
@@ -1835,7 +1857,7 @@ void CAutoMapGen::SetHealingPointIndex() {
     int x = {};
     int pick = {};
 
-    if (iRand(100) < 51) {
+    if (dungeon_lab::active || iRand(100) < 51) {
         for (y = 0; y < grid_h; y++) {
             for (x = 0; x < grid_w; x++) {
                 if (count >= 64) {
@@ -1862,6 +1884,18 @@ void CAutoMapGen::SetHealingPointIndex() {
                 next = parts - (AUTOMAP_PARTS_ROOM_ALT + 4) + AUTOMAP_PARTS_HEALING;
             }
 
+            // Some ocean layouts have no room56..59. Keep the walkable tile
+            // and let the lab place its healing effect on a flat position.
+            if (dungeon_lab::active) {
+                auto *map = DngMainScene->GetMap(0);
+                auto *tile = map ? map->GetParts(PartsInfoData[next].name) : nullptr;
+                if (!tile || !tile->func_point_mngr.Search("kaifuku")) {
+                    std::fprintf(stderr, "lab missing healing tile %s, keeping %s at %d,%d\n",
+                                 PartsInfoData[next].name, PartsInfoData[parts].name,
+                                 candidates[pick] % grid_w, candidates[pick] / grid_w);
+                    return;
+                }
+            }
             grid[candidates[pick]].parts_no = next;
         }
     }
@@ -1978,7 +2012,8 @@ void CAutoMapGen::RandomMapMainProc() {
     RoomLink(0, 1);
 
     rooms = 2;
-    goal = iRand(3) + 4;
+    const bool back = dc2::floor::BackFloor() || dc2::floor::BuildingBackArea();
+    goal = (back || dungeon_lab::active) ? 3 : iRand(3) + 4;
     round = 0;
 
     while (rooms < goal) {
@@ -2038,13 +2073,15 @@ void CAutoMapGen::RandomMapMainProc() {
         SetInOutPartsIndex(4);
     }
 
-    CreatDoorRoom();
+    // The cache has no campaign door key or onward route.
+    if (back || dungeon_lab::active) door_room = -1;
+    else CreatDoorRoom();
 
-    if (!(gen_flag & AUTOMAP_GEN_NO_HEALING)) {
+    if (!back && (dungeon_lab::active || !(gen_flag & AUTOMAP_GEN_NO_HEALING))) {
         SetHealingPointIndex();
     }
 
-    exits = manager->GetDngMapNextRoot(floor_id);
+    exits = back ? 0 : manager->GetDngMapNextRoot(floor_id);
 
     if (exits & 1) {
         SetInOutPartsIndex(8);
@@ -2123,6 +2160,7 @@ void CAutoMapGen::Build() {
             preset_no = iRand(10);
         }
 
+        preset_no = dc2::floor::BackPreset(preset_no, floor_no, int(RoomInfoView().size()));
         if (preset_no < 0 || static_cast<std::size_t>(preset_no) >= RoomInfoView().size()) {
             minimap_enable = false;
             navi_enable = false;
@@ -2523,6 +2561,7 @@ void CAutoMapGen::UpdateNaviMap(float *pos, int depth) {
 #include "gfx/gfx.hpp"
 #include "maintex.hpp"
 #include "mg_memory.hpp"
+#include "texture_color.hpp"
 #include "mglib.hpp"
 #include "scenesnd.hpp"
 #include "test_hooks.hpp"
@@ -2560,8 +2599,8 @@ void dc2::ui::PlaceMiniMap(CMiniMapSymbol &map, MiniMapView view) {
     const int side = view == MiniMapView::Spheda ? 144 : 112;
     // Reserve the top-right weapon stack even while it slides, so the map stays put.
     const int top = PlaceHuman(8, 8).charges.Bottom() + 6;
-    const Rect bounds = expanded ? AtViewportAnchor({320, 280}, Anchor::Center)
-                                 : AtViewportAnchor({side, side}, Anchor::TopRight, -12, top);
+    const Size size = expanded ? Size{320, 280} : Size{side, side};
+    const Rect bounds = AtViewportAnchor(size, Anchor::TopRight, -12, top);
     map.large = expanded;
     map.x = bounds.x + bounds.w / 2;
     map.y = bounds.y + bounds.h / 2;
@@ -2571,8 +2610,8 @@ void dc2::ui::PlaceMiniMap(CMiniMapSymbol &map, MiniMapView view) {
 
 namespace {
 
-constexpr gfx::UiAnchor MiniMapAnchor(bool expanded) {
-    return dc2::ui::HudAnchor(expanded ? dc2::ui::Anchor::Center : dc2::ui::Anchor::TopRight, true);
+constexpr gfx::UiAnchor MiniMapAnchor() {
+    return dc2::ui::HudAnchor(dc2::ui::Anchor::TopRight, true);
 }
 
 /**
@@ -2699,6 +2738,10 @@ void CMiniMapSymbol::SetMapInfo(dc2::scene::MapView new_map, dc2::memory::ArenaB
         return;
     }
     texture = mgTexManager.GetTexture("minimap1", -1);
+    if (texture && !mgTexManager.GetTexture("minimap_exit_cyan", texture->block)) {
+        char name[] = "minimap_exit_cyan";
+        MgTextureCreateColorVariant(texture, name, MgTextureColorMode::CyanExit);
+    }
     if (BattleAreaScene == nullptr) {
         return;
     }
@@ -2740,7 +2783,7 @@ void CMiniMapSymbol::DrawSymbolOpen() {
     prim.Texture(TEX_SystenFrame);
     prim.SetLocalScissor(x - w / 2, y - h / 2, w, h);
     // Symbols other objects draw between Open and Close are part of the map, so they stay anchored with it.
-    gfx::SetUiAnchor(MiniMapAnchor(large != 0));
+    gfx::SetUiAnchor(MiniMapAnchor());
 }
 
 void CMiniMapSymbol::DrawSymbolClose() {
@@ -2750,7 +2793,7 @@ void CMiniMapSymbol::DrawSymbolClose() {
 }
 
 void CMiniMapSymbol::DrawSymbol_Chara(CCharacter2 *chara) {
-    gfx::UiAnchorScope anchor(MiniMapAnchor(large != 0));
+    gfx::UiAnchorScope anchor(MiniMapAnchor());
 
     float pos[4];
     float rot[4];
@@ -2805,7 +2848,7 @@ void CMiniMapSymbol::Draw(float *pos) {
         return;
     }
 
-    gfx::UiAnchorScope anchor(MiniMapAnchor(large != 0));
+    gfx::UiAnchorScope anchor(MiniMapAnchor());
 
     if (pos == nullptr || BattleAreaScene == nullptr ||
         !std::isfinite(cell_w) || !std::isfinite(cell_d) || cell_w <= 0.0f || cell_d <= 0.0f) {
@@ -2883,7 +2926,11 @@ void CMiniMapSymbol::Draw(float *pos) {
                 parts++;
                 continue;
             }
+            auto *variant = texture && dc2::floor::IsBackExit(parts)
+                ? mgTexManager.GetTexture("minimap_exit_cyan", texture->block) : nullptr;
+            if (variant) sprite.Texture(variant);
             DrawMinimapRect(sprite, *rect_x, *rect_y, 16, 16, tile_u, tile_v, 16, 16);
+            if (variant) sprite.Texture(texture);
         }
 
         parts++;
@@ -2914,6 +2961,7 @@ bool CAutoMapGen::SetupRoomInfo(std::string_view path) {
     if (const auto seed = GameSeed()) {
         srand(*seed);
     }
+    dc2::floor::OnRoomSetup();
     if (presets->cell_size) {
         cell_w = presets->cell_size->first;
         cell_d = presets->cell_size->second;

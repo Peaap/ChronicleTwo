@@ -19,12 +19,12 @@
 namespace dc2::ui {
 namespace {
 using Json = nlohmann::json;
-using Nodes = std::map<std::string, MenuTranslation, std::less<>>;
+using Nodes = std::map<std::string, Rect, std::less<>>;
 using Screens = std::map<std::string, Nodes, std::less<>>;
 
 struct LayoutState {
     Json    document;
-    Screens offsets;
+    Screens bounds, offsets;
     int     width{}, height{};
     bool    loaded{};
 };
@@ -132,7 +132,9 @@ Screens Resolve(const Json &doc, int width, int height) {
                 x += YGNodeLayoutGetLeft(n);
                 y += YGNodeLayoutGetTop(n);
             }
-            const MenuTranslation pos{static_cast<int>(std::round(x)), static_cast<int>(std::round(y))};
+            const Rect pos{static_cast<int>(std::round(x)), static_cast<int>(std::round(y)),
+                           static_cast<int>(std::round(YGNodeLayoutGetWidth(node))),
+                           static_cast<int>(std::round(YGNodeLayoutGetHeight(node)))};
             if (!result[owner].emplace(id, pos).second) {
                 throw std::runtime_error("duplicate widget " + owner + "." + id);
             }
@@ -144,9 +146,12 @@ Screens Resolve(const Json &doc, int width, int height) {
 void Update(const Json &doc, int width, int height) {
     // These are the original origins in the drawing/input code. Shipping a
     // different JSON layout must never redefine this coordinate system.
-    static const Screens origins{
-        {"item",           {{"bag", {226, 24}}}                                             },
-        {"equipment",      {{"panel", {}}, {"preview", {}}}                                 },
+    using Origins = std::map<std::string, std::map<std::string, MenuTranslation, std::less<>>, std::less<>>;
+    static const Origins origins{
+        {"item",           {{"bag", {226, 24}}, {"question", {}}, {"questionTitle", {}}, {"questionItem", {}},
+                            {"quantity", {}}, {"accept", {}}, {"decline", {}}, {"commands", {}}, {"commandTitle", {}}, {"commandHelp", {}}, {"inventory", {}}, {"summary", {}}, {"sort", {}},
+                            {"categories", {}}, {"entries", {}}, {"controls", {}}, {"back", {}}}                                             },
+        {"equipment",      {{"panel", {}}, {"preview", {}}, {"quick", {}}, {"weapons", {}}, {"ridepod", {}}}                                 },
         {"title",          {{"buttons", {}}}                                                },
         {"weapon_planner", {{"panel", {34, 46}}}                                            },
         {"shop",           {{"goods", {8, 90}}, {"quantity", {120, 90}}, {"name", {16, 18}}}},
@@ -156,6 +161,7 @@ void Update(const Json &doc, int width, int height) {
         {"options",        {{"list", {86, 116}}}                                            },
         {"character",      {{"portraits", {}}}                                              },
         {"name_entry",     {{"keyboard", {16, 166}}, {"name", {256, 86}}}                   },
+        {"picker_list",    {{"entries", {}}, {"popup", {}}, {"make", {}}, {"shop", {}}, {"repair", {}}, {"fish", {}}}},
         {"item_picker",    {{"panel", {120, 150}}}                                          },
         {"save",           {{"files", {20, 164}}}                                           },
         {"aquarium",       {{"title", {10, 6}}, {"fish_stats", {174, 2}}}                   },
@@ -165,7 +171,8 @@ void Update(const Json &doc, int width, int height) {
         {"scoop",          {{"list", {60, 54}}}                                             },
         {"pause",          {{"rows", {50, 40}}, {"desktop_rows", {36, 338}}}                },
     };
-    auto offsets = Resolve(doc, width, height);
+    auto bounds = Resolve(doc, width, height);
+    auto offsets = bounds;
     for (auto &[screen, widgets] : offsets) {
         for (auto &[widget, pos] : widgets) {
             const auto group = origins.find(screen);
@@ -178,6 +185,7 @@ void Update(const Json &doc, int width, int height) {
         }
     }
     auto& state = CurrentLayout();
+    state.bounds = std::move(bounds);
     state.offsets = std::move(offsets);
     state.width = width;
     state.height = height;
@@ -201,7 +209,7 @@ bool LoadMenuLayout(const std::filesystem::path &path) {
 
 void ResetMenuLayout() { CurrentLayout() = {}; }
 
-MenuTranslation MenuOffset(std::string_view screen, std::string_view widget) {
+static Rect Lookup(std::string_view screen, std::string_view widget, bool absolute) {
     auto& state = CurrentLayout();
     if (!state.loaded) {
         const char *file = std::getenv("DC2_MENU_LAYOUT");
@@ -218,16 +226,27 @@ MenuTranslation MenuOffset(std::string_view screen, std::string_view widget) {
     if (width != state.width || height != state.height) {
         Update(state.document, width, height);
     }
-    auto group = state.offsets.find(screen);
-    if (group == state.offsets.end()) {
+    const auto &screens = absolute ? state.bounds : state.offsets;
+    auto group = screens.find(screen);
+    if (group == screens.end()) {
         return {};
     }
     auto location = group->second.find(widget);
-    return location == group->second.end() ? MenuTranslation{} : location->second;
+    return location == group->second.end() ? Rect{} : location->second;
+}
+
+Rect MenuBounds(std::string_view screen, std::string_view widget) {
+    return Lookup(screen, widget, true);
+}
+
+MenuTranslation MenuOffset(std::string_view screen, std::string_view widget) {
+    const auto r = Lookup(screen, widget, false);
+    return {r.x, r.y};
 }
 } // namespace dc2::ui
 #else
 namespace dc2::ui {
+Rect MenuBounds(std::string_view, std::string_view) { return {}; }
 MenuTranslation MenuOffset(std::string_view, std::string_view) { return {}; }
 
 bool LoadMenuLayout(const std::filesystem::path &) { return false; }

@@ -1,3 +1,6 @@
+#include "platform/content_registry.hpp"
+#include "platform/runtime_ownership.hpp"
+#include "dungeon_lab.hpp"
 #include "platform/native_60.hpp"
 #include "platform/replay_timing.hpp"
 #include "common.h"
@@ -1391,6 +1394,12 @@ ClsMes PauseMes;
 #include "quick_loadout.hpp"
 #include "render/renderer.hpp"
 #include "save_slots.hpp"
+#include "campaign_save.hpp"
+#include "object/dun/floor_snapshot.hpp"
+#include "object/world/world_session.hpp"
+#include "platform/gameplay_events.hpp"
+#include "platform/discord_presence.hpp"
+#include "platform/legacy_encoding.hpp"
 #include "savedata.hpp"
 #include "scene.hpp"
 #include "scenesnd.hpp"
@@ -1408,43 +1417,100 @@ bool PortFirstFloorHalfStep = false;
 
 namespace {
 
-std::optional<std::pair<int, int>> autosaved_floor;
-std::optional<int>                 autosaved_map;
+dc2::world::Arrivals &Arrivals() {
+    return dc2::world::Session().arrivals;
+}
+
+void UpdatePresence(int loop) {
+    if (!discord_presence::Due()) return;
+    auto *save = GetSaveData();
+    if (!save || (loop != LOOP_EDIT && loop != LOOP_DUNGEON)) {
+        discord_presence::Update(loop == LOOP_TITLE ? "Title screen" : "In the menus", "Dark Chronicle");
+        return;
+    }
+    const int actor = save->user_data.active_chr_no;
+    std::string state = actor == USER_CHARA_MONICA ? "Playing as Monica" :
+                        actor == USER_CHARA_ROBO ? "Piloting the Ridepod" : "Playing as Max";
+    static_assert(USER_CHARA_MAX == 0 && USER_CHARA_MONICA == 1 && USER_CHARA_ROBO == 2);
+    std::string location;
+    std::string details = "Exploring town";
+    if (loop == LOOP_DUNGEON) {
+        const auto &d = save->save_dungeon;
+        const int id = d.stage_id;
+        location = discord_presence::DungeonArt(id);
+        details = discord_presence::Dungeon(id, id >= 0 && id < SAVE_DUNGEON_NUM ? d.floor_id[id] : 0,
+                                            dc2::floor::BackFloor());
+    } else if (auto *scene = GetMainScene()) {
+        // Match the pause menu's submap selection, including Palm Brinks interiors.
+        int map = scene->GetNowMapNo();
+        if (map == 10 && scene->now_sub_map_no >= 0) map = scene->now_sub_map_no;
+        location = discord_presence::MapArt(map, GetMapAreaNo(map));
+        if (auto *title = GetMapTitle(map); title && *title) {
+            auto name = legacy_encoding::ReadableText(title);
+            if (name && name->size() >= 2 && name->size() <= 128) details = *name;
+        }
+        if (IsEditMode()) state = "Building in Georama";
+    }
+    if (SubGameRunning()) {
+        if (GetSubGameNo() == SUBGAME_FISHING) state = "Fishing";
+        if (GetSubGameNo() == SUBGAME_GYORACE) state = "Finny Frenzy";
+    }
+    discord_presence::Update(details, state, location, actor);
+}
 
 bool AutosaveEnabled() {
     return PortAutosave && ConfigGet().autosave && PortCaptureMode == CAPTURE_OFF;
 }
 
-void WriteAutosave(int program_loop_no, AutosaveSpawn *spawn = nullptr) {
+void ExitTrackedFloor() {
+    const auto previous = Arrivals().Leave();
+    if (!previous) return;
+    const auto [stage, floor] = *previous;
+    dc2::events::Publish({.kind = dc2::events::Kind::FloorExit, .stage = stage, .floor = floor});
+}
+
+bool WriteAutosave(int program_loop_no, AutosaveSpawn *spawn = nullptr) {
     const bool success = SaveSlotWriteAutosave(program_loop_no, spawn);
     desktop_ui::AutosaveCompleted(success);
+    dc2::events::Publish({.kind = success ? dc2::events::Kind::AutosaveSucceeded : dc2::events::Kind::AutosaveFailed});
     if (!success) {
         CT_LOG_ERROR(Save, "autosave: could not write {}", PathsDisplay(SaveSlotAutosavePath()));
     }
+    return success;
 }
 
 /**
  * Writes or discards the floor-entry save on the floor's first controllable frame.
  */
 void AutosaveFloor() {
-    const auto *save = GetSaveData();
+    if (dc2::floor::InTrial() || dc2::floor::BackFloor()) return;
+    auto *save = GetSaveData();
     if (!save || !PortDungeonFieldControl() || save->save_dungeon.stage_id < 0 || save->save_dungeon.stage_id >= SAVE_DUNGEON_NUM) {
         return;
     }
     const auto &dungeon = save->save_dungeon;
     const auto  floor = std::pair{dungeon.stage_id, static_cast<int>(dungeon.floor_id[dungeon.stage_id])};
-    if (floor == autosaved_floor) {
+    auto &visit = Arrivals();
+    if (floor != visit.floor) {
+        ExitTrackedFloor();
+        visit.Begin(floor, AutosaveEnabled() && (SaveSlotHasFloorEntry() || dc2::floor::Tracking()));
+        dc2::events::Publish({.kind = dc2::events::Kind::FloorEnter, .companion = save->user_data.NowPartyCharaID(),
+                              .stage = floor.first, .floor = floor.second});
+        if (!visit.Pending()) SaveSlotForgetFloorEntry();
+    }
+    if (!visit.Pending()) return;
+    if (!AutosaveEnabled()) {
+        visit.Saved();
+        SaveSlotForgetFloorEntry();
         return;
     }
-    autosaved_floor = floor;
-    if (!SaveSlotHasFloorEntry()) {
-        // A floor entered without the load event's DNG_FLOOR_INIT has no entry state to resume from.
-        CT_LOG_DEBUG(Save, "autosave: stage {} floor {} has no entry state; not saved", floor.first, floor.second);
-    } else if (!AutosaveEnabled()) {
-        CT_LOG_DEBUG(Save, "autosave: off at stage {} floor {}; not saved", floor.first, floor.second);
-    } else {
-        WriteAutosave(LOOP_DUNGEON);
+    if (!visit.Due()) return;
+    if (!WriteAutosave(LOOP_DUNGEON)) {
+        // Keep the original entry document through transient write failures.
+        visit.Retry();
+        return;
     }
+    visit.Saved();
     SaveSlotForgetFloorEntry();
 }
 
@@ -1468,11 +1534,11 @@ void AutosaveTown() {
         chara->StepDA(10);
         camera->SetPos(spawn->camera_pos);
         camera->SetRef(spawn->camera_ref);
-        autosaved_map = map;
+        Arrivals().town = map;
         return;
     }
-    if (AutosaveEnabled() && map != autosaved_map) {
-        autosaved_map = map;
+    if (AutosaveEnabled() && map != Arrivals().town) {
+        Arrivals().town = map;
         AutosaveSpawn spawn;
         spawn.map_no = GetSaveData()->map_no;
         chara->GetPosition(spawn.position);
@@ -1520,8 +1586,7 @@ bool PortTownFieldControl() {
 }
 
 void PortAutosaveResetArrival() {
-    autosaved_floor.reset();
-    autosaved_map.reset();
+    ExitTrackedFloor();
     SaveSlotForgetFloorEntry();
 }
 
@@ -1549,6 +1614,7 @@ int PortPlayTimeVSyncCallback(int /*unused*/) {
 }
 
 void InitSaveData() {
+    campaign::ResetProgress();
     GetSaveData()->Initialize();
     auto *battle = GetBattleCharaInfo();
     std::memset(battle->status_fraction, 0, sizeof(battle->status_fraction));
@@ -1580,6 +1646,11 @@ void PortDrawFrameBorder() {
 }
 
 void MainLoop() {
+    auto trackDefeat = [](const dc2::events::Event &event) noexcept {
+        if (event.kind == dc2::events::Kind::MonsterDefeated && event.credited)
+            dc2::floor::MonsterDefeated();
+    };
+    dc2::events::Subscription floorTracking(trackDefeat);
     static u_long128 *vu_prog[16];
 
     const char *trial = std::getenv("DC2_FIRST_FLOOR_60");
@@ -1612,7 +1683,12 @@ void MainLoop() {
     mgInitVSyncCallBack(PortPlayTimeVSyncCallback);
     LanguageCode = GameHasJump() ? LANG_ENGLISH : LANG_FRENCH;
     CrashContextSet(CrashKey::Loop, "boot");
-    if (!GameHasJump()) {
+    const char *launcher_language = std::getenv("DC2_LAUNCH_LANGUAGE");
+    const bool preset_language = !GameHasJump() && launcher_language && launcher_language[0] >= '1' &&
+                                 launcher_language[0] <= '5' && launcher_language[1] == '\0';
+    if (preset_language) {
+        LanguageCode = launcher_language[0] - '0';
+    } else if (!GameHasJump()) {
         SCElogoFade(0, memory);
     }
     PortLoopNo = LOOP_TITLE;
@@ -1643,7 +1719,10 @@ void MainLoop() {
     mgSetUserVuProg(vu_prog, 16);
     mgSetUserVuProgAdr(0, Vu_prog_wtr);
     PortInitPadTable(LanguageCode);
-    GameItemDataManage.LoadData();
+    if (!dc2::catalog::LoadCampaign()) {
+        std::fprintf(stderr, "Invalid game data registry. Check cfg7 and enabled datapacks.\n");
+        return;
+    }
     GameItemDataManage.LoadItemSystemMes(LanguageCode);
     LoadSystemMes();
     CreateSystemMes();
@@ -1712,7 +1791,7 @@ void MainLoop() {
     CreateGamePadThread(&GamePad__2);
     LoadGameConfig(nullptr);
     SetIoErrCallBack(EmergencyMessage);
-    if (!GameHasJump() && !PortSkipIntro()) {
+    if (!GameHasJump() && !preset_language && !PortSkipIntro()) {
         SCElogoFade(1, memory);
     }
     GamePrepareJump(PortLoopNo, InitArg);
@@ -1872,7 +1951,9 @@ void MainLoop() {
             const bool attack_edge = trace_first_floor && first_floor && GamePad__2.Down(PAD_CROSS);
             const bool combat_replay = replay_timing::Scenario() == "combat" && PortLoopNo == LOOP_DUNGEON;
             const bool weapon_replay = replay_timing::Scenario() == "weapon-combat" && PortLoopNo == LOOP_DUNGEON;
-            const bool charge_replay = (replay_timing::Scenario() == "charge" || weapon_replay) && PortLoopNo == LOOP_DUNGEON;
+            const bool charge_replay = (replay_timing::Scenario() == "charge" ||
+                                        replay_timing::Scenario() == "charge-monica" || weapon_replay) &&
+                                       PortLoopNo == LOOP_DUNGEON;
             const bool ridepod_replay = replay_timing::Scenario() == "ridepod" && PortLoopNo == LOOP_DUNGEON;
             if ((charge_replay || ridepod_replay) && PortDungeonFieldControl()) {
                 replay_timing::Ready();
@@ -1900,6 +1981,25 @@ void MainLoop() {
                 auto *player = GetMainScene()->GetCharacter(GetMainScene()->player_chara);
                 auto *target = ActiveMonster->GetActiveMonster(18);
                 if (player != nullptr && target != nullptr && target->state == ACTIVE_MONSTER_LIVE) {
+                    if (auto *b = GetBattleCharaInfo(); std::getenv("DC2_TEST_WEAPON") && b && b->equip) {
+                        b->RefreshParamater();
+                        for (int slot = 0; slot < 2; ++slot)
+                            std::fprintf(stderr, "weapon-test id=%d raw=%d attack=%d\n", b->equip[slot].item_no,
+                                b->equip[slot].data.weapon.status[0], b->weapon_param[slot].status[0]);
+                    }
+                    if (auto *battle = GetBattleCharaInfo(); std::getenv("DC2_TEST_MELEE") && battle &&
+                        battle->chr_no == USER_CHARA_MAX && battle->equip &&
+                        (battle->equip[CHARA_EQUIP_MELEE].item_no == 4 || battle->equip[CHARA_EQUIP_MELEE].item_no == 6)) {
+                        // The chapter setup caches combat parameters before the debug inventory swap.
+                        auto &item = battle->equip[CHARA_EQUIP_MELEE];
+                        item.data.weapon.status[0] = 60;
+                        item.data.weapon.status[1] = 40;
+                        item.data.weapon.special = 0;
+                        std::ranges::fill(item.data.weapon.attribute, 0);
+                        battle->RefreshParamater();
+                        std::fprintf(stderr, "melee-test id=%d attack=%d durability=%d\n", item.item_no,
+                                     battle->weapon_param[0].status[0], battle->weapon_param[0].status[1]);
+                    }
                     float position[4]{}, rotation[4]{};
                     player->GetPosition(position);
                     player->GetRotation(rotation);
@@ -2068,8 +2168,54 @@ void MainLoop() {
                 PauseCancel();
                 break;
             }
+            if (PortLoopNo == LOOP_DUNGEON) dc2::floor::ResumeStep();
             PortAutosaveStep(PortLoopNo);
             GamePerfStep(PortLoopNo);
+            UpdatePresence(PortLoopNo);
+
+            if (replay_timing::Scenario() == "party-loop") {
+                INIT_LOOP_ARG town;
+                if (dc2::floor::PartyReplay(PortLoopNo, town)) {
+                    DngStatus.mode = DNG_STATUS_EXIT;
+                    mgBeginFrame(nullptr);
+                    LoopMain[PortLoopNo]();
+                    mgEndFrame(nullptr);
+                    PauseCancel();
+                    NextLoop(LOOP_EDIT, town);
+                    break;
+                }
+            }
+            if (PortLoopNo == LOOP_DUNGEON) {
+                INIT_LOOP_ARG destination{};
+                bool tour = false;
+                if (dungeon_lab::active) {
+                    if (PortDungeonFieldControl()) {
+                        dungeon_lab::Report();
+                        if (GamePad__2.On(PAD_L1) && GamePad__2.On(PAD_R1) && GamePad__2.Down(PAD_SELECT))
+                            dungeon_lab::advance = true;
+                    }
+                    if (dungeon_lab::advance) {
+                        dungeon_lab::advance = false;
+                        dungeon_lab::stage = (dungeon_lab::stage + 1) % int(dungeon_lab::floors.size());
+                        destination.map_no = dungeon_lab::stage;
+                        destination.floor_no = dungeon_lab::floors[dungeon_lab::stage];
+                        destination.event_no = 1010;
+                        tour = true;
+                    }
+                }
+                if (tour || dc2::floor::BackStep(destination) ||
+                    (replay_timing::Scenario() == "floor-roundtrip" && (GameHasJump() || dc2::floor::Tracking()) &&
+                     dc2::floor::ReplayStep(destination))) {
+                    // Run normal exit cleanup, then let LoopExit release the map and its actors.
+                    DngStatus.mode = DNG_STATUS_EXIT;
+                    mgBeginFrame(nullptr);
+                    LoopMain[PortLoopNo]();
+                    mgEndFrame(nullptr);
+                    PauseCancel();
+                    NextLoop(LOOP_DUNGEON, destination);
+                    break;
+                }
+            }
 
             if (GamePad__2.On(PAD_CIRCLE)) {
                 cat_end();
@@ -2130,7 +2276,17 @@ void MainLoop() {
             PauseCount();
         }
 
+        if (PortLoopNo == LOOP_DUNGEON) {
+            if (PortNextLoopNo != LOOP_DUNGEON) dungeon_lab::active = false;
+            INIT_LOOP_ARG rollback{};
+            if (dc2::floor::RedirectTrialExit(rollback)) NextLoop(LOOP_DUNGEON, rollback);
+            // Fixed maps and boss floors can skip procedural room setup entirely.
+            // Drop the previous floor's tracking before their arrival autosave.
+            dc2::floor::LeaveDungeon(PortNextLoopNo == LOOP_DUNGEON);
+        }
         LoopExit[PortLoopNo]();
+        dc2::runtime::RetireModeResources();
+        dc2::floor::FinishTrialExit();
         MemoryLogPeaks();
 
         if (PortLoopNo != LOOP_MENU) {

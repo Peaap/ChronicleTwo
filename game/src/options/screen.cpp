@@ -302,10 +302,17 @@ bool Run() {
             return true;
         }
         if (CurrentRow().pad) {
-            // Every button is the binding's, Circle and Cross too: Escape, a right click, Back or a wait cancels.
+            // Escape clears only this pad action. Right-click, Back or timeout cancels.
             const std::string button = InputTakeBindPadButton();
             const std::string key = InputTakeBindKey(false);
-            if (!button.empty()) {
+            if (key == "Escape") {
+                Config config = ConfigGet();
+                ClearPadBinding(config, CurrentRow().action);
+                Save(config);
+                g_screen.binding = -1;
+                g_wait_source = key;
+                g_drain = true;
+            } else if (!button.empty()) {
                 Config config = ConfigGet();
                 if (SetPadBinding(config, CurrentRow().action, button)) {
                     Save(config);
@@ -313,7 +320,7 @@ bool Run() {
                 g_screen.binding = -1;
                 g_wait_source = "Gamepad:" + button;
                 g_drain = true;
-            } else if (key == "Escape" || ++g_capture_frames >= kPadCaptureFrames) {
+            } else if (++g_capture_frames >= kPadCaptureFrames) {
                 g_screen.binding = -1;
                 g_drain = true;
             }

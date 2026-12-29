@@ -1,3 +1,6 @@
+#include "test_hooks.hpp"
+#include "ui/item_picker.hpp"
+#include "platform/aquarium_balance.hpp"
 #include "memory/tracked_copy.hpp"
 #include "ui/menu_layout.hpp"
 #include "asset_directory.hpp"
@@ -8,7 +11,7 @@
 #include "text/bounded.hpp"
 #include "text/lettering.hpp"
 
-extern float MenuItemBrdUnderBrdPosXY[];
+#include "menu_mouse.hpp"
 #include "mw_runtime.h"
 
 #include <algorithm>
@@ -2281,7 +2284,7 @@ int CAquaFish::ParamStep(float elapsed) {
         before = breed->param[BREEDFISH_STAT_BATTLE];
 
         if (before < 100) {
-            breed->param[BREEDFISH_STAT_BATTLE] = before + 1;
+            breed->param[BREEDFISH_STAT_BATTLE] = before + balance::AquariumRules().Gain(before);
 
             if (data != nullptr) {
                 data->CheckParamLimmit();
@@ -2322,10 +2325,15 @@ int CAquaFish::ParamStep(float elapsed) {
         }
 
         if (esa != nullptr && !full) {
-            breed->param[BREEDFISH_STAT_STAMINA] += esa->add_stamina;
-            breed->param[BREEDFISH_STAT_BOOST] += esa->add_boost;
-            breed->param[BREEDFISH_STAT_ENDURANCE] += esa->add_endurance;
-            breed->param[BREEDFISH_STAT_TENACITY] += esa->add_tenacity;
+            const auto rules = balance::AquariumRules();
+            auto train = [&](int stat, int amount) {
+                auto &value = breed->param[stat];
+                value += rules.Gain(value, amount);
+            };
+            train(BREEDFISH_STAT_STAMINA, esa->add_stamina);
+            train(BREEDFISH_STAT_BOOST, esa->add_boost);
+            train(BREEDFISH_STAT_ENDURANCE, esa->add_endurance);
+            train(BREEDFISH_STAT_TENACITY, esa->add_tenacity);
             breed->grow_count = breed->grow_count + esa->growth;
             breed->timer += esa->add_timer;
         }
@@ -4207,23 +4215,7 @@ int CalcFishParam(BREEDFISH_USED *fish) {
  *
  */
 static int CombineParam(int a, int b) {
-    int result = {};
-
-    if (a >= b) {
-        result = a + b / 7;
-    } else {
-        result = b + a / 7;
-    }
-
-    if (result < 0) {
-        result = 0;
-    }
-
-    if (result >= 100) {
-        result = 100;
-    }
-
-    return result;
+    return balance::AquariumRules().Inherit(a, b);
 }
 
 void CAquarium::CombineFish(int no1, int no2) {
@@ -6891,9 +6883,24 @@ int MenuGyoraceFishSelKey() {
         case GYORACE_FISH_SEL_CHOOSE: {
             int button = {};
 
+            if (!GyoraceFishSelNum) {
+                MenuArg.result[0] = -1;
+                GyoraceFish = nullptr;
+                return 1;
+            }
             MenuDCMsg[1]->AddMsgCursor2(0, GyoraceFishSelNum - 1, 1);
             button = MenuCommonInfo->CheckPushButton();
             GyoraceFishSelectNo = MenuDCMsg[1]->GetMsgCursor();
+            const auto &mouse = MenuMouseTake();
+            if (mouse.pointing && (mouse.moved || mouse.clicked || mouse.wheel)) {
+                const auto rows = MenuMouseMessageRows(*MenuDCMsg[1], GyoraceFishSelNum);
+                const int hover = MenuMouseHit(rows, mouse.x, mouse.y);
+                if (hover >= 0 && (mouse.moved || (mouse.clicked & 1))) GyoraceFishSelectNo = hover;
+                if (mouse.wheel) GyoraceFishSelectNo = MenuMouseWheelStep(GyoraceFishSelectNo, mouse.wheel, GyoraceFishSelNum);
+                MenuDCMsg[1]->SetMsgCursor(GyoraceFishSelectNo);
+                if (mouse.clicked & 1) button = hover >= 0 ? MENU_PUSH_BUTTON_DECIDE : 0;
+                if (mouse.clicked & 2) button = MENU_PUSH_BUTTON_CANCEL;
+            }
             GyoraceFish = m_aquarium_para->GetAquariumFishTop(AQUARIUM_TANK_FIRST) + GyoraceFishSel[GyoraceFishSelectNo];
 
             if (button & MENU_PUSH_BUTTON_DECIDE) {
@@ -6901,6 +6908,8 @@ int MenuGyoraceFishSelKey() {
 
                 MenuSePlay(SYSTEM_SE_DECIDE);
                 MenuArg.result[0] = GyoraceFishSel[GyoraceFishSelectNo];
+                if (replay_timing::Scenario() == "picker-tank")
+                    std::fprintf(stderr, "picker aquarium slot=%d\n", int(MenuArg.result[0]));
                 fish = GetAquariumData()->GetAquariumFishTop(AQUARIUM_TANK_FIRST);
                 MenuArg.result[1] = 0;
                 MenuArg.result[2] = 0;
@@ -7034,11 +7043,12 @@ void SetGyoRaceRanking(int rank) {
 
     fish = GetGyoRaceFish();
 
+    if (!fish || !save_data || race_class < 0 || race_class >= 4 || rank < 0) return;
     if (rank <= 2) {
         fish->data.fish.race_placement_flags |= 1;
     }
 
-    if (rank == 0 && fish != nullptr) {
+    if (rank == 0) {
         flag_no = SAVE_SHORT_FLAG_FISH_WINS_CLASS0;
 
         if (race_class == 0) {
@@ -7068,6 +7078,14 @@ void SetGyoRaceRanking(int rank) {
 
         save_data->SetShortFlag(flag_no, wins);
     }
+}
+
+int FinnyCrystalCount() {
+    auto *save = GetSaveData();
+    const int race = GetGyoRaceClass();
+    if (!save || race < 0 || race >= 4) return 0;
+    return balance::AquariumRules().CrystalCount(race, GyoRaceRankingData,
+        save->GetShortFlag(SAVE_SHORT_FLAG_FISH_WINS_CLASS0 + race));
 }
 
 int GetGyoRaceRanking() {
@@ -7129,7 +7147,9 @@ int RefreshFishPrize() {
 
             save_fish_prize_list = group->prizes;
             prize = save_fish_prize_list;
-            fish_save_present[race_class][0] = prize->rank[0];
+            auto &winner = fish_save_present[race_class][0];
+            winner = prize->rank[0];
+            winner.num = balance::AquariumRules().RepeatStack(race_class, wins, winner.item_no, winner.num);
             fish_save_present[race_class][1] = prize->rank[1];
             fish_save_present[race_class][2] = prize->rank[2];
         }
@@ -7579,6 +7599,10 @@ int GyoraceMenuKey() {
                 GyoraceCursor = textures->GetTexture("mnmain", -1);
                 Tex_Aqualium = textures->GetTexture("amenu0", -1);
                 MenuLoadBoardTex = textures->GetTexture("mt0", -1);
+                if (GameRacePickerReplay()) {
+                    MenuLoadFishIsLoad = true;
+                    next = GYORACE_MENU_RETURN_FROM_SAVE;
+                }
                 MenuPosData->AttachCommonTexInfo();
                 scroll_init = true;
                 GyoraceHaveFishListScrlInit = true;
@@ -7980,7 +8004,20 @@ int GyoraceMenuKey() {
             if (MenuLoadFishBoardX > 0xE0) {
                 CalcMenu1(0xE0, &MenuLoadFishBoardX, 3, 3, 0);
             } else {
-                MenuItemBrdKey(key, &MenuLoadFishSelect, &MenuLoadFishTopLine, 1);
+                picker::Bind(MenuLoadFishSelect, MenuLoadFishTopLine, MenuDrawItemInfoNum, picker::Page::Fish, true);
+                const auto &mouse = MenuMouseTake();
+                if (mouse.pointing) {
+                    const auto box = picker::Bounds(MenuLoadFishBoardX, 24);
+                    const int line = picker::Hit(box, mouse.x, mouse.y);
+                    if ((mouse.moved || (mouse.clicked & 1)) && line >= 0 && line + MenuLoadFishTopLine < picker::board.count)
+                        MenuLoadFishSelect = picker::board.At(MenuLoadFishTopLine + line);
+                    if (mouse.clicked & 1) {
+                        button = line >= 0 && line + MenuLoadFishTopLine < picker::board.count ? MENU_PUSH_BUTTON_DECIDE : 0;
+                    } else if (line >= 0 && mouse.wheel != 0) {
+                        key = mouse.wheel > 0 ? MENU_SELECT_KEY_UP : MENU_SELECT_KEY_DOWN;
+                    }
+                }
+                picker::Navigate(key, MenuLoadFishSelect, MenuLoadFishTopLine);
                 CGameDataUsed *item = MenuDrawItemInfo[MenuLoadFishSelect];
                 GyoracerActive = item;
 
@@ -8021,6 +8058,8 @@ int GyoraceMenuKey() {
                         ForceSetGyoList();
                         space->Init();
                         space->fish.CopyGameData(MenuLoadFishSelectData);
+                        if (replay_timing::Scenario() == "picker-race")
+                            std::fprintf(stderr, "picker registered item=%d\n", int(space->fish.item_no));
                         list_update = true;
                         next = GYORACE_MENU_ASSIGN_RESULT;
                         GyoraceHaveFishListScrlInit = true;
@@ -8070,14 +8109,12 @@ int GyoraceMenuKey() {
                 GyoraceFishInfoDrawFlag = false;
 
                 if (MenuLoadFishIsLoad != 0) {
-                    int bag_max = {};
+
 
                     MenuLoadFishSelect = 0;
                     MenuLoadFishTopLine = 0;
                     SetModeMenuDrawItemBoard(MENU_ITEM_BOARD_FISH);
-                    bag_max = GetNowBagMax(ITEM_BOARD_ALL);
-                    MenuItemBrdSetInfo(MenuLoadFishSelect, MenuLoadFishTopLine, bag_max / 6, 5);
-                    MenuItemBrdCalcManner = MENU_ITEM_BRD_CALC_EASE;
+                    picker::Bind(MenuLoadFishSelect, MenuLoadFishTopLine, MenuDrawItemInfoNum, picker::Page::Fish, true);
                     list_update = true;
                     GyoraceMes->cursor_on = 0;
                     Gyoracemenu_CursorXY[0] = 206.0f;
@@ -8254,10 +8291,15 @@ void GyoraceMenuDraw() {
                 DrawRaceFishHeading(*prim, GyoraceFishTex, false, 305.0f, 42.0f, wide_title);
             }
 
-            DrawSubGameListFix(GyoraceFishTex, 0xFA, 0x52, 0xFA, 0xBE);
-
-            for (i = 0; i < 6; i++) {
-                DrawSubGameUnderLine(GyoraceFishTex, 0x10A, i * 0x18 + 0x7E, 0xDC);
+            const bool picking = GyoraceNowMode == GYORACE_MENU_LOAD_FISH ||
+                                 GyoraceNowMode == GYORACE_MENU_RESET_CONFIRM ||
+                                 GyoraceNowMode == GYORACE_MENU_ASSIGN_CONFIRM ||
+                                 GyoraceNowMode == GYORACE_MENU_ASSIGN_RESULT ||
+                                 GyoraceNowMode == GYORACE_MENU_LOAD_BOARD;
+            if (!picking) {
+                DrawSubGameListFix(GyoraceFishTex, 0xFA, 0x52, 0xFA, 0xBE);
+                for (i = 0; i < 6; ++i)
+                    DrawSubGameUnderLine(GyoraceFishTex, 0x10A, i * 0x18 + 0x7E, 0xDC);
             }
 
             switch (GyoraceNowMode) {
@@ -8324,7 +8366,7 @@ void GyoraceMenuDraw() {
             }
 
             textures->ReloadTexture(MenuArg.mes_tex_block, (sceVif1Packet *) nullptr);
-            GyoraceFishMes->DrawMsg();
+            if (!picking) GyoraceFishMes->DrawMsg();
 
             if (GyoraceFishHaveDrawFlag != 0) {
                 have_clip.Set(0x14, 0x6D, 0xD2, 0x158);
@@ -8354,26 +8396,13 @@ void GyoraceMenuDraw() {
             board_x = MenuLoadFishBoardX;
             show_cursor = false;
 
-            switch (GyoraceNowMode) {
-                case GYORACE_MENU_LOAD_FISH:
-                    show_cursor = true;
-                case GYORACE_MENU_RESET_CONFIRM:
-                case GYORACE_MENU_ASSIGN_CONFIRM:
-                case GYORACE_MENU_ASSIGN_RESULT:
-                case GYORACE_MENU_LOAD_BOARD: {
-                    int board_block = {};
-
-                    Func_MenuItemBrdPosStep(MenuLoadFishTopLine);
-                    board_block = -1;
-                    board.Set(board_x + 0x10, 0x2A, board_x + 0x105, 0x128);
-                    MenuItemBrdUnderBrdPosXY[0] = board_x + 0x10;
-                    cursor_rect.Set(0, 0xF4, 0xA, 0xD);
-                    MenuItemBrdDraw(MenuItemBrdUnderBrdPosXY, board, board_block, 0x80, 0x80, 0x80, 0x80);
-                    MenuItemModeItemDraw(board_block, board, MenuItemBrdUnderBrdPosXY, nullptr,
-                                         textures->GetTexture("mnmain", -1), cursor_rect, 0);
-                    MenuItemBrdFrameDraw(board_x, 0x18, board_block, 0x80, 0x80, 0x80, 0x80);
-                    break;
-                }
+            if (picking) {
+                show_cursor = GyoraceNowMode == GYORACE_MENU_LOAD_FISH;
+                picker::Bind(MenuLoadFishSelect, MenuLoadFishTopLine, MenuDrawItemInfoNum, picker::Page::Fish, show_cursor);
+                const auto box = picker::Bounds(board_x, 24);
+                textures->ReloadTexture(GyoraceTexBlock[1], (sceVif1Packet *) nullptr);
+                DrawSubGameListFix(GyoraceFishTex, box.x - 14, box.y - 10, box.w + 28, box.h + 20);
+                picker::Draw(board_x, 24, 128);
             }
 
             switch (GyoraceNowMode) {
@@ -8389,10 +8418,9 @@ void GyoraceMenuDraw() {
             }
 
             if (show_cursor != 0) {
-                float target_x = (board_x - 0x12 + (MenuLoadFishSelect % 6) * 0x28) +
-                                 8.0f * cosf(mgAngleLimit(0.05235988f * Gyoracemenu_long_hand_count));
-                float target_y = ((MenuLoadFishSelect / 6 - MenuLoadFishTopLine) * 0x32 + 0x40) +
-                                 4.0f * sinf(mgAngleLimit(0.10471976f * Gyoracemenu_long_hand_count));
+                const auto row = picker::Row(picker::Bounds(board_x, 24), picker::board.Position(MenuLoadFishSelect));
+                float target_x = row.x - 38.0f;
+                float target_y = row.y + row.h * 0.5f - 11.0f;
 
                 float accel = 2.0f;
                 float speed = 4.0f;
@@ -8400,12 +8428,12 @@ void GyoraceMenuDraw() {
                 CalcMenu1(target_y, &Gyoracemenu_CursorXY[1], speed, accel, 0);
 
                 if (board_x <= 0xE0) {
-                    PrimQuad(prim, GyoraceCursor, Gyoracemenu_CursorXY[0], Gyoracemenu_CursorXY[1], menu_long_hand,
-                             0x80, 0x80, 0x80, 0x80);
+                    MenuCursorDraw(GyoraceCursor, Gyoracemenu_CursorXY, 0.f, 128);
                 }
             }
 
             if (MenuDCMsg[0] != nullptr && GyoraceQuestionMsgDrawFlag != 0) {
+                DrawMenuFillBox(0, 0, mgScreenWidth, mgScreenHeight, 82, 12, 8, 5);
                 textures->ReloadTexture(MenuArg.mes_tex_block, (sceVif1Packet *) nullptr);
                 MenuDCMsg[0]->DrawMsg();
             }

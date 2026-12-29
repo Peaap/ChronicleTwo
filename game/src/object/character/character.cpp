@@ -832,6 +832,7 @@ void CCharacter2::SetStep(float frame_step) {
 }
 
 void CCharacter2::ResetMotion() {
+    event_motion = event_midpoint = false;
     now_key = nullptr;
     next_key = nullptr;
     now_seq = nullptr;
@@ -851,6 +852,8 @@ int CCharacter2::CheckMotionEnd() {
         return true;
     }
 
+    if (event_motion && event_midpoint) return false;
+
     float margin = PAL_TIMING(1.2f, 1.0f) * step;
 
     if (frame <= now_key->end_frame && !(frame + 2.0f * margin < now_key->end_frame)) {
@@ -861,6 +864,7 @@ int CCharacter2::CheckMotionEnd() {
 }
 
 void CCharacter2::SetMotion(int no, int flags) {
+    event_motion = event_midpoint = false;
     CHRINFO_KEY_SET *key = {};
     int              set = {};
 
@@ -899,6 +903,7 @@ void CCharacter2::SetNowFrameWeight(float weight) {
 }
 
 void CCharacter2::SetMotionPara(char *name, int flags, int keep_seq) {
+    event_motion = event_midpoint = false;
     CHRINFO_KEY_SET    *key = {};
     CHRINFO_SEQ_HEADER *sequence = {};
     int                 set = {};
@@ -1308,6 +1313,12 @@ void CCharacter2::NormalDrive() {
     const float frame_fraction = PortFirstFloorHalfStep ? 0.5f : native60::StepFraction();
     const float motion_speed = PAL_TIMING(1.2f, 1.0f) * frame_fraction;
 
+    // Free-running loops can wrap on either field. Held clips drive
+    // sequence completion and must use the authored end threshold.
+    const bool paired = event_motion && frame_fraction == 0.5f &&
+                        ((next_flags & CHARA_MOTION_HOLD) || posed_key != next_key);
+    if (!paired || next_key != now_key || next_flags != now_flags) event_midpoint = false;
+
     if (next_key != now_key && next_key != nullptr) {
         posed_key = now_key;
         prev_flags = now_flags;
@@ -1347,7 +1358,15 @@ void CCharacter2::NormalDrive() {
             frame_step = 0.0f;
         }
 
-        frame += frame_step;
+        // Evaluate both samples from the same origin. Two rounded half
+        // additions can otherwise trigger an end cue one whole frame early.
+        if (paired && event_midpoint && frame == event_step_start + frame_step) {
+            frame = event_step_start + 2.0f * frame_step;
+        } else {
+            event_step_start = frame;
+            frame += frame_step;
+        }
+        event_midpoint = paired && !event_midpoint;
 
         if (!(frame_step <= 0.0f)) {
             motion_status = CHARA_MOTION_STATUS_PLAY;
@@ -1358,7 +1377,10 @@ void CCharacter2::NormalDrive() {
             motion_status = CHARA_MOTION_STATUS_START;
         }
 
-        if (!(frame + step * motion_speed <= now_key->end_frame)) {
+        const float lookahead = step * motion_speed * (paired ? 2.0f : 1.0f);
+        if (event_midpoint) {
+            frame = std::min(frame, static_cast<float>(now_key->end_frame));
+        } else if (!(frame + lookahead <= now_key->end_frame)) {
             if (now_flags & CHARA_MOTION_HOLD) {
                 frame = now_key->end_frame;
                 motion_status = CHARA_MOTION_STATUS_END;
@@ -1378,7 +1400,7 @@ void CCharacter2::NormalDrive() {
         return;
     }
 
-    if (!(blend < 1.0f)) {
+    if (!event_midpoint && !(blend < 1.0f)) {
         posed_key = now_key;
         frame = now_key->start_frame;
         motion_status = CHARA_MOTION_STATUS_START;
@@ -1387,10 +1409,16 @@ void CCharacter2::NormalDrive() {
 
     frame_ratio = 0.0f;
     motion_status = CHARA_MOTION_STATUS_BLEND;
-    ChangeMotion(CObjectFrame::frame, &motion[now_set], static_cast<int>(0.9f + frame), now_key->start_frame, blend, nullptr);
-    blend += blend_speed >= 1.0f ? blend_speed : blend_speed * frame_fraction;
+    ChangeMotion(CObjectFrame::frame, &motion[now_set], static_cast<int>(0.9f + frame), now_key->start_frame, std::min(blend, 1.0f), nullptr);
+    if (paired) {
+        if (!event_midpoint) event_step_start = blend;
+        event_midpoint = !event_midpoint;
+        blend = event_step_start + blend_speed * (event_midpoint ? 0.5f : 1.0f);
+    } else {
+        blend += blend_speed >= 1.0f ? blend_speed : blend_speed * frame_fraction;
+    }
 
-    if (!(blend < 1.0f)) {
+    if (!event_midpoint && !(blend < 1.0f)) {
         posed_key = now_key;
         frame = now_key->start_frame;
         motion_status = CHARA_MOTION_STATUS_START;
@@ -1610,6 +1638,7 @@ void CCharacter2::LoadPackNoLine(unsigned int *pack, const char *name, mgCMemory
 }
 
 void CCharacter2::Initialize() {
+    event_motion = event_midpoint = false;
     int j = {};
     int i = {};
 

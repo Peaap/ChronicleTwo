@@ -1,0 +1,24 @@
+# --window 960x540 --jump town:10 --fast-load --seed 1234
+# --give 302,287,291,303,292,293,294,295,296,297,298,299
+# Native 60 Hz. Turkey at 1300, confirm at 1680, 230 Gilda and Fishing Rod at 2010.
+300 128 0 128 128
+430 255 128 128 128
+435 128 0 128 128
+458 cross 128 0 128 128
+466
+750 255 128 128 128
+774
+810 cross
+816
+990 cross
+996
+1140 right
+1146
+1370 cross
+1376
+1520 cross
+1526
+1700 left
+1706
+1750 cross
+1756

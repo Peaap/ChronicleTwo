@@ -2,6 +2,7 @@
 --- Helpers for the Ixion guest room, including train passengers and reactions.
 
 local vm = require("@lib/vm")
+local expedition = vm.module("@lib/event/expedition")
 local character = vm.module("@lib/event/character")
 local object = vm.module("@lib/event/object")
 
@@ -25,7 +26,7 @@ function ixion_guest_room.load_train_passengers()
 	villager_id = 1
 	while villager_id <= 25 do
 		party_status = event.get_npc_party_status(villager_id) or party_status
-		if party_status == 0 then
+		if party_status == 0 or event.expedition("away", villager_id, 0) ~= "" then
 			villager_id = villager_id + 1
 			continue
 		end
@@ -59,7 +60,9 @@ function ixion_guest_room.load_train_passengers()
 		event.set_local_event_counter(next_slot, 34)
 		event.set_scene_character_number(next_slot, 34)
 		event.set_character_active(next_slot)
+		next_slot = vm.i32(next_slot + 1)
 	end
+	expedition.spawn(next_slot, 0.0)
 end
 
 --- Turns the player character toward the camera, shakes their head, then turns back to the original facing and finishes the event.

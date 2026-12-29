@@ -1,3 +1,4 @@
+#include "platform/runtime_ownership.hpp"
 #include <gtest/gtest.h>
 
 #include <array>
@@ -668,4 +669,63 @@ TEST(SceneResourceLifetime, MapsCheckCharacterChannelsAddedAfterConsumingTheCata
     sword.stReset();
     EXPECT_FALSE(entry->character_storage.Bytes().empty());
     EXPECT_EQ(scene->GetMap(0), nullptr);
+}
+
+TEST(SceneResourceLifetime, AuxiliarySlotsFollowProducerAcrossResetAndAddressReuse) {
+    auto scene = std::make_unique<CScene>();
+    scene->Initialize();
+    std::array<u_long128, 32> storage{};
+    mgCMemory memory;
+    memory.stSetBuffer(storage.data(), 32);
+    scene->SetStack(0, &memory);
+    // Pointer identity only. No object is read from the sentinel addresses.
+    auto *camera = reinterpret_cast<mgCCamera *>(memory.Alloc(1));
+    auto *message = reinterpret_cast<ClsMes *>(memory.Alloc(1));
+    auto *sky = reinterpret_cast<CMapSky *>(memory.Alloc(1));
+    auto *effect = reinterpret_cast<CEffectScriptMan *>(memory.Alloc(1));
+    u_long128 outside{};
+    auto *external = reinterpret_cast<mgCCamera *>(&outside);
+    ASSERT_EQ(scene->AssignCamera(0, camera, nullptr), 0);
+    ASSERT_EQ(scene->AssignCamera(1, external, nullptr), 1);
+    ASSERT_EQ(scene->AssignMessage(0, message, nullptr), 0);
+    ASSERT_EQ(scene->AssignSky(0, sky, nullptr), 0);
+    ASSERT_EQ(scene->AssignEffect(0, effect, nullptr), 0);
+    EXPECT_EQ(scene->GetCamera(0), camera);
+    EXPECT_EQ(scene->GetMessage(0), message);
+    EXPECT_EQ(scene->GetSky(0), sky);
+    EXPECT_EQ(scene->GetEffect(0), effect);
+    memory.stReset();
+    ASSERT_EQ(static_cast<void *>(memory.Alloc(1)), static_cast<void *>(camera));
+    EXPECT_EQ(scene->GetCamera(0), nullptr);
+    EXPECT_EQ(scene->GetMessage(0), nullptr);
+    EXPECT_EQ(scene->GetSky(0), nullptr);
+    EXPECT_EQ(scene->GetEffect(0), nullptr);
+    EXPECT_EQ(scene->GetCamera(1), external);
+    ASSERT_EQ(scene->AssignCamera(0, camera, nullptr), 0);
+    scene->ClearStack(0);
+    EXPECT_EQ(scene->camera[0].camera, nullptr);
+    EXPECT_EQ(scene->GetCamera(1), external);
+}
+
+TEST(SceneResourceLifetime, DeferredMapCannotResumeIntoAnotherStackOrScene) {
+    auto scene = std::make_unique<CScene>();
+    scene->Initialize();
+    mgCMemory producer, replacement;
+    scene->SetStack(0, &replacement);
+    scene->bg_load_info.stack = &producer;
+    scene->bg_load_info.stack_no = 0;
+    scene->bg_load_step = 1;
+    ASSERT_EQ(scene->LoadMapBGStep(nullptr), -1);
+    EXPECT_EQ(scene->bg_load_info.stack, nullptr);
+    EXPECT_EQ(scene->bg_load_step, 0);
+    scene->bg_load_step = 2;
+    scene->bg_load_info.stack = &replacement;
+    scene->ClearStack(0);
+    EXPECT_EQ(scene->bg_load_step, 0);
+    EXPECT_EQ(scene->bg_load_info.stack, nullptr);
+    scene->event_run = 1;
+    scene->bg_load_info.data_ready = 1;
+    scene->Initialize();
+    EXPECT_EQ(scene->event_run, 0);
+    EXPECT_EQ(scene->bg_load_info.data_ready, 0);
 }

@@ -1,3 +1,6 @@
+#include "ui/item_picker.hpp"
+#include "picker_fixture.hpp"
+#include "../object/menu/inventory_browser.hpp"
 #include <gtest/gtest.h>
 
 #include <array>
@@ -25,32 +28,41 @@ extern CSaveData *PortActiveSaveData asm("MainLoop_ActiveSaveData");
 
 using namespace menumouse;
 
-TEST(MenuMouse, GridUsesSixColumnsAndHalfOpenCellEdges) {
-    const Point origin{.x = 240, .y = 50};
-    const Rect  clip{.x = 240, .y = 44, .w = 240, .h = 250};
-    EXPECT_EQ(GridHit({240, 50}, origin, clip, 144), (Target{ITEM_MENU_PANEL_BAG, 0}));
-    EXPECT_EQ(GridHit({279.99f, 99.99f}, origin, clip, 144).cursor, 0);
-    EXPECT_EQ(GridHit({280, 50}, origin, clip, 144).cursor, 1);
-    EXPECT_EQ(GridHit({240, 100}, origin, clip, 144).cursor, 6);
-    EXPECT_FALSE(GridHit({480, 50}, origin, clip, 144));
-    EXPECT_FALSE(GridHit({240, 294}, origin, clip, 144));
-    EXPECT_FALSE(GridHit({240, 49}, origin, clip, 144));
+TEST(ItemPicker, RowEdgesMatchDrawingAtOddSizes) {
+    for (int count : {picker::rows, picker::popupRows}) {
+        dc2::ui::Rect area{17,44,240,263};
+        for (int i = 0; i < count; ++i) {
+            const auto row = picker::Row(area,i,count);
+            EXPECT_EQ(picker::Hit(area,17,row.y,count), i);
+            EXPECT_EQ(picker::Hit(area,256.9f,row.Bottom()-0.1f,count), i);
+        }
+        EXPECT_EQ(picker::Hit(area,257,44,count), -1);
+        EXPECT_EQ(picker::Hit(area,17,307,count), -1);
+    }
 }
 
-TEST(MenuMouse, GridFollowsAnimatedScrollAndRejectsCapacityOverflow) {
-    const Rect clip{.x = 240, .y = 44, .w = 240, .h = 250};
-    EXPECT_EQ(GridHit({250, 55}, {240, -50}, clip, 144).cursor, 12);
-    EXPECT_EQ(GridHit({250, 49}, {240, 0}, clip, 144).cursor, 0);
-    EXPECT_EQ(GridHit({250, 51}, {240, 0}, clip, 144).cursor, 6);
-    EXPECT_FALSE(GridHit({450, 260}, {240, 50}, clip, 29));
+TEST(ItemPicker, FilteredFishAndRepairListsDoNotExposeUnusedSlots) {
+    static_assert(std::size(menu_limmit_displayflag) >= BagSlots);
+    dc::test::PickerItems items(BagSlots);
+    for (auto page : {picker::Page::Fish, picker::Page::Repair}) {
+        int slot = BagSlots - 1, top = 0;
+        picker::Bind(slot,top,BagSlots,page,true);
+        EXPECT_EQ(top, BagSlots - picker::rows);
+        EXPECT_EQ(picker::board.At(top+9), BagSlots - 1);
+        picker::Bind(slot,top,1,page,true);
+        EXPECT_EQ(slot,0);
+        EXPECT_EQ(top,0);
+        picker::Bind(slot,top,0,page,true);
+        EXPECT_EQ(picker::board.count,0);
+        EXPECT_EQ(slot,0);
+    }
 }
 
-TEST(MenuMouse, WheelUsesWholeNotchesFromSharedAccumulator) {
-    EXPECT_EQ(ScrollTop(0, 144, 5, 1), 0);
-    EXPECT_EQ(ScrollTop(0, 144, 5, -1), 1);
-    EXPECT_EQ(ScrollTop(0, 144, 5, -0.1f), 0);
-    EXPECT_EQ(ScrollTop(18, 144, 5, -5), 19);
-    EXPECT_EQ(ScrollTop(0, 29, 5, -1), 0);
+TEST(ItemPicker, WheelStopsAtBothEnds) {
+    EXPECT_EQ(ScrollTop(0,144,10,1),0);
+    EXPECT_EQ(ScrollTop(0,144,10,-1),1);
+    EXPECT_EQ(ScrollTop(133,144,10,-5),134);
+    EXPECT_EQ(ScrollTop(0,9,10,-1),0);
 }
 
 namespace {
@@ -114,12 +126,15 @@ TEST(MenuMouse, CarriedRetailItemCanBePlacedWithClick) {
 namespace {
 class ItemMouse : public testing::Test {
 protected:
+    std::unique_ptr<CSaveData> session = std::make_unique<CSaveData>();
+    CSaveData *previousSession = PortActiveSaveData;
+    int                 original_language = LanguageCode;
+    ROBO_DATA           robot{};
     CMenuKeyFunc        keys;
     CMenuPosDataManage  forms{};
     CMenuPosDataForm    board{}, character{}, hand{}, command{};
     MENUFORMPARTS_TYPE  parts[7]{};
-    MENU_INPUTKEY_ARG   layouts[ITEM_MENU_PANEL_NUM]{};
-    CGameDataUsed       items[144]{};
+    CGameDataUsed       items[MENU_BAG_PLACE_MAX]{};
     CHARA_DATA          chara{};
     CDC2Mes             message;
     CMenuItemInfo       saved_menu = class_menu_item_info;
@@ -131,7 +146,6 @@ protected:
     CMenuPosDataForm   *saved_message_form = MenuMesForm[5];
     CGamePad            saved_pad = GamePad__2;
     int                 saved_width = mgScreenWidth, saved_height = mgScreenHeight;
-    float               saved_board_x = MenuItemBrdUnderBrdPosXY[0], saved_board_y = MenuItemBrdUnderBrdPosXY[1];
 
     void SetUp() override {
         MenuMouseClose();
@@ -151,14 +165,12 @@ protected:
         GamePad__2.key_lock = 0;
         GamePad__2.pad[0].button = GamePad__2.previous_pad[0].button = 0;
         keys.now_mode = MENU_MODE_ITEM;
+        keys.key_enable = true;
         keys.cursor = keys.top_line = 0;
-        keys.key_arg = &layouts[ITEM_MENU_PANEL_BAG];
         keys.cursor_form = &hand;
-        for (auto &layout : layouts) {
-            layout.columns = layout.disp_columns = 6;
-            layout.disp_lines = 5;
-            layout.max = 138;
-        }
+        // Scripted deltas below start at the hand tip (262, 75).
+        hand.x = 236;
+        hand.y = 61;
         auto &menu = class_menu_item_info;
         menu.mode = MENU_ASK_MODE_NONE;
         menu.step = 0;
@@ -191,13 +203,9 @@ protected:
             parts[i].y = positions[i].y;
             parts[i].dtype = MENUFORMPARTS_DTYPE_FUNCINFO;
         }
-        for (int i = 0; i < 3; ++i) {
-            menu.item_parts[0][i] = &parts[i];
-        }
-        menu.wep_parts[0][8] = &parts[3];
-        menu.wep_parts[0][14] = &parts[4];
-        MenuItemBrdUnderBrdPosXY[0] = 242;
-        MenuItemBrdUnderBrdPosXY[1] = 50;
+        PortActiveSaveData = session.get();
+        LanguageCode = LANG_ENGLISH;
+        MenuUserParam.robo = &robot;
         MenuUserParam.used_data = items;
         MenuUserParam.chara[0] = &chara;
         ClockSetUnbounded(true);
@@ -213,6 +221,8 @@ protected:
         MenuMouseTake();
         MenuMousePadTick();
         InputResetBindings();
+        PortActiveSaveData = previousSession;
+        LanguageCode = original_language;
         class_menu_item_info = saved_menu;
         MenuUserParam = saved_user;
         MenuCommonInfo = saved_keys;
@@ -223,8 +233,6 @@ protected:
         GamePad__2 = saved_pad;
         mgScreenWidth = saved_width;
         mgScreenHeight = saved_height;
-        MenuItemBrdUnderBrdPosXY[0] = saved_board_x;
-        MenuItemBrdUnderBrdPosXY[1] = saved_board_y;
     }
 
     void Tick(float dx = 0, float dy = 0, unsigned buttons = 0, float wheel = 0) {
@@ -241,12 +249,20 @@ protected:
         Tick(x - MenuMouseTake().x, y - MenuMouseTake().y);
     }
 
+    void OpenBag(int place) {
+        board.active = board.draw_flag = true;
+        inventory_browser::OpenList();
+        inventory_browser::FocusPlace(place);
+        int pos[2]{};
+        ASSERT_TRUE(inventory_browser::RowPosition(pos,place,true));
+        MoveTo(pos[0],pos[1]);
+    }
+
     // What hovering a position selects; miss if it is no target.
     const Target miss{.panel = ITEM_MENU_PANEL_BAG, .cursor = 137};
 
     Target PanelAt(float x, float y) {
         class_menu_item_info.key_arg_no = miss.panel;
-        keys.key_arg = &layouts[miss.panel];
         keys.cursor = miss.cursor;
         MoveTo(x, y);
         return {.panel = class_menu_item_info.key_arg_no, .cursor = keys.cursor};
@@ -254,13 +270,101 @@ protected:
 };
 } // namespace
 
-TEST_F(ItemMouse, HoverUpdatesRetailGridSelectionWithoutPressingAnything) {
-    Tick(40, 50);
-    EXPECT_EQ(class_menu_item_info.key_arg_no, ITEM_MENU_PANEL_BAG);
+TEST_F(ItemMouse, DpadLeavesAListOnlyOnTheEquipmentSideAndRestoresSparseSelection) {
+    auto &menu = class_menu_item_info;
+    items[17].item_no = 1;
+    OpenBag(17);
+    inventory_browser::Navigate(menu, MENU_SELECT_KEY_RIGHT);
+    EXPECT_EQ(menu.key_arg_no, ITEM_MENU_PANEL_BAG);
+    EXPECT_EQ(keys.cursor, 17);
+    inventory_browser::Navigate(menu, MENU_SELECT_KEY_LEFT);
+    EXPECT_EQ(menu.key_arg_no, ITEM_MENU_PANEL_ACTIVE_ITEMS);
+    EXPECT_EQ(keys.cursor, 2);
+    inventory_browser::Navigate(menu, MENU_SELECT_KEY_RIGHT);
+    EXPECT_EQ(menu.key_arg_no, ITEM_MENU_PANEL_BAG);
+    EXPECT_EQ(keys.cursor, 17);
+}
+
+TEST_F(ItemMouse, StatFocusCannotWrapIntoAnotherRow) {
+    auto &menu = class_menu_item_info;
+    menu.key_arg_no = ITEM_MENU_PANEL_WEAPON_STATS;
+    keys.cursor = 8;
+    inventory_browser::Navigate(menu, MENU_SELECT_KEY_DOWN);
+    EXPECT_EQ(keys.cursor, 8);
+    inventory_browser::Navigate(menu, MENU_SELECT_KEY_LEFT);
+    EXPECT_EQ(keys.cursor, 8);
+    inventory_browser::Navigate(menu, MENU_SELECT_KEY_RIGHT);
+    EXPECT_EQ(keys.cursor, 9);
+    inventory_browser::Navigate(menu, MENU_SELECT_KEY_UP);
     EXPECT_EQ(keys.cursor, 7);
-    EXPECT_EQ(keys.cursor, 7);
-    EXPECT_EQ(keys.key_arg, &layouts[ITEM_MENU_PANEL_BAG]);
-    EXPECT_TRUE(keys.CheckKeyInput());
+}
+
+TEST_F(ItemMouse, RidepodMovesPreserveStorageSlot) {
+    for (int slot : {ROBO_PART_PACK, ROBO_PART_ARM}) {
+        MENU_SWAPITEM_INFO source{};
+        source.Set(MENU_SWAP_TYPE_ROBO_PART, slot, USER_CHARA_ROBO, 0);
+        int rows[2][4]{};
+        ASSERT_EQ(ExchangeItemInfoMake(&source, rows, 0, 1), 1);
+        EXPECT_EQ(rows[0][3], slot);
+        EXPECT_EQ(GetGameDataUsedForSWAPINFO(&source), &robot.parts[slot]);
+    }
+}
+
+TEST_F(ItemMouse, InvalidInventorySourcesHaveNoTarget) {
+    MENU_SWAPITEM_INFO source{};
+    for (int slot : {-1, int(MENU_BAG_PLACE_MAX)}) {
+        source.Set(MENU_SWAP_TYPE_ITEM_BOARD, slot, -1, 0);
+        EXPECT_EQ(GetGameDataUsedForSWAPINFO(&source), nullptr);
+        keys.cursor = slot;
+        EXPECT_EQ(class_menu_item_info.SearchNowPosItemExist(), nullptr);
+    }
+    source.Set(MENU_SWAP_TYPE_ACTIVE_ITEM, 3, USER_CHARA_MAX, 0);
+    EXPECT_EQ(GetGameDataUsedForSWAPINFO(&source), nullptr);
+    source.Set(MENU_SWAP_TYPE_ROBO_PART, -1, USER_CHARA_ROBO, 0);
+    EXPECT_EQ(GetGameDataUsedForSWAPINFO(&source), nullptr);
+    class_menu_item_info.key_arg_no = ITEM_MENU_PANEL_RIDEPOD_PARTS;
+    keys.cursor = 2;
+    EXPECT_EQ(class_menu_item_info.SearchNowPosItemExist(), nullptr);
+}
+
+TEST_F(ItemMouse, PopupKeepsSourcePointersThroughLastPageAndRemoval) {
+    CItemSelect popup;
+    for (int i = 0; i < 13; ++i) items[2*i].item_no = 1;
+    items[26].item_no = 1;
+    items[26].used_type = USED_ITEM_TYPE_BOILED;
+    items[MENU_BAG_PLACE_MAX-1].item_no = 2;
+    popup.SetPtrList();
+    ASSERT_EQ(popup.item_num,14);
+    EXPECT_EQ(popup.GetExistThisPosData(13),&items[MENU_BAG_PLACE_MAX-1]);
+    EXPECT_EQ(popup.GetExistThisPosData(14),nullptr);
+    items[MENU_BAG_PLACE_MAX-1].item_no = 0;
+    popup.SetPtrList();
+    ASSERT_EQ(popup.item_num,13);
+    EXPECT_EQ(popup.GetExistThisPosData(12),&items[24]);
+    EXPECT_EQ(popup.GetExistThisPosData(13),nullptr);
+}
+
+TEST_F(ItemMouse, CraftingReservesTheActualEmptyDestinationForEffects) {
+    dc::test::PickerItems entries(32);
+    MenuDrawItemInfo[4] = nullptr;
+    int slot = 4, top = 0;
+    picker::Bind(slot,top,32,picker::Page::Make,true,4);
+    EXPECT_EQ(slot,4);
+    EXPECT_EQ(picker::board.At(picker::board.selected),4);
+    EXPECT_EQ(picker::board.count,32);
+    picker::Bind(slot,top,32,picker::Page::Make,true);
+    EXPECT_EQ(picker::board.count,31);
+    EXPECT_NE(slot,4);
+}
+
+TEST_F(ItemMouse, HoverUsesPhysicalSlotWithoutPressingAnything) {
+    dc::test::PickerItems items(4);
+    MenuDrawItemInfo[1] = nullptr;
+    board.draw_flag = true;
+    int slot = 0, top = 0;
+    picker::Bind(slot, top, 4, picker::Page::Shop, true);
+    auto clip = ItemBoardClip(&board);
+    EXPECT_EQ(BagHit({clip.x+8,clip.y+clip.h/10+1}, &board, 3),2);
     EXPECT_EQ(GamePad__2.GetPadDown(), 0);
 }
 
@@ -268,97 +372,57 @@ TEST_F(ItemMouse, HoverUpdatesRetailGridSelectionWithoutPressingAnything) {
 TEST_F(ItemMouse, LayoutMovesBagMouseAndDpadFocusAndEquipmentSlotsTogether) {
     const auto path = std::filesystem::temp_directory_path() /
                       ("dc2_item_layout_" + std::to_string(dc::test::ProcessId()) + ".json");
-    std::ofstream(path) << R"({"version":1,"screens":{
-        "item":{"children":[{"id":"bag","left":166,"top":64}]},
-        "equipment":{"children":[{"id":"panel","left":12,"top":8},{"id":"preview","left":45,"top":10}]}
-    }})";
-    const bool loaded = dc2::ui::LoadMenuLayout(path);
-    std::filesystem::remove(path);
-    struct Restore {
-        s8 manner = MenuItemBrdCalcManner;
-        ~Restore() {
-            MenuItemBrdCalcManner = manner;
-            dc2::ui::ResetMenuLayout();
-        }
-    } restore;
-    ASSERT_TRUE(loaded);
-    forms.form = &board;
-    forms.form_num = 1;
+    struct Restore { ~Restore() { dc2::ui::ResetMenuLayout(); } } restore;
+    dc::test::PickerItems entries;
     board.name = const_cast<char *>("itembrd");
     board.draw_flag = board.active = true;
-    board.action_no = -1;
-    board.mtype = MENUFORM_MTYPE_N;
-    MenuItemBrdCalcManner = MENU_ITEM_BRD_CALC_JUMP;
-    Func_MenuItemBrdPosStep(0);
-
-    EXPECT_EQ(ItemBoardClip(&board).x, 182);
-    EXPECT_EQ(ItemBoardClip(&board).y, 84);
-    EXPECT_EQ(PanelAt(202, 115), (Target{ITEM_MENU_PANEL_BAG, 0}));
-    keys.key_arg->type = MENU_INPUTKEY_TYPE_GLID;
-    keys.key_arg->step[3] = 1;
-    keys.CheckMoveSelect(MENU_SELECT_KEY_RIGHT);
-    ASSERT_EQ(keys.cursor, 1);
-    int icon[2]{};
-    forms.GetPosMenuItemOnItemBrd(icon, keys.cursor, 1);
-    EXPECT_EQ(icon[0], 226);
-    EXPECT_EQ(icon[1], 94);
-    EXPECT_EQ(PanelAt(icon[0] + 16, icon[1] + 21), (Target{ITEM_MENU_PANEL_BAG, 1}));
-    EXPECT_EQ(PanelAt(72, 439), (Target{ITEM_MENU_PANEL_EQUIPMENT, 0}));
-    EXPECT_EQ(FormPoint(&character, "wep0").x, 42);
-    EXPECT_EQ(FormPoint(&character, "wep0").y, 408);
-    EXPECT_EQ(PanelAt(108, 220), (Target{ITEM_MENU_PANEL_CHARA, 0}));
-    EXPECT_EQ(PanelAt(90, 220), miss);
-
-    // The board's authored position can still animate independently.
-    board.x += 10;
-    Func_MenuItemBrdPosStep(0);
-    forms.GetPosMenuItemOnItemBrd(icon, 1, 1);
-    EXPECT_EQ(icon[0], 236);
-    EXPECT_EQ(ItemBoardClip(&board).x, 192);
-
-    // The same mod can swap the siblings using normal Yoga flow. The bag's
-    // rendered side, controller focus and mouse region must all follow it.
-    std::ofstream(path) << R"({"version":1,"screens":{"item":{"direction":"row","children":[
-        {"id":"bag","width":270,"marginTop":24},{"screen":"equipment","id":"panel","width":226}
-    ]}}})";
-    const bool swapped = dc2::ui::LoadMenuLayout(path);
-    std::filesystem::remove(path);
-    ASSERT_TRUE(swapped);
-    board.x = 226;
-    Func_MenuItemBrdPosStep(0);
-    EXPECT_EQ(menuworld::ItemPanelSide(board, 224), -1);
-    EXPECT_EQ(menuworld::ItemPanelSide(character, 224), 1);
-    EXPECT_TRUE(menuworld::ItemLensOnRight());
-    forms.GetPosMenuItemOnItemBrd(icon, 0, 1);
-    EXPECT_EQ(icon[0], 20);
-    EXPECT_EQ(PanelAt(36, 75), (Target{ITEM_MENU_PANEL_BAG, 0}));
-    EXPECT_EQ(PanelAt(318, 420), (Target{ITEM_MENU_PANEL_EQUIPMENT, 0}));
+    character.name = const_cast<char *>("max");
+    int slot = 0, top = 0;
+    picker::Bind(slot, top, 60, picker::Page::Shop, true);
+    picker::Navigate(MENU_SELECT_KEY_DOWN, slot, top);
+    ASSERT_EQ(slot,1);
+    for (int left : {166,0}) {
+        std::ofstream(path) << R"({"version":1,"screens":{"item":{"children":[{"id":"bag","left":)"
+                            << left << R"(,"top":64}]},"equipment":{"children":[{"id":"panel","left":12,"top":8}]}}})";
+        const bool loaded = dc2::ui::LoadMenuLayout(path);
+        std::filesystem::remove(path);
+        ASSERT_TRUE(loaded);
+        const auto clip = ItemBoardClip(&board);
+        const auto row = picker::Row(picker::Bounds(left,64),1);
+        EXPECT_EQ(clip.x,row.x);
+        EXPECT_EQ(BagHit({float(row.x+5),float(row.y+1)},&board,60),slot);
+        board.x += 10;
+        EXPECT_EQ(ItemBoardClip(&board).x,clip.x+10);
+        board.x -= 10;
+        EXPECT_EQ(FormPoint(&character, "wep0").x, 42);
+        EXPECT_EQ(FormPoint(&character, "wep0").y, 408);
+    }
 }
 #endif
 
 TEST_F(ItemMouse, AllActiveAndEquippedSlotsUseTheirDrawnIconPositions) {
-    Tick(-196, -1); // First slot centre (66,74).
+    Tick(-131, 0); // First quick item (131,75).
     EXPECT_EQ(class_menu_item_info.key_arg_no, ITEM_MENU_PANEL_ACTIVE_ITEMS);
     EXPECT_EQ(keys.cursor, 0);
-    Tick(41, 0);
+    Tick(42, 0);
     EXPECT_EQ(keys.cursor, 1);
     Tick(42, 0);
     EXPECT_EQ(keys.cursor, 2);
-    Tick(-103, 342);
+    MoveTo(40, 420);
     EXPECT_EQ(class_menu_item_info.key_arg_no, ITEM_MENU_PANEL_EQUIPMENT);
     EXPECT_EQ(keys.cursor, 0);
     Tick(166, 0);
     EXPECT_EQ(keys.cursor, 1);
-    EXPECT_EQ(keys.key_arg, &layouts[ITEM_MENU_PANEL_EQUIPMENT]);
+    EXPECT_EQ(class_menu_item_info.key_arg_no, ITEM_MENU_PANEL_EQUIPMENT);
 }
 
 TEST_F(ItemMouse, HoverSoundsOnlyTheMovesTheRetailCursorCheckCannotSee) {
     const int sounds = MenuMouseCursorSounds();
-    Tick(-196, -1); // Bag cell 0 to active item 0: the same index on another panel.
+    Tick(-131, 0); // Bag entry 0 to active item 0: the same index on another panel.
     EXPECT_EQ(class_menu_item_info.key_arg_no, ITEM_MENU_PANEL_ACTIVE_ITEMS);
     EXPECT_EQ(keys.cursor, keys.save_cursor);
     EXPECT_EQ(MenuMouseCursorSounds(), sounds + 1);
-    Tick(41, 0); // KeyStepLocal sounds a cursor that differs from the saved one.
+    Tick(42, 0); // KeyStepLocal sounds a cursor that differs from the saved one.
     EXPECT_EQ(keys.cursor, 1);
     EXPECT_NE(keys.cursor, keys.save_cursor);
     EXPECT_EQ(MenuMouseCursorSounds(), sounds + 1);
@@ -372,100 +436,58 @@ TEST_F(ItemMouse, HoverCharacterSetsTheRetailCharacterTarget) {
     EXPECT_EQ(keys.cursor, 0);
 }
 
-TEST_F(ItemMouse, WheelChangesVisibleRowAndCursorTogether) {
-    Tick(1, 0, 0, -5);
-    EXPECT_EQ(keys.cursor, 30);
-    EXPECT_EQ(keys.top_line, 5);
-    EXPECT_TRUE(keys.CheckKeyInput());
-    Tick(0, 0, 0, 100);
-    EXPECT_EQ(keys.cursor, 0);
-    EXPECT_EQ(keys.top_line, 0);
+TEST(ItemPicker, WheelAndCursorRespectBothEnds) {
+    EXPECT_EQ(ScrollTop(0, 15, 10, 1), 0);
+    EXPECT_EQ(ScrollTop(0, 15, 10, -1), 1);
+    EXPECT_EQ(ScrollTop(4, 15, 10, -3), 5);
 }
 
-TEST_F(ItemMouse, WheelScrollEasesLikeTheRetailDpadScroll) {
-    const auto saved_manner = MenuItemBrdCalcManner;
-    MenuItemBrdCalcManner = MENU_ITEM_BRD_CALC_EASE;
-    MenuItemBrdUnderBrdPosXY[1] = 50; // The retail board origin for top line 0.
-    Tick(1, 0, 0, -1);
-    EXPECT_EQ(keys.top_line, 1);
-    EXPECT_EQ(keys.cursor, 6); // The cell that settles under the pointer.
-    EXPECT_EQ(MenuItemBrdCalcManner, MENU_ITEM_BRD_CALC_EASE);
-    EXPECT_FLOAT_EQ(MenuItemBrdUnderBrdPosXY[1], 50); // Not snapped by the mouse.
-    Func_MenuItemBrdPosStep(keys.top_line);
-    EXPECT_LT(MenuItemBrdUnderBrdPosXY[1], 50);
-    EXPECT_GT(MenuItemBrdUnderBrdPosXY[1], 0); // Part way to the next row.
-    // Row 0 is sliding out: hovering it no longer moves the cursor back.
-    Tick(0, 1); // Still over the drawn first row.
-    EXPECT_EQ(keys.cursor, 6);
-    EXPECT_EQ(keys.top_line, 1);
-    for (int i = 0; i < 60; ++i) {
-        Func_MenuItemBrdPosStep(keys.top_line);
-    }
-    EXPECT_NEAR(MenuItemBrdUnderBrdPosXY[1], 0, 1);
-    MenuItemBrdCalcManner = saved_manner;
+TEST(ItemPicker, WheelTargetsRowImmediatelyWithoutEasing) {
+    EXPECT_EQ(WheelTarget({24,48},{10,20,230,260},1,23,0).cursor,2);
 }
 
-TEST_F(ItemMouse, ClickDuringAnEasedWheelScrollConfirmsTheClickedCell) {
-    const auto saved_manner = MenuItemBrdCalcManner;
-    MenuItemBrdCalcManner = MENU_ITEM_BRD_CALC_EASE;
-    MenuItemBrdUnderBrdPosXY[1] = 50;
-    items[6].item_no = 1;
-    items[12].item_no = 1;
-    // Mouse1 and a wheel notch arrive together over cell 6 at (263, 130).
-    Tick(1, 55, 1, -1);
-    EXPECT_EQ(keys.top_line, 1);
-    EXPECT_EQ(keys.cursor, 12); // The cell that will settle under the pointer.
-    EXPECT_EQ(GamePad__2.GetPadDown(), 0);
-    MenuItemBrdUnderBrdPosXY[1] = 37.5f; // Part way through the retail ease; cell 6 is still drawn there.
-    Tick();
-    EXPECT_EQ(keys.cursor, 6);
-    EXPECT_EQ(keys.top_line, 1);
-    EXPECT_EQ(GamePad__2.GetPadDown(), PAD_CROSS);
-    MenuItemBrdCalcManner = saved_manner;
+TEST_F(ItemMouse, ClickAfterWheelSelectsSameSparseSlotAsController) {
+    dc::test::PickerItems entries(30);
+    for (int i=0; i<30; i+=2) MenuDrawItemInfo[i] = nullptr;
+    int slot = 19, top = 0;
+    board.draw_flag = true;
+    picker::Bind(slot,top,30,picker::Page::Make,true);
+    picker::Navigate(MENU_SELECT_KEY_DOWN, slot, top);
+    EXPECT_EQ(top,1);
+    EXPECT_EQ(slot,21);
+    auto clip = ItemBoardClip(&board);
+    EXPECT_EQ(BagHit({clip.x+8,clip.y+clip.h-1},&board,15),slot);
 }
 
-TEST_F(ItemMouse, WheelOverTheBoardTopStripKeepsTheCursorInTheNewRows) {
-    MenuItemBrdUnderBrdPosXY[1] = 50;
-    // (263, 45) is inside the aperture but above the first resting row.
-    Tick(1, -30, 0, -1);
-    EXPECT_EQ(keys.top_line, 1);
-    EXPECT_EQ(keys.cursor, 6);
-    // The retail key pass that follows keeps the new top line.
-    auto  save = std::make_unique<CSaveData>();
-    auto *saved = PortActiveSaveData;
-    PortActiveSaveData = save.get();
-    MenuItemBrdKey(0, &keys.cursor, &keys.top_line, ITEM_BOARD_MAIN);
-    PortActiveSaveData = saved;
-    EXPECT_EQ(keys.top_line, 1);
-    EXPECT_EQ(keys.cursor, 6);
+TEST(ItemPicker, WheelOutsideRowsKeepsCursorVisible) {
+    EXPECT_EQ(WheelTarget({10,19},{10,20,230,260},1,15,0).cursor,1);
 }
 
-TEST(MenuMouse, VisibleRowUsesTheTargetTopLine) {
-    EXPECT_TRUE(VisibleRow(6, 1, 5));
-    EXPECT_FALSE(VisibleRow(5, 1, 5));
-    EXPECT_TRUE(VisibleRow(35, 1, 5));
-    EXPECT_FALSE(VisibleRow(36, 1, 5));
-    EXPECT_FALSE(VisibleRow(-1, 0, 5));
+TEST(ItemPicker, VisibleRowsExcludeBothNeighbors) {
+    EXPECT_TRUE(VisibleRow(1,1,10));
+    EXPECT_FALSE(VisibleRow(0,1,10));
+    EXPECT_TRUE(VisibleRow(10,1,10));
+    EXPECT_FALSE(VisibleRow(11,1,10));
+    EXPECT_FALSE(VisibleRow(-1,0,10));
 }
 
-TEST_F(ItemMouse, DragEmitsRetailPickupThenCrossAtDestination) {
+TEST_F(ItemMouse, DragPreviewsSourceAndFollowsDestinationUntilRelease) {
     items[0].item_no = 1;
-    Tick(0, 0, 1);
-    EXPECT_EQ(GamePad__2.GetPadDown(), 0);
-    Tick(40, 50, 1);
-    EXPECT_EQ(keys.cursor, 0); // Pickup still operates on the original item.
-    EXPECT_EQ(GamePad__2.GetPadDown(), PAD_SQUARE);
-    keys.have_item.item_no = 1; // The retail key step has picked it up.
-    Tick(0, 0, 1);
-    EXPECT_EQ(keys.cursor, 7); // Even if the mouse stops moving after pickup.
-    Tick();
-    EXPECT_EQ(keys.cursor, 7);
-    EXPECT_EQ(GamePad__2.GetPadDown(), PAD_CROSS);
-    EXPECT_TRUE(GamePad__2.Down(PAD_CROSS));
+    items[7].item_no = 2;
+    OpenBag(0);
+    Tick(0,0,1);
+    Tick(0,21,1);
+    EXPECT_EQ(keys.cursor,7);
+    EXPECT_EQ(inventory_browser::DragItem(class_menu_item_info), &items[0]);
+    EXPECT_EQ(GamePad__2.GetPadDown(),0);
+    EXPECT_EQ(keys.have_item.item_no,0);
+    EXPECT_EQ(items[0].item_no,1);
+    EXPECT_EQ(items[7].item_no,2);
 }
 
 TEST_F(ItemMouse, ClickAndBackBecomeRetailButtonEdges) {
     items[0].item_no = 1;
+    OpenBag(0);
     Tick(0, 0, 1);
     Tick();
     EXPECT_EQ(GamePad__2.GetPadDown(), PAD_CROSS);
@@ -514,7 +536,6 @@ TEST_F(ItemMouse, PadInputAndLockedMenusKeepTheirSelection) {
 
 TEST_F(ItemMouse, TakingOverAnActiveSlotStartsAtTheRetailHandTip) {
     class_menu_item_info.key_arg_no = ITEM_MENU_PANEL_ACTIVE_ITEMS;
-    keys.key_arg = &layouts[ITEM_MENU_PANEL_ACTIVE_ITEMS];
     hand.x = 40;
     hand.y = 60;
     Tick(41, 0);
@@ -539,47 +560,25 @@ TEST_F(ItemMouse, LeavingWhilePressedQuarantinesTheButtonUntilRelease) {
     EXPECT_EQ(GamePad__2.GetPadDown(), 0);
 }
 
-TEST_F(ItemMouse, ConfirmationChoicesUseRetailYesNoState) {
-    auto &menu = class_menu_item_info;
-    menu.mode = MENU_ASK_MODE_TRUSH;
-    menu.ask_para.mes_no = 5;
-    command.draw_flag = true;
-    message.window_mode = MES_WIN_YESNO;
-    message.choice_pos[0][0] = 250;
-    message.choice_pos[0][1] = 100;
-    message.choice_pos[1][0] = 350;
-    message.choice_pos[1][1] = 100;
-    message.cursor = 1;
-    Tick(0, 30);
-    EXPECT_EQ(message.GetMsgCursor(), 0);
-    EXPECT_EQ(GamePad__2.GetPadDown(), 0);
-    Tick(0, 0, 1);
+TEST_F(ItemMouse, ConfirmationChoicesUseYogaButtons) {
+    class_menu_item_info.mode = MENU_ASK_MODE_TRUSH;
+    MoveTo(280,236);
+    Tick(0,0,1);
     EXPECT_EQ(GamePad__2.GetPadDown(), PAD_CROSS);
-    Tick(100, 0);
-    EXPECT_EQ(message.GetMsgCursor(), 1);
-    command.draw_flag = false;
-    Tick(-100, 0, 1);
-    EXPECT_EQ(GamePad__2.GetPadDown(), 0);
+    MoveTo(410,236);
+    Tick(0,0,1);
+    EXPECT_EQ(GamePad__2.GetPadDown(), PAD_CIRCLE);
 }
 
 TEST_F(ItemMouse, QuantityBoardWheelAndArrowsUseRetailDirectionKeys) {
     class_menu_item_info.mode = MENU_ASK_MODE_HOW_MUCH;
-    keys.how_much_form = &command;
-    command.draw_flag = true;
-    command.parts = parts;
-    command.parts_num = 2;
-    parts[0].name = const_cast<char *>("up");
-    parts[0].x = 250;
-    parts[0].y = 70;
-    parts[1].name = const_cast<char *>("down");
-    parts[1].x = 250;
-    parts[1].y = 110;
-    Tick(1, 0, 0, -1);
+    MoveTo(450,198);
+    Tick(0,0,0,-1);
     EXPECT_EQ(GamePad__2.GetPadDown(), PAD_DOWN);
-    Tick(0, 0, 1);
+    Tick(0,0,1);
     EXPECT_EQ(GamePad__2.GetPadDown(), PAD_UP);
-    Tick(0, 40);
-    Tick(0, 0, 1);
+    MoveTo(265,198);
+    Tick(0,0,1);
     EXPECT_EQ(GamePad__2.GetPadDown(), PAD_DOWN);
 }
 
@@ -675,20 +674,11 @@ TEST_F(ItemMouse, UnmappedQuestionClickConfirmsCurrentSelection) {
 
 TEST_F(ItemMouse, QuantityRejectsClicksOutsideItsBoard) {
     class_menu_item_info.mode = MENU_ASK_MODE_HOW_MUCH;
-    keys.how_much_form = &command;
-    command.draw_flag = true;
-    command.parts = parts;
-    command.parts_num = 2;
-    parts[0].name = const_cast<char *>("up");
-    parts[0].x = 250;
-    parts[0].y = 70;
-    parts[1].name = const_cast<char *>("down");
-    parts[1].x = 250;
-    parts[1].y = 110;
-    Tick(-150, 0, 1);
+    MoveTo(100,100);
+    Tick(0,0,1);
     EXPECT_EQ(GamePad__2.GetPadDown(), 0);
-    Tick(0, 0);
-    Tick(150, 20, 1);
+    MoveTo(280,236);
+    Tick(0,0,1);
     EXPECT_EQ(GamePad__2.GetPadDown(), PAD_CROSS);
 }
 
@@ -725,19 +715,14 @@ TEST_F(ItemMouse, CommandExplanationStillAcceptsConfirmAndCancel) {
     EXPECT_EQ(GamePad__2.GetPadDown(), PAD_CIRCLE);
 }
 
-TEST_F(ItemMouse, RidepodSlotsUseTheirMovedFormPositions) {
+TEST_F(ItemMouse, RidepodSlotsUseYogaRows) {
     class_menu_item_info.view_mode = MENU_ITEM_VIEW_ROBO;
     class_menu_item_info.view_form[3] = &character;
-    parts[0].name = const_cast<char *>("c_w0");
-    parts[0].x = 40;
-    parts[0].y = 180;
-    parts[1].name = const_cast<char *>("c_w1");
-    parts[1].x = 130;
-    parts[1].y = 180;
-    Tick(-202, 115);
+    MoveTo(60,165);
     EXPECT_EQ(class_menu_item_info.key_arg_no, ITEM_MENU_PANEL_RIDEPOD_PARTS);
     EXPECT_EQ(keys.cursor, 0);
-    Tick(90, 0, 1);
+    MoveTo(60,205);
+    Tick(0,0,1);
     EXPECT_EQ(keys.cursor, 1);
     EXPECT_EQ(GamePad__2.GetPadDown(), PAD_CROSS);
 }
@@ -1021,13 +1006,15 @@ TEST_F(ItemMouse, WeaponPageModelIsTheRetailWeaponTarget) {
     menu.view_mode = MENU_ITEM_VIEW_WEAPON;
     menu.view_form[2] = &weapon.form;
     items[0].item_no = 1;
+    OpenBag(0);
     Tick(0, 0, 1);
-    Tick(-152, 85, 1); // Bag cell 0 (262,75) -> the turning weapon (110,160).
-    EXPECT_EQ(GamePad__2.GetPadDown(), PAD_SQUARE);
-    keys.have_item.item_no = 1; // The retail key step has picked up the attachment.
+    Tick(110 - MenuMouseTake().x, 160 - MenuMouseTake().y, 1);
+    EXPECT_EQ(GamePad__2.GetPadDown(),0);
+    EXPECT_EQ(inventory_browser::DragItem(class_menu_item_info), &items[0]);
+    keys.have_item.item_no = 1;
     Tick(0, 0, 1);
     EXPECT_EQ(menu.key_arg_no, ITEM_MENU_PANEL_WEAPON);
-    EXPECT_EQ(keys.key_arg, &layouts[ITEM_MENU_PANEL_WEAPON]);
+    EXPECT_EQ(class_menu_item_info.key_arg_no, ITEM_MENU_PANEL_WEAPON);
     EXPECT_EQ(keys.cursor, 0);
     Tick();
     EXPECT_EQ(GamePad__2.GetPadDown(), PAD_CROSS); // Retail's use-on-weapon, with its fusion question.
@@ -1051,14 +1038,16 @@ TEST_F(ItemMouse, WeaponModelStopsAboveTheBoardAndRodUsesItsOwnPage) {
     menu.view_form[5] = &rod.form;
     Tick(0, 1);
     EXPECT_EQ(menu.key_arg_no, ITEM_MENU_PANEL_FISHING_ROD);
-    EXPECT_EQ(keys.key_arg, &layouts[ITEM_MENU_PANEL_FISHING_ROD]);
+    EXPECT_EQ(class_menu_item_info.key_arg_no, ITEM_MENU_PANEL_FISHING_ROD);
 }
 
 TEST_F(ItemMouse, DropOnCharacterSendsTheRetailUseOnCharacterKeys) {
     items[0].item_no = 1;
+    OpenBag(0);
     Tick(0, 0, 1);
-    Tick(-122, 155, 1); // Bag cell 0 -> Max's model (140,230).
-    EXPECT_EQ(GamePad__2.GetPadDown(), PAD_SQUARE);
+    Tick(140 - MenuMouseTake().x, 230 - MenuMouseTake().y, 1);
+    EXPECT_EQ(GamePad__2.GetPadDown(),0);
+    EXPECT_EQ(inventory_browser::DragItem(class_menu_item_info), &items[0]);
     keys.have_item.item_no = 1;
     Tick(0, 0, 1);
     EXPECT_EQ(class_menu_item_info.key_arg_no, ITEM_MENU_PANEL_CHARA);
@@ -1075,27 +1064,25 @@ TEST_F(ItemMouse, RidepodAndMonsterModelsAreTheirPagesUseTargets) {
     Tick(-162, 155); // (100,230), the ridepod.
     EXPECT_EQ(menu.key_arg_no, ITEM_MENU_PANEL_RIDEPOD);
     EXPECT_EQ(keys.cursor, 0);
-    Tick(-60, 135); // (40,365), its first part slot, stays a part target.
+    MoveTo(40,165);
     EXPECT_EQ(menu.key_arg_no, ITEM_MENU_PANEL_RIDEPOD_PARTS);
-    Tick(0, -25); // (40,340), the name row, is not part of the model.
+    MoveTo(40,340); // The name row is outside the model.
     EXPECT_EQ(menu.key_arg_no, ITEM_MENU_PANEL_RIDEPOD_PARTS);
     Tick(0, -7); // (40,333), just above the name, is the ridepod again.
     EXPECT_EQ(menu.key_arg_no, ITEM_MENU_PANEL_RIDEPOD);
-    EXPECT_EQ(keys.key_arg, &layouts[ITEM_MENU_PANEL_RIDEPOD]);
+    EXPECT_EQ(class_menu_item_info.key_arg_no, ITEM_MENU_PANEL_RIDEPOD);
     PageForm monster = MonsterPage();
     menu.view_mode = MENU_ITEM_VIEW_MONSTER;
     menu.view_form[4] = &monster.form;
     Tick(60, -100); // (100,233).
     EXPECT_EQ(menu.key_arg_no, ITEM_MENU_PANEL_MONSTER);
-    EXPECT_EQ(keys.key_arg, &layouts[ITEM_MENU_PANEL_MONSTER]);
+    EXPECT_EQ(class_menu_item_info.key_arg_no, ITEM_MENU_PANEL_MONSTER);
 }
 
 TEST_F(ItemMouse, BaitSlotNeedsMaxsRodAndItsDrawnPart) {
     auto    &menu = class_menu_item_info;
     PageForm max = MaxPage();
     menu.view_form[0] = &max.form;
-    menu.item_parts[0][0] = menu.item_parts[0][1] = menu.item_parts[0][2] = nullptr;
-    menu.wep_parts[0][8] = menu.wep_parts[0][14] = nullptr;
     auto  save = std::make_unique<CSaveData>();
     auto *saved = PortActiveSaveData;
     PortActiveSaveData = save.get();
@@ -1108,12 +1095,10 @@ TEST_F(ItemMouse, BaitSlotNeedsMaxsRodAndItsDrawnPart) {
     max.parts[2].draw_flag = true;
     Tick(0, 1);
     EXPECT_EQ(menu.key_arg_no, ITEM_MENU_PANEL_FISHING_BAIT);
-    EXPECT_EQ(keys.key_arg, &layouts[ITEM_MENU_PANEL_FISHING_BAIT]);
+    EXPECT_EQ(class_menu_item_info.key_arg_no, ITEM_MENU_PANEL_FISHING_BAIT);
     menu.view_mode = MENU_ITEM_VIEW_MONICA; // Monica's page has no bait.
     menu.sub_view = 1;
     menu.view_form[1] = &max.form;
-    menu.item_parts[1][0] = menu.item_parts[1][1] = menu.item_parts[1][2] = nullptr;
-    menu.wep_parts[1][8] = menu.wep_parts[1][14] = nullptr;
     menu.key_arg_no = ITEM_MENU_PANEL_BAG;
     Tick(0, 1);
     EXPECT_EQ(menu.key_arg_no, ITEM_MENU_PANEL_BAG);
@@ -1136,7 +1121,7 @@ TEST_F(ItemMouse, ModelAreasEndAtTheExtractedLayoutsNeighbours) {
     EXPECT_EQ(PanelAt(208, 100), miss);
     EXPECT_EQ(PanelAt(110, 49.5f), miss);
     EXPECT_EQ(PanelAt(110, 238), miss);
-    EXPECT_EQ(PanelAt(242, 100), (Target{ITEM_MENU_PANEL_BAG, 6})); // The bag's left edge.
+    EXPECT_EQ(PanelAt(242, 100), miss); // The bag's left edge.
     menu.view_mode = MENU_ITEM_VIEW_FISHING_ROD;
     menu.view_form[5] = &rod_page.form;
     EXPECT_EQ(PanelAt(110, 80), rod); // The rod's chrpos is 30 lower.
@@ -1158,7 +1143,7 @@ TEST_F(ItemMouse, ModelAreasEndAtTheExtractedLayoutsNeighbours) {
     EXPECT_EQ(PanelAt(188, 200), miss);
     EXPECT_EQ(PanelAt(100, 109.5f), miss);
     EXPECT_EQ(PanelAt(40, 336), miss);
-    EXPECT_EQ(PanelAt(40, 352), (Target{ITEM_MENU_PANEL_RIDEPOD_PARTS, 0}));
+    EXPECT_EQ(PanelAt(40, 165), (Target{ITEM_MENU_PANEL_RIDEPOD_PARTS, 0}));
     menu.view_mode = MENU_ITEM_VIEW_MONSTER;
     menu.view_form[4] = &monster_page.form;
     EXPECT_EQ(PanelAt(8, 110), monster);
@@ -1170,8 +1155,6 @@ TEST_F(ItemMouse, ModelAreasEndAtTheExtractedLayoutsNeighbours) {
     PageForm max_page = MaxPage();
     menu.view_mode = MENU_ITEM_VIEW_MAX;
     menu.view_form[0] = &max_page.form;
-    menu.item_parts[0][0] = menu.item_parts[0][1] = menu.item_parts[0][2] = nullptr;
-    menu.wep_parts[0][8] = menu.wep_parts[0][14] = nullptr;
     auto  save = std::make_unique<CSaveData>();
     auto *saved = PortActiveSaveData;
     PortActiveSaveData = save.get();
@@ -1180,6 +1163,9 @@ TEST_F(ItemMouse, ModelAreasEndAtTheExtractedLayoutsNeighbours) {
     EXPECT_EQ(PanelAt(51, 432), bait);
     EXPECT_EQ(PanelAt(82.5f, 469.5f), bait);
     EXPECT_EQ(PanelAt(83, 450), miss);
+    // The staggered PAL gauges cross the centre of the weapon pair.
+    EXPECT_EQ(PanelAt(145, 402), (Target{ITEM_MENU_PANEL_EQUIPMENT, 0}));
+    EXPECT_EQ(PanelAt(105, 445), (Target{ITEM_MENU_PANEL_EQUIPMENT, 1}));
     EXPECT_EQ(PanelAt(67, 470), miss);
     PortActiveSaveData = saved;
 }
@@ -1223,6 +1209,7 @@ protected:
         sphere.item_type = ITEM_DATA_SPECTOL;
         items[kWeapon].item_no = 2;
         items[kWeapon].used_type = USED_ITEM_TYPE_WEAPON;
+        OpenBag(kSphere);
     }
 
     void TearDown() override {
@@ -1253,21 +1240,21 @@ protected:
         Retail();
     }
 
-    // Drags the sphere from its cell, retail picking it up, and releases it at (x,y).
+    // Pickup is deferred until a valid release.
     void DragSphereTo(float x, float y) {
-        Frame(40, 0);   // Bag cell 0 (262,75) -> the sphere (302,75).
-        Frame(0, 0, 1); // Press.
-        Frame(0, 10, 1);
-        ASSERT_EQ(keys.have_item.item_no, ITEM_ID_SPECTOL);
-        ASSERT_EQ(items[kSphere].item_no, 0);
-        Frame(x - 302, y - 85, 1);
-        Tick(); // Release: the drop's Cross, not yet handled.
-        ASSERT_EQ(GamePad__2.GetPadDown(), PAD_CROSS);
+        Tick(0,0,1);
+        Tick(0,6,1);
+        ASSERT_EQ(keys.have_item.item_no,0);
+        ASSERT_EQ(items[kSphere].item_no,ITEM_ID_SPECTOL);
+        Tick(x - MenuMouseTake().x,y - MenuMouseTake().y,1);
+        Tick();
+        ASSERT_EQ(GamePad__2.GetPadDown(),PAD_CROSS);
     }
 
-    // The drop on the bag weapon (342,125) opens retail's synthesis question.
     void AskToSynthesise() {
-        DragSphereTo(342, 125);
+        int pos[2]{};
+        ASSERT_TRUE(inventory_browser::RowPosition(pos,kWeapon,true));
+        DragSphereTo(pos[0],pos[1]);
         class_menu_item_info.mode = MENU_ASK_MODE_FUSION;
         class_menu_item_info.ask_para.mes_no = -1; // Its rows aren't modelled: a click answers.
         for (int i = 0; i < 4; ++i) {
@@ -1301,21 +1288,13 @@ protected:
         EXPECT_EQ(Spheres(), 1);
     }
 
-    void ExpectSphereStillCarried() {
-        for (int i = 0; i < 3; ++i) {
-            Frame(1, 0);
-        }
-        EXPECT_EQ(keys.have_item.item_no, ITEM_ID_SPECTOL);
-        EXPECT_EQ(items[kSphere].item_no, 0);
-        EXPECT_EQ(items[kWeapon].item_no, 2);
-        EXPECT_FALSE(move.move_on);
-        EXPECT_EQ(Spheres(), 1);
-    }
+
 };
 } // namespace
 
 TEST_F(ItemMouseReturn, ConsumedHeldItemIsNotReturned) {
     AskToSynthesise();
+    MoveTo(280,236);
     Tick(0, 0, 1);
     EXPECT_EQ(GamePad__2.GetPadDown(), PAD_CROSS);
     keys.InitHaveData(); // Retail's Yes attaches the sphere to the weapon.
@@ -1332,8 +1311,9 @@ TEST_F(ItemMouseReturn, ConsumedHeldItemIsNotReturned) {
 
 TEST_F(ItemMouseReturn, NoReturnsTheSphereToItsCell) {
     AskToSynthesise();
+    MoveTo(410,236);
     Tick(0, 0, 1);
-    EXPECT_EQ(GamePad__2.GetPadDown(), PAD_CROSS);
+    EXPECT_EQ(GamePad__2.GetPadDown(), PAD_CIRCLE);
     class_menu_item_info.mode = MENU_ASK_MODE_NONE; // Retail's No keeps the sphere carried.
     ExpectSphereBackInItsCell();
 }
@@ -1355,7 +1335,7 @@ TEST_F(ItemMouseReturn, RetailRefusalReturnsTheItemToItsCell) {
     ExpectSphereBackInItsCell();
 }
 
-TEST_F(ItemMouseReturn, PadDuringTheQuestionLeavesTheSphereCarried) {
+TEST_F(ItemMouseReturn, PadCancelDuringQuestionReturnsSphereExactlyOnce) {
     AskToSynthesise();
     GamePad__2.pad[0].button = PAD_CIRCLE;
     Tick(); // The pad answers instead.
@@ -1364,22 +1344,21 @@ TEST_F(ItemMouseReturn, PadDuringTheQuestionLeavesTheSphereCarried) {
     GamePad__2.previous_pad[0].button = PAD_CIRCLE;
     Tick();
     GamePad__2.pad[0].button = GamePad__2.previous_pad[0].button = 0;
-    ExpectSphereStillCarried();
+    ExpectSphereBackInItsCell();
 }
 
-TEST_F(ItemMouseReturn, PadDuringTheDragLeavesTheSphereCarried) {
-    Frame(40, 0);
-    Frame(0, 0, 1);
-    Frame(0, 10, 1);
-    ASSERT_EQ(keys.have_item.item_no, ITEM_ID_SPECTOL);
+TEST_F(ItemMouseReturn, PadDuringTheDragKeepsTheSphereInTheBag) {
+    Tick(0,0,1);
+    Tick(0,6,1);
+    EXPECT_EQ(inventory_browser::DragItem(class_menu_item_info), &items[kSphere]);
     GamePad__2.pad[0].button = PAD_RIGHT;
-    Tick(40, 40, 1);
+    Tick(40,40,1);
     GamePad__2.pad[0].button = 0;
-    Frame(0, 0, 1);
-    Tick(); // The mouse release no longer drops anything.
-    EXPECT_EQ(GamePad__2.GetPadDown(), 0);
-    Retail();
-    ExpectSphereStillCarried();
+    Tick();
+    EXPECT_EQ(GamePad__2.GetPadDown(),0);
+    EXPECT_EQ(keys.have_item.item_no,0);
+    EXPECT_EQ(items[kSphere].item_no,ITEM_ID_SPECTOL);
+    EXPECT_EQ(Spheres(),1);
 }
 
 TEST_F(ItemMouse, ItemCommandMarksStayWithinTheirDeclaredTable) {

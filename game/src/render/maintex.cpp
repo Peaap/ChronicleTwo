@@ -1,4 +1,9 @@
+#include "platform/gameplay_services.hpp"
+#include "object/dun/floor_snapshot.hpp"
 #include "common.h"
+#include "platform/gameplay_balance.hpp"
+#include "platform/party_affinity.hpp"
+#include "platform/replay_timing.hpp"
 
 #include <cstdio>
 
@@ -73,6 +78,12 @@ void calcWeaponParamWhp(CActiveMonster *monster, CColPrim *col_prim) {
         wear = (float) (u_int) monster->whp;
         wear *= 0.5f;
         wear -= (float) (wear * (0.005 * weapon_param[0].status[WEAPON_STAT_DURABILITY]));
+        if (kind == DAMAGE_KIND_MAX_MELEE && battle->chara_type == BATTLE_CHARA_HUMAN &&
+            battle->chr_no == USER_CHARA_MAX && battle->equip)
+            wear = balance::MeleeFor(battle->equip[CHARA_EQUIP_MELEE].item_no).Wear(wear);
+        if (kind == DAMAGE_KIND_MONICA_MELEE && battle->chara_type == BATTLE_CHARA_HUMAN &&
+            battle->chr_no == USER_CHARA_MONICA && battle->equip)
+            wear = balance::MonicaFor(battle->equip[CHARA_EQUIP_MELEE].item_no).Wear(wear);
         status = col_prim->status;
 
         if (status & WEAPON_SPECIAL_INCREASE_WEAR) {
@@ -83,6 +94,7 @@ void calcWeaponParamWhp(CActiveMonster *monster, CColPrim *col_prim) {
             wear *= 0.8f;
         }
 
+        dc2::floor::TrialWeaponUse(0, wear);
         if (battle->AddWhp(0, -wear) <= 0.0f && old_whp > 0.0f) {
             battle->AddAbsRate(0, -0.1f, nullptr);
         }
@@ -104,6 +116,12 @@ void calcWeaponParam2(int type, int divisor) {
         old_whp = (float) battle->GetWhpNowVol(1);
         wear = 1.0f;
         wear -= (float) (wear * (0.002 * weapon_param[1].status[WEAPON_STAT_DURABILITY]));
+        if (type == DAMAGE_KIND_MAX_GUN && battle->chara_type == BATTLE_CHARA_HUMAN &&
+            battle->chr_no == USER_CHARA_MAX && battle->equip)
+            wear = balance::GunFor(battle->equip[CHARA_EQUIP_SUB].item_no).Wear(wear);
+        if (type == DAMAGE_KIND_MONICA_MAGIC && battle->chara_type == BATTLE_CHARA_HUMAN &&
+            battle->chr_no == USER_CHARA_MONICA && battle->equip)
+            wear = balance::MonicaFor(battle->equip[CHARA_EQUIP_SUB].item_no).Wear(wear);
 
         if (status & WEAPON_SPECIAL_INCREASE_WEAR) {
             wear *= 1.3f;
@@ -114,7 +132,11 @@ void calcWeaponParam2(int type, int divisor) {
         }
 
         wear /= (float) divisor;
+        if (replay_timing::Scenario() == "combat" && battle->equip)
+            std::fprintf(stderr, "shot-test field=%d id=%d wear=%.6f\n", replay_timing::Elapsed(),
+                         battle->equip[CHARA_EQUIP_SUB].item_no, wear);
 
+        dc2::floor::TrialWeaponUse(1, wear);
         if (battle->AddWhp(1, -wear) <= 0.0f && old_whp > 0.0f) {
             battle->AddAbsRate(1, -0.1f, nullptr);
         }
@@ -172,6 +194,11 @@ void AddExpWeaponParam(float amount, int weapon_owner, int kind) {
     int               slot{};
     int               chr_no = info->chr_no;
     int               leveled_up = 0;
+    SpecialistAward   award{};
+
+    // Apply once before splitting a pickup. Keep script awards and break penalties unchanged.
+    if (info->chara_type == BATTLE_CHARA_HUMAN)
+        amount = dc2::gameplay::PickupAbs(GetUserDataMan(), amount);
 
     if (chr_no != weapon_owner) {
         switch (chr_no) {
@@ -179,11 +206,11 @@ void AddExpWeaponParam(float amount, int weapon_owner, int kind) {
             case 1: {
                 float half = amount / 2.0f;
 
-                if (!(info->AddAbs(0, half, &leveled_up) < 1.0f)) {
+                if (!(info->AddAbs(0, half, &leveled_up, &award) < 1.0f)) {
                     slot = 0;
                 }
 
-                if (!(info->AddAbs(1, half, &leveled_up) < 1.0f)) {
+                if (!(info->AddAbs(1, half, &leveled_up, &award) < 1.0f)) {
                     slot = 1;
                 }
 
@@ -193,28 +220,28 @@ void AddExpWeaponParam(float amount, int weapon_owner, int kind) {
                 info->AddAbs(0, amount, nullptr);
                 break;
             case 3:
-                info->AddAbs(0, amount, &leveled_up);
+                info->AddAbs(0, amount, &leveled_up, &award);
                 slot = 0;
                 break;
         }
     } else {
         switch (kind) {
             case DAMAGE_SOURCE_MAIN_WEAPON:
-                info->AddAbs(0, amount, &leveled_up);
+                info->AddAbs(0, amount, &leveled_up, &award);
                 slot = 0;
                 break;
             case DAMAGE_SOURCE_SUB_WEAPON:
-                info->AddAbs(1, amount, &leveled_up);
+                info->AddAbs(1, amount, &leveled_up, &award);
                 slot = 1;
                 break;
             case DAMAGE_SOURCE_ITEM: {
                 float half = amount / 2.0f;
 
-                if (!(info->AddAbs(0, half, &leveled_up) < 1.0f)) {
+                if (!(info->AddAbs(0, half, &leveled_up, &award) < 1.0f)) {
                     slot = 0;
                 }
 
-                if (!(info->AddAbs(1, half, &leveled_up) < 1.0f)) {
+                if (!(info->AddAbs(1, half, &leveled_up, &award) < 1.0f)) {
                     slot = 1;
                 }
 
@@ -228,7 +255,7 @@ void AddExpWeaponParam(float amount, int weapon_owner, int kind) {
             case 7:
                 break;
             case DAMAGE_SOURCE_GENERIC:
-                info->AddAbs(0, amount, &leveled_up);
+                info->AddAbs(0, amount, &leveled_up, &award);
                 slot = 0;
                 break;
         }
@@ -236,6 +263,7 @@ void AddExpWeaponParam(float amount, int weapon_owner, int kind) {
 
     if (leveled_up != 0) {
         LevelupInfo.SetLevelUpInfo(0x100, mgScreenHeight / 2, slot, 0);
+        LevelupInfo.specialist = award;
         sndSePlay(SystemSND_ID, SYSTEM_SE_PARAM_UP, 0);
     }
 }

@@ -1864,7 +1864,6 @@ function script.random_circle()
 	local target_angle: f32 = 0
 	local random_value: s32 = 0
 	local flip_threshold: s32 = 0
-	local brightness_rate: f32 = 0
 	local effect_id: s32 = 0
 	local effect_amount: f32 = 0
 	event.initialize_event()
@@ -1952,32 +1951,10 @@ function script.random_circle()
 	event.set_object_sequence_scale(5, 0.0, 0.0, 0.0)
 	event.set_object_sequence_scale(5, 1.0, 1.0, 1.0, 40)
 	event.move_object_sequence_eased(5, center_x, center_y + 40.0, center_z, 30, 2, 0.5)
-	frame_index = 0
 	spin_speed = vm.f32(0.6)
-	while true do
-		do
-			local _, out2, _ = event.get_character_rotation(13)
-			coin_angle = out2 or coin_angle
-		end
-		coin_angle = vm.f32(coin_angle + spin_speed)
-		coin_angle = event.wrap_angle(coin_angle) or coin_angle
-		event.set_character_rotation(13, 0.0, coin_angle, 0.0)
-		if frame_index == 10 then
-			event.play_sound_effect(sound_bank, 0)
-		end
-		if frame_index == 30 then
-			show_stop_button_hint()
-		end
-		if (if frame_index >= 30 then wait.get_button_state(0) else 0) ~= 0 or frame_index > 300 then
-			event.stop_sound_effect(sound_bank, 0)
-			event.play_sound_effect(sound_bank, 3)
-			vm.wait(7)
-			break
-		else
-			frame_index = frame_index + 1
-			vm.wait(8)
-		end
-	end
+	coin_angle = dungeon_system_scripts_minigame.spin_until_stop(
+		coin_angle, spin_speed, sound_bank, show_stop_button_hint, 7, true
+	)
 	message.close_second_window()
 	do
 		local out1, out2, out3 = event.get_camera_position()
@@ -1997,14 +1974,7 @@ function script.random_circle()
 	stop_frame = vm.i32(stop_frame + 4)
 	frame_index = 0
 	while true do
-		do
-			local _, out2, _ = event.get_character_rotation(13)
-			coin_angle = out2 or coin_angle
-		end
-		coin_angle = vm.f32(coin_angle + spin_speed)
-		coin_angle = event.wrap_angle(coin_angle) or coin_angle
-		event.set_character_rotation(13, 0.0, coin_angle, 0.0)
-		vm.wait(9)
+		coin_angle = dungeon_system_scripts_minigame.spin_coin_frame(coin_angle, spin_speed, 9)
 		if frame_index >= stop_frame then
 			if spin_speed > vm.f32(0.08) then
 				spin_speed = vm.f32(spin_speed * vm.f32(0.9))
@@ -2074,17 +2044,10 @@ function script.random_circle()
 	event.apply_message_window_preset(0, 4)
 	event.set_message_window_mode(0, 4)
 	event.set_message_draw_speed(0, 1)
-	brightness_rate = 1.0
-	frame_index = 0
 	effect_id = event.get_random_circle_effect(coin_side) or effect_id
 	if coin_side == 0 then
 		event.play_sound_effect(sound_bank, 1)
-		while frame_index < 30 do
-			event.set_dungeon_brightness_rate(brightness_rate)
-			brightness_rate = vm.f32(brightness_rate + vm.f32(0.03))
-			frame_index = frame_index + 1
-			vm.wait(13)
-		end
+		dungeon_system_scripts_minigame.circle_brightness(1, 13)
 		show_message(0, 2310, 8, 0, 0)
 		effect_amount = event.apply_random_circle_effect(effect_id) or effect_amount
 		if effect_id == 1 then
@@ -2102,12 +2065,7 @@ function script.random_circle()
 		end
 	else
 		event.play_sound_effect(sound_bank, 2)
-		while frame_index < 30 do
-			event.set_dungeon_brightness_rate(brightness_rate)
-			brightness_rate = vm.f32(brightness_rate - vm.f32(0.03))
-			frame_index = frame_index + 1
-			vm.wait(19)
-		end
+		dungeon_system_scripts_minigame.circle_brightness(-1, 19)
 		show_message(0, 2320, 8, 0, 0)
 		effect_amount = event.apply_random_circle_effect(effect_id) or effect_amount
 		if effect_id == 5 then
@@ -2558,7 +2516,8 @@ function script.sphida_shot()
 			event.play_sound_effect(sound_bank, 1)
 		end
 	end
-	if level == 4 then
+	local guided = event.guaranteed_sphida_shot()
+	if level == 4 and not guided then
 		wait.for_frame_count(50)
 		dungeon_system_scripts_minigame.end_when_par_exhausted(sound_bank)
 		event.set_character_position(0, player_x, player_y, player_z)
@@ -2606,7 +2565,12 @@ function script.sphida_shot()
 	frame_count = 0
 	local step = vm.step_fraction()
 	local flight_camera_speed = 1.0 / (1.0 - (1.0 - 1.0 / 6.0) ^ step)
-	while true do
+	if guided then
+		minigame.guide_sphida_ball(ball_x, ball_y, ball_z, pin_x, pin_y, pin_z)
+		ball_x, ball_y, ball_z = pin_x, pin_y, pin_z
+		pin_hit = 1
+	end
+	while not guided do
 		if ball_y >= free_flight_height then
 			velocity_x = vm.f32(velocity_x * (vm.f32(0.999) ^ step))
 			velocity_y = vm.f32(velocity_y + minigame.sphida_gravity_delta(vm.f32(-0.0098), frame_count, step))

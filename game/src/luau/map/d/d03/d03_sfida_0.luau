@@ -5,6 +5,7 @@ local vm = require("@lib/vm")
 local calc = require("@lib/event/calc")
 local camera = require("@lib/event/camera")
 local character = require("@lib/event/character")
+local dungeon_minigame = require("@lib/event/dungeon_system_scripts_minigame")
 local message = require("@lib/event/message")
 local minigame = require("@lib/event/minigame")
 local object = require("@lib/event/object")
@@ -166,30 +167,7 @@ function script.random_circle()
 	event.move_object_sequence_eased(5, ring_x, ring_y + 40.0, ring_z, 30, 2, 0.5)
 	spin_ticks = 0
 	spin_speed = vm.f32(0.6)
-	while true do
-		do
-			local _, out2, _ = event.get_character_rotation(13)
-			coin_yaw = out2 or coin_yaw
-		end
-		coin_yaw = vm.f32(coin_yaw + spin_speed)
-		coin_yaw = event.wrap_angle(coin_yaw) or coin_yaw
-		event.set_character_rotation(13, 0.0, coin_yaw, 0.0)
-		if spin_ticks == 10 then
-			event.play_sound_effect(sound_bank, 0)
-		end
-		if spin_ticks == 30 then
-			minigame.show_stop_hint()
-		end
-		if (if spin_ticks >= 30 then wait.get_button_state(0) else 0) ~= 0 or spin_ticks > 300 then
-			event.stop_sound_effect(sound_bank, 0)
-			event.play_sound_effect(sound_bank, 3)
-			vm.wait(7)
-			break
-		else
-			spin_ticks = spin_ticks + 1
-			vm.wait(8)
-		end
-	end
+	coin_yaw = dungeon_minigame.spin_until_stop(coin_yaw, spin_speed, sound_bank, minigame.show_stop_hint, 7, true)
 	message.close_second_window()
 	event.attach_object_handle_to_character(5, 13)
 	event.clear_object_sequence(5)
@@ -212,14 +190,7 @@ function script.random_circle()
 	min_spin_ticks = vm.i32(min_spin_ticks + 4)
 	spin_ticks = 0
 	while true do
-		do
-			local _, out2, _ = event.get_character_rotation(13)
-			coin_yaw = out2 or coin_yaw
-		end
-		coin_yaw = vm.f32(coin_yaw + spin_speed)
-		coin_yaw = event.wrap_angle(coin_yaw) or coin_yaw
-		event.set_character_rotation(13, 0.0, coin_yaw, 0.0)
-		vm.wait(9)
+		coin_yaw = dungeon_minigame.spin_coin_frame(coin_yaw, spin_speed, 9)
 		if spin_ticks >= min_spin_ticks then
 			if spin_speed > vm.f32(0.08) then
 				spin_speed = vm.f32(spin_speed * vm.f32(0.9))
@@ -930,7 +901,8 @@ function script.sphida_shot()
 			event.play_sound_effect(sound_bank, 1)
 		end
 	end
-	if gauge_level == 4 then
+	local guided = event.guaranteed_sphida_shot()
+	if gauge_level == 4 and not guided then
 		wait.for_frame_count(50)
 		minigame.consume_sphida_shot(sound_bank)
 		event.set_sphida_ball_position(rest_x, rest_y, rest_z)
@@ -995,7 +967,12 @@ function script.sphida_shot()
 	local flight_step = vm.step_fraction()
 	local water_effect_cooldown = 0.0
 	local flight_camera_speed = minigame.sphida_camera_speed(8.0, flight_step)
-	while true do
+	if guided then
+		minigame.guide_sphida_ball(ball_x, ball_y, ball_z, pin_x, pin_y, pin_z)
+		ball_x, ball_y, ball_z = pin_x, pin_y, pin_z
+		holed_out = 1
+	end
+	while not guided do
 		water_effect_cooldown = math.max(0.0, water_effect_cooldown - flight_step)
 		if ball_y >= 180.0 then
 			velocity_x = vm.f32(velocity_x * (vm.f32(0.999) ^ flight_step))

@@ -35,6 +35,7 @@ std::span<const Page> Pages();
 bool                  StepRow(const Row &row, Config &config, int direction);
 bool                  SetBinding(Config &config, std::string_view action, std::string_view key);
 void                  ResetBinding(Config &config, std::string_view action);
+void ClearPadBinding(Config &config, std::string_view action);
 /**
  * Binds a controller button to an action and swaps conflicting pad-button bindings.
  */

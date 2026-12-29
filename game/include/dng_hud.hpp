@@ -11,6 +11,7 @@
 #include "nd_meswin.hpp"
 #include "object.hpp"
 #include "prespr.hpp"
+#include "party_specialist.hpp"
 #include "scenesnd.hpp"
 
 /**
@@ -92,9 +93,7 @@ enum WarningGageLayout {
  */
 class CLevelupInfo {
 public:
-    s32   unk_00;
-    s32   unk_04;
-    s32   unk_08;
+    SpecialistAward specialist;
     s32   unk_0c;
     s32   unk_10;
     s32   unk_14;
@@ -390,7 +389,8 @@ public:
 class CDamageScore {
 public:
     s32           unk_00{};
-    u8            unk_04[0xC]{};
+    float         age{};       /**< Elapsed authored frames, using four bytes of the existing padding. */
+    u8            unk_08[8]{};
     sceVu0FVECTOR pos{};       /**< World position that the number is drawn over. */
     char          text[8]{};   /**< Digits of the number. */
     float         bounce[8]{}; /**< Angle, in radians, of the bounce of each digit, or of the sprite. */
@@ -490,7 +490,7 @@ public:
     char  text[8];  /**< Digits of the number. */
     s32   phase;    /**< Current stage, a ::DamageScore2Phase. */
     s32   length;   /**< Number of digits in the text. */
-    float progress; /**< Progress through the current phase. */
+    float progress; /**< Elapsed authored frames since this number was emitted. */
 
     /**
      *

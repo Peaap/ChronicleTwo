@@ -1,3 +1,4 @@
+#include "platform/party_affinity.hpp"
 #include "common.h"
 
 #include <algorithm>
@@ -133,7 +134,7 @@ const Floor &Refresh(const CMenuTreeMap &menu) {
     const int dungeon = menu.dng_no;
     const int floor = menu.select_glid != nullptr ? menu.select_glid->room.floor_id : -1;
     // The drops shown follow the party member with the player now, as the death handler reads it.
-    const bool borneo = GetBattleCharaInfo()->GetNowNPC() == kBorneo;
+    const bool borneo = party::HasPassive(GetBattleCharaInfo()->GetNowNPC(), kBorneo);
     if (current.dungeon == dungeon && current.floor == floor && current.language == LanguageCode &&
         current.borneo == borneo) {
         return current;

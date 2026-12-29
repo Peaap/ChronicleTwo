@@ -13,6 +13,7 @@
 #include "assets/data_registry.hpp"
 #include "dataread.hpp"
 #include "inventmn.hpp"
+#include "ui/idea_book.hpp"
 #include "menuchr.hpp"
 #include "menucls1.hpp"
 #include "menucommon.hpp"
@@ -219,4 +220,27 @@ TEST(InventMenu, LoadsNativeFolderFormsAndRecipesBeforeAttachingThePhotoCharacte
         EXPECT_EQ(std::string(reinterpret_cast<const char *>(bytes.data()), bytes.size()), "icon");
     }
     mgTexManager.Initialize(0x1000, -1);
+}
+
+TEST(IdeaBook, PreservesExistingSlotsAndLearnsEachNamedIdeaOnce) {
+    short known[512]{42, 0, 9};
+    char name[] = "Idea";
+    PIC_NAME_INFO entries[]{{9,0,name}, {1,0,name}, {1,0,name}, {2028,0,name},
+                            {0,0,name}, {INVENT_NETA_ID_DUMMY,0,name}, {3,0,nullptr}};
+    EXPECT_EQ(idea_book::Fill(known, entries), 2);
+    EXPECT_EQ(known[0], 42);
+    EXPECT_EQ(known[1], 1);
+    EXPECT_EQ(known[2], 9);
+    EXPECT_EQ(known[3], 2028);
+    EXPECT_EQ(idea_book::Fill(known, entries), 0);
+    EXPECT_EQ(known[4], 0);
+}
+
+TEST(IdeaBook, LeavesBookUntouchedWhenOnlySomeEntriesWouldFit) {
+    short known[512]{};
+    for (int i = 0; i < 511; ++i) known[i] = i + 1;
+    char name[] = "Idea";
+    PIC_NAME_INFO entries[]{{2027,0,name}, {2028,0,name}};
+    EXPECT_EQ(idea_book::Fill(known, entries), -1);
+    EXPECT_EQ(known[511], 0);
 }

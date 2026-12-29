@@ -501,7 +501,7 @@ public:
     }
 };
 
-STATIC_ASSERT(sizeof(CSaveData) == 0x65930);
+STATIC_ASSERT(sizeof(CSaveData) == 0x65930 + ExtraBagSlots * sizeof(CGameDataUsed));
 
 /**
  *

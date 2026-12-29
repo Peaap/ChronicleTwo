@@ -26,6 +26,8 @@
 #include "mapload.hpp"
 #include "mapselect.hpp"
 #include "memcard.hpp"
+#include "save_slots.hpp"
+#include "campaign_save.hpp"
 #include "memory/tracked_copy.hpp"
 #include "menuaqua.hpp"
 #include "menucls1.hpp"
@@ -859,6 +861,38 @@ void TitleExit() {
     mgCloseFont();
 }
 
+// Only consume a launcher selection once. Never interpret it as an arbitrary
+// path or rely on row order, which can change when autosaves are refreshed.
+static bool ContinueLauncherSave() {
+    static bool checked = false;
+    if (checked) return false;
+    checked = true;
+    const char *value = std::getenv("DC2_LAUNCH_SAVE");
+    if (!value || !*value) return false;
+    const std::string name(value);
+#ifdef _WIN32
+    _putenv_s("DC2_LAUNCH_SAVE", "");
+#endif
+    SaveSlots = SaveSlotScan(true);
+    for (size_t row = 0; row < SaveSlots.saves.size(); ++row) {
+        const auto &slot = SaveSlots.saves[row];
+        if (slot.path.filename() != name || slot.path.parent_path() != SaveSlotsRoot()) continue;
+        campaign::Destination target{};
+        if (slot.state != SaveSlotState::Ready || !campaign::Load(static_cast<int>(row), target)) break;
+        MenuArg.result[0] = target.loop;
+        MenuArg.result[1] = target.map;
+        MenuArg.result[2] = target.dungeon;
+        MenuArg.result[3] = target.floor;
+        MenuArg.result[4] = target.tree;
+        std::fprintf(stderr, "launcher: loaded %s loop=%d map=%d dungeon=%d floor=%d\n",
+                     name.c_str(), int(MenuArg.result[0]), int(MenuArg.result[1]),
+                     int(MenuArg.result[2]), int(MenuArg.result[3]));
+        return true;
+    }
+    std::fprintf(stderr, "launcher: selected save unavailable or invalid, staying at title\n");
+    return false;
+}
+
 int TitleLoop() {
     if (DebugFlag != 0 && GamePad__2.On(PAD_START) != 0 && GamePad__2.On(PAD_SELECT) != 0) {
         mgCloseFont();
@@ -914,6 +948,11 @@ int TitleLoop() {
             break;
         }
         case TITLE_MODE_TITLE:
+            if (ContinueLauncherSave()) {
+                TitleMCCheck->FinishForMC();
+                next_loop = 2;
+                break;
+            }
             result = TitleModeKey();
 
             if (result != 0) {
@@ -1037,7 +1076,8 @@ int TitleLoop() {
         GamePad__2.MenuModeOn(0x78);
     }
 
-    if (next_loop == 1) {
+    const bool plus = next_loop == 2 && campaign::BeginPlus();
+    if (next_loop == 1 || plus) {
         TitleScene->skip_load_bgm = 1;
         TitleScene->StopEnvBGM();
         INIT_LOOP_ARG arg;
@@ -1048,9 +1088,11 @@ int TitleLoop() {
         PlayTimeCount(1);
         dc2::memory::CopyTrackedBytes(&GetSaveData()->config, &TitleInfo->config, sizeof(SV_CONFIG_OPTION));
         CUserDataManager *user = GetUserDataMan();
-        user->SetChrEquipDirect(0, MenuArg.result[0]);
-        user->SetChrEquipDirect(0, MenuArg.result[1]);
-        user->SetChrEquipDirect(0, MenuArg.result[2]);
+        if (!plus) {
+            user->SetChrEquipDirect(0, MenuArg.result[0]);
+            user->SetChrEquipDirect(0, MenuArg.result[1]);
+            user->SetChrEquipDirect(0, MenuArg.result[2]);
+        }
         user->LeavePartyMember(0);
         user->JoinPartyMember(1);
         user->EnableCharaChange(1);

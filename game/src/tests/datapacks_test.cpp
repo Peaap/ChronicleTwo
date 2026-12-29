@@ -138,6 +138,7 @@ protected:
 TEST_F(DatapacksTest, MissingConfigurationUsesPaddedRetailAndExplicitMips) {
     datapacks::Load(retail);
     const auto decoded = Decode();
+    EXPECT_TRUE(decoded.replacements.empty());
     ASSERT_EQ(decoded.levels.size(), 2u);
     EXPECT_EQ(decoded.width, 4u);
     EXPECT_EQ(decoded.height, 2u);
@@ -149,6 +150,20 @@ TEST_F(DatapacksTest, MissingConfigurationUsesPaddedRetailAndExplicitMips) {
     EXPECT_EQ(decoded.levels[1][4], 0);
     EXPECT_EQ(entry.width, 3);
     EXPECT_EQ(entry.height, 2);
+}
+
+TEST_F(DatapacksTest, CachedReplacementReportsActualFallbackSource) {
+    Png(Pack("good"), 3, 2, 120);
+    Png(Pack("broken"), 3, 2, 200);
+    std::ofstream(Pack("broken"), std::ios::trunc) << "invalid PNG";
+    Config(R"({"schema_version":1,"load_order":["good","broken"]})");
+    for (int i = 0; i < 2; ++i) {
+        const auto decoded = Decode();
+        ASSERT_EQ(decoded.replacements.size(), 1u);
+        EXPECT_EQ(decoded.replacements.front().pack, "good");
+        EXPECT_EQ(decoded.replacements.front().path, "textures/base.png");
+        EXPECT_EQ(decoded.levels[0][0], 120);
+    }
 }
 
 TEST_F(DatapacksTest, LaterFoldersWinAndReorderingChangesWinner) {

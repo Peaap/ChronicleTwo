@@ -1,3 +1,4 @@
+#include "object/dun/floor_snapshot.hpp"
 #include "gfx/texture_init.hpp"
 #include "common.h"
 
@@ -293,6 +294,17 @@ void StepUpgradeNotice(bool in_game) {
             upgrade_notice_until = now + 4.0;
         }
         upgrade_notice_initialized = true;
+    }
+    if (const auto message = dc2::floor::BackNotice(); !message.empty() && !upgrades_open) {
+        gfx::UiAnchorScope anchor(dc2::ui::HudAnchor(dc2::ui::Anchor::BottomCenter));
+        constexpr auto box = dc2::ui::AtViewportAnchor({425, 43}, dc2::ui::Anchor::BottomCenter, 0, -79);
+        DrawMenuFillBox(box.x, box.y, box.w, box.h, 112, 38, 29, 17);
+        UpgradeText(message, box.x + 8, box.y + 4, box.w - 16, 13, true);
+        UpgradeText(dc2::floor::GateLocked() ? "Defeat monsters to find the Back Room Key" :
+                    !dc2::floor::NearEntrance() ? "Return to the cyan exit" :
+                    "Press " + options::ButtonName("square", ConfigGet()) +
+                    (dc2::floor::BackFloor() ? " to return to the main floor" : " to choose the Back Room Key"),
+                    box.x + 8, box.y + 22, box.w - 16, 11);
     }
     if (now < upgrade_notice_until && !upgrades_open) {
         gfx::UiAnchorScope anchor(dc2::ui::HudAnchor(dc2::ui::Anchor::TopRight));

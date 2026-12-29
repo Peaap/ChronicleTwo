@@ -281,7 +281,7 @@ struct SAVEDATA_FORMAT {
     u8        unk_659B0[0x10]{};
 };
 
-STATIC_ASSERT(sizeof(SAVEDATA_FORMAT) == 0x659C0);
+STATIC_ASSERT(sizeof(SAVEDATA_FORMAT) == 0x659C0 + ExtraBagSlots * sizeof(CGameDataUsed));
 
 /**
  *

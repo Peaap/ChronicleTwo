@@ -552,7 +552,7 @@ int GetSameAdrressUserData(CGameDataUsed *item, int kind) {
 void local_sort1(int &cursor, int *count, int *list) {
     int i = {};
 
-    for (i = cursor; i < *count; i++) {
+    for (i = cursor; i + 1 < *count; i++) {
         list[i] = list[i + 1];
     }
 
@@ -1990,9 +1990,9 @@ void InitDrawType(CMenuPosDataForm *form, const DrawTypeSetting &setting) {
             std::ranges::copy(*setting.ambient, form->ambient);
         }
     } else if (form->dtype == MENUFORM_DTYPE_ITEMBRD) {
-        form->parts_num = 150;
-        form->parts = AllocateRecords<MENUFORMPARTS_TYPE>(form->parts_num);
-        MenuItemBrdItemIconEffectMalloc(MenuSpiStack, form->parts, form->parts_num);
+        // Keep the animated form as the list anchor. Rows are drawn directly.
+        form->parts_num = 0;
+        form->parts = nullptr;
     } else if (form->dtype == MENUFORM_DTYPE_GEOLIST) {
         form->sub_no = setting.list.value_or(0);
     } else if (form->dtype == MENUFORM_DTYPE_MSGFORM) {

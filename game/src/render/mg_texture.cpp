@@ -1,4 +1,5 @@
 #include "gfx/texture_init.hpp"
+#include "platform/load_pipeline.hpp"
 #include "common.h"
 #include "mw_runtime.h"
 
@@ -655,6 +656,7 @@ std::unordered_map<const mgCTextureManager *, std::vector<NativeAnimation>> &Nat
  * Keeps physical RGBA detail alongside game-accessible retail-sized mip images.
  */
 struct CatalogPixels {
+    std::vector<datapacks::Replacement> replacements;
     std::vector<std::vector<uint8_t>>             levels;         /**< Padded physical RGBA mip canvases. */
     std::shared_ptr<const texture_catalog::Entry> record;         /**< Owned catalog entry supplying baked variants. */
     std::string                                   record_source;  /**< Native source identity of the most recent registration. */
@@ -941,6 +943,8 @@ gfx::TextureHandle UploadPixels(const mgCTexture *texture) {
                                 std::max(1u, levels), texture->bpp != 24};
     const auto handle = gfx::CreateInitializedTexture(desc, {data, levels});
     create_timer.Stop();
+    if (handle != gfx::kNullTexture && pixels != catalog_pixels.end())
+        datapacks::ReportUploads(pixels->second.replacements);
     return handle;
 }
 
@@ -1317,8 +1321,34 @@ std::vector<std::string> PictureIdentities(const texture_catalog::Entry &record,
     return identities;
 }
 
+// Keep GPU submission on the owner thread. Retain the registered pixel
+// identity so a recycled header cannot upload a different picture.
+struct CatalogUploads {
+    struct Pending {
+        mgCTexture *texture;
+        std::shared_ptr<const texture_catalog::Entry> record;
+    };
+    std::vector<Pending> pending;
+    void Flush() {
+        if (pending.empty()) return;
+        datapacks::TraceTimer timer("mg_texture.upload_us");
+        datapacks::Trace("pipeline.upload_batches");
+        for (const auto &item : pending) {
+            const auto found = catalog_pixels.find(item.texture);
+            if (found != catalog_pixels.end() && found->second.record == item.record)
+                ResolveTexture(item.texture);
+        }
+        pending.clear();
+    }
+    void Schedule(mgCTexture *texture) {
+        pending.push_back({texture, catalog_pixels.at(texture).record});
+        if (pending.size() == 8) Flush();
+    }
+};
+
 mgCTexture *EnterCatalog(mgCTextureManager *manager, int block, const texture_catalog::Entry &record,
-                         MgTextureImageDecoder decoder = {}, const MgTextureImageIdentity &identity = {}, std::string_view record_source = {}) {
+                         MgTextureImageDecoder decoder = {}, const MgTextureImageIdentity &identity = {}, std::string_view record_source = {},
+                         CatalogUploads *uploads = nullptr) {
     if (!manager) {
         return nullptr;
     }
@@ -1344,6 +1374,7 @@ mgCTexture *EnterCatalog(mgCTextureManager *manager, int block, const texture_ca
             if (found != catalog_pixels.end() && found->second.original && found->second.original->identities == identities &&
                 SameDefinition(found->second.original->definition, record)) {
                 datapacks::Trace("mg_texture.identity_reuses");
+                if (uploads) uploads->Flush();
                 found->second.record = std::make_shared<const texture_catalog::Entry>(record);
                 found->second.record_source = record_source;
                 found->second.decoder = std::move(decoder);
@@ -1384,6 +1415,7 @@ mgCTexture *EnterCatalog(mgCTextureManager *manager, int block, const texture_ca
         const auto found = catalog_pixels.find(existing);
         if (found != catalog_pixels.end() && found->second.original) {
             if (SamePicture(*found->second.original, *original) || (named && SameNamedPixels(found->second, *original))) {
+                if (uploads) uploads->Flush();
                 found->second.record = std::make_shared<const texture_catalog::Entry>(record);
                 found->second.record_source = record_source;
                 found->second.decoder = std::move(decoder);
@@ -1408,6 +1440,7 @@ mgCTexture *EnterCatalog(mgCTextureManager *manager, int block, const texture_ca
     ButtonGlyphsApply(record.name, record.width, record.height, decoded);
     CatalogPixels pixels{.levels = std::move(decoded.levels), .record = std::make_shared<const texture_catalog::Entry>(record), .record_source = std::string(record_source), .selector = record.name, .decoder = std::move(decoder), .width = decoded.width, .height = decoded.height};
     pixels.original = std::move(original);
+    pixels.replacements = std::move(decoded.replacements);
     u_long128 *levels[MG_TEXTURE_LEVEL_MAX] = {};
     if (!record.no_image) {
         for (size_t mip = 0; mip < pixels.levels.size(); ++mip) {
@@ -1428,8 +1461,12 @@ mgCTexture *EnterCatalog(mgCTextureManager *manager, int block, const texture_ca
             texture->tex1_bits &= ~(uint64_t{1} << 5);
         }
         enter_timer.Stop();
-        datapacks::TraceTimer upload_timer("mg_texture.upload_us");
-        ResolveTexture(texture);
+        if (uploads) {
+            uploads->Schedule(texture);
+        } else {
+            datapacks::TraceTimer upload_timer("mg_texture.upload_us");
+            ResolveTexture(texture);
+        }
     }
     return texture;
 }
@@ -1841,6 +1878,14 @@ mgCTexture *MgTextureCreateColorVariant(const mgCTexture *source, char *name, Mg
             auto     *color = mip_pixels.data() + i;
             const int grey = (color[0] + color[1] + color[2]) / 3;
             switch (mode) {
+                case MgTextureColorMode::CyanExit: {
+                    // Multiplying the green exit sprite by cyan cannot add blue.
+                    // Retain the original silhouette, shading and alpha.
+                    const auto intensity = std::max({color[0], color[1], color[2]});
+                    color[0] = intensity / 12;
+                    color[1] = color[2] = intensity;
+                    break;
+                }
                 case MgTextureColorMode::IconHighlight:
                     if (grey > 8 && color[2] != 0) {
                         color[2] = 255;
@@ -1918,6 +1963,7 @@ bool MgTextureSelectVariant(mgCTexture *texture, std::string_view selector) {
     UpscaleMenuAtlas(*pixels.record, decoded);
     ButtonGlyphsApply(pixels.record->name, pixels.record->width, pixels.record->height, decoded);
     pixels.levels = std::move(decoded.levels);
+    pixels.replacements = std::move(decoded.replacements);
     pixels.width = decoded.width;
     pixels.height = decoded.height;
     Registry().entries.at(texture).uploaded = false;
@@ -1955,6 +2001,7 @@ void MgTextureRefreshButtonGlyphs() {
         UpscaleMenuAtlas(*pixels.record, decoded);
         ButtonGlyphsApply(pixels.record->name, pixels.record->width, pixels.record->height, decoded);
         pixels.levels = std::move(decoded.levels);
+        pixels.replacements = std::move(decoded.replacements);
         pixels.width = decoded.width;
         pixels.height = decoded.height;
         if (auto entry = Registry().entries.find(texture); entry != Registry().entries.end()) {
@@ -2445,20 +2492,35 @@ int EnterSource(mgCTextureManager *manager, int block, const texture_catalog::So
         entries.push_back(&entry);
     }
     int last_block = block;
+    const bool pipeline = dc2::loading::PipelineEnabled();
+    CatalogUploads uploads;
+    std::future<void> next_decode;
     for (std::size_t index = 0; index < entries.size(); ++index) {
         const auto *entry = entries[index];
         // Upscaled pack PNGs take tens of milliseconds each to decode, so the catalog decodes are spread over
         // worker threads a batch ahead; batches keep them inside the decode cache until they are entered.
         if (!decoder && index % kPrefetchBatch == 0) {
-            datapacks::PrefetchEntries(std::span(entries).subspan(index, std::min(kPrefetchBatch, entries.size() - index)));
+            if (next_decode.valid()) {
+                datapacks::TraceTimer wait("pipeline.decode_wait_us");
+                next_decode.get();
+            } else if (!pipeline || index == 0) {
+                datapacks::PrefetchEntries(std::span(entries).subspan(index, std::min(kPrefetchBatch, entries.size() - index)));
+            }
+            const auto next = index + kPrefetchBatch;
+            if (pipeline && next < entries.size()) {
+                const auto batch = std::span(entries).subspan(next, std::min(kPrefetchBatch, entries.size() - next));
+                datapacks::Trace("pipeline.catalog_batches");
+                next_decode = dc2::loading::LookAhead([batch] { datapacks::PrefetchEntries(batch); });
+            }
         }
         if (entry->type == "cfg") {
+            uploads.Flush();
             ApplyAnimation(manager, source, *entry, stack, block);
             continue;
         }
         const int group = entry->block;
         const int target = block + group;
-        if (mgCTexture *texture = EnterCatalog(manager, target, *entry, decoder, identity, source.source)) {
+        if (mgCTexture *texture = EnterCatalog(manager, target, *entry, decoder, identity, source.source, pipeline ? &uploads : nullptr)) {
             last_block = std::max(last_block, static_cast<int>(texture->block));
             if (info && group < MG_TEXTURE_IMG_GROUP_MAX && info->block[group] < 0) {
                 info->block[group] = target;
@@ -2466,6 +2528,7 @@ int EnterSource(mgCTextureManager *manager, int block, const texture_catalog::So
             }
         }
     }
+    uploads.Flush();
     if (info) {
         for (const int group : source.groups) {
             if (group < MG_TEXTURE_IMG_GROUP_MAX && info->block[group] < 0) {

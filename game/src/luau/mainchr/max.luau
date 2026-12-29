@@ -8,6 +8,7 @@ local timing = require("@lib/action/timing")
 
 local weapon_model_number: s32 = 0
 local shot_elapsed = 0.0
+local shot_interval = 3.0
 
 --- Clears the guarding state.
 local function stop_guarding()
@@ -451,6 +452,7 @@ local function aim_and_fire_gun()
 		action.run_aim_movement("銃狙う", "銃回転")
 		if is_aim_held ~= 0 then
 			if is_fire_pressed ~= 0 then
+				timing.begin_gun_cycle()
 				action.play_motion("発砲", -1, 6)
 				action.set_murderous(1, 3)
 				action.set_program_value(program_value + 1)
@@ -464,11 +466,12 @@ local function aim_and_fire_gun()
 		action.play_motion("発砲", -1, 6)
 		motion_progress = action.get_motion_progress() or motion_progress
 		if motion_progress > vm.f32(0.1) and motion_progress < vm.f32(0.2) then
-			action.fire_shot(6, "n_gun", 2, 5)
+			timing.fire_single_shot()
 		end
 		motion_status = action.get_motion_status() or motion_status
 		if motion_status == 4 then
 			action.play_motion("銃狙う", -1, 4)
+			timing.finish_gun_cycle(0)
 			action.set_program_value(program_value - 1)
 		end
 	end
@@ -490,6 +493,7 @@ local function aim_and_fire_machine_gun()
 				action.play_motion("機関銃", -1, 4)
 				action.set_murderous(1, 3)
 				shot_elapsed = 0.0
+				shot_interval = timing.begin_gun_cycle()
 				action.set_program_value(program_value + 1)
 			end
 		else
@@ -500,8 +504,8 @@ local function aim_and_fire_machine_gun()
 	if program_value == 821 then
 		action.play_motion("機関銃", -1, 4)
 		shot_elapsed += vm.step_fraction()
-		if shot_elapsed >= 3.0 then
-			shot_elapsed -= 3.0
+		if shot_elapsed >= shot_interval then
+			shot_elapsed -= shot_interval
 			action.fire_shot(6, "n_gun", 2, 5)
 		end
 		if is_aim_held == 0 or is_fire_pressed == 0 then
@@ -525,6 +529,7 @@ local function aim_and_fire_gun_with_recovery()
 		action.run_aim_movement("銃狙う", "銃回転")
 		if is_aim_held ~= 0 then
 			if is_fire_pressed ~= 0 then
+				timing.begin_gun_cycle()
 				action.play_motion("発砲", -1, 6)
 				action.set_murderous(1, 3)
 				action.set_program_value(program_value + 1)
@@ -538,12 +543,12 @@ local function aim_and_fire_gun_with_recovery()
 		action.play_motion("発砲", -1, 6)
 		motion_progress = action.get_motion_progress() or motion_progress
 		if motion_progress > vm.f32(0.1) and motion_progress < vm.f32(0.2) then
-			action.fire_shot(6, "n_gun", 2, 5)
+			timing.fire_single_shot()
 		end
 		motion_status = action.get_motion_status() or motion_status
 		if motion_status == 4 then
 			action.play_motion("銃狙う", -1, 4)
-			timing.wait_frames(6)
+			timing.finish_gun_cycle(6)
 			action.set_program_value(program_value - 1)
 		end
 	end

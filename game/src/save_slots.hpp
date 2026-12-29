@@ -28,6 +28,7 @@ struct SaveSlot {
     std::filesystem::path path;
     SaveSlotState         state = SaveSlotState::Unreadable;
     SAVEDATA_INFO         info = {};
+    bool                  new_game_plus = false;
 };
 
 struct SaveSlotList {
@@ -70,6 +71,8 @@ SaveSlotState SaveSlotRead(const std::filesystem::path &path, SaveDocument &docu
  * Lists the saves, after converting each legacy image, flat or on a card, into a JSON file once.
  */
 SaveSlotList SaveSlotScan(bool include_autosave = true);
+// The campaign menus reserve row zero even before the first automatic save.
+SaveSlotList SaveSlotMenuList();
 /**
  * Refreshes the manager and its compatibility table with the requested save rows.
  */

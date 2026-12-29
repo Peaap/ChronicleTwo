@@ -2171,4 +2171,16 @@ function script.cutscene_boss_drop_then_exit_to_s44()
 end
 script[17280] = script.cutscene_boss_drop_then_exit_to_s44
 
+-- Rematch phases stay in the arena, without campaign flashbacks.
+local function rematch_phase(id: number)
+    event.initialize_event()
+    event.clear_event_battle_monsters(-1)
+    vm.wait(2)
+    event.load_dungeon_monster(id, 1)
+    event.place_dungeon_monster(id, 0.0, 0.0, 150.0, 0.0, 3.14, 0.0)
+    event.finish_event()
+end
+script[29000] = function() rematch_phase(616) end
+script[29001] = function() rematch_phase(617) end
+
 return script

@@ -1,5 +1,6 @@
 #include "common.h"
 #include "asset_directory.hpp"
+#include "platform/party_affinity.hpp"
 #include "mw_runtime.h"
 
 #include <algorithm>
@@ -5607,8 +5608,7 @@ int CRemovalMenu::KeyStep() {
                     break;
                 }
                 case REMOVAL_ACTION_MOVE_IN:
-                    MenuUserDataManPtr->SetPartyCharaStatus(select_npc, PARTY_CHARA_STATUS_IN_HOUSE);
-                    house->npc_no[0] = select_npc;
+                    party::MoveIn(*MenuUserDataManPtr, select_npc, house->npc_no[0]);
                     MakeNPCList();
                     remake = 1;
                     ExeScript("MSG_ISMOVE_END");

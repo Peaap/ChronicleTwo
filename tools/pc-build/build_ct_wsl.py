@@ -138,6 +138,17 @@ def sync():
             except FileNotFoundError:
                 continue
             current[key] = [stat.st_mtime_ns, stat.st_size]
+    # Mirror only the two Windows icon inputs from this ignored directory.
+    for name in ("launcher.ico", "launcher-128.rgba"):
+        key = "game/assets/icon/local/" + name
+        if (source / key).is_file():
+            stat = (source / key).stat()
+            current[key] = [stat.st_mtime_ns, stat.st_size]
+    for name in ("cdiscord.h", "discord_partner_sdk.dll", "License-Notices.txt"):
+        key = "game/local-discord/" + name
+        if (source / key).is_file():
+            stat = (source / key).stat()
+            current[key] = [stat.st_mtime_ns, stat.st_size]
     changed = [k for k in current if current[k] != old.get(k)]
     removed = old.keys() - current.keys()
     listing = out / "changes.txt"

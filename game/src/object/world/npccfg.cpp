@@ -6,6 +6,8 @@
 #include "common.h"
 
 #include <cstdio>
+#include <unordered_map>
+#include <vector>
 #include <cstring>
 #include <iterator>
 #include <string_view>
@@ -122,14 +124,24 @@ char *GetPartyCharaModelName(int chara_no, int type) {
     return path;
 }
 
-NPC_BASE_DATA *GetPartyNPCData(int chara_no) {
-    for (int i = 0; i < NpcBaseDataTotalNum; i++) {
-        if (NpcBaseData[i].chara_no == chara_no) {
-            return &NpcBaseData[i];
-        }
-    }
+namespace {
+// Keep the original exported array and count bounded for the legacy ABI.
+struct NpcCatalog {
+    std::vector<NPC_BASE_DATA> overflow;
+    std::unordered_map<int, size_t> slots;
+};
+NpcCatalog &Npcs() {
+    static NpcCatalog registry;
+    return registry;
+}
+}
 
-    return nullptr;
+NPC_BASE_DATA *GetPartyNPCData(int chara_no) {
+    auto &registry = Npcs();
+    const auto it = registry.slots.find(chara_no);
+    if (it == registry.slots.end()) return nullptr;
+    const size_t slot = it->second;
+    return slot < std::size(NpcBaseData) ? &NpcBaseData[slot] : &registry.overflow[slot - std::size(NpcBaseData)];
 }
 
 // nlohmann must precede the game headers, whose macros it would otherwise see.
@@ -223,15 +235,25 @@ void ApplyPartyCharacter(NPC_BASE_DATA &data, const PartyCharacter &character) {
 
 void LoadNPCCfg() {
     const auto  path = std::format("npc{}.cfg.json", LanguageCode);
+    NpcCatalog next;
     std::size_t count = 0;
     if (const auto characters = native_config::ReadGame<std::vector<PartyCharacter>>(path.c_str(), "party_characters", ParsePartyCharacters)) {
         for (const auto &character : *characters) {
-            // Retail writes past the table for an over-long list; the port keeps the entries that fit.
-            if (count >= std::size(NpcBaseData)) {
-                break;
+            if (character.id < -32768 || character.id > 32767) {
+                native_config::Report(path, "NPC ID outside signed 16-bit range");
+                return;
             }
-            ApplyPartyCharacter(NpcBaseData[count++], character);
+        }
+        if (characters->size() > std::size(NpcBaseData))
+            next.overflow.resize(characters->size() - std::size(NpcBaseData));
+        for (const auto &character : *characters) {
+            // Original lookup returned the first occurrence, including repeated padding IDs.
+            next.slots.try_emplace(character.id, count);
+            auto &row = count < std::size(NpcBaseData) ? NpcBaseData[count] : next.overflow[count - std::size(NpcBaseData)];
+            ApplyPartyCharacter(row, character);
+            ++count;
         }
     }
-    NpcBaseDataTotalNum = static_cast<int>(count);
+    NpcBaseDataTotalNum = static_cast<int>(std::min(count, std::size(NpcBaseData)));
+    Npcs() = std::move(next);
 }

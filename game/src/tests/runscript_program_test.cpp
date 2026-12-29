@@ -15,6 +15,7 @@
 #include "mg_memory.hpp"
 #include "monster.hpp"
 #include "native_script_program.hpp"
+#include "object/dun/player_hit.hpp"
 #include "platform/native_60.hpp"
 #include "runscript.hpp"
 #include "runscript_opcodes.hpp"
@@ -62,6 +63,29 @@ TEST(CombatTiming, RecoveryAndKnockbackAdvanceOnEachSimulationUpdate) {
     EXPECT_FLOAT_EQ(displacement, 7.0f);
     EXPECT_FLOAT_EQ(character.blow_time, 0.0f);
     EXPECT_FLOAT_EQ(character.blow_speed, 0.0f);
+    native60::FieldsPerFrame(saved_fields);
+}
+
+TEST(CombatTiming, PerfectBackflipOnlyAcceptsTheFirstSixFieldsOnce) {
+    for (int field = 1; field <= 40; ++field) {
+        const float remaining = 20.0f - field * 0.5f;
+        EXPECT_EQ(dc2::combat::PerfectWindow(1300, remaining), field <= 6);
+        EXPECT_FALSE(dc2::combat::PerfectWindow(1301, remaining));
+        EXPECT_FALSE(dc2::combat::PerfectWindow(1202, remaining));
+    }
+}
+
+TEST(CombatTiming, PostHitFloorLastsHalfASecondWithoutExtendingHitShake) {
+    const int saved_fields = native60::authored_fields;
+    const int step = native60::FieldsPerFrame(2);
+    CActionChara character;
+    character.damage_time = 3;
+    character.post_hit_fields = dc2::combat::MinimumRecoveryFields;
+    for (int field = step; field <= 32; field += step) {
+        character.StepParam();
+        EXPECT_FLOAT_EQ(character.post_hit_fields, std::max(0, 30 - field));
+        EXPECT_FLOAT_EQ(character.damage_time, std::max(0.0f, 3.0f - field * 0.5f));
+    }
     native60::FieldsPerFrame(saved_fields);
 }
 

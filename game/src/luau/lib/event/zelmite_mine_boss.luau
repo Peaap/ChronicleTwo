@@ -2,6 +2,7 @@
 --- Cutscenes and the ending movie of the Zelmite Mine boss room.
 
 local vm = require("@lib/vm")
+local plus = require("@lib/event/new_game_plus")
 local camera = vm.module("@lib/event/camera")
 local message = vm.module("@lib/event/message")
 local object = vm.module("@lib/event/object")
@@ -333,7 +334,7 @@ function zelmite_mine_boss.play_buggy_explosion_scene()
 end
 
 --- Plays the end2 movie, adding Spanish captions when the language code is not 1, then shows a final image until a button is pressed.
-function zelmite_mine_boss.play_ending_movie()
+function zelmite_mine_boss.play_ending_movie(victory: boolean?)
 	local language_code: s32 = 0
 	local image_block: s32 = 0
 	local progress_step: number = 0
@@ -448,7 +449,8 @@ function zelmite_mine_boss.play_ending_movie()
 		event.fade_in_screen(60)
 		progress_step = 3
 		wait.frames(90)
-		while true do
+		local offered = victory and plus.offer()
+		while not offered do
 			if wait.get_button_state(0) ~= 0 then
 				break
 			else

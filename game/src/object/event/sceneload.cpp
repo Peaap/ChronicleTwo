@@ -1,3 +1,4 @@
+#include "platform/party_affinity.hpp"
 #include "common.h"
 
 #include <array>
@@ -26,6 +27,11 @@ namespace dc2::scene {
  *
  */
 class MapReadStorage {
+public:
+    // A stack object can stay at the same address across a complete reset.
+    dc2::memory::ArenaLifetime producer;
+
+private:
     struct alignas(64) Line {
         std::array<u8, 64> bytes{}; /**< Aligned bytes of a map-file read. */
     };
@@ -348,17 +354,22 @@ int CScene::LoadMapBGStep(SCN_LOADMAP_INFO2 *info) {
         return 0;
     }
 
+    const auto &storage = bg_load_info.map_read_storage;
+    if (!bg_load_info.stack || GetStack(bg_load_info.stack_no) != bg_load_info.stack ||
+        !storage || !storage->producer.IsLive() || !bg_load_info.data_ready ||
+        (bg_load_step > 1 && !GetMap(bg_load_info.map_no))) {
+        bg_load_step = 0;
+        bg_load_info.Initialize();
+        return -1;
+    }
     if (bg_load_info.data_ready != 0) {
         step = bg_load_step - 1;
         result = LoadMapFromMemory(bg_load_info.map_no, step, &bg_load_info);
 
-        if (result < 0) {
-            return 0;
-        }
-
-        if (result == step) {
+        if (result < 0 || result == step) {
             bg_load_step = 0;
-            return 1;
+            bg_load_info.Initialize();
+            return result < 0 ? -1 : 1;
         }
 
         bg_load_step = result + 1;
@@ -377,6 +388,7 @@ int CScene::LoadMap(int map_no, SCN_LOADMAP_INFO2 *info, int deferred) {
 
     if (deferred != 0) {
         if (LoadMapData(*info, 1) != 0) {
+            info->map_read_storage->producer = dc2::memory::ArenaLifetime::Capture(*info->stack);
             bg_load_info = *info;
             bg_load_step = 1;
             return 0;
@@ -598,6 +610,8 @@ int CScene::LoadMapFromMemory(int map_no, int step, SCN_LOADMAP_INFO2 *info) {
         }
         slot->stack = stack;
         slot->BindResources(producer);
+        const std::string_view name(info->name);
+        if (name == "s07" || name == "s38") party::Recover(GetUserDataMan(), 100);
         return 1;
     }
 

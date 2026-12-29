@@ -1,4 +1,5 @@
 #include "mw_runtime.h"
+#include "object/dun/floor_snapshot.hpp"
 
 #include <climits>
 #include <cstdio>
@@ -24,6 +25,8 @@ extern "C" [[noreturn]] void __assert(const char *file, int line, const char *ex
 namespace {
 unsigned int g_rand_state = 1;
 }
+
+unsigned dc2::floor::RandomState() { return g_rand_state; }
 
 extern "C" void srand(unsigned int seed) LIBC_NOEXCEPT {
     g_rand_state = seed;

@@ -2,6 +2,7 @@
 --- Passenger setup for the Inside of Train map.
 
 local vm = require("@lib/vm")
+local expedition = vm.module("@lib/event/expedition")
 local character = vm.module("@lib/event/character")
 
 local inside_of_train = {}
@@ -40,7 +41,7 @@ function inside_of_train.load_passengers()
 			end
 		end
 		party_status = event.get_npc_party_status(npc_id) or party_status
-		if party_status == 0 then
+		if party_status == 0 or event.expedition("away", npc_id, 0) ~= "" then
 			npc_id = npc_id + 1
 			continue
 		end
@@ -74,7 +75,9 @@ function inside_of_train.load_passengers()
 		event.set_local_event_counter(character_slot, 34)
 		event.set_scene_character_number(character_slot, 34)
 		event.set_character_active(character_slot)
+		character_slot = vm.i32(character_slot + 1)
 	end
+	expedition.spawn(character_slot, 56.0)
 end
 
 return inside_of_train

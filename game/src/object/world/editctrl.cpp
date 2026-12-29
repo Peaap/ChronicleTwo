@@ -3,6 +3,7 @@
 
 #include <libvu0.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 
@@ -929,8 +930,17 @@ static void CharaControl(CScene *scene, CPadControl *pad) {
 #endif
     speed_x = stick_x * cosf(angle) + stick_y * sinf(angle);
     speed_z = -stick_x * sinf(angle) + stick_y * cosf(angle);
-    speed_x *= 5.0f * frame_rate;
-    speed_z *= 5.0f * frame_rate;
+    strength = sqrtf(stick_x * stick_x + stick_y * stick_y);
+    constexpr float runThreshold = 0.8f;
+    float runScale = 1.0f;
+#ifdef KZ_PORT_RASTER_ONLY
+    // Keep precise walking near NPCs. Ramp up only the running part of the stick.
+    const float runFraction = std::clamp((strength - runThreshold) / (1.0f - runThreshold), 0.0f, 1.0f);
+    runScale += 0.45f * runFraction;
+#endif
+    const float travel = 5.0f * frame_rate * runScale;
+    speed_x *= travel;
+    speed_z *= travel;
     map = scene->GetMap(scene->active_map);
 
     if (map != nullptr && map->GetBBox(&bounds)) {
@@ -1006,12 +1016,11 @@ static void CharaControl(CScene *scene, CPadControl *pad) {
 #endif
 
         character->SetRotation(0.0f, next_angle, 0.0f);
-        strength = sqrtf(stick_x * stick_x + stick_y * stick_y);
 
-        if (strength < 0.8f) {
+        if (strength < runThreshold) {
             character->SetMotion("\x95\xE0\x82\xAB", 0);
             // NormalDrive already converts this animation speed to the simulation step.
-            character->SetStep(0.1f + strength / 0.8f);
+            character->SetStep(0.1f + strength / runThreshold);
         } else {
             if (in_water) {
                 character->SetMotion("\x90\x85\x92\x86\x91\x96\x82\xE8", 0);
@@ -1019,7 +1028,7 @@ static void CharaControl(CScene *scene, CPadControl *pad) {
                 character->SetMotion("\x91\x96\x82\xE8", 0);
             }
 
-            character->SetStep(character->GetDefaultStep());
+            character->SetStep(character->GetDefaultStep() * runScale);
         }
     } else {
         character->SetMotion("\x97\xA7\x82\xBF", 0);

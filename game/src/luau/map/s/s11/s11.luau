@@ -964,6 +964,8 @@ local function play_hologram_device_cutscene()
 		event.queue_object_sequence_next_motion(0, "びっくりL", 4)
 		event.play_sound_effect(sound_bank, 5)
 		while frame < 300 do
+			local step = vm.step_fraction()
+			local rotation_step = vm.f32(0.020933334 * step)
 			do
 				local out1, out2, out3 = event.get_character_position(monica_slot)
 				x = out1 or x
@@ -976,12 +978,12 @@ local function play_hologram_device_cutscene()
 			offset_z = vm.f32(z - center_z)
 			radius = event.get_vector_length(offset_x, offset_y, offset_z) or radius
 			angle = event.get_arc_tangent(offset_x, offset_z) or angle
-			rotated_x = vm.f32(center_x + vm.f32(radius * vm.sin(vm.f32(angle + vm.f32(0.020933334)))))
-			rotated_z = vm.f32(center_z + vm.f32(radius * vm.cos(vm.f32(angle + vm.f32(0.020933334)))))
+			rotated_x = vm.f32(center_x + vm.f32(radius * vm.sin(vm.f32(angle + rotation_step))))
+			rotated_z = vm.f32(center_z + vm.f32(radius * vm.cos(vm.f32(angle + rotation_step))))
 			x = rotated_x
 			z = rotated_z
 			event.set_character_position(monica_slot, x, y, z)
-			event.offset_character_rotation(monica_slot, 0.0, 0.020933334, 0.0)
+			event.offset_character_rotation(monica_slot, 0.0, rotation_step, 0.0)
 			do
 				local out1, out2, out3 = event.get_character_position(max_slot)
 				x = out1 or x
@@ -994,12 +996,12 @@ local function play_hologram_device_cutscene()
 			offset_z = vm.f32(z - center_z)
 			radius = event.get_vector_length(offset_x, offset_y, offset_z) or radius
 			angle = event.get_arc_tangent(offset_x, offset_z) or angle
-			rotated_x = vm.f32(center_x + vm.f32(radius * vm.sin(vm.f32(angle + vm.f32(0.020933334)))))
-			rotated_z = vm.f32(center_z + vm.f32(radius * vm.cos(vm.f32(angle + vm.f32(0.020933334)))))
+			rotated_x = vm.f32(center_x + vm.f32(radius * vm.sin(vm.f32(angle + rotation_step))))
+			rotated_z = vm.f32(center_z + vm.f32(radius * vm.cos(vm.f32(angle + rotation_step))))
 			x = rotated_x
 			z = rotated_z
 			event.set_character_position(max_slot, x, y, z)
-			event.offset_character_rotation(max_slot, 0.0, 0.020933334, 0.0)
+			event.offset_character_rotation(max_slot, 0.0, rotation_step, 0.0)
 			do
 				local out1, out2, out3 = event.get_object_handle_position(8)
 				x = out1 or x
@@ -1018,12 +1020,12 @@ local function play_hologram_device_cutscene()
 			offset_z = vm.f32(z - center_z)
 			radius = event.get_vector_length(offset_x, offset_y, offset_z) or radius
 			angle = event.get_arc_tangent(offset_x, offset_z) or angle
-			rotated_x = vm.f32(center_x + vm.f32(radius * vm.sin(vm.f32(angle + vm.f32(0.020933334)))))
-			rotated_z = vm.f32(center_z + vm.f32(radius * vm.cos(vm.f32(angle + vm.f32(0.020933334)))))
+			rotated_x = vm.f32(center_x + vm.f32(radius * vm.sin(vm.f32(angle + rotation_step))))
+			rotated_z = vm.f32(center_z + vm.f32(radius * vm.cos(vm.f32(angle + rotation_step))))
 			x = rotated_x
 			z = rotated_z
-			event.set_object_handle_position(8, x, y - vm.f32(0.15166667), z)
-			event.set_object_handle_rotation(8, rot_x, rot_y + vm.f32(0.020933334), rot_z)
+			event.set_object_handle_position(8, x, y - vm.f32(0.15166667) * step, z)
+			event.set_object_handle_rotation(8, rot_x, rot_y + rotation_step, rot_z)
 			do
 				local out1, out2, out3 = event.get_object_handle_position(9)
 				x = out1 or x
@@ -1042,12 +1044,12 @@ local function play_hologram_device_cutscene()
 			offset_z = vm.f32(z - center_z)
 			radius = event.get_vector_length(offset_x, offset_y, offset_z) or radius
 			angle = event.get_arc_tangent(offset_x, offset_z) or angle
-			rotated_x = vm.f32(center_x + vm.f32(radius * vm.sin(vm.f32(angle + vm.f32(0.020933334)))))
-			rotated_z = vm.f32(center_z + vm.f32(radius * vm.cos(vm.f32(angle + vm.f32(0.020933334)))))
+			rotated_x = vm.f32(center_x + vm.f32(radius * vm.sin(vm.f32(angle + rotation_step))))
+			rotated_z = vm.f32(center_z + vm.f32(radius * vm.cos(vm.f32(angle + rotation_step))))
 			x = rotated_x
 			z = rotated_z
-			event.set_object_handle_position(9, x, y - vm.f32(0.15166667), z)
-			event.set_object_handle_rotation(9, rot_x, rot_y + vm.f32(0.020933334), rot_z)
+			event.set_object_handle_position(9, x, y - vm.f32(0.15166667) * step, z)
+			event.set_object_handle_rotation(9, rot_x, rot_y + rotation_step, rot_z)
 			do
 				local out1, out2, out3 = event.get_object_handle_position(7)
 				x = out1 or x
@@ -1066,12 +1068,12 @@ local function play_hologram_device_cutscene()
 			offset_z = vm.f32(z - center_z)
 			radius = event.get_vector_length(offset_x, offset_y, offset_z) or radius
 			angle = event.get_arc_tangent(offset_x, offset_z) or angle
-			rotated_x = vm.f32(center_x + vm.f32(radius * vm.sin(vm.f32(angle + vm.f32(0.020933334)))))
-			rotated_z = vm.f32(center_z + vm.f32(radius * vm.cos(vm.f32(angle + vm.f32(0.020933334)))))
+			rotated_x = vm.f32(center_x + vm.f32(radius * vm.sin(vm.f32(angle + rotation_step))))
+			rotated_z = vm.f32(center_z + vm.f32(radius * vm.cos(vm.f32(angle + rotation_step))))
 			x = rotated_x
 			z = rotated_z
-			event.set_object_handle_position(7, x, y + vm.f32(0.23666666), z)
-			event.set_object_handle_rotation(7, rot_x, rot_y + vm.f32(0.020933334), rot_z)
+			event.set_object_handle_position(7, x, y + vm.f32(0.23666666) * step, z)
+			event.set_object_handle_rotation(7, rot_x, rot_y + rotation_step, rot_z)
 			do
 				local out1, out2, out3 = event.get_object_handle_position(14)
 				x = out1 or x
@@ -1090,15 +1092,15 @@ local function play_hologram_device_cutscene()
 			offset_z = vm.f32(z - center_z)
 			radius = event.get_vector_length(offset_x, offset_y, offset_z) or radius
 			angle = event.get_arc_tangent(offset_x, offset_z) or angle
-			rotated_x = vm.f32(center_x + vm.f32(radius * vm.sin(vm.f32(angle + vm.f32(0.020933334)))))
-			rotated_z = vm.f32(center_z + vm.f32(radius * vm.cos(vm.f32(angle + vm.f32(0.020933334)))))
+			rotated_x = vm.f32(center_x + vm.f32(radius * vm.sin(vm.f32(angle + rotation_step))))
+			rotated_z = vm.f32(center_z + vm.f32(radius * vm.cos(vm.f32(angle + rotation_step))))
 			x = rotated_x
 			z = rotated_z
 			event.set_object_handle_position(14, x, y, z)
-			event.set_object_handle_rotation(14, rot_x, rot_y + vm.f32(0.020933334), rot_z)
-			frame = frame + 1
+			event.set_object_handle_rotation(14, rot_x, rot_y + rotation_step, rot_z)
+			frame += step
 			resume_step = 84
-			vm.wait(84)
+			vm.wait(84, true)
 		end
 		resume_step = 85
 		wait.for_frame_count(30)

@@ -1,5 +1,5 @@
 --!strict
---- Sphida minigame helpers for the dungeon system scripts: aiming, shot power gauge and round end.
+--- Dungeon minigames and timed gate animations.
 
 local vm = require("@lib/vm")
 local dungeon_system_scripts = vm.module("@lib/event/dungeon_system_scripts")
@@ -10,6 +10,122 @@ local visual_effect = vm.module("@lib/event/visual_effect")
 local wait = vm.module("@lib/event/wait")
 
 local dungeon_system_scripts_minigame = {}
+
+--- Character 13 is the random-circle coin. Recompute each field from the same
+--- starting angle so rounding at the midway pose cannot change the prize.
+local function set_coin_angle(angle: f32): f32
+	angle = event.wrap_angle(angle) or angle
+	event.set_character_rotation(13, 0.0, angle, 0.0)
+	return angle
+end
+
+--- D05 starts the loop sound before showing the coin and has no timeout.
+--- A stop on either field plays its cue immediately and finishes this turn.
+function dungeon_system_scripts_minigame.spin_until_stop(
+	angle: f32, speed: f32, sound_bank: s32, show_hint: () -> (), stop_site: s32, timed: boolean
+): f32
+	local step = vm.step_fraction()
+	local frame = 0
+	while true do
+		local _, yaw = event.get_character_rotation(13)
+		local start = yaw or angle
+		local stopped = false
+		local elapsed = 0
+		repeat
+			elapsed += step
+			angle = set_coin_angle(vm.f32(start + speed * elapsed))
+			if elapsed == step then
+				if timed and frame == 10 then
+					event.play_sound_effect(sound_bank, 0)
+				elseif frame == 30 then
+					show_hint()
+				end
+			end
+			if not stopped and frame >= 30 and (wait.get_button_state(0) ~= 0 or (timed and frame > 300)) then
+				event.stop_sound_effect(sound_bank, 0)
+				event.play_sound_effect(sound_bank, 3)
+				stopped = true
+			end
+			vm.wait(if stopped then stop_site else stop_site + 1, true)
+		until elapsed >= 1
+		if stopped then
+			return angle
+		end
+		frame += 1
+	end
+end
+
+--- Keep the slowdown and prize check on their original angular samples.
+function dungeon_system_scripts_minigame.spin_coin_frame(angle: f32, speed: f32, site: s32): f32
+	local _, yaw = event.get_character_rotation(13)
+	local start = yaw or angle
+	local step = vm.step_fraction()
+	local elapsed = 0
+	repeat
+		elapsed += step
+		angle = set_coin_angle(vm.f32(start + speed * elapsed))
+		vm.wait(site, true)
+	until elapsed >= 1
+	return angle
+end
+
+function dungeon_system_scripts_minigame.circle_brightness(direction: number, site: s32)
+	local step = vm.step_fraction()
+	local rate = 1.0
+	local delta = vm.f32(0.03) * direction
+	for frame = 1, 30 do
+		event.set_dungeon_brightness_rate(rate)
+		vm.wait(site, true)
+		-- The last authored sample holds through the reward message.
+		local next_rate = if frame < 30 then vm.f32(rate + delta) else rate
+		if step < 1 then
+			event.set_dungeon_brightness_rate((rate + next_rate) * 0.5)
+			vm.wait(site, true)
+		end
+		rate = next_rate
+	end
+end
+
+--- d02 and d03 tip the same gate in opposite directions. Preserve the
+--- discrete impact and bounce thresholds, sampling the moving arc each field.
+function dungeon_system_scripts_minigame.tip_gate(direction: number, yaw: f32, site: s32, sound_bank: s32?)
+	local speed = vm.f32(0.001)
+	local pitch = 0.0
+	local previous = 0.0
+	local half_step = vm.step_fraction() < 1
+	local function pose(next_pitch: f32, wait_site: number?)
+		if half_step and wait_site then
+			event.set_object_sequence_rotation(1, direction * (previous + next_pitch) * 0.5, yaw, 0.0)
+			vm.wait(wait_site, true)
+		end
+		previous = next_pitch
+		event.set_object_sequence_rotation(1, direction * next_pitch, yaw, 0.0)
+		if wait_site then
+			vm.wait(wait_site, true)
+		end
+	end
+	while pitch < vm.f32(1.57) do
+		pose(pitch, site)
+		speed = vm.f32(speed * vm.f32(1.06))
+		pitch = vm.f32(pitch + speed)
+	end
+	if sound_bank then
+		event.play_sound_effect(sound_bank, 5)
+	end
+	for bounce = 1, 3 do
+		repeat
+			speed = vm.f32(speed * vm.f32(0.6))
+			pitch = vm.f32(pitch - speed)
+			pose(pitch, if speed < vm.f32(0.001) then nil else site + 1)
+		until speed < vm.f32(0.001)
+		speed = vm.f32(speed + vm.f32(0.001))
+		repeat
+			speed = vm.f32(speed * vm.f32(1.2))
+			pitch = vm.f32(pitch + speed)
+			pose(pitch, if pitch > vm.f32(1.57) then nil else site + 2)
+		until pitch > vm.f32(1.57)
+	end
+end
 
 --- Traces the predicted Sphida shot path with bouncing sprite dots and fills the minimap shot line.
 function dungeon_system_scripts_minigame.draw_shot_guide(yaw: f32, pitch_degrees: f32, texture_block: s32)
@@ -375,11 +491,21 @@ function dungeon_system_scripts_minigame.place_character_at_ball(ball_x: f32, ba
 	return ball_x, ball_y, ball_z, facing_angle
 end
 
+--- D05 has different pitch limits and a taller, wider clearance test.
+type AimRules = {
+	check_clearance: (f32, f32, f32, f32, f32) -> s32,
+	min_pitch: f32,
+	max_pitch: f32,
+}
+
 --- Lets the player aim a Sphida shot with the stick and returns zero when confirmed or one when cancelled along with the aim angle and pitch.
-function dungeon_system_scripts_minigame.run_aim_phase(aim_angle: f32, pitch_degrees: f32, texture_block: s32)
+function dungeon_system_scripts_minigame.run_aim_phase(aim_angle: f32, pitch_degrees: f32, texture_block: s32, rules: AimRules?)
+	local check_clearance = if rules then rules.check_clearance else map.check_arc_clearance
+	local min_pitch = if rules then rules.min_pitch else 5.0
+	local max_pitch = if rules then rules.max_pitch else 30.0
 	local result: s32 = 0
-	local idle_timer: s32 = 0
-	local ready_pose_timer: s32 = 0
+	local idle_timer: f32 = 0
+	local ready_pose_timer: f32 = 0
 	local start_x: f32 = 0
 	local start_y: f32 = 0
 	local start_z: f32 = 0
@@ -436,7 +562,7 @@ function dungeon_system_scripts_minigame.run_aim_phase(aim_angle: f32, pitch_deg
 			end
 			if stick_x ~= 0.0 then
 				if
-					map.check_arc_clearance(
+					check_clearance(
 						current_x,
 						current_y,
 						current_z,
@@ -468,12 +594,7 @@ function dungeon_system_scripts_minigame.run_aim_phase(aim_angle: f32, pitch_deg
 			end
 			new_pitch = pitch_degrees
 			new_pitch = vm.f32(new_pitch + stick_y * step)
-			if new_pitch <= 5.0 then
-				new_pitch = 5.0
-			end
-			if new_pitch >= 30.0 then
-				new_pitch = 30.0
-			end
+			new_pitch = math.clamp(new_pitch, min_pitch, max_pitch)
 			aim_angle = rotation_y
 			pitch_degrees = new_pitch
 			event.set_sphida_carry_angle(vm.f32(pitch_degrees * vm.f32(3.1415927)) / 180.0)

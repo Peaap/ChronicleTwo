@@ -1,3 +1,4 @@
+#include "ui/item_picker.hpp"
 #include "ui/menu_layout.hpp"
 #include "common.h"
 
@@ -59,19 +60,15 @@ void ItemPopupMouse() {
     }
     auto                      &items = *MouseItemSelect;
     std::vector<MenuMouseRect> cells(items.item_num);
-    const MenuMouseRect clip{.x = items.item_rect.left, .y = items.list_rect.top + 37.0f,
-                             .w = static_cast<float>(44 * ITEM_SELECT_COLUMNS), .h = 110};
-    for (int i = 0; i < items.item_num; ++i) {
-        int row = i / ITEM_SELECT_COLUMNS;
-        if (row >= items.top_line && row < items.top_line + 2) {
-            cells[i] = MenuMouseClip({.x = items.item_rect.left + 44 * (i % ITEM_SELECT_COLUMNS),
-                                      .y = items.item_rect.top + 55 * row, .w = 44, .h = 55}, clip);
-        }
+    const auto area = picker::Bounds(int(items.list_rect.left),int(items.list_rect.top),true);
+    for (int i = 0; i < picker::popupRows && items.top_line + i < items.item_num; ++i) {
+        const auto r = picker::Row(area,i,picker::popupRows);
+        cells[items.top_line + i] = {float(r.x),float(r.y),float(r.w),float(r.h)};
     }
-    int selected = MenuMouseRows(cells, items.cursor, ITEM_SELECT_COLUMNS);
+    const int selected = MenuMouseRows(cells, items.cursor, 1);
     if (selected != items.cursor) {
         items.cursor = selected;
-        MenuCheckLine(&items.top_line, selected / ITEM_SELECT_COLUMNS, 2);
+        MenuCheckLine(&items.top_line, selected, picker::popupRows);
         MenuMouseCursorSound();
     }
 }
@@ -420,17 +417,17 @@ void MenuMouseRepairBoard(CMenuPosDataForm *board, int &select, int &top, int co
     if (!mouse.pointing) {
         return;
     }
-    const int hit = menumouse::BagHit({.x = mouse.x, .y = mouse.y}, board, count);
-    int       target = select;
-    if (hit >= 0 && (mouse.moved || (mouse.clicked & 1))) {
-        target = hit;
+    picker::Bind(select,top,count,picker::Page::Repair, true);
+    const int hit = menumouse::BagHit({.x = mouse.x, .y = mouse.y}, board, picker::board.count);
+    int target = select;
+    if (hit >= 0 && (mouse.moved || (mouse.clicked & 1))) target = hit;
+    if (board && board->draw_flag && !(mouse.clicked & 1) && mouse.wheel && picker::board.count &&
+        menumouse::ItemBoardClip(board).Contains({mouse.x,mouse.y})) {
+        const int index = MenuMouseWheelStep(picker::board.Index(target), mouse.wheel, picker::board.count);
+        picker::board.Reveal(index,top);
+        top = picker::board.top;
+        target = picker::board.At(index);
     }
-    const int  column = (hit >= 0 ? hit : target) % MENU_ITEM_BOARD_COLUMNS;
-    const auto view = MenuMouseScroll(mouse.wheel, {.top = top, .selected = target / MENU_ITEM_BOARD_COLUMNS},
-                                      (count + MENU_ITEM_BOARD_COLUMNS - 1) / MENU_ITEM_BOARD_COLUMNS, MENU_ITEM_BOARD_ROWS,
-                                      hit >= 0 ? ShownRow(hit / MENU_ITEM_BOARD_COLUMNS, top, MENU_ITEM_BOARD_ROWS) : -1);
-    top = view.top;
-    target = std::clamp(view.selected * MENU_ITEM_BOARD_COLUMNS + column, 0, std::max(0, count - 1));
     if (target != select) {
         select = target;
         MenuMouseCursorSound();
@@ -456,7 +453,7 @@ void MenuMouseChara(CMenuChrCngMenu &menu) {
             return;
         case MenuMouseCharaInput::RepairBoard:
             MenuMouseRepairBoard(MenuPosData ? MenuPosData->GetFormInfo(const_cast<char *>("itembrd")) : nullptr,
-                                 menu.item_brd_select, menu.item_brd_pos, GetNowBagMax(ITEM_BOARD_MAIN));
+                                 menu.item_brd_select, menu.item_brd_pos, MenuDrawItemInfoNum);
             return;
         case MenuMouseCharaInput::Portraits:
             break;

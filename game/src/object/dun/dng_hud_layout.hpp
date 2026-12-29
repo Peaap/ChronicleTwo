@@ -49,8 +49,12 @@ constexpr HumanHudLayout PlaceHuman(int left_top, int right_top) {
     const Rect primary = AtViewportAnchor(weapon_gauge, Anchor::TopRight, -side_margin, right_top);
     const Rect secondary = Below(primary, weapon_gauge, 3);
     const Rect charges = Offset(Below(secondary, {82, 10}, 2), 64, 0);
+    const auto durability = [](Rect gauge) {
+        constexpr Size badge{68, 20};
+        return Anchored(gauge, badge, Anchor::CenterLeft, -badge.w - 6);
+    };
     return {health, items, status, primary, secondary, charges,
-            {Beside(items, {81, 45}), Before(primary, {68, 54}, 6), Offset(Before(secondary, {68, 37}, 6), 0, 5)},
+            {Beside(items, {81, 45}), durability(primary), durability(secondary)},
             status.Bottom() + 5};
 }
 

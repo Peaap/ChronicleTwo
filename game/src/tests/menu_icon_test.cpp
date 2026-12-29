@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "gamedata.hpp"
+#include "stubs/gamedata.hpp"
 #include "gfx_fixture.hpp"
 #include "mainloop.hpp"
 #include "menudraw.hpp"
@@ -24,6 +25,7 @@ protected:
     std::vector<u_long128>     arena_ = std::vector<u_long128>(8192);
     mgCMemory                  memory_;
     std::vector<u_long128>     atlas_ = std::vector<u_long128>(256 * 1024 * 4 / 16);
+    std::vector<short> saved_index_ = local_itemdatano_converttable;
     CDataCommon                common_{};
     int                        saved_width_ = mgScreenWidth, saved_height_ = mgScreenHeight;
     CGameData                  saved_data_ = GameItemDataManage;
@@ -56,6 +58,9 @@ protected:
                 }
             }
         }
+        common_.item_no = 1;
+        GameItemDataManage.common_num = 1;
+        local_itemdatano_converttable = {-1, 0};
         common_.icon_no = 11;
         common_.icon_texture_no = 1;
         GameItemDataManage.common_data = &common_;
@@ -71,6 +76,7 @@ protected:
         mgTexManager.Initialize(0x1000, -1);
         mgScreenWidth = saved_width_;
         mgScreenHeight = saved_height_;
+        local_itemdatano_converttable = saved_index_;
         GameItemDataManage = saved_data_;
         MenuPosData = saved_menu_;
         MenuMainScene = saved_scene_;

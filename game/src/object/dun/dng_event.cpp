@@ -1,3 +1,9 @@
+#include "platform/content_registry.hpp"
+#include "object/dun/spheda_attempt.hpp"
+#include "dungeon_lab_record.hpp"
+#include "dungeon_lab.hpp"
+#include "platform/party_affinity.hpp"
+#include "object/dun/floor_snapshot.hpp"
 // clang-format off
 #include "platform/native_config.hpp"
 #include "memory/tracked_copy.hpp"
@@ -86,7 +92,7 @@ static MapJumpMapInfo MainMapInfo;
 namespace {
 bool DrawEpisodeCaption(CPreSprite &sprite, int x, int y) {
     constexpr std::string_view captions[] = {
-        "F L O O R   E P I S O D E", "F L O O R   E P I S O D E", "É P I S O D E   N I V E A U", "E B E N E",
+        "F L O O R   E P I S O D E", "F L O O R   E P I S O D E", "Ã‰ P I S O D E   N I V E A U", "E B E N E",
         "P I A N O   E P I S O D I O", "E P I S O D I O   E N  M A Z M O R R A", "E P I S O D I O   E N  M A Z M O R R A",
     };
     if (!ConfigGet().font_sharp || LanguageCode < 0 || LanguageCode >= static_cast<int>(std::size(captions))) {
@@ -167,6 +173,13 @@ void CStartupEpisodeTitle::Switch(int on) {
         mes->abs_win.y = 0x154;
         mes->font_w = 0x12;
         title = (reinterpret_cast<CDngFloorManager *>(floor_manager))->GetFloorTitle(floor_id);
+        if (dungeon_lab::active) {
+            static std::string episode;
+            static constexpr const char *names[] = {"Underground Channel", "Rainbow Butterfly Wood",
+                "Starlight Canyon", "Ocean's Roar Cave", "Mount Gundor", "Moon Flower Palace", "Zelmite Mine"};
+            episode = std::format("Lab {:02} - {}", dungeon_lab::stage + 1, names[dungeon_lab::stage]);
+            title = episode.data();
+        }
         mes->MakeMesWin(title, 1, 1);
         title_width = static_cast<s16>(mes->GetStrWidth(title));
         width = title_width - 2;
@@ -856,6 +869,7 @@ int CTreasureBoxManager::CheckEvent(float *pos, float dist) {
     float         distance = {};
 
     this->near_box = -1;
+    if (dc2::floor::CacheBlocked()) return -1;
     nearest = 9999.0f;
     i = 0;
 
@@ -1148,8 +1162,15 @@ int SearchMapEventParts(int kind, CMapParts **parts, float *rotation, int max) {
         case MAP_EVENT_PARTS_WAY_36:
             for (i = 0; i < 16; i++) {
                 std::snprintf(name, sizeof(name), "way%d", i + 36);
-                found = map->GetPlaceParts(name);
-
+                // A side exit can share the same oriented mesh as a campaign exit.
+                int count = 0;
+                auto *placed = map->GetPlacPartsTable(&count);
+                for (int n = 0; placed && n < count; ++n) {
+                    if (std::strcmp(placed[n].name, name) == 0 && !dc2::floor::IsBackExit(&placed[n])) {
+                        found = &placed[n];
+                        break;
+                    }
+                }
                 if (found != nullptr) {
                     parts[0] = found;
                     *rotation = XChgMapRotation(i);
@@ -1549,6 +1570,7 @@ void AutoSetTreasureBox(int id, float *position, float power) {
 }
 
 void AutoSetTreasureBox() {
+    if (dc2::floor::BackFloor()) return;
     DNG_BATTLE_AREA     *area = &DngMainScene->battle_area;
     CTreasureBoxManager *manager = DngMainScene->battle_area.treasure_box;
     int                  stage = DngSaveDataDungeon->stage_id;
@@ -1571,7 +1593,7 @@ void AutoSetTreasureBox() {
     }
     PickupRandomItemCheckMax(info, floor);
 
-    for (box = 0; box < 8; box++) {
+    for (box = dungeon_lab::active ? 2 : 0; box < (dungeon_lab::active ? 3 : 8); box++) {
         int searching = true;
 
         while (searching) {
@@ -1708,6 +1730,7 @@ void AutoSetTreasureBox() {
         circle_num++;
     }
 
+    if (dungeon_lab::active) circle_num = 1;
     for (int circle = 0; circle < circle_num; circle++) {
         int retry = 0;
 
@@ -1739,6 +1762,7 @@ void AutoSetTreasureBox() {
         geo_stone = 0;
     }
 
+    if (dungeon_lab::active) geo_stone = 1;
     while (geo_stone) {
         if (!SearchMapFlatPosition(pos, &AutoMapGen)) {
             break;
@@ -1784,6 +1808,19 @@ void AutoSetTreasureBox() {
 
             if (room->x > x || x >= room->x + room->w || room->y > y || room->y + room->h <= y) {
                 manager->PutTreasureBox(-1, pos, 0.0f, 1, GetKeyDoorIndex(stage, floor), 1, -1, 0);
+                break;
+            }
+        }
+    }
+    if (dungeon_lab::active) {
+        dungeon_lab::healingFallback = false;
+        if (!AutoMapGen.healing_point.enable) {
+            for (int j=0; j<128; ++j) {
+                if (!SearchMapFlatPosition(pos, &AutoMapGen, 16) || !CheckObjectPutArea(pos) ||
+                    mgDistVector(event_pos,pos) < 320.0f) continue;
+                HealingEffectMan.Set(pos);
+                AutoMapGen.healing_point.enable = 1;
+                dungeon_lab::healingFallback = true;
                 break;
             }
         }
@@ -1838,7 +1875,100 @@ void PlaceBonusMonsters(CMonsterMan &manager, std::span<const FloorMonsterSpawn>
 }
 } // namespace
 
+namespace dungeon_lab {
+static bool reported = false;
+static int key = -1;
+
+void Report() {
+    if (!reported) tape::Begin(stage);
+    float pos[4]{};
+    MainChara__2->GetPosition(pos);
+    tape::Checkpoint(stage, wave, ActiveMonster->GetMonsterNum(-1.0f), pos);
+    // Offscreen roster verification only. Exercise the normal death and
+    // slot release path without needing a combat macro for every species.
+    if (sweep && reported && wave > 0) {
+        static int ticks{};
+        if (++ticks % 15 == 0) {
+            for (int slot = 0; slot < PortMonsterActiveLimit(); ++slot) {
+                auto *m = ActiveMonster->GetActiveMonster(slot);
+                if (!m || m->state != ACTIVE_MONSTER_LIVE) continue;
+                m->life = 0;
+                m->state = ACTIVE_MONSTER_DEAD;
+                m->dead_alpha = 3;
+            }
+        }
+    }
+    if (reported) return;
+    reported = true;
+    if (armory) {
+        int weapons = 0, freeSlots = 0;
+        for (int id : dc2::catalog::ItemIds())
+            if ((id <= 110 || id >= ITEM_EXTENSION_FIRST) && GetWeaponInfoData(id) && DngUserData->GetNumSameItem(id)) ++weapons;
+        for (int i = 0; i < GetNowBagMax(ITEM_BOARD_MAIN); ++i)
+            if (DngUserData->used_data[i].item_no <= 0) ++freeSlots;
+        std::fprintf(stderr, "lab arsenal weapons=%d free=%d\n", weapons, freeSlots);
+    }
+    if (progressive) {
+        for (int id : {USER_CHARA_MAX, USER_CHARA_MONICA}) {
+            const auto &h = *DngUserData->GetCharaDataPtr(id);
+            const auto &a = h.equip[CHARA_EQUIP_MELEE];
+            const auto &b = h.equip[CHARA_EQUIP_SUB];
+            std::fprintf(stderr, "lab kit stage=%d actor=%d hp=%.0f def=%d weapons=%d,%d whp=%.0f,%.0f\n",
+                         stage,id,h.hp.now,h.defence,a.item_no,b.item_no,a.data.weapon.whp.now,b.data.weapon.whp.now);
+        }
+        auto &r = DngUserData->robo_data;
+        int capacity{};
+        const int used = CheckNowRoboUseCapacity(&r, &capacity);
+        std::fprintf(stderr, "lab ridepod stage=%d core=%d capacity=%d/%d energy=%.0f parts=%d,%d,%d,%d\n",
+                     stage,DngUserData->CheckRobotCore(),used,capacity,r.hp.now,r.parts[0].item_no,
+                     r.parts[1].item_no,r.parts[2].item_no,r.parts[3].item_no);
+    }
+    CMapParts *parts[16]{};
+    float turns[16]{};
+    const int exits = SearchMapEventParts(MAP_EVENT_PARTS_WAY_36, parts, turns, 16);
+    std::fprintf(stderr,"lab gate=%d\n",exits);
+    std::fprintf(stderr,"lab chest=%d fallback=%d\n", int(TreasureBoxMan->box[0].state), int(healingFallback));
+    std::fprintf(stderr, "lab ready stage=%d rooms=%d pool=%d stone=%d aura=%d key=%d roster=%zu live=%d\n",
+        stage, AutoMapGen.room_num, int(AutoMapGen.healing_point.enable), int(GeoStone.flag),
+        int(RandomCircle.active[0]), key, roster.size(), ActiveMonster->GetMonsterNum(-1.0f));
+}
+
+bool SpawnWave() {
+    delay = 0;
+    float origin[4]{}, angle{}, position[4]{}, direction[4]{};
+    if (wave && MainChara__2) MainChara__2->GetPosition(origin);
+    else GetDungeonEventPoint(origin, &angle, DUNGEON_EVENT_POINT_WAY_32);
+    origin[3] = 1;
+    int placed = 0;
+    for (int attempt = 0; attempt < 256 && cursor < roster.size() && placed < waveSize; ++attempt) {
+        if (!SearchMapFlatPosition(position, &AutoMapGen, 16) || mgDistVector(origin, position) <= 400.0f ||
+            !CheckObjectPutArea(position) || !AwayFromSpawn(*ActiveMonster, position)) continue;
+        const int id = roster[cursor];
+        const int ref = ActiveMonster->SearchBaseIndex(id);
+        if (ref < 0) break;
+        auto *monster = ActiveMonster->SetActiveMonster(ref, position, direction, -1);
+        if (!monster) break;
+        monster->locate_param = placed;
+        if (cursor == 0) {
+            key = GetGateKeyIndex(stage, DngSaveDataDungeon->floor_id[stage]);
+            monster->gate_key = key;
+        }
+        ++cursor;
+        ++placed;
+    }
+    if (placed) ++wave;
+    std::fprintf(stderr, "lab wave stage=%d wave=%d spawned=%d progress=%zu/%zu\n",stage,wave,placed,cursor,roster.size());
+    return placed != 0;
+}
+} // namespace dungeon_lab
+
 void AutoSetMonster() {
+    if (dungeon_lab::active) {
+        BattleAreaScene->battle_clear = false;
+        BattleAreaScene->minimap_reveal |= MINIMAP_REVEAL_SYMBOLS | MINIMAP_REVEAL_ROOMS;
+        dungeon_lab::SpawnWave();
+        return;
+    }
     if (dc2::debug::RosterStressPlaceMonsters() || dc2::debug::DungeonStressPlaceMonsters()) {
         return;
     }
@@ -1868,15 +1998,19 @@ void AutoSetMonster() {
         const bool have_entrance = GetDungeonEventPoint(event_point, &event_extra[3], DUNGEON_EVENT_POINT_WAY_32) != 0;
         event_point[3] = 1.0f;
         const MonsterDensity density = PortMonsterDensity();
-        const bool add_bonus = density != MonsterDensity::Normal && have_entrance;
+        const bool back = dc2::floor::BackFloor();
+        if (back) BattleAreaScene->minimap_reveal |= MINIMAP_REVEAL_SYMBOLS | MINIMAP_REVEAL_ROOMS;
+        const bool add_bonus = !back && density != MonsterDensity::Normal && have_entrance;
+        int guards = 0;
         std::array<FloorMonsterSpawn, MONSTER_LOCATE_MAX> roster;
         size_t regular = 0;
+        CActiveMonster *backKeyCarrier = nullptr;
 
-        for (i = 0; i < spawn_count; i++) {
+        for (i = 0; i < spawn_count && guards < 3; i++) {
             placed = false;
-
+            int attempts = 0;
             do {
-                if (SearchMapFlatPosition(position, &AutoMapGen) != 0) {
+                if (SearchMapFlatPosition(position, &AutoMapGen, back ? 16 : 1001) != 0) {
                     rand();
                     direction[3] = 0.0f;
                     direction[2] = 0.0f;
@@ -1900,19 +2034,29 @@ void AutoSetMonster() {
                                     roster[regular++] = {.refer = refer, .param = monster->locate_param};
                                 }
 
-                                if (i == 0) {
+                                if (back) {
+                                    ++guards;
+                                    monster->life += dc2::floor::InTrial() ? monster->life : monster->life / 2;
+                                    monster->max_life = monster->life;
+                                    monster->reward_exp *= 2;
+                                    monster->reward_money *= 2;
+                                } else if (i == 0) {
                                     gate_key = GetGateKeyIndex(dungeon, floor_id);
 
                                     if (gate_key != -1) {
                                         monster->gate_key = gate_key;
                                     }
+                                } else if (monster->tbl && !monster->tbl->boss && monster->gate_key <= 0) {
+                                    backKeyCarrier = monster;
                                 }
                             }
                         }
                     }
                 }
-            } while (!placed);
+            } while (!placed && (!back || ++attempts < 64));
         }
+        if (backKeyCarrier && dc2::floor::HasBackGate() && dc2::floor::GateLocked())
+            backKeyCarrier->gate_key = ITEM_ID_BACK_ROOM_KEY;
         if (add_bonus && !DngMainScene->battle_area.boss_map) {
             PlaceBonusMonsters(*ActiveMonster, std::span(roster).first(regular), event_point, density);
         }
@@ -1943,6 +2087,7 @@ void DungeonFloorFinish() {
 }
 
 void LoadDungeonMapFile(char *map_name, char *cfg_name, int gen_flag) {
+    dc2::sphida::revisiting = false;
     PrewarmLensFlareTargets();
     mgCMemory           *stack = {};
     u_long128           *image = {};
@@ -1980,7 +2125,7 @@ void LoadDungeonMapFile(char *map_name, char *cfg_name, int gen_flag) {
     area->weather = DNG_WEATHER_NORMAL;
     area->lock_on_mode = DNG_LOCK_ON_NEAREST;
     area->pause_flag |= DNG_PAUSE_PLAYER_STATUS;
-    CheckItemDngKey();
+    if (!dc2::floor::BackFloor()) CheckItemDngKey();
     mgInitLighting();
     DngMainScene->AutoChangeEnvOffset(0);
     CommonStageClassInit();
@@ -1999,7 +2144,7 @@ void LoadDungeonMapFile(char *map_name, char *cfg_name, int gen_flag) {
     if (cfg_name != nullptr) {
         area->pause_flag &= ~DNG_PAUSE_MINIMAP;
 
-        if (GetBattleCharaInfo()->GetNowNPC() == 9) {
+        if (party::HasPassive(GetBattleCharaInfo()->GetNowNPC(), 9)) {
             area->minimap_reveal |= 1;
         }
     }
@@ -2171,6 +2316,7 @@ void LoadDungeonMapFile(char *map_name, char *cfg_name, int gen_flag) {
     AutoMapGen.random_map = 0;
     AutoMapGen.minimap_enable = 0;
 
+    area->boss_map = 0;
     if (cfg_name != nullptr) {
         const auto room_path = std::format("dungeon/cfg_file/{}.cfg.json", cfg_name);
         if (!AutoMapGen.SetupRoomInfo(room_path)) {
@@ -2180,7 +2326,7 @@ void LoadDungeonMapFile(char *map_name, char *cfg_name, int gen_flag) {
         AutoMapGen.Build();
     }
 
-    area->boss_map = 0;
+    if (cfg_name) dc2::floor::PrepareAreas();
     BTsubo.Init(0);
     BTsubo2.Init();
     BTsuboCol = nullptr;
@@ -2257,7 +2403,23 @@ void CTreasureBoxManager::SetCollisionModel(u32 *model, mgCMemory *memory) {
     col_frame = path ? LoadCollisionModel(*path, memory, "tbox_a") : nullptr;
 }
 
+// Later waves load effects after menus and events have borrowed the tail of
+// scene stack 3. Keep their models and bytecode alive for the entire floor.
+static mgCMemory labMonsterEffects;
+
+mgCMemory *dungeon_lab::MonsterEffectMemory() {
+    return &labMonsterEffects;
+}
+
 void PrepareMonsterMemory(CMonsterMan &manager) {
+    if (dungeon_lab::active) {
+        // Initialize() has already retired the previous level-3 bases.
+        constexpr int capacity = (32 * 1024 * 1024) / sizeof(u_long128);
+        auto &effects = labMonsterEffects;
+        auto *buffer = reinterpret_cast<u_long128 *>(ArenaBlock(&effects, capacity * sizeof(u_long128)));
+        effects.stSetBuffer(buffer, capacity);
+        effects.stReset();
+    }
     // Model copies grow individual slots when their source character is known.
     constexpr int quadwords = kMonsterScriptQuadwords + 4;
     for (int index = 0; index < PortMonsterActiveLimit(); ++index) {
@@ -2301,6 +2463,13 @@ void LoadMonsterFile() {
         if (ActiveMonster->SearchBaseIndex(id) < 0) {
             ActiveMonster->EntryRefer(id, memory);
         }
+    }
+    if (dungeon_lab::active) {
+        std::erase_if(dungeon_lab::roster, [&](int id) {
+            if (ActiveMonster->SearchBaseIndex(id) >= 0 || ActiveMonster->EntryRefer(id, memory)) return false;
+            std::fprintf(stderr, "lab load failed id=%d\n", id);
+            return true;
+        });
     }
     dc2::debug::RosterStressLoadMonsters(memory);
 }
@@ -2475,6 +2644,22 @@ void CreatMonsterFloorInfo(char *script, int /*length*/) {
 
     auto &locate = ActiveMonster->locate;
     locate.num = 0;
+    if (dungeon_lab::active) {
+        using namespace dungeon_lab;
+        roster.clear();
+        cursor = wave = delay = 0;
+        reported = false;
+        key = -1;
+        for (const auto &level : *floors) {
+            for (const auto &m : level.monsters) {
+                const int id = m.monster_id;
+                auto *entry = ActiveMonster->GetReferPtr2(id);
+                if (!entry || entry->boss || (id >= MONSTER_ID_MIMIC_FIRST && id <= MONSTER_ID_MIMIC_LAST)) continue;
+                if (std::ranges::find(roster, id) == roster.end()) roster.push_back(id);
+            }
+        }
+        return;
+    }
     // Retail writes past the list for more than MONSTER_LOCATE_MAX monsters; the port drops the rest.
     for (const auto &monster : floor->monsters) {
         if (!Inside(locate.monster_id, locate.num)) {

@@ -5,8 +5,9 @@
 92
 140 cross
 147
-300 triangle
-306
+# Open after the field-232 stagger and before the next seeded enemy hit.
+270 triangle
+276
 430 cross
 436
 680 cross
@@ -57,7 +58,7 @@
 2326 l1
 2350
 # Give Max time to recover from the seeded enemy hit before the swing.
-2460 cross
-2466
+2420 cross
+2426
 2535 cross
 2630

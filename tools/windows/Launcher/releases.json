@@ -1,0 +1,122 @@
+[
+  {
+    "version": "0.2.5-preview.4",
+    "highlights": [
+      "Rebind gameplay actions separately from menus.",
+      "Give charged attacks their own button.",
+      "Load from a dedicated Autosave slot."
+    ],
+    "sections": {
+      "Gameplay controls": [
+        "Open Controls in the launcher or PC Settings > Keyboard or Gamepad in the game. You can change Attack, Guard, Lock on, Use item and other field actions while keeping your menu controls.",
+        "Max and Monica can charge from idle. Bind Charged attack to a free key or button, hold until ready, then release to strike. Holding regular Attack on that device will no longer charge.",
+        "Prefer the original controls? Leave Charged attack on Hold Attack or reset it to default. Keyboard and gamepad settings are independent. If you choose an occupied button, check the previous action and rebind it if needed."
+      ],
+      "Save and load": [
+        "The Save and Load menus now show a dedicated Autosave slot. You can load it directly. Manual saves cannot overwrite it."
+      ]
+    }
+  },
+  {
+    "version": "0.2.5-preview.3",
+    "highlights": [
+      "Press Esc to clear a gamepad binding.",
+      "Works in the launcher and in-game settings.",
+      "Keyboard bindings stay unchanged."
+    ],
+    "sections": {
+      "Gamepad controls": [
+        "In the game, select an action in PC Settings > Gamepad and press Esc while it waits for a button. Right-click or wait five seconds to cancel.",
+        "In the launcher, open a gamepad dropdown under Controls and press Esc or choose Unbound.",
+        "Choose Default in the launcher or Restore binding in the game to bring back the original button."
+      ]
+    }
+  },
+  {
+    "version": "0.2.5-preview.2",
+    "highlights": [
+      "Meet Rosé on the train from Chapter 2.",
+      "Send two companions out at a time and try Crystal Hunt.",
+      "Find Rosé beside Zelmite Mine in Chapter 8."
+    ],
+    "sections": {
+      "Expeditions": [
+        "Use Enhanced gameplay. Three offers rotate every six in-game hours. Crystal Hunt and Power Crystal are always available.",
+        "Clear dungeon floors to bring companions home. Rosé holds rewards until you collect them."
+      ],
+      "Playtest": [
+        "See START HERE.txt for the optional Rosé model. Back up saves before testing."
+      ]
+    }
+  },
+  {
+    "version": "0.2.5-preview.1",
+    "highlights": [
+      "Plan and pin upgrades across all four weapon trees.",
+      "Try rebalanced guns and instant spells in Enhanced.",
+      "Explore back rooms and earn companion bonuses."
+    ],
+    "sections": {
+      "Weapons and Build Up": [
+        "Compare routes, pin a goal and check which crystals, synthesis points and monster requirements you still need.",
+        "Enhanced changes weapon damage, firing speed and durability. Sigma Breaker now needs 42 Cyclone. Monica casts at full strength without holding the button.",
+        "Excess ABS carries into the next level. Back up your saves before switching builds."
+      ],
+      "Dungeons and companions": [
+        "On eligible Enhanced floors, look for a cyan exit. Use the item button and select the Back Room Key. Return through the same route without leaving the floor.",
+        "Build companion affinity and try resident bonuses in Georama. Fishing, the aquarium, Finny Frenzy and Spheda also have balance changes.",
+        "After Chapter 8, the credits offer New Game Plus in a separate save slot."
+      ],
+      "Windows fixes": [
+        "Fixed scrambled facial expressions in four Max and Monica cutscene sheets. Existing imports work without reinstalling.",
+        "Optional Discord Rich Presence shows your location, floor, character and elapsed time. Turn it on under Gameplay before starting the game."
+      ]
+    }
+  },
+  {
+    "version": "0.1.0-preview.2",
+    "highlights": [
+      "Check for updates from Home.",
+      "Download only the components that changed.",
+      "Repair game files or restore a previous build."
+    ],
+    "sections": {
+      "Playtest updates": [
+        "Open Updates to review signed releases. Play offline whenever you like.",
+        "Updates preserve your imported game data, settings, datapacks and saves. Back up saves before switching builds."
+      ]
+    }
+  },
+  {
+    "version": "0.1.0-preview.1",
+    "highlights": [
+      "Resume a manual save or autosave from Home.",
+      "Remap controls and adjust graphics before launch.",
+      "Choose a gameplay preset or tune FP and ABS."
+    ],
+    "sections": {
+      "Launcher and saves": [
+        "Play continues your newest save by default. Choose a specific slot to keep loading it, or select Title screen to start a new game.",
+        "If a save fails validation, the game returns to the title screen.",
+        "Back up saves creates a dated ZIP in the Windows-native profile’s backups folder."
+      ],
+      "Graphics and controls": [
+        "Set the render resolution, DLSS mode, frame cap and separate menu and HUD scales before you play.",
+        "Change keyboard, mouse and gamepad bindings. Select a keyboard binding and press Delete to restore its defaults.",
+        "Controller rumble now runs separately from gameplay to reduce stalls during disconnects and reconnects."
+      ],
+      "Mods": [
+        "Mods checks installed PNGs automatically. Choose Validation for paths and dimensions, or Issues for conflicts and errors.",
+        "Loaded lists unique replacements uploaded by the renderer. Leave the launcher open to follow uploads while playing.",
+        "Enable or disable installed datapacks and change their priority. When two packs replace the same file, the higher one wins."
+      ],
+      "Gameplay and HUD": [
+        "Gameplay starts on Enhanced. Pick Original, Hardcore or Custom to change fishing and weapon progression. Custom values are remembered separately.",
+        "After the first two levels, each level adds 25% of the weapon’s base ABS requirement. Excess ABS carries into the next level, even across multiple levels.",
+        "Regular catches give about 15% more Fishing Points. Lure fishing still doubles the reward.",
+        "Native 60 Hz simulation runs with interpolation off. Analog movement supports the full 360° range.",
+        "The expanded dungeon map sits on the right so you can see your character during combat."
+      ]
+    }
+  }
+]

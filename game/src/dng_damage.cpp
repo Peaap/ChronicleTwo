@@ -48,6 +48,7 @@ void BeginScore(CPreSprite &prim) {
 
 void CDamageScore::SetValue(float *position, int value) {
     Emit(this);
+    age = 0;
     sceVu0CopyVector(pos, position);
     alpha = 0;
     phase = DAMAGE_SCORE_PHASE_APPEAR;
@@ -62,6 +63,7 @@ void CDamageScore::SetValue(float *position, int value) {
 
 void CDamageScore::SetSprite(float *position, int u, int v, int width, int height) {
     Emit(this);
+    age = 0;
     sceVu0CopyVector(pos, position);
     alpha = 0;
     phase = DAMAGE_SCORE_PHASE_APPEAR;

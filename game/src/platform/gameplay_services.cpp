@@ -1,0 +1,170 @@
+#include "platform/gameplay_services.hpp"
+
+#include <algorithm>
+#include <vector>
+
+#include "gamedata.hpp"
+#include "mainloop.hpp"
+#include "platform/content_registry.hpp"
+#include "platform/gameplay_events.hpp"
+#include "platform/party_affinity.hpp"
+#include "object/menu/inventory_browser.hpp"
+#include "scenesnd.hpp"
+#include "userdata.hpp"
+
+namespace dc2::gameplay {
+namespace {
+struct Change {
+    int slot;
+    CGameDataUsed value;
+};
+
+// Fill partial stacks first, then empty slots in manual bag order. A capacity
+// query must never construct a fish or weapon or consume gameplay RNG.
+template<class Visit>
+int Plan(CUserDataManager &user, int id, int requested, Visit visit) {
+    const auto *common = GetCommonItemData(id);
+    if (!common || requested <= 0) return 0;
+    const int limit = common->max_num - user.GetNumSameItem(id);
+    const int wanted = std::min(requested, std::max(0, limit));
+    const int slots = user.GetItemBoardMaxNum(ITEM_BOARD_MAIN);
+    CGameDataUsed prototype;
+    prototype.item_no = id;
+    prototype.used_type = ConvertUsedItemType(common->type);
+    const bool stackable = prototype.CheckTypeEnableStack();
+    const int stack = stackable ? std::max(1, int(common->stack_num)) : 1;
+    int remaining = wanted;
+    for (int pass = stackable ? 0 : 1; pass <= 1 && remaining; ++pass) {
+        for (int i = 0; i < slots && remaining; ++i) {
+            auto &entry = user.used_data[i];
+            if (pass == 0 ? entry.item_no != id : entry.item_no > 0) continue;
+            const int amount = std::min(remaining, pass == 0 ? entry.CheckStackRemain() : stack);
+            if (amount <= 0) continue;
+            visit(i, amount);
+            remaining -= amount;
+        }
+    }
+    return wanted - remaining;
+}
+
+int Insert(CUserDataManager &user, int id, int requested, bool exact) {
+    struct Allocation { int slot, count; };
+    std::vector<Allocation> plan;
+    const int total = Plan(user, id, requested, [&](int slot, int count) {
+        plan.push_back({slot, count});
+    });
+    if (!total || (exact && total != requested)) return 0;
+    std::vector<Change> changes;
+    changes.reserve(plan.size());
+    for (const auto &[slot, count] : plan) {
+        auto &next = changes.emplace_back().value;
+        changes.back().slot = slot;
+        const bool occupied = user.used_data[slot].item_no > 0;
+        if (occupied) next = user.used_data[slot];
+        const int before = next.GetNum();
+        if (!occupied && !user.CopyGameData(&next, id)) return 0;
+        const int extra = count - (occupied ? 0 : 1);
+        if (extra > 0) next.AddNum(extra, 1);
+        if (next.item_no != id || next.GetNum() != before + count || !catalog::ValidItem(next)) return 0;
+    }
+    for (const auto &change : changes) user.used_data[change.slot] = change.value;
+    inventory_browser::RecordAcquisition(user, id);
+    return total;
+}
+} // namespace
+
+std::map<int, int> CarriedCounts(CUserDataManager &user) {
+    std::map<int, int> counts;
+    auto add = [&](CGameDataUsed &entry) {
+        if (entry.item_no <= 0) return;
+        counts[entry.item_no] += entry.GetNum();
+        if (entry.GetGiftBoxItemNum() > 0) {
+            for (int i = 0; i < 3; ++i) {
+                const int gift = entry.GetGiftBoxItemNo(i);
+                if (gift > 0) ++counts[gift];
+            }
+        }
+    };
+    for (auto &item : user.used_data) add(item);
+    for (auto &character : user.chara_data)
+        for (auto &item : character.active_item) add(item);
+    return counts;
+}
+
+int Capacity(CUserDataManager &user, int item, int requested) {
+    return Plan(user, item, requested, [](int, int) {});
+}
+
+int AddToBag(CUserDataManager &user, int item, int requested) {
+    const int added = Insert(user, item, requested, false);
+    if (added > 0)
+        dc2::events::Publish({.kind = dc2::events::Kind::ItemAcquired, .amount = double(added), .item = item});
+    return added;
+}
+
+static bool InsertReward(CUserDataManager &user, int item, int quantity) {
+    // Trigger items belong to GetItemNotOver's scripted acquisition path.
+    if (quantity <= 0 || item == ITEM_ID_CORE || item == ITEM_ID_MAP || item == ITEM_ID_MAGIC_CRYSTAL ||
+        item == ITEM_ID_BADGE_BOX || item == ITEM_ID_LURE_ROD) return false;
+    if (Insert(user, item, quantity, true) != quantity) return false;
+    user.GetCostume(item);
+    return true;
+}
+
+bool GrantReward(CUserDataManager &user, int item, int quantity) {
+    if (!InsertReward(user, item, quantity)) return false;
+    dc2::events::Publish({.kind = dc2::events::Kind::RewardGranted, .amount = double(quantity), .item = item});
+    return true;
+}
+
+bool CollectExpedition(CUserDataManager &user, int member, int choice) {
+    if (member < 1 || member > party::count) return false;
+    auto &companion = user.party_chara[member - 1];
+    dc2::events::Event collected{.kind = dc2::events::Kind::ExpeditionCollected, .companion = member,
+                                 .job = static_cast<int>(party::Role(companion))};
+    if (!party::Claim(companion, choice, [&](int item, int quantity) {
+            collected.item = item;
+            collected.amount = quantity;
+            return InsertReward(user, item, quantity);
+        })) return false;
+    dc2::events::Publish({.kind = dc2::events::Kind::RewardGranted, .amount = collected.amount,
+                          .item = collected.item, .companion = member});
+    dc2::events::Publish(collected);
+    return true;
+}
+
+bool FitsEquipment(int character, int slot, const CGameDataUsed &item) {
+    const int type = SearchEquipType(character, slot);
+    return type != ITEM_DATA_NONE && item.item_type == type && catalog::ValidItem(item);
+}
+
+bool Equip(CUserDataManager &user, int character, CGameDataUsed &source) {
+    if (character < USER_CHARA_MAX || character > USER_CHARA_ROBO) return false;
+    const bool robot = character == USER_CHARA_ROBO;
+    for (int slot = 0; slot < (robot ? 4 : 5); ++slot) {
+        if (!FitsEquipment(character, slot, source)) continue;
+        auto &dest = robot ? user.robo_data.parts[slot] : user.chara_data[character].equip[slot];
+        if (&dest == &source) return false;
+        const int previous = dest.item_no;
+        if (robot) GameDataSwap(&dest, &source, 0);
+        else GameDataSwap(&source, &dest, 0);
+        if (auto *battle = GetBattleCharaInfo()) battle->RefreshParamater();
+        dc2::events::Publish({.kind = dc2::events::Kind::EquipmentChanged, .item = dest.item_no,
+                              .target = previous, .character = character, .slot = slot});
+        return true;
+    }
+    return false;
+}
+
+bool CreditFloor(DNG_BATTLE_AREA &area, CUserDataManager *user) {
+    if (area.battle_clear) return false;
+    area.battle_clear = true;
+    if (user) party::CreditClear(*user);
+    dc2::events::Publish({.kind = dc2::events::Kind::FloorClear});
+    return true;
+}
+
+float PickupAbs(const CUserDataManager *user, float amount) {
+    return party::Abs(user, amount);
+}
+} // namespace dc2::gameplay

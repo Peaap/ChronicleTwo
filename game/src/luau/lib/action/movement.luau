@@ -6,6 +6,14 @@ local timing = vm.module("@lib/action/timing")
 
 local movement = {}
 
+local function finish_backflip()
+	-- Collision promotes 1300 to 1301 once on a perfect dodge.
+	if action.get_program_value() ~= 1301 then
+		timing.wait_frames(6)
+	end
+	action.set_program_value(0)
+end
+
 --- Performs Max's invulnerable backflip dodge while sliding backward.
 function movement.max_backflip_dodge()
 	local is_finished: s32 = 0
@@ -23,8 +31,7 @@ function movement.max_backflip_dodge()
 			break
 		end
 	end
-	timing.wait_frames(6)
-	action.set_program_value(0)
+	finish_backflip()
 end
 
 --- Performs Monica's invulnerable backflip dodge while sliding backward.
@@ -44,8 +51,7 @@ function movement.monica_backflip_dodge()
 			break
 		end
 	end
-	timing.wait_frames(6)
-	action.set_program_value(0)
+	finish_backflip()
 end
 
 return movement

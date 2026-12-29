@@ -2,6 +2,7 @@
 --- Event script for the Zelmite Mine boss floor, covering the blocking rock, the boss battle setup, the defeat dialogue and the ending scene.
 
 local vm = require("@lib/vm")
+local plus = require("@lib/event/new_game_plus")
 local camera = require("@lib/event/camera")
 local character = require("@lib/event/character")
 local cutscene = require("@lib/event/cutscene")
@@ -495,7 +496,7 @@ local function play_majin_shrink_scene()
 end
 
 --- Plays the ending movie, shows the closing image and fades out on a button press.
-local function play_ending_movie()
+local function play_ending_movie(victory: boolean?)
 	local block: s32 = 0
 	event.fade_out_screen(0)
 	event.stop_all_sounds()
@@ -523,7 +524,8 @@ local function play_ending_movie()
 	event.set_event_sprite_draw_pass(1, 1)
 	event.fade_in_screen(60)
 	wait.for_frame_count(90)
-	while true do
+	local offered = victory and plus.offer()
+	while not offered do
 		if wait.get_button_state(0) ~= 0 then
 			break
 		else
@@ -780,7 +782,7 @@ function script.cutscene_boss_defeated_ending()
 		resume_point = 2
 		play_majin_shrink_scene()
 		resume_point = 3
-		play_ending_movie()
+		play_ending_movie(true)
 		event.set_scene_exit_flag(1)
 		return
 	end, function(received: { any })
@@ -790,7 +792,7 @@ function script.cutscene_boss_defeated_ending()
 				play_majin_shrink_scene()
 				return vm.continue_with(function()
 					resume_point = 3
-					play_ending_movie()
+					play_ending_movie(true)
 					event.set_scene_exit_flag(1)
 					return
 				end)

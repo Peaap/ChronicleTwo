@@ -1,3 +1,4 @@
+#include "picker_fixture.hpp"
 #include <SDL3/SDL.h>
 #include <gtest/gtest.h>
 
@@ -818,32 +819,28 @@ TEST(MenuMouse, CharacterPageStatesChooseWhatTheMouseDrives) {
 }
 
 TEST_F(MenuMouseInput, RepairBoardSelectsItemsScrollsAndRejectsBackgroundClicks) {
+    dc::test::PickerItems choices;
     MenuMouseEnable(true);
     CMenuPosDataForm board{};
     board.draw_flag = true;
     board.x = 200;
     board.y = 30;
-    const float old_x = MenuItemBrdUnderBrdPosXY[0];
-    const float old_y = MenuItemBrdUnderBrdPosXY[1];
-    // Slots are 40 by 50 from 216,56, six to a row, so the initial pointer (256,240) is slot 19.
-    MenuItemBrdUnderBrdPosXY[0] = 216;
-    MenuItemBrdUnderBrdPosXY[1] = 56;
     int select = 0;
     int top = 0;
     InputSetScriptedDevices({.mouse_dx = 1});
     MenuMouseRepairBoard(&board, select, top, 60);
-    EXPECT_EQ(select, 19);
+    EXPECT_EQ(select, 7);
     Tick();
     InputSetScriptedDevices({.mouse_buttons = 1});
     MenuMouseRepairBoard(&board, select, top, 60);
     EXPECT_TRUE(GamePad__2.Down(PAD_CROSS));
     InputSetScriptedDevices({});
     Tick();
-    // Two rows down keeps the pointer's place on the board.
+    // Two notches advance two items without scrolling past the last visible row.
     InputSetScriptedDevices({.mouse_wheel = -2});
     MenuMouseRepairBoard(&board, select, top, 60);
-    EXPECT_EQ(top, 2);
-    EXPECT_EQ(select, 31);
+    EXPECT_EQ(top, 0);
+    EXPECT_EQ(select, 9);
     Tick();
     // Beside the board a click does not repair the selected item.
     InputSetScriptedDevices({.mouse_dx = 250});
@@ -852,9 +849,7 @@ TEST_F(MenuMouseInput, RepairBoardSelectsItemsScrollsAndRejectsBackgroundClicks)
     InputSetScriptedDevices({.mouse_buttons = 1});
     MenuMouseRepairBoard(&board, select, top, 60);
     EXPECT_FALSE(GamePad__2.Down(PAD_CROSS));
-    EXPECT_EQ(select, 31);
-    MenuItemBrdUnderBrdPosXY[0] = old_x;
-    MenuItemBrdUnderBrdPosXY[1] = old_y;
+    EXPECT_EQ(select, 9);
 }
 
 TEST_F(MenuMouseInput, HelpEntriesFollowHoverScrollAndTurnPicturePages) {
@@ -1050,15 +1045,12 @@ TEST_F(MenuMouseInput, ReopenedQuestionTakesTheMouseBackFromTheCommands) {
 }
 
 TEST_F(MenuMouseInput, RepairBoardOwnsClicksWhileCedricsCommandsStillDraw) {
+    dc::test::PickerItems choices;
     MenuMouseEnable(true);
     CMenuPosDataForm board{};
     board.draw_flag = true;
     board.x = 200;
     board.y = 30;
-    const float old_x = MenuItemBrdUnderBrdPosXY[0];
-    const float old_y = MenuItemBrdUnderBrdPosXY[1];
-    MenuItemBrdUnderBrdPosXY[0] = 216;
-    MenuItemBrdUnderBrdPosXY[1] = 56;
     int select = 0;
     int top = 0;
     for (int i = 0; i < 10; ++i) {
@@ -1067,11 +1059,11 @@ TEST_F(MenuMouseInput, RepairBoardOwnsClicksWhileCedricsCommandsStillDraw) {
         MenuMouseRepairBoard(&board, select, top, 60);
         Tick();
     }
-    // A click on slot 19 confirms it; the commands' choices add no direction.
+    // A click on slot 7 confirms it; the commands' choices add no direction.
     MenuMouseNoteChoices(this, 31, kCommandRows, 0, false);
     InputSetScriptedDevices({.mouse_buttons = 1});
     MenuMouseRepairBoard(&board, select, top, 60);
-    EXPECT_EQ(select, 19);
+    EXPECT_EQ(select, 7);
     EXPECT_EQ(MenuMouseButtons(), PAD_CROSS);
     InputSetScriptedDevices({});
     Tick();
@@ -1080,18 +1072,17 @@ TEST_F(MenuMouseInput, RepairBoardOwnsClicksWhileCedricsCommandsStillDraw) {
     InputSetScriptedDevices({.mouse_buttons = 1, .mouse_dx = -200, .mouse_dy = 70});
     MenuMouseRepairBoard(&board, select, top, 60);
     EXPECT_EQ(MenuMouseButtons(), 0);
-    EXPECT_EQ(select, 19);
+    EXPECT_EQ(select, 7);
     InputSetScriptedDevices({});
     Tick();
     MenuMouseNoteChoices(this, 31, kCommandRows, 0, false);
     InputSetScriptedDevices({.mouse_buttons = 2});
     MenuMouseRepairBoard(&board, select, top, 60);
     EXPECT_EQ(MenuMouseButtons(), PAD_CIRCLE);
-    MenuItemBrdUnderBrdPosXY[0] = old_x;
-    MenuItemBrdUnderBrdPosXY[1] = old_y;
 }
 
 TEST_F(MenuMouseInput, RepairBoardInputLeavesNoTargetForCedricsCommandsAfterItCloses) {
+    dc::test::PickerItems choices;
     // Board clicks on a command behind it, or wheel notches, then right click closes the board.
     for (const InputKeyboardMouse &board_input : {
              InputKeyboardMouse{.mouse_buttons = 1, .mouse_dx = -200, .mouse_dy = 100},
@@ -1105,10 +1096,6 @@ TEST_F(MenuMouseInput, RepairBoardInputLeavesNoTargetForCedricsCommandsAfterItCl
         board.draw_flag = true;
         board.x = 200;
         board.y = 30;
-        const float old_x = MenuItemBrdUnderBrdPosXY[0];
-        const float old_y = MenuItemBrdUnderBrdPosXY[1];
-        MenuItemBrdUnderBrdPosXY[0] = 216;
-        MenuItemBrdUnderBrdPosXY[1] = 56;
         int select = 0;
         int top = 0;
         for (int i = 0; i < 10; ++i) {
@@ -1142,8 +1129,6 @@ TEST_F(MenuMouseInput, RepairBoardInputLeavesNoTargetForCedricsCommandsAfterItCl
         EXPECT_EQ(MenuMouseButtons(), PAD_CROSS);
         InputSetScriptedDevices({});
         Tick();
-        MenuItemBrdUnderBrdPosXY[0] = old_x;
-        MenuItemBrdUnderBrdPosXY[1] = old_y;
     }
 }
 

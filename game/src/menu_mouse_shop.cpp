@@ -1,3 +1,4 @@
+#include "ui/item_picker.hpp"
 #include "menu_mouse_shop.hpp"
 
 #include <math.h>
@@ -79,9 +80,8 @@ bool RetailMoves(const CShopMenu &menu, int direction, int goods) {
             return moved || top != menu.list_top;
         }
         case SHOP_MENU_MODE_BAG: {
-            int pos = menu.bag_pos;
-            CalcMenuAdd2(&pos, up ? -MENU_ITEM_BOARD_COLUMNS : MENU_ITEM_BOARD_COLUMNS, up ? 0 : GetNowBagMax(ITEM_BOARD_MAIN) - 1);
-            return pos != menu.bag_pos;
+            const int index = picker::board.Index(menu.bag_pos);
+            return up ? index > 0 : index + 1 < picker::board.count;
         }
         case SHOP_MENU_MODE_BUY_NUM:
         case SHOP_MENU_MODE_SELL_NUM:
@@ -110,14 +110,12 @@ void MenuMouseShopUpdate(CShopMenu &menu, CMenuKeyFunc &keys, int goods) {
     if (menu.key_arg_no == SHOP_MENU_MODE_BUY_LIST || menu.key_arg_no == SHOP_MENU_MODE_BAG) {
         using namespace menumouse;
         auto       *board = MenuPosData->GetFormInfo("itembrd");
-        const int   bag_count = GetNowBagMax(ITEM_BOARD_MAIN);
+        picker::Bind(menu.bag_pos, menu.bag_top, GetNowBagMax(ITEM_BOARD_MAIN), picker::Page::Shop, menu.key_arg_no == SHOP_MENU_MODE_BAG);
+        const int bag_count = picker::board.count;
         const bool  can_buy = keys.have_item.item_no <= 0;
         const Point p{.x = mouse.x, .y = mouse.y};
         const bool  on_board = board && board->draw_flag && ItemBoardClip(board).Contains(p);
         int         bag = BagHit(p, board, bag_count);
-        if (!VisibleRow(bag, menu.bag_top, MENU_ITEM_BOARD_ROWS)) {
-            bag = -1; // A row still sliding out of the eased board is no longer selectable.
-        }
         const ShopList list = ListHit(menu, mouse, goods);
         // A click confirms where it was pressed; a wheel notch in the same sample is dropped.
         const float wheel = (mouse.clicked & 1) ? 0 : mouse.wheel;
@@ -141,11 +139,11 @@ void MenuMouseShopUpdate(CShopMenu &menu, CMenuKeyFunc &keys, int goods) {
                 }
             } else if (on_board) {
                 menu.key_arg_no = SHOP_MENU_MODE_BAG;
-                if ((bag_count + MENU_ITEM_BOARD_COLUMNS - 1) / MENU_ITEM_BOARD_COLUMNS > MENU_ITEM_BOARD_ROWS) {
-                    // The retail board eases to the new top line, as it does for a D-pad scroll.
-                    const int top = ScrollTop(menu.bag_top, bag_count, MENU_ITEM_BOARD_ROWS, wheel);
+                if (bag_count > picker::rows) {
+                    const int top = ScrollTop(menu.bag_top, bag_count, picker::rows, wheel);
                     if (top != menu.bag_top) {
-                        menu.bag_pos = WheelTarget(p, ItemBoardRest(board), ItemBoardClip(board), top, bag_count, menu.bag_pos).cursor;
+                        const auto target = WheelTarget(p, ItemBoardClip(board), top, bag_count, picker::board.Index(menu.bag_pos));
+                        menu.bag_pos = picker::board.At(target.cursor);
                         menu.bag_top = top;
                     }
                     scrolled = true;
@@ -219,6 +217,7 @@ void MenuMouseShopTick(CMenuKeyFunc &keys) {
 
 void CShop::CheckSyojiHin() {
     shop_stock = this;
+    have_num.resize(item_num);
     auto *user = GetUserDataMan();
     for (int i = 0; i < item_num; ++i) {
         have_num[i] = item_no[i] > 0 ? user->GetNumSameItem(item_no[i]) : 0;

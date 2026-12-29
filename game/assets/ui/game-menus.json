@@ -2,8 +2,40 @@
   "version": 1,
   "screens": {
     "item": {"direction":"row", "children":[
-      {"screen":"equipment", "id":"panel", "width":226},
-      {"id":"bag", "marginTop":24, "width":270, "height":288}
+      {"screen":"equipment", "id":"panel", "width":226, "children":[
+        {"screen":"equipment", "id":"quick", "left":110, "top":54, "width":126, "height":46},
+        {"screen":"equipment", "id":"ridepod", "left":12, "top":152, "width":128, "height":132},
+        {"screen":"equipment", "id":"weapons", "left":19, "top":393, "width":207, "height":61}
+      ]},
+      {"id":"bag", "marginTop":24, "width":270, "height":322, "children":[
+        {"left":0, "right":0, "top":18, "bottom":0, "padding":8, "gap":7, "children":[
+          {"id":"commandTitle", "height":33},
+          {"id":"commands", "grow":1},
+          {"id":"commandHelp", "height":19}
+        ]},
+        {"id":"question", "left":9, "right":9, "top":88, "height":151, "padding":9, "gap":8, "children":[
+          {"id":"questionTitle", "height":26},
+          {"id":"questionItem", "height":24},
+          {"id":"quantity", "height":27},
+          {"direction":"row", "gap":8, "grow":1, "children":[
+            {"id":"accept", "grow":1}, {"id":"decline", "grow":1}
+          ]}
+        ]},
+        {"id":"inventory", "marginTop":18, "grow":1, "padding":8, "gap":10, "children":[
+          {"direction":"row", "height":32, "gap":6, "children":[
+            {"id":"summary", "grow":1},
+            {"id":"sort", "width":108, "height":19, "marginTop":13}
+          ]},
+          {"direction":"row", "grow":1, "gap":6, "children":[
+            {"id":"categories", "width":77},
+            {"id":"entries", "grow":1}
+          ]},
+          {"direction":"row", "height":19, "gap":6, "children":[
+            {"id":"controls", "grow":1},
+            {"id":"back", "width":62}
+          ]}
+        ]}
+      ]}
     ]},
     "equipment": {"children":[{"id":"preview", "left":0, "top":0}]},
     "weapon_planner": {"children": [{"id":"panel", "left":34, "top":46}]},
@@ -19,6 +51,14 @@
     "options": {"children": [{"id":"list", "left":86, "top":116}]},
     "character": {"children": [{"id":"portraits", "left":0, "top":0}]},
     "name_entry": {"children": [{"id":"keyboard", "left":16, "top":166}, {"id":"name", "left":256, "top":86}]},
+    "picker_list": {"children":[
+      {"id":"entries", "left":10, "top":10, "width":248, "height":260},
+      {"id":"make", "left":63, "top":10, "width":200, "height":260},
+      {"id":"shop", "left":10, "top":24, "width":248, "height":246},
+      {"id":"repair", "left":38, "top":10, "width":230, "height":260},
+      {"id":"fish", "left":45, "top":67, "width":216, "height":230},
+      {"id":"popup", "left":14, "top":36, "width":234, "height":110}
+    ]},
     "item_picker": {"children": [{"id":"panel", "left":120, "top":150}]},
     "quest": {"children": [{"id":"list", "left":60, "top":54}]},
     "scoop": {"children": [{"id":"list", "left":60, "top":54}]},

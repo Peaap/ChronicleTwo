@@ -1,3 +1,4 @@
+#include "ui/item_picker.hpp"
 #include "ui/menu_layout.hpp"
 #include <format>
 
@@ -116,34 +117,6 @@ static mgCTexture *Tex_Shop;
  *
  */
 static mgCTexture *Tex_Mt0;
-
-/**
- *
- * Number of goods parsed from the selected shop row.
- *
- */
-short Now_ShopListNum;
-
-/**
- *
- * Destination for item numbers parsed from the shop script.
- *
- */
-int *Now_ShopDataReadPtr;
-
-/**
- *
- * Shop number selected while parsing the goods script.
- *
- */
-short Now_Shop_ID;
-
-/**
- *
- * Destination for buying and selling prices parsed from the shop script.
- *
- */
-SHOP_PRICE_INFO *Spi_PriceList;
 
 /**
  *
@@ -352,7 +325,8 @@ void CShop::CheckEventItem() {
     CUserDataManager *user_data = &GetSaveData()->user_data;
 
     if (NowSellMode == 3) {
-        item_num = GetDonyShopLineUp(item_no, nullptr);
+        item_no.resize(std::size(dony_shoplist));
+        item_num = GetDonyShopLineUp(item_no.data(), nullptr);
         return;
     }
 
@@ -360,32 +334,32 @@ void CShop::CheckEventItem() {
 
     while (cursor < item_num) {
         if (item_no[cursor] == 0x173 && CheckBitFlagMenu(0x1B) != 0) {
-            local_sort1(cursor, &item_num, item_no);
+            local_sort1(cursor, &item_num, item_no.data());
         }
 
         if (item_no[cursor] == ITEM_ID_MONSTER_NOTES && user_data->GetNumSameItem(ITEM_ID_MONSTER_NOTES) > 0) {
-            local_sort1(cursor, &item_num, item_no);
+            local_sort1(cursor, &item_num, item_no.data());
         }
 
         if (item_no[cursor] == 0x1A6 && user_data->CheckVoiceUnit() != 0) {
-            local_sort1(cursor, &item_num, item_no);
+            local_sort1(cursor, &item_num, item_no.data());
             cursor -= 1;
         }
 
         if (item_no[cursor] == ITEM_ID_SHIELD_KIT && (once_item_chosen == 1 || user_data->special_item_bought >= 0x15)) {
-            local_sort1(cursor, &item_num, item_no);
+            local_sort1(cursor, &item_num, item_no.data());
         }
 
         if (item_no[cursor] == ITEM_ID_INSIDE_SCOOP_MEMO && user_data->GetNumSameItem(ITEM_ID_INSIDE_SCOOP_MEMO) > 0) {
-            local_sort1(cursor, &item_num, item_no);
+            local_sort1(cursor, &item_num, item_no.data());
         }
 
         if (item_no[cursor] == ITEM_ID_LURE_ROD && user_data->GetNumSameItem(ITEM_ID_LURE_ROD) > 0) {
-            local_sort1(cursor, &item_num, item_no);
+            local_sort1(cursor, &item_num, item_no.data());
         }
 
         if (item_no[cursor] == ITEM_ID_COOKING_STOVE && user_data->GetNumSameItem(ITEM_ID_COOKING_STOVE) > 0) {
-            local_sort1(cursor, &item_num, item_no);
+            local_sort1(cursor, &item_num, item_no.data());
         }
 
         if (GetItemDataType(item_no[cursor]) == ITEM_DATA_ROBO_CORE) {
@@ -394,19 +368,19 @@ void CShop::CheckEventItem() {
             if (core >= ITEM_ID_CORE && core < ITEM_ID_MASTER_GRADE_CORE) {
                 item_no[cursor] = core + 1;
             } else {
-                local_sort1(cursor, &item_num, item_no);
+                local_sort1(cursor, &item_num, item_no.data());
                 cursor -= 1;
             }
         }
 
         if (item_no[cursor] == 0x1A8 &&
             *(&user_data->GetMonsterBajjiDataPtr(4)->enable) != 0) {
-            local_sort1(cursor, &item_num, item_no);
+            local_sort1(cursor, &item_num, item_no.data());
         }
 
         if (GetQuestRequestStatus(2) == 2 &&
             (item_no[cursor] == 0xC9 || item_no[cursor] == 0xCA)) {
-            local_sort1(cursor, &item_num, item_no);
+            local_sort1(cursor, &item_num, item_no.data());
             cursor -= 1;
         }
 
@@ -416,11 +390,11 @@ void CShop::CheckEventItem() {
 
 static inline void ReadPrice(CShop *shop, int item_no, int *buy, int *sell) {
     if (buy) {
-        *buy = shop->price[item_no].buy;
+        *buy = shop->PriceFor(item_no).buy;
     }
 
     if (sell) {
-        *sell = shop->price[item_no].sell;
+        *sell = shop->PriceFor(item_no).sell;
     }
 }
 
@@ -535,6 +509,10 @@ int CShopMenu::IsCancelNoneLoadItem() {
     dc2::memory::CopyTrackedBytes(&origin, &MenuCommonInfo->have_swap, sizeof(origin));
     origin.flag = 0;
     CGameDataUsed *destination = GetGameDataUsedForSWAPINFO(&origin);
+    if (!destination) {
+        MenuSePlay(SYSTEM_SE_CANCEL);
+        return MenuCommonInfo->have_item.item_no <= 0;
+    }
     CGameDataUsed  previous_item;
     CGameDataUsed  carried_item;
     previous_item.CopyGameData(destination);
@@ -655,9 +633,8 @@ void CShopMenu::InitEnd() {
     AttachMessageForm();
     AttachForm();
     MenuMoveItemPtr->AttachForm();
-    int bag_max = GetNowBagMax(ITEM_BOARD_MAIN);
-    MenuItemBrdSetInfo(bag_pos, bag_top, bag_max / 6, 5);
-    MenuItemBrdCalcManner = MENU_ITEM_BRD_CALC_EASE;
+    SetModeMenuDrawItemBoard(MENU_ITEM_BOARD_BAG);
+    picker::Bind(bag_pos, bag_top, GetNowBagMax(ITEM_BOARD_MAIN), picker::Page::Shop, false);
     UpdataScrlBar();
     MenuLocalStack.Align64();
     MenuMainScene->LoadBGM(0x32, dc2::memory::RemainingBytes(MenuLocalStack));
@@ -773,7 +750,7 @@ int CShopMenu::KeyStep() {
                             line = 4;
                         }
 
-                        bag_pos = (bag_top + line) * 6;
+                        bag_pos = picker::board.At(bag_top + line);
                         MenuSePlay(SYSTEM_SE_CURSOR);
                     } else {
                         if (moved) {
@@ -795,10 +772,10 @@ int CShopMenu::KeyStep() {
                     break;
                 }
                 case 1:
-                    if (MenuItemBrdKey(lr, &bag_pos, &bag_top, 0) == 1 && MenuCommonInfo->have_item.item_no <= 0) {
+                    if (picker::Navigate(lr, bag_pos, bag_top) && MenuCommonInfo->have_item.item_no <= 0) {
                         if (item_num > 0) {
                             key_arg_no = 0;
-                            int line = bag_pos / 6 - bag_top - 1;
+                            int line = std::min(picker::board.Position(bag_pos) - 1, std::min(int(SHOP_LIST_LINE), int(item_num) - list_top) - 1);
 
                             if (line < 0) {
                                 line = 0;
@@ -1215,7 +1192,7 @@ int CShopMenu::KeyStep() {
 
                     if (sell_item->GetNum() <= 0) {
                         MenuSePlay(SYSTEM_SE_CANCEL);
-                    } else if (CShopPtr->price[item_no].sell <= 0) {
+                    } else if (CShopPtr->PriceFor(item_no).sell <= 0) {
                         MenuSePlay(SYSTEM_SE_CANCEL);
                     } else if (CheckEquipFishRod(sell_item) == 1) {
                         refuse = SHOP_MENU_ERROR_LAST_WEAPON;
@@ -1392,14 +1369,14 @@ void CShopMenu::CalcTex() {
         dc2::text::SetMenuValue(*medal_brd, "num", CShopPtr->CheckMoney(), dc2::text::MenuValueStyle::Price);
     }
 
-    Func_MenuItemBrdPosStep(bag_top);
+    picker::Bind(bag_pos, bag_top, GetNowBagMax(ITEM_BOARD_MAIN), picker::Page::Shop, key_arg_no == SHOP_MENU_MODE_BAG);
     NowGiftBoxPtr = SearchNowPosItemExist();
 
     if (GiftBoxViewForm != nullptr) {
         int view_pos[2] = {0, 0};
 
         if (key_arg_no == SHOP_MENU_MODE_BAG) {
-            MenuPosData->GetPosMenuItemOnItemBrd(view_pos, bag_pos, 0);
+            picker::Position(view_pos, bag_pos, picker::Anchor::Icon);
         } else {
             NowGiftBoxPtr = nullptr;
             view_pos[0] = 0x280;
@@ -1415,105 +1392,15 @@ void CShopMenu::CalcTex() {
         }
     }
 
-    CDC2Mes          *message = MenuDCMsg[2];
-    CMenuPosDataForm *message_form = MenuMesForm[2];
-
-    if (message_form != nullptr) {
-        message_form->draw_flag = 0;
-        message->MakeMsg(0);
-
-        if (NowSellMode == SHOP_SELL_MODE_MONEY && (key_arg_no == SHOP_MENU_MODE_BAG || key_arg_no == SHOP_MENU_MODE_SELL_NUM)) {
-            int            py = {};
-            s16           *mes_width = {};
-            int            win_y = {};
-            int            koma[2];
-            int            mes_no = {};
-            int            sell = {};
-            CGameDataUsed *item = {};
-            int            gift_box = {};
-            int            line = {};
-            int            win_x = {};
-            mes_width = &price_mes_width;
-            item = SearchNowPosItemExist();
-            message->point_y = 0;
-            gift_box = 0;
-            mes_no = -1;
-
-            if (item->item_no > 0) {
-                message_form->draw_flag = 1;
-                sell = 0;
-                CShopPtr->GetPrice(item, nullptr, &sell);
-
-                if (item->used_type == USED_ITEM_TYPE_GIFT_BOX) {
-                    gift_box = 1;
-                }
-
-                if (sell <= 0) {
-                    message->win_color.r = 0x3B;
-                    mes_width = &no_price_mes_width;
-                    message->win_color.g = 0x16;
-                    message->win_color.b = 0x16;
-                    message->win_color.a = 0x80;
-                    mes_no = 0x3EA;
-                } else {
-                    message->SetMsgVolumeNoOne(sell);
-                    message->win_color.r = 0x27;
-                    message->win_color.g = 0x20;
-                    message->win_color.b = 0x20;
-                    message->win_color.a = 0x80;
-                    mes_no = 0x3E8;
-                }
-
-                message->MakeMsg(mes_no);
-            }
-
-            message->StepMsg();
-            line = bag_pos / 6 - bag_top;
-            MenuPosData->GetPosMenuItemBrdKoma(koma, bag_pos, 1);
-
-            if (gift_box == 1) {
-                koma[0] += 0x2C;
-                win_x = koma[0] + 0xA;
-
-                if (win_x > mgScreenWidth - *mes_width - 0x1E) {
-                    win_x -= *mes_width + 0x6D;
-                }
-
-                koma[1] = koma[1] + 0xC;
-                win_y = koma[1] - 0x1A;
-
-                py = koma[1] - win_y;
-                message->point_x = koma[0] - win_x;
-                message->point_y = py;
-            } else {
-                koma[0] += 0x14;
-                win_x = koma[0] - *mes_width / 2;
-
-                if (mgScreenWidth - 0x28 < win_x + *mes_width) {
-                    if (mgScreenWidth - 0x28 - *mes_width < win_x) {
-                        do {
-                            win_x--;
-                        } while (mgScreenWidth - 0x28 - *mes_width < win_x);
-                    }
-                }
-
-                win_y = koma[1] + 0x32;
-
-                if (line >= 3) {
-                    win_y = koma[1] - 0x50;
-
-                    if (mes_no == 0x3EA) {
-                        win_y = koma[1] - 0x32;
-                    }
-                }
-
-                py = koma[1] - win_y;
-                message->point_x = koma[0] - win_x;
-                message->point_y = py;
-            }
-
-            message_form->x = win_x;
-            message_form->y = win_y;
+    // Keep the price below the rows so it cannot cover another choice.
+    if (MenuMesForm[2]) MenuMesForm[2]->draw_flag = 0;
+    if (NowSellMode == SHOP_SELL_MODE_MONEY &&
+        (key_arg_no == SHOP_MENU_MODE_BAG || key_arg_no == SHOP_MENU_MODE_SELL_NUM)) {
+        auto *item = SearchNowPosItemExist();
+        if (item && item->item_no > 0) {
+            int price = 0;
+            CShopPtr->GetPrice(item, nullptr, &price);
+            picker::board.sellPrice = std::max(price, 0);
         }
     }
 
@@ -1595,11 +1482,11 @@ void CShopMenu::CalcCursorPosition() {
             position.y = fptosi(list_y + static_cast<float>((list_pos - list_top) * 0x2C));
             break;
         case SHOP_MENU_MODE_BAG:
-            MenuPosData->GetPosMenuItemOnItemBrd(&bag_point.x, bag_pos, 1);
-            waku_type = 0;
+            picker::Position(&bag_point.x, bag_pos, picker::Anchor::Cursor);
+            waku_type = -1;
             offset = &cursor_offsetxy;
-            position.x = bag_point.x - 8;
-            position.y = bag_point.y - 10;
+            position.x = bag_point.x;
+            position.y = bag_point.y;
             break;
         default:
             if (trade_brd != nullptr) {
@@ -1812,7 +1699,11 @@ void MenuShopInit(mgCMemory *stack, int *tex_block, int arg) {
 
     CShopMenuPt = menu;
     CShopMenuPt->SetTexBlock(tex_block);
-    CShop *shop = NewMenuObject<CShop>(MenuLocalStack);
+    // The active shop owns containers with destructors. The menu arena
+    // only rewinds raw storage, so keep the single shop outside it.
+    static CShop activeShop;
+    activeShop = CShop{};
+    CShop *shop = &activeShop;
 
     int shop_id = MenuArg.param[0];
     CShopPtr = shop;
@@ -1902,7 +1793,18 @@ int MenuShopKey() {
 }
 
 void MenuShopDraw() {
+    // Keep the quantity selection intact for Cancel, but hide it behind the confirmation.
+    const bool confirming = CShopMenuPt && (CShopMenuPt->key_arg_no == SHOP_MENU_MODE_BUY_ASK ||
+                                            CShopMenuPt->key_arg_no == SHOP_MENU_MODE_SELL_ASK);
+    auto *quantity = confirming ? CShopMenuPt->trade_brd : nullptr;
+    auto *message = confirming ? MenuMesForm[3] : nullptr;
+    const auto showQuantity = quantity && quantity->draw_flag;
+    const auto showMessage = message && message->draw_flag;
+    if (quantity) quantity->draw_flag = false;
+    if (message) message->draw_flag = false;
     MenuPosData->FormDraw();
+    if (quantity) quantity->draw_flag = showQuantity;
+    if (message) message->draw_flag = showMessage;
 }
 
 void CMenuQuestView::UnderMsg(int type) {
@@ -2721,13 +2623,9 @@ ShopLists ParseShopLists(const native_config::Json &document) {
 /**
  * Takes the goods of the shop being opened from its entry, choosing how they are paid for.
  */
-void ApplyShop(const ShopEntry &shop) {
-    if (shop.id != Now_Shop_ID) {
-        return;
-    }
-    Now_ShopListNum = static_cast<short>(shop.items.size());
-    GetUserDataMan();
-    switch (Now_Shop_ID) {
+void ApplyShop(CShop &stock, const ShopEntry &shop) {
+    if (shop.id != stock.shop_id) return;
+    switch (stock.shop_id) {
         case 0x17:
         case 0x1C:
             NowSellMode = SHOP_SELL_MODE_ROBO_ABS;
@@ -2741,32 +2639,29 @@ void ApplyShop(const ShopEntry &shop) {
         default:
             break;
     }
-    // Retail writes past the goods table for an over-long entry; the port keeps the first SHOP_ITEM_MAX.
-    for (std::size_t index = 0; index < shop.items.size() && index < SHOP_ITEM_MAX; ++index) {
-        Now_ShopDataReadPtr[index] = shop.items[index];
-    }
-    Now_ShopListNum = std::min<int>(Now_ShopListNum, SHOP_ITEM_MAX);
+    stock.item_no.clear();
+    for (int id : shop.items)
+        if (IsSavedItemId(id) && GetCommonItemData(id)) stock.item_no.push_back(id);
 }
 
 } // namespace
 
 void CShop::AnalyzeShopList(char *script, int /*length*/) {
-    Now_Shop_ID = shop_id;
-    Now_ShopDataReadPtr = item_no;
-    Spi_PriceList = price;
+    item_no.clear();
+    price.clear();
     NowSellMode = 0;
     if (const auto lists = native_config::ReadBuffer<ShopLists>(script, "shop_lists", ParseShopLists)) {
         for (const auto &shop : lists->shops) {
-            ApplyShop(shop);
+            ApplyShop(*this, shop);
         }
         for (const auto &entry : lists->prices) {
-            if (entry.item >= 0 && entry.item < SHOP_PRICE_MAX) {
+            if (IsSavedItemId(entry.item)) {
                 price[entry.item].buy = entry.buy;
                 price[entry.item].sell = entry.sell;
             }
         }
     }
-    item_num = Now_ShopListNum;
+    item_num = static_cast<int>(item_no.size());
     CheckEventItem();
     CheckSyojiHin();
 }

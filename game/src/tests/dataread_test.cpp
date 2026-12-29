@@ -1,4 +1,6 @@
+#include "platform/runtime_ownership.hpp"
 #include <gtest/gtest.h>
+#include "platform/owned_read_worker.hpp"
 #include <nlohmann/json.hpp>
 
 // clang-format off
@@ -524,6 +526,147 @@ TEST_F(DataRead, FolderMemberIsFoundByItsActualRelativeName) {
     EXPECT_EQ(file_size, 300);
     const std::vector<unsigned char> expected = MakeBytes(300, 2);
     EXPECT_EQ(std::memcmp(data, expected.data(), expected.size()), 0);
+}
+
+// Hold the real loader behind a deterministic barrier. The safety timeout also
+// makes a regression to waiting in ReadBGSync fail instead of hanging the suite.
+TEST_F(DataRead, PendingReadDoesNotBlockPollingOrPublishIntoReusedSlot) {
+    using namespace std::chrono_literals;
+    const auto expected = MakeBytes(131073, 19);
+    WriteBytes(root / "first.bin", expected);
+    WriteBytes(root / "second.bin", expected);
+    DataReadIndex(root);
+    std::promise<void> release;
+    auto gate = dc2::io::detail::BackgroundReads().Submit([signal = release.get_future()] {
+        return dc2::io::detail::ReadWorker::Bytes(signal.wait_for(5s) == std::future_status::ready ? 1u : 0u);
+    });
+    auto first = dc2::io::QueueBackgroundRead("first.bin");
+    ASSERT_TRUE(first);
+    EXPECT_EQ(first.Size(), static_cast<int>(expected.size()));
+    EXPECT_EQ(ReadBGSync(), 1);
+    EXPECT_EQ(ReadBGSync(), 1);
+    EXPECT_FALSE(first.Done());
+    StartReadBG();
+    EXPECT_TRUE(first.Cancelled());
+    EXPECT_TRUE(first.Bytes().empty());
+    auto second = dc2::io::QueueBackgroundRead("second.bin");
+    ASSERT_TRUE(second);
+    release.set_value();
+    EXPECT_EQ(gate.result.get().size(), 1u);
+    EXPECT_EQ(ReadBGSync(), 1);
+    const auto deadline = std::chrono::steady_clock::now() + 5s;
+    while (ReadBGSync() && std::chrono::steady_clock::now() < deadline) std::this_thread::yield();
+    ASSERT_TRUE(second.Done());
+    ASSERT_TRUE(second);
+    const auto current = dc2::io::FindBackgroundRead(0);
+    EXPECT_EQ(current.Source(), "second.bin");
+    EXPECT_TRUE(std::ranges::equal(second.Bytes(), expected));
+    EXPECT_EQ(DataReadBufferPath(second.Bytes().data()), "second.bin");
+    EXPECT_EQ(DataReadBufferSize(second.Bytes().data()), expected.size());
+    auto tail = second.PaddedBytes().subspan(expected.size());
+    EXPECT_EQ(tail.size(), DATAREAD_SECTOR_SIZE - 1u);
+    EXPECT_TRUE(std::ranges::all_of(tail, [](auto byte) { return byte == 0; }));
+}
+
+TEST_F(DataRead, LateReadFailureRetiresAndNextRequestSucceeds) {
+    using namespace std::chrono_literals;
+    WriteBytes(root / "vanish.bin", MakeBytes(65536, 1));
+    DataReadIndex(root);
+    std::promise<void> release;
+    auto gate = dc2::io::detail::BackgroundReads().Submit([signal = release.get_future()] {
+        return dc2::io::detail::ReadWorker::Bytes(signal.wait_for(5s) == std::future_status::ready ? 1u : 0u);
+    });
+    auto missing = dc2::io::QueueBackgroundRead("vanish.bin");
+    ASSERT_TRUE(missing);
+    ASSERT_TRUE(fs::remove(root / "vanish.bin"));
+    auto next = dc2::io::QueueBackgroundRead("small.txt");
+    release.set_value();
+    ASSERT_EQ(gate.result.get().size(), 1u);
+    const auto deadline = std::chrono::steady_clock::now() + 5s;
+    while (ReadBGSync() && std::chrono::steady_clock::now() < deadline) std::this_thread::yield();
+    EXPECT_TRUE(missing.Done());
+    EXPECT_FALSE(missing);
+    EXPECT_TRUE(missing.Bytes().empty());
+    EXPECT_EQ(missing.Size(), 0);
+    ASSERT_TRUE(next.Done());
+    EXPECT_EQ(next.Size(), 10);
+}
+
+TEST_F(DataRead, EarlyReadPinsOriginalDirectoryAndIndexResetDropsPendingWork) {
+    const auto expected = MakeBytes(131072, 13);
+    WriteBytes(root / "sub" / "early.bin", expected);
+    DataReadIndex(root);
+    char dir[] = "sub/";
+    SetCurrentDir(dir);
+    const auto early = dc2::io::QueueBackgroundRead("early.bin");
+    const auto duplicate = dc2::io::QueueBackgroundRead("early.bin");
+    char empty[] = "";
+    SetCurrentDir(empty);
+    ASSERT_TRUE(early);
+    ASSERT_TRUE(duplicate);
+    EXPECT_TRUE(std::ranges::equal(early.Bytes(), expected));
+    EXPECT_EQ(early.Source(), "sub/early.bin");
+    DataReadIndex(root);
+    EXPECT_TRUE(duplicate.Cancelled());
+    EXPECT_TRUE(duplicate.Bytes().empty());
+    EXPECT_FALSE(dc2::io::FindBackgroundRead(0));
+    EXPECT_TRUE(std::ranges::equal(early.Bytes(), expected));
+}
+
+
+// Run explicitly with --gtest_also_run_disabled_tests. The test writes its own
+// fixture before sampling and never uses the player's save or installation.
+TEST_F(DataRead, DISABLED_BackgroundReadLatency) {
+    using Clock = std::chrono::steady_clock;
+    const bool archive = std::getenv("DC2_PROBE_ARCHIVE") != nullptr;
+    if (archive) {
+        const auto data = ExtractedDataRoot();
+        ASSERT_TRUE(data.has_value());
+        DataReadIndex(*data);
+    }
+    constexpr std::array<std::size_t, 3> sizes{4096, 262144, 4194304};
+    constexpr std::array<std::string_view, 3> names{"textures/img/allitem.json", "textures/img/allitem_0.png",
+                                                   "event/e300/e372/e372_waku1.gltf.bin"};
+    for (std::size_t index = 0; index < sizes.size(); ++index) {
+        const std::string_view name = archive ? names[index] : "probe.bin";
+        std::vector<unsigned char> expected;
+        if (archive) {
+            const auto reference = dc2::io::ReadFile(name);
+            ASSERT_TRUE(reference);
+            expected.assign(reference.Bytes().begin(), reference.Bytes().end());
+        } else {
+            expected = MakeBytes(sizes[index], 13);
+            WriteBytes(root / "probe.bin", expected);
+            DataReadIndex(root);
+        }
+        const auto size = expected.size();
+        ASSERT_GT(size, 0u);
+        for (int trial = -5; trial < 100; ++trial) {
+            StartReadBG();
+            const auto begin = Clock::now();
+            auto read = dc2::io::QueueBackgroundRead(name);
+            const auto queued = Clock::now();
+            ASSERT_TRUE(read);
+            ASSERT_FALSE(read.Issued());
+            ASSERT_FALSE(read.Done());
+            ASSERT_EQ(ReadBGSync(), 1);
+            ASSERT_TRUE(read.Issued());
+            ASSERT_FALSE(read.Done());
+            while (ReadBGSync()) {
+                ASSERT_LT(Clock::now() - begin, std::chrono::seconds(5));
+                std::this_thread::yield();
+            }
+            ASSERT_TRUE(read.Done());
+            const auto finished = Clock::now();
+            ASSERT_EQ(read.Bytes().size(), size);
+            ASSERT_EQ(std::memcmp(read.Bytes().data(), expected.data(), size), 0);
+            if (trial >= 0) {
+                std::printf("READ_NS %zu %d %lld %lld\n", size, trial,
+                            static_cast<long long>(std::chrono::duration_cast<std::chrono::nanoseconds>(queued - begin).count()),
+                            static_cast<long long>(std::chrono::duration_cast<std::chrono::nanoseconds>(finished - begin).count()));
+            }
+        }
+    }
 }
 
 TEST_F(DataRead, BackgroundReadCompletesOnTheSecondSync) {
@@ -1145,4 +1288,29 @@ TEST(LightingText, EditedNonfiniteColorsConvertWithoutUndefinedIntegerCasts) {
     map.lighting_info = &light;
     map.lighting_info_num = 1;
     EXPECT_NE(dc2::world::LightingText(map).find(" MPL_BGCOLOR 0,2147483647,-2147483648;\n"), std::string::npos);
+}
+
+TEST_F(DataRead, ModeRetirementCancelsPendingButPreservesRetainedBytes) {
+    using namespace std::chrono_literals;
+    WriteBytes(root / "scene.bin", MakeBytes(131072, 5));
+    DataReadIndex(root);
+    auto ready = dc2::io::QueueBackgroundRead("small.txt");
+    ASSERT_TRUE(ready);
+    ASSERT_EQ(ReadBGSync(), 1);
+    ASSERT_EQ(ReadBGSync(), 0);
+    std::promise<void> release;
+    auto gate = dc2::io::detail::BackgroundReads().Submit([signal = release.get_future()] {
+        return dc2::io::detail::ReadWorker::Bytes(signal.wait_for(5s) == std::future_status::ready ? 1u : 0u);
+    });
+    auto pending = dc2::io::QueueBackgroundRead("scene.bin");
+    ASSERT_TRUE(pending);
+    dc2::runtime::RetireModeResources();
+    EXPECT_TRUE(pending.Cancelled());
+    EXPECT_FALSE(dc2::io::FindBackgroundRead("scene.bin"));
+    EXPECT_FALSE(dc2::io::FindBackgroundRead("small.txt"));
+    EXPECT_EQ(ready.Bytes().size(), 10u);
+    release.set_value();
+    EXPECT_EQ(gate.result.get().size(), 1u);
+    EXPECT_TRUE(pending.Bytes().empty());
+    EXPECT_EQ(ReadBGSync(), 0);
 }

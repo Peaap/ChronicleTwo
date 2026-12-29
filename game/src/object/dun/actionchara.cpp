@@ -1,4 +1,6 @@
 #include "platform/event_clock.hpp"
+#include "platform/input_startup.hpp"
+#include "platform/gameplay_events.hpp"
 #include "platform/native_60.hpp"
 #include "common.h"
 
@@ -13,6 +15,7 @@
 
 #include "actionchara.hpp"
 #include "object/dun/action_movement.hpp"
+#include "object/dun/player_hit.hpp"
 #include "actscript.hpp"
 #include "automap.hpp"
 #include "cameracontrol.hpp"
@@ -2786,11 +2789,22 @@ int CActionChara::CheckDamage() {
     battle = GetBattleCharaInfo();
     GetPosition(position);
 
-    if (damage_time > 0) {
+    const bool human = battle && (battle->chr_no == USER_CHARA_MAX || battle->chr_no == USER_CHARA_MONICA);
+    if (damage_time > 0 || post_hit_fields > 0) {
+        dc2::combat::TrackProtectedContacts(ColPrimMan);
         return false;
     }
 
     if (muteki_time > 0) {
+        if (human && (prog == dc2::combat::Backflip || prog == dc2::combat::PerfectBackflip ||
+                      prog == dc2::combat::ChargeRelease)) {
+            const bool perfect = dc2::combat::PerfectWindow(prog, muteki_time);
+            if (dc2::combat::TrackProtectedContacts(ColPrimMan, perfect) && perfect) {
+                prog = dc2::combat::PerfectBackflip;
+                pallet[0].SetAnim(96, 200, 255, 1, 8, 0);
+                GamePad__2.SetVibration(1, 64, 3);
+            }
+        }
         return false;
     }
 
@@ -2856,6 +2870,15 @@ int CActionChara::CheckDamage() {
         }
 
         battle->AddHp_Point(-damage, 0.0f);
+        if (battle->GetNowHp_i() < now_hp) {
+            dc2::events::Publish({.kind = dc2::events::Kind::CharacterDamaged,
+                                  .amount = static_cast<double>(now_hp - battle->GetNowHp_i())});
+            if (now_hp > 0 && battle->GetNowHp_i() <= 0) dc2::events::Publish({.kind = dc2::events::Kind::HitKo});
+            post_hit_fields = dc2::combat::MinimumRecoveryFields;
+            // CheckHit returns the first overlap. Consume other simultaneous
+            // single hits now, before their shapes can move away next tick.
+            dc2::combat::TrackProtectedContacts(ColPrimMan);
+        }
 
         if ((damage_points = static_cast<int>(damage)) > 0) {
             if ((hit->status & WEAPON_SPECIAL_POISON) != 0 && iRand(100) < 30 &&
@@ -2927,11 +2950,17 @@ int CActionChara::CheckDamage() {
             }
         }
 
-        sceVu0CopyVector(blow_vec, hit->hit_vec);
-        blow_speed = 4.0f;
-        blow_rate = 1.0f;
-        blow_decel = 0.0f;
-        blow_time = 5;
+        // Charge armor absorbs the reaction only. HP, status effects, death
+        // and forced holds are resolved normally.
+        const bool armored = human && prog == dc2::combat::ChargeRelease &&
+                             !guarded && !immobilized && reaction != ACTION_REACTION_DEAD;
+        if (!armored) {
+            sceVu0CopyVector(blow_vec, hit->hit_vec);
+            blow_speed = 4.0f;
+            blow_rate = 1.0f;
+            blow_decel = 0.0f;
+            blow_time = 5;
+        }
 
         if (guarded != 0) {
             sndSePlay(battle_sound, 0x21, 0);
@@ -2993,6 +3022,7 @@ int CActionChara::CheckDamage() {
             DamageScore2.SetValue(0, damage_points, body_height);
         }
 
+        if (armored) reaction = ACTION_REACTION_NONE;
         switch (reaction) {
             case ACTION_REACTION_GUARD:
             case ACTION_REACTION_NONE:
@@ -3115,7 +3145,7 @@ void CActionChara::RunScript(CScene *scene, RUN_SCRIPT_ENV *env) {
     history |= PadCtrl.Btn(PAD_BTN_ACTION_CONFIRM);
     action_info.chara->pad_history = history;
 
-    if (PadCtrl.Btn(PAD_BTN_ACTION_HELD) != 0) {
+    if (InputMeleeChargeHeld(PadCtrl.Btn(PAD_BTN_ACTION_HELD) != 0)) {
         action_info.chara->acumu_pad += ActionStepFraction();
     } else {
         action_info.chara->acumu_pad = 0;
@@ -3127,6 +3157,7 @@ void CActionChara::RunScript(CScene *scene, RUN_SCRIPT_ENV *env) {
     }
 
     if (damage_req == ACTION_DAMAGE_REQ_DEAD) {
+        if (prog_no != ACTION_PROG_DEAD) dc2::events::Publish({.kind = dc2::events::Kind::Death});
         AllDeleteDamage();
         prog_no = ACTION_PROG_DEAD;
         damage_req = ACTION_DAMAGE_REQ_NONE;
@@ -3469,8 +3500,8 @@ void CActionChara::StepParam() {
         damage_time = std::max(0.0f, damage_time - elapsed);
     }
 
-    if (unk_be4 > 0) {
-        unk_be4 = std::max(0.0f, unk_be4 - elapsed);
+    if (post_hit_fields > 0) {
+        post_hit_fields = std::max(0.0f, post_hit_fields - elapsed * native60::authored_fields);
     }
 
     if (muteki_time > 0) {
@@ -3633,7 +3664,7 @@ void CActionChara::Initialize(mgCMemory *memory) {
     blow_vec[3] = 1.0f;
     blow_speed = 0.0f;
     blow_time = 0;
-    unk_be4 = 0;
+    post_hit_fields = 0;
     damage_time = 0;
     stagger = 0;
     stagger_time = 0;

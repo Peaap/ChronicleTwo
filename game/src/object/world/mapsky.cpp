@@ -182,6 +182,20 @@ void CMapSky::DrawSky(float *camera_pos, float *sun_pos, float *moon_pos, int ti
     }
 }
 
+// Some morning sky packs include the obj282 cloud strip but omit its
+// sky1_4 image. Global material lookup then borrows a sunset texture from
+// another map. Keep the strip whenever this sky actually supplies it.
+static void CheckMorningCloudStrip(mgCFrame *frame, int textureBlock) {
+    for (; frame; frame = frame->brother) {
+        if (frame->child) CheckMorningCloudStrip(frame->child, textureBlock);
+        if (!frame->name || std::strncmp(frame->name, "obj282--", 8) != 0 ||
+            !frame->attr || !frame->visual || frame->visual->GetMaterialNum() != 1) continue;
+        const auto *material = frame->visual->GetMaterial(0);
+        if (!material || !material->texture || material->texture->block != textureBlock)
+            frame->attr->draw &= ~MG_FRAME_DRAW_VISIBLE;
+    }
+}
+
 void CMapSky::LoadPack(unsigned int *pack, int tex_block_base, mgCMemory *memory) {
     if (pack == nullptr) {
         return;
@@ -229,6 +243,7 @@ void CMapSky::LoadPack(unsigned int *pack, int tex_block_base, mgCMemory *memory
             sky[i] = mgLoadMDSFile(sky_file, memory, nullptr, nullptr);
 
             if (sky[i] != nullptr) {
+                if (i == 0) CheckMorningCloudStrip(sky[i], texture_block);
                 sky[i]->SetAttrParam(attr, 1, MG_FRAME_ATTR_ALPHA_REF | MG_FRAME_ATTR_Z_WRITE);
             }
         }

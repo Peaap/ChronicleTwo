@@ -1,3 +1,5 @@
+#include "platform/gameplay_services.hpp"
+#include "platform/aquarium_balance.hpp"
 #include "common.h"
 #include "mw_runtime.h"
 
@@ -21,6 +23,10 @@
 #include "object/menu/inventory_browser.hpp"
 #include "pal_timing.hpp"
 #include "platform/event_clock.hpp"
+#include "platform/weapon_abs.hpp"
+#include "platform/gameplay_events.hpp"
+#include "party_specialist.hpp"
+#include "platform/party_affinity.hpp"
 #include "quest.hpp"
 #include "savedata.hpp"
 #include "scene.hpp"
@@ -792,6 +798,9 @@ int CGameDataUsed::AddFusionPoint(int points) {
             total = 999;
         }
 
+        const int delta = total - weapon->data.weapon.fusion_point;
+        if (delta > 0 && !weapon->IsFishingRod())
+            dc2::events::Publish({.kind = dc2::events::Kind::FusionGained, .amount = static_cast<double>(delta), .item = item_no});
         weapon->data.weapon.fusion_point = total;
         return weapon->data.weapon.fusion_point;
     }
@@ -1017,12 +1026,46 @@ int CGameDataUsed::IsBroken() {
     return false;
 }
 
+void weapon_abs::UpdateLegacyGauges(CUserDataManager &user) {
+    const auto update = [](CGameDataUsed &item) {
+        if (item.used_type != USED_ITEM_TYPE_WEAPON || item.IsFishingRod()) return;
+        auto &weapon = item.data.weapon;
+        if (weapon.level < 2 || weapon.level >= 99) return;
+        const auto *info = GetWeaponInfoData(item.item_no);
+        if (!info || info->levelup_exp <= 0) return;
+        const int base = info->levelup_exp;
+        const float target = static_cast<float>(Requirement(base, weapon.level));
+        if (weapon.abs.max == target || !balance::KnownGauge(base, weapon.level, weapon.abs.max)) return;
+        weapon.abs.now = static_cast<float>(static_cast<double>(weapon.abs.now) * target / weapon.abs.max);
+        weapon.abs.max = target;
+    };
+    for (auto &item : user.used_data) update(item);
+    for (auto &character : user.chara_data)
+        for (auto &item : character.equip) update(item);
+}
+
+// Keep the remainder outside LevelUp: it validates stats mid-level and clears the gauge.
+bool dc2::gameplay::SettleWeaponAbs(CGameDataUsed &item, SpecialistAward *award) {
+    if (item.used_type != USED_ITEM_TYPE_WEAPON || item.IsFishingRod()) return false;
+    auto &weapon = item.data.weapon;
+    const int start = weapon.level;
+    while (weapon.level < 99 && weapon.abs.max > 0 && weapon.abs.now >= weapon.abs.max) {
+        const float remainder = balance::Get().abs_overflow ? weapon.abs.now - weapon.abs.max : 0.0f;
+        const int before = weapon.level;
+        item.LevelUp(award);
+        if (weapon.level <= before) break;
+        weapon.abs.now = remainder;
+    }
+    if (weapon.abs.now > weapon.abs.max) weapon.abs.now = weapon.abs.max;
+    return weapon.level != start;
+}
+
 int CGameDataUsed::IsLevelUp() {
 
     switch (this->used_type) {
         case USED_ITEM_TYPE_WEAPON:
             if (this->data.weapon.level < 99) {
-                if (this->data.weapon.abs.max <= static_cast<float>(GetDispVolumeForFloat(this->data.weapon.abs.now))) {
+                if (data.weapon.abs.max > 0 && data.weapon.abs.now >= data.weapon.abs.max) {
                     return true;
                 }
             }
@@ -1033,7 +1076,7 @@ int CGameDataUsed::IsLevelUp() {
     return false;
 }
 
-void CGameDataUsed::LevelUp() {
+void CGameDataUsed::LevelUp(SpecialistAward *award) {
     // Gives a weapon's random durability gain when it levels up.
     static signed char htbl[10] = {1, 1, 1, 1, 1, 2, 2, 2, 3, 3};
 
@@ -1043,7 +1086,6 @@ void CGameDataUsed::LevelUp() {
     WEAPON_USED      *block = {};
     float             rate = {};
     float             new_point = {};
-    int               favoured = {};
     int               found = {};
     int               tries = {};
     int               slot = {};
@@ -1081,37 +1123,19 @@ void CGameDataUsed::LevelUp() {
 
         block->status[WEAPON_STAT_DURABILITY] = block->status[WEAPON_STAT_DURABILITY] + 1;
         block->abs.now = 0.0f;
-        block->abs.max =
-            static_cast<float>(info->levelup_exp + info->levelup_exp / 2 * block->level);
+        block->abs.max = static_cast<float>(weapon_abs::Requirement(info->levelup_exp, block->level + 1));
         AddFusionPoint(info->fusion_point);
-        favoured = false;
-
-        if (party_chara == 1) {
-            if (item_type == ITEM_DATA_MAX_MELEE) {
-                favoured = true;
-            }
+        if (party::Enabled()) {
+            const int support = party::Slot(*manager, party::Support);
+            if (const auto *trainer = FindWeaponSpecialist(support); trainer && trainer->weapon_type == item_type)
+                party_chara = support;
         }
-
-        if (party_chara == 0xF) {
-            if (item_type == ITEM_DATA_MONICA_MELEE) {
-                favoured = true;
-            }
-        }
-
-        if (party_chara == 0x10) {
-            if (item_type == ITEM_DATA_MAX_GUN) {
-                favoured = true;
-            }
-        }
-
-        if (party_chara == 0x1A) {
-            if (item_type == ITEM_DATA_MONICA_MAGIC) {
-                favoured = true;
-            }
-        }
-
-        if (favoured == 1) {
-            AddFusionPoint(1);
+        const auto *role = FindWeaponSpecialist(party_chara);
+        if (role && role->weapon_type == item_type) {
+            const int before = block->fusion_point;
+            const int gained = AddFusionPoint(1) - before;
+            if (gained > 0)
+                dc2::events::Publish({.kind = dc2::events::Kind::SpecialistFusion, .amount = static_cast<double>(gained), .item = item_no, .companion = party_chara});
             CheckParamLimmit();
             found = false;
             tries = 0;
@@ -1131,9 +1155,15 @@ void CGameDataUsed::LevelUp() {
                 for (i = 0; i < 8; i++) {
                     if (block->attribute[i] < info->attribute_max[i]) {
                         block->attribute[i] = block->attribute[i] + 1;
+                        found = true;
                         break;
                     }
                 }
+            }
+            if (award && (gained || found)) {
+                award->npc = party_chara;
+                award->synthesis += gained;
+                award->attributes += found;
             }
         }
 
@@ -1142,6 +1172,7 @@ void CGameDataUsed::LevelUp() {
         if (block->level > 99) {
             block->level = 99;
         }
+        dc2::events::Publish({.kind = dc2::events::Kind::WeaponLevel, .amount = static_cast<double>(block->level), .item = item_no, .companion = party_chara});
 
         CheckParamLimmit();
     }
@@ -1384,7 +1415,7 @@ int CGameDataUsed::IsBuildUp(int *count, int *item_nos, int *flags) {
                 ok = true;
 
                 for (k = 0; k < 9; k++) {
-                    other[k] *= 0.9f;
+                    other[k] = balance::BuildUpMinimum(info->buildup_weapon[i], k, static_cast<int>(other[k]));
 
                     if (mine[k] < other[k]) {
                         ok = false;
@@ -1535,7 +1566,7 @@ void CGameDataUsed::CheckParamLimmit() {
         }
 
         if (weapon->abs.max < weapon->abs.now) {
-            LevelUp();
+            dc2::gameplay::SettleWeaponAbs(*this);
         }
     }
 
@@ -2150,7 +2181,8 @@ void CFishAquarium::RefreshParam() {
 
             while (crowded && in_tank - 6 >= 0) {
                 if (static_cast<u32>(sub_tank[i].data.fish.hp) > 15) {
-                    sub_tank[i].data.fish.param[BREEDFISH_STAT_BATTLE]++;
+                    auto &battle = sub_tank[i].data.fish.param[BREEDFISH_STAT_BATTLE];
+                    battle += balance::AquariumRules().Gain(battle);
                     sub_tank[i].AddFishHp(-5);
                     sub_tank[i].CheckParamLimmit();
                 }
@@ -2482,13 +2514,13 @@ void CUserDataManager::Initialize() {
     aquarium.Initialize();
     invent_data.Initialize();
 
-    for (i = 0; i < 150; i++) {
+    for (i = 0; i < BagSlots; i++) {
         used_data[i].Init();
     }
 
     for (i = 0; i < 32; i++) {
+        party_chara[i] = {};
         party_chara[i].chara_no = -1;
-        party_chara[i].status = 0;
     }
 
     unk_44dc8 = 0;
@@ -2510,7 +2542,7 @@ void CUserDataManager::Initialize() {
     SetRoboName(GetRoboNameDefault());
     monster_box.Initialize();
 
-    for (int j = 0; j < 150; j++) {
+    for (int j = 0; j < BagSlots; j++) {
         used_data[j].Init();
     }
 }
@@ -2520,7 +2552,7 @@ void CUserDataManager::RefreshParam() {
     int now = static_cast<int>(GetSaveData()->play_time);
     int elapsed = static_cast<int>(now - last_refresh_time);
 
-    for (int slot = 0; slot < 150; slot++) {
+    for (int slot = 0; slot < BagSlots; slot++) {
         used_data[slot].TimeCheck(PAL_TIMING(elapsed, (elapsed) * 6 / 5));
     }
 
@@ -2530,7 +2562,7 @@ void CUserDataManager::RefreshParam() {
 }
 
 CGameDataUsed *CUserDataManager::GetUsedDataPtr(int index) {
-    if (index < 0 || index >= 150) {
+    if (index < 0 || index >= BagSlots) {
         return nullptr;
     }
 
@@ -2685,6 +2717,14 @@ int CUserDataManager::AddAbs(int group, int member, int amount) {
         return 0;
     }
 
+    if (group == USER_CHARA_MAX || group == USER_CHARA_MONICA) {
+        auto &item = chara_data[group].equip[member];
+        if (item.used_type == USED_ITEM_TYPE_WEAPON && !item.IsFishingRod() && amount > 0) {
+            gage->now += static_cast<float>(amount);
+            dc2::gameplay::SettleWeaponAbs(item);
+            return fptosi(gage->now);
+        }
+    }
     gage->AddPoint(static_cast<float>(amount));
     return fptosi(gage->now);
 }
@@ -3098,33 +3138,12 @@ MOS_CHANGE_PARAM *CUserDataManager::GetMonsterBajjiDataPtrMosId(int monster_id) 
 }
 
 int CUserDataManager::GetItemBoardOverNum() {
-    if (GetSaveData()->GetBitFlag(SAVE_FLAG_ITEM_BOARD_EXPANDED) != 0) {
-        return 6;
-    }
-
-    return 12;
+    return BagSlots - MainBagSlots;
 }
 
 int CUserDataManager::GetItemBoardMaxNum(int board) {
-    int size = 0;
-
-    if (board == ITEM_BOARD_MAIN) {
-        size = 0x8A;
-    }
-
-    if (GetSaveData()->GetBitFlag(SAVE_FLAG_ITEM_BOARD_EXPANDED) == 1) {
-        if (board == ITEM_BOARD_MAIN) {
-            size = 0x90;
-        }
-    }
-
-    int result = size;
-
-    if (board == ITEM_BOARD_ALL) {
-        result = 150;
-    }
-
-    return result;
+    if (board == ITEM_BOARD_ALL) return BagSlots;
+    return board == ITEM_BOARD_MAIN ? MainBagSlots : 0;
 }
 
 void CUserDataManager::SetActiveChrNo(int chara_no) {
@@ -3211,7 +3230,7 @@ float CUserDataManager::GetRoboAbs() {
 int CUserDataManager::CheckCapacity() {
     int i = 0;
 
-    for (; i < 150; i++) {
+    for (; i < BagSlots; i++) {
         CGameDataUsed *item = &used_data[i];
 
         if (item->item_type == ITEM_DATA_ROBO_CORE) {
@@ -3227,7 +3246,7 @@ int CUserDataManager::CheckCapacity() {
 }
 
 int CUserDataManager::CheckRobotCore() {
-    for (int i = 0; i < 150; i++) {
+    for (int i = 0; i < BagSlots; i++) {
         if (used_data[i].item_type == ITEM_DATA_ROBO_CORE) {
             return used_data[i].item_no;
         }
@@ -3284,6 +3303,12 @@ void CUserDataManager::SetPartyCharaStatus(int chara_no, int status) {
         return;
     }
 
+    // Scripted recruitment and train dialogue also change the active slot.
+    auto &member = party_chara[index];
+    if (!status || (status & PARTY_CHARA_STATUS_IN_PARTY)) {
+        if (party::Role(member) == party::Support || party::Role(member) == party::Reserve)
+            member.unk_6[3] = party::Free;
+    }
     if (status == PARTY_CHARA_STATUS_JOIN) {
         JoinPartyChara(chara_no, PARTY_CHARA_STATUS_JOINED, index);
         return;
@@ -3386,7 +3411,8 @@ int CUserDataManager::UseNpcAbility(int npc_no, int ability_no, int consume) {
     }
 
     short gauge = member->point;
-    u8    cost = npc_data->ability_cost[ability_no];
+    if (ability_no < 0 || ability_no >= 4) return false;
+    const int cost = npc_data->ability_cost[ability_no];
 
     if (cost <= gauge) {
         usable = true;
@@ -3406,7 +3432,7 @@ int CUserDataManager::UseNpcAbility(int npc_no, int ability_no, int consume) {
 void CUserDataManager::AllWeaponRepair() {
     int i = 0;
 
-    for (; i < 150; i++) {
+    for (; i < BagSlots; i++) {
         CGameDataUsed *item = &used_data[i];
 
         if (item->used_type == USED_ITEM_TYPE_ROBO_PART) {
@@ -3419,7 +3445,7 @@ void CUserDataManager::AllWeaponRepair() {
 }
 
 void CUserDataManager::RefreshNPCStatus(int mode) {
-    CGameDataUsed *repair_item[144];
+    CGameDataUsed *repair_item[MainBagSlots];
     int            i = {};
     int            uses = {};
     int            day = GetSaveData()->day;
@@ -3446,11 +3472,11 @@ void CUserDataManager::RefreshNPCStatus(int mode) {
     if (refresh != 0) {
         int time = static_cast<int>(elapsed);
 
-        if (NowPartyCharaID() == 0xB) {
+        if (party::Passive(*this, 0xB)) {
             if (0 < time) {
                 int repair_num = 0;
 
-                for (i = 0; i < 144; i++) {
+                for (i = 0; i < MainBagSlots; i++) {
                     CGameDataUsed *item = GetUsedDataPtr(i);
 
                     if (item->used_type == USED_ITEM_TYPE_WEAPON && item->IsRepair() != 0) {
@@ -3650,53 +3676,15 @@ int CUserDataManager::AddFp(int points) {
         return 0;
     }
 
-    return chara_data[USER_CHARA_MAX].equip[CHARA_EQUIP_MELEE].AddFusionPoint(points);
+    auto &rod = chara_data[USER_CHARA_MAX].equip[CHARA_EQUIP_MELEE];
+    const int before = rod.data.weapon.fusion_point;
+    const int after = rod.AddFusionPoint(points);
+    if (after > before) dc2::events::Publish({.kind = dc2::events::Kind::Fp, .amount = static_cast<double>(after - before), .item = rod.item_no});
+    return after;
 }
 
 int CUserDataManager::SetChrEquip(int chara_no, CGameDataUsed *item) {
-    int slot = {};
-
-    if (item == nullptr) {
-        return false;
-    }
-
-    CGameData        *game_data = GetGameDataPt();
-    short             item_no = item->item_no;
-    int               item_type = game_data->GetDataType(item_no);
-    CBattleCharaInfo *battle = GetBattleCharaInfo();
-
-    if (chara_no == USER_CHARA_MAX || chara_no == USER_CHARA_MONICA) {
-        CHARA_DATA *chara = GetCharaDataPtr(chara_no);
-        int         owner = IsItemtypeWhoisEquip(item_no, &slot);
-
-        if (owner == chara_no && 0 <= slot) {
-            GameDataSwap(item, &chara->equip[slot], 0);
-
-            if (battle != nullptr) {
-                battle->RefreshParamater();
-            }
-
-            return true;
-        }
-    }
-
-    if (chara_no == USER_CHARA_ROBO) {
-        ROBO_DATA *ridepod = &robo_data;
-
-        for (int part = 0; part < 4; part++) {
-            if (item_type == SearchEquipType(USER_CHARA_ROBO, part)) {
-                GameDataSwap(&ridepod->parts[part], item, 0);
-
-                if (battle != nullptr) {
-                    battle->RefreshParamater();
-                }
-
-                return true;
-            }
-        }
-    }
-
-    return false;
+    return item && dc2::gameplay::Equip(*this, chara_no, *item);
 }
 
 int CUserDataManager::SetChrEquip(int chara, int item_no) {
@@ -3720,8 +3708,7 @@ int CUserDataManager::SetChrEquip(int chara, int item_no) {
         return false;
     }
 
-    this->SetChrEquip(chara, item);
-    return true;
+    return SetChrEquip(chara, item);
 }
 
 int CUserDataManager::SetChrEquipDirect(int chara_no, int item_no) {
@@ -3739,9 +3726,7 @@ int CUserDataManager::SetChrEquipDirect(int chara_no, int item_no) {
     }
 
     CGameDataUsed item;
-    CopyGameData(&item, item_no);
-    SetChrEquip(chara_no, &item);
-    return true;
+    return CopyGameData(&item, item_no) && SetChrEquip(chara_no, &item);
 }
 
 CGameDataUsed *CUserDataManager::SearchEquip(int chara_no, int item_no) {
@@ -3976,7 +3961,7 @@ int CUserDataManager::GetNumSameItem(int item_no) {
     CHARA_DATA *data = {};
 
     total = 0;
-    bag_size = GetNowBagMax(ITEM_BOARD_ALL);
+    bag_size = GetItemBoardMaxNum(ITEM_BOARD_ALL);
 
     for (i = 0; i < bag_size; i++) {
         if (item_no == used_data[i].item_no) {
@@ -4014,6 +3999,7 @@ int CUserDataManager::GetNumSameItem(int item_no) {
 }
 
 int CUserDataManager::AddYarikomiMedal(int amount) {
+    if (amount > 0) party::Recover(this, 25 * std::min(amount, 4));
     short *count = &yarikomi_medal;
     *count = *count + amount;
 
@@ -4033,6 +4019,7 @@ int CUserDataManager::GetYarikomiMedal() {
 }
 
 int CUserDataManager::GetItem(int item_no, int count) {
+    if (count <= 0 || !GetCommonItemData(item_no)) return 0;
     int          limit = {};
     int          fit = {};
     int          over = {};
@@ -4059,7 +4046,7 @@ int CUserDataManager::GetItem(int item_no, int count) {
 int CUserDataManager::GetItemNotOver(int item_no, int num) {
     CDataCommon *common = GetCommonItemData(item_no);
 
-    if (common == nullptr) {
+    if (num <= 0 || common == nullptr) {
         return 0;
     }
 
@@ -4069,25 +4056,19 @@ int CUserDataManager::GetItemNotOver(int item_no, int num) {
         for (int i = 0; i < 4; i++) {
             CGameDataUsed *part = SearchItemOnItemBrd(robo_part_no[i], ITEM_BOARD_ALL);
 
-            if (part == nullptr) {
-                part = SearchItemOnItemBrd(robo_part_no[i], ITEM_BOARD_ALL);
-            }
-
             SetChrEquip(USER_CHARA_ROBO, part);
         }
 
         JoinPartyMember(USER_CHARA_ROBO);
     }
 
-    DNG_BATTLE_AREA *battle_area = &GetMainScene()->battle_area;
-
     if (item_no == ITEM_ID_MAP) {
-        battle_area->minimap_reveal |= MINIMAP_REVEAL_ROOMS;
+        GetMainScene()->battle_area.minimap_reveal |= MINIMAP_REVEAL_ROOMS;
         return 1;
     }
 
     if (item_no == ITEM_ID_MAGIC_CRYSTAL) {
-        battle_area->minimap_reveal |= MINIMAP_REVEAL_SYMBOLS;
+        GetMainScene()->battle_area.minimap_reveal |= MINIMAP_REVEAL_SYMBOLS;
         return 1;
     }
 
@@ -4105,51 +4086,7 @@ int CUserDataManager::GetItemNotOver(int item_no, int num) {
         GetSaveData()->SetBitFlag(SAVE_FLAG_LURE_ROD, 1);
     }
 
-    int added = 0;
-    int owned = GetNumSameItem(item_no);
-
-    if (common->max_num <= owned) {
-        if (common->max_num == 1) {
-            return 0;
-        }
-    } else {
-        int bag_size = GetNowBagMax(ITEM_BOARD_MAIN);
-
-        for (int n = 0; n < num; n++) {
-            int            found = -1;
-            CGameDataUsed *slot = GetUsedDataPtr(0);
-
-            for (int i = 0; i < bag_size; i++, slot++) {
-                if (item_no == slot->item_no && slot->CheckTypeEnableStack() != 0 && slot->CheckStackRemain() > 0) {
-                    found = i;
-                    break;
-                }
-            }
-
-            int            space = SearchSpaceUsedData();
-            CGameDataUsed *target = nullptr;
-
-            if (found >= 0) {
-                target = GetUsedDataPtr(found);
-            } else if (space >= 0) {
-                target = GetUsedDataPtr(space);
-            }
-
-            if (CopyGameData(target, item_no) != 0) {
-                owned++;
-                added++;
-
-                if (owned >= common->max_num) {
-                    break;
-                }
-            }
-        }
-    }
-
-    if (added > 0) {
-        inventory_browser::RecordAcquisition(*this, item_no);
-    }
-    return added;
+    return dc2::gameplay::AddToBag(*this, item_no, num);
 }
 
 int CUserDataManager::GetOverItem(int item_no, int count) {
@@ -4168,6 +4105,7 @@ int CUserDataManager::GetOverItem(int item_no, int count) {
     int            overflow_size = GetItemBoardOverNum();
     CGameDataUsed *target = {};
     int            placed = 0;
+    int acquired = 0;
 
     if (0 < count) {
         target = nullptr;
@@ -4192,6 +4130,7 @@ int CUserDataManager::GetOverItem(int item_no, int count) {
             if (target != nullptr) {
                 if (CopyGameData(target, item_no) != 0) {
                     inventory_browser::RecordAcquisition(*this, item_no);
+                    ++acquired;
                 }
                 GetCostume(item_no);
                 placed++;
@@ -4206,76 +4145,16 @@ int CUserDataManager::GetOverItem(int item_no, int count) {
         } while (1);
     }
 
+    if (acquired > 0)
+        dc2::events::Publish({.kind = dc2::events::Kind::ItemAcquired, .amount = double(acquired), .item = item_no});
     return 0;
 }
 
 int CUserDataManager::CheckItemLimmitOver() {
-    CHARA_DATA    *charas = {};
-    int            i = {};
-    int            owned_no = {};
-    int            gift = {};
-    CDataCommon   *common = {};
-    int            bag_size = {};
-    u16            item_count[0x200];
-    u16            item_count2[0x200];
-    CGameDataUsed *inventory = {};
-
-    memset(item_count, 0, sizeof(item_count));
-    memset(item_count2, 0, sizeof(item_count2));
-    inventory = GetUsedDataPtr(0);
-    bag_size = GetNowBagMax(ITEM_BOARD_ALL);
-
-    for (i = 0; i < bag_size; i++) {
-        owned_no = inventory[i].item_no;
-
-        if (0 < owned_no) {
-            item_count[owned_no] += inventory[i].GetNum();
-
-            if (0 < inventory[i].GetGiftBoxItemNum()) {
-                for (int k = 0; k < 3; k++) {
-                    gift = inventory[i].GetGiftBoxItemNo(k);
-
-                    if (gift > 0) {
-                        item_count[gift]++;
-                    }
-                }
-            }
-        }
+    for (const auto &[id, count] : dc2::gameplay::CarriedCounts(*this)) {
+        const auto *common = GetCommonItemData(id);
+        if (common && count > common->max_num) return id;
     }
-
-    charas = GetCharaDataPtr(USER_CHARA_MAX);
-
-    for (int chara = 0; chara < USER_CHARA_ROBO; chara++) {
-        charas += chara;
-
-        for (int slot = 0; slot < 3; slot++) {
-            CGameDataUsed *active = &charas->active_item[slot];
-            int            active_no = active->item_no;
-
-            if (active_no > 0) {
-                item_count[active_no] += active->GetNum();
-
-                if (0 < active->GetGiftBoxItemNum()) {
-                    for (int k = 0; k < 3; k++) {
-                        gift = active->GetGiftBoxItemNo(k);
-
-                        if (gift > 0) {
-                            item_count[gift]++;
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    for (i = 1; i < 0x200; i++) {
-        common = GetCommonItemData(i);
-
-        if (common != nullptr && common->max_num < item_count[i]) {
-            return i;
-        }
-    }
-
     return 0;
 }
 
@@ -4308,36 +4187,26 @@ int DeleteItem_Local(CGameDataUsed *item, int item_no, int count) {
     return removed;
 }
 
+int dc2::gameplay::Remove(CUserDataManager &user, int item_no, int requested) {
+    if (item_no <= 0 || requested <= 0) return 0;
+    int remaining = requested;
+    for (int slot = BagSlots - 1; slot >= 0 && remaining > 0; --slot)
+        remaining -= DeleteItem_Local(&user.used_data[slot], item_no, remaining);
+    for (auto &character : user.chara_data) {
+        for (auto &entry : character.active_item) {
+            if (remaining <= 0) break;
+            remaining -= DeleteItem_Local(&entry, item_no, remaining);
+        }
+    }
+    const int removed = requested - remaining;
+    if (removed > 0)
+        dc2::events::Publish({.kind = dc2::events::Kind::ItemRemoved, .amount = double(removed), .item = item_no});
+    return removed;
+}
+
 int CUserDataManager::DeleteItem(int item_no, int count) {
-    CGameDataUsed *bag = GetUsedDataPtr(0);
-
-    for (int slot = 149; slot >= 0; slot--) {
-        int removed = DeleteItem_Local(&bag[slot], item_no, count);
-
-        if (0 < removed) {
-            count -= removed;
-        }
-
-        if (!(0 < count)) {
-            break;
-        }
-    }
-
-    for (int chara_no = 0; chara_no < USER_CHARA_ROBO; chara_no++) {
-        for (int slot = 0; slot < 3; slot++) {
-            int removed = DeleteItem_Local(&chara_data[chara_no].active_item[slot], item_no, count);
-
-            if (0 < removed) {
-                count -= removed;
-            }
-
-            if (!(0 < count)) {
-                break;
-            }
-        }
-    }
-
-    return true;
+    dc2::gameplay::Remove(*this, item_no, count);
+    return true; // Existing script ABI reports command completion.
 }
 
 int CUserDataManager::CopyGameData(CGameDataUsed *item, int item_no) {
@@ -4359,26 +4228,20 @@ int CUserDataManager::CopyGameData(CGameDataUsed *item, int item_no) {
     switch (used_type) {
         case USED_ITEM_TYPE_ITEM:
         case USED_ITEM_TYPE_COSTUME:
-            item->CopyDataItem(item_no);
-            break;
+            return item->CopyDataItem(item_no);
         case USED_ITEM_TYPE_ATTACH:
-            item->CopyDataAttach(item_no);
-            break;
+            return item->CopyDataAttach(item_no);
         case USED_ITEM_TYPE_WEAPON:
-            item->CopyDataWeapon(item_no);
-            break;
+            return item->CopyDataWeapon(item_no);
         case USED_ITEM_TYPE_ROBO_PART:
-            item->CopyDataRoboPart(item_no);
-            break;
+            return item->CopyDataRoboPart(item_no);
         case USED_ITEM_TYPE_GIFT_BOX:
-            item->CopyDataGiftBox(item_no);
-            break;
+            return item->CopyDataGiftBox(item_no);
         case USED_ITEM_TYPE_FISH:
-            item->CopyDataFish(item_no);
-            break;
+            return item->CopyDataFish(item_no);
     }
 
-    return true;
+    return false;
 }
 
 int CUserDataManager::AddMoney(int amount) {
@@ -4416,7 +4279,7 @@ int CUserDataManager::CountFish() {
     int            count = 0;
     CGameDataUsed *item = used_data;
 
-    for (int i = 0; i < 150; i++, item++) {
+    for (int i = 0; i < BagSlots; i++, item++) {
         if (item->used_type == USED_ITEM_TYPE_FISH) {
             count++;
         }
@@ -4473,6 +4336,7 @@ void GetCharaDefaultWeapon(int chara_no, int *weapons) {
 }
 
 void LanguageEquipChange() {
+    dc2::events::LoadoutSetup setup;
     CUserDataManager *manager = GetUserDataMan();
     int               weapons[6];
 
@@ -4727,6 +4591,13 @@ void CBattleCharaInfo::RefreshParamater() {
             CGameDataUsed *item = &equipment[i];
             float          now = {};
             item->GetStatusParam(status, now = scene->time);
+            // Keep synthesis, eligibility and saves in raw stat units.
+            if (i == CHARA_EQUIP_MELEE && chr_no == USER_CHARA_MAX)
+                status[WEAPON_STAT_ATTACK] = balance::MeleeFor(item->item_no).Attack(status[WEAPON_STAT_ATTACK]);
+            if (i == CHARA_EQUIP_SUB && chr_no == USER_CHARA_MAX)
+                status[WEAPON_STAT_ATTACK] = balance::GunFor(item->item_no).Attack(status[WEAPON_STAT_ATTACK]);
+            if (chr_no == USER_CHARA_MONICA)
+                status[WEAPON_STAT_ATTACK] = balance::MonicaFor(item->item_no).Attack(status[WEAPON_STAT_ATTACK]);
             param->status[WEAPON_STAT_ATTACK] = fptosi(static_cast<float>(status[WEAPON_STAT_ATTACK]) * weapon_rate[i]);
             param->status[WEAPON_STAT_DURABILITY] = status[WEAPON_STAT_DURABILITY];
             param->status[2] = status[2];
@@ -4843,7 +4714,10 @@ float CBattleCharaInfo::AddWhp(int slot, float amount) {
         return 0.0f;
     }
 
+    const float before = gage->now;
     gage->AddPoint(amount);
+    if (chara_type == BATTLE_CHARA_HUMAN && gage->now < before)
+        dc2::events::Publish({.kind = dc2::events::Kind::Wear, .amount = static_cast<double>(before - gage->now), .item = equip[slot].item_no});
 
     if (gage->max != 0.0f) {
         return gage->GetRate();
@@ -4982,7 +4856,7 @@ int CBattleCharaInfo::AddAbsRate(int slot, float rate, int *leveled_up) {
         gage->now = 0.0f;
     }
 
-    if (gage->max <= gage->now) {
+    if ((chara_type != BATTLE_CHARA_HUMAN || equip[slot].IsFishingRod()) && gage->max <= gage->now) {
         gage->now = gage->max;
     }
 
@@ -5004,13 +4878,8 @@ void CBattleCharaInfo::GetNowAbs(int slot, int *out) {
     }
 }
 
-int CBattleCharaInfo::LevelUpWeapon(CGameDataUsed *weapon) {
-    if (chara_type == BATTLE_CHARA_HUMAN) {
-        if (weapon->IsLevelUp() == 0) {
-            return false;
-        }
-
-        weapon->LevelUp();
+int CBattleCharaInfo::LevelUpWeapon(CGameDataUsed *weapon, SpecialistAward *award) {
+    if (weapon && chara_type == BATTLE_CHARA_HUMAN && dc2::gameplay::SettleWeaponAbs(*weapon, award)) {
         RefreshParamater();
         return true;
     }
@@ -5721,86 +5590,17 @@ int CheckItemLimmitOver() {
 }
 
 int CheckGetItemLimmitOver(int item_no, int count) {
-    CUserDataManager *user_data = {};
-    CDataCommon      *info = {};
-    int               held = {};
-    int               limit = {};
-    int               take = {};
-    int               bag_max = {};
-    int               bag_room = {};
-    int               i = {};
-    CGameDataUsed    *entry = {};
-
-    user_data = GetUserDataMan();
-
-    if (user_data == nullptr) {
-        return 0;
-    }
-
-    held = user_data->GetNumSameItem(item_no);
-    info = GetCommonItemData(item_no);
-    limit = info->max_num - held;
-    take = count;
-
-    if (limit < count) {
-        take = limit;
-    }
-
-    if (item_no == ITEM_ID_MAGIC_CRYSTAL || item_no == ITEM_ID_MAP) {
-        return count;
-    }
-
-    int type = ConvertUsedItemType(info->type);
-
-    if (type == USED_ITEM_TYPE_ITEM || (type == USED_ITEM_TYPE_ATTACH && item_no != ITEM_ID_SPECTOL && item_no != ITEM_ID_MONSTER_DROP)) {
-        bag_max = GetNowBagMax(ITEM_BOARD_MAIN);
-        bag_room = 0;
-        i = 0;
-
-        if (0 < bag_max) {
-            do {
-                entry = &user_data->used_data[i];
-
-                if (entry->item_no <= 0) {
-                    bag_room += info->stack_num;
-                } else if (item_no == entry->item_no) {
-                    bag_room += entry->CheckStackRemain();
-                }
-
-                i++;
-            } while (i < bag_max);
-        }
-
-        if (info->max_num < bag_room) {
-            bag_room = info->max_num;
-        }
-
-        if (bag_room < take) {
-            take = bag_room;
-        }
-
-        held = user_data->GetNumSameItem(item_no);
-
-        if (info->max_num < take + held) {
-            take = 0;
-        }
-    } else if (user_data->SearchSpaceUsedData() < 0) {
-        take = 0;
-    }
-
-    return take;
+    auto *user = GetUserDataMan();
+    if (!user || count <= 0) return 0;
+    if (item_no == ITEM_ID_MAGIC_CRYSTAL || item_no == ITEM_ID_MAP) return count;
+    return dc2::gameplay::Capacity(*user, item_no, count);
 }
 
 int CheckGetItemRemainNum(int item_no) {
-    CUserDataManager *manager = GetUserDataMan();
-    int               held = {};
-
-    if (manager == nullptr) {
-        return 0;
-    }
-
-    held = manager->GetNumSameItem(item_no);
-    return GetCommonItemData(item_no)->max_num - held;
+    auto *manager = GetUserDataMan();
+    const auto *common = GetCommonItemData(item_no);
+    if (!manager || !common) return 0;
+    return std::max(0, int(common->max_num) - manager->GetNumSameItem(item_no));
 }
 
 void CheckItemDngKey() {
@@ -5945,7 +5745,7 @@ void AquaFishFatigueClear() {
 
     fish = user_data->GetUsedDataPtr(0);
 
-    for (i = 0; i < 150; i++, fish++) {
+    for (i = 0; i < BagSlots; i++, fish++) {
         if (fish->item_no > 0 && fish->used_type == USED_ITEM_TYPE_FISH) {
             fish->data.fish.fatigue = 0;
             fish->data.fish.race_placement_flags = 0;
@@ -5977,6 +5777,7 @@ void AquaFishFatigueClear() {
 }
 
 void DebugGetItem(CUserDataManager *user_data, int mode) {
+    dc2::events::LoadoutSetup setup;
     // Stores item numbers and quantities for a debug preset, terminated by -1.
     static short cureItemtable[] = {
         0x10C,
@@ -6441,7 +6242,7 @@ void DebugGetItem(CUserDataManager *user_data, int mode) {
             manager->monster_box.EnableChange(1);
             manager->monster_box.EnableChange(4);
             manager->DeleteItem(ITEM_ID_CORE, 1);
-            MenuSeiton(manager->GetUsedDataPtr(0), 0x90);
+            MenuSeiton(manager->GetUsedDataPtr(0), MainBagSlots);
         }
 
         if (mode == 4) {
@@ -6837,7 +6638,7 @@ int MOS_CHANGE_PARAM::GetDefenceVol(int monster_no) {
 /**
  * Adds absorption to the active equipment or badge and applies the optional transformation rewards.
  */
-float CBattleCharaInfo::AddAbs(int slot, float amount, int *leveled_up) {
+float CBattleCharaInfo::AddAbs(int slot, float amount, int *leveled_up, SpecialistAward *award) {
     ShareTransformationAbs(*this, amount);
     auto *gage = GetNowAccessAbs(slot);
     if (gage == nullptr) {
@@ -6861,12 +6662,14 @@ float CBattleCharaInfo::AddAbs(int slot, float amount, int *leveled_up) {
     if (equip == nullptr || (chr_no == USER_CHARA_MAX && slot == 0 && equip->IsFishingRod() != 0)) {
         return 0.0f;
     }
-    gage->AddPoint(amount);
-    if (gage->max == 0.0f) {
+    if (gage->max <= 0.0f) {
         return 0.0f;
     }
-    const float rate = gage->GetRate();
-    if (LevelUpWeapon(&equip[slot]) != 0 && leveled_up != nullptr) {
+    gage->now = std::max(0.0f, gage->now + amount);
+    // Pickup effects expect a full bar when this reward crosses a level.
+    if (amount > 0) dc2::events::Publish({.kind = dc2::events::Kind::WeaponAbs, .amount = static_cast<double>(amount), .item = equip[slot].item_no});
+    const float rate = std::min(1.0f, gage->now / gage->max);
+    if (LevelUpWeapon(&equip[slot], award) != 0 && leveled_up != nullptr) {
         *leveled_up = true;
     }
     return rate;

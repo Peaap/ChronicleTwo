@@ -13,12 +13,10 @@ local dungeon_system_scripts_item = require("@lib/event/dungeon_system_scripts_i
 local dungeon_system_scripts_message = require("@lib/event/dungeon_system_scripts_message")
 local dungeon_system_scripts_minigame = require("@lib/event/dungeon_system_scripts_minigame")
 local dungeon_system_scripts_object = require("@lib/event/dungeon_system_scripts_object")
-local map = require("@lib/event/map")
 local message = require("@lib/event/message")
 local minigame = require("@lib/event/minigame")
 local object = require("@lib/event/object")
 local sound = require("@lib/event/sound")
-local visual_effect = require("@lib/event/visual_effect")
 local wait = require("@lib/event/wait")
 
 --- Plays the floor entry cutscene in which the title logo fades in while the gate map parts rotate open and the player walks in.
@@ -564,291 +562,6 @@ local function play_area_transition(area_flag: s32)
 	event.finish_event()
 end
 
---- Lets the player rotate and tilt the shot aim until the shot is confirmed or cancelled, returning the cancel result and the aim.
-local function aim_sphida_shot(aim_angle: f32, pitch_degrees: f32, texture_block: s32)
-	local cancelled: s32 = 0
-	local idle_timer: s32 = 0
-	local ready_pose_timer: s32 = 0
-	local start_x: f32 = 0
-	local start_y: f32 = 0
-	local start_z: f32 = 0
-	local angle: f32 = 0
-	local rotation_x: f32 = 0
-	local rotation_y: f32 = 0
-	local rotation_z: f32 = 0
-	local new_pitch_degrees: f32 = 0
-	local stick_x: f32 = 0
-	local stick_y: f32 = 0
-	local current_x: f32 = 0
-	local current_y: f32 = 0
-	local current_z: f32 = 0
-	local at: number = 0
-	return vm.guard(function()
-		idle_timer = 60
-		ready_pose_timer = 76
-		event.attach_object_handle_to_character(0, 0)
-		event.clear_object_sequence(0)
-		event.set_object_sequence_object(0, 0)
-		do
-			local out1, out2, out3 = event.get_character_position(0)
-			start_x = out1 or start_x
-			start_y = out2 or start_y
-			start_z = out3 or start_z
-		end
-		event.set_follow_camera_following(1)
-		event.set_camera_control_enabled(1)
-		event.set_camera_rotation_cancel_mask(43)
-		event.set_camera_speed(6.0)
-		event.set_follow_camera_offset(0.0, 0.0, 0.0)
-		event.set_follow_camera_target(start_x, start_y + 20.0, start_z)
-		event.set_follow_camera_height(0.0)
-		event.set_follow_camera_distance(100.0)
-		event.set_camera_control_range(10.0, 30.0, 80.0, 120.0)
-		while true do
-			do
-				local out1, out2 = event.get_analog_sticks_2()
-				stick_x = out1 or stick_x
-				stick_y = out2 or stick_y
-			end
-			do
-				local out1, out2, out3 = event.get_character_position(0)
-				current_x = out1 or current_x
-				current_y = out2 or current_y
-				current_z = out3 or current_z
-			end
-			do
-				local out1, out2, out3 = event.get_character_rotation(0)
-				rotation_x = out1 or rotation_x
-				rotation_y = out2 or rotation_y
-				rotation_z = out3 or rotation_z
-			end
-			if stick_x ~= 0.0 then
-				if
-					map.check_arc_clearance(
-						current_x,
-						current_y,
-						current_z,
-						vm.f32(rotation_y + vm.f32(1.5707964)),
-						vm.f32(vm.f32(rotation_y - vm.f32(stick_x / 32.0)) + vm.f32(1.5707964))
-					) == 1
-				then
-					rotation_y = vm.f32(rotation_y - vm.f32(stick_x / 32.0))
-				else
-					stick_x = 0.0
-				end
-			end
-			event.set_character_rotation(0, rotation_x, rotation_y, rotation_z)
-			if idle_timer <= 0 then
-				event.set_character_motion(0, "待機")
-				ready_pose_timer = 76
-				idle_timer = 400
-			else
-				if stick_x ~= 0.0 then
-					event.set_character_motion(0, "かまえバタバタ")
-					idle_timer = 200
-					ready_pose_timer = 0
-				elseif ready_pose_timer <= 0 then
-					event.set_character_motion(0, "かまえ")
-				else
-					ready_pose_timer = ready_pose_timer - 1
-				end
-				idle_timer = idle_timer - 1
-			end
-			new_pitch_degrees = pitch_degrees
-			new_pitch_degrees = vm.f32(new_pitch_degrees + stick_y)
-			if new_pitch_degrees <= 5.0 then
-				new_pitch_degrees = 5.0
-			end
-			if new_pitch_degrees >= 30.0 then
-				new_pitch_degrees = 30.0
-			end
-			aim_angle = rotation_y
-			pitch_degrees = new_pitch_degrees
-			event.set_sphida_carry_angle(vm.f32(pitch_degrees * vm.f32(3.1415927)) / 180.0)
-			angle = vm.f32(aim_angle - vm.f32(3.1415927))
-			angle = event.wrap_angle(angle) or angle
-			event.set_camera_control_rotation(angle)
-			event.move_camera_control_with_pad(0)
-			event.step_camera_control()
-			dungeon_system_scripts_minigame.draw_shot_guide(aim_angle, pitch_degrees, texture_block)
-			if wait.is_button_pressed(32) ~= 0 then
-				event.set_character_motion(0, "かまえ")
-				cancelled = 0
-				break
-			elseif wait.is_button_pressed(64) ~= 0 then
-				cancelled = 1
-				break
-			else
-				at = 1
-				vm.wait(1)
-			end
-		end
-		visual_effect.hide_all_sprites()
-		at = 2
-		vm.wait(2)
-		return cancelled, aim_angle, pitch_degrees
-	end, function(received: { any })
-		if at <= 2 then
-			if at <= 1 then
-				visual_effect.hide_all_sprites_skipping()
-			end
-			return cancelled, aim_angle, pitch_degrees
-		end
-		return nil, aim_angle, pitch_degrees
-	end)
-end
-
---- Runs the swing power gauge, reading the stick spin and the button presses, and returns the shot power, adjusted aim angle and spin.
-local function run_power_gauge(shot_power: f32, unused_value: any, aim_angle: f32, spin_x: f32, spin_y: f32, se_id: s32, shot_result: s32)
-	local angle: f32 = 0
-	local stick_x: f32 = 0
-	local stick_y: f32 = 0
-	local code: s32 = 0
-	local marker_slot: s32 = 0
-	local x: f32 = 0
-	local y: f32 = 0
-	local random_offset: f32 = 0
-	local at: number = 0
-	return vm.guard(function()
-		angle = vm.f32(aim_angle - vm.f32(3.1415927))
-		angle = event.wrap_angle(angle) or angle
-		marker_slot = 0
-		code = -10
-		event.reset_sphida_power_gauge()
-		event.start_sphida_power_gauge()
-		while code == -10 do
-			event.set_camera_control_rotation(angle)
-			event.move_camera_control_with_pad(0)
-			event.step_camera_control()
-			do
-				local out1, out2 = event.get_analog_sticks_2()
-				stick_x = out1 or stick_x
-				stick_y = out2 or stick_y
-			end
-			event.set_sphida_spin_mark_position(stick_x, stick_y)
-			if (if marker_slot == 0 then wait.is_button_pressed(64) else 0) ~= 0 then
-				event.set_sphida_spin_mark_position(0.0, 0.0)
-				event.reset_sphida_power_gauge()
-				return 1, shot_power, aim_angle, spin_x, spin_y, shot_result
-			end
-			if wait.is_button_pressed(32) ~= 0 then
-				event.advance_sphida_power_gauge()
-				at = 1
-				vm.wait(1)
-				code = event.get_sphida_power_gauge_result() or code
-				if marker_slot == 0 or code ~= -10 then
-					event.play_sound_effect(se_id, 0)
-					do
-						local out1, out2 = event.get_sphida_power_gauge_cursor_position()
-						x = out1 or x
-						y = out2 or y
-					end
-					event.set_event_sprite_type(10 + marker_slot, 0)
-					event.set_event_sprite_alpha_blend(10 + marker_slot, 2)
-					event.set_event_sprite_texture_rect(10 + marker_slot, 0, 224, 32, 32)
-					event.set_event_sprite_draw_pass(10 + marker_slot, 1)
-					event.set_event_sprite_size(10 + marker_slot, 32, 32)
-					event.set_event_sprite_position(10 + marker_slot, x, y)
-					event.set_event_sprite_scale(10 + marker_slot, 0.2, 0.2, 0.2)
-					event.attach_object_handle_to_sprite(20 + marker_slot, 10 + marker_slot)
-					event.clear_object_sequence(20 + marker_slot)
-					event.set_object_sequence_object(20 + marker_slot, 20 + marker_slot)
-					event.set_object_sequence_scale(20 + marker_slot, 2, 2, 2, 10)
-					event.set_object_sequence_color(20 + marker_slot, 128, 128, 128, 128, 2)
-					event.set_object_sequence_color(20 + marker_slot, 128, 128, 128, 0, 8)
-					marker_slot = 1
-				end
-			else
-				at = 2
-				vm.wait(2)
-			end
-			code = event.get_sphida_power_gauge_result() or code
-		end
-		if code == 5 then
-			event.set_sphida_spin_mark_position(0.0, 0.0)
-			event.reset_sphida_power_gauge()
-			return 1, shot_power, aim_angle, spin_x, spin_y, shot_result
-		end
-		shot_power = event.get_sphida_shot_power() or shot_power
-		if code == 4 then
-			shot_power = vm.f32(shot_power * 0.0)
-		end
-		if code == -3 then
-			shot_power = vm.f32(shot_power * vm.f32(0.4))
-			random_offset = event.get_random_number(0.2) or random_offset
-			random_offset = vm.f32(random_offset - vm.f32(0.1))
-			aim_angle = vm.f32(vm.f32(aim_angle - vm.f32(0.4)) + random_offset)
-			stick_x = vm.f32(vm.f32(stick_x * vm.f32(0.2)) * shot_power)
-			stick_y = vm.f32(vm.f32(stick_y * vm.f32(0.2)) * shot_power)
-		end
-		if code == 3 then
-			shot_power = vm.f32(shot_power * vm.f32(0.4))
-			random_offset = event.get_random_number(0.2) or random_offset
-			random_offset = vm.f32(random_offset - vm.f32(0.1))
-			aim_angle = vm.f32(vm.f32(aim_angle + vm.f32(0.4)) + random_offset)
-			stick_x = vm.f32(vm.f32(stick_x * vm.f32(0.2)) * shot_power)
-			stick_y = vm.f32(vm.f32(stick_y * vm.f32(0.2)) * shot_power)
-		end
-		if code == -2 then
-			shot_power = vm.f32(shot_power * vm.f32(0.8))
-			random_offset = event.get_random_number(0.05) or random_offset
-			random_offset = vm.f32(random_offset - vm.f32(0.025))
-			aim_angle = vm.f32(vm.f32(aim_angle - vm.f32(0.1)) + random_offset)
-			stick_x = vm.f32(vm.f32(stick_x * vm.f32(0.4)) * shot_power)
-			stick_y = vm.f32(vm.f32(stick_y * vm.f32(0.4)) * shot_power)
-		end
-		if code == 2 then
-			shot_power = vm.f32(shot_power * vm.f32(0.8))
-			random_offset = event.get_random_number(0.05) or random_offset
-			random_offset = vm.f32(random_offset - vm.f32(0.025))
-			aim_angle = vm.f32(vm.f32(aim_angle + vm.f32(0.1)) + random_offset)
-			stick_x = vm.f32(vm.f32(stick_x * vm.f32(0.4)) * shot_power)
-			stick_y = vm.f32(vm.f32(stick_y * vm.f32(0.4)) * shot_power)
-		end
-		if code == -1 then
-			shot_power = vm.f32(shot_power * 1.0)
-			random_offset = event.get_random_number(0.01) or random_offset
-			aim_angle = vm.f32(aim_angle - random_offset)
-			stick_x = vm.f32(vm.f32(stick_x * vm.f32(0.6)) * shot_power)
-			stick_y = vm.f32(vm.f32(stick_y * vm.f32(0.6)) * shot_power)
-		end
-		if code == 1 then
-			shot_power = vm.f32(shot_power * 1.0)
-			random_offset = event.get_random_number(0.01) or random_offset
-			aim_angle = vm.f32(aim_angle + random_offset)
-			stick_x = vm.f32(vm.f32(stick_x * vm.f32(0.6)) * shot_power)
-			stick_y = vm.f32(vm.f32(stick_y * vm.f32(0.6)) * shot_power)
-		end
-		if code == 0 then
-			shot_power = vm.f32(shot_power * vm.f32(1.1))
-			stick_x = vm.f32(stick_x * shot_power)
-			stick_y = vm.f32(stick_y * shot_power)
-		end
-		shot_result = code
-		aim_angle = event.wrap_angle(aim_angle) or aim_angle
-		spin_x = stick_x
-		spin_y = stick_y
-		at = 3
-		wait.for_frame_count(10)
-		return 0, shot_power, aim_angle, spin_x, spin_y, shot_result
-	end, function(received: { any })
-		if at <= 2 then
-			if at <= 1 then
-				local _ = wait.is_button_pressed_skipping(32)
-				local _ = marker_slot == 0
-				marker_slot = 1
-			end
-			return 1, shot_power, aim_angle, spin_x, spin_y, shot_result
-		end
-		if at <= 3 then
-			return 0, shot_power, aim_angle, spin_x, spin_y, shot_result
-		end
-		return nil, shot_power, aim_angle, spin_x, spin_y, shot_result
-	end)
-end
-
-local script: { [any]: (...any) -> ...any } = {}
-
 --- Does nothing at load time.
 function script.setup() end
 
@@ -967,7 +680,6 @@ function script.random_circle()
 	local angle: f32 = 0
 	local random_roll: s32 = 0
 	local flip_threshold: s32 = 0
-	local bright_rate: f32 = 0
 	local effect_id: s32 = 0
 	local result: f32 = 0
 	event.initialize_event()
@@ -1055,32 +767,10 @@ function script.random_circle()
 	event.set_object_sequence_scale(5, 0.0, 0.0, 0.0)
 	event.set_object_sequence_scale(5, 1.0, 1.0, 1.0, 40)
 	event.move_object_sequence_eased(5, pos_x_2, pos_y_2 + 40.0, pos_z_2, 30, 2, 0.5)
-	tick = 0
 	spin_speed = vm.f32(0.6)
-	while true do
-		do
-			local _, out2, _ = event.get_character_rotation(13)
-			coin_angle = out2 or coin_angle
-		end
-		coin_angle = vm.f32(coin_angle + spin_speed)
-		coin_angle = event.wrap_angle(coin_angle) or coin_angle
-		event.set_character_rotation(13, 0.0, coin_angle, 0.0)
-		if tick == 10 then
-			event.play_sound_effect(sound_bank, 0)
-		end
-		if tick == 30 then
-			dungeon_system_scripts_message.open_stop_hint()
-		end
-		if (if tick >= 30 then wait.get_button_state(0) else 0) ~= 0 or tick > 300 then
-			event.stop_sound_effect(sound_bank, 0)
-			event.play_sound_effect(sound_bank, 3)
-			vm.wait(7)
-			break
-		else
-			tick = tick + 1
-			vm.wait(8)
-		end
-	end
+	coin_angle = dungeon_system_scripts_minigame.spin_until_stop(
+		coin_angle, spin_speed, sound_bank, dungeon_system_scripts_message.open_stop_hint, 7, true
+	)
 	message.close_second_window()
 	do
 		local out1, out2, out3 = event.get_camera_position()
@@ -1100,14 +790,7 @@ function script.random_circle()
 	minimum_spin_ticks = vm.i32(minimum_spin_ticks + 4)
 	tick = 0
 	while true do
-		do
-			local _, out2, _ = event.get_character_rotation(13)
-			coin_angle = out2 or coin_angle
-		end
-		coin_angle = vm.f32(coin_angle + spin_speed)
-		coin_angle = event.wrap_angle(coin_angle) or coin_angle
-		event.set_character_rotation(13, 0.0, coin_angle, 0.0)
-		vm.wait(9)
+		coin_angle = dungeon_system_scripts_minigame.spin_coin_frame(coin_angle, spin_speed, 9)
 		if tick >= minimum_spin_ticks then
 			if spin_speed > vm.f32(0.08) then
 				spin_speed = vm.f32(spin_speed * vm.f32(0.9))
@@ -1177,17 +860,10 @@ function script.random_circle()
 	event.apply_message_window_preset(0, 4)
 	event.set_message_window_mode(0, 4)
 	event.set_message_draw_speed(0, 1)
-	bright_rate = 1.0
-	tick = 0
 	effect_id = event.get_random_circle_effect(circle_id) or effect_id
 	if circle_id == 0 then
 		event.play_sound_effect(sound_bank, 1)
-		while tick < 30 do
-			event.set_dungeon_brightness_rate(bright_rate)
-			bright_rate = vm.f32(bright_rate + vm.f32(0.03))
-			tick = tick + 1
-			vm.wait(13)
-		end
+		dungeon_system_scripts_minigame.circle_brightness(1, 13)
 		dungeon_system_scripts_message.show_and_wait(0, 2310, 8, 0, 0)
 		result = event.apply_random_circle_effect(effect_id) or result
 		if effect_id == 1 then
@@ -1205,12 +881,7 @@ function script.random_circle()
 		end
 	else
 		event.play_sound_effect(sound_bank, 2)
-		while tick < 30 do
-			event.set_dungeon_brightness_rate(bright_rate)
-			bright_rate = vm.f32(bright_rate - vm.f32(0.03))
-			tick = tick + 1
-			vm.wait(19)
-		end
+		dungeon_system_scripts_minigame.circle_brightness(-1, 19)
 		dungeon_system_scripts_message.show_and_wait(0, 2320, 8, 0, 0)
 		result = event.apply_random_circle_effect(effect_id) or result
 		if effect_id == 5 then
@@ -1587,7 +1258,7 @@ function script.sphida_shot()
 		event.set_sphida_minimap_scroll_enabled(1)
 		event.set_sphida_minimap_shot_line_visible(1)
 		local t0: s32
-		t0, aim_angle, launch_angle = aim_sphida_shot(aim_angle, launch_angle, tex_bank)
+		t0, aim_angle, launch_angle = dungeon_system_scripts_minigame.run_aim_phase(aim_angle, launch_angle, tex_bank)
 		if t0 ~= 0 then
 			event.set_sphida_minimap_scroll_enabled(0)
 			event.set_sphida_minimap_shot_line_visible(0)
@@ -1598,7 +1269,7 @@ function script.sphida_shot()
 		event.set_sphida_minimap_scroll_enabled(0)
 		event.set_sphida_minimap_shot_line_visible(0)
 		local t1: s32
-		t1, shot_power, aim_angle, curve_spin, roll_drift_x, level = run_power_gauge(shot_power, tex_bank, aim_angle, curve_spin, roll_drift_x, sound_bank, level)
+		t1, shot_power, aim_angle, curve_spin, roll_drift_x, level = dungeon_system_scripts_minigame.run_shot_power_gauge(shot_power, tex_bank, aim_angle, curve_spin, roll_drift_x, sound_bank, level)
 		if t1 == 0 then
 			break
 		else
@@ -1654,7 +1325,8 @@ function script.sphida_shot()
 			event.play_sound_effect(sound_bank, 1)
 		end
 	end
-	if level == 4 then
+	local guided = event.guaranteed_sphida_shot()
+	if level == 4 and not guided then
 		wait.for_frame_count(50)
 		dungeon_system_scripts_minigame.end_when_par_exhausted(sound_bank)
 		event.set_character_position(0, character_x, character_y, character_z)
@@ -1702,7 +1374,12 @@ function script.sphida_shot()
 	tick = 0
 	local step = vm.step_fraction()
 	local flight_camera_speed = 1.0 / (1.0 - (1.0 - 1.0 / 6.0) ^ step)
-	while true do
+	if guided then
+		minigame.guide_sphida_ball(ball_x, ball_y, ball_z, pos_x, pos_y, pos_z)
+		ball_x, ball_y, ball_z = pos_x, pos_y, pos_z
+		scored_goal = 1
+	end
+	while not guided do
 		if ball_y >= high_altitude_y then
 			velocity_x = vm.f32(velocity_x * (vm.f32(0.999) ^ step))
 			velocity_y = vm.f32(velocity_y + minigame.sphida_gravity_delta(vm.f32(-0.0098), tick, step))

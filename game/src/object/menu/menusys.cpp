@@ -1,3 +1,11 @@
+#include "platform/gameplay_services.hpp"
+#include "menu_panel.hpp"
+#include "ui/item_picker.hpp"
+#include "ui/idea_book.hpp"
+#include "platform/gameplay_events.hpp"
+#include "platform/paths.hpp"
+#include "monster.hpp"
+#include <fstream>
 #include "ui/menu_layout.hpp"
 #include "common.h"
 #include "asset_directory.hpp"
@@ -290,13 +298,6 @@ static u8 *MainCharaReadStackReadAdr;
  *
  */
 CRepairManager *MenuRepairMan;
-
-/**
- *
- * Saved top row of the inventory board.
- *
- */
-static s16 MenuItem_ItemBoardTopLine;
 
 /**
  *
@@ -748,76 +749,10 @@ static char *WepStatusInfoStatusVolStrTable[10] = {"st0", "st1", "el0", "el1", "
 
 /**
  *
- * Direction bits associated with the four cursor movements.
- *
- */
-static int MenuCheckKey[4] = {MENU_SELECT_KEY_UP, MENU_SELECT_KEY_DOWN, MENU_SELECT_KEY_LEFT, MENU_SELECT_KEY_RIGHT};
-
-/**
- *
  * Preview-camera attachment names for character equipment.
  *
  */
 static char *focusnametbl[21] = {"ef00", "gun_hand", "hat", "R_foot", "sword_hand", "wr", "ac", "R_foot", "", "", "", "", "", "", "", "", "", "", "", "", ""};
-
-/**
- *
- * Cursor limits and edge transitions of each item-menu layout.
- *
- */
-// clang-format off
-static MENU_INPUTKEY_ARG item_menu_argtbl[ITEM_MENU_PANEL_NUM] = {
-    /* ITEM_MENU_PANEL_ACTIVE_ITEMS */
-    {{0, 102, -1, 1}, MENU_INPUTKEY_TYPE_LINE, 0, 3, 1, 3, 1, 3,
-     {MENU_CURSOR_LIMIT_EXIT, MENU_CURSOR_LIMIT_EXIT, MENU_CURSOR_LIMIT_CLAMP, MENU_CURSOR_LIMIT_EXIT},
-     {-1, ITEM_MENU_PANEL_CHARA, -1, ITEM_MENU_PANEL_BAG}},
-    /* ITEM_MENU_PANEL_EQUIPMENT */
-    {{101, 102, -1, 1}, MENU_INPUTKEY_TYPE_GLID, 0, 2, 1, 2, 1, 2,
-     {MENU_CURSOR_LIMIT_EXIT, MENU_CURSOR_LIMIT_EXIT, MENU_CURSOR_LIMIT_CLAMP, MENU_CURSOR_LIMIT_EXIT},
-     {ITEM_MENU_PANEL_CHARA, ITEM_MENU_PANEL_FISHING_BAIT, -1, ITEM_MENU_PANEL_BAG}},
-    /* ITEM_MENU_PANEL_BAG */
-    {{-1, 1, -1, 1}, MENU_INPUTKEY_TYPE_GLID, 0, 144, 5, 6, 24, 6,
-     {MENU_CURSOR_LIMIT_CLAMP, MENU_CURSOR_LIMIT_CLAMP, MENU_CURSOR_LIMIT_EXIT, MENU_CURSOR_LIMIT_CLAMP},
-     {-1, -1, ITEM_MENU_PANEL_ACTIVE_ITEMS, -1}},
-    /* ITEM_MENU_PANEL_CHARA */
-    {{-101, 102, -1, 104}, MENU_INPUTKEY_TYPE_LINE, 0, 1, 1, 1, 1, 1,
-     {MENU_CURSOR_LIMIT_EXIT, MENU_CURSOR_LIMIT_EXIT, MENU_CURSOR_LIMIT_CLAMP, MENU_CURSOR_LIMIT_EXIT},
-     {ITEM_MENU_PANEL_ACTIVE_ITEMS, ITEM_MENU_PANEL_EQUIPMENT, -1, ITEM_MENU_PANEL_BAG}},
-    /* ITEM_MENU_PANEL_WEAPON */
-    {{0, 102, 0, 104}, MENU_INPUTKEY_TYPE_LINE, 0, 1, 1, 1, 1, 1,
-     {MENU_CURSOR_LIMIT_CLAMP, MENU_CURSOR_LIMIT_EXIT, MENU_CURSOR_LIMIT_CLAMP, MENU_CURSOR_LIMIT_EXIT},
-     {-1, ITEM_MENU_PANEL_WEAPON_STATS, -1, ITEM_MENU_PANEL_BAG}},
-    /* ITEM_MENU_PANEL_WEAPON_STATS */
-    {{-1, 1, -1, 1}, MENU_INPUTKEY_TYPE_GLID, 0, 10, 5, 2, 5, 2,
-     {MENU_CURSOR_LIMIT_EXIT, MENU_CURSOR_LIMIT_CLAMP, MENU_CURSOR_LIMIT_CLAMP, MENU_CURSOR_LIMIT_EXIT},
-     {ITEM_MENU_PANEL_WEAPON, -1, -1, ITEM_MENU_PANEL_BAG}},
-    /* ITEM_MENU_PANEL_RIDEPOD */
-    {{-101, 102, -103, 104}, MENU_INPUTKEY_TYPE_LINE, 0, 1, 1, 1, 1, 1,
-     {MENU_CURSOR_LIMIT_CLAMP, MENU_CURSOR_LIMIT_EXIT, MENU_CURSOR_LIMIT_CLAMP, MENU_CURSOR_LIMIT_EXIT},
-     {-1, ITEM_MENU_PANEL_RIDEPOD_PARTS, -1, ITEM_MENU_PANEL_BAG}},
-    /* ITEM_MENU_PANEL_RIDEPOD_PARTS */
-    {{-101, 102, -1, 1}, MENU_INPUTKEY_TYPE_LINE, 0, 2, 1, 2, 1, 2,
-     {MENU_CURSOR_LIMIT_EXIT, MENU_CURSOR_LIMIT_CLAMP, MENU_CURSOR_LIMIT_CLAMP, MENU_CURSOR_LIMIT_EXIT},
-     {ITEM_MENU_PANEL_RIDEPOD, -1, -1, ITEM_MENU_PANEL_BAG}},
-    /* ITEM_MENU_PANEL_MONSTER */
-    {{0, 102, 0, 104}, MENU_INPUTKEY_TYPE_LINE, 0, 1, 1, 1, 1, 1,
-     {MENU_CURSOR_LIMIT_CLAMP, MENU_CURSOR_LIMIT_CLAMP, MENU_CURSOR_LIMIT_CLAMP, MENU_CURSOR_LIMIT_EXIT},
-     {-1, -1, -1, ITEM_MENU_PANEL_BAG}},
-    /* ITEM_MENU_PANEL_FISHING_ROD */
-    {{0, 102, 0, 104}, MENU_INPUTKEY_TYPE_LINE, 0, 1, 1, 1, 1, 1,
-     {MENU_CURSOR_LIMIT_CLAMP, MENU_CURSOR_LIMIT_EXIT, MENU_CURSOR_LIMIT_CLAMP, MENU_CURSOR_LIMIT_EXIT},
-     {-1, ITEM_MENU_PANEL_FISHING_ROD_STATS, -1, ITEM_MENU_PANEL_BAG}},
-    /* ITEM_MENU_PANEL_FISHING_ROD_STATS */
-    {{-1, 1, -1, 104}, MENU_INPUTKEY_TYPE_GLID, 0, 5, 5, 1, 5, 1,
-     {MENU_CURSOR_LIMIT_EXIT, MENU_CURSOR_LIMIT_CLAMP, MENU_CURSOR_LIMIT_CLAMP, MENU_CURSOR_LIMIT_EXIT},
-     {ITEM_MENU_PANEL_FISHING_ROD, -1, -1, ITEM_MENU_PANEL_BAG}},
-    /* ITEM_MENU_PANEL_FISHING_BAIT */
-    {{101, 0, 103, 104}, MENU_INPUTKEY_TYPE_LINE, 0, 1, 1, 1, 1, 1,
-     {MENU_CURSOR_LIMIT_EXIT, MENU_CURSOR_LIMIT_CLAMP, MENU_CURSOR_LIMIT_CLAMP, MENU_CURSOR_LIMIT_EXIT},
-     {ITEM_MENU_PANEL_EQUIPMENT, -1, ITEM_MENU_PANEL_EQUIPMENT, ITEM_MENU_PANEL_EQUIPMENT}},
-};
-
-// clang-format on
 
 /**
  *
@@ -845,21 +780,36 @@ s16 menu_item_swap_sndtbl[8] = {-1, 3, 3, 4, 1, 4, 3, 6};
  * Inventory equipment slots associated with ridepod commands.
  *
  */
-static s8 MenuRoboEquipTable[4] = {2, 0, -1, -1};
+static constexpr int RidepodRows[] = {ROBO_PART_PACK, ROBO_PART_ARM, ROBO_PART_BODY, ROBO_PART_LEG};
+
+static CGameDataUsed *BagPlace(int place) {
+    return MenuUserParam.used_data && place >= 0 && place < MENU_BAG_PLACE_MAX
+        ? &MenuUserParam.used_data[place] : nullptr;
+}
+
+static CGameDataUsed *EquipmentPlace(int owner, int kind, int slot) {
+    if (slot < 0) return nullptr;
+    if (owner == USER_CHARA_ROBO && kind == MENU_MOVE_LIST_EQUIP)
+        return MenuUserParam.robo && slot < 4 ? &MenuUserParam.robo->parts[slot] : nullptr;
+    if (owner < 0 || owner >= 2 || !MenuUserParam.chara[owner]) return nullptr;
+    auto &chara = *MenuUserParam.chara[owner];
+    if (kind == MENU_MOVE_LIST_ACTIVE_ITEM && slot < 3) return &chara.active_item[slot];
+    if (kind == MENU_MOVE_LIST_EQUIP && slot < 5) return &chara.equip[slot];
+    return nullptr;
+}
 
 /**
  *
  * Number of inventory slots shown by the item board.
  *
  */
-static s16 MenuItemBoardTotalNum = 144;
-
-/**
- *
- * Number of inventory rows shown by the item board.
- *
- */
-static s16 MenuItemBoardTotalLine = 90;
+namespace inventory_browser {
+dc2::ui::Rect Slot(int panel, int i);
+dc2::ui::Rect SlotIcon(int panel, int i);
+bool RowPosition(int *pos, int place, bool center);
+}
+static bool lowLevelSpectrum = false;
+static s16 MenuItemBoardTotalNum = MainBagSlots;
 
 /**
  *
@@ -874,13 +824,6 @@ static s16 MenuWeaponEnvSetListNo = -1;
  *
  */
 int trans_spectol_pos = -1;
-
-/**
- *
- * Previous inventory slot used by spectrumisation.
- *
- */
-static s16 trans_spectol_posold = -1;
 
 /**
  *
@@ -1051,7 +994,13 @@ int CBaseMenuClass::MenuItemMoveItemCommand(CGameDataUsed *item, int place, int 
         message->MsgPreset(6);
         message->SetMsgItemNo(param.cmd_msg, 20);
         message->MakeMsg(param.cmd_num);
-        message->SetMsgCursor(0);
+        const bool native = inventory_browser::CommandsActive(*this);
+        if (native) {
+            inventory_browser::SetCommandIndex(*this, 0);
+            message->StepMsg();
+        } else {
+            message->SetMsgCursor(0);
+        }
         message->rows = param.cmd_num;
 
         for (int i = 0; i < param.cmd_num; i++) {
@@ -1064,7 +1013,7 @@ int CBaseMenuClass::MenuItemMoveItemCommand(CGameDataUsed *item, int place, int 
             }
         }
 
-        param.form->draw_flag = true;
+        param.form->draw_flag = !native;
 
         if (MenuCommonInfo->cursor_form != nullptr) {
             MenuCommonInfo->cursor_form->draw_flag = false;
@@ -1480,13 +1429,12 @@ int CBaseMenuClass::IsSpectolTrans(int select_key, int push_button) {
     int               result = 0;
 
     switch (step) {
-        case 0:
-            message->YesNoCursor();
-
+        case 0: {
+            const int choice = inventory_browser::Answer(*this, ask_para.mes_no);
             switch (push_button) {
                 case MENU_PUSH_BUTTON_DECIDE:
                 case MENU_PUSH_BUTTON_TRIANGLE:
-                    if (message->GetMsgCursor() == 0) {
+                    if (choice == 0) {
                         if (CheckEquipFishRod(ask_para.item) == 1) {
                             MenuSePlay(SYSTEM_SE_CANCEL);
                         } else {
@@ -1526,6 +1474,7 @@ int CBaseMenuClass::IsSpectolTrans(int select_key, int push_button) {
             }
 
             break;
+        }
         case 1: {
             CMenuEffect *effect = MenuEffect[0];
             int          effect_type = effect->type;
@@ -1645,7 +1594,7 @@ int CBaseMenuClass::IsSpectolFusion(int select_key, int push_button) {
 
     switch (step) {
         case 0:
-            choice = message->YesNoCursor();
+            choice = inventory_browser::Answer(*this, ask_para.mes_no);
 
             switch (push_button) {
                 case MENU_PUSH_BUTTON_DECIDE:
@@ -1694,7 +1643,11 @@ int CBaseMenuClass::IsSpectolFusion(int select_key, int push_button) {
             if (MenuEffect[0]->run == 0) {
                 MenuEffect[0]->run = 0;
                 MenuEffect[1]->run = 0;
+                // AfterSpectolFusion is also called on a preview copy. Count only this commit.
+                const int before = SpectolInfo[0]->data.weapon.fusion_point;
                 int raised = AfterSpectolFusion(SpectolInfo[0], &SpectolInfoStay);
+                const int spent = before - SpectolInfo[0]->data.weapon.fusion_point;
+                if (spent > 0) dc2::events::Publish({.kind = dc2::events::Kind::FusionSpent, .amount = static_cast<double>(spent), .item = SpectolInfo[0]->item_no});
                 message->MsgPreset(10);
                 message->SetAbsPos(0x12);
                 char *names[2] = {nullptr, nullptr};
@@ -1766,11 +1719,12 @@ int CBaseMenuClass::IsTrush(int select_key, int push_button) {
     CDC2Mes          *message = MenuDCMsg[ask_para.mes_no];
 
     if (step == 0) {
-        message->YesNoCursor();
 
+
+        const int choice = inventory_browser::Answer(*this, ask_para.mes_no);
         switch (push_button) {
             case MENU_PUSH_BUTTON_DECIDE:
-                if (message->GetMsgCursor() == 0) {
+                if (choice == 0) {
                     if (CheckEquipFishRod(ask_para.item) == 1) {
                         MenuSePlay(SYSTEM_SE_CANCEL);
                         break;
@@ -2518,10 +2472,7 @@ int ExchangeItemInfoMake(MENU_SWAPITEM_INFO *info, int (*row)[4], int mode, int 
 
                 row[0][3] = info->no;
 
-                if (info->type == MENU_SWAP_TYPE_ROBO_PART) {
-                    row[0][3] = MenuRoboEquipTable[info->no];
-                }
-
+                // Swap records already contain the storage slot, including the Ridepod pack.
                 return made;
             }
         }
@@ -2700,70 +2651,26 @@ int MenuListSelectKeyCheck(int keys, int page_size) {
     return step;
 }
 
-int MenuItemBrdKey(int keys, int *cursor, int *scroll, int board) {
-    int before = {};
-    int row = {};
-    int result = {};
-    int column_step = {};
-    int bag_max = {};
-    int row_step = {};
+int picker::ListDelta(int keys, int pageSize) {
+    if (keys & MENU_SELECT_KEY_UP) return -1;
+    if (keys & MENU_SELECT_KEY_DOWN) return 1;
+    if (keys & MENU_SELECT_KEY_LEFT) return -pageSize;
+    if (keys & MENU_SELECT_KEY_RIGHT) return pageSize;
+    return 0;
+}
 
-    before = *cursor;
-    row_step = 0;
-
-    if (keys & MENU_SELECT_KEY_UP) {
-        row_step -= 1;
-    }
-
-    if (keys & MENU_SELECT_KEY_DOWN) {
-        row_step += 1;
-    }
-
-    bag_max = GetNowBagMax(board);
-
-    if (row_step < 0) {
-        CalcMenuAdd2(cursor, -MENU_ITEM_BOARD_COLUMNS, 0);
-    }
-
-    if (row_step > 0) {
-        CalcMenuAdd2(cursor, MENU_ITEM_BOARD_COLUMNS, bag_max - 1);
-    }
-
-    row = *cursor / MENU_ITEM_BOARD_COLUMNS;
-
-    if (row - *scroll < 0) {
-        *scroll = row;
-    }
-
-    while (!(row < *scroll + MENU_ITEM_BOARD_ROWS)) {
-        *scroll += 1;
-    }
-
-    column_step = 0;
-
-    if (keys & MENU_SELECT_KEY_LEFT) {
-        column_step -= 1;
-    }
-
-    result = 0;
-
-    if (keys & MENU_SELECT_KEY_RIGHT) {
-        column_step += 1;
-    }
-
-    if (column_step < 0) {
-        result = CalcMenuAdd2(cursor, column_step, row * MENU_ITEM_BOARD_COLUMNS);
-    }
-
-    if (column_step > 0) {
-        CalcMenuAdd2(cursor, column_step, (row + 1) * MENU_ITEM_BOARD_COLUMNS - 1);
-    }
-
-    if (before != *cursor) {
-        MenuSePlay(SYSTEM_SE_CURSOR);
-    }
-
-    return result;
+bool picker::Navigate(int keys, int &slot, int &top) {
+    const bool paired = page == Page::Shop || page == Page::Make;
+    if (paired && (keys & MENU_SELECT_KEY_LEFT)) return true;
+    if (!board.count) return false;
+    const int index = board.Index(slot);
+    const int delta = ListDelta(keys, paired ? 0 : rows);
+    board.Reveal((index == board.count ? board.selected : index) + delta, top);
+    const int before = slot;
+    slot = board.At(board.selected);
+    top = board.top;
+    if (before != slot) MenuSePlay(SYSTEM_SE_CURSOR);
+    return false;
 }
 
 /**
@@ -3084,6 +2991,11 @@ void CMenuKeyFunc::CursorFadeOut(float speed, int steps) {
 }
 
 int CMenuKeyFunc::EnableSwapNowPos(MENU_SWAPITEM_INFO *swap) {
+    if (!swap) return MENU_SWAP_CHECK_INVALID;
+    if ((swap->type == MENU_SWAP_TYPE_ACTIVE_ITEM && !EquipmentPlace(swap->chara, MENU_MOVE_LIST_ACTIVE_ITEM, swap->no)) ||
+        (swap->type == MENU_SWAP_TYPE_EQUIP && (swap->chara == USER_CHARA_ROBO || !EquipmentPlace(swap->chara, MENU_MOVE_LIST_EQUIP, swap->no))) ||
+        (swap->type == MENU_SWAP_TYPE_ROBO_PART && (swap->chara != USER_CHARA_ROBO || !EquipmentPlace(swap->chara, MENU_MOVE_LIST_EQUIP, swap->no))))
+        return MENU_SWAP_CHECK_INVALID;
     int          result = MENU_SWAP_CHECK_OK;
     s32          used_type = {};
     CHARA_DATA  *chara = nullptr;
@@ -3112,7 +3024,7 @@ int CMenuKeyFunc::EnableSwapNowPos(MENU_SWAPITEM_INFO *swap) {
                 break;
             }
 
-            if (chara == nullptr || swap->no < 0 || swap->no > 3) {
+            if (chara == nullptr || swap->no < 0 || swap->no >= 3) {
                 result = MENU_SWAP_CHECK_INVALID;
                 break;
             }
@@ -3242,7 +3154,7 @@ int CMenuKeyFunc::EnableSwapNowPos(MENU_SWAPITEM_INFO *swap) {
         case MENU_SWAP_TYPE_ITEM_BOARD:
         case MENU_SWAP_TYPE_INVENT_ITEM:
         case MENU_SWAP_TYPE_UNK_9: {
-            CGameDataUsed *used = &MenuUserParam.used_data[swap->no];
+            CGameDataUsed *used = BagPlace(swap->no);
 
             if (used == nullptr) {
                 result = MENU_SWAP_CHECK_INVALID;
@@ -4035,34 +3947,17 @@ int CMenuKeyFunc::MenuSwapItem(CGameDataUsed *item, MENU_SWAPITEM_INFO *swap, in
 }
 
 CGameDataUsed *GetGameDataUsedForSWAPINFO(MENU_SWAPITEM_INFO *info) {
-    CGameDataUsed *item = nullptr;
-    short          owner = info->chara;
-
-    if (0 <= owner) {
-        CHARA_DATA *chara = MenuUserParam.chara[owner];
-        ROBO_DATA  *robo = MenuUserParam.robo;
-        short       kind = info->type;
-
-        if (kind == MENU_SWAP_TYPE_ACTIVE_ITEM) {
-            item = &chara->active_item[info->no];
-        }
-
-        if (kind == MENU_SWAP_TYPE_EQUIP) {
-            item = &chara->equip[info->no];
-        }
-
-        if (kind == MENU_SWAP_TYPE_ROBO_PART) {
-            item = &robo->parts[info->no];
-        }
-
-        if (kind == MENU_SWAP_TYPE_ACTIVE_ESA) {
-            return MenuUserDataManPtr->GetActiveEsa();
-        }
-
-        return item;
+    if (!info) return nullptr;
+    switch (info->type) {
+        case MENU_SWAP_TYPE_ACTIVE_ESA: return MenuUserDataManPtr->GetActiveEsa();
+        case MENU_SWAP_TYPE_ITEM_BOARD:
+        case MENU_SWAP_TYPE_INVENT_ITEM:
+        case MENU_SWAP_TYPE_UNK_9: return BagPlace(info->no);
+        case MENU_SWAP_TYPE_ACTIVE_ITEM: return EquipmentPlace(info->chara, MENU_MOVE_LIST_ACTIVE_ITEM, info->no);
+        case MENU_SWAP_TYPE_EQUIP: return info->chara == USER_CHARA_ROBO ? nullptr : EquipmentPlace(info->chara, MENU_MOVE_LIST_EQUIP, info->no);
+        case MENU_SWAP_TYPE_ROBO_PART: return EquipmentPlace(USER_CHARA_ROBO, MENU_MOVE_LIST_EQUIP, info->no);
+        default: return nullptr;
     }
-
-    return &MenuUserParam.used_data[info->no];
 }
 
 int CMenuKeyFunc::ReturnItemMenu(int hide) {
@@ -4090,6 +3985,7 @@ int CMenuKeyFunc::ReturnItemMenu(int hide) {
             }
 
             target = GetGameDataUsedForSWAPINFO(&have_swap);
+            if (!target) return 0;
         }
     }
 
@@ -4171,97 +4067,6 @@ void CMenuKeyFunc::SetHaveItemInfo(int visible, int detail) {
     }
 }
 
-int CMenuKeyFunc::menu_inputkey_limmit_check_line(int select_key) {
-    int                result = {};
-    int               *cursor = &this->cursor;
-    MENU_INPUTKEY_ARG *limit = key_arg;
-    int                i = {};
-
-    result = -1;
-    i = 0;
-
-    while (i < 4 && result < 0) {
-        if ((select_key & MenuCheckKey[i]) &&
-            MenuKeySelectCheck(limit->step[i], cursor, &this->top_line, limit->min, limit->max,
-                               limit->disp_lines, limit->limit[i]) == MENU_CURSOR_EXIT) {
-            result = limit->exit_no[i];
-        }
-
-        i += 1;
-    }
-
-    return result;
-}
-
-int CMenuKeyFunc::menu_inputkey_limmit_check_glid(int select_key) {
-    int                x = {};
-    int                y = {};
-    int                columns = {};
-    int                rows = {};
-    int                disp_columns = {};
-    int                disp_lines = {};
-    int                result = {};
-    int               *pos = &cursor;
-    MENU_INPUTKEY_ARG *arg = key_arg;
-    int                i = {};
-    int               *axis_pos = {};
-    int               *top_line = {};
-    int               *axis_disp = {};
-    int               *axis_max = {};
-    int                ret = {};
-
-    result = -1;
-    columns = arg->columns;
-    rows = arg->rows;
-    disp_columns = arg->disp_columns;
-    disp_lines = arg->disp_lines;
-
-    for (i = 0; i < 4 && result < 0; i++) {
-        if (select_key & MenuCheckKey[i]) {
-            x = *pos % arg->columns;
-            y = *pos / arg->columns;
-            top_line = nullptr;
-            axis_pos = &x;
-            axis_disp = &disp_columns;
-            axis_max = &columns;
-
-            if (i < 2) {
-                top_line = &this->top_line;
-                axis_pos = &y;
-                axis_disp = &disp_lines;
-                axis_max = &rows;
-            }
-
-            ret = MenuKeySelectCheck(arg->step[i], axis_pos, top_line, arg->min, *axis_max, *axis_disp, arg->limit[i]);
-            *pos = x + y * arg->columns;
-
-            if (ret == MENU_CURSOR_EXIT) {
-                result = arg->exit_no[i];
-                break;
-            }
-        }
-    }
-
-    return result;
-}
-
-int CMenuKeyFunc::CheckMoveSelect(int select_key) {
-    int result = -1;
-
-    if (key_enable != 0) {
-        switch (key_arg->type) {
-            case MENU_INPUTKEY_TYPE_LINE:
-                result = menu_inputkey_limmit_check_line(select_key);
-                break;
-            case MENU_INPUTKEY_TYPE_GLID:
-                result = menu_inputkey_limmit_check_glid(select_key);
-                break;
-        }
-    }
-
-    return result;
-}
-
 void CMenuKeyFunc::FadeOutMenuBGMVol(int step, int volume) {
     if (bgm_fading == false) {
         bgm_vol = MenuMainScene->GetVolBGM();
@@ -4309,90 +4114,19 @@ short CMenuKeyFunc::StepMenuBGM() {
 }
 
 void CheckEnableHaveItemNum() {
-    CGameData        *item_data = &GameItemDataManage;
-    int               i = {};
-    CUserDataManager *user_data = GetUserDataMan();
-    int               have_num[512];
-    int               j = {}, k = {}, gift_no = {};
-    s16               full[512];
-
-    memset(have_num, 0, sizeof(have_num));
-    memset(full, 0, sizeof(full));
-    CGameDataUsed *used = user_data->GetUsedDataPtr(0);
-    int            bag_max = GetNowBagMax(ITEM_BOARD_ALL);
-
-    for (i = 0; i < bag_max; i++, used++) {
-        int item_no = used->item_no;
-
-        if (item_no > 0) {
-            have_num[item_no] += used->GetNum();
-
-            if (0 < used->GetGiftBoxItemNum()) {
-                for (j = 0; j < 3; j++) {
-                    gift_no = used->GetGiftBoxItemNo(j);
-
-                    if (gift_no > 0) {
-                        have_num[gift_no]++;
-                    }
-                }
-            }
-        }
-    }
-
-    CHARA_DATA *chara = user_data->GetCharaDataPtr(USER_CHARA_MAX);
-
-    for (i = 0; i < 2; i++) {
-        chara = &chara[i];
-
-        for (k = 0; k < 3; k++) {
-            CGameDataUsed *active = &chara->active_item[k];
-            int            item_no = active->item_no;
-
-            if (item_no > 0) {
-                have_num[item_no] += active->GetNum();
-
-                if (0 < active->GetGiftBoxItemNum()) {
-                    for (int gift_slot = 0; gift_slot < 3; gift_slot++) {
-                        gift_no = active->GetGiftBoxItemNo(gift_slot);
-
-                        if (gift_no > 0) {
-                            have_num[gift_no]++;
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    for (i = 1; i < item_data->max_item_no; i++) {
-        CDataCommon *common = item_data->GetCommonData(i);
-
-        if (common != nullptr && common->max_num <= have_num[i]) {
-            full[i] = 1;
-        }
-    }
-
-    used = user_data->GetUsedDataPtr(0);
-
-    for (i = 0; i < bag_max; i++, used++) {
-        menu_limmit_displayflag[i] = 0;
-
-        if (used->item_no > 0 && full[used->item_no] != 0) {
-            menu_limmit_displayflag[i] = 1;
-        }
-    }
-
-    chara = user_data->GetCharaDataPtr(USER_CHARA_MAX);
-
-    for (i = 0; i < 2; i++, chara++) {
-        for (j = 0; j < 3; j++) {
-            menu_chara_activeItem_limmit_check[i][j] = 0;
-
-            if (chara->active_item[j].item_no > 0 && full[chara->active_item[j].item_no] != 0) {
-                menu_chara_activeItem_limmit_check[i][j] = 1;
-            }
-        }
-    }
+    auto &user = *GetUserDataMan();
+    const auto counts = dc2::gameplay::CarriedCounts(user);
+    auto full = [&](int id) {
+        const auto it = counts.find(id);
+        if (it == counts.end()) return false;
+        const auto *common = GetCommonItemData(id);
+        return common && it->second >= common->max_num;
+    };
+    for (int i = 0; i < BagSlots; ++i)
+        menu_limmit_displayflag[i] = full(user.used_data[i].item_no);
+    for (int i = 0; i < USER_CHARA_ROBO; ++i)
+        for (int j = 0; j < 3; ++j)
+            menu_chara_activeItem_limmit_check[i][j] = full(user.chara_data[i].active_item[j].item_no);
 }
 
 /**
@@ -4775,19 +4509,11 @@ int CMenuItemInfo::CheckSoundLoad() {
 }
 
 CGameDataUsed *CMenuItemInfo::SearchNowPosItemExist() {
-    /**
-     *
-     * Ridepod equipment slots eligible for spectrum fusion.
-     *
-     */
-    static s8 tbl[2] = {2, 0};
-
-    int            cursor = MenuCommonInfo->cursor;
-    CHARA_DATA    *chara = MenuUserParam.chara[sub_view];
+    const int cursor = MenuCommonInfo->cursor;
     CGameDataUsed *item = nullptr;
 
     if (key_arg_no == ITEM_MENU_PANEL_BAG) {
-        item = &MenuUserParam.used_data[cursor];
+        item = BagPlace(cursor);
 
         if (menu_debug_flag != 0) {
             debug_item.Init();
@@ -4795,11 +4521,11 @@ CGameDataUsed *CMenuItemInfo::SearchNowPosItemExist() {
             item = &debug_item;
         }
     } else if (key_arg_no == ITEM_MENU_PANEL_ACTIVE_ITEMS) {
-        item = &chara->active_item[cursor];
+        item = EquipmentPlace(sub_view, MENU_MOVE_LIST_ACTIVE_ITEM, cursor);
     } else if (key_arg_no == ITEM_MENU_PANEL_EQUIPMENT) {
-        item = &chara->equip[cursor];
+        if (cursor < 2) item = EquipmentPlace(sub_view, MENU_MOVE_LIST_EQUIP, cursor);
     } else if (key_arg_no == ITEM_MENU_PANEL_RIDEPOD_PARTS) {
-        item = &MenuUserParam.robo->parts[tbl[cursor]];
+        if (cursor >= 0 && cursor < 2) item = EquipmentPlace(USER_CHARA_ROBO, MENU_MOVE_LIST_EQUIP, RidepodRows[cursor]);
     } else if (key_arg_no == ITEM_MENU_PANEL_WEAPON) {
         item = view_weapon;
     } else if (key_arg_no == ITEM_MENU_PANEL_FISHING_ROD) {
@@ -4817,6 +4543,7 @@ void CMenuItemInfo::IsCancelNoneLoadItem() {
     dc2::memory::CopyTrackedBytes(&swap, &MenuCommonInfo->have_swap, sizeof(swap));
     swap.flag = 0;
     CGameDataUsed *target = GetGameDataUsedForSWAPINFO(&swap);
+    if (!target) return;
     CGameDataUsed  previous_item;
     CGameDataUsed  carried_item;
     previous_item.CopyGameData(target);
@@ -4877,6 +4604,7 @@ int CMenuItemInfo::IsCancelLoadItem() {
         dc2::memory::CopyTrackedBytes(&swap, &MenuCommonInfo->have_swap, sizeof(swap));
         swap.flag = 0;
         CGameDataUsed *target = GetGameDataUsedForSWAPINFO(&swap);
+        if (!target) return 0;
         CGameDataUsed  previous_item;
         CGameDataUsed  carried_item;
         previous_item.CopyGameData(target);
@@ -4992,7 +4720,6 @@ int CMenuItemInfo::ReturnActiveCharaViewMode(int mode) {
     MenuCommonInfo->cursor = 0;
     key_arg_no = menuitem_initmenumode[active_character];
     view_mode = active_chara_view_mode;
-    MenuCommonInfo->key_arg = &item_menu_argtbl[key_arg_no];
     MenuLoadInfo.load_all = true;
     MenuLoadInfo.load_phase = 0;
     MenuLoadInfo.request_phase = -1;
@@ -5050,6 +4777,7 @@ void CMenuItemInfo::NextModeBuildUpInfo(CGameDataUsed *weapon) {
 }
 
 int CMenuItemInfo::EquipDirect(int chara, CGameDataUsed *item, int &slot) {
+    if (!item || chara < 0 || chara > USER_CHARA_ROBO) return 0;
     int            who = {};
     int            robo_slot4 = {};
     s16            item_no = item->item_no;
@@ -5057,7 +4785,6 @@ int CMenuItemInfo::EquipDirect(int chara, CGameDataUsed *item, int &slot) {
     int            robo_slot2 = {};
     int            data_type = GetItemDataType(item_no);
     CGameDataUsed *target = nullptr;
-    int            chara_no = chara;
 
     if (item->IsFishingRod() && !CheckFishCondition()) {
         return 0;
@@ -5110,31 +4837,12 @@ int CMenuItemInfo::EquipDirect(int chara, CGameDataUsed *item, int &slot) {
     }
 
     MENU_SWAPITEM_INFO swap{};
-    swap.Set(MENU_SWAP_TYPE_EQUIP, slot, chara_no, 0);
-
-    if (chara < 2) {
-        target = &MenuUserParam.chara[chara_no]->equip[slot];
-        swap.type = MENU_SWAP_TYPE_EQUIP;
-
-        if (robo_slot4 == true) {
-            target = &MenuUserParam.chara[0]->equip[CHARA_EQUIP_CLOTHES];
-            slot = 1;
-            swap.type = MENU_SWAP_TYPE_ROBO_PART;
-        }
-
-        if (robo_slot2 == true) {
-            target = &MenuUserParam.chara[0]->equip[CHARA_EQUIP_HEAD];
-            slot = 1;
-            swap.type = MENU_SWAP_TYPE_ROBO_PART;
-        }
-    } else if (chara == USER_CHARA_ROBO) {
-        if (IsEnableChangeRoboParts(&MenuCommonInfo->have_item) == true) {
-            target = &MenuUserParam.robo->parts[slot];
-            swap.type = MENU_SWAP_TYPE_ROBO_PART;
-        } else {
-            return 0;
-        }
-    }
+    // Clothing selected on the Ridepod page still belongs to Max.
+    target = EquipmentPlace(chara, MENU_MOVE_LIST_EQUIP, slot);
+    if (!target) return 0;
+    if (chara == USER_CHARA_ROBO && !IsEnableChangeRoboParts(&MenuCommonInfo->have_item)) return 0;
+    swap.Set(chara == USER_CHARA_ROBO ? MENU_SWAP_TYPE_ROBO_PART : MENU_SWAP_TYPE_EQUIP, slot, chara, 0);
+    if (robo_slot4 || robo_slot2) slot = 1;
 
     return MenuCommonInfo->MenuSwapItem(target, &swap, 1, true) != 0;
 }
@@ -5317,7 +5025,6 @@ int CMenuItemInfo::ItemCmdAfter(int cmd_ret, ITEMCMD_RET_PARA *ret) {
                     }
 
                     if (read) {
-                        MenuCommonInfo->key_arg = &item_menu_argtbl[key_arg_no];
                         ModelReadStart(view_mode, 1, 1);
                     }
 
@@ -5415,7 +5122,8 @@ int CMenuItemInfo::ItemCmdAfter(int cmd_ret, ITEMCMD_RET_PARA *ret) {
 
                         mes->put_centering = 1;
 
-                        if (static_cast<s8>(spectol.data.attach.spectol_type) == SPECTOL_TYPE_WEAPON_LOW) {
+                        lowLevelSpectrum = static_cast<s8>(spectol.data.attach.spectol_type) == SPECTOL_TYPE_WEAPON_LOW;
+                        if (lowLevelSpectrum) {
                             mes->MakeMsg(0xBF);
                             mes->SetAbsPos(5);
                         } else {
@@ -5488,7 +5196,6 @@ int CMenuItemInfo::ItemCmdAfter(int cmd_ret, ITEMCMD_RET_PARA *ret) {
                     view_chara = ask_para.item->item_no;
                     view_mode = MENU_ITEM_VIEW_WEAPON;
                     key_arg_no = ITEM_MENU_PANEL_WEAPON;
-                    MenuCommonInfo->key_arg = &item_menu_argtbl[key_arg_no];
                     ModelReadStart(view_mode, 1, 1);
                     CMenuItemInfoPt->NextModeBuildUpInfo(CMenuItemInfoPt->view_weapon);
                     break;
@@ -5588,7 +5295,6 @@ int CMenuItemInfo::ItemCmdAfter(int cmd_ret, ITEMCMD_RET_PARA *ret) {
                         SpectolInfoStay.CopyGameData(ask_para.item);
                         MenuCommonInfo->cursor = 0;
                         key_arg_no = ITEM_MENU_PANEL_FISHING_ROD_STATS;
-                        MenuCommonInfo->key_arg = &item_menu_argtbl[key_arg_no];
                         view_mode = MENU_ITEM_VIEW_FISHING_ROD;
                         ModelReadStart(view_mode, 1, 1);
                         ExeScript("FPMODEIN");
@@ -5675,8 +5381,9 @@ int CMenuItemInfo::ItemCmdAfter(int cmd_ret, ITEMCMD_RET_PARA *ret) {
                     load_stack->Alloc((file_size & 0xF) ? (file_size >> 4) + 1 : file_size >> 4);
                     step = 10;
                     mode = MENU_ASK_MODE_ITEM_COMMAND;
-                    int pos[2];
-                    MenuPosData->GetPosMenuItemOnItemBrd(pos, MenuCommonInfo->cursor, 0);
+                    int pos[2]{};
+                    if (menu_debug_flag) picker::Position(pos, MenuCommonInfo->cursor, picker::Anchor::Icon);
+                    else inventory_browser::RowPosition(pos, MenuCommonInfo->cursor, false);
                     InitFishBoiledEffect(pos, mgTexManager.GetTexture("menueff0", -1));
                     break;
                 }
@@ -5706,7 +5413,7 @@ int CMenuItemInfo::ItemCmdAfter(int cmd_ret, ITEMCMD_RET_PARA *ret) {
 
             break;
         case 3: {
-            int answer = MenuDCMsg[7]->YesNoCursor2(0);
+            const int answer = cmd_ret;
 
             if (answer == 1) {
                 ask_para.item->DeleteNum(1);
@@ -5805,6 +5512,13 @@ constexpr int kTreeColumnWidth = 139;
 constexpr int kTreeRowHeight = 36;
 
 struct BuildUpPlanner {
+    int source = 0;
+    std::vector<int> pin;
+    std::vector<Route> choices;
+    int choice = 0;
+    bool tracking = false;
+    bool compare = false;
+    bool write_failed = false;
     std::vector<Route> routes;
     TreeLayout tree;
     int target = 0;
@@ -5813,6 +5527,51 @@ struct BuildUpPlanner {
     int column = 0;
     int row = 0;
     bool show_tree = false;
+
+    std::filesystem::path PinPath() const {
+        return PathsSaveRoot() / std::format("weapon-plan-{}.txt", GameItemDataManage.GetDataType(source));
+    }
+
+    void Open(int item, int initial) {
+        source = item;
+        std::ifstream input(PinPath());
+        int id;
+        while (pin.size() < 128 && input >> id) pin.push_back(id);
+        if (!pin.empty() && std::ranges::find(pin, source) != pin.end()) {
+            const auto goal = std::ranges::find(routes, pin.back(), &Route::goal);
+            if (goal != routes.end()) initial = static_cast<int>(goal - routes.begin());
+        }
+        target = -1;
+        Select(initial);
+    }
+
+    bool Pinned() const {
+        return dc2::weapon_build_up::FollowsPin(pin, source, routes[target]);
+    }
+
+    void TogglePin() {
+        const auto path = PinPath();
+        std::error_code error;
+        if (Pinned()) {
+            std::filesystem::remove(path, error);
+            if (!error) pin.clear();
+        } else {
+            auto tmp = path;
+            tmp += ".tmp";
+            std::ofstream output(tmp);
+            output << source;
+            for (int id : routes[target].steps) output << ' ' << id;
+            output << '\n';
+            output.close();
+            if (output) std::filesystem::rename(tmp, path, error);
+            else error = std::make_error_code(std::errc::io_error);
+            if (!error) {
+                pin = routes[target].steps;
+                pin.insert(pin.begin(), source);
+            }
+        }
+        write_failed = bool(error);
+    }
 
     int LastColumn() const {
         return std::max(0, static_cast<int>(tree.column_counts.size()) - kTreeColumns);
@@ -5837,6 +5596,16 @@ struct BuildUpPlanner {
             return;
         }
         target = next;
+        choices = dc2::weapon_build_up::Alternatives(source, routes[target].goal, GetWeaponInfoData);
+        choice = 0;
+        for (int i = 0; i < static_cast<int>(choices.size()); ++i) {
+            if (choices[i].steps == routes[target].steps) choice = i;
+            if (dc2::weapon_build_up::FollowsPin(pin, source, choices[i])) {
+                choice = i;
+                break;
+            }
+        }
+        if (!choices.empty()) routes[target] = choices[choice];
         stage = 0;
         first_visible = std::clamp(first_visible, std::max(0, target - plan_layout::visible_targets + 1), target);
         if (show_tree) {
@@ -5870,6 +5639,8 @@ void MenuSelectWeaponPlanTargetRow(int visible_row) {
 bool MenuWeaponPlanShowsTree() {
     return weapon_plan.show_tree;
 }
+
+bool MenuWeaponPlanTracking() { return weapon_plan.tracking; }
 
 void MenuSelectWeaponPlanTreeNode(float x, float y) {
     for (const auto &node : weapon_plan.tree.nodes) {
@@ -6008,7 +5779,7 @@ int CMenuItemInfo::IsAskExtend(int select_key, int push_button) {
                                 break;
                             }
                             weapon_plan.tree = dc2::weapon_build_up::BuildTree(info->weapon->item_no, weapon_plan.routes);
-                            weapon_plan.Select(select);
+                            weapon_plan.Open(info->weapon->item_no, select);
                             if (MenuCommonInfo->cursor_form != nullptr) {
                                 MenuCommonInfo->cursor_form->draw_flag = false;
                             }
@@ -6049,6 +5820,37 @@ int CMenuItemInfo::IsAskExtend(int select_key, int push_button) {
                     break;
                 }
                 case MENU_BUILD_UP_PLAN: {
+                    if (weapon_plan.tracking) {
+                        auto &p = weapon_plan;
+                        if (push_button == MENU_PUSH_BUTTON_CANCEL || push_button == MENU_PUSH_BUTTON_SQUARE) {
+                            p.tracking = false;
+                            MenuSePlay(SYSTEM_SE_CANCEL);
+                        } else if (push_button == MENU_PUSH_BUTTON_DECIDE) {
+                            p.TogglePin();
+                            MenuSePlay(p.write_failed ? SYSTEM_SE_CANCEL : SYSTEM_SE_DECIDE);
+                        } else if (push_button == MENU_PUSH_BUTTON_TRIANGLE && p.choices.size() > 1) {
+                            p.compare = !p.compare;
+                            MenuSePlay(SYSTEM_SE_DECIDE);
+                        } else {
+                            const int move = int(bool(select_key & MENU_SELECT_KEY_RIGHT)) -
+                                             int(bool(select_key & MENU_SELECT_KEY_LEFT));
+                            const int index = std::clamp(p.choice + move, 0, int(p.choices.size()) - 1);
+                            if (index != p.choice) {
+                                p.choice = index;
+                                p.routes[p.target] = p.choices[index];
+                                p.stage = 0;
+                                MenuSePlay(SYSTEM_SE_CURSOR);
+                            }
+                        }
+                        break;
+                    }
+                    if (push_button == MENU_PUSH_BUTTON_DECIDE && !weapon_plan.show_tree && !weapon_plan.choices.empty()) {
+                        weapon_plan.tracking = true;
+                        weapon_plan.compare = weapon_plan.choices.size() > 1;
+                        weapon_plan.write_failed = false;
+                        MenuSePlay(SYSTEM_SE_DECIDE);
+                        break;
+                    }
                     if (push_button == MENU_PUSH_BUTTON_CANCEL || push_button == MENU_PUSH_BUTTON_SQUARE) {
                         weapon_plan = {};
                         step = MENU_BUILD_UP_SELECT;
@@ -6090,7 +5892,7 @@ int CMenuItemInfo::IsAskExtend(int select_key, int push_button) {
                     break;
                 }
                 case MENU_BUILD_UP_CONFIRM: {
-                    int choice = message->YesNoCursor();
+                    int choice = inventory_browser::Answer(*this, ask_para.mes_no);
 
                     switch (push_button) {
                         case MENU_PUSH_BUTTON_DECIDE:
@@ -6263,61 +6065,47 @@ int CMenuItemInfo::IsAskExtend(int select_key, int push_button) {
 }
 
 void MenuMoveItemPos(int *row, int *pos, int phase) {
-    /**
-     *
-     * Forms displaying the two characters and the ridepod during item movement.
-     *
-     */
-    static char *tbl[3] = {"form_view00", "form_view01", "form_view2"};
-
-    /**
-     *
-     * Part-name formats for item movement slots.
-     *
-     */
-    static char *plist[3] = {"item%d", "wep%d", "esa0"};
-
-    char part_name[0x20];
-
-    if (phase == 0) {
-        int kind = row[0];
-
-        if (kind == MENU_MOVE_PLACE_CHARA) {
-            if (row[2] == MENU_MOVE_LIST_ACTIVE_ITEM || row[2] == MENU_MOVE_LIST_EQUIP || row[2] == MENU_MOVE_LIST_BAIT) {
-                std::snprintf(part_name, sizeof(part_name), plist[row[2]], row[3]);
-            } else {
-                dc2::text::Copy(part_name, dc2::text::View("chara"));
-            }
-
-            (MenuPosData->GetFormInfo(tbl[row[1]]))
-                ->GetPutPosXY(part_name, pos[0], pos[1]);
-        } else if (kind == MENU_MOVE_PLACE_BAG) {
-            MenuPosData->GetPosMenuItemOnItemBrd(pos, row[3], 0);
-        } else if (kind == MENU_MOVE_PLACE_CURSOR) {
-            MenuCommonInfo->GetItemPos(pos);
-        } else if (kind == MENU_MOVE_PLACE_OVERFLOW) {
-            (MenuPosData->GetFormInfo(OverFlowFormName))
-                ->GetPutPosXY(local_over_flow_baseposname[row[3]], pos[0], pos[1]);
-        } else if (kind == MENU_MOVE_PLACE_BAIT) {
-            (MenuPosData->GetFormInfo(tbl[0]))
-                ->GetPutPosXY("esa0", pos[0], pos[1]);
+    pos[0] = pos[1] = 0;
+    if (row[0] == MENU_MOVE_PLACE_CHARA) {
+        if (!EquipmentPlace(row[1], row[2], row[3])) return;
+        int index = row[3];
+        int panel = row[2] == MENU_MOVE_LIST_ACTIVE_ITEM ? ITEM_MENU_PANEL_ACTIVE_ITEMS : ITEM_MENU_PANEL_EQUIPMENT;
+        if (row[1] == USER_CHARA_ROBO) {
+            panel = ITEM_MENU_PANEL_RIDEPOD_PARTS;
+            index = int(std::ranges::find(RidepodRows, index) - RidepodRows);
+        } else if (panel == ITEM_MENU_PANEL_EQUIPMENT && index >= 2) {
+            // Clothes have a model preview but no weapon socket.
+            if (auto *form = MenuPosData->GetFormInfo(row[1] ? "form_view01" : "form_view00"))
+                form->GetPutPosXY("chara", pos[0], pos[1]);
+            return;
         }
+        const auto icon = inventory_browser::SlotIcon(panel, index);
+        pos[0] = icon.x;
+        pos[1] = icon.y;
+        return;
     }
-
-    if (phase == 1) {
-        int kind = row[0];
-
+    if (phase == 0 || phase == 1) {
+        const int kind = row[0];
         if (kind == MENU_MOVE_PLACE_BAG) {
-            MenuPosData->GetPosMenuItemOnItemBrd(pos, row[3], 0);
+            if (menu_debug_flag || MenuCommonInfo->now_mode != MENU_MODE_ITEM)
+                picker::Position(pos, row[3], picker::Anchor::Icon);
+            else inventory_browser::RowPosition(pos, row[3], false);
         } else if (kind == MENU_MOVE_PLACE_CURSOR) {
             MenuCommonInfo->GetItemPos(pos);
+        } else if (phase == 0 && kind == MENU_MOVE_PLACE_OVERFLOW && row[3] >= 0 &&
+                   std::cmp_less(row[3], std::size(local_over_flow_baseposname))) {
+            if (auto *form = MenuPosData->GetFormInfo(OverFlowFormName))
+                form->GetPutPosXY(local_over_flow_baseposname[row[3]], pos[0], pos[1]);
+        } else if (phase == 0 && kind == MENU_MOVE_PLACE_BAIT) {
+            if (auto *form = MenuPosData->GetFormInfo("form_view00"))
+                form->GetPutPosXY("esa0", pos[0], pos[1]);
         }
     }
 }
 
 void CommonSetMoveItemClass(int (*table)[4]) {
-    int                 goal[2];
-    int                 start[2];
+    int                 goal[2]{};
+    int                 start[2]{};
     int                 clear_source = false;
     CGameDataUsed      *items[2] = {nullptr, nullptr};
     MENU_ITEM_MOVE_INFO info[2];
@@ -6334,18 +6122,9 @@ void CommonSetMoveItemClass(int (*table)[4]) {
         int *slot = table[i];
 
         if (move->from[0] == MENU_MOVE_PLACE_CHARA) {
-            if (move->from[1] < 2) {
-                if (move->from[2] == MENU_MOVE_LIST_ACTIVE_ITEM) {
-                    items[i] = &MenuUserParam.chara[slot[1]]->active_item[slot[3]];
-                } else if (move->from[2] == MENU_MOVE_LIST_EQUIP) {
-                    items[i] = &MenuUserParam.chara[move->from[1]]->equip[move->from[3]];
-                }
-            } else {
-                move->from[2] = MENU_MOVE_LIST_EQUIP;
-                items[i] = &MenuUserParam.robo->parts[slot[3]];
-            }
+            items[i] = EquipmentPlace(slot[1], slot[2], slot[3]);
         } else if (move->from[0] == MENU_MOVE_PLACE_BAG) {
-            items[i] = &MenuUserParam.used_data[slot[3]];
+            items[i] = BagPlace(slot[3]);
             clear_source = true;
         } else if (move->from[0] == MENU_MOVE_PLACE_CURSOR) {
             clear_source = true;
@@ -6361,6 +6140,7 @@ void CommonSetMoveItemClass(int (*table)[4]) {
         }
     }
 
+    if (!items[0] || !items[1]) return;
     MenuMoveItemPos(table[0], start, 0);
     MenuMoveItemPos(table[1], goal, 0);
     info[0].dest = items[1];
@@ -6539,13 +6319,11 @@ void CMenuItemInfo::ExitEnd() {
     }
 
     MenuSystemDataPtr->item_board_select = MenuItem_ItemBoardTopSelect;
-    MenuSystemDataPtr->item_board_top = MenuItem_ItemBoardTopLine;
+    MenuSystemDataPtr->item_board_top = 0;
     MenuSystemDataPtr->unk_6 = 0;
     MenuSystemDataPtr->unk_4 = 0;
     MenuSystemDataPtr->item_key_arg_no = key_arg_no;
-    const int max_cursor = MenuCommonInfo->key_arg != nullptr
-                               ? std::max(-1, static_cast<int>(MenuCommonInfo->key_arg->max) - 1)
-                               : -1;
+    const int max_cursor = inventory_browser::PanelCount(key_arg_no) - 1;
     MenuSystemDataPtr->item_cursor = static_cast<s16>(std::clamp(MenuCommonInfo->cursor, -1, max_cursor));
     CopyActiveItemAndWeapon(MenuArg.active_chara_no, -1);
     ExeScript("EXITEND");
@@ -6568,25 +6346,15 @@ void CMenuItemInfo::AttachFormInfo() {
 
     for (i = 0; i < 2; i++) {
         CMenuPosDataForm *form = view_form[i];
-        wep_parts[i][4] = form->GetPartInfo("wepfrm0");
-        wep_parts[i][5] = form->GetPartInfo("whp00");
-        wep_parts[i][6] = form->GetPartInfo("slu1");
-        wep_parts[i][7] = form->GetPartInfo("whp01");
-        wep_parts[i][8] = form->GetPartInfo("wep0");
-        wep_parts[i][9] = form->GetPartInfo("batu0");
-        wep_parts[i][10] = form->GetPartInfo("wepfrm1");
-        wep_parts[i][11] = form->GetPartInfo("whp10");
-        wep_parts[i][12] = form->GetPartInfo("slu2");
-        wep_parts[i][13] = form->GetPartInfo("whp11");
-        wep_parts[i][14] = form->GetPartInfo("wep1");
-        wep_parts[i][15] = form->GetPartInfo("batu1");
         hp_bar[i] = form->GetPartInfo("hp_bar");
-        item_parts[i][0] = form->GetPartInfo(local_over_flow_baseposname[0]);
-        item_parts[i][1] = form->GetPartInfo(local_over_flow_baseposname[1]);
-        item_parts[i][2] = form->GetPartInfo(local_over_flow_baseposname[2]);
-        item_num[i][0] = form->GetPartInfo("item0num");
-        item_num[i][1] = form->GetPartInfo("item1num");
-        item_num[i][2] = form->GetPartInfo("item2num");
+        if (!menu_debug_flag) {
+            // Yoga owns these sockets. Keep only the authored frame, HP and bait artwork.
+            for (const char *name : {"itemfrm","item0","item1","item2","item0num","item1num","item2num",
+                    "wepfrm0","wepfrm1","wep0","wep1","whp00","whp01","whp10","whp11","slu1","slu2",
+                    "batu0","batu1","abs0","abs1","whp0","whp1"}) {
+                if (auto *part = form->GetPartInfo(const_cast<char *>(name))) part->draw_flag = false;
+            }
+        }
     }
 
     for (i = 0; i < 10; i++) {
@@ -6602,19 +6370,7 @@ void CMenuItemInfo::AttachFormInfo() {
 
     CMenuPosDataForm *robo_form = view_form[3];
     voice_part = robo_form->GetPartInfo("VOICE");
-    robo_parts[0] = robo_form->GetPartInfo("wepfrm");
-    robo_parts[1] = robo_form->GetPartInfo("whp00");
-    robo_parts[2] = robo_form->GetPartInfo("slu1");
-    robo_parts[3] = robo_form->GetPartInfo("whp01");
-    robo_parts[4] = robo_form->GetPartInfo("wep0");
-    robo_parts[5] = robo_form->GetPartInfo("batu0");
     item_board_form = MenuPosData->GetFormInfo("itembrd");
-    item_board_icon = nullptr;
-
-    if (item_board_form != nullptr) {
-        item_board_icon = item_board_form->GetPartInfo("icon");
-    }
-
     money_form = MenuPosData->GetFormInfo("moneybrd");
     fill_form = MenuPosData->GetFormInfo("mainform_filldmy");
     chara_poly_form[0] = MenuPosData->GetFormInfo("poly_chr0");
@@ -6705,7 +6461,10 @@ void CMenuItemInfo::CalcTex() {
                                           MENU_ITEM_VIEW_ROBO, MENU_ITEM_VIEW_MONSTER, MENU_ITEM_VIEW_FISHING_ROD};
 
     int slot = {};
-    Func_MenuItemBrdPosStep(MenuItem_ItemBoardTopLine);
+    if (menu_debug_flag) {
+        int slot = MenuCommonInfo->cursor, first = MenuCommonInfo->top_line;
+        picker::Bind(slot, first, MenuItemBoardTotalNum, picker::Page::Bag, key_arg_no == ITEM_MENU_PANEL_BAG);
+    }
     int cursor = MenuCommonInfo->cursor;
     /**
      *
@@ -6820,7 +6579,8 @@ void CMenuItemInfo::CalcTex() {
 
     CActionChara *chara = MenuActionChara[0];
     menu_camera_reference_id = reference_id;
-    menu_camera_reference_no = reference_no;
+    menu_camera_reference_no = !menu_debug_flag && (view_mode == MENU_ITEM_VIEW_MAX || view_mode == MENU_ITEM_VIEW_MONICA)
+                                   ? -1 : reference_no;
 
     if (chara != nullptr) {
         chara_poly_form[0]->ambient[0] = 64.0f;
@@ -6881,19 +6641,21 @@ void CMenuItemInfo::CalcTex() {
         chara_view = true;
     }
 
-    int effect_pos[2];
+    int effect_pos[2]{};
 
     if (mode == MENU_ASK_MODE_FUSION && step > 0) {
         if (step == 1) {
             fusing = true;
         }
 
-        MenuPosData->GetPosMenuItemOnItemBrd(effect_pos, trans_spectol_pos, 0);
+        if (menu_debug_flag) picker::Position(effect_pos, trans_spectol_pos, picker::Anchor::Icon);
+        else inventory_browser::RowPosition(effect_pos, trans_spectol_pos, false);
 
         if (key_arg_no == ITEM_MENU_PANEL_BAG) {
             MenuEffect[0]->base_info[0] = effect_pos[0];
             MenuEffect[0]->base_info[1] = effect_pos[1];
-        } else if ((spectol_view != 0 || chara_view != 0) && SpectolFusionTargetChara != nullptr &&
+        } else if ((spectol_view || (chara_view && sub_view >= 0 && sub_view < 2)) &&
+                   MenuActionChara[0] && SpectolFusionTargetChara == MenuActionChara[0] &&
                    chara_poly_form[0] != nullptr && chara_poly_form[0]->draw_flag != 0) {
             mgCFrame *frame = nullptr;
 
@@ -6906,11 +6668,31 @@ void CMenuItemInfo::CalcTex() {
                     focusnametbl[sub_view * 4 + SpectolFusion_LeftOrRight]);
             }
 
-            sceVu0IVECTOR screen_pos;
-            Trans3DPosTo2DPos(&MenuDrawEnv->camera, frame, screen_pos);
-            const auto model = menuworld::ItemModelOffset();
-            effect_pos[0] = (screen_pos[0] >> 4) + model.x;
-            effect_pos[1] = (screen_pos[1] >> 4) + model.y;
+            if (!frame) frame = MenuActionChara[0]->GetFrame();
+            if (frame) {
+                // A hand is a child bone. Project its animated world origin, not its local translation.
+                sceVu0FMATRIX view;
+                sceVu0FVECTOR camera, point;
+                MenuDrawEnv->camera.GetCameraMatrix(view);
+                MenuDrawEnv->camera.GetPos(camera);
+                mgSetViewMatrix(view, camera);
+                frame->GetWorldPosition0(point);
+                sceVu0IVECTOR screen_pos{};
+                mgTransWorldScreen(screen_pos, point);
+                const auto model = menuworld::ItemModelOffset();
+                float x = screen_pos[0] / 16.f, y = screen_pos[1] / 16.f;
+                if (mgPortRendererReady()) {
+                    const gfx::UiAnchorScope layer({.layer = gfx::UiLayer::Menu});
+                    const auto scene = gfx::GetLogicalMapping(gfx::kMainTarget);
+                    const auto ui = gfx::GetUiMapping(gfx::kMainTarget);
+                    if (ui.scale_x > 0 && ui.scale_y > 0) {
+                        x = (x * scene.scale_x + scene.offset_x - ui.offset_x) / ui.scale_x;
+                        y = (y * scene.scale_y + scene.offset_y - ui.offset_y) / ui.scale_y;
+                    }
+                }
+                effect_pos[0] = std::lround(x) + model.x;
+                effect_pos[1] = std::lround(y) + model.y;
+            }
             MenuEffect[0]->base_info[0] = effect_pos[0];
             MenuEffect[0]->base_info[1] = effect_pos[1];
         }
@@ -6920,10 +6702,12 @@ void CMenuItemInfo::CalcTex() {
     }
 
     if (mode == MENU_ASK_MODE_SPECTOL && step > 0) {
-        MenuPosData->GetPosMenuItemBrdForEffect(effect_pos, ask_para.arg0, 0);
+        if (menu_debug_flag) picker::Position(effect_pos, ask_para.arg0, picker::Anchor::Effect);
+        else inventory_browser::RowPosition(effect_pos, ask_para.arg0, true);
         MenuEffect[0]->base_info[0] = effect_pos[0];
         MenuEffect[0]->base_info[1] = effect_pos[1];
-        MenuPosData->GetPosMenuItemBrdForEffect(effect_pos, trans_spectol_pos, 0);
+        if (menu_debug_flag) picker::Position(effect_pos, trans_spectol_pos, picker::Anchor::Effect);
+        else inventory_browser::RowPosition(effect_pos, trans_spectol_pos, true);
         MenuEffect[0]->base_info[4] = effect_pos[0];
         MenuEffect[0]->base_info[5] = effect_pos[1];
     }
@@ -7066,25 +6850,18 @@ void CMenuItemInfo::CalcTex() {
         info_mes->MakeMsg(mes_no);
     }
 
-    CGameDataUsed *held = &MenuCommonInfo->have_item;
-
-    if (held->item_no > 0) {
-        Func_MenuItemBrdPrepare2(item_board_icon, MenuUserParam.used_data, held);
-    } else {
-        CheckItemBoardFunc_MenuIconDrawPrepare(MenuUserDataManPtr, item_board_icon);
-    }
-
     NowGiftBoxPtr = SearchNowPosItemExist();
 
     if (GiftBoxViewForm != nullptr) {
-        int gift_pos[2];
+        int gift_pos[2]{};
 
         if (key_arg_no == ITEM_MENU_PANEL_BAG) {
-            MenuPosData->GetPosMenuItemOnItemBrd(gift_pos, cursor, 0);
+            if (menu_debug_flag) picker::Position(gift_pos, cursor, picker::Anchor::Icon);
+            else inventory_browser::RowPosition(gift_pos, cursor, false);
         } else if (key_arg_no == ITEM_MENU_PANEL_ACTIVE_ITEMS) {
-            char part_name[32];
-            std::snprintf(part_name, sizeof(part_name), "c_i%d", MenuCommonInfo->cursor);
-            view_form[sub_view]->GetPutPosXY(part_name, gift_pos[0], gift_pos[1]);
+            const auto icon = inventory_browser::SlotIcon(ITEM_MENU_PANEL_ACTIVE_ITEMS, std::clamp<int>(cursor, 0, 2));
+            gift_pos[0] = icon.x;
+            gift_pos[1] = icon.y;
         }
 
         CMenuPosDataForm *gift_form = GiftBoxViewForm;
@@ -7138,7 +6915,11 @@ void CMenuItemInfo::CalcCursorPosition() {
         {66, 66}
     };
 
-    if (mode == MENU_ASK_MODE_CLOSE) {
+    const bool native = !menu_debug_flag && (key_arg_no == ITEM_MENU_PANEL_BAG ||
+        key_arg_no == ITEM_MENU_PANEL_ACTIVE_ITEMS || key_arg_no == ITEM_MENU_PANEL_EQUIPMENT ||
+        key_arg_no == ITEM_MENU_PANEL_RIDEPOD_PARTS);
+    if (mode == MENU_ASK_MODE_CLOSE || native || key_arg_no < 0 || key_arg_no >= ITEM_MENU_PANEL_NUM ||
+        sub_view < 0 || sub_view >= 2) {
         MenuCommonInfo->SetWakuType(-1);
         return;
     }
@@ -7151,29 +6932,21 @@ void CMenuItemInfo::CalcCursorPosition() {
     cursor = MenuCommonInfo->cursor;
     int waku_no = arg_no;
 
-    if (arg_no != ITEM_MENU_PANEL_NUM) {
-        if (arg_no < 0) {
-            key_arg_no = ITEM_MENU_PANEL_ACTIVE_ITEMS;
-        }
-
-        CMenuPosDataForm *forms[ITEM_MENU_PANEL_NUM] = {view_form[sub_view], view_form[sub_view], item_board_form, view_form[sub_view], view_form[2], view_form[2],
-                                                        view_form[3], view_form[3], view_form[4], view_form[5], view_form[5], view_form[sub_view]};
-        form = view_form[sub_view];
-
-        if (key_arg_no == ITEM_MENU_PANEL_ACTIVE_ITEMS || key_arg_no == ITEM_MENU_PANEL_EQUIPMENT) {
-            form = view_form[sub_view];
-        } else {
-            form = forms[key_arg_no];
-        }
+    CMenuPosDataForm *forms[ITEM_MENU_PANEL_NUM] = {view_form[sub_view], view_form[sub_view], item_board_form,
+        view_form[sub_view], view_form[2], view_form[2], view_form[3], view_form[3], view_form[4],
+        view_form[5], view_form[5], view_form[sub_view]};
+    form = forms[arg_no];
+    if (!form || ((arg_no == ITEM_MENU_PANEL_WEAPON_STATS || arg_no == ITEM_MENU_PANEL_FISHING_ROD_STATS) &&
+                  (cursor < 0 || cursor >= 10))) {
+        MenuCommonInfo->SetWakuType(-1);
+        return;
     }
 
     form->GetPutPosXY(nullptr, pos[0], pos[1]);
     int msg_pos[2];
 
     if (arg_no == ITEM_MENU_PANEL_BAG) {
-        MenuPosData->GetPosMenuItemOnItemBrd(pos, cursor, 1);
-        pos[0] -= 8;
-        pos[1] -= 10;
+        picker::Position(pos, cursor, picker::Anchor::Cursor);
         msg_pos[0] = pos[0];
         msg_pos[1] = pos[1];
     } else {
@@ -7221,13 +6994,14 @@ void CMenuItemInfo::CalcCursorPosition() {
 
     if (mode == MENU_ASK_MODE_NONE) {
         for (int i = 0; i < 10; i++) {
+            if (!BuildUpFormInfoIndex[i]) continue;
             BuildUpFormInfoIndex[i]->rgba[0] = 0x80;
             BuildUpFormInfoIndex[i]->rgba[1] = 0x80;
             BuildUpFormInfoIndex[i]->rgba[2] = 0x80;
         }
     }
 
-    if (arg_no == ITEM_MENU_PANEL_WEAPON_STATS) {
+    if (arg_no == ITEM_MENU_PANEL_WEAPON_STATS && BuildUpFormInfoIndex[cursor]) {
         BuildUpFormInfoIndex[cursor]->rgba[0] = 0xA4;
         BuildUpFormInfoIndex[cursor]->rgba[1] = 0xA4;
         BuildUpFormInfoIndex[cursor]->rgba[2] = 0xA4;
@@ -7246,7 +7020,7 @@ void CMenuItemInfo::CalcCursorPosition() {
     MenuItemCommandDir = -1;
 
     if (mode == MENU_ASK_MODE_ITEM_COMMAND) {
-        SetItemCmdMsgPos(msg_pos);
+        if (!inventory_browser::CommandsActive(*this)) SetItemCmdMsgPos(msg_pos);
     }
 
     int cursor_offset[2] = {0, 0};
@@ -7254,11 +7028,6 @@ void CMenuItemInfo::CalcCursorPosition() {
     if (arg_no < ITEM_MENU_PANEL_NUM) {
         std::snprintf(name, sizeof(name), "cur_off%d", arg_no);
         MenuPosData->GetEtcTblValue(name, cursor_offset[0], cursor_offset[1]);
-    }
-
-    if (arg_no == ITEM_MENU_PANEL_RIDEPOD_PARTS && cursor == 1 && mode == MENU_ASK_MODE_NONE && robo_parts[4]) {
-        // The ring stays on the arm. Move the hand below its WHP line by half an icon.
-        cursor_offset[1] += static_cast<int>(robo_parts[4]->h / 2);
     }
 
     MenuCommonInfo->MenuPosStep(pos, cursor_offset);
@@ -7280,64 +7049,18 @@ void CMenuItemInfo::CalcCursorPosition() {
     }
 }
 
-void CBaseMenuClass::EffectDrawCheck(CMenuPosDataForm *form) {
-    MENUFORMPARTS_TYPE *part = &form->parts[trans_spectol_pos];
-    int                 effect_type = MenuEffect[0]->type;
-
-    if (mode == MENU_ASK_MODE_SPECTOL && step == 1) {
-        if (part != nullptr) {
-            switch (effect_type) {
-                case MENU_EFFECT_TYPE_SPECTOL_FLASH:
-                    trans_spectol_posold = ask_para.arg0;
-                    trans_spectol_rgb = static_cast<int>(128.0f + 96.0f * sinf(0.05235988f * trans_spectol_cnt));
-                    trans_spectol_cnt += 1.0f;
-                    part->rgba[3] = static_cast<s8>(trans_spectol_rgb);
-                    break;
-                case MENU_EFFECT_TYPE_SPECTOL_BREAK:
-                    part->draw_flag = false;
-                    part = &form->parts[trans_spectol_posold];
-                    part->rgba[3] = 0x80;
-                    break;
-                case MENU_EFFECT_TYPE_SPECTOL_GATHER:
-                    part->draw_flag = false;
-
-                    if (spegetflag != 0) {
-                        part->draw_flag = true;
-                    }
-
-                    break;
-            }
-        }
+void CBaseMenuClass::EffectDrawCheck(CMenuPosDataForm *) {
+    // The list paints the live row. Effect clocks must also run for equipped
+    // targets and filtered items that have no corresponding visible row.
+    if (!MenuEffect[0]) return;
+    const int effect = MenuEffect[0]->type;
+    if (mode == MENU_ASK_MODE_SPECTOL && step == 1 && effect == MENU_EFFECT_TYPE_SPECTOL_FLASH) {
+        trans_spectol_rgb = static_cast<int>(128.0f + 96.0f * sinf(0.05235988f * trans_spectol_cnt));
+        trans_spectol_cnt += 1.0f;
     } else if (mode == MENU_ASK_MODE_FUSION) {
-        if (effect_type == MENU_EFFECT_TYPE_FUSION_SWIRL) {
-            switch (step) {
-                case 1:
-                    trans_spectol_posold = trans_spectol_pos;
-                    part->rgba[0] = fusion_ambient[0];
-                    part->rgba[1] = fusion_ambient[1];
-                    part->rgba[2] = fusion_ambient[2];
-                    part->rgba[3] = fusion_ambient[3];
-                    trans_spectol_cnt += 1.0f;
-                    break;
-                case 2: {
-                    MENUFORMPARTS_TYPE *old_part = &form->parts[trans_spectol_posold];
-
-                    if (old_part != nullptr) {
-                        old_part->rgba[0] = 0x80;
-                        old_part->rgba[1] = 0x80;
-                        old_part->rgba[2] = 0x80;
-                        int full_alpha = 0x80;
-                        old_part->rgba[3] = full_alpha;
-                    }
-
-                    break;
-                }
-            }
-        }
-
-        if (MenuEffect[1]->run != 0 && MenuEffect[1]->info != nullptr) {
+        if (effect == MENU_EFFECT_TYPE_FUSION_SWIRL && step == 1) trans_spectol_cnt += 1.0f;
+        if (MenuEffect[1] && MenuEffect[1]->run && MenuEffect[1]->info)
             MenuEffect[1]->info->alpha = fusion_ambient[3] / 3.0f;
-        }
     }
 }
 
@@ -7463,13 +7186,9 @@ static void MenuItemDebugKey() {
 
                         if (CheckTrushMenu()) {
                             MenuItemBoardTotalNum = GetNowBagMax(ITEM_BOARD_ALL);
-                            MenuItem_ItemBoardTopLine = MenuItemBoardTotalNum / MENU_ITEM_BOARD_COLUMNS - MENU_ITEM_BOARD_ROWS;
                             MenuItem_ItemBoardTopSelect = GetNowBagMax(ITEM_BOARD_MAIN);
                         }
 
-                        item_menu_argtbl[ITEM_MENU_PANEL_BAG].max = MenuItemBoardTotalNum;
-                        MenuItemBoardTotalLine = MenuItemBoardTotalNum / MENU_ITEM_BOARD_COLUMNS;
-                        item_menu_argtbl[ITEM_MENU_PANEL_BAG].rows = MenuItemBoardTotalLine;
                         CheckEnableHaveItemNum();
                     }
                 } else if (buttons & MENU_PUSH_BUTTON_L3) {
@@ -8460,7 +8179,7 @@ int CMenuItemInfo::PushKey(int pad, int trigger) {
             command = MENU_ITEM_KEY_ACTION_NONE;
             target = nullptr;
             area = -1;
-            chara = MenuUserParam.chara[this->sub_view];
+            chara = sub_view >= 0 && sub_view < 2 ? MenuUserParam.chara[sub_view] : nullptr;
             item_type = ConvertUsedItemType(GetItemDataType(held_item_no));
             fusion_target = 0;
 
@@ -8476,6 +8195,7 @@ int CMenuItemInfo::PushKey(int pad, int trigger) {
 
             switch (this->key_arg_no) {
                 case ITEM_MENU_PANEL_ACTIVE_ITEMS:
+                    if (!chara || cursor < 0 || cursor >= 3) return 0;
                     target = &chara->active_item[cursor];
                     swap.Set(MENU_SWAP_TYPE_ACTIVE_ITEM, cursor, this->sub_view, 0);
                     area = MENU_SWAP_TYPE_ACTIVE_ITEM;
@@ -8503,8 +8223,9 @@ int CMenuItemInfo::PushKey(int pad, int trigger) {
                     break;
                 case ITEM_MENU_PANEL_EQUIPMENT:
                     fusion_target = 1;
+                    if (!chara || cursor < 0 || cursor >= 2) return 0;
                     target = &chara->equip[cursor];
-                    swap.Set(fusion_target, cursor, this->sub_view, 0);
+                    swap.Set(MENU_SWAP_TYPE_EQUIP, cursor, this->sub_view, 0);
                     area = MENU_SWAP_TYPE_EQUIP;
 
                     switch (trigger) {
@@ -8528,7 +8249,8 @@ int CMenuItemInfo::PushKey(int pad, int trigger) {
                     break;
                 case ITEM_MENU_PANEL_BAG:
                     fusion_target = 1;
-                    target = &MenuUserParam.used_data[cursor];
+                    target = BagPlace(cursor);
+                    if (!target && trigger != MENU_PUSH_BUTTON_CANCEL) return 0;
                     swap.Set(MENU_SWAP_TYPE_ITEM_BOARD, cursor, -1, 0);
                     area = MENU_SWAP_TYPE_ITEM_BOARD;
 
@@ -8573,6 +8295,7 @@ int CMenuItemInfo::PushKey(int pad, int trigger) {
                 case ITEM_MENU_PANEL_FISHING_ROD:
                     fusion_target = 1;
                     target = this->view_weapon;
+                    if (!target && trigger != MENU_PUSH_BUTTON_CANCEL) return 0;
                     swap.Set(MENU_SWAP_TYPE_VIEW_WEAPON, -1, -1, 0);
                     area = MENU_SWAP_TYPE_VIEW_WEAPON;
 
@@ -8634,7 +8357,8 @@ int CMenuItemInfo::PushKey(int pad, int trigger) {
 
                     break;
                 case ITEM_MENU_PANEL_RIDEPOD_PARTS: {
-                    s8 robo_slot = MenuRoboEquipTable[cursor];
+                    if (!MenuUserParam.robo || cursor < 0 || cursor >= 2) return 0;
+                    s8 robo_slot = RidepodRows[cursor];
                     target = &MenuUserParam.robo->parts[robo_slot];
                     swap.Set(MENU_SWAP_TYPE_ROBO_PART, robo_slot, USER_CHARA_ROBO, 0);
                     area = MENU_SWAP_TYPE_ROBO_PART;
@@ -8674,6 +8398,7 @@ int CMenuItemInfo::PushKey(int pad, int trigger) {
                     break;
                 case ITEM_MENU_PANEL_FISHING_BAIT:
                     target = GetUserDataMan()->GetActiveEsa();
+                    if (!target && trigger != MENU_PUSH_BUTTON_CANCEL) return 0;
                     swap.Set(MENU_SWAP_TYPE_ACTIVE_ESA, cursor, this->sub_view, 0);
                     area = MENU_SWAP_TYPE_ACTIVE_ESA;
 
@@ -8761,7 +8486,7 @@ int CMenuItemInfo::PushKey(int pad, int trigger) {
                                         case MENU_SWAP_TYPE_ROBO_PART:
                                             this->CheckLoadInfo(USER_CHARA_ROBO);
                                             MenuLoadInfo.request_phase = ConvertCharaLoadDataPhase(
-                                                2, MenuRoboEquipTable[cursor]);
+                                                2, RidepodRows[cursor]);
                                             MenuLoadInfo.load_all = false;
                                             this->ModelReadStart(this->view_mode, 1, 1);
                                             break;
@@ -9189,7 +8914,7 @@ int CMenuItemInfo::PushKey(int pad, int trigger) {
                     break;
                 }
                 case MENU_ROD_POINTS_STEP_CONFIRM_SAVE: {
-                    int answer = MenuDCMsg[7]->YesNoCursor2(0);
+                    int answer = trigger == MENU_PUSH_BUTTON_DECIDE && inventory_browser::Answer(*this, 7) == 0 ? 1 : 2;
 
                     if (answer == 1) {
                         MenuSePlay(SYSTEM_SE_PARAM_UP);
@@ -9207,7 +8932,7 @@ int CMenuItemInfo::PushKey(int pad, int trigger) {
                     break;
                 }
                 case MENU_ROD_POINTS_STEP_CONFIRM_DISCARD: {
-                    int answer = MenuDCMsg[7]->YesNoCursor2(0);
+                    int answer = trigger == MENU_PUSH_BUTTON_DECIDE && inventory_browser::Answer(*this, 7) == 0 ? 1 : 2;
 
                     if (answer == 1) {
                         this->view_weapon->CopyGameData(&SpectolInfoStay);
@@ -9245,19 +8970,7 @@ int CMenuItemInfo::PushKey(int pad, int trigger) {
 
                     if (extend_result == 3) {
                         int index = GetSameAdrressUserData(this->ask_para.item2, 0);
-                        int line = index / MENU_ITEM_BOARD_COLUMNS;
-
-                        if (line < MenuItem_ItemBoardTopLine) {
-                            while (line < MenuItem_ItemBoardTopLine) {
-                                MenuItem_ItemBoardTopLine -= 1;
-                            }
-                        } else if (MenuItem_ItemBoardTopLine + MENU_ITEM_BOARD_ROWS <= line) {
-                            while (MenuItem_ItemBoardTopLine + MENU_ITEM_BOARD_ROWS <= line) {
-                                MenuItem_ItemBoardTopLine += 1;
-                            }
-                        }
-
-                        MenuCommonInfo->top_line = MenuItem_ItemBoardTopLine;
+                        MenuCommonInfo->top_line = 0;
                         MenuItem_ItemBoardTopSelect = index;
                         MenuCommonInfo->cursor = static_cast<short>(index);
                     }
@@ -9288,9 +9001,8 @@ int CMenuItemInfo::PushKey(int pad, int trigger) {
                         diffent_weapon_dispflag = false;
                         SetEffectSpectolFusion(load_stack, MenuEffect, SpectolInfo[0],
                                                this->key_arg_no == ITEM_MENU_PANEL_WEAPON);
-                        int top_line = MenuItem_ItemBoardTopLine;
-
-                        if (trans_spectol_pos < top_line || top_line + 5 < trans_spectol_pos) {
+                        int origin[2]{};
+                        if (!menu_debug_flag && !inventory_browser::RowPosition(origin, trans_spectol_pos, true)) {
                             MenuEffect[1]->SetTexInfo(nullptr, nullptr);
                         }
 
@@ -9308,7 +9020,10 @@ int CMenuItemInfo::PushKey(int pad, int trigger) {
                         SpectolFusionTargetChara = nullptr;
                         SpectolFusion_LeftOrRight = 0;
 
-                        if (this->view_mode == MENU_ITEM_VIEW_WEAPON) {
+                        if (this->key_arg_no == ITEM_MENU_PANEL_EQUIPMENT &&
+                            (view_mode == MENU_ITEM_VIEW_MAX || view_mode == MENU_ITEM_VIEW_MONICA)) {
+                            SpectolFusionTargetChara = MenuActionChara[0];
+                        } else if (this->view_mode == MENU_ITEM_VIEW_WEAPON) {
                             SpectolFusionTargetChara = MenuActionChara[0];
 
                             if (this->view_weapon != SpectolInfo[0]) {
@@ -9339,7 +9054,6 @@ int CMenuItemInfo::PushKey(int pad, int trigger) {
                         if (this->view_mode != MENU_ITEM_VIEW_WEAPON || diffent_weapon_dispflag == true) {
                             this->key_arg_no = ITEM_MENU_PANEL_WEAPON;
                             this->view_mode = MENU_ITEM_VIEW_WEAPON;
-                            MenuCommonInfo->key_arg = &item_menu_argtbl[this->key_arg_no];
                             this->view_weapon = SpectolInfo[0];
                             CMenuItemInfoPt->view_chara = this->view_weapon->item_no;
                             this->ModelReadStart(this->view_mode, 1, 1);
@@ -9472,118 +9186,30 @@ void local_item_infoview_set(MENUFORMPARTS_TYPE *part, CGameDataUsed *item) {
     }
 }
 
-void MenuItemCharaActWepInfoDraw(CMenuPosDataForm *form, CGameDataUsed *equip, int chara_no, int flag) {
-    /**
-     *
-     * Durability and warning-mark parts for each active weapon.
-     *
-     */
-    static char *whptbl[3][2] = {
-        {"whp00", "whp01"},
-        {"whp10", "whp11"},
-        {"batu0", "batu1"}
-    };
+static void UpdateBaitArtwork(CMenuPosDataForm *form, CGameDataUsed *equip) {
+    CGameDataUsed *esa = MenuUserDataManPtr->GetActiveEsa();
+    const bool is_rod = equip->IsFishingRod() && esa;
+    int esa_num = 0;
 
-    CGameDataUsed      *weapon = {};
-    MENUFORMPARTS_TYPE *icon = {};
-    int                 blink = {};
-    MENUFORMPARTS_TYPE *bar = {};
-    int                 is_rod = {};
-    MENUFORMPARTS_TYPE *part = {};
-    bool                show = {};
-    int                 base = {};
-    int                 item_no = {};
-    int                 green = {};
-    CItemUseTarget      target;
-    blink = static_cast<int>(64.0f * sinf(WeaponWarningCounter));
-    base = 4;
+    if (is_rod) {
+        MENUFORMPARTS_TYPE *esa_part = form->GetPartInfo("esa0");
 
-    for (int i = 0; i < 2; i++, base += 6) {
-        int red = 0x80;
-        weapon = &equip[i];
-        MENUFORMPARTS_TYPE *batu = CMenuItemInfoPt->wep_parts[chara_no][base + 5];
-        green = 0x80;
-
-        if (batu != nullptr) {
-            batu->draw_flag = false;
+        if (esa_part != nullptr) {
+            esa_part->etc_info[1] = esa->item_no;
         }
 
-        item_no = weapon->item_no;
-        int   whp[2];
-        float rate = weapon->GetWHp(whp);
-
-        if (rate < 0.2f && item_no > 0) {
-            red = 0x80 - blink;
-            green = red;
-
-            if (rate == 0.0f) {
-                red = blink + 0x80;
-
-                if (batu != nullptr) {
-                    batu->draw_flag = true;
-                }
-            } else {
-                green = red;
-            }
-        }
-
-        for (int k = 0; k < 6; k++) {
-            part = CMenuItemInfoPt->wep_parts[chara_no][base + k];
-            part->rgba[0] = red;
-            part->rgba[1] = green;
-            part->rgba[2] = green;
-        }
-
-        icon = CMenuItemInfoPt->wep_parts[chara_no][base + 4];
-        local_item_infoview_set(icon, weapon);
-        target.SetPtr(ITEM_USE_TARGET_ITEM, weapon);
-        icon->item_flag = 0;
-        icon->item_flag = CheckItemUseVariable(&MenuCommonInfo->have_item, &target);
-        WEAPON_USED *data = &weapon->data.weapon;
-        dc2::text::SetMenuValue(*form, whptbl[i][0], whp[0], dc2::text::MenuValueStyle::Gauge);
-        dc2::text::SetMenuValue(*form, whptbl[i][1], whp[1], dc2::text::MenuValueStyle::Gauge);
-        char name[0x20];
-        dc2::text::Copy(name, std::format("whp{}", i));
-        bar = form->GetPartInfo(name);
-
-        if (bar != nullptr) {
-            bar->w = static_cast<int>(95.0f * rate);
-        }
-
-        dc2::text::Copy(name, std::format("abs{}", i));
-        bar = form->GetPartInfo(name);
-
-        if (bar != nullptr) {
-            bar->w = static_cast<int>(95.0f * GetCommonGageRate(&data->abs));
-        }
+        esa_num = esa->GetNum();
     }
 
-    if (chara_no == USER_CHARA_MAX) {
-        is_rod = equip->IsFishingRod();
-        CGameDataUsed *esa = MenuUserDataManPtr->GetActiveEsa();
-        int            esa_num = 0;
+    // Shows the bait board, the bait and the lure parts only while a fishing rod is equipped.
+    form->SetPartDrawFlag("\x83\x47\x83\x54\x94\xC2", is_rod != 0);
+    form->SetPartDrawFlag("esa0", is_rod);
+    form->SetPartDrawFlag("\x83\x47\x83\x54", is_rod);
+    form->SetPartDrawFlag("\x83\x8B\x83\x41\x81\x5B", is_rod);
+    form->SetNumber("esanum", esa_num);
 
-        if (is_rod) {
-            MENUFORMPARTS_TYPE *esa_part = form->GetPartInfo("esa0");
-
-            if (esa_part != nullptr) {
-                esa_part->etc_info[1] = esa->item_no;
-            }
-
-            esa_num = esa->GetNum();
-        }
-
-        show = is_rod != 0;
-        // Shows the bait board, the bait and the lure parts only while a fishing rod is equipped.
-        form->SetPartDrawFlag("\x83\x47\x83\x54\x94\xC2", is_rod != 0);
-        form->SetPartDrawFlag("esa0", show);
-        form->SetPartDrawFlag("\x83\x47\x83\x54", show);
-        form->SetPartDrawFlag("\x83\x8B\x83\x41\x81\x5B", show);
-        form->SetNumber("esanum", esa_num);
-
-        if (is_rod && MenuUserDataManPtr->GetFishingRodNo() == ITEM_ID_FISHING_ROD) {
-            form->SetPartDrawFlag("\x83\x8B\x83\x41\x81\x5B", false);
-        }
+    if (is_rod && MenuUserDataManPtr->GetFishingRodNo() == ITEM_ID_FISHING_ROD) {
+        form->SetPartDrawFlag("\x83\x8B\x83\x41\x81\x5B", false);
     }
 }
 
@@ -9615,28 +9241,19 @@ void MenuItemCharaViewCheck(CHARA_DATA *chara, int chara_no, int flag) {
         dc2::text::SetMenuValue(*form, "hp0", GetDispVolumeForFloat(chara->hp.now), dc2::text::MenuValueStyle::Gauge);
         dc2::text::SetMenuValue(*form, "hp1", static_cast<int>(chara->hp.max), dc2::text::MenuValueStyle::Gauge);
 
-        for (int i = 0; i < 3; i++) {
-            MENUFORMPARTS_TYPE *icon = CMenuItemInfoPt->item_parts[chara_no][i];
-
-            if (icon != nullptr) {
-                icon->etc_info[1] = chara->active_item[i].item_no;
-                MENUFORMPARTS_TYPE *num = CMenuItemInfoPt->item_num[chara_no][i];
-                num->etc_info[1] = chara->active_item[i].GetNum();
-
-                if (menu_chara_activeItem_limmit_check[chara_no][i] != 0) {
-                    num->rgba[0] = 0x52;
-                    num->rgba[1] = 0x52;
-                    num->rgba[2] = 0x94;
-                } else {
-                    num->rgba[0] = 0x80;
-                    num->rgba[1] = 0x80;
-                    num->rgba[2] = 0x80;
-                }
+        if (menu_debug_flag) {
+            for (int i = 0; i < 3; ++i) {
+                if (auto *part = form->GetPartInfo(local_over_flow_baseposname[i]))
+                    part->etc_info[1] = chara->active_item[i].item_no;
+                char name[16];
+                std::snprintf(name, sizeof(name), "item%dnum", i);
+                if (auto *part = form->GetPartInfo(name)) part->etc_info[1] = chara->active_item[i].GetNum();
             }
+            local_item_infoview_set(form->GetPartInfo("wep0"), &chara->equip[0]);
+            local_item_infoview_set(form->GetPartInfo("wep1"), &chara->equip[1]);
         }
-
         form->SetNumber("DEF", MenuUserDataManPtr->GetDefenceVol(chara_no));
-        MenuItemCharaActWepInfoDraw(form, chara->equip, chara_no, flag);
+        if (chara_no == USER_CHARA_MAX) UpdateBaitArtwork(form, chara->equip);
     }
 }
 
@@ -9708,8 +9325,9 @@ static void MenuPosFormValueSetCharaRobo(ROBO_DATA *robo, int flag) {
         }
     }
 
-    for (int i = 0; i < 6; i++) {
-        MENUFORMPARTS_TYPE *part = CMenuItemInfoPt->robo_parts[i];
+    for (const char *name : {"wepfrm", "whp00", "slu1", "whp01", "wep0", "batu0"}) {
+        auto *part = form->GetPartInfo(const_cast<char *>(name));
+        if (!part) continue;
         part->rgba[0] = red;
         part->rgba[1] = green;
         part->rgba[2] = green;
@@ -9841,6 +9459,13 @@ int BuildUpWeaponTrans(CGameDataUsed *item, int item_no) {
 
     weapon->special = CheckWeaponAttribute(weapon->special, data->special);
     item->CheckParamLimmit();
+    // An equipped weapon can change branches in place without an equipment swap.
+    if (auto *battle = GetBattleCharaInfo(); battle && battle->chara_type == BATTLE_CHARA_HUMAN &&
+        (battle->chr_no == USER_CHARA_MAX || battle->chr_no == USER_CHARA_MONICA) && battle->equip &&
+        (item == &battle->equip[CHARA_EQUIP_MELEE] || item == &battle->equip[CHARA_EQUIP_SUB])) {
+        battle->RefreshParamater();
+    }
+    dc2::events::Publish({.kind = dc2::events::Kind::BuildUp, .item = old_item_no, .target = item_no});
     GetSaveData()->SetBitFlag(0x31, 1);
     return true;
 }
@@ -9862,10 +9487,10 @@ void BuildUpWeaponNameBoardDraw(mgCDrawPrim *prim, float x, float y, int width) 
 
 namespace {
 
-void PlanText(std::string text, int x, int y, int width, int size = 12, bool gold = false) {
+void PlanText(std::string text, int x, int y, int width, int size = 12, bool gold = false, int alpha = 128, bool centered = false) {
     CFont font;
     font.SetFuchi(FUCHI_SHADOW_BLACK);
-    font.SetColor(gold ? 128 : 120, gold ? 108 : 120, gold ? 68 : 120, 128);
+    font.SetColor(gold ? 128 : 120, gold ? 108 : 120, gold ? 68 : 120, alpha);
     const int height = size + 4;
     int measured = 0;
     int measured_height = 0;
@@ -9876,6 +9501,10 @@ void PlanText(std::string text, int x, int y, int width, int size = 12, bool gol
         size = std::max(1, size * width / measured);
         font.SetDrawSize(size, height);
         font.SetClearance(size, height);
+    }
+    if (centered) {
+        font.CalcDrawWH(text.data(), &measured, &measured_height);
+        x += std::max(0, width - measured) / 2;
     }
     font.DrawDirect(text.data(), x, y);
 }
@@ -9970,6 +9599,98 @@ void DrawWeaponPlanTree(const PlannerPanel& panel, int source, const Route &rout
     panel.Button(plan_layout::tree_right_button, ">", weapon_plan.column < weapon_plan.LastColumn());
 }
 
+struct PlanSupply {
+    int item, needed, owned;
+};
+
+std::vector<PlanSupply> PlanSupplies(const dc2::weapon_build_up::Requirements &req) {
+    std::vector<PlanSupply> rows;
+    if (!req.current) return rows;
+    for (int id = 175; id <= 183; ++id) {
+        const auto *crystal = GameItemDataManage.GetAttachData(id);
+        if (!crystal) continue;
+        for (int stat = 0; stat < 9; ++stat) {
+            const int gain = stat ? crystal->attribute[stat - 1] : crystal->status[WEAPON_STAT_ATTACK];
+            const int count = dc2::weapon_build_up::CrystalsNeeded(req.required[stat], (*req.current)[stat], gain);
+            if (count) rows.push_back({id, count, GetUserItemHaveNum(id)});
+        }
+    }
+    return rows;
+}
+
+void DrawTracking(const PlannerPanel &panel, const CGameDataUsed &weapon) {
+    const auto &p = weapon_plan;
+    const auto &route = p.routes[p.target];
+    panel.Text(p.compare ? "Compare Routes" : "Next Upgrade", 47, 55, 280, 17, true);
+    panel.Text(p.write_failed ? "Pin save failed" : p.Pinned() ? "Pinned" : "", 337, 58, 126, 12, true);
+    panel.Text(PlanWeaponName(p.source) + "  >  " + PlanWeaponName(route.goal), 47, 80, 416);
+    panel.Button(plan_layout::route_left, "<", p.choice > 0);
+    panel.Button(plan_layout::route_right, ">", p.choice + 1 < int(p.choices.size()));
+    panel.Text(std::format("Route {} of {}     Next   {}", p.choice + 1, p.choices.size(),
+                           PlanWeaponName(route.steps.front())), 83, 106, 346, 12, true);
+    if (p.compare) {
+        panel.Fill(255, 133, 1, 198, 128, 90, 65, 37);
+        for (int side = 0; side < 2; ++side) {
+            const int index = side == 0 ? p.choice : (p.choice + 1) % int(p.choices.size());
+            const auto &steps = p.choices[index].steps;
+            const int x = 47 + side * 216;
+            panel.Text(std::format("Route {}    {} upgrades", index + 1, steps.size()), x, 135, 198, 12, !side);
+            const int spacing = std::min(20, 149 / int(steps.size()));
+            for (int i = 0; i < int(steps.size()); ++i)
+                panel.Text(std::format("{}.  {}", i+1, PlanWeaponName(steps[i])), x, 157 + i*spacing, 198, 11, !side);
+            int cost = 0;
+            int foes = 0;
+            if (auto req = dc2::weapon_build_up::GetRequirements(steps.front(), &weapon)) {
+                for (auto part : PlanSupplies(*req)) cost += part.needed;
+                foes = std::ranges::count(req->defeated, false);
+            }
+            panel.Text(std::format("Next   {} crystals   {} foes", cost, foes), x, 313, 198, 11, true);
+        }
+        panel.Text("Left / Right   Change route     Gold   Selected route", 47, 340, 413, 11);
+    } else if (auto req = dc2::weapon_build_up::GetRequirements(route.steps.front(), &weapon)) {
+        panel.Text("Crystal", 47, 133, 165, 11, true);
+        panel.Text("Need", 176, 133, 40, 11, true);
+        panel.Text("Own", 221, 133, 36, 11, true);
+        panel.Text("Short", 261, 133, 42, 11, true);
+        panel.Text("Possible drop", 313, 133, 150, 11, true);
+        int y = 150;
+        int points = 0;
+        int price = 0;
+        for (auto part : PlanSupplies(*req)) {
+            const int missing = std::max(0, part.needed - part.owned);
+            points += part.needed;
+            // Shop 5 stocks these at the same base prices in all 16 chapter lists.
+            price += missing * (part.item == 183 ? 200 : 150);
+            panel.Text(PlanWeaponName(part.item), 47, y, 124, 11);
+            panel.Text(std::to_string(part.needed), 176, y, 40, 11);
+            panel.Text(std::to_string(part.owned), 221, y, 36, 11);
+            panel.Text(std::to_string(missing), 261, y, 42, 11, missing > 0);
+            for (const auto &enemy : base_monster_define) {
+                if (!enemy.name[0]) break;
+                if (std::ranges::find(enemy.drop_item, part.item) != std::end(enemy.drop_item)) {
+                    panel.Text(enemy.name, 313, y, 150, 11);
+                    break;
+                }
+            }
+            y += 15;
+        }
+        if (y == 150) panel.Text("Stat requirements met", 47, y, 400, 12, true);
+        y = std::max(y, 170);
+        for (int i = 0; i < 3; ++i) {
+            if (req->monsters[i] < 0 || req->defeated[i]) continue;
+            const char *name = GetMonsterName(req->monsters[i]);
+            panel.Text(std::string("Defeat   ") + (name ? name : std::to_string(req->monsters[i])), 47, y, 414, 11, true);
+            y += 16;
+        }
+        panel.Text(std::format("SP   {}/{} needed      Star Items   ~{} Gilda for missing crystals",
+                               weapon.data.weapon.fusion_point, points, price), 47, 341, 416, 11, true);
+    }
+    panel.Button(plan_layout::track_button, std::string(p.Pinned() ? "Unpin  " : "Pin route  ") + options::ButtonName(LanguageCode > 0 ? "cross" : "circle", ConfigGet()));
+    panel.Button(plan_layout::toggle_view_button, std::string(p.compare ? "Needs  " : "Compare  ") +
+                 options::ButtonName("triangle", ConfigGet()), p.choices.size() > 1);
+    panel.Button(plan_layout::close_button, "Details  " + options::ButtonName(LanguageCode > 0 ? "circle" : "cross", ConfigGet()));
+}
+
 void DrawWeaponPlan(const CGameDataUsed &weapon) {
     if (weapon_plan.routes.empty()) {
         return;
@@ -9980,11 +9701,19 @@ void DrawWeaponPlan(const CGameDataUsed &weapon) {
     const auto box = plan_layout::panel;
     panel.Fill(box.x, box.y, box.w, box.h, 128, 104, 80, 46);
     panel.Fill(box.x + 2, box.y + 2, box.w - 4, box.h - 4, 128, 29, 22, 17);
-    panel.Text("Build Up Planner", 47, 55, 414, 17, true);
+    if (weapon_plan.tracking) {
+        DrawTracking(panel, weapon);
+        return;
+    }
+    panel.Text("Build Up Planner", 47, 55, 285, 17, true);
+    if (weapon_plan.Pinned()) panel.Text("Pinned", 349, 58, 112, 12, true);
+    if (!weapon_plan.show_tree)
+        panel.Button(plan_layout::track_button, std::string(weapon_plan.choices.size() > 1 ? "Compare  " : "Needs  ") +
+                     options::ButtonName(LanguageCode > 0 ? "cross" : "circle", ConfigGet()));
     panel.Text("From  " + PlanWeaponName(weapon.item_no), 47, 80, 414);
     panel.Button(plan_layout::toggle_view_button,
                std::string(weapon_plan.show_tree ? "Details  " : "Tree  ") + options::ButtonName("triangle", ConfigGet()));
-    panel.Button(plan_layout::close_button, "Back  " + options::ButtonName("circle", ConfigGet()));
+    panel.Button(plan_layout::close_button, "Back  " + options::ButtonName(LanguageCode > 0 ? "circle" : "cross", ConfigGet()));
     const auto &route = weapon_plan.routes[weapon_plan.target];
     if (weapon_plan.show_tree) {
         DrawWeaponPlanTree(panel, weapon.item_no, route);
@@ -10009,6 +9738,24 @@ void DrawWeaponPlan(const CGameDataUsed &weapon) {
 
     const int stage = weapon_plan.stage;
     const int next = route.steps[stage];
+    const auto monica = balance::MonicaFor(next);
+    const auto tuning = monica.wear_percent != 100 ? monica : balance::MeleeFor(next);
+    const auto gun = balance::GunFor(next);
+    if (gun.interval > 0 || gun.recovery >= 0) {
+        const auto cadence = gun.interval > 0 ? std::format("{:.1f} shots/s", 30.0f / gun.interval)
+                                              : std::format("{} ms recovery", (gun.recovery * 1000 + 15) / 30);
+        const auto attack = gun.excess_divisor > 1 ? std::format("ATK 1/{} over {}", gun.excess_divisor, gun.soft_cap)
+                                                   : std::format("ATK {:+}%", gun.attack_percent - 100);
+        panel.Text(std::format("{}  Wear {:+}%  {}", attack, gun.wear_percent - 100, cadence),
+                   233, 343, 231, 11, true);
+    }
+    if (tuning.wear_percent != 100) {
+        const auto *target = GetWeaponInfoData(next);
+        const auto cap = target && target->status_max[WEAPON_STAT_ATTACK] > tuning.soft_cap
+            ? std::format("   1/{} over {}", tuning.excess_divisor, tuning.soft_cap) : std::string{};
+        panel.Text(std::format("ATK {:+}%   Wear {:+}%{}", tuning.attack_percent - 100, tuning.wear_percent - 100, cap),
+                   233, 343, 231, 11, true);
+    }
     const int previous = stage == 0 ? weapon.item_no : route.steps[stage - 1];
     panel.Text("From  " + PlanWeaponName(previous), 233, 102, 230, 12);
     panel.Text("To      " + PlanWeaponName(next), 233, 124, 230, 13, true);
@@ -10435,7 +10182,9 @@ void MenuWeaponStatusInfoFormSet(CGameDataUsed *item, CDataWeapon *data) {
     if (data != nullptr) {
         WEAPON_USED *weapon = &item->data.weapon;
 
-        if (weapon->status[WEAPON_STAT_ATTACK] < 0.9f * data->status[WEAPON_STAT_ATTACK]) {
+        const auto required = dc2::weapon_build_up::StatRequirements(
+            *data, BuildUpWeaponInfo.weapon_no[BuildUpWeaponInfo.select_no]);
+        if (weapon->status[WEAPON_STAT_ATTACK] < required[0]) {
             if (blink) {
                 BuildUpFormInfoIndex[0]->rgba[0] = 0xC0;
                 BuildUpFormInfoIndex[0]->rgba[1] = 0x40;
@@ -10444,7 +10193,7 @@ void MenuWeaponStatusInfoFormSet(CGameDataUsed *item, CDataWeapon *data) {
         }
 
         for (i = 0; i < 8; i++) {
-            if (weapon->attribute[i] < 0.9f * data->attribute[i]) {
+            if (weapon->attribute[i] < required[i + 1]) {
                 if (blink) {
                     BuildUpFormInfoIndex[i + 2]->rgba[0] = 0xC0;
                     BuildUpFormInfoIndex[i + 2]->rgba[1] = 0x40;
@@ -10455,131 +10204,16 @@ void MenuWeaponStatusInfoFormSet(CGameDataUsed *item, CDataWeapon *data) {
     }
 }
 
-int MenuItemSelectDiffer(int select) {
-    /**
-     *
-     * Destination cursor selection for each preview page and inventory row.
-     *
-     */
-    static s8 sel[6][6] = {
-        {2, 2, 0, 0, 1, 1},
-        {2, 2, 0, 0, 1, 1},
-        {0, 0, 0, 1, 1, 3},
-        {0, 0, 0, 1, 1, 1},
-        {0, 0, 0, 0, 0, 0},
-        {0, 0, 0, 0, 0, 0}
-    };
-
-    /**
-     *
-     * Destination key layout for each preview page and inventory row.
-     *
-     */
-    // clang-format off
-    static s8 argtblno[6][6] = {
-        {ITEM_MENU_PANEL_ACTIVE_ITEMS, ITEM_MENU_PANEL_CHARA, ITEM_MENU_PANEL_CHARA, ITEM_MENU_PANEL_CHARA, ITEM_MENU_PANEL_CHARA, ITEM_MENU_PANEL_CHARA},
-        {ITEM_MENU_PANEL_ACTIVE_ITEMS, ITEM_MENU_PANEL_CHARA, ITEM_MENU_PANEL_CHARA, ITEM_MENU_PANEL_CHARA, ITEM_MENU_PANEL_CHARA, ITEM_MENU_PANEL_CHARA},
-        {ITEM_MENU_PANEL_WEAPON, ITEM_MENU_PANEL_WEAPON, ITEM_MENU_PANEL_WEAPON, ITEM_MENU_PANEL_WEAPON_STATS, ITEM_MENU_PANEL_WEAPON_STATS, ITEM_MENU_PANEL_WEAPON_STATS},
-        {ITEM_MENU_PANEL_RIDEPOD, ITEM_MENU_PANEL_RIDEPOD, ITEM_MENU_PANEL_RIDEPOD, ITEM_MENU_PANEL_RIDEPOD, ITEM_MENU_PANEL_RIDEPOD_PARTS, ITEM_MENU_PANEL_RIDEPOD_PARTS},
-        {ITEM_MENU_PANEL_MONSTER, ITEM_MENU_PANEL_MONSTER, ITEM_MENU_PANEL_MONSTER, ITEM_MENU_PANEL_MONSTER, ITEM_MENU_PANEL_MONSTER, ITEM_MENU_PANEL_MONSTER},
-        {ITEM_MENU_PANEL_FISHING_ROD, ITEM_MENU_PANEL_FISHING_ROD, ITEM_MENU_PANEL_FISHING_ROD, ITEM_MENU_PANEL_FISHING_ROD_STATS, ITEM_MENU_PANEL_FISHING_ROD_STATS, ITEM_MENU_PANEL_FISHING_ROD_STATS}
-    };
-    // clang-format on
-
-    /**
-     *
-     * Inventory row offset associated with each previous key layout.
-     *
-     */
-    static s8 conv[ITEM_MENU_PANEL_NUM] = {0, 4, 1, 2, 2, 3, 2, 4, 2, 2, 3, 0};
-
-    if (CMenuItemInfoPt->viewing_weapon) {
-        return 0;
+int inventory_browser::PanelCount(int panel) {
+    switch (panel) {
+        case ITEM_MENU_PANEL_BAG: return MenuItemBoardTotalNum;
+        case ITEM_MENU_PANEL_ACTIVE_ITEMS: return 3;
+        case ITEM_MENU_PANEL_EQUIPMENT:
+        case ITEM_MENU_PANEL_RIDEPOD_PARTS: return 2;
+        case ITEM_MENU_PANEL_WEAPON_STATS: return 10;
+        case ITEM_MENU_PANEL_FISHING_ROD_STATS: return 5;
+        default: return 1;
     }
-
-    MENU_INPUTKEY_ARG *arg = {};
-    int                prev_arg_no = {};
-    CMenuKeyFunc      *key = {};
-    key = MenuCommonInfo;
-    key->key_arg = &item_menu_argtbl[select];
-    arg = &item_menu_argtbl[select];
-    prev_arg_no = CMenuItemInfoPt->key_arg_no;
-
-    switch (prev_arg_no) {
-        case ITEM_MENU_PANEL_BAG: {
-            s16 line = key->cursor / item_menu_argtbl[ITEM_MENU_PANEL_BAG].disp_columns - key->top_line;
-            select = argtblno[CMenuItemInfoPt->view_mode][line];
-            key->key_arg = &item_menu_argtbl[select];
-            key->top_line = 0;
-            key->cursor = sel[CMenuItemInfoPt->view_mode][line];
-            break;
-        }
-        default:
-            switch (select) {
-                case ITEM_MENU_PANEL_BAG: {
-                    int line_offset = conv[prev_arg_no];
-                    key->top_line = MenuItem_ItemBoardTopLine;
-                    key->cursor = key->key_arg->disp_columns * (key->top_line + line_offset);
-                    break;
-                }
-                case ITEM_MENU_PANEL_ACTIVE_ITEMS:
-                case ITEM_MENU_PANEL_EQUIPMENT:
-                    if (key->cursor >= 3) {
-                        key->cursor = 2;
-                    }
-
-                    if (CMenuItemInfoPt->key_arg_no == ITEM_MENU_PANEL_CHARA) {
-                        key->cursor = 0;
-                    }
-
-                    break;
-                case ITEM_MENU_PANEL_CHARA:
-                case ITEM_MENU_PANEL_WEAPON:
-                case ITEM_MENU_PANEL_RIDEPOD:
-                case ITEM_MENU_PANEL_FISHING_ROD:
-                    key->cursor = 0;
-                    key->top_line = 0;
-                    break;
-                case ITEM_MENU_PANEL_WEAPON_STATS:
-                    key->top_line = 0;
-
-                    if (key->cursor > 1) {
-                        key->cursor = 1;
-                    }
-
-                    if (key->cursor < 0) {
-                        key->cursor = 0;
-                    }
-
-                    break;
-                case ITEM_MENU_PANEL_FISHING_BAIT:
-                    if (GetUserDataMan()->GetActiveEsa() == nullptr || CMenuItemInfoPt->view_mode != MENU_ITEM_VIEW_MAX ||
-                        CMenuItemInfoPt->sub_view != 0) {
-                        select = ITEM_MENU_PANEL_EQUIPMENT;
-                        key->key_arg = &item_menu_argtbl[ITEM_MENU_PANEL_EQUIPMENT];
-                    } else {
-                        key->cursor = 0;
-                    }
-
-                    break;
-                default:
-                    key->cursor = 0;
-                    break;
-            }
-
-            if (key->cursor >= arg->max) {
-                key->cursor = arg->max - 1;
-            }
-
-            if (key->cursor <= arg->min) {
-                key->cursor = arg->min;
-            }
-
-            break;
-    }
-
-    CMenuItemInfoPt->key_arg_no = select;
-    return 1;
 }
 
 void CMenuItemInfo::CheckLoadItemNo() {
@@ -10924,41 +10558,28 @@ int CMenuItemInfo::ModelReadEndCheck() {
 }
 
 void CMenuItemInfo::SearchEffectDisplayPosition(int *position, CGameDataUsed *item) {
-    int item_index = GetSameAdrressUserData(item, 0);
-
-    if (0 <= item_index) {
-        MenuPosData->GetPosMenuItemBrdKoma(MenuRepairTargetWeaponPos, item_index, 0);
-        int item_line = item_index / 6;
-
-        if (item_line < MenuItem_ItemBoardTopLine || MenuItem_ItemBoardTopLine + 5 < item_line) {
-            effect_pos = false;
-        }
-    } else {
-        if (view_mode == MENU_ITEM_VIEW_MAX || view_mode == MENU_ITEM_VIEW_MONICA) {
-            CMenuPosDataForm *form = view_form[sub_view];
-            CHARA_DATA       *character = MenuUserParam.chara[sub_view];
-
-            if (&character->equip[0] == item) {
-                form->GetPutPosXY("wep0", MenuRepairTargetWeaponPos[0], MenuRepairTargetWeaponPos[1]);
-            } else if (&character->equip[1] == item) {
-                form->GetPutPosXY("wep1", MenuRepairTargetWeaponPos[0], MenuRepairTargetWeaponPos[1]);
-            }
-
-            position[0] -= 7;
-        }
-
-        if (view_mode == MENU_ITEM_VIEW_ROBO) {
-            ROBO_DATA *ridepod = MenuUserParam.robo;
-
-            if (&ridepod->parts[2] == item) {
-                view_form[3]->GetPutPosXY("wep2", MenuRepairTargetWeaponPos[0], MenuRepairTargetWeaponPos[1]);
-            } else if (&ridepod->parts[0] == item) {
-                view_form[3]->GetPutPosXY("wep0", MenuRepairTargetWeaponPos[0], MenuRepairTargetWeaponPos[1]);
-            }
-
-            position[0] -= 7;
+    if (!item) {
+        effect_pos = false;
+        return;
+    }
+    const int place = GetSameAdrressUserData(item, 0);
+    if (place >= 0) {
+        if (menu_debug_flag) picker::Position(position, place, picker::Anchor::Effect);
+        else if (!inventory_browser::RowPosition(position, place, true)) effect_pos = false;
+        return;
+    }
+    const bool robot = view_mode == MENU_ITEM_VIEW_ROBO;
+    if (robot || view_mode == MENU_ITEM_VIEW_MAX || view_mode == MENU_ITEM_VIEW_MONICA) {
+        for (int i = 0; i < 2; ++i) {
+            if (EquipmentPlace(robot ? USER_CHARA_ROBO : sub_view, MENU_MOVE_LIST_EQUIP,
+                               robot ? RidepodRows[i] : i) != item) continue;
+            const auto icon = inventory_browser::SlotIcon(robot ? ITEM_MENU_PANEL_RIDEPOD_PARTS : ITEM_MENU_PANEL_EQUIPMENT, i);
+            position[0] = icon.x + icon.w / 2;
+            position[1] = icon.y + icon.h / 2;
+            return;
         }
     }
+    effect_pos = false;
 }
 
 void CMenuItemInfo::SetItemEffect() {
@@ -11198,7 +10819,6 @@ int CMenuItemInfo::LRCheck(int key) {
                     }
 
                     key_arg_no = next_arg_no;
-                    MenuCommonInfo->key_arg = &item_menu_argtbl[key_arg_no];
                     ModelReadStart(view_mode, 1, 1);
                     MenuSePlay(SYSTEM_SE_DECIDE);
                 }
@@ -11223,7 +10843,9 @@ void MenuItemInfoCursorSet(int mode) {
 
     if (mode == MENU_ASK_MODE_ITEM_COMMAND) {
         info->enable = true;
-        int msg_item = MenuDCMsg[5]->GetMsgItemNo(MenuDCMsg[5]->GetMsgCursor()) - ITEM_MENU_COMMAND_MSG_BASE;
+        const int msg_item = (inventory_browser::CommandsActive(*CMenuItemInfoPt)
+            ? CMenuItemInfoPt->ask_para.cmd_msg[inventory_browser::CommandIndex(*CMenuItemInfoPt)]
+            : MenuDCMsg[5]->GetMsgItemNo(MenuDCMsg[5]->GetMsgCursor())) - ITEM_MENU_COMMAND_MSG_BASE;
 
         switch (msg_item) {
             case ITEM_MENU_COMMAND_USE_ON_MAX:
@@ -11251,43 +10873,6 @@ void MenuItemInfoCursorSet(int mode) {
 
                 break;
         }
-    }
-}
-
-// The aperture and the surrounding frame travel together. Allow the same vertical
-// rim below the last row as above the first, then start the equipment footer.
-static dc2::ui::Rect ItemBoardFooter(CMenuPosDataForm &bag) {
-    const auto aperture = menumouse::ItemBoardClip(&bag);
-    const auto origin = menumouse::FormPoint(&bag);
-    const int rim = std::lround(aperture.y - origin.y);
-    return {static_cast<int>(std::lround(aperture.x)), static_cast<int>(std::lround(aperture.y + aperture.h)) + rim,
-            static_cast<int>(std::lround(aperture.w)), 39};
-}
-
-static void DrawRidepodEquipmentList() {
-    auto *form = CMenuItemInfoPt->view_form[3];
-    if (!form || !form->active || !form->draw_flag || !MenuUserParam.robo ||
-        CMenuItemInfoPt->mode != MENU_ASK_MODE_NONE || CMenuItemInfoPt->key_arg_no == ITEM_MENU_PANEL_BAG ||
-        !GetMenuMainFrameEndFlag()) return;
-    auto *bag = CMenuItemInfoPt->item_board_form;
-    if (!bag || !bag->active || !bag->draw_flag || bag->action_state == MENUFORM_ACTION_STATE_RUN) return;
-    const auto anchor = menuworld::FormAnchor(*bag);
-    std::optional<gfx::UiAnchorScope> panel;
-    if (anchor) panel.emplace(*anchor);
-    const auto footer = ItemBoardFooter(*bag);
-    const auto grid = Inset(footer, 6, 4);
-    const int slots[] = {ROBO_PART_ARM, ROBO_PART_BODY, ROBO_PART_PACK, ROBO_PART_LEG};
-    DrawMenuPanel(footer.x, footer.y, footer.w, footer.h, 0.65f, form->rgba[3]);
-    for (int i = 0; i < 4; ++i) {
-        const int slot = slots[i];
-        auto &part = MenuUserParam.robo->parts[slot];
-        if (part.item_no <= 0) continue;
-        const char *name = part.GetName(ITEM_NAME_TYPE_PLAIN);
-        const bool focused = CMenuItemInfoPt->key_arg_no == ITEM_MENU_PANEL_RIDEPOD_PARTS &&
-            ((MenuCommonInfo->cursor == 0 && slot == ROBO_PART_PACK) ||
-             (MenuCommonInfo->cursor == 1 && slot == ROBO_PART_ARM));
-        const auto cell = Inset(Cell(grid, i % 2, i / 2, 2, 2), 2, 0);
-        if (name) PlanText(name, cell.x, cell.y, cell.w, cell.h - 4, focused);
     }
 }
 
@@ -11341,9 +10926,6 @@ void MenuCharaStatusDraw(int &tex_block) {
      */
     static u32 draw_tbl[12] = {MENU_WEAPON_ABILITY_RICH, MENU_WEAPON_ABILITY_POOR, MENU_WEAPON_ABILITY_POISON, MENU_WEAPON_ABILITY_STOP, MENU_WEAPON_ABILITY_STEAL, MENU_WEAPON_ABILITY_BREAK_EASY, MENU_WEAPON_ABILITY_BREAK_HARD, MENU_WEAPON_ABILITY_DRAIN, MENU_WEAPON_ABILITY_HEAL, MENU_WEAPON_ABILITY_DARK, MENU_WEAPON_ABILITY_CRITICAL, MENU_WEAPON_ABILITY_ABS2};
 
-    if (MenuStatusMode == 0 && CMenuItemInfoPt->view_mode == MENU_ITEM_VIEW_ROBO) {
-        DrawRidepodEquipmentList();
-    }
 
     if (MenuStatusTex == nullptr) {
         return;
@@ -11534,36 +11116,9 @@ constexpr std::array category_labels{"All", "Weapons", "Consumables", "Synthesis
 constexpr std::array sort_labels{"Manual", "Category", "Name", "Recent"};
 
 using dc2::ui::Rect;
-using dc2::ui::Anchor;
 
-// The free strip below the bag grid travels with the right-hand panel.
-Rect BrowseButton(CMenuPosDataForm &bag) {
-    const int shift = static_cast<int>(std::round(menuworld::ItemRegionShift(menuworld::ItemRegion::Bag)));
-    const auto footer = ItemBoardFooter(bag);
-    const auto button = Inset(footer, footer.w / 6, 8);
-    return {button.x + shift, button.y, button.w, button.h};
-}
-constexpr Rect browser_panel{37, 46, 438, 383};
-constexpr Rect content = Inset(browser_panel, 13, 12);
 constexpr int visible_rows = 10;
 constexpr int category_count = static_cast<int>(category_labels.size());
-constexpr Rect category_area = Anchored(content, {content.w / 4, category_count * 28}, Anchor::TopLeft, 0, 52);
-constexpr int column_gap = 10;
-constexpr Rect item_area = Beside(category_area, {content.w - category_area.w - column_gap, visible_rows * 26}, column_gap);
-constexpr Rect close_button = Anchored(content, {99, 23}, Anchor::BottomRight);
-constexpr Rect sort_button = Anchored(content, {173, 22}, Anchor::TopRight, 0, 18);
-
-constexpr Rect CategoryButton(int i) {
-    auto row = Cell(category_area, 0, i, 1, category_count);
-    row.h -= 3;
-    return row;
-}
-
-constexpr Rect ItemRow(int i) {
-    auto row = Cell(item_area, 0, i, 1, visible_rows);
-    --row.h;
-    return row;
-}
 
 struct Entry {
     int place;
@@ -11574,7 +11129,10 @@ struct Entry {
 };
 
 struct Browser {
-    bool open = false;
+    bool valid = false;
+    int command = 0;
+    int ridepod_slot = 0;
+    int held = 0;
     Category category = Category::All;
     Sort sort = Sort::Manual;
     int selected = 0;
@@ -11642,14 +11200,19 @@ void Select(int index) {
 }
 
 void Build(int retain_place = -1) {
+    const int previous = browser.selected;
+    browser.held = MenuCommonInfo->have_item.item_no;
     browser.entries.clear();
     browser.selected = browser.top = 0;
     const auto &recent = RecentItems();
     const bool has_recent = recent.owner == GetUserDataMan();
-    const int capacity = std::min(GetNowBagMax(ITEM_BOARD_MAIN), static_cast<int>(MENU_BAG_PLACE_MAX));
+    const int capacity = std::min(GetNowBagMax(CheckTrushMenu() ? ITEM_BOARD_ALL : ITEM_BOARD_MAIN),
+                                  static_cast<int>(MENU_BAG_PLACE_MAX));
+    int empty = -1;
     for (int i = 0; i < capacity; ++i) {
         auto &item = MenuUserParam.used_data[i];
         if (item.item_no <= 0) {
+            if (empty < 0 && i < GetNowBagMax(ITEM_BOARD_MAIN)) empty = i;
             continue;
         }
         const auto category = ItemCategory(item);
@@ -11678,11 +11241,20 @@ void Build(int retain_place = -1) {
             default: return false;
         }
     });
+    if (empty >= 0 && MenuCommonInfo->have_item.item_no > 0) {
+        const auto &source = MenuCommonInfo->have_swap;
+        if (source.flag && source.type == MENU_SWAP_TYPE_ITEM_BOARD && source.no >= 0 &&
+            source.no < capacity && MenuUserParam.used_data[source.no].item_no <= 0) empty = source.no;
+        browser.entries.insert(browser.entries.begin(), {empty, Category::All, "Empty slot", "", 0});
+    }
     const auto selected = std::ranges::find(browser.entries, retain_place, &Entry::place);
     if (selected != browser.entries.end()) {
         const int index = static_cast<int>(selected - browser.entries.begin());
         browser.selected = index;
         browser.top = std::max(0, index - visible_rows + 1);
+    } else if (retain_place >= 0 && !browser.entries.empty()) {
+        browser.selected = std::min(previous, static_cast<int>(browser.entries.size()) - 1);
+        browser.top = std::max(0, browser.selected - visible_rows + 1);
     }
 }
 
@@ -11704,38 +11276,62 @@ void SetSort(int value) {
     MenuSePlay(SYSTEM_SE_CURSOR);
 }
 
-bool CanOpen(const CMenuItemInfo &menu) {
+} // namespace
+
+void OpenList() {
+    browser.valid = false;
+    browser.category = Category::All;
+}
+
+bool UseList(const CMenuItemInfo &menu) {
     return menu.item_board_form && menu.item_board_form->active && menu.item_board_form->draw_flag &&
-           menu.item_board_form->action_state != MENUFORM_ACTION_STATE_RUN && menu.mode == MENU_ASK_MODE_NONE &&
-           menu.key_arg_no == ITEM_MENU_PANEL_BAG && !menu_debug_flag &&
-           MenuCommonInfo->have_item.item_no <= 0 && !CheckTrushMenu();
+           !menu_debug_flag;
+}
+
+namespace {
+void EnsureList() {
+    if (!browser.valid || browser.held != MenuCommonInfo->have_item.item_no) {
+        Build(MenuItem_ItemBoardTopSelect);
+        browser.valid = true;
+    }
+}
+
+// Publish the storage index only for game routines that still consume it.
+// Neither focus nor scrolling depends on its physical location in the bag.
+void PublishSlot() {
+    if (browser.entries.empty()) {
+        MenuCommonInfo->cursor = -1;
+        return;
+    }
+    MenuCommonInfo->cursor = MenuItem_ItemBoardTopSelect = browser.entries[browser.selected].place;
 }
 
 bool Step(CMenuItemInfo &menu, int directions, int button) {
-    if (!browser.open) {
-        if (button != MENU_PUSH_BUTTON_SELECT || !CanOpen(menu)) {
-            return false;
+    if (!UseList(menu) || menu.mode != MENU_ASK_MODE_NONE || menu.key_arg_no != ITEM_MENU_PANEL_BAG ||
+        menu.item_board_form->action_state == MENUFORM_ACTION_STATE_RUN) return false;
+    EnsureList();
+    PublishSlot();
+    if (!(directions & (MENU_SELECT_KEY_UP | MENU_SELECT_KEY_DOWN)) &&
+        (directions & (MENU_SELECT_KEY_LEFT | MENU_SELECT_KEY_RIGHT))) {
+        Navigate(menu, directions);
+        return true;
+    }
+    if (button && !(directions & (MENU_SELECT_KEY_L1 | MENU_SELECT_KEY_R1 | MENU_SELECT_KEY_L2 | MENU_SELECT_KEY_R2))) {
+        if (button == MENU_PUSH_BUTTON_SELECT) {
+            SetSort(static_cast<int>(browser.sort) + 1);
+            PublishSlot();
+            return true;
         }
-        Build(MenuCommonInfo->cursor);
-        browser.open = true;
-        MenuSePlay(SYSTEM_SE_DECIDE);
-        return true;
-    }
-    if (button == MENU_PUSH_BUTTON_CANCEL || button == MENU_PUSH_BUTTON_SELECT) {
-        browser.open = false;
-        MenuSePlay(SYSTEM_SE_CANCEL);
-        return true;
-    }
-    if (button == MENU_PUSH_BUTTON_DECIDE && !browser.entries.empty()) {
-        const int place = browser.entries[browser.selected].place;
-        const int row = place / MENU_ITEM_BOARD_COLUMNS;
-        browser.open = false;
-        MenuCommonInfo->cursor = MenuItem_ItemBoardTopSelect = place;
-        const int top = std::clamp(static_cast<int>(MenuItem_ItemBoardTopLine),
-                                   std::max(0, row - MENU_ITEM_BOARD_ROWS + 1), row);
-        MenuCommonInfo->top_line = MenuItem_ItemBoardTopLine = top;
-        MenuItemBrdCalcManner = MENU_ITEM_BRD_CALC_EASE;
-        menu.PushKey(0, MENU_PUSH_BUTTON_DECIDE);
+        if (browser.entries.empty() && button != MENU_PUSH_BUTTON_CANCEL) return true;
+        if (button == MENU_PUSH_BUTTON_DECIDE && MenuCommonInfo->have_item.item_no <= 0 && !menu.status_check_ready) {
+            auto &item = MenuUserParam.used_data[browser.entries[browser.selected].place];
+            menu.SaveViewWeaponStatus();
+            menu.MenuItemMoveItemCommand(&item, MENU_SWAP_TYPE_ITEM_BOARD, 5, MenuMesForm[5],
+                                         menu.GetActiveCharaIDForItemCmd());
+        } else {
+            browser.valid = false;
+            menu.PushKey(0, button);
+        }
         return true;
     }
     if (directions & (MENU_SELECT_KEY_L1 | MENU_SELECT_KEY_R1)) {
@@ -11747,72 +11343,178 @@ bool Step(CMenuItemInfo &menu, int directions, int button) {
     } else if (directions & MENU_SELECT_KEY_DOWN) {
         Select(browser.selected + 1);
     }
+    PublishSlot();
     return true;
 }
 
-// The list is smaller than the full Item page. Spend its spare space on larger
-// rows and lettering. Drawing and pointer input both use the rounded rectangles.
 struct BrowserView {
-    float scale = 1.0f;
-    int X(int x) const { return std::lround(256 + (x - 256) * scale); }
-    int Y(int y) const { return std::lround(240 + (y - 240) * scale); }
-    Rect Map(Rect r) const { return {X(r.x), Y(r.y), X(r.x+r.w)-X(r.x), Y(r.y+r.h)-Y(r.y)}; }
+    Rect panel, summary, sort, categories, entries, controls, back;
+
+    Rect CategoryButton(int index) const {
+        auto row = Cell(categories, 0, index, 1, category_count);
+        row.h -= 3;
+        return row;
+    }
+
+    Rect ItemRow(int index) const {
+        auto row = Cell(entries, 0, index, 1, visible_rows);
+        --row.h;
+        return row;
+    }
 };
 
-BrowserView ListView() {
-    if (!browser.open || !mgPortRendererReady() || ConfigGet().ui_scale <= 1.0f) return {};
-    const gfx::UiAnchorScope page({.layer = gfx::UiLayer::Menu});
-    const auto world = gfx::GetLogicalMapping(gfx::kMainTarget);
-    const auto menu = gfx::GetUiMapping(gfx::kMainTarget);
-    if (!(menu.scale_x > 0 && world.scale_x > 0)) return {};
-    const auto bounds = mgPortVisibleUiExtent(gfx::kMainTarget);
-    const float requested = ConfigGet().ui_scale * world.scale_x / menu.scale_x;
-    constexpr int margin = 4;
-    return {std::max(1.0f, std::min({requested,
-        (256 - bounds.left) / (256 - browser_panel.x + margin),
-        (bounds.right - 256) / (browser_panel.x + browser_panel.w - 256 + margin),
-        (240 - bounds.top) / (240 - browser_panel.y + margin),
-        (bounds.bottom - 240) / (browser_panel.y + browser_panel.h - 240 + margin)}))};
+BrowserView ListView(const CMenuItemInfo &menu) {
+    // FormPoint already includes the bag translation. Apply only the slide and viewport
+    // displacement to Yoga's page coordinates, once for both drawing and pointer input.
+    const auto p = menumouse::FormPoint(menu.item_board_form);
+    const auto bag = dc2::ui::MenuBounds("item", "bag");
+    const int x = std::lround(p.x + menuworld::ItemRegionShift(menuworld::ItemRegion::Bag));
+    const int y = std::lround(p.y);
+    const auto placed = [&](const char *id) {
+        auto r = dc2::ui::MenuBounds("item", id);
+        r.x += x - bag.x;
+        r.y += y - bag.y;
+        return r;
+    };
+    BrowserView view{placed("inventory"), placed("summary"), placed("sort"), placed("categories"),
+                     placed("entries"), placed("controls"), placed("back")};
+    if (view.panel.w >= 200 && view.summary.w >= 72 && view.sort.w >= 48 &&
+        view.categories.w >= 42 && view.categories.h >= category_count * 18 &&
+        view.entries.w >= 90 && view.entries.h >= visible_rows * 17 &&
+        view.controls.w >= 72 && view.back.w >= 36) return view;
+
+    // Older user layouts define only the bag. Keep those usable on upgrade.
+    return {{x,y+18,270,304}, {x+8,y+26,140,32}, {x+154,y+39,108,19},
+            {x+8,y+68,66,217}, {x+80,y+68,182,217}, {x+8,y+295,186,19}, {x+200,y+295,62,19}};
 }
 
-void Fill(BrowserView view, Rect box, int r, int g, int b) {
-    box = view.Map(box);
+void Fill(Rect box, int r, int g, int b) {
     DrawMenuFillBox(box.x, box.y, box.w, box.h, 128, r, g, b);
 }
 
-void ListText(BrowserView view, std::string text, int x, int y, int w, int size = 12, bool gold = false) {
-    PlanText(std::move(text), view.X(x), view.Y(y), view.X(x+w)-view.X(x), std::lround(size*view.scale), gold);
+// Brass rules, warm selection wash and inset ends shared by the inventory and pickers.
+void Band(Rect r, bool selected, int alpha = 128) {
+    const int center = r.y + r.h / 2;
+    if (selected) {
+        DrawMenuFillBox(r.x + 2, r.y + 1, r.w - 4, r.h - 2, alpha * 3 / 4, 103, 57, 21);
+        for (int edge : {r.y, r.Bottom()-1})
+            DrawMenuFillBox(r.x + 2, edge, r.w - 4, 1, alpha, 204, 148, 62);
+        for (int j = -3; j <= 3; ++j)
+            DrawMenuFillBox(r.x + 1 + std::abs(j), center + j, 7 - 2 * std::abs(j), 1, alpha, 250, 212, 105);
+    } else {
+        DrawMenuFillBox(r.x + 6, r.Bottom()-1, r.w - 12, 1, alpha / 4, 156, 106, 66);
+    }
 }
 
-void Button(BrowserView view, Rect box, std::string label, bool selected = false) {
-    Fill(view, box, selected ? 108 : 79, selected ? 83 : 59, selected ? 42 : 37);
-    Fill(view, {box.x + 1, box.y + 1, box.w - 2, box.h - 2}, selected ? 62 : 39, selected ? 45 : 30, selected ? 24 : 22);
-    ListText(view, std::move(label), box.x + 5, box.y + 4, box.w - 10, 12, selected);
+// The original Item sheets supply artwork only. Yoga owns placement and hit testing.
+void Artwork(mgCTexture *sheet, Rect box, mgRect<int> source, int light = 128) {
+    if (sheet && box.w > 0 && box.h > 0)
+        PrimQuad(GetMenuPrim(), sheet, mgRect<int>(box.x, box.y, box.w, box.h), source, 128, light, light, light);
+}
+
+void QuickSlotGlow(mgCTexture *sheet, Rect box) {
+    if (!sheet) return;
+    // The ring is painted on black for additive blending.
+    auto *prim = GetMenuPrim();
+    SetSpriteEnv(prim, MENU_SPRITE_ENV_ADD);
+    prim->Begin(MG_PRIM_SPRITE);
+    prim->Texture(sheet);
+    prim->Color(128, 128, 128, 128);
+    PrimQuad(prim, mgRect<int>(box.x-5, box.y-6, box.w+10, box.h+4), {294,182,50,50});
+    prim->End();
+}
+
+void BagFrame(Rect box) {
+    auto *sheet = mgTexManager.GetTexture("item0", -1);
+    if (!sheet || box.w < 40 || box.h < 40) {
+        DrawMenuPanel(box.x, box.y, box.w, box.h, 1.4f, 128);
+        return;
+    }
+    // Nine-slice the brass surround to preserve the corner finials.
+    const int x[] = {box.x, box.x+18, box.Right()-18, box.Right()};
+    const int y[] = {box.y, box.y+18, box.Bottom()-18, box.Bottom()};
+    constexpr int u[] = {152, 170, 272, 290}, v[] = {152, 170, 214, 232};
+    for (int j = 0; j < 3; ++j)
+        for (int i = 0; i < 3; ++i)
+            Artwork(sheet, {x[i], y[j], x[i+1]-x[i], y[j+1]-y[j]},
+                    {u[i], v[j], u[i+1]-u[i], v[j+1]-v[j]}, i == 1 && j == 1 ? 87 : 128);
+}
+
+void ItemIcon(int id, Rect r) {
+    u8 color[4] = {128,128,128,128};
+    DrawOneItem(GetMenuPrim(), mgRect<float>(r.x, r.y, r.w, r.h), id, 0, nullptr, color, 0);
+}
+
+// A Spectol retains its source ID. The generic attachment ID points at
+// an unrelated atlas cell. Keep both passes within the Yoga icon bounds.
+void StoredIcon(CGameDataUsed &item, mgRect<float> rect, int alpha = 128) {
+    const int source = item.GetSpectolNo();
+    u8 color[4] = {128,128,128,static_cast<u8>(alpha)};
+    if (source <= 0) {
+        DrawOneItem(GetMenuPrim(), rect, item.item_no, 0, nullptr, color, 0);
+        return;
+    }
+    DrawSpectolIcon(source, rect.left, rect.top, rect.right, rect.bottom, alpha);
+}
+
+void Wood(Rect r, bool bright) {
+    Artwork(mgTexManager.GetTexture("mnmain", -1), r, {0,32,230,33}, bright ? 158 : 83);
+}
+
+void Pointer(int x, int y) {
+    Artwork(mgTexManager.GetTexture("mnmain", -1), {x-19,y-7,21,14}, {62,1,37,21});
+}
+
+void BagTitle(Rect r) {
+    constexpr dc2::text::LetteringStyle style = {
+        .typeface = dc2::font::Typeface::Menu, .rim = 0.75f, .shadow_x = 0.7f, .shadow_y = 1.f,
+        .shadow_floor = 1.f, .fill = 238.f, .dark = {15.f,12.f,11.f},
+    };
+    auto *prim = GetMenuPrim();
+    SetSpriteEnv(prim, MENU_SPRITE_ENV_TEXTURE);
+    prim->Begin(MG_PRIM_SPRITE);
+    const float width = dc2::text::LetteringAdvance(style.typeface, "Inventory");
+    dc2::text::DrawLettering(*prim, style, "Inventory", r.x + r.w/2.f, r.y+15.f,
+                            std::min(16.f, (r.w-6)/width), 17.f, 1.f, 1.f, dc2::text::LetteringAlign::InkCentre);
+    prim->End();
 }
 
 void Draw(const CMenuItemInfo &menu) {
-    if (!browser.open && !CanOpen(menu)) {
-        return;
-    }
-    gfx::UiAnchorScope anchor({.layer = menuworld::PointerLayer()});
+    EnsureList();
+    const gfx::UiAnchorScope anchor({.layer = menuworld::PointerLayer()});
     ResetMenuScissor();
-    const BrowserView view = ListView();
+    const BrowserView view = ListView(menu);
     const auto prompt = [](const char *action) { return options::ButtonName(action, ConfigGet()); };
-    if (!browser.open) {
-        Button(view, BrowseButton(*menu.item_board_form), "Browse  " + prompt("select"));
-        return;
-    }
-    Fill(view, browser_panel, 104, 80, 46);
-    Fill(view, Inset(browser_panel, 2, 2), 29, 22, 17);
-    ListText(view, "Inventory", content.x, content.y, content.w, 17, true);
-    ListText(view, std::format("{} occupied slots", browser.entries.size()), content.x, sort_button.y + 6,
-             sort_button.x - content.x - 8, 12);
-    Button(view, sort_button, "Sort  " + std::string(sort_labels[static_cast<int>(browser.sort)]));
-    for (int i = 0; i < static_cast<int>(category_labels.size()); ++i) {
-        Button(view, CategoryButton(i), category_labels[i], i == static_cast<int>(browser.category));
+    BagFrame({view.panel.x-6, view.panel.y-7, view.panel.w+12, view.panel.h+14});
+    auto &held = MenuCommonInfo->have_item;
+    const bool carrying = held.item_no > 0;
+    const char *held_name = carrying ? held.GetName(ITEM_NAME_TYPE_PLAIN) : nullptr;
+    if (held_name || CheckTrushMenu())
+        PlanText(held_name ? std::format("Moving {}", held_name) : "Bag full",
+                 view.summary.x, view.summary.y, view.summary.w, 15, true);
+    else BagTitle(view.summary);
+    const auto occupied = std::ranges::count_if(browser.entries, [](const Entry &e){
+        return MenuUserParam.used_data[e.place].item_no > 0;
+    });
+    PlanText(std::format("{} item{}", occupied, occupied == 1 ? "" : "s"), view.summary.x + view.summary.w/2-20,
+             view.summary.y + 24, view.summary.w/2+18, 11);
+    Wood(view.sort, false);
+    PlanText("Sort   " + std::string(sort_labels[static_cast<int>(browser.sort)]),
+             view.sort.x+9, view.sort.y+2, view.sort.w-16, 11, true);
+    // Representative item icons, independent of the contents of the player's bag.
+    constexpr int badges[] = {0, 1, 268, 182, 227, 297, 259, ITEM_ID_FISHING_ROD};
+    static_assert(std::size(badges) == category_count);
+    for (int i = 0; i < category_count; ++i) {
+        const auto tab = view.CategoryButton(i);
+        const bool current = i == static_cast<int>(browser.category);
+        Wood(tab, current);
+        if (i) ItemIcon(badges[i], {tab.x+3, tab.y+3, 14, tab.h-6});
+        else Artwork(mgTexManager.GetTexture("item0", -1), {tab.x+4, tab.y+5, 12, 14}, {397, 177, 17, 19});
+        PlanText(category_labels[i], tab.x+19, tab.y+(tab.h-15)/2, tab.w-22, 11, current);
+        if (current && menu.key_arg_no == ITEM_MENU_PANEL_BAG) Pointer(tab.x+9, tab.y+tab.h/2);
     }
     if (browser.entries.empty()) {
-        ListText(view, "No items in this category", item_area.x + 9, item_area.y + 8, item_area.w - 18);
+        PlanText("No items in this category", view.entries.x + 4, view.entries.y + 4, view.entries.w - 8);
     }
     for (int i = 0; i < visible_rows; ++i) {
         const int index = browser.top + i;
@@ -11821,22 +11523,42 @@ void Draw(const CMenuItemInfo &menu) {
         }
         const auto &entry = browser.entries[index];
         auto &item = MenuUserParam.used_data[entry.place];
-        const bool selected = index == browser.selected;
-        const Rect row = ItemRow(i);
-        Fill(view, row, selected ? 65 : 37, selected ? 48 : 29, selected ? 26 : 23);
-        u8 color[4] = {0x80, 0x80, 0x80, 0x80};
-        const Rect icon = view.Map({row.x + 3, row.y + 1, row.h - 2, row.h - 2});
-        DrawOneItem(GetMenuPrim(), mgRect<float>(icon.x, icon.y, icon.w, icon.h),
-                    item.item_no, 0, nullptr, color, 0);
-        ListText(view, entry.name, row.x + row.h + 8, row.y + 5, row.w - row.h - 53, 13, selected);
+        const bool selected = menu.key_arg_no == ITEM_MENU_PANEL_BAG && index == browser.selected;
+        const Rect row = view.ItemRow(i);
+        Band(row, selected);
+        if (item.item_no <= 0) {
+            PlanText("Empty slot", row.x + 5, row.y + 3, row.w - 10, 11, selected);
+            continue;
+        }
+        const Rect icon{row.x + 10, row.y + 1, 15, row.h - 2};
+        // Resolve the effect by storage slot, independent of scrolling and sorting.
+        const mgRect<float> cell(icon.x, icon.y, icon.w, icon.h);
+        if (entry.place == trans_spectol_pos && menu.step == 1 && MenuEffect[0] &&
+            menu.mode == MENU_ASK_MODE_FUSION && MenuEffect[0]->type == MENU_EFFECT_TYPE_FUSION_SWIRL) {
+            u8 tint[4];
+            for (int j = 0; j < 4; ++j) tint[j] = static_cast<u8>(fusion_ambient[j]);
+            DrawOneItem(GetMenuPrim(), cell, item.item_no, 0, nullptr, tint, 0);
+        } else if (entry.place == trans_spectol_pos && menu.step == 1 && MenuEffect[0] &&
+                   menu.mode == MENU_ASK_MODE_SPECTOL) {
+            const int effect = MenuEffect[0]->type;
+            if (effect != MENU_EFFECT_TYPE_SPECTOL_BREAK && (effect != MENU_EFFECT_TYPE_SPECTOL_GATHER || spegetflag))
+                StoredIcon(item, cell, effect == MENU_EFFECT_TYPE_SPECTOL_FLASH ? trans_spectol_rgb : 128);
+        } else {
+            StoredIcon(item, cell);
+        }
+        PlanText(entry.place >= GetNowBagMax(ITEM_BOARD_MAIN) ? "Overflow  " + entry.name : entry.name,
+                 icon.Right()+4, row.y+3, row.w-56, 12, selected);
         const int count = item.GetNum();
         if (count > 1) {
-            ListText(view, std::format("x{}", count), row.x + row.w - 38, row.y + 6, 33, 11);
+            PlanText(std::format("x{}", count), row.Right() - 26, row.y + 4, 24, 10);
         }
     }
-    ListText(view, prompt("l1") + " / " + prompt("r1") + "  Category     " + prompt("l2") + " / " +
-                 prompt("r2") + "  Sort", content.x, close_button.y + 5, close_button.x - content.x - 8, 11);
-    Button(view, close_button, "Back  " + prompt(LanguageCode > 0 ? "circle" : "cross"));
+    PlanText(prompt("l1") + " / " + prompt("r1") + "  Category     " + prompt("l2") + " / " +
+                 prompt("r2") + "  Sort", view.controls.x, view.controls.y, view.controls.w, 10);
+    auto back = Inset(view.back, 1, 2);
+    Wood(back, false);
+    PlanText("Back  " + prompt(LanguageCode > 0 ? "circle" : "cross"),
+             back.x+4, back.y, back.w-8, 10, true);
 }
 
 } // namespace
@@ -11856,35 +11578,586 @@ void ResetAcquisitions(const CUserDataManager &owner) {
     recent.sequence = 0;
 }
 
-bool Mouse(const CMenuItemInfo &menu, float x, float y, int pressed, float wheel, int &pad) {
-    if (!browser.open) {
-        if ((pressed & 1) != 0 && CanOpen(menu) && BrowseButton(*menu.item_board_form).Contains(x, y)) {
-            pad = PAD_SELECT;
-            return true;
-        }
-        return false;
+bool CommandsActive(const CBaseMenuClass &menu) {
+    return &menu == CMenuItemInfoPt && menu.mode == MENU_ASK_MODE_ITEM_COMMAND && menu.step == 0 &&
+           menu.ask_para.mes_no == 5 && menu.ask_para.cmd_num > 0 &&
+           std::cmp_less_equal(menu.ask_para.cmd_num, std::size(menu.ask_para.cmd_msg)) &&
+           !menu_debug_flag;
+}
+
+int CommandIndex(const CBaseMenuClass &menu) {
+    return std::clamp(browser.command, 0, std::max(0, int(menu.ask_para.cmd_num) - 1));
+}
+
+void SetCommandIndex(const CBaseMenuClass &menu, int index) {
+    const int count = menu.ask_para.cmd_num;
+    if (count > 0) browser.command = ((index % count) + count) % count;
+}
+
+struct CommandLayout {
+    Rect panel, title, actions, help;
+    int count;
+    Rect Row(int i) const { return Cell(actions, 0, i, 1, count); }
+};
+
+CommandLayout Commands(const CMenuItemInfo &menu) {
+    const auto panel = ListView(menu).panel;
+    const auto origin = dc2::ui::MenuBounds("item", "inventory");
+    const auto placed = [&](const char *id, Rect fallback) {
+        auto r = dc2::ui::MenuBounds("item", id);
+        if (r.w <= 0 || r.h <= 0) return fallback;
+        r.x += panel.x - origin.x;
+        r.y += panel.y - origin.y;
+        return r;
+    };
+    const auto body = Inset(panel, 8, 8);
+    const auto title = placed("commandTitle", {body.x, body.y, body.w, 33});
+    const auto help = placed("commandHelp", {body.x, body.Bottom() - 19, body.w, 19});
+    auto actions = placed("commands", {body.x, title.Bottom() + 7, body.w, body.h - 66});
+    const int count = menu.ask_para.cmd_num;
+    actions.h = std::min(actions.h, count * 31);
+    // Refuel has just one command. Keep its footer beside the actions instead
+    // of drawing a mostly empty bag. The pointer uses this same compact layout.
+    if (menu.key_arg_no == ITEM_MENU_PANEL_RIDEPOD_PARTS) {
+        const int spare = std::max(0, help.y - actions.Bottom() - 8);
+        auto compact = panel;
+        auto footer = help;
+        compact.h -= spare;
+        footer.y -= spare;
+        return {compact, title, actions, footer, count};
     }
-    const BrowserView view = ListView();
-    const bool clicked = (pressed & 1) != 0;
-    if ((pressed & 2) != 0 || (clicked && view.Map(close_button).Contains(x, y))) {
+    return {panel, title, actions, help, count};
+}
+
+void DrawCommands(CMenuItemInfo &menu) {
+    if (!CommandsActive(menu)) return;
+    const gfx::UiAnchorScope anchor({.layer = menuworld::PointerLayer()});
+    ResetMenuScissor();
+    const auto list = Commands(menu);
+    BagFrame({list.panel.x-6, list.panel.y-7, list.panel.w+12, list.panel.h+14});
+    if (auto *item = menu.ask_para.item) {
+        const auto header = list.title;
+        StoredIcon(*item, mgRect<float>(header.x, header.y, 26, 32));
+        const char *name = item->GetName(ITEM_NAME_TYPE_LEVEL);
+        PlanText(name ? name : "", header.x + 33, header.y + 6, header.w - 34, 15, true);
+    }
+    const auto prompt = [](const char *action) { return options::ButtonName(action, ConfigGet()); };
+    PlanText(prompt(LanguageCode > 0 ? "cross" : "circle") + "  Select", list.help.x + 3,
+             list.help.y + 2, list.help.w / 2 - 6, 11);
+    const Rect back{list.help.x + list.help.w / 2, list.help.y, list.help.w / 2, list.help.h-1};
+    Wood(back, false);
+    PlanText("Back  " + prompt(LanguageCode > 0 ? "circle" : "cross"), back.x+9, back.y+1, back.w-16, 11, true);
+    // Use the game's encoded labels and glyph painter only. The PC list owns all
+    // positioning, selection, keyboard repeat and hit testing.
+    auto &labels = *MenuDCMsg[5];
+    labels.draw_off_x = labels.draw_off_y = 0;
+    labels.alpha = 128;
+    labels.page_top = 0;
+    labels.reveal_num = labels.tbl_num;
+    for (int i = 0; i < list.count; ++i) {
+        const Rect row = list.Row(i);
+        const bool selected = i == CommandIndex(menu);
+        Wood(Inset(row, 2, 1), selected);
+        if (selected) Pointer(row.x+14, row.y+row.h/2);
+        labels.line_color[i] = menu.ask_para.cmd_color[i] == 0x80202020 ? 0x80585858 :
+                               menu.ask_para.cmd_mark[i] == 1 ? 0x80DC4848 : 0;
+        labels.line_pos_on[i] = true;
+        labels.line_pos[i][0] = row.x + 19;
+        labels.line_pos[i][1] = row.y + (row.h - labels.font_h) / 2;
+    }
+    labels.DrawFont();
+}
+
+bool CommandMouse(CMenuItemInfo &menu, float x, float y, bool moved, int pressed, float wheel, int &pad) {
+    if (!CommandsActive(menu)) return false;
+    const auto list = Commands(menu);
+    if ((pressed & 2) || ((pressed & 1) && list.help.Contains(x, y) && x >= list.help.x + list.help.w / 2)) {
         pad = LanguageCode > 0 ? PAD_CIRCLE : PAD_CROSS;
-    } else if (clicked && view.Map(sort_button).Contains(x, y)) {
+    } else if (wheel && list.panel.Contains(x, y)) {
+        SetCommandIndex(menu, CommandIndex(menu) - static_cast<int>(wheel));
+    } else if (moved || (pressed & 1)) {
+        for (int i = 0; i < list.count; ++i) {
+            if (!list.Row(i).Contains(x, y)) continue;
+            SetCommandIndex(menu, i);
+            if (pressed & 1) pad = LanguageCode > 0 ? PAD_CROSS : PAD_CIRCLE;
+            break;
+        }
+    }
+    return true;
+}
+
+bool EquipmentFocus(const CMenuItemInfo &menu);
+bool PointerOrigin(const CMenuItemInfo &menu, float &x, float &y) {
+    if (CommandsActive(menu)) {
+        const auto row = Commands(menu).Row(CommandIndex(menu));
+        x = row.x + row.w * 0.5f;
+        y = row.y + row.h * 0.5f;
+        return true;
+    }
+    if (menu.mode == MENU_ASK_MODE_NONE && EquipmentFocus(menu)) {
+        const auto box = Slot(menu.key_arg_no, MenuCommonInfo->cursor);
+        x = box.x + box.w / 2;
+        y = box.y + box.h / 2;
+        return true;
+    }
+    if (menu.mode != MENU_ASK_MODE_NONE || menu.key_arg_no != ITEM_MENU_PANEL_BAG || !UseList(menu)) return false;
+    EnsureList();
+    const auto row = ListView(menu).ItemRow(browser.selected - browser.top);
+    x = row.x + row.w * 0.5f;
+    y = row.y + row.h * 0.5f;
+    return true;
+}
+
+bool Mouse(CMenuItemInfo &menu, float x, float y, int pressed, float wheel, int &pad) {
+    if (!UseList(menu) || menu.item_board_form->action_state == MENUFORM_ACTION_STATE_RUN) return false;
+    const BrowserView view = ListView(menu);
+    if (!view.panel.Contains(x, y)) return false;
+    EnsureList();
+    if (wheel && menu.key_arg_no != ITEM_MENU_PANEL_BAG) {
+        menu.key_arg_no = ITEM_MENU_PANEL_BAG;
+        PublishSlot();
+    }
+    const bool clicked = (pressed & 1) != 0;
+    if ((pressed & 2) != 0 || (clicked && view.back.Contains(x, y))) {
+        pad = LanguageCode > 0 ? PAD_CIRCLE : PAD_CROSS;
+    } else if (clicked && view.sort.Contains(x, y)) {
+        menu.key_arg_no = ITEM_MENU_PANEL_BAG;
         SetSort(static_cast<int>(browser.sort) + 1);
-    } else if (wheel != 0 && view.Map(item_area).Contains(x, y)) {
+        PublishSlot();
+        return true;
+    } else if (wheel != 0 && view.entries.Contains(x, y)) {
         Select(browser.selected - static_cast<int>(wheel));
     } else if (clicked) {
         for (int i = 0; i < category_count; ++i) {
-            if (view.Map(CategoryButton(i)).Contains(x, y)) {
+            if (view.CategoryButton(i).Contains(x, y)) {
+                menu.key_arg_no = ITEM_MENU_PANEL_BAG;
                 SetCategory(i);
+                PublishSlot();
                 return true;
             }
         }
-        for (int i = 0; i < visible_rows && browser.top + i < static_cast<int>(browser.entries.size()); ++i) {
-            if (view.Map(ItemRow(i)).Contains(x, y)) {
-                Select(browser.top + i);
-                pad = LanguageCode > 0 ? PAD_CROSS : PAD_CIRCLE;
-                break;
+    }
+    return false;
+}
+
+void FocusPlace(int place) {
+    EnsureList();
+    auto it = std::ranges::find(browser.entries, place, &Entry::place);
+    if (it == browser.entries.end()) return;
+    Select(static_cast<int>(it - browser.entries.begin()));
+    PublishSlot();
+}
+
+menumouse::Target HitRow(CMenuItemInfo &menu, float x, float y) {
+    if (!UseList(menu)) return {};
+    const auto view = ListView(menu);
+    EnsureList();
+    for (int i = 0; i < visible_rows && browser.top + i < static_cast<int>(browser.entries.size()); ++i) {
+        if (view.ItemRow(i).Contains(x, y)) return {ITEM_MENU_PANEL_BAG, browser.entries[browser.top + i].place};
+    }
+    return {};
+}
+
+// Effects and item flights address storage slots even when the list is sorted or filtered.
+bool RowPosition(int *pos, int place, bool center) {
+    const auto &menu = *CMenuItemInfoPt;
+    if (!menu.item_board_form || place < 0 || place >= MENU_BAG_PLACE_MAX) return false;
+    const auto view = ListView(menu);
+    const auto it = std::ranges::find(browser.entries, place, &Entry::place);
+    const int line = int(it - browser.entries.begin()) - browser.top;
+    const bool visible = it != browser.entries.end() && line >= 0 && line < visible_rows;
+    const auto row = visible ? view.ItemRow(line) : view.summary;
+    pos[0] = row.x + (center ? 10 : 2);
+    pos[1] = row.y + (center ? row.h / 2 : 1);
+    return visible;
+}
+
+bool Ridepod(const CMenuItemInfo &menu) {
+    return !menu_debug_flag && menu.view_mode == MENU_ITEM_VIEW_ROBO && MenuUserParam.robo &&
+           menu.view_form[3] && menu.view_form[3]->draw_flag;
+}
+
+bool Human(const CMenuItemInfo &menu) {
+    return (menu.view_mode == MENU_ITEM_VIEW_MAX || menu.view_mode == MENU_ITEM_VIEW_MONICA) &&
+           menu.sub_view >= 0 && menu.sub_view < 2 && menu.view_form[menu.sub_view] &&
+           menu.view_form[menu.sub_view]->draw_flag && !menu_debug_flag;
+}
+
+Rect EquipmentArea(int panel) {
+    const bool quick = panel == ITEM_MENU_PANEL_ACTIVE_ITEMS;
+    const bool robot = panel == ITEM_MENU_PANEL_RIDEPOD_PARTS;
+    auto area = dc2::ui::MenuBounds("equipment", robot ? "ridepod" : quick ? "quick" : "weapons");
+    if (!area.w || !area.h) {
+        const auto offset = dc2::ui::MenuOffset("equipment", "panel");
+        area = robot ? Rect{12,152,128,132} : quick ? Rect{110,54,126,46} : Rect{19,393,207,61};
+        area.x += offset.x;
+        area.y += offset.y;
+    }
+    if (quick && menuworld::ItemLensOnRight()) {
+        const auto panelBounds = dc2::ui::MenuBounds("equipment", "panel");
+        area.x = panelBounds.Right() - (area.x - panelBounds.x) - area.w;
+    }
+    // Keep the pair inside the page when the panels swap sides.
+    if (panel == ITEM_MENU_PANEL_EQUIPMENT && mgScreenWidth > area.w + 18)
+        area.x = std::min(area.x, int(mgScreenWidth) - 18 - area.w);
+    area.x += std::lround(menuworld::ItemRegionShift(menuworld::ItemRegion::Equipment));
+    return area;
+}
+
+// PAL item.cfg form_view00/01. The two frames overlap, but their input
+// regions must remain disjoint. Map the shared artwork as a single unit.
+Rect WeaponRect(Rect area, int x, int y, int w, int h) {
+    const auto X = [&](int v) { return area.x + (v * area.w + 103) / 207; };
+    const auto Y = [&](int v) { return area.y + (v * area.h + 30) / 61; };
+    return {X(x), Y(y), X(x+w)-X(x), Y(y+h)-Y(y)};
+}
+
+Rect Slot(int panel, int i) {
+    const auto area = EquipmentArea(panel);
+    const bool quick = panel == ITEM_MENU_PANEL_ACTIVE_ITEMS;
+    if (panel == ITEM_MENU_PANEL_RIDEPOD_PARTS) return Inset(Cell(area, 0, i, 1, 4), 2, 1);
+    // Leave the lower left cutout free for Max's bait. The top and bottom
+    // strips that extend across the midpoint belong to their own gauge.
+    if (!quick) return i ? WeaponRect(area, 104, 18, 103, 43) : WeaponRect(area, 0, 0, 104, 52);
+    return Inset(Cell(area, i, 0, 3, 1), 2, 0);
+}
+
+Rect SlotIcon(int panel, int i) {
+    const auto box = Slot(panel, i);
+    if (panel == ITEM_MENU_PANEL_RIDEPOD_PARTS) return {box.x+7, box.y+3, 21, box.h-6};
+    if (panel == ITEM_MENU_PANEL_ACTIVE_ITEMS) return {box.x+3, box.y+3, box.w-6, box.h-15};
+    return WeaponRect(EquipmentArea(panel), i ? 173 : 7, 10, 28, 35);
+}
+
+static bool BagOnRight(const CMenuItemInfo &menu) {
+    if (!menu.item_board_form) return true;
+    const auto bag = ListView(menu).panel;
+    const auto edge = Slot(ITEM_MENU_PANEL_EQUIPMENT, 0);
+    return bag.x + bag.w / 2 >= edge.Right();
+}
+
+menumouse::Target EquipmentTarget(const CMenuItemInfo &menu) {
+    if (menu.view_mode == MENU_ITEM_VIEW_ROBO)
+        return {ITEM_MENU_PANEL_RIDEPOD_PARTS, browser.ridepod_slot};
+    if (menu.view_mode == MENU_ITEM_VIEW_MONSTER) return {ITEM_MENU_PANEL_MONSTER, 0};
+
+    // Navigate from the displayed row, independently of sort order and storage.
+    int y = 0;
+    bool lower = false;
+    if (UseList(menu)) {
+        EnsureList();
+        const auto view = ListView(menu);
+        const auto row = view.ItemRow(browser.selected - browser.top);
+        y = row.y + row.h / 2;
+        lower = y >= view.entries.y + view.entries.h / 2;
+    }
+    if (menu.view_mode == MENU_ITEM_VIEW_WEAPON)
+        return lower ? menumouse::Target{ITEM_MENU_PANEL_WEAPON_STATS, 1} : menumouse::Target{ITEM_MENU_PANEL_WEAPON, 0};
+    if (menu.view_mode == MENU_ITEM_VIEW_FISHING_ROD)
+        return {lower ? ITEM_MENU_PANEL_FISHING_ROD_STATS : ITEM_MENU_PANEL_FISHING_ROD, 0};
+
+    const auto quick = Slot(ITEM_MENU_PANEL_ACTIVE_ITEMS, 2);
+    const auto weapons = Slot(ITEM_MENU_PANEL_EQUIPMENT, 1);
+    const int middle = (quick.Bottom() + weapons.y) / 2;
+    const bool right = BagOnRight(menu);
+    if (y <= (quick.y + quick.h / 2 + middle) / 2) return {ITEM_MENU_PANEL_ACTIVE_ITEMS, right ? 2 : 0};
+    if (y >= (weapons.y + weapons.h / 2 + middle) / 2) return {ITEM_MENU_PANEL_EQUIPMENT, right ? 1 : 0};
+    return {ITEM_MENU_PANEL_CHARA, 0};
+}
+
+// Only the list publishes a storage index. Every other panel owns a local
+// focus index, including the two-column stat sheet and the single-column rod.
+void Navigate(CMenuItemInfo &menu, int directions) {
+    auto &keys = *MenuCommonInfo;
+    const int dy = int(bool(directions & MENU_SELECT_KEY_DOWN)) - int(bool(directions & MENU_SELECT_KEY_UP));
+    const int dx = dy ? 0 : int(bool(directions & MENU_SELECT_KEY_RIGHT)) - int(bool(directions & MENU_SELECT_KEY_LEFT));
+    if (!dx && !dy) return;
+    const int panel = menu.key_arg_no;
+    const int index = keys.cursor;
+    const bool right = BagOnRight(menu);
+    const bool towardBag = dx == (right ? 1 : -1);
+    const auto focus = [&](int target, int row = 0) {
+        if (menu.viewing_weapon && target != panel) return;
+        keys.top_line = 0;
+        menu.key_arg_no = target;
+        if (target == ITEM_MENU_PANEL_BAG) {
+            EnsureList();
+            PublishSlot();
+        } else {
+            keys.cursor = std::clamp(row, 0, PanelCount(target)-1);
+        }
+    };
+    switch (panel) {
+        case ITEM_MENU_PANEL_BAG:
+            if (dx && !towardBag) {
+                const auto next = EquipmentTarget(menu);
+                if (next) focus(next.panel, next.cursor);
             }
+            break;
+        case ITEM_MENU_PANEL_ACTIVE_ITEMS:
+        case ITEM_MENU_PANEL_EQUIPMENT: {
+            const bool quick = panel == ITEM_MENU_PANEL_ACTIVE_ITEMS;
+            if (dx && index + dx >= 0 && index + dx < PanelCount(panel)) focus(panel, index + dx);
+            else if (towardBag) focus(ITEM_MENU_PANEL_BAG);
+            else if (dy == (quick ? 1 : -1)) focus(ITEM_MENU_PANEL_CHARA);
+            else if (!quick && dy > 0 && menu.sub_view == USER_CHARA_MAX && MenuUserDataManPtr->GetActiveEsa())
+                focus(ITEM_MENU_PANEL_FISHING_BAIT);
+            break;
+        }
+        case ITEM_MENU_PANEL_CHARA:
+            if (dy) focus(dy < 0 ? ITEM_MENU_PANEL_ACTIVE_ITEMS : ITEM_MENU_PANEL_EQUIPMENT);
+            else if (towardBag) focus(ITEM_MENU_PANEL_BAG);
+            break;
+        case ITEM_MENU_PANEL_RIDEPOD_PARTS:
+            if (towardBag) {
+                browser.ridepod_slot = std::clamp(index, 0, 1);
+                focus(ITEM_MENU_PANEL_BAG);
+            } else if (dy < 0 && index == 0) focus(ITEM_MENU_PANEL_RIDEPOD);
+            else if (dy) focus(panel, index + dy);
+            break;
+        case ITEM_MENU_PANEL_RIDEPOD:
+            if (dy > 0) focus(ITEM_MENU_PANEL_RIDEPOD_PARTS);
+            else if (towardBag) focus(ITEM_MENU_PANEL_BAG);
+            break;
+        case ITEM_MENU_PANEL_FISHING_BAIT:
+            if (dy < 0 || dx) focus(ITEM_MENU_PANEL_EQUIPMENT);
+            break;
+        case ITEM_MENU_PANEL_WEAPON_STATS:
+        case ITEM_MENU_PANEL_FISHING_ROD_STATS: {
+            const bool weapon = panel == ITEM_MENU_PANEL_WEAPON_STATS;
+            const int columns = weapon ? 2 : 1;
+            if (dy < 0 && index < columns) focus(weapon ? ITEM_MENU_PANEL_WEAPON : ITEM_MENU_PANEL_FISHING_ROD);
+            else if (dy && index + dy * columns < PanelCount(panel)) focus(panel, index + dy * columns);
+            else if (dx && index % columns + dx >= 0 && index % columns + dx < columns) focus(panel, index + dx);
+            else if (towardBag) focus(ITEM_MENU_PANEL_BAG);
+            break;
+        }
+        case ITEM_MENU_PANEL_WEAPON:
+        case ITEM_MENU_PANEL_FISHING_ROD:
+            if (dy > 0) focus(panel == ITEM_MENU_PANEL_WEAPON ? ITEM_MENU_PANEL_WEAPON_STATS : ITEM_MENU_PANEL_FISHING_ROD_STATS);
+            else if (towardBag) focus(ITEM_MENU_PANEL_BAG);
+            break;
+        case ITEM_MENU_PANEL_MONSTER:
+            if (towardBag) focus(ITEM_MENU_PANEL_BAG);
+            break;
+    }
+    if (panel != menu.key_arg_no || index != keys.cursor) MenuSePlay(SYSTEM_SE_CURSOR);
+}
+
+menumouse::Target HitEquipment(CMenuItemInfo &menu, float x, float y) {
+    if (Ridepod(menu)) {
+        for (int i = 0; i < 2; ++i)
+            if (Slot(ITEM_MENU_PANEL_RIDEPOD_PARTS, i).Contains(x,y)) return {ITEM_MENU_PANEL_RIDEPOD_PARTS, i};
+    }
+    if (!Human(menu)) return {};
+    const auto area = EquipmentArea(ITEM_MENU_PANEL_EQUIPMENT);
+    for (int i = 0; i < 3; ++i)
+        if (Slot(ITEM_MENU_PANEL_ACTIVE_ITEMS, i).Contains(x,y)) return {ITEM_MENU_PANEL_ACTIVE_ITEMS, i};
+    const auto hit = [&](int left, int top, int width, int height) {
+        return WeaponRect(area, left, top, width, height).Contains(x,y);
+    };
+    if (hit(0,0,150,18) || hit(0,18,104,24) || hit(0,42,35,10))
+        return {ITEM_MENU_PANEL_EQUIPMENT, 0};
+    if (hit(104,18,103,24) || hit(75,42,132,19) || hit(172,9,35,9))
+        return {ITEM_MENU_PANEL_EQUIPMENT, 1};
+    return {};
+}
+
+bool EquipmentFocus(const CMenuItemInfo &menu) {
+    if (Ridepod(menu)) return menu.key_arg_no == ITEM_MENU_PANEL_RIDEPOD_PARTS;
+    return Human(menu) && (menu.key_arg_no == ITEM_MENU_PANEL_ACTIVE_ITEMS || menu.key_arg_no == ITEM_MENU_PANEL_EQUIPMENT);
+}
+
+void DrawEquipment(const CMenuItemInfo &menu) {
+    if ((!Human(menu) && !Ridepod(menu)) || menu.sub_menu != MENU_ITEM_SUB_MENU_NONE || menu.mode == MENU_ASK_MODE_CLOSE) return;
+    const gfx::UiAnchorScope anchor({.layer = menuworld::PointerLayer()});
+    ResetMenuScissor();
+    if (Ridepod(menu)) {
+        // Only the pack and arm have a corresponding action in the game.
+        const auto first = Slot(ITEM_MENU_PANEL_RIDEPOD_PARTS, 0);
+        const auto last = Slot(ITEM_MENU_PANEL_RIDEPOD_PARTS, 3);
+        BagFrame({first.x-9, first.y-12, first.w+18, last.Bottom()-first.y+24});
+        for (int i = 0; i < 4; ++i) {
+            const auto box = Slot(ITEM_MENU_PANEL_RIDEPOD_PARTS, i);
+            auto &item = MenuUserParam.robo->parts[RidepodRows[i]];
+            const char *name = item.item_no > 0 ? item.GetName(ITEM_NAME_TYPE_PLAIN) : nullptr;
+            const bool focus = i < 2 && EquipmentFocus(menu) && MenuCommonInfo->cursor == i;
+            if (i < 2) Wood(box, focus);
+            else Band(box, false);
+            if (name) ItemIcon(item.item_no, SlotIcon(ITEM_MENU_PANEL_RIDEPOD_PARTS, i));
+            PlanText(name ? name : "Empty", box.x+32, box.y+(box.h-16)/2, box.w-38, 12, focus);
+            if (focus) Pointer(box.x+9, box.y+box.h/2);
+        }
+        return;
+    }
+    auto &chara = *MenuUserParam.chara[menu.sub_view];
+    auto *sheet = mgTexManager.GetTexture("item0", -1);
+    const auto first = Slot(ITEM_MENU_PANEL_ACTIVE_ITEMS, 0);
+    const auto last = Slot(ITEM_MENU_PANEL_ACTIVE_ITEMS, 2);
+    // The three linked sockets occupy the first 126 texels, with a decorative tail.
+    const int span = last.Right() - first.x + 4;
+    Artwork(sheet, {first.x-2, first.y, span*148/126, first.h}, {0,104,148,46});
+    for (int panel : {ITEM_MENU_PANEL_ACTIVE_ITEMS, ITEM_MENU_PANEL_EQUIPMENT}) {
+        const bool quick = panel == ITEM_MENU_PANEL_ACTIVE_ITEMS;
+        for (int i = 0; i < (quick ? 3 : 2); ++i) {
+            auto &item = quick ? chara.active_item[i] : chara.equip[i];
+            const auto box = Slot(panel, i);
+            const bool focus = menu.key_arg_no == panel && MenuCommonInfo->cursor == i;
+            if (quick) {
+                if (item.item_no > 0) {
+                    ItemIcon(item.item_no, SlotIcon(panel, i));
+                    PlanText(std::to_string(item.GetNum()), box.Right()-17, box.Bottom()-17, 18, 11,
+                             !menu_chara_activeItem_limmit_check[menu.sub_view][i]);
+                }
+                if (focus) QuickSlotGlow(sheet, box);
+                continue;
+            }
+            const auto area = EquipmentArea(panel);
+            const auto at = [&](int x, int y, int w, int h) { return WeaponRect(area, x, y, w, h); };
+            Artwork(sheet, at(i ? 57 : 0, i ? 9 : 0, 150, 52), {0, i ? 204 : 152, 150, 52});
+            if (item.item_no > 0) {
+                ItemIcon(item.item_no, SlotIcon(panel, i));
+                int hp[2]{};
+                const float rate = item.GetWHp(hp);
+                const int x = i ? 75 : 37;
+                const int y = i ? 48 : 7;
+                if (rate < 0.2f) {
+                    const int pulse = static_cast<int>(48.f * sinf(WeaponWarningCounter));
+                    Fill(at(x,y,95,3), 172 + pulse, 40, 22);
+                    if (rate <= 0.f) PlanText("!", box.x + box.w/2, box.y+2, 12, 13, true);
+                }
+                Fill(at(x,y,int(95 * std::clamp(rate,0.f,1.f)),3), 226, 77, 40);
+                const float absRate = GetCommonGageRate(&item.data.weapon.abs);
+                Fill(at(i ? 78 : 39,y+4,int(95 * std::clamp(absRate,0.f,1.f)),i ? 3 : 4), 66,169,225);
+                // num3 and num_slu have 12x12 cells and a -2 horizontal clearance.
+                const int baseline = i ? 29 : 20;
+                const auto digits = [&](int value, int start, bool alignRight) {
+                    const auto text = std::to_string(std::max(0, value));
+                    if (alignRight) start -= 10 * int(text.size());
+                    for (char digit : text) {
+                        Artwork(sheet, at(start, baseline, 12, 12), {(digit-'0')*12,92,12,12});
+                        start += 10;
+                    }
+                };
+                digits(hp[0], i ? 132 : 67, true);
+                Artwork(sheet, at(i ? 130 : 66, baseline, 12, 12), {120,92,12,12});
+                digits(hp[1], i ? 138 : 73, false);
+            }
+            if (focus) Pointer(box.x+1, box.y+box.h/2);
+        }
+    }
+}
+
+struct Prompt {
+    const char *title = nullptr;
+    bool quantity = false;
+    int panel = -1;
+};
+
+Prompt Question(const CMenuItemInfo &menu) {
+    const auto panel = menu.ask_para.mes_no;
+    if (menu.mode == MENU_ASK_MODE_ITEM_COMMAND && menu.step == 3) return {"Leave the dungeon?", false, 7};
+    if (menu.mode == MENU_ASK_MODE_TRUSH && (menu.step == 0 || menu.step == 3))
+        return {"Discard item?", menu.step == 3, panel};
+    if (menu.mode == MENU_ASK_MODE_SPECTOL && (menu.step == 0 || menu.step == 10))
+        return {lowLevelSpectrum ? "Spectrumise below +5?" : "Spectrumise item?", menu.step == 10, panel};
+    if (menu.mode == MENU_ASK_MODE_FUSION && menu.step == 0) return {"Synthesise onto weapon?", false, panel};
+    if (menu.mode == MENU_ASK_MODE_HOW_MUCH) return {"How many?", true, panel};
+    if (menu.mode == MENU_ASK_MODE_EXTEND && menu.ask_para.ask_mode == MENU_ITEM_EXTEND_BUILD_UP &&
+        menu.step == MENU_BUILD_UP_CONFIRM) return {"Build up weapon?", false, 7};
+    if (menu.mode == MENU_ASK_MODE_ROD_POINTS && menu.step == MENU_ROD_POINTS_STEP_CONFIRM_SAVE)
+        return {"Save rod changes?", false, 7};
+    if (menu.mode == MENU_ASK_MODE_ROD_POINTS && menu.step == MENU_ROD_POINTS_STEP_CONFIRM_DISCARD)
+        return {"Discard rod changes?", false, 7};
+    return {};
+}
+
+bool accept = false;
+int Answer(CBaseMenuClass &menu, int panel) {
+    if (&menu == CMenuItemInfoPt && Question(*CMenuItemInfoPt).title) return accept ? 0 : 1;
+    return MenuDCMsg[panel]->YesNoCursor();
+}
+
+struct QuestionLayout {
+    Rect panel, title, item, amount, yes, no;
+};
+
+QuestionLayout Dialog(const CMenuItemInfo &menu) {
+    auto bounds = ListView(menu).panel;
+    const auto base = dc2::ui::MenuBounds("item", "inventory");
+    auto box = [&](const char *name, Rect fallback) {
+        auto r = dc2::ui::MenuBounds("item", name);
+        if (r.w <= 0 || r.h <= 0) r = fallback;
+        else { r.x -= base.x; r.y -= base.y; }
+        r.x += bounds.x;
+        r.y += bounds.y;
+        return r;
+    };
+    return {box("question",{9,70,252,151}), box("questionTitle",{18,79,234,26}),
+            box("questionItem",{18,113,234,24}), box("quantity",{18,145,234,27}),
+            box("accept",{18,180,113,32}), box("decline",{139,180,113,32})};
+}
+
+void DrawQuestion(CMenuItemInfo &menu) {
+    const auto q = Question(menu);
+    if (!q.title) return;
+    const gfx::UiAnchorScope anchor({.layer = menuworld::PointerLayer()});
+    ResetMenuScissor();
+    auto d = Dialog(menu);
+    BagFrame({d.panel.x-5, d.panel.y-6, d.panel.w+10, d.panel.h+12});
+    const auto label = [](Rect r, std::string text, int size, bool gold) {
+        PlanText(std::move(text), r.x+4, r.y+(r.h-size-4)/2, r.w-8, size, gold, 128, true);
+    };
+    const auto choice = [&](Rect r, const char *text, bool focused) {
+        Wood(r, focused);
+        label(r, text, 12, focused);
+        if (focused) Pointer(r.x+9, r.y+r.h/2);
+    };
+    label(d.title, q.title, 15, true);
+    auto *item = menu.mode == MENU_ASK_MODE_FUSION ? menu.ask_para.item2 : menu.ask_para.item;
+    if (menu.mode == MENU_ASK_MODE_EXTEND || menu.mode == MENU_ASK_MODE_ROD_POINTS) item = menu.view_weapon;
+    const char *name = item ? item->GetName(ITEM_NAME_TYPE_LEVEL) : nullptr;
+    if (item && item->item_no > 0 && name) {
+        StoredIcon(*item, mgRect<float>(d.item.x+6, d.item.y, 19, d.item.h));
+        PlanText(name, d.item.x+31, d.item.y+3, d.item.w-36, 13);
+    }
+    if (menu.mode == MENU_ASK_MODE_EXTEND && menu.ask_para.ask_mode == MENU_ITEM_EXTEND_BUILD_UP) {
+        const auto &info = BuildUpWeaponInfo;
+        if (info.select_no >= 0 && info.select_no < info.select_num && info.select_no < 3)
+            label(d.amount, "To  " + PlanWeaponName(info.weapon_no[info.select_no]), 13, true);
+    } else if (q.quantity) {
+        const auto middle = Cell(d.amount,1,0,3,1);
+        for (int col : {0, 2}) {
+            const auto r = Cell(d.amount,col,0,3,1);
+            Wood(r, false);
+            label(r, col == 0 ? "-" : "+", 16, true);
+        }
+        Artwork(mgTexManager.GetTexture("mnmain", -1), Inset(middle,3,0), {156,1,98,29});
+        label(middle, std::to_string(MenuHowHaveMuchNum), 15, true);
+    } else if (menu.mode == MENU_ASK_MODE_SPECTOL && lowLevelSpectrum) {
+        PlanText("Weapon will be consumed", d.amount.x, d.amount.y, d.amount.w, 12);
+    } else if (menu.mode == MENU_ASK_MODE_TRUSH || menu.mode == MENU_ASK_MODE_SPECTOL) {
+        PlanText(std::format("Quantity  {}", menu.mode == MENU_ASK_MODE_TRUSH ? MenuTrushNum : SpectolBreakNum),
+                 d.amount.x, d.amount.y, d.amount.w, 12);
+    }
+    choice(d.yes, q.quantity ? "Continue" : "Yes", q.quantity || accept);
+    choice(d.no, q.quantity ? "Cancel" : "No", !q.quantity && !accept);
+}
+
+bool QuestionMouse(CMenuItemInfo &menu, float x, float y, int pressed, float wheel, int &pad) {
+    const auto q = Question(menu);
+    if (!q.title) return false;
+    const auto d = Dialog(menu);
+    if ((pressed & 2) || ((pressed & 1) && d.no.Contains(x,y))) {
+        pad = LanguageCode > 0 ? PAD_CIRCLE : PAD_CROSS;
+    } else if ((pressed & 1) && d.yes.Contains(x,y)) {
+        accept = true;
+        pad = LanguageCode > 0 ? PAD_CROSS : PAD_CIRCLE;
+    } else if (q.quantity && d.amount.Contains(x,y)) {
+        if (wheel) pad = wheel > 0 ? PAD_UP : PAD_DOWN;
+        else if (pressed & 1) {
+            if (Cell(d.amount,0,0,3,1).Contains(x,y)) pad = PAD_DOWN;
+            if (Cell(d.amount,2,0,3,1).Contains(x,y)) pad = PAD_UP;
         }
     }
     return true;
@@ -11892,13 +12165,69 @@ bool Mouse(const CMenuItemInfo &menu, float x, float y, int pressed, float wheel
 
 } // namespace inventory_browser
 
-void CMenuItemInfo::KeyStepLocal(int select_key, int push_button, int flag) {
-    if (flag != 0 && MenuCommonInfo->key_enable && !MenuMoveItemPtr->move_on &&
-        !MenuLoadFileCheck(MenuCharaBuild2) && inventory_browser::Step(*this, select_key, push_button)) {
+void idea_book::Draw(State state, int missing) {
+    const gfx::UiAnchorScope anchor({.layer = menuworld::PointerLayer()});
+    ResetMenuScissor();
+    const auto button = [](dc2::ui::Rect r, std::string label, bool focus) {
+        inventory_browser::Wood(r, focus);
+        PlanText(label, r.x+7, r.y+6, r.w-14, 12, focus, 128, true);
+        if (focus) inventory_browser::Pointer(r.x+7, r.y+r.h/2);
+    };
+    if (state == State::Ready) {
+        button(action, "Fill Idea Book   " + options::ButtonName("select", ConfigGet()), false);
         return;
     }
-    int select = -1;
+    inventory_browser::BagFrame({112, 144, 288, 150});
+    PlanText("Fill Idea Book?", 124, 162, 264, 16, true, 128, true);
+    if (state == State::NoSpace) {
+        PlanText("No room. No ideas added.", 124, 202, 264, 12, false, 128, true);
+        button(cancel, "Back", true);
+        return;
+    }
+    PlanText(std::format("Learn {} missing {}?", missing, missing == 1 ? "idea" : "ideas"),
+             124, 194, 264, 13, false, 128, true);
+    PlanText("Includes scoops. No photos or rewards.", 124, 215, 264, 11, false, 128, true);
+    button(accept, "Fill", state == State::Fill);
+    button(cancel, "Cancel", state == State::Cancel);
+}
 
+void CMenuItemInfo::KeyStepLocal(int select_key, int push_button, int flag) {
+    if (!menu_debug_flag && (mode == MENU_ASK_MODE_NONE || mode == MENU_ASK_MODE_OPEN)) {
+        if (!flag || !MenuCommonInfo->key_enable || MenuMoveItemPtr->move_on || MenuLoadFileCheck(MenuCharaBuild2)) return;
+        if (key_arg_no == ITEM_MENU_PANEL_BAG) {
+            inventory_browser::Step(*this, select_key, push_button);
+            return;
+        }
+        if (LRCheck(select_key)) return;
+        if (select_key & (MENU_SELECT_KEY_UP | MENU_SELECT_KEY_DOWN | MENU_SELECT_KEY_LEFT | MENU_SELECT_KEY_RIGHT))
+            inventory_browser::Navigate(*this, select_key);
+        else if (push_button) PushKey(0, push_button);
+        return;
+    }
+    if (const auto q = inventory_browser::Question(*this); q.title) {
+        if (!MenuCommonInfo->key_enable) return;
+        if (!q.quantity && (select_key & (MENU_SELECT_KEY_LEFT | MENU_SELECT_KEY_RIGHT | MENU_SELECT_KEY_UP | MENU_SELECT_KEY_DOWN))) {
+            inventory_browser::accept = (select_key & (MENU_SELECT_KEY_LEFT | MENU_SELECT_KEY_UP)) != 0;
+            MenuSePlay(SYSTEM_SE_CURSOR);
+        }
+        if (push_button != MENU_PUSH_BUTTON_DECIDE && push_button != MENU_PUSH_BUTTON_CANCEL) push_button = 0;
+        if (mode == MENU_ASK_MODE_ITEM_COMMAND && step == 3) {
+            if (push_button) ItemCmdAfter(push_button == MENU_PUSH_BUTTON_DECIDE && inventory_browser::accept ? 1 : 2, &MenuItemCmdRet);
+        } else if (mode == MENU_ASK_MODE_ROD_POINTS) {
+            if (push_button) PushKey(0, push_button);
+        } else PushKey(q.quantity ? select_key : 0, push_button);
+        return;
+    }
+    if (inventory_browser::CommandsActive(*this)) {
+        if (!MenuCommonInfo->key_enable || MenuLoadFileCheck(MenuCharaBuild2)) return;
+        const int delta = int(bool(select_key & MENU_SELECT_KEY_DOWN)) - int(bool(select_key & MENU_SELECT_KEY_UP));
+        if (delta) {
+            inventory_browser::SetCommandIndex(*this, inventory_browser::CommandIndex(*this) + delta);
+            MenuSePlay(SYSTEM_SE_CURSOR);
+        }
+        if (push_button) ExtendCommand(0, push_button);
+        return;
+    }
     if (GamePad__2.Down(PAD_R3) && menu_debug_flag == 1) {
         int rest = MenuCharaLoadStack.stGetRest();
         if (!MenuDebugStack.stShareBuffer(MenuCharaLoadStack, std::span(MenuCharaLoadStack.stGetTop(), static_cast<std::size_t>(rest)))) {
@@ -11932,49 +12261,7 @@ void CMenuItemInfo::KeyStepLocal(int select_key, int push_button, int flag) {
         select_key ^= MENU_SELECT_KEY_L1 | MENU_SELECT_KEY_R1 | MENU_SELECT_KEY_L2 | MENU_SELECT_KEY_R2;
     }
 
-    int cursor_move = false;
-
-    if (mode == MENU_ASK_MODE_NONE) {
-        if (LRCheck(select_key)) {
-            select = -1;
-        }
-
-        cursor_move = true;
-    }
-
-    if (mode == MENU_ASK_MODE_OPEN) {
-        cursor_move = true;
-    }
-
-    if (menu_debug_flag != 0 && key_arg_no == ITEM_MENU_PANEL_BAG) {
-        cursor_move = false;
-    }
-
-    if (cursor_move) {
-        select = MenuCommonInfo->CheckMoveSelect(select_key);
-    }
-
-    int cursor = MenuCommonInfo->cursor;
-
-    if (select >= 0 || MenuCommonInfo->save_cursor != cursor) {
-        MenuSePlay(SYSTEM_SE_CURSOR);
-    }
-
-    if (MenuCommonInfo->CheckKeyInput() && key_arg_no == ITEM_MENU_PANEL_BAG) {
-        MenuItem_ItemBoardTopLine = MenuCommonInfo->GetTopLine();
-        MenuItem_ItemBoardTopSelect = cursor;
-    }
-
-    if (select >= 0) {
-        MenuItemSelectDiffer(select);
-
-        if (status_check_ready != 0 && MenuSpectolSatusCheckForm != nullptr && (select_key != 0 || push_button != 0)) {
-            MenuSpectolSatusCheckForm->SetAction("\x8A\x4F\x82\xD6");
-            status_check_ready = false;
-        }
-    } else if (!MenuLoadFileCheck(MenuCharaBuild2)) {
-        PushKey(select_key, push_button);
-    }
+    if (!MenuLoadFileCheck(MenuCharaBuild2)) PushKey(select_key, push_button);
 }
 
 int CMenuItemInfo::KeyStep() {
@@ -11986,6 +12273,9 @@ int CMenuItemInfo::KeyStep() {
     int push_button = MenuCommonInfo->CheckPushButton();
     MenuCommonInfo->CheckKeyInput();
 
+    const int previous_step = step;
+    const int previous_held = MenuCommonInfo->have_item.item_no;
+    const auto previous_mode = mode;
     switch (mode) {
         case MENU_ASK_MODE_OPEN:
             switch (step) {
@@ -12001,7 +12291,6 @@ int CMenuItemInfo::KeyStep() {
                         ExeScript("INITEND");
                         opened = true;
                         mode = MENU_ASK_MODE_NONE;
-                        MenuItemBrdCalcManner = MENU_ITEM_BRD_CALC_EASE;
                         TrushMesWindowFlag = false;
 
                         if (CheckTrushMenu() == 1) {
@@ -12091,6 +12380,11 @@ int CMenuItemInfo::KeyStep() {
         default:
             KeyStepLocal(lr_key, push_button, 1);
             break;
+    }
+    if (mode != previous_mode || step != previous_step) inventory_browser::accept = false;
+    if (mode != previous_mode || step != previous_step || previous_held != MenuCommonInfo->have_item.item_no ||
+        !inventory_browser::UseList(*this)) {
+        inventory_browser::browser.valid = false;
     }
 
     if (mode != MENU_ASK_MODE_OPEN || step != 0) {
@@ -12372,6 +12666,78 @@ int MenuItemKey() {
 
 void MenuItemDraw();
 
+namespace picker {
+// MenuDrawItemInfo is the current screen's filtered pointer table. Do not reorder it.
+void Bind(int &slot, int &top, int capacity, Page screen, bool focused, int reservedSlot) {
+    if (screen != page) board = {};
+    page = screen;
+    board.sellPrice = -1;
+    const bool bag = screen == Page::Shop || screen == Page::Make;
+    auto &list = board;
+    list.count = 0;
+    list.focused = focused;
+    int empty = -1;
+    capacity = std::clamp(capacity, 0, int(list.slots.size()));
+    for (int i = 0; i < capacity; ++i) {
+        auto *item = MenuDrawItemInfo[i];
+        if (screen == Page::Bag || i == reservedSlot || (item && item->item_no > 0)) list.slots[list.count++] = i;
+        else if (bag && (empty < 0 || i == slot)) empty = i;
+    }
+    // A single empty target permits dropping and separating stacks.
+    if (empty >= 0 && (list.count == 0 || (MenuCommonInfo && MenuCommonInfo->have_item.item_no > 0)))
+        list.slots[list.count++] = empty;
+    const int index = list.Index(slot);
+    list.Reveal(index == list.count ? (slot == 0 ? 0 : list.selected) : index, top);
+    slot = list.At(list.selected);
+    top = list.top;
+}
+
+static void DrawRow(Rect row, CGameDataUsed *item, bool selected, int alpha, bool limited = false) {
+    inventory_browser::Band(row, selected, alpha);
+    if (!item || item->item_no <= 0) {
+        PlanText("Empty slot", row.x + 5, row.y + 3, row.w - 10, 11, selected, alpha);
+        return;
+    }
+    const auto icon = Icon(row);
+    inventory_browser::StoredIcon(*item, mgRect<float>(icon.x, icon.y, icon.w, icon.h), alpha);
+    auto *name = item->GetName(ITEM_NAME_TYPE_LEVEL);
+    const int y = row.y + (row.h - 16) / 2;
+    PlanText(name ? name : "", row.x + 32, y, row.w - 78, 13, selected, alpha);
+    const int n = item->item_no == ITEM_ID_MEDAL_HOLDER ? GetUserDataMan()->yarikomi_medal : item->GetNum();
+    if (n > 1 || item->item_no == ITEM_ID_MEDAL_HOLDER)
+        PlanText(std::format("x{}", n), row.Right() - 44, y, 37, 11, limited, alpha);
+}
+
+static void Scrollbar(Rect r, int count, int top, int visible, int alpha) {
+    if (count <= visible) return;
+    const int height = std::max(8, r.h * visible / count);
+    const int y = r.y + (r.h - height) * top / (count - visible);
+    DrawMenuFillBox(r.Right()-5, r.y, 5, r.h, alpha, 27, 16, 12);
+    DrawMenuFillBox(r.Right()-5, y, 5, height, alpha, 126, 71, 23);
+    DrawMenuFillBox(r.Right()-4, y+1, 3, height-2, alpha, 215, 158, 71);
+    DrawMenuFillBox(r.Right()-4, y+1, 1, height-2, alpha, 255, 220, 136);
+}
+
+void Draw(int x, int y, int alpha) {
+    if (alpha <= 0) return;
+    const auto area = Bounds(x,y);
+    const bool price = page == Page::Shop && board.sellPrice >= 0;
+    if (page != Page::Fish)
+        DrawMenuPanel(area.x - 8, area.y - 8, area.w + 16, area.h + 16 + (price ? 28 : 0), 1.35f, alpha);
+    for (int i = 0; i < rows && board.top + i < board.count; ++i) {
+        auto *item = MenuDrawItemInfo[board.At(board.top + i)];
+        DrawRow(Row(area,i), item, board.focused && board.selected == board.top + i, alpha);
+    }
+    Scrollbar(area, board.count, board.top, rows, alpha);
+    if (price) {
+        const int y = area.Bottom() + 6;
+        DrawMenuFillBox(area.x + 3, y - 3, area.w - 6, 1, alpha, 184, 122, 55);
+        PlanText(board.sellPrice ? std::format("Sell price   {} Gilda", board.sellPrice) : "Cannot sell",
+                 area.x + 6, y + 4, area.w - 12, 12, true);
+    }
+}
+} // namespace picker
+
 void CItemSelect::SetPtrList() {
     CGameDataUsed *entries = {};
     int            i = {};
@@ -12397,11 +12763,11 @@ void CItemSelect::SetPtrList() {
         item_list[i] = nullptr;
     }
 
-    line_num = static_cast<float>(item_num / ITEM_SELECT_COLUMNS + 1);
+    line_num = static_cast<float>(item_num);
 }
 
 CGameDataUsed *CItemSelect::GetExistThisPosData(int pos) {
-    if (pos < 0 || item_num < pos) {
+    if (pos < 0 || pos >= item_num) {
         return nullptr;
     }
 
@@ -12483,40 +12849,10 @@ int CItemSelect::KeyStep() {
         default: {
             int select_key = MenuCommonInfo->CheckSelectKey();
             int push_button = MenuCommonInfo->CheckPushButton();
-            int max = static_cast<int>(static_cast<int>(ITEM_SELECT_COLUMNS) * line_num);
-            int old_cursor = cursor;
-
-            if (select_key & MENU_SELECT_KEY_UP) {
-                cursor = old_cursor - ITEM_SELECT_COLUMNS;
-            } else if (select_key & MENU_SELECT_KEY_DOWN) {
-                cursor = old_cursor + ITEM_SELECT_COLUMNS;
-            } else if (select_key & MENU_SELECT_KEY_RIGHT) {
-                if (old_cursor % ITEM_SELECT_COLUMNS != ITEM_SELECT_COLUMNS - 1) {
-                    cursor = old_cursor + 1;
-
-                    if (max <= cursor) {
-                        cursor = max - 1;
-                    }
-                }
-            } else if (select_key & MENU_SELECT_KEY_LEFT) {
-                if (old_cursor % ITEM_SELECT_COLUMNS != 0) {
-                    cursor = old_cursor - 1;
-
-                    if (cursor < 0) {
-                        cursor = 0;
-                    }
-                }
-            }
-
-            while (cursor < 0) {
-                cursor += ITEM_SELECT_COLUMNS;
-            }
-
-            while (cursor >= max) {
-                cursor -= ITEM_SELECT_COLUMNS;
-            }
-
-            MenuCheckLine(&top_line, cursor / ITEM_SELECT_COLUMNS, 2);
+            const int old_cursor = cursor;
+            const int delta = picker::ListDelta(select_key, picker::popupRows);
+            cursor = std::clamp<int>(cursor + delta, 0, std::max(0, int(item_num) - 1));
+            MenuCheckLine(&top_line, cursor, picker::popupRows);
 
             if (old_cursor != cursor) {
                 MenuSePlay(SYSTEM_SE_CURSOR);
@@ -12609,109 +12945,6 @@ void CItemSelect::Draw() {
     mgRect<int>  frame_rect;
     frame_rect.Set(1, 0, 0x110, 0xFE);
     mgRect<float> *list = &list_rect;
-    mgRect<int> clip(0, static_cast<int>(37.0f + list_rect.top), mgScreenWidth - 1, static_cast<int>(147.0f + list_rect.top));
-    MenuClipRectCheck(clip);
-    SetMenuScissor(clip);
-    SetSpriteEnv(prim, MENU_SPRITE_ENV_TEXTURE);
-    prim->Begin(MG_PRIM_SPRITE);
-    float scroll_top = 37.0f + list->top - 55.0f * top_line;
-    item_rect.top += (scroll_top - item_rect.top) / 4.0f;
-
-    if (37.0f + list->top < item_rect.top) {
-        item_rect.top = scroll_top;
-    }
-
-    prim->Texture(texture);
-    prim->Color(0x80, 0x80, 0x80, alpha);
-    mgRect<int> cell_rect;
-    cell_rect.Set(0x111, 0, 0x2C, 0x37);
-    int line = {};
-    int column = {};
-    int drawn = 0;
-    const auto picker = dc2::ui::MenuOffset("item_picker", "panel");
-
-    for (line = 0; line < 50; line++) {
-        float y = item_rect.top + 55.0f * line;
-
-        if (y > 90.0f + picker.y) {
-            float x = item_rect.left;
-
-            for (column = 0; column < ITEM_SELECT_COLUMNS; column++) {
-                PrimQuad(prim, x, y, cell_rect);
-                x += 44.0f;
-            }
-
-            drawn++;
-
-            if (drawn >= ITEM_SELECT_COLUMNS) {
-                break;
-            }
-        }
-    }
-
-    prim->End();
-    mgRect<float> icon_rect(4.0f + item_rect.left, 8.0f + item_rect.top, item_rect.right, item_rect.bottom);
-    icon_rect.right = 32.0f;
-    icon_rect.bottom = 40.0f;
-    u8 color[4] = {0x80, 0x80, 0x80, 0};
-    color[3] = alpha;
-    mgCTexture *number_tex = tex_manager->GetTexture("mnmain", -1);
-    mgRect<int> number_rect;
-    number_rect.Set(0, 0xF4, 0xA, 0xD);
-    int index = 0;
-
-    for (line = 0; line < item_num && item_list[line] != nullptr; line++) {
-        icon_rect.left = 4.0f + item_rect.left;
-
-        for (column = 0; column < ITEM_SELECT_COLUMNS; column++, index++) {
-            if (icon_rect.top <= 0.0f) {
-                continue;
-            }
-
-            if (index >= item_num) {
-                break;
-            }
-
-            DrawOneItem(prim, icon_rect, item_list[index]->item_no, 0, nullptr, color, 0);
-            int item_no = {};
-            int num = {};
-            num = item_list[index]->GetNum();
-            item_no = item_list[index]->item_no;
-
-            if (item_no == ITEM_ID_MEDAL_HOLDER) {
-                num = GetUserDataMan()->yarikomi_medal;
-            }
-
-            if (num >= 2 || item_no == ITEM_ID_MEDAL_HOLDER) {
-                prim->Bilinear(1);
-                prim->Begin(MG_PRIM_SPRITE);
-                prim->Texture(number_tex);
-
-                if (limit_disp[index] != 0) {
-                    prim->Color(0x52, 0x52, 0x94, alpha);
-                } else {
-                    prim->Color(0x80, 0x80, 0x80, alpha);
-                }
-
-                if (item_no == ITEM_ID_MEDAL_HOLDER) {
-                    prim->Color(0xA4, 0xA4, 0x40, alpha);
-                }
-
-                PrimDrawNumber(prim, num, MENU_NUMBER_ALIGN_RIGHT, static_cast<int>(32.0f + icon_rect.left), static_cast<int>(26.0f + icon_rect.top), number_rect, -1, 0);
-                prim->End();
-            }
-
-            icon_rect.left += 44.0f;
-        }
-
-        icon_rect.top += 55.0f;
-
-        if (mgScreenHeight - 1 <= icon_rect.top) {
-            break;
-        }
-    }
-
-    ResetMenuScissor();
     float list_x = list->left;
     float list_y = list->top;
     SetSpriteEnv(prim, MENU_SPRITE_ENV_TEXTURE);
@@ -12755,47 +12988,21 @@ void CItemSelect::Draw() {
         PrimQuad(prim, list_x, list_y, frame_rect);
     }
     prim->End();
-    float lines = line_num - 2.0f;
-
-    if (lines <= 0.0f) {
-        lines = 1.0f;
+    const auto area = picker::Bounds(int(list_x), int(list_y), true);
+    DrawMenuFillBox(area.x, area.y - 1, area.w, area.h + 4, alpha, 48, 33, 24);
+    for (int i = 0; i < picker::popupRows && i + top_line < item_num; ++i) {
+        const int index = top_line + i;
+        picker::DrawRow(picker::Row(area,i,picker::popupRows), item_list[index], index == cursor, alpha, limit_disp[index] != 0);
     }
-
-    float bar_h = 120.0f / lines;
-    float bar_y = 33.0f + list_y + top_line * ((120.0f - bar_h) / lines);
-
-    if (scroll <= 10.0f) {
-        scroll = bar_y;
-    } else {
-        scroll += 0.25f * (bar_y - scroll);
+    // Use the scroll channel on the original frame and the game's pointing hand.
+    auto rail = area;
+    rail.w += 9;
+    picker::Scrollbar(rail, item_num, top_line, picker::popupRows, alpha);
+    if (cursor >= top_line && cursor < item_num && cursor < top_line + picker::popupRows) {
+        const auto row = picker::Row(area, cursor - top_line, picker::popupRows);
+        float pos[] = {float(row.x - 39), float(row.y + row.h / 2 - 13)};
+        MenuCursorDraw(tex_manager->GetTexture("mnmain", -1), pos, 0.f, alpha);
     }
-
-    float scroll_y = {};
-    float bar_x = {};
-    bar_x = 250.0f + list->left;
-    scroll_y = scroll;
-    prim->Bilinear(1);
-    prim->Begin(MG_PRIM_SPRITE);
-    PrimQuad(prim, mgRect<int>(static_cast<int>(bar_x), static_cast<int>(scroll_y), 6, 4), mgRect<int>(0x13E, 0, 6, 4));
-    float body_y = {};
-    PrimQuad(prim, mgRect<int>(static_cast<int>(bar_x), static_cast<int>(body_y = 4.0f + scroll_y), 6, static_cast<int>(bar_h - 8.0f)), mgRect<int>(0x13E, 4, 6, 0x12));
-    PrimQuad(prim, mgRect<int>(static_cast<int>(bar_x), static_cast<int>(body_y + bar_h - 8.0f), 6, 4), mgRect<int>(0x13E, 0x18, 6, 4));
-    prim->End();
-    mgRect<float> cursor_rect;
-    cursor_rect.Set(item_rect.left, 40.0f + list->top, item_rect.right, item_rect.bottom);
-    cursor_rect.left += (cursor % ITEM_SELECT_COLUMNS) * item_rect.right - 4.0f;
-    cursor_rect.top += item_rect.bottom * (cursor / ITEM_SELECT_COLUMNS - top_line);
-
-    if (cursor_x == 0.0f) {
-        cursor_x = cursor_rect.left;
-        cursor_y = cursor_rect.top;
-    } else {
-        cursor_x += (cursor_rect.left - cursor_x) / 4.0f;
-        cursor_y += (cursor_rect.top - cursor_y) / 4.0f;
-    }
-
-    DrawMenuWakuRect(MenuPosData->icon_effect_tex, mgRect<float>(cursor_x - 2.0f, cursor_y - 4.0f, cursor_rect.right, 40.0f),
-                     mgRect<int>(0x10, 0x20, 0x12, 0xC), alpha, 0x80, 0x80, 0x80);
 
     if (mode == MENU_ASK_MODE_NONE) {
         int mes_pos[2] = {static_cast<int>(16.0f + list->left), static_cast<int>(164.0f + list->top)};
@@ -12811,7 +13018,7 @@ void CItemSelect::Draw() {
  * Creates the inventory choice with its screen rectangles and available items.
  *
  */
-inline CItemSelect::CItemSelect() {
+CItemSelect::CItemSelect() {
     alpha_step = 0;
     alpha = 0;
     bg_alpha = 0;
@@ -12822,7 +13029,8 @@ inline CItemSelect::CItemSelect() {
     texture = nullptr;
     const auto picker = dc2::ui::MenuOffset("item_picker", "panel");
     list_rect.Set(120.0f + picker.x, static_cast<float>(mgScreenHeight - 0x10A + picker.y), 0.0f, 200.0f);
-    item_rect.Set(20.0f + list_rect.left, 370.0f + list_rect.top, 44.0f, 55.0f);
+    const auto row = picker::Row(picker::Bounds(int(list_rect.left), int(list_rect.top), true), 0, picker::popupRows);
+    item_rect.Set(row.x, row.y, row.w, row.h);
     top_line = 0;
     cursor = 0;
     line_num = 1.0f;
@@ -12877,7 +13085,6 @@ CMenuItemInfo class_menu_item_info;
 mgCMemory MenuDebugStack;
 
 int CBaseMenuClass::MenuItemCommandSelectCore(int select_key, int push_button) {
-    CGameDataUsed    *used_data = MenuUserParam.used_data;
     CItemUseTarget    target{};
     CUserDataManager *user = GetUserDataMan();
     MenuItemCmdRet.se_no = -1;
@@ -12931,7 +13138,8 @@ int CBaseMenuClass::MenuItemCommandSelectCore(int select_key, int push_button) {
                 select = 1;
             }
 
-            mes->CommandMsgCursor();
+            const bool native = inventory_browser::CommandsActive(*this);
+            if (!native) mes->CommandMsgCursor();
 
             switch (select) {
                 case 0: {
@@ -12939,7 +13147,7 @@ int CBaseMenuClass::MenuItemCommandSelectCore(int select_key, int push_button) {
                         break;
                     }
 
-                    const int cursor = mes->GetMsgCursor();
+                    const int cursor = native ? inventory_browser::CommandIndex(*this) : mes->GetMsgCursor();
                     if (cursor < 0 || std::cmp_greater_equal(cursor, std::size(ask_para.cmd_msg)) || cursor >= ask_para.cmd_num) {
                         MenuItemCmdRet.se_no = SYSTEM_SE_CANCEL;
                         break;
@@ -12949,7 +13157,7 @@ int CBaseMenuClass::MenuItemCommandSelectCore(int select_key, int push_button) {
                     CGameDataUsed *space_item = nullptr;
 
                     if (0 <= space && space < GetNowBagMax(ITEM_BOARD_MAIN)) {
-                        space_item = &MenuUserParam.used_data[space];
+                        space_item = BagPlace(space);
                     }
 
                     MenuItemCmdRet.menu_cmd = cmd;
@@ -12966,6 +13174,11 @@ int CBaseMenuClass::MenuItemCommandSelectCore(int select_key, int push_button) {
                         GetItemDataType(item_no);
                         int slot = -1;
                         MenuItemCmdRet.chara = IsItemtypeWhoisEquip(item_no, &slot);
+                        if (MenuItemCmdRet.chara < 0 || MenuItemCmdRet.chara >= 2 ||
+                            !EquipmentPlace(MenuItemCmdRet.chara, MENU_MOVE_LIST_EQUIP, slot)) {
+                            MenuItemCmdRet.se_no = SYSTEM_SE_DENIED;
+                            break;
+                        }
                         CHARA_DATA *chara = MenuUserParam.chara[MenuItemCmdRet.chara];
 
                         if (ask_para.cmd_color[cursor] == 0x80202020) {
@@ -13012,7 +13225,7 @@ int CBaseMenuClass::MenuItemCommandSelectCore(int select_key, int push_button) {
                             int slot = -1;
                             MenuItemCmdRet.chara = IsItemtypeWhoisEquip(item_no, &slot);
 
-                            if (MenuItemCmdRet.chara != USER_CHARA_ROBO) {
+                            if (MenuItemCmdRet.chara != USER_CHARA_ROBO || !robo || slot >= 4) {
                                 MenuItemCmdRet.se_no = SYSTEM_SE_DENIED;
                                 break;
                             }
@@ -13076,10 +13289,10 @@ int CBaseMenuClass::MenuItemCommandSelectCore(int select_key, int push_button) {
                     } else if (cmd == ITEM_MENU_COMMAND_UNEQUIP || cmd == ITEM_MENU_COMMAND_REMOVE_ACTIVE_ITEM) {
                         MenuItemCmdRet.result = space;
 
-                        if (space < 0) {
+                        if (!space_item) {
                             MenuItemCmdRet.se_no = SYSTEM_SE_CANCEL;
                         } else {
-                            MenuItemCmdRet.item = &used_data[space];
+                            MenuItemCmdRet.item = space_item;
                             int num = MenuItemCmdRet.item->GetNum();
 
                             if (num > 0) {
@@ -13292,7 +13505,7 @@ int CBaseMenuClass::MenuItemCommandSelectCore(int select_key, int push_button) {
 
                     if (MenuItemCmdRet.se_no != SYSTEM_SE_CANCEL && MenuItemCmdRet.se_no != SYSTEM_SE_DENIED) {
                         decided = true;
-                        mes->MakeMsg(-100);
+                        if (!native) mes->MakeMsg(-100);
                     }
 
                     break;
@@ -13433,7 +13646,27 @@ void MenuItemDrawCore() {
             int               effect_drawn = 0;
 
             while (form != nullptr) {
-                form->MenuFormDraw(loaded_tex_no);
+                const auto &menu = class_menu_item_info;
+                const auto question = inventory_browser::Question(menu);
+                if (question.title && (form == MenuCommonInfo->how_much_form ||
+                    (question.panel >= 0 && question.panel < 9 && form == MenuMesForm[question.panel]))) {
+                    form = form->next;
+                    continue;
+                }
+                if (form == menu.item_board_form && !menu_debug_flag) {
+                    if (!inventory_browser::UseList(menu)) { form = form->next; continue; }
+                    if (!inventory_browser::CommandsActive(menu)) inventory_browser::Draw(menu);
+                    loaded_tex_no = -1;
+                } else if (inventory_browser::Human(menu) && form == menu.view_form[menu.sub_view]) {
+                    form->MenuFormDraw(loaded_tex_no);
+                    // Equipment belongs beneath the modal fade and the Spectrumise preview.
+                    inventory_browser::DrawEquipment(menu);
+                    loaded_tex_no = -1;
+                } else if ((form != MenuCommonInfo->cursor_form && form != MenuCommonInfo->waku_form) ||
+                           (menu.key_arg_no != ITEM_MENU_PANEL_BAG && !inventory_browser::EquipmentFocus(menu)) ||
+                           menu_debug_flag) {
+                    form->MenuFormDraw(loaded_tex_no);
+                }
 
                 if (!effect_drawn && strcmp(form->name, "poly_chr0") == 0) {
                     DrawBuildUpInfoEffect();
@@ -13448,8 +13681,16 @@ void MenuItemDrawCore() {
                 }
             }
 
-            MenuEffect[0]->Draw();
-            MenuEffect[1]->Draw();
+            {
+                // A projected bone has already been placed on screen. Don't spread
+                // its particles to the left/right like the two inventory panels.
+                std::optional<gfx::UiAnchorScope> projected;
+                if (CMenuItemInfoPt->mode == MENU_ASK_MODE_FUSION && SpectolFusionTargetChara &&
+                    CMenuItemInfoPt->key_arg_no != ITEM_MENU_PANEL_BAG)
+                    projected.emplace(gfx::UiAnchor{.layer = gfx::UiLayer::Menu});
+                MenuEffect[0]->Draw();
+                MenuEffect[1]->Draw();
+            }
             mgCTextureManager *tex_manager = &mgTexManager;
 
             if (CMenuItemInfoPt->build_up_chara != nullptr) {
@@ -13595,11 +13836,9 @@ int MenuItemInitCore(mgCMemory *stack, int *tex_block, int mode) {
     CMenuItemInfoPt->ModelReadStart(CMenuItemInfoPt->view_mode, 1, 0);
     MenuCamInit(1.0f);
     MenuItem_ItemBoardTopSelect = 0;
-    MenuItem_ItemBoardTopLine = 0;
 
     if (CursorSaveOptionState()) {
         MenuItem_ItemBoardTopSelect = MenuSystemDataPtr->item_board_select;
-        MenuItem_ItemBoardTopLine = MenuSystemDataPtr->item_board_top;
     }
 
     MenuItemBoardTotalNum = GetNowBagMax(ITEM_BOARD_MAIN);
@@ -13607,22 +13846,11 @@ int MenuItemInitCore(mgCMemory *stack, int *tex_block, int mode) {
 
     if (trush) {
         MenuItemBoardTotalNum = GetNowBagMax(ITEM_BOARD_ALL);
-        MenuItem_ItemBoardTopLine = MenuItemBoardTotalNum / MENU_ITEM_BOARD_COLUMNS - MENU_ITEM_BOARD_ROWS;
         MenuItem_ItemBoardTopSelect = GetNowBagMax(ITEM_BOARD_MAIN);
     }
 
-    MenuItemBoardTotalLine = MenuItemBoardTotalNum / MENU_ITEM_BOARD_COLUMNS;
+    MenuItem_ItemBoardTopSelect = std::clamp<int>(MenuItem_ItemBoardTopSelect, 0, std::max(0, MenuItemBoardTotalNum - 1));
 
-    while (MenuItemBoardTotalLine - MENU_ITEM_BOARD_ROWS < MenuItem_ItemBoardTopLine) {
-        MenuItem_ItemBoardTopLine--;
-    }
-
-    while (MenuItem_ItemBoardTopSelect >= MenuItemBoardTotalNum) {
-        MenuItem_ItemBoardTopSelect -= MENU_ITEM_BOARD_COLUMNS;
-    }
-
-    item_menu_argtbl[ITEM_MENU_PANEL_BAG].max = MenuItemBoardTotalNum;
-    item_menu_argtbl[ITEM_MENU_PANEL_BAG].rows = MenuItemBoardTotalLine;
     if (chara_no == USER_CHARA_ROBO && !trush && menu_debug_flag == 0) {
         CMenuItemInfoPt->key_arg_no = ITEM_MENU_PANEL_RIDEPOD_PARTS;
         MenuCommonInfo->cursor = 1;
@@ -13632,11 +13860,8 @@ int MenuItemInitCore(mgCMemory *stack, int *tex_block, int mode) {
         MenuCommonInfo->top_line = 0;
     } else {
         MenuCommonInfo->cursor = MenuItem_ItemBoardTopSelect;
-        MenuCommonInfo->top_line = MenuItem_ItemBoardTopLine;
+        MenuCommonInfo->top_line = 0;
     }
-    MenuCommonInfo->key_arg = &item_menu_argtbl[CMenuItemInfoPt->key_arg_no];
-    MenuItemBrdSetInfo(MenuItem_ItemBoardTopSelect, MenuItem_ItemBoardTopLine, MenuItemBoardTotalLine, MENU_ITEM_BOARD_ROWS);
-    MenuItemBrdCalcManner = MENU_ITEM_BRD_CALC_EASE;
     itemmenu_chr_rotflag = true;
 
     if (!trush) {
@@ -13758,11 +13983,21 @@ void MenuItemSelectDraw() {
 void MenuItemDraw() {
     const menuworld::ItemDrawScope scope;
     MenuItemDrawCore();
-    inventory_browser::Draw(class_menu_item_info);
+    if (inventory_browser::Ridepod(class_menu_item_info)) inventory_browser::DrawEquipment(class_menu_item_info);
+    inventory_browser::DrawCommands(class_menu_item_info);
+    inventory_browser::DrawQuestion(class_menu_item_info);
+    if (class_menu_item_info.mode == MENU_ASK_MODE_NONE) {
+        const auto mouse = MenuMouseDisplaySample();
+        auto *item = inventory_browser::DragItem(class_menu_item_info);
+        if (item && item->item_no > 0 && mouse.pointing) {
+            const gfx::UiAnchorScope anchor({.layer = menuworld::PointerLayer()});
+            inventory_browser::StoredIcon(*item, mgRect<float>(mouse.x - 12, mouse.y - 15, 24, 30));
+        }
+    }
 }
 
 int MenuItemInit(mgCMemory *stack, int *tex_block, int mode) {
-    inventory_browser::browser.open = false;
+    inventory_browser::OpenList();
     const int  result = MenuItemInitCore(stack, tex_block, mode);
     const bool main_menu = MenuCommonInfo->open_type == MENU_OPEN_MAIN_TOWN || MenuCommonInfo->open_type == MENU_OPEN_MAIN_DUNGEON;
     SetQuickSlotLift(class_menu_item_info, main_menu);

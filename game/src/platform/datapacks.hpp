@@ -20,11 +20,18 @@ namespace datapacks {
 /**
  * Holds physical RGBA canvases while the catalog retains the game's logical dimensions.
  */
+struct Replacement {
+    std::string pack, path;
+};
 struct DecodedTexture {
     std::vector<std::vector<uint8_t>> levels;     /**< RGBA mip canvases, largest first. */
     uint32_t                          width = 0;  /**< Padded physical width of the base level. */
     uint32_t                          height = 0; /**< Padded physical height of the base level. */
+    std::vector<Replacement>           replacements;
 };
+
+void TrackReplacement(DecodedTexture &image, const vfs::Ref &file);
+void ReportUploads(std::span<const Replacement> replacements);
 
 /**
  * Mounts a converted-data directory or ZIP archive as the base and loads the sibling datapacks/datapacks.json.

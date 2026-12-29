@@ -1,3 +1,4 @@
+#include "ui/item_picker.hpp"
 #include "menu_mouse_item.hpp"
 
 #include <algorithm>
@@ -27,26 +28,19 @@ bool Rect::Contains(Point p) const {
     return p.x >= x && p.x < x + w && p.y >= y && p.y < y + h;
 }
 
-Target GridHit(Point p, Point origin, Rect clip, int count) {
-    if (!clip.Contains(p) || p.x < origin.x || p.x >= origin.x + 240 || p.y < origin.y) {
-        return {};
-    }
-    const int column = static_cast<int>((p.x - origin.x) / 40);
-    const int row = static_cast<int>((p.y - origin.y) / 50);
-    const int index = row * 6 + column;
-    return index < count ? Target{.panel = ITEM_MENU_PANEL_BAG, .cursor = index} : Target{};
+Target PickerHit(Point p, Rect clip, int count) {
+    const int row = picker::Hit({int(clip.x),int(clip.y),int(clip.w),int(clip.h)},p.x,p.y);
+    return row >= 0 && row < count ? Target{ITEM_MENU_PANEL_BAG,row} : Target{};
 }
 
 int ScrollTop(int top, int count, int visible_rows, float wheel) {
-    if (!std::isfinite(wheel) || wheel == 0) {
-        return top;
-    }
-    int step = static_cast<int>(std::clamp(std::trunc(std::abs(wheel)), 0.0f, 24.0f));
-    return std::clamp(top + (wheel > 0 ? -step : step), 0, std::max(0, (count + 5) / 6 - visible_rows));
+    if (!std::isfinite(wheel) || !wheel) return top;
+    const int delta = int(std::clamp(std::abs(wheel),1.f,24.f));
+    return std::clamp(top + (wheel > 0 ? -delta : delta), 0, std::max(0,count-visible_rows));
 }
 
 bool VisibleRow(int cursor, int top, int visible_rows) {
-    return cursor >= 0 && cursor / 6 >= top && cursor / 6 < top + visible_rows;
+    return cursor >= top && cursor < top + visible_rows;
 }
 
 Point FormPoint(CMenuPosDataForm *form, const char *part) {
@@ -57,26 +51,20 @@ Point FormPoint(CMenuPosDataForm *form, const char *part) {
 
 Rect ItemBoardClip(CMenuPosDataForm *board) {
     const Point p = FormPoint(board);
-    return {.x = p.x + 16, .y = p.y + 20, .w = 240, .h = 250};
+    const auto r = picker::Bounds(std::lround(p.x), std::lround(p.y));
+    return {float(r.x),float(r.y),float(r.w),float(r.h)};
 }
 
-Point ItemBoardRest(CMenuPosDataForm *board) { return {.x = MenuItemBrdUnderBrdPosXY[0], .y = FormPoint(board).y + 26}; }
-
-Target WheelTarget(Point p, Point rest, Rect clip, int top, int count, int cursor) {
-    // The aperture reaches above the first resting row; only a cell of the new visible rows may be chosen.
-    const Target target = GridHit(p, {.x = rest.x, .y = rest.y - top * 50.0f}, clip, count);
-    if (target && VisibleRow(target.cursor, top, 5)) {
-        return target;
-    }
-    return {.panel = ITEM_MENU_PANEL_BAG, .cursor = std::clamp(cursor, top * 6, std::min(count - 1, (top + 5) * 6 - 1))};
+Target WheelTarget(Point p, Rect clip, int top, int count, int cursor) {
+    const auto hit = PickerHit(p, clip, count - top);
+    if (!count) return {};
+    return {ITEM_MENU_PANEL_BAG,hit ? top + hit.cursor : std::clamp(cursor,top,std::min(count,top+picker::rows)-1)};
 }
 
-int BagHit(Point p, CMenuPosDataForm *board, int count) {
-    if (!board || !board->draw_flag) {
-        return -1;
-    }
-    const auto hit = GridHit(p, {.x = MenuItemBrdUnderBrdPosXY[0], .y = MenuItemBrdUnderBrdPosXY[1]}, ItemBoardClip(board), count);
-    return hit ? hit.cursor : -1;
+int BagHit(Point p, CMenuPosDataForm *form, int count) {
+    if (!form || !form->draw_flag) return -1;
+    const auto hit = PickerHit(p, ItemBoardClip(form), count - picker::board.top);
+    return hit ? picker::board.At(picker::board.top + hit.cursor) : -1;
 }
 
 void Gesture::Reset() { *this = {}; }
@@ -134,7 +122,7 @@ using namespace menumouse;
 Pointer       pointer;
 Gesture       gesture;
 bool          menu_open = false, finish_drop = false;
-int           synthetic = 0, bag_top = 0;
+int           synthetic = 0;
 CMenuKeyFunc *owner = nullptr;
 int           view = -1;
 
@@ -149,7 +137,7 @@ bool PadActive() {
     return GamePad__2.pad[0].button != 0;
 }
 
-Rect BoardClip(CMenuItemInfo &menu) { return ItemBoardClip(menu.item_board_form); }
+
 
 // The 3D models are placed in world space rather than by a form part. A model
 // target spans from its page's retail cursor part down to the page's lower parts.
@@ -194,11 +182,7 @@ Target BaitHit(CMenuItemInfo &menu, CMenuPosDataForm *form, Point p) {
     return Rect{.x = q.x - 4, .y = q.y - 4, .w = bait->w + 8, .h = bait->h + 8}.Contains(p) ? Target{.panel = ITEM_MENU_PANEL_FISHING_BAIT, .cursor = 0} : Target{};
 }
 
-Target Hit(CMenuItemInfo &menu, Point p, Point model_point, int count) {
-    Target target = GridHit(p, {.x = MenuItemBrdUnderBrdPosXY[0], .y = MenuItemBrdUnderBrdPosXY[1]}, BoardClip(menu), count);
-    if (target) {
-        return target;
-    }
+Target Hit(CMenuItemInfo &menu, Point p, Point model_point) {
     if (menu.view_mode == MENU_ITEM_VIEW_WEAPON || menu.view_mode == MENU_ITEM_VIEW_FISHING_ROD) {
         auto *form = menu.view_form[menu.view_mode == MENU_ITEM_VIEW_WEAPON ? 2 : 5];
         if (!form || !form->draw_flag) {
@@ -242,51 +226,13 @@ Target Hit(CMenuItemInfo &menu, Point p, Point model_point, int count) {
             return target;
         }
     }
-    if (menu.view_mode == MENU_ITEM_VIEW_ROBO) {
-        auto *form = menu.view_form[3];
-        if (!form || !form->draw_flag) {
-            return {};
-        }
-        for (int i = 0; i < 2; ++i) {
-            const std::string name = "c_w" + std::to_string(i);
-            const Point       q = FormPoint(form, name.c_str());
-            if (Rect{.x = q.x, .y = q.y, .w = 80, .h = 40}.Contains(p)) {
-                return {.panel = ITEM_MENU_PANEL_RIDEPOD_PARTS, .cursor = i};
-            }
-        }
-        return {};
-    }
     if (menu.view_mode != MENU_ITEM_VIEW_MAX && menu.view_mode != MENU_ITEM_VIEW_MONICA) {
         return {};
     }
+    if (menu.sub_view < 0 || menu.sub_view >= 2) return {};
     auto *form = menu.view_form[menu.sub_view];
     if (!form || !form->draw_flag) {
         return {};
-    }
-    // The icon parts are the artwork's upper left. c_i/c_w instead place the
-    // much larger, animated retail selection frame.
-    for (int i = 0; i < 3; ++i) {
-        auto *icon = menu.item_parts[menu.sub_view][i];
-        if (!icon) {
-            continue;
-        }
-        Point q = FormPoint(form, icon->name);
-        if (Rect{.x = q.x - 4, .y = q.y - 4, .w = 40, .h = 40}.Contains(p)) {
-            return {.panel = ITEM_MENU_PANEL_ACTIVE_ITEMS, .cursor = i};
-        }
-    }
-    for (int i = 0; i < 2; ++i) {
-        auto *icon = menu.wep_parts[menu.sub_view][8 + i * 6];
-        if (!icon) {
-            continue;
-        }
-        Point q = FormPoint(form, icon->name);
-        if (Rect{.x = q.x - 4, .y = q.y - 4, .w = 40, .h = 40}.Contains(p)) {
-            return {.panel = ITEM_MENU_PANEL_EQUIPMENT, .cursor = i};
-        }
-    }
-    if (const Target bait = BaitHit(menu, form, p)) {
-        return bait;
     }
     // The model occupies the space between the active items and the weapons.
     Point active = FormPoint(form, "c_i0");
@@ -300,21 +246,20 @@ Target Hit(CMenuItemInfo &menu, Point p, Point model_point, int count) {
     return {};
 }
 
-void Select(CMenuItemInfo &menu, CMenuKeyFunc &keys, Target target, MENU_INPUTKEY_ARG *layouts) {
-    if (!target || (menu.key_arg_no == target.panel && keys.cursor == target.cursor)) {
-        return;
+void Select(CMenuItemInfo &menu, CMenuKeyFunc &keys, Target target) {
+    if (!target || target.panel >= ITEM_MENU_PANEL_NUM) return;
+    if (target.panel == ITEM_MENU_PANEL_BAG) {
+        if (target.cursor >= MENU_BAG_PLACE_MAX) return;
+        inventory_browser::FocusPlace(target.cursor);
     }
-    if (menu.key_arg_no == ITEM_MENU_PANEL_BAG) {
-        bag_top = keys.top_line;
-    }
+    if (menu.key_arg_no == target.panel && keys.cursor == target.cursor) return;
     // KeyStepLocal sounds a cursor that differs from the tick's saved one; the same index on another panel needs its own.
     if (menu.key_arg_no != target.panel && target.cursor == keys.save_cursor) {
         MenuMouseCursorSound();
     }
     menu.key_arg_no = target.panel;
-    keys.key_arg = &layouts[target.panel];
     keys.cursor = target.cursor;
-    keys.top_line = target.panel == ITEM_MENU_PANEL_BAG ? bag_top : 0;
+    keys.top_line = 0;
     keys.key_input = true;
 }
 
@@ -328,10 +273,6 @@ Point Start(CMenuItemInfo &menu, CMenuKeyFunc &keys) {
             return {.x = message->text_x + message->draw_off_x + dx + message->text_w * 0.5f,
                     .y = message->text_y + message->draw_off_y + dy + (message->GetMsgCursor() + 0.5f) * message->font_h};
         }
-    }
-    if (menu.key_arg_no == ITEM_MENU_PANEL_BAG) {
-        return {.x = MenuItemBrdUnderBrdPosXY[0] + (keys.cursor % 6) * 40 + 20,
-                .y = MenuItemBrdUnderBrdPosXY[1] + (keys.cursor / 6) * 50 + 25};
     }
     Point p{.x = 256, .y = 240};
     if (keys.cursor_form) {
@@ -394,12 +335,19 @@ void Question(CMenuItemInfo &menu, CMenuKeyFunc &keys, const Take &take) {
             sample.x -= origin.x;
             sample.y -= origin.y;
             const bool tree = MenuWeaponPlanShowsTree();
+            const bool tracking = MenuWeaponPlanTracking();
             const auto &previous = tree ? plan::tree_left_button : plan::previous_stage_button;
             const auto &next = tree ? plan::tree_right_button : plan::next_stage_button;
             if (click && plan::close_button.Contains(sample.x, sample.y)) {
-                synthetic = PAD_CIRCLE;
+                synthetic = LanguageCode > 0 ? PAD_CIRCLE : PAD_CROSS;
             } else if (click && plan::toggle_view_button.Contains(sample.x, sample.y)) {
                 synthetic = PAD_TRIANGLE;
+            } else if (click && !tree && plan::track_button.Contains(sample.x, sample.y)) {
+                synthetic = LanguageCode > 0 ? PAD_CROSS : PAD_CIRCLE;
+            } else if (tracking) {
+                if (click && plan::route_left.Contains(sample.x, sample.y)) synthetic = PAD_LEFT;
+                else if (click && plan::route_right.Contains(sample.x, sample.y)) synthetic = PAD_RIGHT;
+                else if (take.wheel != 0) synthetic = take.wheel > 0 ? PAD_LEFT : PAD_RIGHT;
             } else if (click && previous.Contains(sample.x, sample.y)) {
                 synthetic = PAD_LEFT;
             } else if (click && next.Contains(sample.x, sample.y)) {
@@ -543,10 +491,28 @@ bool MenuMouseHeldItemAt(float &x, float &y) {
     return true;
 }
 
+CGameDataUsed *SlotItem(CMenuItemInfo &menu, menumouse::Target target) {
+    if (!target) return nullptr;
+    if (target.panel == ITEM_MENU_PANEL_BAG && MenuUserParam.used_data && target.cursor < MENU_BAG_PLACE_MAX)
+        return &MenuUserParam.used_data[target.cursor];
+    if (menu.sub_view < 0 || menu.sub_view >= 2) return nullptr;
+    auto *chara = MenuUserParam.chara[menu.sub_view];
+    if (!chara) return nullptr;
+    if (target.panel == ITEM_MENU_PANEL_ACTIVE_ITEMS && target.cursor < 3) return &chara->active_item[target.cursor];
+    if (target.panel == ITEM_MENU_PANEL_EQUIPMENT && target.cursor < 2) return &chara->equip[target.cursor];
+    return nullptr;
+}
+
+CGameDataUsed *inventory_browser::DragItem(CMenuItemInfo &menu) {
+    if (gesture.dragging) return SlotItem(menu, gesture.source);
+    return MenuCommonInfo->have_item.item_no > 0 ? &MenuCommonInfo->have_item : nullptr;
+}
+
 void MenuMouseItemOrigin(float &x, float &y) {
     if (!ItemPage()) {
         return;
     }
+    if (inventory_browser::PointerOrigin(class_menu_item_info, x, y)) return;
     const Point start = Start(class_menu_item_info, *MenuCommonInfo);
     x = menuworld::SpreadX(start.x);
     y = start.y;
@@ -571,7 +537,6 @@ void MenuMouseUpdate(CMenuKeyFunc &keys) {
         menu_open = true;
         owner = &keys;
         view = menu.view_mode;
-        bag_top = keys.top_line;
         return;
     }
     Take       take = TakePointer();
@@ -580,37 +545,31 @@ void MenuMouseUpdate(CMenuKeyFunc &keys) {
         gesture.Reset();
         view = menu.view_mode;
     }
-    // After a pad takeover, a carried item stays where retail input leaves it.
-    if (pad) {
-        finish_drop = false;
-    }
-    if (!take.pointing || !keys.key_enable || GamePad__2.key_lock || menu_debug_flag ||
+    // Resolve a completed drop even if the controller takes over during a question.
+    if (!keys.key_enable || GamePad__2.key_lock || menu_debug_flag ||
         menu.mode == MENU_ASK_MODE_OPEN || menu.mode == MENU_ASK_MODE_CLOSE ||
         (MenuMoveItemPtr && MenuMoveItemPtr->move_on) || MenuLoadFileCheck(MenuCharaBuild2)) {
         gesture.Reset();
         return;
     }
-    // A drop can open a retail question, such as attaching a synth sphere. Once
-    // it closes, an item still carried returns as after a refused drop.
     if (finish_drop && menu.mode == MENU_ASK_MODE_NONE) {
         finish_drop = false;
-        if (keys.have_item.item_no > 0) {
-            // A swap leaves the destination item on the cursor. Retail's return
-            // operation puts it in the original slot, or retains it if refused.
-            // Like retail's leave-page key, a refused return (no room) also goes
-            // back to the active character's page.
-            menu.IsCancelNoneLoadItem();
-        }
+        if (keys.have_item.item_no > 0) keys.ReturnItemMenu(1);
+    }
+    if (!take.pointing || pad) {
+        gesture.Reset();
+        return;
     }
     if (menu.mode == MENU_ASK_MODE_ITEM_COMMAND && menu.step == 0) {
-        Commands(menu, take);
+        const auto &sample = MenuMouseTake();
+        if (!inventory_browser::CommandMouse(menu, sample.x, sample.y, take.moved, take.pressed, take.wheel, synthetic))
+            Commands(menu, take);
         return;
     }
     if (menu.mode == MENU_ASK_MODE_ROD_POINTS && menu.step == 0) {
-        const Target hit = Hit(menu, pointer.pos, pointer.pos, 0);
+        const Target hit = Hit(menu, pointer.pos, pointer.pos);
         if (hit.panel == ITEM_MENU_PANEL_FISHING_ROD_STATS && take.moved) {
             // KeyStepLocal already sounds changes to the keyboard cursor.
-            keys.cursor = hit.cursor;
             keys.cursor = hit.cursor;
             keys.key_input = true;
         }
@@ -624,6 +583,8 @@ void MenuMouseUpdate(CMenuKeyFunc &keys) {
         return;
     }
     if (menu.mode != MENU_ASK_MODE_NONE) {
+        const auto &screen = MenuMouseTake();
+        if (inventory_browser::QuestionMouse(menu, screen.x, screen.y, take.pressed, take.wheel, synthetic)) return;
         Question(menu, keys, take);
         return;
     }
@@ -632,70 +593,58 @@ void MenuMouseUpdate(CMenuKeyFunc &keys) {
         gesture.Reset();
         return;
     }
-    if (menu.key_arg_no < 0 || menu.key_arg_no >= ITEM_MENU_PANEL_NUM || !keys.key_arg || !menu.item_board_form) {
+    if (menu.key_arg_no < 0 || menu.key_arg_no >= ITEM_MENU_PANEL_NUM || !menu.item_board_form) {
         return;
     }
-    // key_arg always points into this retail table while the item page is idle.
-    auto *layouts = keys.key_arg - menu.key_arg_no;
-    int   count = layouts[ITEM_MENU_PANEL_BAG].max;
-    if (menu.key_arg_no == ITEM_MENU_PANEL_BAG) {
-        bag_top = keys.top_line;
+    const auto &screen = MenuMouseTake();
+    Point model_point{screen.x - menuworld::ItemRegionShift(menuworld::ItemRegion::Preview), screen.y};
+    Point equipment_point{screen.x - menuworld::ItemRegionShift(menuworld::ItemRegion::Equipment), screen.y};
+    Target hit = inventory_browser::HitRow(menu, screen.x, screen.y);
+    // The bait icon can overlap the lower edge of the melee slot.
+    if (!hit && menu.view_mode == MENU_ITEM_VIEW_MAX && menu.view_form[0] && menu.view_form[0]->draw_flag)
+        hit = BaitHit(menu, menu.view_form[0], equipment_point);
+    if (!hit) hit = inventory_browser::HitEquipment(menu, screen.x, screen.y);
+    if (!hit) hit = Hit(menu, equipment_point, model_point);
+    if (hit && (take.moved || gesture.dragging)) {
+        Select(menu, keys, hit);
     }
-    const auto bag_offset = menuworld::ItemFormOffset(*menu.item_board_form);
-    const auto equipment_offset = dc2::ui::MenuOffset("equipment", "panel");
-    bool over_bag = BoardClip(menu).Contains(pointer.pos);
-    Point model_point = pointer.pos;
-    if (bag_offset.x || equipment_offset.x || menuworld::ItemModelOffset().x) {
-        const float screen_x = MenuMouseTake().x;
-        pointer.pos.x = screen_x - menuworld::ItemRegionShift(menuworld::ItemRegion::Bag);
-        model_point.x = screen_x - menuworld::ItemRegionShift(menuworld::ItemRegion::Preview);
-        over_bag = BoardClip(menu).Contains(pointer.pos);
-        if (!over_bag) {
-            pointer.pos.x = screen_x - menuworld::ItemRegionShift(menuworld::ItemRegion::Equipment);
-        }
-    }
-    bool scrolled = false;
-    if (take.wheel && over_bag) {
-        int top = ScrollTop(bag_top, count, layouts[ITEM_MENU_PANEL_BAG].disp_lines, take.wheel);
-        if (top != bag_top) {
-            bag_top = top;
-            // The retail board eases to the new top line, as it does for a D-pad scroll.
-            Select(menu, keys, WheelTarget(pointer.pos, ItemBoardRest(menu.item_board_form), BoardClip(menu), top, count, keys.cursor), layouts);
-            keys.top_line = top;
-            keys.key_input = true;
-            scrolled = true;
-        }
-    }
-    Target hit = Hit(menu, pointer.pos, model_point, over_bag ? count : 0);
-    if (hit.panel == ITEM_MENU_PANEL_BAG && !VisibleRow(hit.cursor, bag_top, layouts[ITEM_MENU_PANEL_BAG].disp_lines)) {
-        hit = {}; // A row still sliding out of the eased board is no longer selectable.
-    }
-    if (hit && !scrolled && (take.moved || gesture.dragging)) {
-        Select(menu, keys, hit, layouts);
-    }
-    bool can_pick_up = false;
-    if (hit && (hit.panel == ITEM_MENU_PANEL_BAG || hit.panel == ITEM_MENU_PANEL_ACTIVE_ITEMS)) {
-        auto *item = hit.panel == ITEM_MENU_PANEL_BAG ? &MenuUserParam.used_data[hit.cursor] : &MenuUserParam.chara[menu.sub_view]->active_item[hit.cursor];
-        can_pick_up = item->item_no > 0;
-    }
-    Action action = gesture.Update(take, pointer.pos, hit, can_pick_up, keys.have_item.item_no > 0);
+    auto *item = SlotItem(menu, hit);
+    const auto source = gesture.source;
+    const bool dragging = gesture.dragging;
+    const bool held = keys.have_item.item_no > 0;
+    const Action action = gesture.Update(take, {screen.x, screen.y}, hit, item && item->item_no > 0, held || dragging);
     switch (action) {
         case Action::PickUp:
-            Select(menu, keys, gesture.source, layouts);
-            synthetic = PAD_SQUARE;
+            // A pointer drag is visual until release. Losing focus cannot strand an item.
             break;
-        case Action::Drop:
-            Select(menu, keys, hit, layouts);
-            synthetic = PAD_CROSS;
+        case Action::Drop: {
+            auto from = source;
+            if (!held) {
+                if (!dragging || !from || from == hit) break;
+                // Weapons stay equipped until a legal replacement is supplied.
+                if (from.panel == ITEM_MENU_PANEL_EQUIPMENT) {
+                    if (hit.panel != ITEM_MENU_PANEL_BAG || !item || item->item_no <= 0) break;
+                    if (GetItemDataType(item->item_no) != SearchEquipType(menu.sub_view, from.cursor)) break;
+                    std::swap(from, hit);
+                }
+                auto *picked = SlotItem(menu, from);
+                if (!picked || picked->item_no <= 0) break;
+                Select(menu, keys, from);
+                menu.PushKey(0, MENU_PUSH_BUTTON_SQUARE);
+                if (keys.have_item.item_no <= 0) break;
+            }
+            Select(menu, keys, hit);
+            synthetic = LanguageCode > 0 ? PAD_CROSS : PAD_CIRCLE;
             finish_drop = true;
             break;
+        }
         case Action::Click:
             // Confirm the clicked cell even if a wheel scroll moved the cursor meanwhile.
-            Select(menu, keys, hit, layouts);
-            synthetic = PAD_CROSS;
+            Select(menu, keys, hit);
+            synthetic = LanguageCode > 0 ? PAD_CROSS : PAD_CIRCLE;
             break;
         case Action::Cancel:
-            synthetic = PAD_CIRCLE;
+            if (!dragging) synthetic = LanguageCode > 0 ? PAD_CIRCLE : PAD_CROSS;
             break;
         case Action::None:
             break;

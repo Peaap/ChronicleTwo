@@ -1,3 +1,4 @@
+#include "test_hooks.hpp"
 #include "platform/native_60.hpp"
 #include "ui/menu_layout.hpp"
 #include "common.h"
@@ -2374,6 +2375,10 @@ int MenuInitCore(MENU_INIT_ARG *arg) {
     MenuBGTextureBlock = -1;
     MenuItemIconTextureBlock = -1;
     MenuCommonInfo->open_type = init_arg->open_type;
+    if (init_arg->open_type == MENU_OPEN_MAIN_TOWN && GamePreparePickerReplay()) {
+        MenuCommonInfo->open_type = GameRacePickerReplay() ? MENU_OPEN_GYORACE : MENU_OPEN_GYORACE_FISH_SEL;
+    }
+
     MorattaStack = MenuArg.base_chara_stack;
     CUserDataManager *user = {};
     MenuActiveSaveData = GetSaveData();

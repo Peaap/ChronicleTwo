@@ -282,7 +282,7 @@ function script.cutscene_boss_defeated_ending()
 		resume_point = 2
 		zelmite_mine_boss.play_majin_shrink_scene()
 		resume_point = 3
-		zelmite_mine_boss.play_ending_movie()
+		zelmite_mine_boss.play_ending_movie(true)
 		event.set_scene_exit_flag(1)
 		return
 	end, function(received: { any })
@@ -292,7 +292,7 @@ function script.cutscene_boss_defeated_ending()
 				zelmite_mine_boss.play_majin_shrink_scene()
 				return vm.continue_with(function()
 					resume_point = 3
-					zelmite_mine_boss.play_ending_movie()
+					zelmite_mine_boss.play_ending_movie(true)
 					event.set_scene_exit_flag(1)
 					return
 				end)

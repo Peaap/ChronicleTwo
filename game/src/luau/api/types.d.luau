@@ -18,6 +18,10 @@ declare vmhost: {
 	skipping: () -> boolean,
 	skip_end: () -> boolean,
 	step_fraction: () -> number,
+	gun_timing: (number) -> (number, number),
+	instant_spells: () -> boolean,
 	dialogue_auto_delay: (window: number, finished_voice: boolean) -> number?,
 	used_item: () -> number?,
+	can_offer_plus: () -> boolean,
+	create_plus: () -> number,
 }

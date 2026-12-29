@@ -12,13 +12,13 @@ namespace {
  * Gives an item's entry in one of the item-family tables, or null when its list number lies outside
  * both the table's loaded count and its storage.
  */
-template <typename Record, std::size_t Count>
-Record *TableEntry(Record *table, int count, Record (&storage)[Count], int list_no) {
+template <typename Record>
+Record *TableEntry(Record *table, int count, const std::vector<Record> &storage, int list_no) {
     if (table == nullptr || list_no < 0 || list_no >= count) {
         return nullptr;
     }
-    // Every table points at its retail storage, which bounds the count a script may claim.
-    if (table == std::begin(storage) && static_cast<std::size_t>(list_no) >= Count) {
+    // Standalone imports can have a different backing store from the campaign catalog.
+    if (table == storage.data() && static_cast<std::size_t>(list_no) >= storage.size()) {
         return nullptr;
     }
     return &table[list_no];

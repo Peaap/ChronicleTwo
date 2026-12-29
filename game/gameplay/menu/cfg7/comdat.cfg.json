@@ -5499,6 +5499,32 @@
       "message_no": 428,
       "stack_num": 1,
       "type": 27
+    },
+    {
+      "active_set": 0,
+      "attribute": 3,
+      "file_name": "ws013",
+      "icon_no": 52,
+      "icon_texture_no": 0,
+      "item_no": 53,
+      "list_no": 112,
+      "max_num": 999,
+      "message_no": 53,
+      "stack_num": 1,
+      "type": 3
+    },
+    {
+      "active_set": 0,
+      "attribute": 3,
+      "file_name": "ws035",
+      "icon_no": 75,
+      "icon_texture_no": 0,
+      "item_no": 430,
+      "list_no": 113,
+      "max_num": 300,
+      "message_no": 430,
+      "stack_num": 1,
+      "type": 3
     }
   ],
   "schema_version": 2

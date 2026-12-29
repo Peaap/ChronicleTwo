@@ -1,3 +1,4 @@
+#include "platform/gameplay_services.hpp"
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #define RECT WindowsRect
@@ -25,6 +26,7 @@
 #include "log/log.hpp"
 #include "platform/files.hpp"
 #include "platform/paths.hpp"
+#include "platform/content_registry.hpp"
 #include "save_slots.hpp"
 #include "userdata.hpp"
 
@@ -121,12 +123,14 @@ SaveSlotState ReadJsonText(const fs::path &path, std::uintmax_t size, std::strin
 
 // Reads a legacy image of the port's host layout and converts it as loading it would: a Ver2 image's cards through
 // the retail routine, and the towns' layouts out of their records.
+constexpr size_t inventoryGrowth = ExtraBagSlots * sizeof(CGameDataUsed);
 SaveSlotState ReadImage(const fs::path &path, std::uintmax_t size, SaveDocument &document) {
-    if (size != sizeof(SAVEDATA_FORMAT)) {
+    if (size != sizeof(SAVEDATA_FORMAT) && size != sizeof(SAVEDATA_FORMAT) - inventoryGrowth) {
         return SaveSlotState::WrongSize;
     }
     auto image = std::make_unique<SAVEDATA_FORMAT>();
-    if (FilesRead(path, image.get(), sizeof(*image)) != sizeof(*image)) {
+    const size_t growth = sizeof(*image) - size;
+    if (FilesRead(path, image.get(), size) != size) {
         return SaveSlotState::Unreadable;
     }
     const bool old_version = std::memcmp(image->version, kVersion2, sizeof(kVersion2)) == 0;
@@ -138,10 +142,20 @@ SaveSlotState ReadImage(const fs::path &path, std::uintmax_t size, SaveDocument 
     }
     // Retail accepts Ver2 without check digits, and older images with zero digits.
     const char *data = reinterpret_cast<const char *>(&image->save_data);
-    if (!old_version && ((image->check_digit && image->check_digit != CheckDigit(data, sizeof(CSaveData))) ||
-                         (image->check_digit_half && image->check_digit_half != CheckDigit(data, sizeof(CSaveData) / 2)))) {
+    if (!old_version && ((image->check_digit && image->check_digit != CheckDigit(data, sizeof(CSaveData) - growth)) ||
+                         (image->check_digit_half && image->check_digit_half != CheckDigit(data, (sizeof(CSaveData) - growth) / 2)))) {
         return SaveSlotState::BadChecksum;
     }
+    // Verify the original byte stream first. Only the bag grew, so move the
+    // remaining fields as one block before interpreting character or town data.
+    if (growth) {
+        auto *bytes = reinterpret_cast<unsigned char *>(image.get());
+        auto *gap = reinterpret_cast<unsigned char *>(&image->save_data.user_data.used_data[LegacyBagSlots]);
+        const size_t offset = gap - bytes;
+        std::memmove(gap + growth, gap, size - offset);
+        std::memset(gap, 0, growth);
+    }
+    document.progress = "{}";
     std::memcpy(static_cast<void *>(&document.image), image.get(), sizeof(*image));
     // A Ver2 header grants no unlocks, debug code or newest-save priority until the converted save is saved again.
     if (old_version) {
@@ -165,7 +179,7 @@ SaveSlotState ReadImage(const fs::path &path, std::uintmax_t size, SaveDocument 
 }
 
 SaveSlotState ReadImageHeader(const fs::path &path, std::uintmax_t size, SAVEDATA_INFO &info) {
-    if (size != sizeof(SAVEDATA_FORMAT)) {
+    if (size != sizeof(SAVEDATA_FORMAT) && size != sizeof(SAVEDATA_FORMAT) - inventoryGrowth) {
         return SaveSlotState::WrongSize;
     }
     std::ifstream file(path, std::ios::binary);
@@ -203,7 +217,7 @@ SaveSlotState ReadImageHeader(const fs::path &path, std::uintmax_t size, SAVEDAT
     return SaveSlotState::Ready;
 }
 
-SaveSlotState ReadHeader(const fs::path &path, std::uintmax_t size, SAVEDATA_INFO &info) {
+SaveSlotState ReadHeader(const fs::path &path, std::uintmax_t size, SAVEDATA_INFO &info, bool &plus) {
     if (!IsJson(path)) {
         return ReadImageHeader(path, size, info);
     }
@@ -211,7 +225,7 @@ SaveSlotState ReadHeader(const fs::path &path, std::uintmax_t size, SAVEDATA_INF
     if (const auto state = ReadJsonText(path, size, text); state != SaveSlotState::Ready) {
         return state;
     }
-    return JsonState(SaveJsonReadHeader(text, info));
+    return JsonState(SaveJsonReadHeader(text, info, &plus));
 }
 
 struct CachedHeader {
@@ -219,11 +233,12 @@ struct CachedHeader {
     fs::file_time_type modified;
     SaveSlotState      state{};
     SAVEDATA_INFO      info{};
+    bool plus = false;
 };
 
 std::map<fs::path, CachedHeader> header_cache;
 
-SaveSlotState CachedInfo(const fs::path &path, SAVEDATA_INFO &info) {
+SaveSlotState CachedInfo(const fs::path &path, SAVEDATA_INFO &info, bool *plus = nullptr) {
     std::error_code error;
     if (!fs::is_regular_file(path, error)) {
         return SaveSlotState::Unreadable;
@@ -238,12 +253,15 @@ SaveSlotState CachedInfo(const fs::path &path, SAVEDATA_INFO &info) {
     }
     const auto old = header_cache.find(path);
     if (old != header_cache.end() && old->second.size == size && old->second.modified == modified) {
+        if (plus) *plus = old->second.plus;
         info = old->second.info;
         return old->second.state;
     }
-    const auto state = ReadHeader(path, size, info);
+    bool active = false;
+    const auto state = ReadHeader(path, size, info, active);
+    if (plus) *plus = active;
     if (state != SaveSlotState::Unreadable) {
-        header_cache[path] = {.size = size, .modified = modified, .state = state, .info = info};
+        header_cache[path] = {.size = size, .modified = modified, .state = state, .info = info, .plus = active};
     }
     return state;
 }
@@ -505,7 +523,9 @@ SaveSlotState ReadDocument(const fs::path &path, SaveDocument &document) {
         return SaveSlotState::Unreadable;
     }
     if (!IsJson(path)) {
-        return ReadImage(path, size, document);
+        const auto state = ReadImage(path, size, document);
+        if (state == SaveSlotState::Ready && !dc2::catalog::ValidInventory(document)) return SaveSlotState::Invalid;
+        return state;
     }
     std::string text;
     if (const auto state = ReadJsonText(path, size, text); state != SaveSlotState::Ready) {
@@ -516,6 +536,41 @@ SaveSlotState ReadDocument(const fs::path &path, SaveDocument &document) {
 
 } // namespace
 
+bool dc2::catalog::ValidInventory(const SaveDocument &document) {
+    // Standalone format readers and legacy import tools can run without game data.
+    if (!Ready()) return true;
+    const auto &user = document.image.save_data.user_data;
+    auto check = [](const auto &items, const char *section, int family = 0) {
+        int slot = 0;
+        for (const auto &item : items) {
+            if (!ValidItem(item) || (family && item.used_type && item.used_type != family)) {
+                CT_LOG_DEBUG(Save, "save: invalid {} slot {} item {} type {} family {}",
+                             section, slot, item.item_no, item.item_type, item.used_type);
+                return false;
+            }
+            ++slot;
+        }
+        return true;
+    };
+    for (size_t i = 0; i < std::size(user.robo_data.parts); ++i) {
+        const auto &part = user.robo_data.parts[i];
+        if (part.used_type && !dc2::gameplay::FitsEquipment(USER_CHARA_ROBO, i, part)) return false;
+    }
+    for (size_t i = 0; i < std::size(user.chara_data); ++i) {
+        const auto &character = user.chara_data[i];
+        for (size_t slot = 0; slot < std::size(character.equip); ++slot) {
+            const auto &item = character.equip[slot];
+            if (item.used_type && !dc2::gameplay::FitsEquipment(i, slot, item)) return false;
+        }
+        if (!check(character.equip, "equipment") || !check(character.active_item, "quick items")) return false;
+    }
+    return check(user.used_data, "bag") && check(user.esa, "bait") &&
+           check(user.robo_data.parts, "Ridepod", USED_ITEM_TYPE_ROBO_PART) &&
+           check(user.aquarium.fish_tank, "tank", USED_ITEM_TYPE_FISH) &&
+           check(user.aquarium.sub_tank, "sub tank", USED_ITEM_TYPE_FISH) &&
+           check(user.aquarium.breed_tank, "breeding tank", USED_ITEM_TYPE_FISH);
+}
+
 SaveSlotState SaveSlotRead(const fs::path &path, SaveDocument &document) {
     const SaveSlotState state = ReadDocument(path, document);
     CT_LOG_DEBUG(Save, "save slots: read {}: {}", PathsDisplay(path),
@@ -523,7 +578,7 @@ SaveSlotState SaveSlotRead(const fs::path &path, SaveDocument &document) {
     return state;
 }
 
-SaveSlotList SaveSlotScan(bool include_autosave) {
+static SaveSlotList ScanSlots(bool include_autosave, bool reserve_autosave) {
     SaveSlotList                             list;
     std::map<std::pair<int, bool>, fs::path> entries;
     std::vector<LegacySave>                  legacy;
@@ -575,8 +630,12 @@ SaveSlotList SaveSlotScan(bool include_autosave) {
             slot.path = SaveSlotsRoot() / kAutosave;
         }
         seen.insert(slot.path);
-        slot.state = CachedInfo(slot.path, slot.info);
-        if (slot.state != SaveSlotState::Unreadable) {
+        slot.state = CachedInfo(slot.path, slot.info, &slot.new_game_plus);
+        if (reserve_autosave && slot.state == SaveSlotState::Unreadable && !error) {
+            // Only a confirmed missing file gets the empty placeholder.
+            if (!fs::exists(slot.path, error) && !error) slot.path.clear();
+        }
+        if (reserve_autosave || slot.state != SaveSlotState::Unreadable) {
             slot.info.file_no = slot.number;
             list.saves.push_back(slot);
         }
@@ -587,7 +646,7 @@ SaveSlotList SaveSlotScan(bool include_autosave) {
         slot.second_card = key.second;
         slot.path = path;
         seen.insert(path);
-        slot.state = CachedInfo(path, slot.info);
+        slot.state = CachedInfo(path, slot.info, &slot.new_game_plus);
         if (slot.state == SaveSlotState::Unreadable) {
             continue;
         }
@@ -599,8 +658,37 @@ SaveSlotList SaveSlotScan(bool include_autosave) {
     return list;
 }
 
+SaveSlotList SaveSlotScan(bool include_autosave) {
+    return ScanSlots(include_autosave, false);
+}
+
+SaveSlotList SaveSlotMenuList() {
+    return ScanSlots(true, true);
+}
+
+// Never rotate away the first pre-upgrade file. Recovery copies live outside the slot scanner.
+static bool ProtectSlot(const fs::path &path) {
+    std::error_code ec;
+    if (!fs::exists(path, ec)) return !ec;
+    const auto folder = path.parent_path().parent_path() / ("before-progress-v" + std::to_string(kProgressVersion));
+    const auto backup = folder / path.filename();
+    auto previous = std::make_unique<SaveDocument>();
+    std::string bytes;
+    const auto size = fs::file_size(path, ec);
+    if (ec || ReadJsonText(path, size, bytes) != SaveSlotState::Ready) return false;
+    const auto status = SaveJsonRead(bytes, *previous);
+    if (status == SaveJsonError::UnsupportedVersion ||
+        (status == SaveJsonError::BadValue && !dc2::catalog::ValidInventory(*previous))) return false;
+    if (FilesCreateDirectory(folder) == FilesResult::kFailed) return false;
+    const auto result = FilesWrite(backup, bytes.data(), bytes.size(), false);
+    return result == FilesResult::kWritten ||
+           (result == FilesResult::kExists && fs::is_regular_file(backup, ec));
+}
+
 FilesResult SaveSlotWrite(const fs::path &path, const SaveDocument &document, bool replace) {
+    if (!dc2::catalog::ValidInventory(document)) return FilesResult::kFailed;
     const std::string text = SaveJsonWrite(document);
+    if (text.size() > kSaveJsonMaxBytes || (replace && !ProtectSlot(path))) return FilesResult::kFailed;
     const auto        result = FilesWrite(path, text.data(), text.size(), replace);
     if (result == FilesResult::kWritten) {
         header_cache.erase(path);

@@ -29,11 +29,13 @@
 #include "object.hpp"
 #include "padcontrol.hpp"
 #include "platform/config.hpp"
+#include "platform/gameplay_events.hpp"
 #include "platform/replay_timing.hpp"
 #include "savedata.hpp"
 #include "scene.hpp"
 #include "scenesnd.hpp"
 #include "sphida.hpp"
+#include "spheda_attempt.hpp"
 #include "text/lettering.hpp"
 #include "text/menu_label.hpp"
 
@@ -85,6 +87,7 @@ bool Publish(dc2::memory::ArenaBuffer storage) {
         return false;
     }
     sphida_storage = storage;
+    current_tee.Capture(*GetSphidaPtr());
     return true;
 }
 
@@ -334,6 +337,7 @@ void CPowGage::Draw() {
 
 void InitSphida() {
     sphida_storage = {};
+    dc2::sphida::current_tee = {};
 }
 
 CSphida *GetSphidaPtr() {
@@ -479,6 +483,7 @@ void CSphida::SetUp(int arg) {
     this->InitStatusSprite();
     this->play_flag = 1;
     AddHandicap(*this);
+    dc2::events::Publish({.kind = dc2::events::Kind::SphedaCourseReady, .amount = static_cast<double>(par_count)});
 }
 
 void CSphida::s17_SetUp(int arg) {
@@ -619,11 +624,12 @@ void CSphida::Omake_SetUp(int course, int tex_bank) {
     ball_col = static_cast<int>(2.0f * static_cast<float>(rand()) / 2147483648.0f);
 
     const auto replay = replay_timing::Scenario();
-    if (course == 8 && (replay == "spheda" || replay == "spheda-score")) {
+    if (course == 8 && (replay == "spheda" || replay == "spheda-score" || replay == "spheda-retry" ||
+                        replay == "spheda-best" || replay == "spheda-repeat")) {
         // Use the same lane on the final course for repeatable bounce and cup-in shots.
         ball_pos[0] = 1280.0f;
         ball_pos[2] = 3200.0f;
-        pin_pos[0] = replay == "spheda-score" ? 1450.0f : 2240.0f;
+        pin_pos[0] = replay == "spheda" || replay == "spheda-retry" ? 2240.0f : 1450.0f;
         pin_pos[2] = ball_pos[2];
         pin_col = 1;
         ball_col = 0;

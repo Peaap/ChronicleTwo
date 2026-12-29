@@ -12,6 +12,7 @@
 #include <utility>
 
 #include "platform/input.hpp"
+#include "platform/field_bindings.hpp"
 
 namespace options {
 namespace {
@@ -222,8 +223,48 @@ std::string ActionLabel(std::string_view action) {
     return std::string(action);
 }
 
+void AddGameplayRows(std::vector<Row> &rows, bool pad) {
+    for (auto action : field_input::actions) {
+        const auto value = [action, pad](const Config &config) {
+            const auto &bindings = pad ? config.pad_bindings : config.key_bindings;
+            const auto it = std::ranges::find(bindings, action.id, &ConfigKeyBinding::action);
+            if (it == bindings.end() && action.id == "field_charge") return std::string("Hold Attack");
+            if (it == bindings.end()) return "Auto (" + ActionLabel(action.target()) + ")";
+            std::string text;
+            for (const auto &name : it->keys) {
+                if (!text.empty()) text += ", ";
+                text += pad ? PadButtonName(name, config) : name;
+            }
+            return text.empty() ? std::string("Unbound") : text;
+        };
+        std::string id(action.id);
+        const auto scope = action.context == field_input::Town ? "Town" :
+                           action.context == field_input::Dungeon ? "Dungeon" : "Field";
+        rows.push_back({.key = (pad ? "input.gamepad_bindings." : "input.bindings.") + id,
+                        .label = std::string(action.label),
+                        .help = action.id == "field_charge" ?
+                            "Hold to charge, release to strike.\nSquare restores hold-to-charge." :
+                            std::string(scope) + " only. Confirm to change.\nSquare restores Auto. " +
+                                (pad ? "Esc clears in capture." : "Esc cancels capture."),
+                        .value = value, .step = {}, .action = id, .pad = pad});
+    }
+}
+
+// A new explicit assignment wins within its context. Inherited buttons are
+// resolved by the input layer when the player regains field control.
+void ReleaseGameplaySource(std::vector<ConfigKeyBinding> &bindings, const field_input::Action &action,
+                           std::string_view name) {
+    for (auto &binding : bindings) {
+        const auto *other = field_input::find(binding.action);
+        if (other && other->id != action.id && (other->context & action.context)) {
+            std::erase(binding.keys, name);
+        }
+    }
+}
+
 std::vector<Row> Bindings() {
     std::vector<Row> rows;
+    AddGameplayRows(rows, false);
     for (const auto &info : InputActions()) {
         if (info.whole_axis) {
             continue;
@@ -299,6 +340,7 @@ const PadButtonNames *FindPadButton(std::string_view button) {
  */
 std::vector<Row> PadBindings() {
     std::vector<Row> rows;
+    AddGameplayRows(rows, true);
     for (const auto &info : InputActions()) {
         // The developer menu has no consumer in this port, and zoom reset belongs to the mouse wheel's zoom.
         if (!info.pad || info.action == "developer_menu" || info.action == "zoom_reset") {
@@ -310,9 +352,9 @@ std::vector<Row> PadBindings() {
             for (const std::string &button : InputPadBindingNames(action)) {
                 text += (text.empty() ? "" : ", ") + PadButtonName(button, config);
             }
-            return text.empty() ? std::string("None") : text;
+            return text.empty() ? std::string("Unbound") : text;
         };
-        rows.push_back({.key = "input.gamepad_bindings." + action, .label = ActionLabel(action), .help = "Confirm, then press a controller button. Escape or\nfive seconds cancels. Square restores this binding.", .value = value, .step = {}, .action = action, .pad = true});
+        rows.push_back({.key = "input.gamepad_bindings." + action, .label = ActionLabel(action), .help = "Confirm to change. During capture, Esc clears.\nSquare restores the default binding.", .value = value, .step = {}, .action = action, .pad = true});
     }
     return rows;
 }
@@ -517,7 +559,9 @@ bool SetBinding(Config &config, std::string_view action, std::string_view key) {
     }
     const auto actions = InputActions();
     const auto known = std::ranges::find(actions, action, &InputActionInfo::action);
-    if (known == actions.end() || known->whole_axis) {
+    if (const auto *field = field_input::find(action)) {
+        ReleaseGameplaySource(config.key_bindings, *field, key);
+    } else if (known == actions.end() || known->whole_axis) {
         return false;
     }
     auto it = std::ranges::find(config.key_bindings, action, &ConfigKeyBinding::action);
@@ -536,7 +580,13 @@ void ResetBinding(Config &config, std::string_view action) {
 bool SetPadBinding(Config &config, std::string_view action, std::string_view button) {
     const auto actions = InputActions();
     const auto known = std::ranges::find(actions, action, &InputActionInfo::action);
-    if (known == actions.end() || !known->pad || FindPadButton(button) == nullptr) {
+    if (FindPadButton(button) == nullptr) return false;
+    if (const auto *field = field_input::find(action)) {
+        ReleaseGameplaySource(config.pad_bindings, *field, button);
+        SetPadNames(config, action, {std::string(button)});
+        return true;
+    }
+    if (known == actions.end() || !known->pad) {
         return false;
     }
     std::vector<std::string> names{std::string(button)};
@@ -549,7 +599,16 @@ bool SetPadBinding(Config &config, std::string_view action, std::string_view but
     return true;
 }
 
+void ClearPadBinding(Config &config, std::string_view action) {
+    // An explicit empty list disables the action. Removing the entry restores defaults.
+    SetPadNames(config, action, {});
+}
+
 void ResetPadBinding(Config &config, std::string_view action) {
+    if (field_input::find(action)) {
+        std::erase_if(config.pad_bindings, [&](const auto &b) { return b.action == action; });
+        return;
+    }
     const auto previous = PadNames(config, action);
     std::erase_if(config.pad_bindings, [&](const auto &b) { return b.action == action; });
     TakeFromOthers(config, action, InputPadBindingNames(action, true), previous);

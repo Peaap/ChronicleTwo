@@ -230,7 +230,7 @@ void Draw() {
         } else if (DisplayGetWarning() != DisplayWarning::None) {
             Help("The display could not apply that mode.\nThe setting shows the mode the window kept.");
         } else if (g_screen.binding >= 0 && g_screen.page == kPadBindingsPage) {
-            Help("Press a controller button or trigger. Escape or five\nseconds cancels. A button another one has swaps.");
+            Help("Press a button or trigger. Esc clears the binding.\nRight-click or wait five seconds to cancel.");
         } else if (g_screen.binding >= 0) {
             Help("Press a key or mouse button. Escape cancels.\nEscape is reserved and cannot be bound.");
         } else {
@@ -238,7 +238,7 @@ void Draw() {
         }
         const auto *const confirm = LanguageCode > 0 ? "cross" : "circle";
         const auto *const cancel = LanguageCode > 0 ? "circle" : "cross";
-        const std::string shortcuts = g_screen.binding >= 0 ? "Escape: Cancel capture" : ButtonName("l1", config) + "/" + ButtonName("r1", config) + ": Page   " + ButtonName(confirm, config) + ": Change   " + ButtonName(cancel, config) + ": Back";
+        const std::string shortcuts = g_screen.binding >= 0 ? (g_screen.page == kPadBindingsPage ? "Esc: Clear gamepad binding" : "Escape: Cancel capture") : ButtonName("l1", config) + "/" + ButtonName("r1", config) + ": Page   " + ButtonName(confirm, config) + ": Change   " + ButtonName(cancel, config) + ": Back";
         Text(shortcuts, 53, 432, 404, true, 12);
         if (g_screen.restart_dialog.open) {
             DrawRestartDialog(hit);

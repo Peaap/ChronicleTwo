@@ -1,4 +1,6 @@
+#include "ui/item_picker.hpp"
 #include "ui/menu_layout.hpp"
+#include "party_specialist.hpp"
 #include "common.h"
 #include "asset_directory.hpp"
 #include "mw_runtime.h"
@@ -66,6 +68,9 @@
 #include "pal_timing.hpp"
 #include "platform/arena.hpp"
 #include "platform/config.hpp"
+#include "platform/party_affinity.hpp"
+#include "save_json.hpp"
+#include "options/rows.hpp"
 #include "platform/event_clock.hpp"
 #include "platform/game_loop_state.hpp"
 #include "platform/legacy_encoding.hpp"
@@ -111,7 +116,7 @@ CMenuChrCngMenu::CMenuChrCngMenu() {
     change_chara = -1;
     change_ready = false;
     MenuCharaChangePosDataCfgBuffer = nullptr;
-    unk_118 = 0;
+    roster_npc = 0;
     select = 0;
     last_select = 0;
     star_fade = 0;
@@ -136,7 +141,7 @@ CMenuChrCngMenu::CMenuChrCngMenu() {
     npc_cmd_mes[1] = 0;
     npc_cmd_mes[2] = 0;
     npc_cmd_mes[3] = 0;
-    unk_23C = 0;
+    roster_action = 0;
     cmd_part[0] = nullptr;
     cmd_part[1] = nullptr;
     cmd_part[2] = nullptr;
@@ -1246,7 +1251,7 @@ void CMenuChrCngMenu::EnterDataMenu(u_char *pack) {
         npc_cmd_mes[i] = 0;
     }
 
-    unk_23C = 0;
+    roster_action = 0;
     party_info = nullptr;
     npc_data = nullptr;
     npc_no = MenuUserDataManPtr->NowPartyCharaID();
@@ -1466,6 +1471,43 @@ void EditCharaPrepare() {
     }
 }
 
+namespace {
+int NextCompanion(int current, int direction) {
+    for (int i = 0; i < party::count; ++i) {
+        current = (current - 1 + direction + party::count) % party::count + 1;
+        if (MenuUserDataManPtr->GetPartyCharaStatus(current) && GetNPCName(current)) return current;
+    }
+    return 0;
+}
+
+constexpr int make_active = party::Reserve + 1;
+std::string CompanionHelp(int npc, int choice) {
+    const auto &m = MenuUserDataManPtr->party_chara[npc - 1];
+    const auto role = party::Role(m);
+    const auto *data = GetPartyNPCData(npc);
+    const auto title = party::Active(m) ? "Active" : role >= party::Gather ? "Away" : party::jobs[role].name;
+    auto line = std::format("< {} >  {}", GetNPCName(npc), title);
+    if (data && data->max_npc_point > 0)
+        line += std::format("  AP {}/{}", m.point, data->max_npc_point);
+    line += '\n';
+    if (role >= party::Gather) {
+        if (party::Active(m)) return line + "Expedition on hold";
+        line += std::format("{}   {} floors left\n", party::jobs[role].name, m.unk_6[4]);
+        return line + (m.unk_6[4] ? "On expedition" : "Collect from Ros[UNI00e9] on the train");
+    }
+    line += std::format("Training {}/3   ABS +{}%\n", party::Clears(m), party::Clears(m) * 2);
+    if (party::Active(m)) return line + "Left / right: companions";
+    if (npc == PARTY_NPC_LIN) return line + "Story companion";
+    if (choice == make_active) return line + "Make active";
+    const auto &job = party::jobs[choice];
+    if (choice == party::Free) return line + (role == party::Free ? "Up/down: choose duty" : "Return to standby");
+    int previous = party::Slot(*MenuUserDataManPtr, static_cast<party::Job>(choice));
+    if (previous && previous != npc && GetNPCName(previous))
+        return line + std::format("{}: replace {}", job.name, GetNPCName(previous));
+    return line + std::format("Assign: {}", job.name);
+}
+} // namespace
+
 int CMenuChrCngMenu::KeyChangeMain() {
     /**
      *
@@ -1651,7 +1693,8 @@ int CMenuChrCngMenu::KeyChangeMain() {
                 case CHR_CNG_NPC_STEP_IDLE:
                     break;
                 case CHR_CNG_NPC_STEP_REPAIR_SELECT:
-                    MenuItemBrdKey(keys, &item_brd_select, &item_brd_pos, 0);
+                    picker::Bind(item_brd_select, item_brd_pos, MenuDrawItemInfoNum, picker::Page::Repair, true);
+                    picker::Navigate(keys, item_brd_select, item_brd_pos);
 
                     switch (buttons) {
                         case MENU_PUSH_BUTTON_DECIDE:
@@ -1877,6 +1920,48 @@ int CMenuChrCngMenu::KeyChangeMain() {
 
             switch (step) {
                 case CHR_CNG_STEP_SELECT: {
+                    if (LanguageCode == LANG_ENGLISH && party::Enabled() && !change_phase) {
+                        if (roster_npc) {
+                            auto &user = *MenuUserDataManPtr;
+                            auto &member = user.party_chara[roster_npc - 1];
+                            const auto role = party::Role(member);
+                            if (buttons & (MENU_PUSH_BUTTON_SQUARE | MENU_PUSH_BUTTON_CANCEL)) {
+                                roster_npc = 0;
+                            } else if (keys & (MENU_SELECT_KEY_LEFT | MENU_SELECT_KEY_RIGHT)) {
+                                roster_npc = NextCompanion(roster_npc, keys & MENU_SELECT_KEY_LEFT ? -1 : 1);
+                                roster_action = 0;
+                            } else if (role >= party::Gather) {
+                                // Expedition progress is read-only here. Rosé handles rewards on board.
+                                break;
+                            } else if (!party::Active(member) && roster_npc != PARTY_NPC_LIN) {
+                                const int last = user.NowPartyCharaID() == PARTY_NPC_LIN ? party::Reserve : make_active;
+                                if (keys & (MENU_SELECT_KEY_UP | MENU_SELECT_KEY_DOWN)) {
+                                    const int delta = keys & MENU_SELECT_KEY_UP ? -1 : 1;
+                                    roster_action = (roster_action + delta + last + 1) % (last + 1);
+                                } else if (buttons & MENU_PUSH_BUTTON_DECIDE) {
+                                    if (roster_action == make_active) {
+                                        if (party::Promote(user, roster_npc)) {
+                                            roster_npc = 0;
+                                            action = CHR_CNG_ACTION_CLOSE; // Rebuild portrait and command data on next open.
+                                        }
+                                    } else {
+                                        party::Assign(user, roster_npc, static_cast<party::Job>(roster_action));
+                                        roster_action = 0;
+                                    }
+                                    MenuSePlay(SYSTEM_SE_DECIDE);
+                                    break;
+                                }
+                            }
+                            if (buttons || keys) MenuSePlay(SYSTEM_SE_CURSOR);
+                            break;
+                        }
+                        if (buttons & MENU_PUSH_BUTTON_SQUARE) {
+                            roster_action = 0;
+                            roster_npc = NextCompanion(npc_no > 0 ? npc_no - 1 : 0, 1);
+                            if (roster_npc) MenuSePlay(SYSTEM_SE_CURSOR);
+                            break;
+                        }
+                    }
                     int last_select = select;
                     int dir = -1;
 
@@ -2120,10 +2205,9 @@ int CMenuChrCngMenu::KeyChangeMain() {
                     star_fade_out = true;
                 }
 
-                MenuItemBrdCalcManner = MENU_ITEM_BRD_CALC_JUMP;
                 item_brd_select = 0;
                 item_brd_pos = 0;
-                MenuItemBrdSetInfo(item_brd_select, item_brd_pos, GetNowBagMax(ITEM_BOARD_MAIN) / 6, 5);
+
             } else {
                 MenuSePlay(SYSTEM_SE_CANCEL);
             }
@@ -2407,7 +2491,7 @@ int CMenuChrCngMenu::KeyChangeMain() {
             npc_mes->SetMsgCursor(-1);
             int sound_mode = 0;
 
-            if (party_info->point - npc_data->ability_cost[SelectedCmdNo] < 0) {
+            if (!MenuUserDataManPtr->UseNpcAbility(npc_no, SelectedCmdNo, 0)) {
                 step = CHR_CNG_NPC_STEP_NO_POINT;
                 ExeScript("POINT\x95\x73\x91\xAB");
                 npc_mes->MakeMsg(GetPartyCharaMessage(npc_no, PARTY_MESSAGE_REFUSED, 0) + SelectedCmdNo);
@@ -2464,7 +2548,7 @@ int CMenuChrCngMenu::KeyChangeMain() {
                         int pos[2];
                         item->Repair(999);
                         se = 10;
-                        MenuPosData->GetPosMenuItemBrdKoma(pos, item_brd_select, 0);
+                        picker::Position(pos, item_brd_select, picker::Anchor::Effect);
                         MenuRepairMan->Generate(pos[0], pos[1]);
                         UpdataLife();
                         used = true;
@@ -2668,7 +2752,7 @@ int CMenuChrCngMenu::KeyChangeMain() {
 
             if (npc_no == PARTY_NPC_CEDRIC) {
                 step = CHR_CNG_NPC_STEP_REPAIR_SELECT;
-                MenuCommonInfo->SetWakuType(0);
+                MenuCommonInfo->SetWakuType(-1);
                 ExeScript("\x83\x58\x83\x5E\x81\x5B\x83\x75\x83\x8B\x8F\x43\x97\x9D");
                 repair_mes->abs_win.width = 0xDC;
                 repair_mes->abs_win.height = 0x4E;
@@ -2679,7 +2763,6 @@ int CMenuChrCngMenu::KeyChangeMain() {
                 repair_mes->MakeMsg(0x1C3);
                 item_brd_select = 0;
                 item_brd_pos = 0;
-                MenuItemBrdCalcManner = MENU_ITEM_BRD_CALC_EASE;
 
                 if (SelectedCmdNo == 0) {
                     SetModeMenuDrawItemBoard(MENU_ITEM_BOARD_WEAPON);
@@ -2892,7 +2975,8 @@ void CMenuChrCngMenu::CalcTex() {
         }
     }
 
-    Func_MenuItemBrdPosStep(item_brd_pos);
+    if (step == CHR_CNG_NPC_STEP_REPAIR_SELECT)
+        picker::Bind(item_brd_select, item_brd_pos, MenuDrawItemInfoNum, picker::Page::Repair, true);
 
     if (MenuFormMI2 != nullptr) {
         form->GetPutPosXY("mi2", frame_pos[0], frame_pos[1]);
@@ -3004,9 +3088,7 @@ int CMenuChrCngMenu::MenuLocalLoop() {
     int step[2] = {0, 0};
 
     if (npc_no == PARTY_NPC_CEDRIC && this->step == CHR_CNG_NPC_STEP_REPAIR_SELECT) {
-        MenuPosData->GetPosMenuItemOnItemBrd(cursor, item_brd_select, 1);
-        cursor[0] -= 8;
-        cursor[1] -= 10;
+        picker::Position(cursor, item_brd_select, picker::Anchor::Cursor);
         step[0] = -0x2E;
         step[1] = 0x12;
     } else {
@@ -3108,12 +3190,40 @@ int CMenuChrCngMenu::MenuLocalLoop() {
         }
     }
 
-    MenuDCMsg[0]->MakeMsg(message_id);
+    // Use the existing three-line help window and leave command dialogue alone.
+    const auto *role = select == CHR_CNG_SELECT_NPC && LanguageCode == LANG_ENGLISH &&
+                       key_arg_no == CHR_CNG_PAGE_SELECT && this->step == CHR_CNG_STEP_SELECT &&
+                       npc_no == MenuUserDataManPtr->NowPartyCharaID()
+                           ? FindWeaponSpecialist(npc_no) : nullptr;
+    if (roster_npc && key_arg_no == CHR_CNG_PAGE_SELECT && this->step == CHR_CNG_STEP_SELECT) {
+        auto text = CompanionHelp(roster_npc, roster_action);
+        MenuDCMsg[0]->MakeMsg(text.data());
+    } else if (LanguageCode == LANG_ENGLISH && party::Enabled() && select == CHR_CNG_SELECT_NPC &&
+               key_arg_no == CHR_CNG_PAGE_SELECT && this->step == CHR_CNG_STEP_SELECT && !role) {
+        const auto label = [](int id) -> const char * { return id && GetNPCName(id) ? GetNPCName(id) : "-"; };
+        auto &user = *MenuUserDataManPtr;
+        auto text = std::format("{}: Party   ABS +{}%\nActive: {}   Support: {}\nReserve: {}",
+                                options::ButtonName("square", ConfigGet()), party::AbsPercent(&user),
+                                label(user.NowPartyCharaID()), label(party::Slot(user, party::Support)),
+                                label(party::Slot(user, party::Reserve)));
+        MenuDCMsg[0]->MakeMsg(text.data());
+    } else if (role) {
+        std::string hint;
+        if (party::Enabled()) {
+            auto key = options::ButtonName("square", ConfigGet());
+            if (key.size() <= 6) hint = std::format("  {}: Party", key);
+        }
+        auto text = std::format("{}{}{}\n{}\n+1 SP, +1 stat per level", role->name,
+                                npc_no == PARTY_NPC_CEDRIC ? "  Repairs" : "", hint, role->weapons);
+        MenuDCMsg[0]->MakeMsg(text.data());
+    } else {
+        MenuDCMsg[0]->MakeMsg(message_id);
+    }
 
     if (npc_no == PARTY_NPC_CEDRIC) {
         item_no = item_brd_select;
 
-        if (0 <= item_no && item_no < GetNowBagMax(ITEM_BOARD_MAIN)) {
+        if (0 <= item_no && item_no < MenuDrawItemInfoNum) {
             char *item_names[2] = {" ", ""};
             int   item_volumes[2] = {0, 0};
             item = MenuDrawItemInfo[item_brd_select];
@@ -7491,10 +7601,12 @@ void CMosBookMenu::InitEnd() {
     MenuMemoryAdjust(&scratch, &this->stack, MenuActionCharaBuffer, 3);
     this->list_num = 0;
 
+    int research = party::Enabled() ? party::Notes(*MenuUserDataManPtr) : 0;
     for (i = 0; i < MOS_BOOK_MEMO_NUM; i++) {
         entry = GetMonsterBaseInfoForMonsterMemoIndex(i);
 
-        if (entry != nullptr && 0 < KillMonsterCount(entry->id, 0)) {
+        if (entry != nullptr && (0 < KillMonsterCount(entry->id, 0) || research > 0)) {
+            if (!KillMonsterCount(entry->id, 0)) --research;
             this->list[this->list_num] = entry->id;
             this->list_num++;
         }

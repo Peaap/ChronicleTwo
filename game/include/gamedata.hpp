@@ -2,6 +2,7 @@
 
 #include "common.h"
 
+#include <limits>
 #include <optional>
 #include <string>
 
@@ -115,6 +116,7 @@ enum ITEM_ID {
     ITEM_ID_BADGE_BOX = 0x134,           /**< Badge Box, which enables the monster transformation. */
     ITEM_ID_AQUARIUM = 0x135,            /**< Aquarium. */
     ITEM_ID_MEDAL_HOLDER = 0x137,        /**< Medal Holder, whose count is the number of medals. */
+    ITEM_ID_BACK_ROOM_KEY = 429,         /**< Optional cyan gate. Cleared with dungeon keys. */
     ITEM_ID_ROPE = 0x159,                /**< Rope, a gate key of the fourth dungeon. */
     ITEM_ID_WHITE_WIND_VASE = 0x15B,     /**< White Wind Vase, a door key of the fourth dungeon. */
     ITEM_ID_MAGIC_REPAIR = 0x160,        /**< Armband Repair Powder, which repairs Monica's armbands. */
@@ -219,12 +221,13 @@ enum ITEM_TARGET_FLAG {
 
 /**
  *
- * Limits of the master item tables.
- *
+ * The save format stores item identities as positive signed shorts. This is
+ * a serialization boundary, not an allocation size.
  */
+inline constexpr int MaxSavedItemId = std::numeric_limits<s16>::max();
+inline constexpr bool IsSavedItemId(int id) { return id > 0 && id <= MaxSavedItemId; }
 enum {
-    ITEM_NO_MAX = 0x200,        /**< Item numbers the item number conversion table covers. */
-    ITEM_COMMON_DATA_MAX = 432, /**< Entries of the common item data. */
+    ITEM_EXTENSION_FIRST = ITEM_ID_BACK_ROOM_KEY + 1, /**< Append new IDs here, never reuse retail gaps. */
 };
 
 /**
@@ -1069,7 +1072,7 @@ public:
      * @address 0x199B40
      * @size 0x324
      */
-    void LevelUp();
+    void LevelUp(struct SpecialistAward *award = nullptr);
 
     /**
      *

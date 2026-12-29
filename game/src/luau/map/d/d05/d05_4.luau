@@ -2176,7 +2176,8 @@ function script.sphida_shot()
 			event.play_sound_effect(sound_bank, 1)
 		end
 	end
-	if level == 4 then
+	local guided = event.guaranteed_sphida_shot()
+	if level == 4 and not guided then
 		wait.frames(50)
 		minigame.consume_sphida_shot(sound_bank)
 		event.set_sphida_ball_position(start_x, start_y, start_z)
@@ -2241,7 +2242,12 @@ function script.sphida_shot()
 	local flight_step = vm.step_fraction()
 	local water_effect_cooldown = 0.0
 	local flight_camera_speed = minigame.sphida_camera_speed(8.0, flight_step)
-	while true do
+	if guided then
+		minigame.guide_sphida_ball(ball_x, ball_y, ball_z, pin_x, pin_y, pin_z)
+		ball_x, ball_y, ball_z = pin_x, pin_y, pin_z
+		is_cup_in = 1
+	end
+	while not guided do
 		water_effect_cooldown = math.max(0.0, water_effect_cooldown - flight_step)
 		if ball_y >= 180.0 then
 			velocity_x = vm.f32(velocity_x * (vm.f32(0.999) ^ flight_step))
@@ -3102,5 +3108,17 @@ function script.leave_sphida_to_boss_15360()
 	event.load_event_script("d05b01/d05b01.stb", 15360)
 end
 script[15360] = script.leave_sphida_to_boss_15360
+
+-- Battle viewer entries absent from the PAL map script. Keep the current loadout.
+local function rematch(map: string, entry: number, delay: number)
+    event.load_dungeon_map(map)
+    vm.wait(delay)
+    event.load_event_script(map .. "/" .. map .. ".stb", entry)
+    event.finish_event()
+end
+script[25010] = function() rematch("s20", 600, 2) end
+script[25020] = function() rematch("d05b01", 25020, 2) end
+script[25030] = function() rematch("d05b01", 600, 2) end
+script[26040] = function() rematch("s16", 26040, 1) end
 
 return script

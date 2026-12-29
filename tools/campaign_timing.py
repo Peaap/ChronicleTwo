@@ -9,7 +9,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from timing_replay import parse_trace, transitions
+from timing_replay import parse_trace, script_summary, transitions
 
 
 # Combat boss entries with a destination in the PAL event table.
@@ -23,10 +23,10 @@ BOSS_EVENTS = (
 STORY_EVENTS = (11030, 12040, 13440, 14000, 15000, 16120, 17160, 18080)
 
 
-def input_schedule(fields):
+def input_schedule(fields, lead=0):
     # Acknowledge dialogue, then exercise the normal action button throughout
     # the encounter. Give scripted pans time to finish between button edges.
-    return "".join(f"{field} {'cross' if field % 100 == 80 else 'circle'}\n{field + 5}\n"
+    return "".join(f"{field - lead} {'cross' if field % 100 == 80 else 'circle'}\n{field + 5 - lead}\n"
                    for field in range(80, fields, 50))
 
 
@@ -66,10 +66,15 @@ def replay(event, args, native=True):
         (profile / "config.json").write_text(json.dumps({"video": {"interpolation": False},
                                                          "game": {"autosave": False}}), encoding="utf-8")
         schedule = profile / "campaign.input"
-        schedule.write_text(input_schedule(args.frames), encoding="ascii")
+        # PumpHost samples the previous completed field. Submit the edge
+        # for the tick that reaches the requested elapsed time in both modes.
+        lead = (1 if native else 2) if args.sync_input else 0
+        schedule.write_text(input_schedule(args.frames, lead), encoding="ascii")
         env = {key: value for key, value in os.environ.items() if not key.upper().startswith("DC2_")}
         env.update(DC2_NATIVE_60=str(int(native)), DC2_FIRST_FLOOR_60="0",
                    DC2_TIMING_REPLAY="campaign-griffon" if args.griffon_phases else "campaign")
+        if args.script_trace:
+            env["DC2_SCRIPT_TRACE"] = "1"
         cmd = [str(args.exe), "--offscreen", "--window", "640x360", "--jump", f"event:{event}",
                "--fast-load", "--invincible", "--run-dir", directory, "--data", str(args.data),
                "--input", str(schedule), "--input-fields", "--seed", "1234",
@@ -82,7 +87,13 @@ def replay(event, args, native=True):
                     errors.append(f"Game exited with status {run.returncode}")
             except subprocess.TimeoutExpired:
                 errors.append("Replay timed out")
-    stats = inspect_trace(parse_trace(log))
+    trace = parse_trace(log)
+    if args.script_trace:
+        summary = script_summary(trace)
+        log.with_suffix(".scripts.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf8")
+        if not summary["modules"]:
+            errors.append("Missing requested script diagnostic output")
+    stats = inspect_trace(trace)
     if not stats["ready"] or stats["camera_fields"] < 2:
         errors.append("Event did not produce a camera trace")
     if stats["invalid_camera_fields"]:
@@ -159,10 +170,16 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--griffon-phases", action="store_true", help="Compare Griffon's three phases at both cadences")
     mode.add_argument("--story", action="store_true", help="Compare in-engine story scenes at both cadences")
+    parser.add_argument("--script-trace", action="store_true", help="Record native calls and coroutine resumes")
+    parser.add_argument("--sync-input", action="store_true",
+                        help="Schedule story button presses at equal elapsed replay times")
+    parser.add_argument("--strict-duration", action="store_true", help="Fail story sections over one field apart")
     parser.add_argument("--frames", type=int)
     parser.add_argument("--jobs", type=int, default=3)
     parser.add_argument("--timeout", type=int, default=120)
     args = parser.parse_args()
+    if args.sync_input and not args.story:
+        parser.error("--sync-input requires --story")
     if args.griffon_phases and args.event:
         parser.error("--griffon-phases uses event 27010")
     args.frames = args.frames or (9600 if args.griffon_phases else 3600 if args.story else 2700)
@@ -180,6 +197,10 @@ def main():
             events = dict.fromkeys(args.event or (STORY_EVENTS if args.story else BOSS_EVENTS))
             run = compare_story if args.story else replay
             report = dict(zip(events, pool.map(lambda event: run(event, args), events)))
+    if args.strict_duration and args.story:
+        for stats in report.values():
+            if stats["maximum_section_duration_error_fields"] > 1:
+                stats["errors"].append("Camera section duration differs by more than one simulation tick")
     (args.output / "report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     for event, stats in report.items():
         sample = stats["native"] if args.story else stats

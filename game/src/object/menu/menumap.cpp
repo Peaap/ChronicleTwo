@@ -287,6 +287,57 @@ mgCMemory *spi_wmapstack;
  */
 short MapEnableNum;
 
+namespace {
+// Counter 1 is the station used by map.jump_to_station; 0 is the passenger car.
+// Keep the marker out of the saved area IDs and the fixed per-area place lists.
+struct TrainTrip {
+    WMAP_POS_DATA place{};
+    int station{};
+};
+TrainTrip trainTrip;
+
+TrainTrip PlanTrainTrip() {
+    auto *save = GetSaveData();
+    const int chapter = GetNowChapter(save);
+    if (chapter < 2 || chapter > 8 || !save->GetBitFlag(207) ||
+        (save->GetBitFlag(203) && !save->GetBitFlag(204)) ||
+        !MenuMainScene || !WorldMapPtr || WorldMapPtr->view_only || menu_debug_flag ||
+        MenuCommonInfo->open_type == MENU_OPEN_WORLD_MOVE || MapEnableNum == 0) return {};
+
+    const bool ixion = chapter == 6 || chapter == 7;
+    const int car = ixion ? SearchMapNo("s38") : SearchMapNo("s07");
+    const int current = MenuMainScene->GetNowMapNo();
+    const char *currentName = GetMapName(current, nullptr);
+    if (car < 0 || current == car) return {};
+    struct Stop { const char *map; int flag; int area; };
+    constexpr Stop stops[] = {
+        {"i02h01",207,1}, {"s02",207,2}, {"s04",300,3}, {"s09",400,4}, {"s10",500,5},
+        {"s11",616,6}, {"s12",648,7}, {"s31",600,8}, {"s34",700,7}
+    };
+    int station = 1;
+    int best = 0;
+    for (int i = 0; i < (ixion ? 9 : 5); ++i) {
+        const auto &stop = stops[i];
+        if (!save->GetBitFlag(stop.flag)) continue;
+        if (i == 6 && save->GetBitFlag(SAVE_FLAG_WORLD_MAP_S12_REDIRECT)) continue;
+        if (i == 7 && save->GetBitFlag(SAVE_FLAG_WORLD_MAP_4)) continue;
+        const int score = currentName && std::strcmp(currentName, stop.map) == 0 ? 3 :
+                          save->GetShortFlag(1) == i + 1 ? 2 : save->area_no == stop.area ? 1 : 0;
+        if (score > best) {
+            station = i + 1;
+            best = score;
+        }
+    }
+    TrainTrip trip{};
+    trip.station = station;
+    trip.place.map_no = car;
+    trip.place.loop_no = LOOP_EDIT;
+    trip.place.enable = 1;
+    trip.place.type = 2;
+    return trip;
+}
+} // namespace
+
 void worldmap_analyze(mgCMemory *stack, char *script, int size);
 
 void CWorldMapMenu::SetMsgBuffer() {
@@ -599,6 +650,12 @@ int CWorldMapMenu::KeyStep() {
 
                     switch (push) {
                         case MENU_PUSH_BUTTON_DECIDE:
+                            if (trainTrip.station && area_no == trainTrip.place.area_no) {
+                                select_pos = &trainTrip.place;
+                                next_step = WORLD_MAP_STEP_ASK;
+                                MenuSePlay(SYSTEM_SE_DECIDE);
+                                break;
+                            }
                             next_step = WORLD_MAP_STEP_POS;
                             select_area = &spi_wmaparea_tbl[area_no];
 
@@ -678,6 +735,10 @@ int CWorldMapMenu::KeyStep() {
 
                     if (answer == MES_YESNO_YES) {
                         MenuArg.end_code = MENU_END_WORLD_MOVE;
+                        if (select_pos == &trainTrip.place) {
+                            GetSaveData()->SetShortFlag(0, 1);
+                            GetSaveData()->SetShortFlag(1, trainTrip.station);
+                        }
                         WorldMap_NextLoopNo = select_pos->loop_no;
                         WorldMap_MapNo = select_pos->map_no;
 
@@ -737,7 +798,7 @@ int CWorldMapMenu::KeyStep() {
                     }
 
                     if (answer == MES_YESNO_NO) {
-                        next_step = WORLD_MAP_STEP_POS;
+                        next_step = select_pos == &trainTrip.place ? WORLD_MAP_STEP_AREA : WORLD_MAP_STEP_POS;
                         MenuSePlay(SYSTEM_SE_CANCEL);
                     }
 
@@ -859,10 +920,38 @@ void CWorldMapMenu::StepVisuals(float fields) {
     if (cursor_tex != nullptr && cursor_view && spi_wmaparea_tbl != nullptr && area_no >= 0 && area_no < spi_wmaparea_tblnum) {
         const auto &area = spi_wmaparea_tbl[area_no];
         const float blend = cursor_reset ? 1.0f : 1.0f - std::pow(0.75f, fields);
-        cursor_pos[0] += (static_cast<float>(area.x - 0x32) - cursor_pos[0]) * blend;
+        const int inset = trainTrip.station && area_no == trainTrip.place.area_no ? 58 : 50;
+        cursor_pos[0] += (static_cast<float>(area.x - inset) - cursor_pos[0]) * blend;
         cursor_pos[1] += (static_cast<float>(area.y - 0xF) - cursor_pos[1]) * blend;
         cursor_reset = false;
     }
+}
+
+// Steam engine in the map's brass and dark enamel palette. The same area
+// centre drives the pointer hit box, controller cursor and destination label.
+static void DrawTrainMarker(mgCDrawPrim *prim, int x, int y, bool selected) {
+    auto brass = [&](int dx, int dy, int w, int h) {
+        DrawMenuFillBox(prim, x + dx, y + dy, w, h, 128, 255, selected ? 225 : 180, selected ? 130 : 67);
+    };
+    auto ink = [&](int dx, int dy, int w, int h) {
+        DrawMenuFillBox(prim, x + dx, y + dy, w, h, 128, 47, 26, 16);
+    };
+    ink(-15, -14, 14, 23);
+    ink(-4, -6, 18, 15);
+    ink(4, -14, 8, 11);
+    ink(-16, 4, 32, 7);
+    brass(-14, -12, 12, 3);
+    brass(-12, -9, 9, 14);
+    ink(-10, -7, 5, 7);
+    brass(-3, -4, 15, 9);
+    brass(6, -10, 4, 7);
+    brass(5, -12, 6, 3);
+    brass(-14, 6, 28, 2);
+    for (int wheel : {-10, 0, 10}) {
+        ink(wheel - 4, 8, 8, 7);
+        brass(wheel - 2, 9, 4, 4);
+    }
+    SetSpriteEnv(prim, MENU_SPRITE_ENV_TEXTURE);
 }
 
 void CWorldMapMenu::Draw() {
@@ -992,12 +1081,17 @@ void CWorldMapMenu::Draw() {
         for (int i = 1; i < spi_wmaparea_tblnum; i++) {
             WMAP_AREA_DATA *area = &spi_wmaparea_tbl[i];
 
+            if (trainTrip.station && i == trainTrip.place.area_no) continue;
             if ((0 < here_area && here_area == area->area_no) || (here_area < 0 && area->enable)) {
                 PrimQuad(prim, mgRect<int>(area->x - 10, area->y - 15, 0x14, 0x1E), mark_source);
             }
         }
 
         prim->End();
+        if (trainTrip.station && here_area < 0) {
+            const auto &stop = spi_wmaparea_tbl[trainTrip.place.area_no];
+            DrawTrainMarker(prim, stop.x, stop.y, area_no == stop.area_no);
+        }
     }
 
     CDC2Mes        *name_mes = MenuDCMsg[4];
@@ -2167,6 +2261,7 @@ void ApplyArea(const AreaEntry &entry) {
 } // namespace
 
 void worldmap_analyze(mgCMemory *stack, char *script, int /*size*/) {
+    trainTrip = {};
     spi_wmapstack = stack;
     spi_wmappos_tbl = nullptr;
     MapEnableNum = 0;
@@ -2183,11 +2278,25 @@ void worldmap_analyze(mgCMemory *stack, char *script, int /*size*/) {
         ApplyPosition(pos);
     }
     spi_wmaparea_tblnum = static_cast<short>(map->areas_capacity);
-    spi_wmaparea_tbl = reinterpret_cast<WMAP_AREA_DATA *>(stack->Alloc(static_cast<int>(Quadwords(spi_wmaparea_tblnum * sizeof(WMAP_AREA_DATA)))));
+    spi_wmaparea_tbl = reinterpret_cast<WMAP_AREA_DATA *>(stack->Alloc(static_cast<int>(Quadwords((spi_wmaparea_tblnum + 1) * sizeof(WMAP_AREA_DATA)))));
     if (spi_wmaparea_tbl == nullptr) {
         spi_wmaparea_tblnum = 0;
     }
     for (const auto &area : map->areas) {
         ApplyArea(area);
+    }
+    if (!spi_wmaparea_tbl || spi_wmaparea_tblnum >= WMAP_NEAR_AREA_MAX) return;
+    trainTrip = PlanTrainTrip();
+    if (trainTrip.station) {
+        const int index = spi_wmaparea_tblnum++;
+        auto &place = trainTrip.place;
+        place.area_no = index;
+        ApplyArea({index, place.map_no, 52, 282, 73, 282, WMAP_NAME_SIDE_RIGHT,
+                   place.map_no == SearchMapNo("s38") ? "Ixion" : "Blackstone One"});
+        auto &area = spi_wmaparea_tbl[index];
+        place.name = area.name;
+        area.pos[0] = &place;
+        area.enable = 1;
+        ++MapEnableNum;
     }
 }

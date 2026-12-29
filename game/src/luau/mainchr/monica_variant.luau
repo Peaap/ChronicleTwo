@@ -8,6 +8,8 @@ local timing = require("@lib/action/timing")
 
 local charge_effect: s32 = 0
 local spell_charge: f32 = 0
+local charge_fraction = 0.0
+local spell_released = false
 local weapon_model_number: s32 = 0
 
 --- Clears the guarding state and deletes the spell charge effect if one exists.
@@ -16,6 +18,13 @@ local function stop_guarding_and_delete_charge_effect()
 	if charge_effect ~= -1 then
 		action.delete_effect(charge_effect)
 	end
+end
+
+local charge_per_frame = vm.f32(0.008333334)
+
+local function reset_spell_charge()
+	spell_charge = vm.f32(0.8)
+	charge_fraction = 0.0
 end
 
 --- Aims the staff, charges the spell effect and fires the spell when the cast motion reaches its release point.
@@ -49,12 +58,16 @@ local function aim_and_cast_spell()
 			aim_staff_z = out3 or aim_staff_z
 		end
 		action.set_effect_first_vector(charge_effect, aim_staff_x, aim_staff_y, aim_staff_z)
-		spell_charge = vm.f32(spell_charge + vm.f32(0.008333334))
-		if spell_charge >= vm.f32(1.3) then
-			spell_charge = vm.f32(1.3)
+		-- Match authored float rounding at whole frames. A tiny difference can
+		-- change damage by one when the native handler truncates it to an integer.
+		charge_fraction += vm.step_fraction()
+		if charge_fraction >= 1 then
+			spell_charge = math.min(vm.f32(1.3), vm.f32(spell_charge + charge_per_frame))
+			charge_fraction -= 1
 		end
 		if is_aim_held ~= 0 then
 			if is_cast_pressed ~= 0 then
+				spell_released = false
 				action.play_motion("発動", -1, 6)
 				action.set_program_value(program_value + 1)
 			end
@@ -74,14 +87,18 @@ local function aim_and_cast_spell()
 		end
 		action.set_effect_first_vector(charge_effect, cast_staff_x, cast_staff_y, cast_staff_z)
 		motion_progress = action.get_motion_progress() or motion_progress
-		if motion_progress >= 0.25 and motion_progress < vm.f32(0.3) then
-			action.fire_shot(6, "spell01", 2, 5, spell_charge)
+		-- A release window can span several fields. Consume the charge exactly once.
+		if not spell_released and motion_progress >= 0.25 and motion_progress < vm.f32(0.3) then
+			spell_released = true
+			local power = vm.f32(spell_charge + charge_per_frame * charge_fraction)
+			action.fire_shot(6, "spell01", 2, 5, math.min(vm.f32(1.3), power))
 			action.finish_effect(charge_effect)
-			spell_charge = vm.f32(0.8)
+			reset_spell_charge()
 			return
 		end
-		if (if is_aim_held ~= 0 then is_cast_pressed else 0) ~= 0 and motion_progress > vm.f32(0.65) then
+		if spell_released and is_aim_held ~= 0 and is_cast_pressed ~= 0 and motion_progress > vm.f32(0.65) then
 			action.reset_motion()
+			spell_released = false
 			action.set_program_value(801)
 			return
 		end
@@ -103,7 +120,7 @@ local function aim_and_cast_spell()
 				recharge_ring_blue = out3 or recharge_ring_blue
 			end
 			action.set_effect_second_vector(charge_effect, recharge_ring_red, recharge_ring_green, recharge_ring_blue)
-			spell_charge = vm.f32(0.8)
+			reset_spell_charge()
 			action.set_program_value(program_value - 1)
 		end
 	end
@@ -279,6 +296,8 @@ function script.init()
 	weapon_model_number = action.get_weapon_model_number() or weapon_model_number
 	charge_effect = -1
 	spell_charge = 0.0
+	charge_fraction = 0.0
+	spell_released = false
 	action.add_object_frame(0, "dcol01")
 	action.add_object_frame(1, "dcol00")
 	action.add_object_frame(2, "bcol00")
@@ -412,22 +431,24 @@ function script.loop()
 			end
 			if is_aim_held ~= 0 then
 				action.set_murderous(1, 3)
-				do
-					local out1, out2, out3 = action.get_object_position("item")
-					combo_charge_x = out1 or combo_charge_x
-					combo_charge_y = out2 or combo_charge_y
-					combo_charge_z = out3 or combo_charge_z
+				if not vmhost.instant_spells() then
+					do
+						local out1, out2, out3 = action.get_object_position("item")
+						combo_charge_x = out1 or combo_charge_x
+						combo_charge_y = out2 or combo_charge_y
+						combo_charge_z = out3 or combo_charge_z
+					end
+					charge_effect = action.create_effect_2("モニカ魔法－溜め") or charge_effect
+					action.set_effect_first_vector(charge_effect, combo_charge_x, combo_charge_y, combo_charge_z)
+					do
+						local out1, out2, out3 = action.get_ring_color()
+						combo_ring_red = out1 or combo_ring_red
+						combo_ring_green = out2 or combo_ring_green
+						combo_ring_blue = out3 or combo_ring_blue
+					end
+					action.set_effect_second_vector(charge_effect, combo_ring_red, combo_ring_green, combo_ring_blue)
+					reset_spell_charge()
 				end
-				charge_effect = action.create_effect_2("モニカ魔法－溜め") or charge_effect
-				action.set_effect_first_vector(charge_effect, combo_charge_x, combo_charge_y, combo_charge_z)
-				do
-					local out1, out2, out3 = action.get_ring_color()
-					combo_ring_red = out1 or combo_ring_red
-					combo_ring_green = out2 or combo_ring_green
-					combo_ring_blue = out3 or combo_ring_blue
-				end
-				action.set_effect_second_vector(charge_effect, combo_ring_red, combo_ring_green, combo_ring_blue)
-				spell_charge = vm.f32(0.8)
 				program_value = 800
 				action.set_program_value(program_value)
 			end
@@ -448,7 +469,11 @@ function script.loop()
 			attack.monica_slash_downed_enemy()
 		end
 		if program_value >= 800 and program_value < 899 then
-			aim_and_cast_spell()
+			if vmhost.instant_spells() then
+				attack.cast_instant_spell(program_value)
+			else
+				aim_and_cast_spell()
+			end
 			action.apply_slow_status()
 		end
 		if program_value >= 900 and program_value < 999 then
@@ -517,22 +542,24 @@ function script.loop()
 			if is_aim_held ~= 0 then
 				program_value = 800
 				action.set_murderous(1, 3)
-				do
-					local out1, out2, out3 = action.get_object_position("item")
-					idle_charge_x = out1 or idle_charge_x
-					idle_charge_y = out2 or idle_charge_y
-					idle_charge_z = out3 or idle_charge_z
+				if not vmhost.instant_spells() then
+					do
+						local out1, out2, out3 = action.get_object_position("item")
+						idle_charge_x = out1 or idle_charge_x
+						idle_charge_y = out2 or idle_charge_y
+						idle_charge_z = out3 or idle_charge_z
+					end
+					charge_effect = action.create_effect_2("モニカ魔法－溜め") or charge_effect
+					action.set_effect_first_vector(charge_effect, idle_charge_x, idle_charge_y, idle_charge_z)
+					do
+						local out1, out2, out3 = action.get_ring_color()
+						idle_ring_red = out1 or idle_ring_red
+						idle_ring_green = out2 or idle_ring_green
+						idle_ring_blue = out3 or idle_ring_blue
+					end
+					action.set_effect_second_vector(charge_effect, idle_ring_red, idle_ring_green, idle_ring_blue)
+					reset_spell_charge()
 				end
-				charge_effect = action.create_effect_2("モニカ魔法－溜め") or charge_effect
-				action.set_effect_first_vector(charge_effect, idle_charge_x, idle_charge_y, idle_charge_z)
-				do
-					local out1, out2, out3 = action.get_ring_color()
-					idle_ring_red = out1 or idle_ring_red
-					idle_ring_green = out2 or idle_ring_green
-					idle_ring_blue = out3 or idle_ring_blue
-				end
-				action.set_effect_second_vector(charge_effect, idle_ring_red, idle_ring_green, idle_ring_blue)
-				spell_charge = vm.f32(0.8)
 				action.set_menu_allowed(0)
 			end
 			action.set_program_value(program_value)

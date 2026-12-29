@@ -155,6 +155,10 @@ local function cutscene_arrival_at_swamp()
 		camera_angle_step = vm.f32(0.0066666664)
 		i = 0
 		while i < 121 do
+			-- Sample the moving midpoint every field, keeping the last authored angle.
+			local step = vm.step_fraction()
+			local phase = if i < 120 then i % 1 else 0
+			local sample_angle = vm.f32(camera_angle + camera_angle_step * phase)
 			do
 				local out1, out2, out3 = event.get_character_position(mints_slot)
 				midpoint_x = out1 or midpoint_x
@@ -193,20 +197,22 @@ local function cutscene_arrival_at_swamp()
 				vector_y = out2 or vector_y
 				vector_z = out3 or vector_z
 			end
-			vector_x = vm.f32(vector_x + vm.f32(130.0 * vm.sin(camera_angle)))
-			vector_z = vm.f32(vector_z + vm.f32(130.0 * vm.cos(camera_angle)))
+			vector_x = vm.f32(vector_x + vm.f32(130.0 * vm.sin(sample_angle)))
+			vector_z = vm.f32(vector_z + vm.f32(130.0 * vm.cos(sample_angle)))
 			vector_y = vm.f32(vector_y + vm.f32(29.79))
 			event.set_camera_sequence_position(vector_x, vector_y, vector_z)
-			camera_angle = vm.f32(camera_angle + camera_angle_step)
-			if camera_angle > vm.f32(3.1415927) then
-				camera_angle = vm.f32(camera_angle - vm.f32(6.2831855))
+			i += step
+			if i % 1 == 0 then
+				camera_angle = vm.f32(camera_angle + camera_angle_step)
+				if camera_angle > vm.f32(3.1415927) then
+					camera_angle = vm.f32(camera_angle - vm.f32(6.2831855))
+				end
+				if camera_angle <= vm.f32(-3.1415927) then
+					camera_angle = vm.f32(camera_angle + vm.f32(6.2831855))
+				end
 			end
-			if camera_angle <= vm.f32(-3.1415927) then
-				camera_angle = vm.f32(camera_angle + vm.f32(6.2831855))
-			end
-			i = i + 1
 			at = 2
-			vm.wait(2)
+			vm.wait(2, true)
 		end
 		at = 3
 		wait.frames(10)

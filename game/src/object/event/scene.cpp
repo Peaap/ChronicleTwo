@@ -1145,7 +1145,7 @@ void CScene::Initialize() {
 
     gameobj_num = 4;
 
-    for (index = 0; index < sky_num; index++) {
+    for (index = 0; index < gameobj_num; index++) {
         gameobj[index].Initialize();
     }
 
@@ -1156,6 +1156,8 @@ void CScene::Initialize() {
     }
 
     bg_load_step = 0;
+    bg_load_info.Initialize();
+    event_run = 0;
     mds_list_set.Initialize();
     fade.Initialize();
     player_chara = -1;
@@ -1210,6 +1212,22 @@ namespace {
  * Drops scene borrowers before the explicit producer storage is retired.
  */
 void RetireSceneResources(CScene &scene, const mgCMemory &memory, dc2::memory::ArenaResetKind kind) {
+    if (scene.bg_load_info.stack == &memory) {
+        scene.bg_load_step = 0;
+        scene.bg_load_info.Initialize();
+    }
+    const auto retire = [&](auto &slots) {
+        for (auto &slot : slots) {
+            if (slot.resource_lifetime.HasValue() &&
+                (!slot.ResourcesLive() || slot.ResourcesWouldRetireOnReset(memory, kind)))
+                slot.Initialize();
+        }
+    };
+    retire(scene.camera);
+    retire(scene.message);
+    retire(scene.sky);
+    retire(scene.effect);
+    retire(scene.gameobj);
     bool retired;
     do {
         retired = false;
@@ -1300,7 +1318,10 @@ CSceneMessage *CScene::GetSceneMessage(int index) {
         return nullptr;
     }
 
-    return &message[index];
+    if (static_cast<std::size_t>(index) >= std::size(message)) return nullptr;
+    auto &slot = message[index];
+    if (slot.resource_lifetime.HasValue() && !slot.ResourcesLive()) slot.Initialize();
+    return &slot;
 }
 
 CSceneCamera *CScene::GetSceneCamera(int index) {
@@ -1308,7 +1329,10 @@ CSceneCamera *CScene::GetSceneCamera(int index) {
         return nullptr;
     }
 
-    return &camera[index];
+    if (static_cast<std::size_t>(index) >= std::size(camera)) return nullptr;
+    auto &slot = camera[index];
+    if (slot.resource_lifetime.HasValue() && !slot.ResourcesLive()) slot.Initialize();
+    return &slot;
 }
 
 CSceneSky *CScene::GetSceneSky(int index) {
@@ -1316,7 +1340,10 @@ CSceneSky *CScene::GetSceneSky(int index) {
         return nullptr;
     }
 
-    return &sky[index];
+    if (static_cast<std::size_t>(index) >= std::size(sky)) return nullptr;
+    auto &slot = sky[index];
+    if (slot.resource_lifetime.HasValue() && !slot.ResourcesLive()) slot.Initialize();
+    return &slot;
 }
 
 CSceneGameObj *CScene::GetSceneGameObj(int index) {
@@ -1324,7 +1351,10 @@ CSceneGameObj *CScene::GetSceneGameObj(int index) {
         return nullptr;
     }
 
-    return &gameobj[index];
+    if (static_cast<std::size_t>(index) >= std::size(gameobj)) return nullptr;
+    auto &slot = gameobj[index];
+    if (slot.resource_lifetime.HasValue() && !slot.ResourcesLive()) slot.Initialize();
+    return &slot;
 }
 
 CSceneEffect *CScene::GetSceneEffect(int index) {
@@ -1332,7 +1362,10 @@ CSceneEffect *CScene::GetSceneEffect(int index) {
         return nullptr;
     }
 
-    return &effect[index];
+    if (static_cast<std::size_t>(index) >= std::size(effect)) return nullptr;
+    auto &slot = effect[index];
+    if (slot.resource_lifetime.HasValue() && !slot.ResourcesLive()) slot.Initialize();
+    return &slot;
 }
 
 int CScene::CheckIMGName(int excluded_map, char *filename) {
@@ -1400,6 +1433,20 @@ CSceneData *CScene::GetData(int kind, int index) {
     }
 }
 
+namespace {
+// A child stack can occupy part of its parent. Take the most specific
+// allocation, leaving external objects (including static cameras) borrowed.
+void BindSceneAllocation(CScene &scene, CSceneData &slot, const void *address) {
+    for (int i = std::min(scene.stack_num, static_cast<int>(std::size(scene.stack))); i > 0; --i) {
+        auto *arena = scene.stack[i - 1];
+        if (arena && !dc2::memory::AllocationBytes(*arena, address).empty()) {
+            slot.BindResources(dc2::memory::ArenaLifetime::Capture(*arena, address));
+            return;
+        }
+    }
+}
+} // namespace
+
 int CScene::AssignCamera(int index, mgCCamera *camera, char *camera_name) {
     CSceneCamera *slot = {};
     int           i = {};
@@ -1439,6 +1486,7 @@ int CScene::AssignCamera(int index, mgCCamera *camera, char *camera_name) {
     }
 
     if (slot->AssignData(camera, camera_name) != 0) {
+        BindSceneAllocation(*this, *slot, camera);
         return index;
     }
 
@@ -1524,6 +1572,7 @@ int CScene::AssignMessage(int index, ClsMes *message_data, char *message_name) {
     }
 
     if (slot->AssignData(message_data, message_name) != 0) {
+        BindSceneAllocation(*this, *slot, message_data);
         return index;
     }
 
@@ -1877,6 +1926,7 @@ int CScene::AssignSky(int index, CMapSky *sky_data, char *sky_name) {
     }
 
     if (slot->AssignData(sky_data, sky_name) != 0) {
+        BindSceneAllocation(*this, *slot, sky_data);
         return index;
     }
 
@@ -1910,6 +1960,7 @@ int CScene::AssignEffect(int index, CEffectScriptMan *effect, char *effect_name)
     }
 
     if (slot->AssignData(effect, effect_name) != 0) {
+        BindSceneAllocation(*this, *slot, effect);
         return index;
     }
 

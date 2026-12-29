@@ -18,6 +18,14 @@ inline bool TracesCampaign() {
     return Scenario() == "campaign" || Scenario() == "campaign-griffon";
 }
 
+inline bool TracesScripts() {
+    static const bool enabled = [] {
+        const char *value = std::getenv("DC2_SCRIPT_TRACE");
+        return value && std::string_view(value) == "1";
+    }();
+    return enabled;
+}
+
 inline bool TracesEventCamera() {
     return Scenario() == "opening" || TracesCampaign();
 }
@@ -26,7 +34,7 @@ inline int simulation_fields = 0;
 inline int origin = -1;
 
 inline void Advance(int fields) {
-    if (!Scenario().empty()) {
+    if (!Scenario().empty() || TracesScripts()) {
         simulation_fields += fields;
     }
 }
@@ -40,6 +48,11 @@ inline void Ready() {
 
 inline int Elapsed() {
     return origin < 0 ? -1 : simulation_fields - origin;
+}
+
+// Tracing must never move a replay's input origin.
+inline int TraceField() {
+    return Scenario().empty() ? simulation_fields : Elapsed();
 }
 
 } // namespace replay_timing

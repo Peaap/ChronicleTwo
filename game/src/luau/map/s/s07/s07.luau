@@ -1,6 +1,7 @@
 --!strict
 --- Train interior script for the passenger car doors, car-to-car movement and passenger talk.
 
+local expedition = require("@lib/event/expedition")
 local vm = require("@lib/vm")
 local character = require("@lib/event/character")
 local cutscene = require("@lib/event/cutscene")
@@ -160,7 +161,9 @@ function script.talk_to_passenger()
 	local npc_id: s32 = 0
 	character_slot = event.get_triggered_event_data_2(13) or character_slot
 	npc_id = event.get_local_event_counter(character_slot) or npc_id
-	if npc_id == 34 then
+	if npc_id == 35 then
+		expedition.talk(character_slot)
+	elseif npc_id == 34 then
 		npc.open_shop()
 	else
 		party.talk_to_recruit(character_slot, 0)

@@ -1930,7 +1930,8 @@ function script.sphida_shot()
 			event.play_sound_effect(sound_effect, 1)
 		end
 	end
-	if level == 4 then
+	local guided = event.guaranteed_sphida_shot()
+	if level == 4 and not guided then
 		wait.frames(50)
 		minigame.consume_sphida_shot(sound_effect)
 		event.set_sphida_ball_position(tee_x, tee_y, tee_z)
@@ -1995,7 +1996,12 @@ function script.sphida_shot()
 	local flight_step = vm.step_fraction()
 	local water_effect_cooldown = 0.0
 	local flight_camera_speed = minigame.sphida_camera_speed(8.0, flight_step)
-	while true do
+	if guided then
+		minigame.guide_sphida_ball(ball_x, ball_y, ball_z, pin_x, pin_y, pin_z)
+		ball_x, ball_y, ball_z = pin_x, pin_y, pin_z
+		hit_pin = 1
+	end
+	while not guided do
 		water_effect_cooldown = math.max(0.0, water_effect_cooldown - flight_step)
 		if ball_y >= 180.0 then
 			velocity_x = vm.f32(velocity_x * (vm.f32(0.999) ^ flight_step))

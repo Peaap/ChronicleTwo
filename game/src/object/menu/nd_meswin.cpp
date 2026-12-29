@@ -1181,10 +1181,14 @@ void ClsMes::StepNpcName() {
     }
 
     for (npc_index = 0; npc_index < mes_name_count; npc_index++) {
-        char *name = GetNPCName(GetLocalCnt(npc_index + 8));
-
-        if (name != nullptr) {
-            dc2::text::Copy(this->name[npc_index], dc2::text::View(name));
+        // Rosé is a train passenger without a recruitable party record.
+        const int id = GetLocalCnt(npc_index + 8);
+        if (id == 35 && GetMainScene()->GetCharaNo(npc_index + 8) == id) {
+            dc2::text::Copy(name[npc_index], "Ros[UNI00e9]");
+        } else if (const char *label = GetNPCName(id)) {
+            dc2::text::Copy(name[npc_index], dc2::text::View(label));
+        } else {
+            name[npc_index][0] = 0;
         }
     }
 
@@ -1200,7 +1204,7 @@ void ClsMes::StepNpcName() {
 
                 if (mgTransWorldScreen(screen, pos) != 0 && chara_index >= 0 &&
                     chara_index < mes_name_count) {
-                    int name_width = GetStrWidth(GetNPCName(GetLocalCnt(chara_index + 8)));
+                    int name_width = GetStrWidth(chara_index);
                     int x = (screen[0] >> 4) - name_width / 2;
                     int y = screen[1] >> 4;
                     y -= font_h;

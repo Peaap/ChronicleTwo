@@ -648,7 +648,22 @@ local function talk_to_contest_host()
 			end
 			swing_count = vm.i32(swing_count + 1)
 			resume_step = 19
-			vm.wait(19)
+			-- The needle changes direction every authored tick. Resolve its travel
+			-- to the next decayed peak without doubling the oscillation frequency.
+			local step = vm.step_fraction()
+			vm.wait(19, true)
+			if step < 1 then
+				local target = -vm.f32(vm.f32(0.0031400002) * fish_weight)
+				if swing_amplitude > vm.f32(0.05) then
+					target += if vm.imod(swing_count, 2) == 0 then swing_amplitude else -swing_amplitude
+				end
+				local phase = step
+				while phase < 1 do
+					event.set_object_handle_rotation(9, 0.0, 0.0, rotation_z + (target - rotation_z) * phase)
+					vm.wait(19, true)
+					phase += step
+				end
+			end
 		end
 		event.stop_sound_effect(contest_sound_bank, 0)
 		event.play_sound_effect(contest_sound_bank, 1)

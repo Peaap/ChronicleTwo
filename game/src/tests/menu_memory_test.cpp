@@ -69,23 +69,23 @@ TEST(MenuMemory, ShopAndQuestMenusRejectAbsentWorkspaces) {
 }
 
 TEST(MenuMemory, ShopObjectsInitializePreviouslyPoisonedStorage) {
-    constexpr auto bytes = sizeof(CShop) + sizeof(CShopMenu) + 4 * sizeof(u_long128);
+    constexpr auto bytes = sizeof(CShopMenu) + 4 * sizeof(u_long128);
     constexpr auto quads = (bytes + sizeof(u_long128) - 1) / sizeof(u_long128);
     mgCMemory      memory;
     auto          *storage = reinterpret_cast<u_long128 *>(ArenaBlock(&memory, quads * sizeof(u_long128)));
     memory.stSetBuffer(storage, static_cast<int>(quads));
     std::memset(storage, 0xA5, quads * sizeof(u_long128));
 
-    const auto *shop = dc2::memory::NewObject<CShop>(memory);
+    const CShop stock;
+    const auto *shop = &stock;
     const auto *menu = dc2::memory::NewObject<CShopMenu>(memory);
     ASSERT_NE(shop, nullptr);
     ASSERT_NE(menu, nullptr);
     EXPECT_EQ(shop->shop_id, 0);
     EXPECT_EQ(shop->item_num, 0);
-    for (const auto &price : shop->price) {
-        EXPECT_EQ(price.buy, 0);
-        EXPECT_EQ(price.sell, 0);
-    }
+    EXPECT_TRUE(shop->price.empty());
+    EXPECT_EQ(shop->PriceFor(32767).sell, 0);
+    EXPECT_TRUE(shop->item_no.empty());
     EXPECT_EQ(menu->scrl_bar_step, 0.0f);
     EXPECT_EQ(menu->bgm_status.state, 0);
     EXPECT_EQ(menu->bgm_status.master_volf, 0.0f);
@@ -477,13 +477,11 @@ TEST(MenuMemory, IconNamesOwnTheirStorageAndHandleExtremeIdentifiers) {
     EXPECT_EQ(dc2::menu::MainIconName(std::numeric_limits<int>::max()), "mi2147483645");
 }
 
-TEST(MenuMemory, IconEffectsRejectMissingAndExhaustedStorage) {
+TEST(MenuMemory, IconEffectsIgnoreMissingStorage) {
     MENUFORMPARTS_TYPE part{};
-    MenuItemBrdItemIconEffectMalloc(nullptr, &part, 1);
-    mgCMemory empty;
-    MenuItemBrdItemIconEffectMalloc(&empty, &part, 1);
-    MenuItemBrdItemIconEffectMalloc(&empty, nullptr, 1);
-    MenuItemBrdItemIconEffectMalloc(&empty, &part, 0);
+    Func_MenuItemIconSetEffectOne(nullptr);
+    Func_MenuItemIconSetEffectOne(&part);
+    EXPECT_EQ(part.effect, nullptr);
     EXPECT_EQ(part.name, nullptr);
 }
 

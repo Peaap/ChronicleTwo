@@ -1,3 +1,4 @@
+#include "dungeon_lab_record.hpp"
 #include "common.h"
 
 #include "gamepad.hpp"
@@ -74,6 +75,7 @@ void CPadControl::Update(CGamePad *pad) {
     // paused or scripted camera cannot queue up for gameplay.
     if (pad == &GamePad__2) {
         InputLatchPad(0);
+        dungeon_lab::tape::Latch();
         MenuMousePadTick();
     }
     rx = pad->GetRXf();

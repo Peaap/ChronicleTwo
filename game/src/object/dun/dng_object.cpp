@@ -636,7 +636,7 @@ void CRocketLauncherMan::Clear() {
     }
 }
 
-void CMachineGun::Set(float *position, float *direction) {
+bool CMachineGun::Set(float *position, float *direction, float *target) {
     int slot = -1;
     int tries = 0;
 
@@ -659,13 +659,23 @@ void CMachineGun::Set(float *position, float *direction) {
 
     if (slot >= 0) {
         sceVu0CopyVector(start_pos[slot], position);
-        sceVu0Normalize(direction, direction);
-        sceVu0ScaleVectorXYZ(direction, direction, 40.0f);
-        sceVu0CopyVector(velocity[slot], direction);
+        // Converge offset barrels at the lock point once, then fly straight.
+        // Keep forward fire if the target is already behind the muzzle.
+        float aim[4]{};
+        if (target != nullptr) {
+            sceVu0SubVector(aim, target, position);
+        }
+        if (target == nullptr || sceVu0InnerProduct(aim, direction) <= 0.001f) {
+            sceVu0CopyVector(aim, direction);
+        }
+        sceVu0Normalize(aim, aim);
+        sceVu0ScaleVectorXYZ(velocity[slot], aim, 40.0f);
+        col_prim_id[slot] = -1;
         sceVu0CopyVector(pos[slot], position);
         active[slot] = true;
         life[slot] = 90;
     }
+    return slot >= 0;
 }
 
 void CMachineGun::Step() {
@@ -1491,6 +1501,15 @@ void CPullItem::Step() {
                 key_direction[1] +=  2.5f * dt;
                 sceVu0AddVector(pos, pos, key_direction);
             } else {
+                if (item_no == ITEM_ID_BACK_ROOM_KEY && CheckGetItemLimmitOver(item_no, 1) < 1) {
+                    std::snprintf(key_message, sizeof(key_message), dung_progtxt_getitem_overnum[LanguageCode][0], GetItemMessage(item_no));
+                    MsgTaskMan.Print(key_message, 90, 8, 0);
+                    // Key pickups float without a despawn timer. Retry after the player makes room.
+                    state = PULL_ITEM_STATE_FLOAT;
+                    can_get = false;
+                    get_delay = 90;
+                    return;
+                }
                 std::snprintf(key_message, sizeof(key_message), dung_progtxt_gkey_get[LanguageCode], GetItemMessage(item_no));
                 MsgTaskMan.Print(key_message, 90, 8, 0);
                 DngUserData->GetItem(item_no, 1);

@@ -1,5 +1,17 @@
 # Windows build and playtest guide
 
+## Optional Discord Rich Presence
+
+Before building, provision Discord Social SDK 1.11.25943 from your Discord developer download.
+
+```powershell
+python tools/pc-build/install_discord_sdk.py "$HOME\Downloads\DiscordSocialSdk-1.11.25943.zip"
+```
+
+The installer verifies the x64 release DLL, C header and notices against pinned SHA-256 hashes in the script. Keep the archive and ignored `game/local-discord` directory out of Git. Both build paths stage `discord_partner_sdk.dll` and `Discord-LICENSE.txt` alongside the game. Without the SDK the build omits presence. At runtime the game loads the DLL only when enabled in the launcher. A missing DLL disables presence for that session. The desktop client handles RPC without account linking.
+
+## Checkout
+
 Run these commands in PowerShell from the ChronicleTwo checkout. Both private repositories require access. A recursive checkout uses the exact Kazarov revision recorded in the parent commit.
 
 ```powershell
@@ -8,6 +20,48 @@ Set-Location ChronicleTwo-source
 # After pulling a new parent commit
 git submodule update --init --recursive
 ```
+
+## Windows launcher
+
+Double-click `../DarkChronicle.Launcher.exe` to play. This Windows x64 executable requires the .NET 10 Desktop Runtime. No script runs on normal startup. The optional setup and support screen still uses PowerShell. Install the .NET 10 SDK to rebuild. After compiling the game, `build.bat` publishes the launcher if its sources changed. Close the launcher before rebuilding it. Arguments such as `run.bat -ShowFps` still open the game directly.
+
+For each release, prepend an entry to `tools/windows/Launcher/releases.json`. The first entry sets the Home heading, window title and Windows product version. Keep the first three highlights short enough for one line each. Full release notes lists every version in file order. Run `powershell.exe -ExecutionPolicy Bypass -File tools/windows/start-launcher.ps1 -BuildOnly` to publish without rebuilding the game.
+
+Place your own optional `key-art.jpg` and `logo.png` in `../Development/dark-chronicle-launcher/assets`. The build copies them into `../windows-native-build/Launcher/assets`. The source includes Averia Sans Libre and Averia Serif Libre with their OFL licenses.
+
+Graphics and controls edit `../windows-native-profile/config.json` immediately. Choose a keyboard action and press its replacement key, or click the listening button for a mouse binding. Delete resets that action. Mods lists global datapacks under `%LOCALAPPDATA%/chronicletwo/datapacks` with the highest priority first. Close the game before editing.
+
+Mods scans installed folders and ZIPs when opened, refreshed or reordered. Validation compares PNG paths and dimensions with the base data and decodes matching PNGs. Issues flags unreadable packs, invalid files, unmatched paths, scale warnings and active conflicts. This scan covers PNG replacements. Mip chains, model overlays and final selection depend on the game. Loaded reads `windows-native-profile/saves/texture-uploads.jsonl`, reset at game startup. Each unique pack and path is logged once after renderer texture creation, including cache hits. An upload can occur before the object appears on screen. Disable automatic launcher closing for live monitoring.
+
+Saves defaults to the latest slot by modification time, including autosaves. Select a specific slot to pin it or choose Title screen. The launcher remembers this choice, English by default for language, and the close preference in `windows-native-profile/launcher.json`. Play hands the filename to the game's save validator. A failed load leaves you at the title. Backups go to `windows-native-profile/backups`. Home also links to the disc import and support screens.
+
+For a local check with artwork and an existing profile, run `powershell.exe -ExecutionPolicy Bypass -File tools/windows/start-launcher.ps1 -Check`. It uses copied saves and configuration and test packs under `../windows-native-build/launcher-check/ui` and outputs ten page captures there.
+
+### Gameplay balance
+
+The game reads `windows-native-profile/balance.json` once at startup. A missing file selects Enhanced. Use Gameplay to select a preset or make a Custom copy. Switching to another preset keeps your custom values. Changes take effect on the next game launch, including when starting the game directly with the same run directory.
+
+| Preset | Fishing points | Lure | ABS growth | Carry excess |
+| --- | ---: | ---: | ---: | --- |
+| Enhanced | 115% | 2× | 25% | Yes |
+| Original | 100% | 2× | 50% | No |
+| Hardcore | 85% | 2× | 75% | No |
+
+Example profile for manual editing
+
+```json
+{
+  "preset": "Custom",
+  "custom": {
+    "fp_percent": 150,
+    "lure_multiplier": 2,
+    "abs_growth_percent": 35,
+    "abs_overflow": true
+  }
+}
+```
+
+[The shared catalog](../../game/src/platform/balance-presets.json) defines the preset names, defaults and valid numeric choices for both builds. Invalid custom fields fall back to the corresponding Enhanced values. The first two weapon levels cost the base amount. Each subsequent level adds the chosen percentage of that base. Existing weapons on a recognized curve retain their progress fraction when loaded. Ordinary catches apply the FP percentage before the lure multiplier. These presets leave all other settings alone.
 
 ## Workstation prerequisites
 

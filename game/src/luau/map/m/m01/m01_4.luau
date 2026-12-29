@@ -2,6 +2,7 @@
 --- Event script for the Palm Brinks town map, covering entry placement, house doors, the dungeon gate, the fishing contest prompt and story cutscenes.
 
 local vm = require("@lib/vm")
+local expedition = require("@lib/event/expedition")
 local character = require("@lib/event/character")
 local cutscene = require("@lib/event/cutscene")
 local menu = require("@lib/event/menu")
@@ -183,6 +184,7 @@ function script.default_event()
 			event.load_music(default_music_number)
 			event.play_music(0)
 			event.set_music_volume_follows_time_of_day(1)
+			expedition.spawnAtMine()
 			event.set_character_position(0, 1640.0, -48.8, -1700.0)
 			event.set_character_rotation(0, 0.0, 0.0, 0.0)
 			event.reset_follow_camera(1, 0.0, 10.0)
@@ -266,6 +268,7 @@ function script.default_event()
 			end
 		end
 	end
+	expedition.spawnAtMine()
 	event.set_save_flag(40, 0)
 	event.fade_in_screen(30)
 end
@@ -572,7 +575,7 @@ function script.on_lost_to_elephant()
 		event.set_character_rotation(0, 0.0, -3.12, 0.0)
 		print("ぞうにまけた---------------------\n")
 		stage = 1
-		vm.wait(1)
+		vm.wait_sequence_frame(1)
 		event.go_to_interior_map(-1, "i01h01", 510, 1)
 		stage = 2
 		vm.wait(2)
@@ -629,6 +632,7 @@ script[560] = palm_brinks_town.refresh_bridge_state
 
 --- Talks to the triggered villager unless the story progress value is 100.
 function script.talk_to_villager()
+	if expedition.talkAtMine() then return end
 	local story_progress: s32 = 0
 	story_progress = event.get_save_data_value(0) or story_progress
 	if story_progress == 100 then
@@ -691,6 +695,7 @@ function script.cutscene_chapter_eight_start()
 	event.load_music(0)
 	event.load_map_sounds(1000)
 	event.play_music(0)
+	expedition.spawnAtMine()
 	event.set_character_position(0, 1640.0, -48.8, -1700.0)
 	event.set_character_rotation(0, 0.0, 0.0, 0.0)
 	event.reset_follow_camera(1, 0.0, 10.0)

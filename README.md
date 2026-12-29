@@ -4,6 +4,10 @@ This Windows x64 fork of [Chronicle Two](https://github.com/TheMoonPeople/Chroni
 
 Start with the [Windows build and playtest guide](tools/pc-build/README.md). Run `build.bat` and `run.bat` from a provisioned checkout. WSL2 cross-compiles a Windows executable. Native Windows toolchains are supported too.
 
+## Discord Rich Presence
+
+In the Windows launcher, open **Gameplay → Discord → Rich Presence** and select **On** before starting the game. This optional feature shares activity, current map or dungeon and floor, character and elapsed session time with the local Discord desktop client. Visibility follows your Discord activity settings. It defaults to Off. Restart the game after changing it. No bot token or separate account setup is required.
+
 ## Credits and special thanks
 
 **[TheMoonPeople](https://github.com/TheMoonPeople)** and the [Chronicle Two contributors](https://github.com/TheMoonPeople/ChronicleTwo/graphs/contributors) did the decompilation and native PC port work this fork builds on. Their [Kazarov](https://github.com/TheMoonPeople/Kazarov) project provides the shared renderer, audio and platform code.

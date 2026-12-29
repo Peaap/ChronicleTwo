@@ -1,5 +1,6 @@
 #include "common.h"
 #include "platform/event_clock.hpp"
+#include <format>
 
 #include <algorithm>
 #include <cmath>
@@ -52,9 +53,7 @@
 static int gekirin_anim[16] = {0, 3, 6, 5, 4, 3, 2, 1, 3, 4, 3, 2, 1, 2, 1, 0};
 
 void CLevelupInfo::SetLevelUpInfo(int screen_x, int screen_y, int source, int value) {
-    unk_00 = 0;
-    unk_04 = 0;
-    unk_08 = 0;
+    specialist = {};
     unk_0c = 0;
     unk_10 = 0;
     unk_14 = 0;
@@ -151,6 +150,23 @@ void CLevelupInfo::Draw() {
         }
 
         sprite.End();
+
+        if (const auto *role = FindWeaponSpecialist(specialist.npc); role && phase != LEVELUP_INFO_PHASE_APPEAR) {
+            std::string line(role->name);
+            if (specialist.synthesis) line += std::format("  +{} SP", specialist.synthesis);
+            if (specialist.attributes) line += std::format("  +{} Attr.", specialist.attributes);
+            const float opacity = phase == LEVELUP_INFO_PHASE_FADE ? 1.0f - progress : 1.0f;
+            constexpr dc2::text::LetteringStyle style{
+                .typeface = dc2::font::Typeface::Menu, .rim = 0.8f, .shadow_x = 0.5f, .shadow_y = 0.8f,
+                .shadow_floor = 1.0f, .fill = 244.0f, .dark = {22.0f, 13.0f, 6.0f},
+            };
+            sprite.Preset2D();
+            sprite.Begin(MG_PRIM_SPRITE);
+            sprite.Color(128, 110, 68, fptosi(128.0f * opacity));
+            dc2::text::DrawLettering(sprite, style, line, x + 35.0f, y + 30.0f, 12, 12,
+                                     1, 1, dc2::text::LetteringAlign::InkCentre);
+            sprite.End();
+        }
     }
 }
 
@@ -483,96 +499,51 @@ void CDamageScore::SetColor(s16 red, s16 green, s16 blue) {
 }
 
 void CDamageScore::Step() {
-    const float elapsed = event_clock::StepFraction();
-    if (active != 0) {
-        if (sprite != 0) {
-            if (phase == DAMAGE_SCORE_PHASE_APPEAR) {
-                bounce[0] = bounce[0] - elapsed * (PI / 8.0f);
+    if (!active) return;
 
-                if (bounce[0] < -PI) {
-                    bounce[0] = -PI;
-                    phase = DAMAGE_SCORE_PHASE_FADE;
-                }
-
-                if (alpha < 0x80) {
-                    alpha = std::min(128.0f, alpha + 12.0f * elapsed);
-                }
-            }
-
-            if (phase == DAMAGE_SCORE_PHASE_FADE) {
-                alpha -= 4.0f * elapsed;
-
-                if (alpha < 0) {
-                    active = false;
-                }
-            }
-        }
-
-        if (sprite == 0) {
-            if (phase == DAMAGE_SCORE_PHASE_APPEAR) {
-                for (int i = 0; i < length; i++) {
-                    bounce[i] = bounce[i] - elapsed * (PI / (10.0f + (2.0f * static_cast<float>(i))));
-
-                    if (bounce[i] < -PI) {
-                        bounce[i] = -PI;
-
-                        if (i == length - 1) {
-                            phase = DAMAGE_SCORE_PHASE_FADE;
-                        }
-                    }
-                }
-
-                if (alpha < 0x80) {
-                    alpha = std::min(128.0f, alpha + 6.0f * elapsed);
-                }
-            }
-
-            if (phase == DAMAGE_SCORE_PHASE_FADE) {
-                alpha -= 6.0f * elapsed;
-
-                if (alpha < 0) {
-                    active = false;
-                }
-            }
-        }
+    // Sample the whole animation from one clock. Repeatedly subtracting angles
+    // can cross -pi early and used to charge a second step on the fade boundary.
+    age += event_clock::StepFraction();
+    const int count = sprite ? 1 : length;
+    const float bounce_end = sprite ? 16.0f : 20.0f + 4.0f * (count - 1);
+    for (int i = 0; i < count; ++i) {
+        const float duration = sprite ? 16.0f : 20.0f + 4.0f * i;
+        bounce[i] = PI * (1.0f - 2.0f * std::min(age / duration, 1.0f));
+    }
+    const float fade = std::max(0.0f, age - bounce_end);
+    phase = fade > 0 ? DAMAGE_SCORE_PHASE_FADE : DAMAGE_SCORE_PHASE_APPEAR;
+    const float peak = std::min(128.0f, std::min(age, bounce_end) * (sprite ? 12.0f : 6.0f));
+    const float rate = sprite ? 4.0f : 6.0f;
+    const float fade_end = std::ceil(peak / rate);
+    // The final digit step has only two opacity units left. Spread those
+    // across the whole step so the last half-field stays visible too.
+    alpha = std::max(0.0f, peak - rate * fade);
+    if (fade > 0 && fade >= fade_end - 1.0f) {
+        alpha = (peak - rate * (fade_end - 1.0f)) * std::max(0.0f, fade_end - fade);
+        if (fade >= fade_end) active = false;
     }
 }
 
 void CDamageScore2::Step() {
-    const float elapsed = event_clock::StepFraction();
-    if (phase != DAMAGE_SCORE2_PHASE_NONE) {
-        if (phase == DAMAGE_SCORE2_PHASE_JUMP) {
-            progress += 0.1f * elapsed;
-            alpha += 0.1f * elapsed;
-            offset_y = static_cast<int>(64.0f * sinf(-(PI - QUARTER_PI) * progress));
+    if (phase == DAMAGE_SCORE2_PHASE_NONE) return;
 
-            if (progress > 1.0f) {
-                phase = DAMAGE_SCORE2_PHASE_HOLD;
-                progress = 0.0f;
-                alpha = 1.0f;
-            }
-        }
-
-        if (phase == DAMAGE_SCORE2_PHASE_HOLD) {
-            progress += 0.05f * elapsed;
-
-            if (progress > 1.0f) {
-                phase = DAMAGE_SCORE2_PHASE_FADE;
-                progress = 0.0f;
-            }
-        }
-
-        if (phase == DAMAGE_SCORE2_PHASE_FADE) {
-            progress += 0.125f * elapsed;
-            alpha -= 0.125f * elapsed;
-            offset_y += 8.0f * elapsed * (progress + 0.0625f * (1.0f - elapsed));
-
-            if (progress > 1.0f) {
-                phase = DAMAGE_SCORE2_PHASE_NONE;
-                alpha = 0.0f;
-            }
-        }
-    }
+    // The original transition frames overlap. The first full fade sample is
+    // frame 29, opacity reaches zero at 36 and the slot retires at 37.
+    constexpr float jump_end = 10.0f;
+    constexpr float fade_start = 28.0f;
+    constexpr float fade_duration = 8.0f;
+    progress += event_clock::StepFraction();
+    const float jump = std::min(1.0f, progress / jump_end);
+    const float fade = std::clamp(progress - fade_start, 0.0f, fade_duration);
+    alpha = jump - fade / fade_duration;
+    // Sample the cumulative 1, 2, ... pixel descent at fractional frames too.
+    offset_y = static_cast<int>(64.0f * sinf(-(PI - QUARTER_PI) * jump)) + fade * (fade + 1.0f) * 0.5f;
+    if (progress >= fade_start + fade_duration + 1.0f)
+        phase = DAMAGE_SCORE2_PHASE_NONE;
+    else if (progress > fade_start)
+        phase = DAMAGE_SCORE2_PHASE_FADE;
+    else if (progress >= jump_end)
+        phase = DAMAGE_SCORE2_PHASE_HOLD;
 }
 
 void CLockOnModel::Step() {
@@ -614,21 +585,11 @@ void CWarningGage2::Draw(float board_visibility) {
         int x, y, width, height, u, v;
     };
 
-    constexpr WarningIcon human_label[] = {
-        {.x = 13, .y = 25, .width = 68, .height = 20, .u = 316, .v = 236},
-        {.x = 0, .y = 34, .width = 68, .height = 20, .u = 316, .v = 236},
-        {.x = 0, .y = 17, .width = 68, .height = 20, .u = 316, .v = 236}
-    };
-    constexpr WarningIcon human_icon[] = {
-        {.x = 0, .y = 0, .width = 28, .height = 36, .u = 210, .v = 226},
-        {.x = 28, .y = 0, .width = 26, .height = 54, .u = 290, .v = 202},
-        {.x = 28, .y = 0, .width = 26, .height = 22, .u = 238, .v = 234}
-    };
-    constexpr WarningIcon robot_label[] = {
+    constexpr WarningIcon label_parts[] = {
         {.x = 13, .y = 25, .width = 68, .height = 20, .u = 316, .v = 236},
         {.x = 0, .y = 17, .width = 68, .height = 20, .u = 316, .v = 236}
     };
-    constexpr WarningIcon robot_icon[] = {
+    constexpr WarningIcon pointer_parts[] = {
         {.x = 0, .y = 0, .width = 28, .height = 36, .u = 210, .v = 226},
         {.x = 28, .y = 0, .width = 26, .height = 22, .u = 238, .v = 234}
     };
@@ -640,12 +601,15 @@ void CWarningGage2::Draw(float board_visibility) {
         if (!warning[i] || (!human && i == 0 && rate[i] == 0.0f)) {
             continue;
         }
-        auto label = human ? human_label[i] : robot_label[i];
-        auto icon = human ? human_icon[i] : robot_icon[i];
+        // The two weapon badges sit directly beside their gauges. The old
+        // diagonal pointers would cross the text and point into empty space.
+        const bool beside_weapon = human && i != 0;
+        auto label = label_parts[i != 0];
+        auto icon = pointer_parts[i != 0];
+        if (beside_weapon) label.y = 0;
         if (i != 0 && rate[i] == 0.0f) {
             label.v = 216;
-            icon.u = human && i == 1 ? 264 : 238;
-            icon.v = human && i == 1 ? 202 : 212;
+            icon.v = 212;
         }
         dc2::ui::Rect bounds{};
         if (human) {
@@ -659,7 +623,7 @@ void CWarningGage2::Draw(float board_visibility) {
         icon.x += bounds.x;
         icon.y += bounds.y;
         // Warnings are emitted after DrawStatusBord, so they need the same panel's anchor here.
-        const auto panel_anchor = human && i != 0 ? dc2::ui::Anchor::TopRight : dc2::ui::Anchor::TopLeft;
+        const auto panel_anchor = beside_weapon ? dc2::ui::Anchor::TopRight : dc2::ui::Anchor::TopLeft;
         gfx::UiAnchorScope anchor(dc2::ui::HudAnchor(panel_anchor, true));
         CPreSprite         sprite;
         sprite.Initialize(nullptr, nullptr);
@@ -699,7 +663,9 @@ void CWarningGage2::Draw(float board_visibility) {
         } else {
             sprite.SetIRect(label.x, label.y, label.width, label.height, label.u, label.v);
         }
-        sprite.SetIRect(icon.x, icon.y, icon.width, icon.height, icon.u, icon.v);
+        if (!beside_weapon) {
+            sprite.SetIRect(icon.x, icon.y, icon.width, icon.height, icon.u, icon.v);
+        }
         sprite.End();
     }
 }

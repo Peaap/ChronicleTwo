@@ -26,6 +26,7 @@
 #include "mg_texture.hpp"
 #include "mglib.hpp"
 #include "object/world/data_packets.hpp"
+#include "object/world/world_session.hpp"
 #include "object/world/map_load_size.hpp"
 #include "platform/arena.hpp"
 #include "platform/paths.hpp"
@@ -301,6 +302,15 @@ protected:
         scene.stack[1] = &stack;
     }
 
+    void QueueSubmap() {
+        fs::create_directories(root / "map/t/t01/t01.ipk");
+        Write(root / "map/t/t01/t01.ipk/pack.json", "{}");
+        DataReadIndex(root);
+        scene.map_num = 2;
+        auto info = Info(caller.data());
+        ASSERT_EQ(scene.LoadMap(1, &info, 1), 0);
+    }
+
     void TearDown() override {
         PathsReset();
         std::error_code error;
@@ -403,6 +413,111 @@ TEST_F(SceneLoadMapBuffer, DeferredReadsLeaveTheCallersBufferUntouched) {
 
     EXPECT_TRUE(CallerUntouched());
     EXPECT_EQ(MapText(info.files[0]), std::string(kMapBytes, 'm'));
+}
+
+TEST_F(SceneLoadMapBuffer, SubmapFinishesExactlyOnceAtBoundary) {
+    using namespace dc2::world;
+    ASSERT_NO_FATAL_FAILURE(QueueSubmap());
+    SubmapRequest job;
+    job.Begin(scene, 10, 11);
+    EXPECT_EQ(job.Destination(), 11);
+    EXPECT_EQ(job.Slot(), 1);
+    // Exercise the real allocation and finalization stages, bypassing asset
+    // parsers since the fixture contains filler rather than model data.
+    dc2::io::FinishBackgroundReads();
+    ASSERT_EQ(job.Advance(scene, 10, false), Progress::Loading);
+    ASSERT_NE(scene.GetMap(1), nullptr);
+    scene.bg_load_info.files[0].cfg_size = 0;
+    scene.bg_load_step = SCN_LOADMAP_STEP_CFG + 1;
+    EXPECT_EQ(job.Advance(scene, 10, true), Progress::Ready);
+    EXPECT_EQ(job.Advance(scene, 10, true), Progress::Idle);
+    EXPECT_EQ(job.Destination(), -1);
+    EXPECT_NE(scene.GetMap(1), nullptr);
+    scene.DeleteMap(1, 1);
+}
+
+TEST_F(SceneLoadMapBuffer, ReplacementAtSameSlotCannotCompleteOldJob) {
+    using namespace dc2::world;
+    ASSERT_NO_FATAL_FAILURE(QueueSubmap());
+    SubmapRequest old;
+    old.Begin(scene, 10, 11);
+    auto prior = scene.bg_load_info.map_read_storage;
+    auto info = Info(caller.data());
+    ASSERT_EQ(scene.LoadMap(1, &info, 1), 0);
+    ASSERT_NE(prior, scene.bg_load_info.map_read_storage);
+    EXPECT_EQ(old.Advance(scene, 10, false), Progress::Retired);
+    EXPECT_EQ(scene.bg_load_step, 1);
+    EXPECT_EQ(scene.bg_load_info.map_read_storage, info.map_read_storage);
+    InitReadBG();
+}
+
+TEST_F(SceneLoadMapBuffer, ChangedParentCancelsPartialSubmap) {
+    using namespace dc2::world;
+    ASSERT_NO_FATAL_FAILURE(QueueSubmap());
+    SubmapRequest job;
+    job.Begin(scene, 10, 12);
+    dc2::io::FinishBackgroundReads();
+    ASSERT_EQ(job.Advance(scene, 10, false), Progress::Loading);
+    ASSERT_NE(scene.GetMap(1), nullptr);
+    EXPECT_EQ(job.Advance(scene, 20, true), Progress::Retired);
+    EXPECT_EQ(scene.GetMap(1), nullptr);
+    EXPECT_EQ(scene.bg_load_step, 0);
+    EXPECT_EQ(scene.bg_load_info.map_read_storage, nullptr);
+}
+
+TEST_F(SceneLoadMapBuffer, RetiredArenaNeverBecomesReady) {
+    using namespace dc2::world;
+    ASSERT_NO_FATAL_FAILURE(QueueSubmap());
+    SubmapRequest job;
+    job.Begin(scene, 10, 13);
+    stack.stReset();
+    EXPECT_EQ(job.Advance(scene, 10, true), Progress::Failed);
+    EXPECT_EQ(job.Advance(scene, 10, false), Progress::Idle);
+    EXPECT_EQ(scene.GetMap(1), nullptr);
+}
+
+TEST(SceneDeleteMap, InteriorReturnKeepsExteriorIdentity) {
+    dc2::world::Town town;
+    town.exterior = 10;
+    town.Enter(25);
+    town.Enter(26);
+    EXPECT_EQ(town.previousInterior, 25);
+    town.Enter(-1);
+    EXPECT_EQ(town.previousInterior, 26);
+    EXPECT_EQ(town.interior, -1);
+    EXPECT_EQ(town.exterior, 10);
+}
+
+TEST(SceneDeleteMap, FloorRetryAndSameFloorReentryAreIndependent) {
+    dc2::world::Arrivals visit;
+    const dc2::world::Arrivals::Floor floor{2, 5};
+    visit.Begin(floor, true);
+    EXPECT_TRUE(visit.Due());
+    visit.Retry();
+    for (int i = 1; i < 180; ++i) EXPECT_FALSE(visit.Due());
+    EXPECT_TRUE(visit.Due());
+    visit.Saved();
+    EXPECT_FALSE(visit.Due());
+    EXPECT_EQ(visit.Leave(), floor);
+    EXPECT_FALSE(visit.Leave());
+    visit.Begin(floor, false);
+    EXPECT_FALSE(visit.Due());
+    EXPECT_EQ(visit.Leave(), floor);
+}
+
+TEST_F(SceneLoadMapBuffer, DeferredMapRejectsResetEvenAtIdenticalStackAddress) {
+    fs::create_directories(root / "map/t/t01/t01.ipk");
+    Write(root / "map/t/t01/t01.ipk/pack.json", "{}");
+    DataReadIndex(root);
+    auto info = Info(caller.data());
+    ASSERT_EQ(scene.LoadMap(0, &info, 1), 0);
+    ASSERT_NE(scene.bg_load_info.map_read_storage, nullptr);
+    stack.stReset();
+    InitReadBG();
+    EXPECT_EQ(scene.LoadMapBGStep(nullptr), -1);
+    EXPECT_EQ(scene.bg_load_step, 0);
+    EXPECT_EQ(scene.bg_load_info.map_read_storage, nullptr);
+    EXPECT_TRUE(CallerUntouched());
 }
 
 TEST_F(SceneLoadMapBuffer, GrowsForALargerMapAndKeepsThePreviousOne) {

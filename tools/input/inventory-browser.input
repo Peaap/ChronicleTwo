@@ -1,12 +1,11 @@
-# --jump town:10 --fast-load. Enter Item then use Select from the bag.
+# --jump town:10 --fast-load. Item opens directly into the list.
 # 640: browser in the manual view, 840: Weapons sorted by name.
-# 990: confirm the selected weapon through the original item command.
+# 990: Yoga command panel for the highlighted weapon.
+# 1110: quick-loadout choices. 1200: back to the sorted list.
 300 triangle
 306
 420 cross
 426
-590 select
-596
 710 r1
 716
 750 r2
@@ -15,3 +14,9 @@
 796
 930 cross
 936
+1010 down
+1016
+1050 cross
+1056
+1140 circle
+1146

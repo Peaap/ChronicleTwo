@@ -99,8 +99,10 @@ dc2::ui::MenuTranslation RegionOffset(ItemRegion region) {
 int RegionSide(ItemRegion region) {
     const int offset = RegionOffset(region).x;
     if (!offset) return region == ItemRegion::Bag ? 1 : -1;
-    // The grid is 240 wide with a 16-unit frame. The equipment page fills
-    // the region before the board's resting position.
+    const auto bounds = region == ItemRegion::Bag ? dc2::ui::MenuBounds("item", "bag")
+                                                   : dc2::ui::MenuBounds("equipment", "panel");
+    if (bounds.w > 0) return bounds.x + bounds.w / 2 >= mgScreenWidth / 2 ? 1 : -1;
+    // Older layout mods may supply an offset without a width.
     const float board = LayoutSplit() + 2;
     const float centre = region == ItemRegion::Bag ? board + 16 + 120 : board * 0.5f;
     return centre + offset >= mgScreenWidth * 0.5f ? 1 : -1;

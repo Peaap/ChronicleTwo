@@ -4,11 +4,18 @@
 local vm = require("@lib/vm")
 local camera = vm.module("@lib/event/camera")
 local character = vm.module("@lib/event/character")
+local dungeon_minigame = vm.module("@lib/event/dungeon_system_scripts_minigame")
 local message = vm.module("@lib/event/message")
 local object = vm.module("@lib/event/object")
 local wait = vm.module("@lib/event/wait")
 
 local rainbow_butterfly_wood = {}
+
+-- The trigger matrix is already in world space, including the tile rotation.
+function rainbow_butterfly_wood.web_transform(): (f32, f32, f32, f32)
+	local x, y, z, yaw = event.get_triggered_event_data_5(8)
+	return x, y, z, yaw
+end
 
 --- Makes a spider web vanish without a swing animation, then opens the minimap door of the key door behind it and disables its key point.
 function rainbow_butterfly_wood.clear_spider_web()
@@ -25,8 +32,7 @@ function rainbow_butterfly_wood.clear_spider_web()
 	event.initialize_event()
 	event.assign_memory_stack(5)
 	event.clear_memory_stack(5)
-	event.call_command(1035, 8, web_x, web_y, web_z, facing_angle) -- retail: the handler rejects 5 arguments
-	facing_angle = vm.bits_float(event.get_triggered_event_data_2(11)) or facing_angle
+	web_x, web_y, web_z, facing_angle = rainbow_butterfly_wood.web_transform()
 	map_part = event.get_triggered_event_data_2(9) or map_part
 	event.start_background_file_loads_2("event/dng_inout/kumonosu.gltf", "snd2/sp/sp_028.sound.json")
 	facing_angle = vm.f32(facing_angle + vm.f32(3.1415927))
@@ -91,8 +97,7 @@ function rainbow_butterfly_wood.cut_spider_web_with_key()
 	event.initialize_event()
 	event.assign_memory_stack(5)
 	event.clear_memory_stack(5)
-	event.call_command(1035, 8, web_x, web_y, web_z, facing_angle) -- retail: the handler rejects 5 arguments
-	facing_angle = vm.bits_float(event.get_triggered_event_data_2(11)) or facing_angle
+	web_x, web_y, web_z, facing_angle = rainbow_butterfly_wood.web_transform()
 	map_part = event.get_triggered_event_data_2(9) or map_part
 	event.attach_object_handle_to_character(0, 0)
 	do
@@ -313,14 +318,6 @@ function rainbow_butterfly_wood.speak_voice_bubble(voice_id: s32, speaker: s32, 
 	event.close_voice_stream(1)
 end
 
--- Integrate the geometric series of turn velocities for a fraction of an authored frame.
-local function step_gate_rotation(velocity: f32, multiplier: f32): (f32, f32)
-	local step = vm.step_fraction()
-	local next_velocity = vm.f32(velocity * multiplier ^ step)
-	local rotation = if step == 1.0 then next_velocity else vm.f32((next_velocity - velocity) * multiplier / (multiplier - 1.0))
-	return next_velocity, rotation
-end
-
 --- Plays the key activation motion, then tips the gate map part over by a quarter turn and lets it bounce into place.
 function rainbow_butterfly_wood.topple_gate_with_key()
 	local event_x: f32 = 0
@@ -331,8 +328,6 @@ function rainbow_butterfly_wood.topple_gate_with_key()
 	local map_part: s32 = 0
 	local camera_angle: f32 = 0
 	local i: s32 = 0
-	local gate_rotation_x: f32 = 0
-	local angular_velocity: f32 = 0
 	event.initialize_event()
 	event.assign_memory_stack(5)
 	event.clear_memory_stack(5)
@@ -378,43 +373,7 @@ function rainbow_butterfly_wood.topple_gate_with_key()
 	event.set_object_handle_visible(0, 0)
 	wait.frames(37)
 	event.play_sound_effect(sound_effect, 1)
-	angular_velocity = vm.f32(-0.001)
-	gate_rotation_x = 0.0
-	while gate_rotation_x > vm.f32(-1.57) do
-		event.set_object_sequence_rotation(1, gate_rotation_x, event_angle, 0.0)
-		local next_velocity, rotation = step_gate_rotation(angular_velocity, vm.f32(1.06))
-		angular_velocity = next_velocity
-		gate_rotation_x = vm.f32(gate_rotation_x + rotation)
-		vm.wait(7, true)
-	end
-	event.play_sound_effect(sound_effect, 5)
-	i = 0
-	while i < 3 do
-		while true do
-			local next_velocity, rotation = step_gate_rotation(angular_velocity, vm.f32(0.6))
-			angular_velocity = next_velocity
-			gate_rotation_x = vm.f32(gate_rotation_x - rotation)
-			event.set_object_sequence_rotation(1, gate_rotation_x, event_angle, 0.0)
-			if angular_velocity > vm.f32(-0.001) then
-				break
-			else
-				vm.wait(8, true)
-			end
-		end
-		angular_velocity = vm.f32(angular_velocity + vm.f32(-0.001))
-		while true do
-			local next_velocity, rotation = step_gate_rotation(angular_velocity, vm.f32(1.2))
-			angular_velocity = next_velocity
-			gate_rotation_x = vm.f32(gate_rotation_x + rotation)
-			event.set_object_sequence_rotation(1, gate_rotation_x, event_angle, 0.0)
-			if gate_rotation_x < vm.f32(-1.57) then
-				break
-			else
-				vm.wait(9, true)
-			end
-		end
-		i = i + 1
-	end
+	dungeon_minigame.tip_gate(-1, event_angle, 7, sound_effect)
 	wait.frames(10)
 	event.delete_character(12)
 	event.reset_follow_camera(0)

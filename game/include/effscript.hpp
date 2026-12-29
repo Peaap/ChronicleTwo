@@ -29,7 +29,7 @@
 class CScene;
 
 /** Number of effect bases that the manager can hold loaded at once. */
-#define EFF_SPT_BASE_MAX 64
+#define EFF_SPT_BASE_MAX 256
 /** Number of owners whose effects the manager keeps in its slot table. */
 #define EFF_SPT_OWNER_MAX 128
 /** Number of effect slots that each owner has in the slot table. */
@@ -40,8 +40,8 @@ class CScene;
 #define EFF_SPT_VALUE_MAX 8
 /** Number of load levels whose texture buffer use the manager counts. */
 #define EFF_SPT_LEVEL_MAX 4
-/** Number of rows in the effect definition table, the end row included. */
-#define EFF_SPT_BASE_DEF_NUM 219
+/** Definition capacity, including reserved empty rows. Existing IDs stay fixed. */
+#define EFF_SPT_BASE_DEF_NUM 256
 
 /**
  *

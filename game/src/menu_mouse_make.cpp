@@ -1,3 +1,4 @@
+#include "ui/item_picker.hpp"
 #include "menu_mouse_make.hpp"
 
 #include <algorithm>
@@ -47,10 +48,8 @@ MakeListsResult MakeListsUpdate(const MakeLists &lists, Point p, bool moved, std
     }
     Target cell;
     if (on_board) {
-        cell = GridHit(p, lists.board_origin, lists.board_clip, lists.item_count);
-        if (cell && !VisibleRow(cell.cursor, lists.item_top, kCardRows)) {
-            cell = {};
-        }
+        cell = PickerHit(p, lists.board_clip, lists.item_count - lists.item_top);
+        if (cell) cell.cursor += lists.item_top;
     }
     result.buttons = clicked & 2 ? PAD_CIRCLE : 0;
     // Mouse1 in the same sample as a wheel notch confirms what it was pressed on; the notch is dropped.
@@ -62,11 +61,11 @@ MakeListsResult MakeListsUpdate(const MakeLists &lists, Point p, bool moved, std
             next.card_top = std::clamp(lists.card_top, next.card_cursor - kCardRows + 1, next.card_cursor);
             result.sound = next.card_cursor != lists.card_cursor;
         } else if (on_board) {
-            next.item_top = ScrollTop(lists.item_top, lists.item_count, kCardRows, wheel);
+            next.item_top = ScrollTop(lists.item_top, lists.item_count, picker::rows, wheel);
             if (next.item_top != lists.item_top) {
                 // The board eases to the new row; pick the cell that settles under the pointer.
                 next.items_front = true;
-                next.item_cursor = WheelTarget(p, lists.board_rest, lists.board_clip, next.item_top, lists.item_count,
+                next.item_cursor = WheelTarget(p, lists.board_clip, next.item_top, lists.item_count,
                                                lists.item_cursor)
                                        .cursor;
                 result.sound = true;
@@ -173,10 +172,11 @@ void ListsMouse(CMenuInvent &menu, CMenuKeyFunc &keys, const MenuMouseSample &mo
     auto *board = menu.itembrd_form;
     lists.board = board && board->draw_flag;
     if (lists.board) {
-        lists.item_count = GetNowBagMax(ITEM_BOARD_MAIN);
-        lists.board_origin = {.x = MenuItemBrdUnderBrdPosXY[0], .y = MenuItemBrdUnderBrdPosXY[1]};
+        picker::Bind(menu.item_cursor, menu.item_top, GetNowBagMax(ITEM_BOARD_MAIN), picker::Page::Make, lists.items_front);
+        lists.item_count = picker::board.count;
+        lists.item_top = menu.item_top;
+        lists.item_cursor = picker::board.selected;
         lists.board_clip = ItemBoardClip(board);
-        lists.board_rest = ItemBoardRest(board);
     }
     const auto  result = MakeListsUpdate(lists, {.x = mouse.x, .y = mouse.y}, mouse.moved, mouse.clicked, mouse.wheel);
     const auto &next = result.state;
@@ -190,7 +190,7 @@ void ListsMouse(CMenuInvent &menu, CMenuKeyFunc &keys, const MenuMouseSample &mo
     }
     menu.card_cursor = next.card_cursor;
     menu.card_top = next.card_top;
-    menu.item_cursor = next.item_cursor;
+    if (lists.board) menu.item_cursor = picker::board.At(next.item_cursor);
     menu.item_top = next.item_top;
     if (result.sound) {
         MenuMouseCursorSound();

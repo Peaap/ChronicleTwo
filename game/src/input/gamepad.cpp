@@ -1,3 +1,4 @@
+#include "dungeon_lab_record.hpp"
 #include "common.h"
 
 #include <eekernel.h>
@@ -591,6 +592,7 @@ void CGamePad::UpDate() {
     // Only the retail menu threshold turns stick axes into D-pad buttons; the host fallback would let
     // movement keys select field slots.
     InputSetKeyboardStickNavigation(false);
+    if (this == &GamePad__2) dungeon_lab::tape::Pad();
     for (int port = 0; port < 2; ++port) {
         previous_pad[port] = pad[port];
         read_pad(&pad[port], port, 0);

@@ -1,0 +1,41 @@
+# Native 60 Hz, interpolation disabled, disposable profile
+# --jump town:10 --fast-load --seed 1234 --give 310 --window 960x540
+# 1210 Priscleen preview shows Scale 2 without equipment covering the stats.
+# 1810 and 1930 Synthesis shows the animated source fish, no generic attachment.
+300 triangle
+306
+420 cross
+426
+580 l1
+586
+680 down
+880
+930 cross
+936
+1040 down
+1046
+1100 cross
+1106
+1220 left
+1226
+1280 cross
+1286
+1610 r1
+1616
+1650 r1
+1656
+1690 r1
+1696
+1730 r1
+1736
+# Drag the Spectol onto the equipped Drill Wrench (no bag index).
+# Confirm at 2070. Regression: EffectDrawCheck previously wrote through slot -1 at 2071.
+# --frames 2460 must complete and the Spectol should be consumed.
+1830 mouse1
+1850 mouse1 mouse:-705,350
+1851 mouse1
+1890
+2020 left
+2026
+2070 cross
+2076

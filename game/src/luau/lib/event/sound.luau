@@ -82,10 +82,11 @@ function sound.play_voice_skipping(wave_id: s32)
 end
 
 --- Waits until a voice stream has finished opening and is ready to play.
+-- Opening and priming each reserve one authored frame, even on a cache hit.
 function sound.wait_voice_stream_ready(stream: s32)
 	local stream_open_state: s32 = 0
 	while true do
-		vm.wait(1, true)
+		vm.wait_sequence_frame(1)
 		stream_open_state = event.get_voice_stream_open_state() or stream_open_state
 		if stream_open_state == 0 then
 			break
@@ -93,7 +94,7 @@ function sound.wait_voice_stream_ready(stream: s32)
 	end
 	event.ready_voice_stream(stream)
 	while true do
-		vm.wait(2, true)
+		vm.wait_sequence_frame(2)
 		stream_open_state = event.get_voice_stream_open_state() or stream_open_state
 		if stream_open_state == 0 then
 			break
@@ -110,8 +111,8 @@ function sound.wait_voice_stream_ready_counting(stream: s32)
 		frames = 0
 		while true do
 			resume_step = 1
-			vm.wait(1, true)
-			frames += vm.step_fraction()
+			vm.wait_sequence_frame(1)
+			frames += 1
 			stream_open_state = event.get_voice_stream_open_state() or stream_open_state
 			if stream_open_state == 0 then
 				break
@@ -120,8 +121,8 @@ function sound.wait_voice_stream_ready_counting(stream: s32)
 		event.ready_voice_stream(stream)
 		while true do
 			resume_step = 2
-			vm.wait(2, true)
-			frames += vm.step_fraction()
+			vm.wait_sequence_frame(2)
+			frames += 1
 			stream_open_state = event.get_voice_stream_open_state() or stream_open_state
 			if stream_open_state == 0 then
 				break

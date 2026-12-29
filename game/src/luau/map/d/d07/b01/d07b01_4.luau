@@ -2,6 +2,7 @@
 --- Event script for the Zelmite Mine boss floor, covering the blocking rock, the boss battle setup, the defeat dialogue and the ending scene.
 
 local vm = require("@lib/vm")
+local plus = require("@lib/event/new_game_plus")
 local character = require("@lib/event/character")
 local cutscene = require("@lib/event/cutscene")
 local dungeon = require("@lib/event/dungeon")
@@ -46,7 +47,7 @@ local function start_boss_battle()
 end
 
 --- Plays the ending movie with its captions.
-local function play_ending_movie()
+local function play_ending_movie(victory: boolean?)
 	local language_code: s32 = 0
 	local block: s32 = 0
 	local at: number = 0
@@ -161,7 +162,8 @@ local function play_ending_movie()
 		event.fade_in_screen(60)
 		at = 3
 		wait.frames(90)
-		while true do
+		local offered = victory and plus.offer()
+		while not offered do
 			if wait.get_button_state(0) ~= 0 then
 				break
 			else
@@ -429,7 +431,7 @@ function script.cutscene_boss_defeated_ending()
 		resume_point = 2
 		zelmite_mine_boss.play_majin_shrink_scene()
 		resume_point = 3
-		play_ending_movie()
+		play_ending_movie(true)
 		event.set_scene_exit_flag(1)
 		return
 	end, function(received: { any })
@@ -439,7 +441,7 @@ function script.cutscene_boss_defeated_ending()
 				zelmite_mine_boss.play_majin_shrink_scene()
 				return vm.continue_with(function()
 					resume_point = 3
-					play_ending_movie()
+					play_ending_movie(true)
 					event.set_scene_exit_flag(1)
 					return
 				end)

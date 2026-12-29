@@ -1,3 +1,5 @@
+#include "platform/weapon_ids.hpp"
+#include "platform/gameplay_events.hpp"
 #include "common.h"
 
 #include <cmath>
@@ -731,6 +733,16 @@ void CDC2Mes::MakeMsg(char *text) {
 }
 
 void CDC2Mes::MakeMsg(CGameDataUsed *item) {
+    if (item && item->item_no == dc2::weapon_id::AgaSword) {
+        char description[] = "\"Aga's Sword\"\nSeven branches forged into\none blade. Three paths remain.";
+        MakeMsg(description);
+        return;
+    }
+    if (item && item->item_no == ITEM_ID_BACK_ROOM_KEY) {
+        char description[] = "\"Back Room Key\"\nOpens the cyan gate on\nthis floor.";
+        MakeMsg(description);
+        return;
+    }
     if (item != nullptr) {
         int   numbers[3] = {0, 0, 0};
         char *names[2];
@@ -1281,6 +1293,7 @@ int MenuUseItemCheckFunc(CGameDataUsed *item, CItemUseTarget *target, int apply)
                         }
 
                         weapon->Repair(amount);
+                        dc2::events::Publish({.kind = dc2::events::Kind::RepairUsed, .item = weapon->item_no, .target = MenuUsedItemNo});
                         sound = 9;
                         used++;
                     }

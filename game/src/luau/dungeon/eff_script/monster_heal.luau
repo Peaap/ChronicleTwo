@@ -1,7 +1,7 @@
 --!strict
 --- Shows the healing effect on a character.
 
-local timing = require("@lib/effect/timing")
+local vm = require("@lib/vm")
 
 local script = {}
 
@@ -21,7 +21,8 @@ function script.on_start()
 	local entry_id: s32 = 0
 	entry_id = effect.get_script_value(0) or entry_id
 	effect.set_effect_character_motion("回復", -1, 6)
-	for i = 0, 89 do
+	local elapsed = 0
+	while elapsed < 90 do
 		do
 			local out1, out2, out3 = effect.get_entry_object_position(entry_id, 0)
 			position_x = out1 or position_x
@@ -29,7 +30,8 @@ function script.on_start()
 			position_z = out3 or position_z
 		end
 		effect.set_effect_character_position(position_x, position_y, position_z)
-		timing.wait_frames(1)
+		vm.wait(nil, true)
+		elapsed += vm.step_fraction()
 	end
 end
 

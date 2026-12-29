@@ -1,4 +1,8 @@
+#include "platform/runtime_ownership.hpp"
+#include "platform/party_affinity.hpp"
+#include "object/dun/floor_snapshot.hpp"
 #include "platform/event_clock.hpp"
+#include "platform/gameplay_events.hpp"
 #include "platform/replay_timing.hpp"
 // clang-format off
 #include "platform/native_60.hpp"
@@ -654,6 +658,7 @@ void CActiveMonster::Step() {
 }
 
 void CActiveMonster::Initialize() {
+    model_assets::ForgetReservations(*this);
     int i = {};
 
     CActionChara::Initialize(nullptr);
@@ -1062,6 +1067,10 @@ int CMonsterMan::EntryRefer(int monster_id, mgCMemory *memory) {
     return true;
 }
 
+static int TrialAttack(int base) {
+    return base + base * dc2::floor::TrialTier() / 4;
+}
+
 CActiveMonster *CMonsterMan::SetActiveMonster(int refer_no, float pos[], sceVu0FVECTOR rot, int param) {
     const auto activation_scene = scene_view;
     auto      *scene = activation_scene.Get();
@@ -1155,16 +1164,16 @@ CActiveMonster *CMonsterMan::SetActiveMonster(int refer_no, float pos[], sceVu0F
     monster->next_pos[2] = 0.0f;
     monster->next_pos[3] = 1.0f;
     monster->move_speed = 0.0f;
-    monster->max_life = monster->life = tbl->life;
+    monster->max_life = monster->life = tbl->life + tbl->life * dc2::floor::TrialTier() / 2;
     monster->reward_exp = tbl->reward_exp;
     monster->reward_money = tbl->reward_money;
     monster->unk_1322 = tbl->unk_5a;
     monster->whp = tbl->whp;
-    monster->attack = tbl->attack;
+    monster->attack = TrialAttack(tbl->attack);
     monster->defense = tbl->defense;
     monster->gekirin_num = tbl->gekirin_num;
 
-    if (npc == 8) {
+    if (party::HasPassive(npc, 8)) {
         monster->gekirin_num += 2;
     }
 
@@ -1254,7 +1263,7 @@ void CMonsterMan::DrawMiniMapSymbol(CMiniMapSymbol *symbol) {
                 (monster->target_dist <= monster->clip_dist || show_all)) {
                 symbol_no = MINIMAP_SYMBOL_MONSTER;
 
-                if (monster->gate_key > 0 && battle_info->GetNowNPC() == 9) {
+                if (monster->gate_key > 0 && party::HasPassive(battle_info->GetNowNPC(), 9)) {
                     symbol_no = MINIMAP_SYMBOL_MONSTER_BLINK;
                 }
 
@@ -2056,11 +2065,11 @@ void CMonsterMan::CheckDamage() {
                 }
             }
 
-            if (monster->tbl->user_mons_id == 4 && chara_info->GetNowNPC() == 3) {
+            if (monster->tbl->user_mons_id == 4 && party::HasPassive(chara_info->GetNowNPC(), 3)) {
                 damage *= 1.2f;
             }
 
-            if (monster->tbl->user_mons_id == 9 && chara_info->GetNowNPC() == 0x13) {
+            if (monster->tbl->user_mons_id == 9 && party::HasPassive(chara_info->GetNowNPC(), 0x13)) {
                 damage *= 1.2f;
             }
 
@@ -2225,16 +2234,48 @@ void CMonsterMan::CheckDamage() {
                 damage *= 0.01f * static_cast<float>(prim->param->critical_rate);
             }
 
+            if (dc2::floor::InTrial()) {
+                switch (prim->param->kind) {
+                case DAMAGE_KIND_RIDEPOD_GUN:
+                case DAMAGE_KIND_RIDEPOD_OTHER:
+                case DAMAGE_KIND_LASER_GUN:
+                case DAMAGE_KIND_GRENADE:
+                case DAMAGE_KIND_MONICA_MAGIC:
+                case DAMAGE_KIND_MAX_GUN:
+                    dc2::floor::TrialWeaponUse(1, 0.f);
+                    break;
+                case DAMAGE_KIND_ITEM:
+                    dc2::floor::TrialWeaponUse(-1, 0.f);
+                    break;
+                }
+            }
             calcWeaponParamWhp(monster, prim);
 
             if (replay_timing::Scenario() == "combat" && replay_timing::Elapsed() >= 0) {
                 std::fprintf(stderr, "timing hit %d %d %d %d\n", replay_timing::Elapsed(),
                              i, static_cast<int>(damage), guard);
             }
+            const int life_before_hit = monster->life;
             monster->life -= static_cast<int>(damage);
 
             if (monster->life <= 0) {
                 monster->life = 0;
+            }
+            if (monster->life < life_before_hit) {
+                const auto kind = prim->param->kind;
+                const bool ranged = kind == DAMAGE_KIND_MAX_GUN || kind == DAMAGE_KIND_MONICA_MAGIC ||
+                                    kind == DAMAGE_KIND_LASER_GUN || kind == DAMAGE_KIND_GRENADE;
+                int weapon = -1, level = -1;
+                if ((melee || ranged) && chara_info->chara_type == BATTLE_CHARA_HUMAN &&
+                    chara_info->equip && prim->attacker == chara_info->chr_no) {
+                    weapon = chara_info->equip[ranged ? 1 : 0].item_no;
+                    level = chara_info->equip[ranged ? 1 : 0].data.weapon.level;
+                }
+                dc2::events::Publish({.kind = dc2::events::Kind::MonsterHpLost, .amount = static_cast<double>(life_before_hit - monster->life), .item = weapon, .monster = monster->monster_id, .level = level});
+                if (monster->life == 0) {
+                    party::Recover(DngUserData, monster->tbl && monster->tbl->boss ? 100 : 2);
+                    dc2::events::Publish({.kind = dc2::events::Kind::LethalHit, .item = weapon, .monster = monster->monster_id, .level = level});
+                }
             }
 
             if (static_cast<int>(damage) <= 0) {
@@ -2419,7 +2460,7 @@ void CMonsterMan::CheckDamage() {
                     monster->pallet[1].SetAnim(0xC8, 0xC8, 0x80, 1, 0x1E, -1);
 
                     if (monster->tbl->boss == 0) {
-                        monster->attack = 1.3f * monster->tbl->attack;
+                        monster->attack = 1.3f * TrialAttack(monster->tbl->attack);
                     }
                 }
             }
@@ -2871,9 +2912,10 @@ void CMonsterMan::ThinkHost() {
                 monster->state = ACTIVE_MONSTER_NONE;
                 monster->chara_kind = ACTION_KIND_NONE;
 
-                if (NowFloorInfoPtr != nullptr) {
-                    NowFloorInfoPtr->kill_count++;
-                }
+                const bool credited = NowFloorInfoPtr != nullptr && !dc2::floor::BackFloor();
+                if (credited) NowFloorInfoPtr->kill_count++;
+                dc2::events::Publish({.kind = dc2::events::Kind::MonsterDefeated,
+                                      .monster = monster->tbl->id, .credited = credited});
 
                 if (monster->gate_key > 0) {
                     CPullItem *item = PullItemMan.GetList(0);
@@ -2909,7 +2951,7 @@ void CMonsterMan::ThinkHost() {
                 monster->pallet[1].duration = 0;
 
                 if (monster->tbl->boss == 0) {
-                    monster->attack = monster->tbl->attack;
+                    monster->attack = TrialAttack(monster->tbl->attack);
                 }
             }
         }

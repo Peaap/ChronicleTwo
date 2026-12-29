@@ -9,6 +9,35 @@ local wait = vm.module("@lib/event/wait")
 
 local minigame = {}
 
+local finny_options = {
+	[0] = {"賞品をもらう", "攻撃力", "耐久力", "炎", "冷気"},
+	[1] = {"Keep race prize", "Power Crystal", "Protector Crystal", "Flame Crystal", "Chill Crystal"},
+	[2] = {"Garder le prix", "Cristal de force", "Cristal de protection", "Cristal de feu", "Cristal de glace"},
+	[3] = {"Preis behalten", "Kraftkristall", "Schutzkristall", "Feuerkristall", "Eiskristall"},
+	[4] = {"Tieni il premio", "Cristallo forza", "Cristallo difesa", "Cristallo fuoco", "Cristallo gelo"},
+	[5] = {"Conservar premio", "Cristal de poder", "Cristal protector", "Cristal de fuego", "Cristal de hielo"},
+}
+
+-- Resolve the offer before the ceremony. Only the host grants the selected stack.
+function minigame.finny_prize(rank: s32, item: s32, amount: s32): (s32, s32)
+	if rank ~= 0 or amount <= 0 then return item, amount end
+	local count = event.finny_crystal_count()
+	if count <= 0 then return item, amount end
+	local words = finny_options[event.get_language() or 1] or finny_options[1]
+	local options = words[1]
+	for i = 2, 5 do
+		options ..= "\n" .. words[i] .. " x" .. tostring(count)
+	end
+	event.set_message_window_mode(0, 8)
+	event.set_message_window_option(0, 0, 0)
+	event.open_message_window_2(0, options)
+	event.set_message_selection_top_line(0, 0)
+	local choice = message.ask_choice(0, -1, 8, 0, 0, 5, 0)
+	local crystals = {183, 184, 175, 176}
+	if crystals[choice] then return crystals[choice], count end
+	return item, amount
+end
+
 -- Integrate the shot's age-dependent acceleration over a simulation step.
 function minigame.sphida_gravity_delta(gravity: f32, elapsed: number, step: number): f32
 	return vm.f32(gravity * (elapsed + (step + 1.0) * 0.5) * step)
@@ -276,10 +305,10 @@ function minigame.consume_sphida_shot(sound_effect_id: s32)
 	remaining_par = vm.i32(remaining_par - 1)
 	event.set_sphida_par(remaining_par)
 	if remaining_par <= 0 then
-		event.delete_character(8)
-		event.delete_character(9)
-		event.delete_character(10)
-		event.delete_character(11)
+		-- Keep the dungeon actors alive until the retry decision.
+		if sound_effect_id == -1 or event.is_sphida_bonus_course() ~= 0 then
+			for i = 8, 11 do event.delete_character(i) end
+		end
 		event.set_sphida_playing(0)
 		if sound_effect_id ~= -1 then
 			event.play_sound_effect(sound_effect_id, 19)
@@ -620,6 +649,49 @@ function minigame.explain_scoop_prize_requirement()
 	end)
 end
 
+local retry_text = {
+	[0] = {"もう一度挑戦しますか？", "ベスト", "打数"},
+	[1] = {"Retry from the tee?", "Best", "Shots"},
+	[2] = {"Recommencer le trou ?", "Record", "Coups"},
+	[3] = {"Erneut versuchen?", "Bestwert", "Schläge"},
+	[4] = {"Vuoi riprovare?", "Record", "Colpi"},
+	[5] = {"¿Volver a intentarlo?", "Récord", "Golpes"},
+}
+
+-- Only dungeon holes use this flow. Bonus courses advance through their own scorecard.
+function minigame.dungeon_sphida_result(won: boolean)
+	local words = retry_text[event.get_language() or 1] or retry_text[1]
+	local shots, best = event.sphida_best(event.get_dungeon_stage_id() or -1, event.get_dungeon_floor() or -1, won)
+	if won then
+		if shots > 0 then
+			local result = words[3] .. "  " .. tostring(shots)
+			if best > 0 then result ..= "     " .. words[2] .. "  " .. tostring(best) end
+			event.set_message_window_mode(0, 4)
+			event.open_message_window_2(0, result)
+			message.show_and_wait(0, -1, 8, 0, 0)
+		end
+		return
+	end
+	local label = words[1]
+	if best > 0 then label ..= "\n" .. words[2] .. "  " .. tostring(best) end
+	event.set_message_window_mode(0, 5)
+	event.set_message_selection_top_line(0, 0)
+	event.open_message_window_2(0, label)
+	if message.ask_choice(0, -1, 8, 0, 0, 2, 1) == 0 and event.retry_sphida() then
+		local x, y, z = event.get_sphida_ball_position()
+		local px, py, pz = event.get_sphida_pin_position()
+		local red = event.get_sphida_ball_color() == 0
+		event.set_character_active(if red then 0 else 1, 8)
+		event.set_character_active(if red then 1 else 0, 9)
+		for i = 8, 9 do event.set_character_position(i, x or 0, y or 0, z or 0) end
+		for i = 10, 11 do event.set_character_position(i, px or 0, py or 0, pz or 0) end
+		event.set_character_position(0, x or 0, (y or 3) - 3, z or 0)
+		event.reset_sphida_power_gauge()
+	else
+		for i = 8, 11 do event.delete_character(i) end
+	end
+end
+
 --- Ends a Sphida shot by restoring the dungeon view, awarding a medal when the goal was reached and reporting when no par remains.
 function minigame.finish_sphida_round(reached_goal: s32)
 	local stage_id: s32 = 0
@@ -646,14 +718,16 @@ function minigame.finish_sphida_round(reached_goal: s32)
 	event.show_dungeon_status_bar(1, 0.1)
 	event.start_crossfade(15)
 	if reached_goal == 1 then
+		event.record_sphida_result(1)
 		stage_id = event.get_dungeon_stage_id() or stage_id
 		floor_number = event.get_dungeon_floor() or floor_number
 		floor_info_value = event.get_dungeon_floor_info(stage_id, floor_number, 4) or floor_info_value
-		if floor_info_value == 1 then
+		if floor_info_value == 1 and bit32.band(event.get_dungeon_floor_info(stage_id, floor_number, 5) or 0, 128) == 0 then
 			floor_info_value = event.get_system_sound_id() or floor_info_value
 			event.play_sound_effect(floor_info_value, 18)
 			event.set_dungeon_floor_info(stage_id, floor_number, 5, 128)
 			event.add_yarikomi_medals(1)
+			event.record_sphida_result(2)
 			do
 				local out1, out2, out3 = event.get_previous_camera_next_position()
 				position_x = out1 or position_x
@@ -681,8 +755,10 @@ function minigame.finish_sphida_round(reached_goal: s32)
 			event.reset_follow_camera(0)
 		end
 	end
+	if reached_goal == 1 then minigame.dungeon_sphida_result(true) end
 	remaining_par = event.get_sphida_par() or remaining_par
 	if reached_goal == 0 and remaining_par <= 0 then
+		event.record_sphida_result(0)
 		do
 			local out1, out2, out3 = event.get_previous_camera_next_position()
 			restore_x = out1 or restore_x
@@ -698,7 +774,7 @@ function minigame.finish_sphida_round(reached_goal: s32)
 		end
 		event.set_camera_look_at(restore_x, restore_y, restore_z)
 		event.set_message_window_mode(0, 4)
-		message.show_and_wait(0, 2003, 8, 0, 0)
+		minigame.dungeon_sphida_result(false)
 		event.reset_follow_camera(0)
 	end
 	event.finish_event()
@@ -1658,5 +1734,28 @@ function minigame.toggle_sphida_ball_color()
 	end
 	event.set_sphida_ball_color(ball_color)
 end
+
+-- Only committed dungeon swings reach this arc. The course still owns all
+-- shot accounting, pin effects, prizes and medals.
+function minigame.guide_sphida_ball(x: f32, y: f32, z: f32, px: f32, py: f32, pz: f32)
+	if event.get_sphida_ball_color() == event.get_sphida_pin_color() then
+		minigame.toggle_sphida_ball_color()
+	end
+	local elapsed = 0.0
+	local step = vm.step_fraction()
+	while elapsed < 24 do
+		elapsed = math.min(24, elapsed + step)
+		local t = elapsed / 24
+		local bx = x + (px - x) * t
+		local by = y + (py - y) * t + 320 * t * (1 - t)
+		local bz = z + (pz - z) * t
+		event.set_character_position(8, bx, by, bz)
+		event.set_character_position(9, bx, by, bz)
+		event.set_sphida_ball_position(bx, by, bz)
+		event.set_camera_look_at(bx, by, bz)
+		vm.wait(15, true)
+	end
+end
+
 
 return minigame

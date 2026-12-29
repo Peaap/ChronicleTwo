@@ -1018,254 +1018,6 @@ local function use_star_key_door()
 	event.finish_event()
 end
 
---- Plays a door opening either by launching the door away with a shaking camera and sound or by a white wind effect.
-local function play_door_opening(use_wind: s32)
-	local map_part: s32 = 0
-	local door_x: f32 = 0
-	local door_y: f32 = 0
-	local door_z: f32 = 0
-	local target_x: f32 = 0
-	local target_y: f32 = 0
-	local target_z: f32 = 0
-	local camera_angle: f32 = 0
-	local frame: s32 = 0
-	local door_sound_bank: s32 = 0
-	local wind_sound_bank: s32 = 0
-	local name_comparison: s32 = 0
-	map_part = event.get_triggered_event_data_2(9) or map_part
-	event.attach_object_handle_to_map_part_2(0, map_part)
-	do
-		local out1, out2, out3 = event.get_object_handle_position(0)
-		door_x = out1 or door_x
-		door_y = out2 or door_y
-		door_z = out3 or door_z
-	end
-	event.open_minimap_door(door_x, door_y, door_z)
-	event.call_command(1035, 8, target_x, target_y, target_z, camera_angle) -- retail: the handler rejects 5 arguments
-	camera_angle = vm.bits_float(event.get_triggered_event_data_2(11)) or camera_angle
-	camera_angle = vm.f32(camera_angle - vm.f32(3.1415927))
-	camera_angle = event.wrap_angle(camera_angle) or camera_angle
-	frame = 0
-	if use_wind == 0 then
-		event.start_background_file_loads_1("snd2/sp/sp_026.sound.json")
-		while frame < 30 do
-			event.set_follow_camera_target(target_x, target_y + 40.0, target_z)
-			event.set_camera_control_range(18.0, 10.0, 200.0, 220.0)
-			event.swing_camera_control_to_angle(camera_angle)
-			event.move_camera_control_with_pad(0)
-			event.step_camera_control()
-			frame = frame + vm.step_fraction()
-			vm.wait(1, true)
-		end
-		wait.background_load()
-		door_sound_bank = event.load_sound_effect_file_3(8, "snd2/sp/sp_026.sound.json") or door_sound_bank
-		event.play_sound_effect(door_sound_bank, 0)
-		event.attach_object_handle_to_map_part_3(0, map_part, "d05d05_3-m0")
-		event.set_object_handle_visible(0, 1)
-		event.set_function_point_enabled(map_part, "eff_d05ef-0", 0)
-		wait.for_frame_count(10)
-		event.clear_camera_sequence()
-		event.set_map_piece_character_motion(map_part, "d05d05_2-m0", "飛ぶ")
-		event.shake_camera_sequence(0.0, 0.2, 0.0, 80)
-		wait.for_frame_count(20)
-		event.play_sound_effect(door_sound_bank, 1)
-		wait.for_frame_count(60)
-		event.set_camera_control_range(18.0, 10.0, 100.0, 160.0)
-		event.set_function_point_enabled(map_part, "door01", 0)
-		event.attach_object_handle_to_map_part_3(0, map_part, "d05d05_2-m0")
-		event.set_object_handle_visible(0, 0)
-		event.attach_object_handle_to_map_part_3(0, map_part, "d05da05b-a")
-		event.set_object_handle_visible(0, 0)
-		event.attach_object_handle_to_map_part_3(0, map_part, "d05dv05-c")
-		event.set_object_handle_visible(0, 0)
-	else
-		event.start_background_file_loads_2("event/dng_inout/whitewind.gltf", "snd2/sp/sp_027.sound.json")
-		while frame < 30 do
-			event.set_follow_camera_target(target_x, target_y + 40.0, target_z)
-			event.set_camera_control_range(18.0, 10.0, 200.0, 220.0)
-			event.swing_camera_control_to_angle(camera_angle)
-			event.move_camera_control_with_pad(0)
-			event.step_camera_control()
-			frame = frame + vm.step_fraction()
-			vm.wait(6, true)
-		end
-		wind_sound_bank = event.load_sound_effect_file_3(8, "snd2/sp/sp_027.sound.json") or wind_sound_bank
-		event.play_sound_effect(wind_sound_bank, 0)
-		event.load_character(5, "event/dng_inout/whitewind.gltf", "info", 12)
-		event.set_character_active(1, 12)
-		event.set_character_position(12, target_x, target_y + 10.0, target_z)
-		event.set_character_rotation(12, 0.0, camera_angle, 0.0)
-		event.set_character_scale(12, 2.4, 2.4, 2.4)
-		event.set_character_motion(12, "ホワイトウィンド", 6)
-		event.set_function_point_enabled(map_part, "door01", 0)
-		wait.for_frame_count(60)
-		name_comparison = event.compare_map_parts_part_name(map_part, "door04") or name_comparison
-		if name_comparison == 0 then
-			mount_gundor.show_door_opened_parts(map_part, 0)
-		end
-		name_comparison = event.compare_map_parts_part_name(map_part, "door05") or name_comparison
-		if name_comparison == 0 then
-			mount_gundor.show_door_opened_parts(map_part, 0)
-		end
-		name_comparison = event.compare_map_parts_part_name(map_part, "door06") or name_comparison
-		if name_comparison == 0 then
-			mount_gundor.show_door_opened_parts(map_part, 0)
-		end
-		name_comparison = event.compare_map_parts_part_name(map_part, "door07") or name_comparison
-		if name_comparison == 0 then
-			mount_gundor.show_door_opened_parts(map_part, 0)
-		end
-		name_comparison = event.compare_map_parts_part_name(map_part, "door12") or name_comparison
-		if name_comparison == 0 then
-			mount_gundor.show_door_opened_parts(map_part, 1)
-		end
-		name_comparison = event.compare_map_parts_part_name(map_part, "door13") or name_comparison
-		if name_comparison == 0 then
-			mount_gundor.show_door_opened_parts(map_part, 1)
-		end
-		name_comparison = event.compare_map_parts_part_name(map_part, "door14") or name_comparison
-		if name_comparison == 0 then
-			mount_gundor.show_door_opened_parts(map_part, 1)
-		end
-		name_comparison = event.compare_map_parts_part_name(map_part, "door15") or name_comparison
-		if name_comparison == 0 then
-			mount_gundor.show_door_opened_parts(map_part, 1)
-		end
-		name_comparison = event.compare_map_parts_part_name(map_part, "door20") or name_comparison
-		if name_comparison == 0 then
-			mount_gundor.show_door_opened_parts(map_part, 2)
-		end
-		name_comparison = event.compare_map_parts_part_name(map_part, "door21") or name_comparison
-		if name_comparison == 0 then
-			mount_gundor.show_door_opened_parts(map_part, 2)
-		end
-		name_comparison = event.compare_map_parts_part_name(map_part, "door22") or name_comparison
-		if name_comparison == 0 then
-			mount_gundor.show_door_opened_parts(map_part, 2)
-		end
-		name_comparison = event.compare_map_parts_part_name(map_part, "door23") or name_comparison
-		if name_comparison == 0 then
-			mount_gundor.show_door_opened_parts(map_part, 2)
-		end
-		name_comparison = event.compare_map_parts_part_name(map_part, "door32") or name_comparison
-		if name_comparison == 0 then
-			mount_gundor.show_door_opened_parts(map_part, 3)
-		end
-		name_comparison = event.compare_map_parts_part_name(map_part, "door33") or name_comparison
-		if name_comparison == 0 then
-			mount_gundor.show_door_opened_parts(map_part, 3)
-		end
-		name_comparison = event.compare_map_parts_part_name(map_part, "door34") or name_comparison
-		if name_comparison == 0 then
-			mount_gundor.show_door_opened_parts(map_part, 3)
-		end
-		name_comparison = event.compare_map_parts_part_name(map_part, "door35") or name_comparison
-		if name_comparison == 0 then
-			mount_gundor.show_door_opened_parts(map_part, 3)
-		end
-		name_comparison = event.compare_map_parts_part_name(map_part, "door40") or name_comparison
-		if name_comparison == 0 then
-			mount_gundor.show_door_opened_parts(map_part, 4)
-		end
-		name_comparison = event.compare_map_parts_part_name(map_part, "door41") or name_comparison
-		if name_comparison == 0 then
-			mount_gundor.show_door_opened_parts(map_part, 4)
-		end
-		name_comparison = event.compare_map_parts_part_name(map_part, "door42") or name_comparison
-		if name_comparison == 0 then
-			mount_gundor.show_door_opened_parts(map_part, 4)
-		end
-		name_comparison = event.compare_map_parts_part_name(map_part, "door43") or name_comparison
-		if name_comparison == 0 then
-			mount_gundor.show_door_opened_parts(map_part, 4)
-		end
-		name_comparison = event.compare_map_parts_part_name(map_part, "door48") or name_comparison
-		if name_comparison == 0 then
-			mount_gundor.show_door_opened_parts(map_part, 5)
-		end
-		name_comparison = event.compare_map_parts_part_name(map_part, "door49") or name_comparison
-		if name_comparison == 0 then
-			mount_gundor.show_door_opened_parts(map_part, 5)
-		end
-		name_comparison = event.compare_map_parts_part_name(map_part, "door50") or name_comparison
-		if name_comparison == 0 then
-			mount_gundor.show_door_opened_parts(map_part, 5)
-		end
-		name_comparison = event.compare_map_parts_part_name(map_part, "door51") or name_comparison
-		if name_comparison == 0 then
-			mount_gundor.show_door_opened_parts(map_part, 5)
-		end
-		name_comparison = event.compare_map_parts_part_name(map_part, "door68") or name_comparison
-		if name_comparison == 0 then
-			mount_gundor.show_door_opened_parts(map_part, 6)
-		end
-		name_comparison = event.compare_map_parts_part_name(map_part, "door69") or name_comparison
-		if name_comparison == 0 then
-			mount_gundor.show_door_opened_parts(map_part, 6)
-		end
-		name_comparison = event.compare_map_parts_part_name(map_part, "door70") or name_comparison
-		if name_comparison == 0 then
-			mount_gundor.show_door_opened_parts(map_part, 6)
-		end
-		name_comparison = event.compare_map_parts_part_name(map_part, "door71") or name_comparison
-		if name_comparison == 0 then
-			mount_gundor.show_door_opened_parts(map_part, 6)
-		end
-		name_comparison = event.compare_map_parts_part_name(map_part, "door76") or name_comparison
-		if name_comparison == 0 then
-			mount_gundor.show_door_opened_parts(map_part, 7)
-		end
-		name_comparison = event.compare_map_parts_part_name(map_part, "door77") or name_comparison
-		if name_comparison == 0 then
-			mount_gundor.show_door_opened_parts(map_part, 7)
-		end
-		name_comparison = event.compare_map_parts_part_name(map_part, "door78") or name_comparison
-		if name_comparison == 0 then
-			mount_gundor.show_door_opened_parts(map_part, 7)
-		end
-		name_comparison = event.compare_map_parts_part_name(map_part, "door79") or name_comparison
-		if name_comparison == 0 then
-			mount_gundor.show_door_opened_parts(map_part, 7)
-		end
-		name_comparison = event.compare_map_parts_part_name(map_part, "door84") or name_comparison
-		if name_comparison == 0 then
-			mount_gundor.show_door_opened_parts(map_part, 8)
-		end
-		name_comparison = event.compare_map_parts_part_name(map_part, "door85") or name_comparison
-		if name_comparison == 0 then
-			mount_gundor.show_door_opened_parts(map_part, 8)
-		end
-		name_comparison = event.compare_map_parts_part_name(map_part, "door86") or name_comparison
-		if name_comparison == 0 then
-			mount_gundor.show_door_opened_parts(map_part, 8)
-		end
-		name_comparison = event.compare_map_parts_part_name(map_part, "door87") or name_comparison
-		if name_comparison == 0 then
-			mount_gundor.show_door_opened_parts(map_part, 8)
-		end
-		name_comparison = event.compare_map_parts_part_name(map_part, "door96") or name_comparison
-		if name_comparison == 0 then
-			mount_gundor.show_door_opened_parts(map_part, 9)
-		end
-		name_comparison = event.compare_map_parts_part_name(map_part, "door97") or name_comparison
-		if name_comparison == 0 then
-			mount_gundor.show_door_opened_parts(map_part, 9)
-		end
-		name_comparison = event.compare_map_parts_part_name(map_part, "door98") or name_comparison
-		if name_comparison == 0 then
-			mount_gundor.show_door_opened_parts(map_part, 9)
-		end
-		name_comparison = event.compare_map_parts_part_name(map_part, "door99") or name_comparison
-		if name_comparison == 0 then
-			mount_gundor.show_door_opened_parts(map_part, 9)
-		end
-		event.set_camera_control_range(18.0, 10.0, 100.0, 160.0)
-		event.delete_character(12)
-		event.start_crossfade(30)
-	end
-	event.reset_follow_camera(0)
-end
-
 --- Plays the victory sequence when every monster is defeated, records the clear time and medal reward, announces broken seals and offers the Sphida courses.
 local function finish_floor_clear()
 	local playable_character: s32 = 0
@@ -1808,7 +1560,7 @@ function script.unlock_gundor_door()
 		event.open_message_window_2(0, "ドニー「よっと！」")
 		message.show_and_wait(0, -1, 5, 0, 0)
 		event.show_dungeon_status_bar(0, 0.16666667)
-		play_door_opening(scene_kind)
+		mount_gundor.play_door_opening(scene_kind)
 		event.show_dungeon_status_bar(1, 0.16666667)
 		wait.for_frame_count(6)
 		event.set_dungeon_pause_flags(1, 0)
@@ -1838,7 +1590,7 @@ function script.unlock_gundor_door()
 		vm.wait(8)
 		item = vmhost.used_item() or item
 		if item == key_item then
-			play_door_opening(scene_kind)
+			mount_gundor.play_door_opening(scene_kind)
 		elseif item <= 0 then
 		else
 			character.shake_head()
@@ -2714,7 +2466,8 @@ function script.sphida_shot()
 			event.play_sound_effect(sound_bank, 1)
 		end
 	end
-	if level == 4 then
+	local guided = event.guaranteed_sphida_shot()
+	if level == 4 and not guided then
 		wait.for_frame_count(50)
 		minigame.consume_sphida_shot(sound_bank)
 		event.set_sphida_ball_position(start_x, start_y, start_z)
@@ -2779,7 +2532,12 @@ function script.sphida_shot()
 	local flight_step = vm.step_fraction()
 	local water_effect_cooldown = 0.0
 	local flight_camera_speed = minigame.sphida_camera_speed(8.0, flight_step)
-	while true do
+	if guided then
+		minigame.guide_sphida_ball(ball_x, ball_y, ball_z, pin_x, pin_y, pin_z)
+		ball_x, ball_y, ball_z = pin_x, pin_y, pin_z
+		is_cup_in = 1
+	end
+	while not guided do
 		water_effect_cooldown = math.max(0.0, water_effect_cooldown - flight_step)
 		if ball_y >= 180.0 then
 			velocity_x = vm.f32(velocity_x * (vm.f32(0.999) ^ flight_step))

@@ -1,3 +1,4 @@
+#include "dungeon_lab.hpp"
 #include "test_hooks.hpp"
 
 #include <algorithm>
@@ -53,7 +54,12 @@
 #include "render/shadow_mesh.hpp"
 #include "runscript.hpp"
 #include "savedata.hpp"
+#include "campaign_save.hpp"
+#include "save_slots.hpp"
+#include "menuaqua.hpp"
+#include "fishing.hpp"
 #include "sphida.hpp"
+#include "object/dun/spheda_attempt.hpp"
 #include "title.hpp"
 #include "userdata.hpp"
 
@@ -2005,6 +2011,27 @@ bool GameSetGive(std::string_view text) { return GameParseGive(text, gifts); }
 
 bool GameHasJump() { return target.has_value(); }
 
+// Only a disposable replay may bypass the race desk or the bonus save browser.
+bool GameRacePickerReplay() {
+    return GameHasJump() && replay_timing::Scenario() == "picker-race" &&
+           std::filesystem::is_regular_file(PathsSaveRoot() / "picker.fixture");
+}
+
+bool GamePreparePickerReplay() {
+    if (!GameHasJump() || (replay_timing::Scenario() != "picker-tank" && replay_timing::Scenario() != "picker-race") ||
+        !std::filesystem::is_regular_file(PathsSaveRoot() / "picker.fixture")) return false;
+    auto *user = GetUserDataMan();
+    user->GetItem(ITEM_ID_AQUARIUM, 1);
+    auto *fish = user->aquarium.GetAquariumFishTop(AQUARIUM_TANK_FIRST);
+    fish[0].CopyDataFish(FISH_ITEM_BOUBOU);
+    fish[3].CopyDataFish(FISH_ITEM_MAADANGARAYAN);
+    if (GameRacePickerReplay()) {
+        static CSubGameData replayData;
+        PortSubGameSaveData = &replayData;
+    }
+    return true;
+}
+
 bool GameDebugEnabled() { return ConfigGet().debug_mode || GameHasJump(); }
 
 void GameSetFastLoad(bool fast) { fast_load = fast; }
@@ -2023,7 +2050,11 @@ void GameSetSeed(std::optional<std::uint32_t> value) { seed = value; }
 
 std::optional<std::uint32_t> GameSeed() { return seed; }
 
-void GameSetPerfSeconds(int seconds) { perf.seconds = seconds; }
+static PerfClock::time_point load_probe_start;
+void GameSetPerfSeconds(int seconds) {
+    perf.seconds = seconds;
+    if (seconds > 0 && std::getenv("DC2_LOAD_PROBE")) load_probe_start = PerfClock::now();
+}
 
 bool GamePerfEnabled() { return perf.seconds > 0; }
 
@@ -2076,6 +2107,11 @@ void GamePerfStep(int mode) {
                         StressInvalid("initial fixed-view capture failed");
                     }
                 }
+            }
+            if (load_probe_start != PerfClock::time_point{}) {
+                const auto elapsed = std::chrono::duration_cast<std::chrono::microseconds>(now - load_probe_start);
+                CT_LOG_INFO(Main, "load-probe: control_us={}", elapsed.count());
+                load_probe_start = {};
             }
             perf.ready = now;
             if (stress.enabled) {
@@ -2207,6 +2243,19 @@ static void StepSphedaReplay() {
     static bool at_tee = false;
     if (!at_tee && PortDungeonFieldControl() && MainChara__2 != nullptr) {
         at_tee = true;
+        const auto scenario = replay_timing::Scenario();
+        if (scenario == "spheda-retry" || scenario == "spheda-best" || scenario == "spheda-repeat") {
+            // Stage a one-shot dungeon challenge on the deterministic test lane.
+            sphida->omake_mode = 0;
+            sphida->par_count = 1;
+            dc2::sphida::current_tee.Capture(*sphida);
+            if (scenario == "spheda-repeat" && DngSaveDataDungeon) {
+                if (auto *floor = DngSaveDataDungeon->GetFloorInfoPtr(0, 0)) {
+                    floor->spheda_clear = 1;
+                    floor->flag |= 128;
+                }
+            }
+        }
         MainChara__2->SetPosition(sphida->ball_pos[0], sphida->ball_pos[1] - 3.0f, sphida->ball_pos[2]);
         std::fprintf(stderr, "timing spheda-tee %d %.6f %.6f %.6f\n", replay_timing::Elapsed(),
                      sphida->pin_pos[0], sphida->pin_pos[1], sphida->pin_pos[2]);
@@ -2231,11 +2280,124 @@ static void StepSphedaReplay() {
     }
 }
 
+// Deterministic overlaps on a normally populated floor. Leave AI, controller,
+// collision resolution and HP changes to the game. The last two contacts are
+// one field apart, immediately before and on the 500 ms recovery boundary.
+static void StepRecoveryReplay() {
+    const auto scenario = replay_timing::Scenario();
+    if (!MainChara__2 || !ActiveMonster) return;
+    if (scenario == "combat" && replay_timing::Elapsed() >= 0) {
+        std::fprintf(stderr, "timing recovery %d %d %.1f %.1f\n", replay_timing::Elapsed(),
+                     GetBattleCharaInfo()->GetNowHp_i(), MainChara__2->post_hit_fields, MainChara__2->damage_time);
+    }
+    const bool defense = scenario == "defense" || scenario == "defense-monica" || scenario == "defense-late";
+    if (!defense && scenario != "post-hit") return;
+    if (PortDungeonFieldControl()) replay_timing::Ready();
+    const int field = replay_timing::Elapsed();
+    if (field < 0 || field > (defense ? 240 : 75)) return;
+    static DAMAGE_PARAM attack{};
+    if (field == 0) {
+        int count = 0;
+        for (int i = 0; i < MONSTER_ACTIVE_MAX; ++i) {
+            auto *enemy = ActiveMonster->GetActiveMonster(i);
+            if (enemy && enemy->state == ACTIVE_MONSTER_LIVE) ++count;
+        }
+        std::fprintf(stderr, "timing post-hit monsters %d\n", count);
+        attack.shape = DAMAGE_SHAPE_POINT;
+        attack.hit_count = 1;
+        attack.stun_time = 1;
+        attack.hit_flags = defense ? DAMAGE_HIT_KNOCKDOWN : DAMAGE_HIT_NO_STAGGER;
+    }
+    int contacts = field == 10 ? 2 : (field == 39 || field == 40 ? 1 : 0);
+    if (defense) {
+        // Enter the real script at backflip and charge release with no buttons held.
+        if (field == 10) MainChara__2->prog = 1300;
+        if (field == 140) MainChara__2->prog = 1201;
+        contacts = field == (scenario == "defense-late" ? 16 : 12) || field == 154 || field == 155;
+        std::fprintf(stderr, "timing defense %d prog %d immune %.1f hp %d blow %.1f reaction %d actor %d\n",
+                     field, int(MainChara__2->prog), MainChara__2->muteki_time,
+                     GetBattleCharaInfo()->GetNowHp_i(), float(MainChara__2->blow_time), int(MainChara__2->damage_req),
+                     int(GetBattleCharaInfo()->chr_no));
+    }
+    for (int i = 0; i < contacts; ++i) {
+        auto *prim = ColPrimMan.GetPrim();
+        if (!prim) break;
+        prim->Initialize();
+        prim->param = &attack;
+        prim->target = DAMAGE_TARGET_PLAYER;
+        prim->damage = 1;
+        prim->status = 0;
+        prim->life = 25;
+        prim->coord_type = COLPRIM_COORD_VECTOR;
+        float position[4]{};
+        MainChara__2->GetPosition(position);
+        position[0] += 10.0f;
+        prim->SetCoord(position, 100.0f);
+        prim->active = true;
+    }
+    std::fprintf(stderr, "timing post-hit %d hp %d remaining %.1f contacts", field,
+                 GetBattleCharaInfo()->GetNowHp_i(), MainChara__2->post_hit_fields);
+    for (const auto &prim : ColPrimMan.prim) {
+        if (prim.active && prim.param == &attack)
+            std::fprintf(stderr, " %d/%d", prim.hit_num, int(prim.hit_characters.test(0)));
+    }
+    std::fprintf(stderr, "\n");
+}
+
+// The driver opts in with both a named replay and a marker in a disposable save root.
+static bool FinnyReplay() {
+    const auto name = replay_timing::Scenario();
+    if (name != "finny-prize" && name != "finny-full" && name != "finny-first" && name != "finny-master") return false;
+    if (!target || target->mode != JumpMode::Town || target->map != 95) return false;
+    static const bool enabled = std::filesystem::is_regular_file(PathsSaveRoot() / "finny.fixture");
+    return enabled;
+}
+
+static void StepFinnyPrize() {
+    auto &user = GetSaveData()->user_data;
+    static bool saved = false;
+    static int last = -1;
+    const int overflow = CheckItemOver();
+    if (last != overflow) {
+        last = overflow;
+        std::fprintf(stderr, "finny overflow=%d tick=%d\n", overflow, replay_timing::Elapsed());
+    }
+    if (saved || overflow || !GyoraceFish || replay_timing::Elapsed() < 2450) return;
+    const int flag = SAVE_SHORT_FLAG_FISH_WINS_CLASS0 + GetGyoRaceClass();
+    for (int id : {183, 184, 175, 176, 61, 225, 391}) {
+        const int count = user.GetNumSameItem(id);
+        if (count <= 0) continue;
+        saved = true;
+        FISH_PRIZE_INFO next{};
+        GetFishPrize(GetGyoRaceClass(), 0, &next);
+        std::fprintf(stderr, "finny next=%d quantity=%d\n", next.item_no, next.num);
+        int row = 0;
+        if (!campaign::Save(row, true, LOOP_EDIT)) {
+            std::fprintf(stderr, "finny save failed\n");
+            return;
+        }
+        // Clear the live reward before loading, then load again to detect additive restores.
+        const int before = user.GetNumSameItem(268);
+        for (auto &slot : user.used_data) if (slot.item_no == id) slot = {};
+        GetSaveData()->SetShortFlag(flag, 0);
+        campaign::Destination destination{};
+        for (int pass = 1; pass <= 2; ++pass) {
+            if (!campaign::Load(row, destination)) return;
+            std::fprintf(stderr, "finny load=%d item=%d count=%d restored=%d wins=%d overflow=%d bread=%d/%d\n",
+                         pass, id, count, user.GetNumSameItem(id), GetSaveData()->GetShortFlag(flag),
+                         CheckItemOver(), user.GetNumSameItem(268), before);
+        }
+        return;
+    }
+}
+
 void GameDebugFrame(int mode) {
+    if (mode == LOOP_EDIT && FinnyReplay()) StepFinnyPrize();
     if (mode != LOOP_DUNGEON) {
         return;
     }
     StepSphedaReplay();
+    StepRecoveryReplay();
     if (invincible && MainChara__2 != nullptr) {
         // Keeps the hit check's invulnerability window open, so no hit lands or knocks the character back.
         MainChara__2->muteki_time = std::max(MainChara__2->muteki_time, 2.0f);
@@ -2294,6 +2456,15 @@ void GamePrepareJump(int &mode, INIT_LOOP_ARG &arg) {
                 BadTarget();
             }
             LoadGameConfig(town_config);
+            if (replay_timing::Scenario() == "train-blackstone" || replay_timing::Scenario() == "train-ixion") {
+                auto *save = GetSaveData();
+                const bool ixion = replay_timing::Scenario() == "train-ixion";
+                save->game_progress = ixion ? 8 : 5;
+                for (int flag : {54, 100, 102, 103, 204, 207, 208, 300, 302}) save->SetBitFlag(flag, 1);
+                save->SetShortFlag(0, 3);
+                save->SetShortFlag(1, 2);
+                save->area_no = 1;
+            }
             if (const char *value = std::getenv("DC2_RTGI_REPLAY_HOUR")) {
                 int hour = 0;
                 if (Number(value, hour, 23)) {
@@ -2303,6 +2474,11 @@ void GamePrepareJump(int &mode, INIT_LOOP_ARG &arg) {
             mode = LOOP_EDIT;
             arg.map_no = jump.map;
             arg.event_no = replay_timing::Scenario() == "fish-race" && jump.map == 96 ? 500 : 100;
+            if (jump.map == 95 && FinnyReplay()) {
+                arg.event_no = 502;
+                SetGyoRaceClass(replay_timing::Scenario() == "finny-master" ? 3 : 0);
+                SetGyoRaceNo(2);
+            }
             break;
         case JumpMode::Georama: {
             char georama_config[] = "dbg/geo.cfg.json";
@@ -2321,6 +2497,39 @@ void GamePrepareJump(int &mode, INIT_LOOP_ARG &arg) {
             }
             LoadGameConfig((replay_timing::Scenario() == "combat" || replay_timing::Scenario() == "weapon-combat") && jump.map == 3
                                ? timing_combat_config : dungeon_config);
+            if (replay_timing::Scenario() == "combat" && jump.map == 3) {
+                if (const char *choice = std::getenv("DC2_TEST_WEAPON")) {
+                    const int id = std::atoi(choice);
+                    const auto *common = GetCommonItemData(id);
+                    if (!common || !GetWeaponInfoData(id) || (id > 110 && id < ITEM_EXTENSION_FIRST)) BadTarget();
+                    auto &user = GetSaveData()->user_data;
+                    const auto who = common->type == ITEM_DATA_MONICA_MELEE || common->type == ITEM_DATA_MONICA_MAGIC ? USER_CHARA_MONICA : USER_CHARA_MAX;
+                    if (who == USER_CHARA_MONICA) {
+                        user.JoinPartyMember(who);
+                        user.EnableCharaChange(who);
+                    }
+                    user.SetActiveChrNo(who);
+                    const int slot = common->type == ITEM_DATA_MAX_GUN || common->type == ITEM_DATA_MONICA_MAGIC ? CHARA_EQUIP_SUB : CHARA_EQUIP_MELEE;
+                    auto *human = user.GetCharaDataPtr(who);
+                    human->hp.now = human->hp.max = 300;
+                    if (!human->equip[slot].CopyDataWeapon(id)) BadTarget();
+                }
+                // Isolate the branch effects on a real swing with identical raw stats.
+                if (const char *choice = std::getenv("DC2_TEST_MELEE")) {
+                    const std::string_view name(choice);
+                    const int id = name == "wrench" ? 4 : name == "hammer" ? 6 : 0;
+                    auto &user = GetSaveData()->user_data;
+                    user.SetActiveChrNo(USER_CHARA_MAX);
+                    auto &item = user.GetCharaDataPtr(USER_CHARA_MAX)->equip[CHARA_EQUIP_MELEE];
+                    if (!id || !item.CopyDataWeapon(id)) BadTarget();
+                }
+            }
+            if (replay_timing::Scenario() == "defense-monica" || replay_timing::Scenario() == "charge-monica") {
+                auto &user = GetSaveData()->user_data;
+                user.JoinPartyMember(USER_CHARA_MONICA);
+                user.EnableCharaChange(USER_CHARA_MONICA);
+                user.SetActiveChrNo(USER_CHARA_MONICA);
+            }
             if (replay_timing::Scenario() == "weapon-combat") {
                 auto &user = GetSaveData()->user_data;
                 constexpr int battle_wrench = 1;
@@ -2336,6 +2545,25 @@ void GamePrepareJump(int &mode, INIT_LOOP_ARG &arg) {
                 std::ranges::fill(weapon.data.weapon.attribute, 100);
                 auto &max = *user.GetCharaDataPtr(USER_CHARA_MAX);
                 max.hp.now = max.hp.max = 300;
+            }
+            if (replay_timing::Scenario().starts_with("revisit-spheda") && jump.map == 0 && jump.floor == 3) {
+                auto *save = GetSaveData();
+                save->SetBitFlag(100, 1);
+                save->SetBitFlag(102, 1);
+                save->SetBitFlag(SAVE_FLAG_SPHEDA_UNLOCKED, 1);
+                auto *max = save->user_data.GetCharaDataPtr(USER_CHARA_MAX);
+                if (!max || !max->equip[CHARA_EQUIP_MELEE].CopyDataWeapon(9)) BadTarget();
+                if (auto *floor = save->save_dungeon.GetFloorInfoPtr(0, 3)) {
+                    floor->flag |= DNG_FLOOR_FLAG_OPEN | DNG_FLOOR_FLAG_CLEAR;
+                    if (replay_timing::Scenario() == "revisit-spheda-complete")
+                        floor->flag |= DNG_FLOOR_FLAG_SPHEDA_CLEAR;
+                }
+            }
+            if (replay_timing::Scenario() == "back-floor" && jump.map == 0) {
+                // Start after the Channel introduction and receiver call. They
+                // otherwise route the disposable jump into a story scene.
+                GetSaveData()->SetBitFlag(100, 1);
+                GetSaveData()->SetBitFlag(102, 1);
             }
             if (replay_timing::Scenario() == "opening" && jump.map == 0 && jump.floor == 1) {
                 GetSaveData()->SetBitFlag(100, 0);
@@ -2358,8 +2586,18 @@ void GamePrepareJump(int &mode, INIT_LOOP_ARG &arg) {
                 CT_LOG_INFO(Main, "perf stress prerequisite: fresh_debug_save=1 flag=102 value=1 persistent_write=0");
             }
             mode = LOOP_DUNGEON;
+            dungeon_lab::Start(jump.map);
             arg.map_no = jump.map;
             arg.floor_no = jump.floor;
+            if (dungeon_lab::active) {
+                arg.floor_no = dungeon_lab::floors[jump.map];
+                GameSetSeed(1234u);
+                GetSaveData()->SetBitFlag(102, 1);
+                auto &user = GetSaveData()->user_data;
+                user.JoinPartyMember(USER_CHARA_MONICA);
+                user.EnableCharaChange(USER_CHARA_MONICA);
+                arg.event_no = kDungeonFloorLoadEvent;
+            }
             if (skip_events) {
                 arg.event_no = kDungeonFloorLoadEvent;
             }
@@ -2404,9 +2642,40 @@ void GameGiveOnArrival(int mode) {
     }
     auto &user = GetSaveData()->user_data;
     if (mode == LOOP_EDIT && target && target->mode == JumpMode::Town && target->map == 10 &&
-        replay_timing::Scenario() == "fishing-bite") {
+        (replay_timing::Scenario() == "fishing-bite" || replay_timing::Scenario() == "fishing-auto")) {
         // Equip known bait in the disposable replay inventory. Casting and hooking still use game input.
-        user.GetActiveEsa(ITEM_ID_FISHING_ROD)->CopyDataItem(ITEM_ID_HEART_THROB_CHERRY);
+        auto *bait = user.GetActiveEsa(ITEM_ID_FISHING_ROD);
+        bait->CopyDataItem(ITEM_ID_HEART_THROB_CHERRY);
+        if (replay_timing::Scenario() == "fishing-auto") {
+            // Mirror menu equipment: one on the rod, one spare and a different bait in the bag.
+            user.GetItem(ITEM_ID_HEART_THROB_CHERRY, 1);
+            user.GetItem(ITEM_ID_MELLOW_BANANA, 1);
+        }
+    }
+    if (mode == LOOP_EDIT && target && target->map == 95 && FinnyReplay()) {
+        static bool started = false;
+        if (started) return;
+        started = true;
+        for (auto &slot : user.used_data) slot = {};
+        if (replay_timing::Scenario() == "finny-full") {
+            const int capacity = GetNowBagMax(ITEM_BOARD_MAIN);
+            // Two single breads can be combined to free one place without discarding a prize.
+            for (int i = 0; i < capacity; ++i) {
+                if (i == capacity - 6 || i == capacity - 12) user.used_data[i].CopyDataItem(268);
+                else user.used_data[i].CopyDataWeapon(11);
+            }
+        }
+        auto &fish = user.aquarium.GetAquariumFishTop(AQUARIUM_TANK_FIRST)[0];
+        fish.CopyDataFish(FISH_ITEM_BOUBOU);
+        GyoraceFish = &fish;
+        const int race = GetGyoRaceClass();
+        GetSaveData()->SetShortFlag(SAVE_SHORT_FLAG_FISH_WINS_CLASS0 + race,
+                                    race == 3 ? 2 : replay_timing::Scenario() == "finny-first" ? 0 : 1);
+        LoadFishPrize(0);
+        SetGyoRaceNo(2);
+        SetGyoRaceRanking(0);
+        SetGyoRaceNo(0);
+        replay_timing::Ready();
     }
     for (int item : gifts) {
         RequireKnownItem(item);

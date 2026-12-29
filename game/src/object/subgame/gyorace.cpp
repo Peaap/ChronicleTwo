@@ -1,3 +1,4 @@
+#include "platform/aquarium_balance.hpp"
 #include "common.h"
 #include "mw_runtime.h"
 
@@ -630,7 +631,8 @@ int sgInitGyoRace(SubGameInfo *info) {
             fish_item = *item;
             data = &fish_item->data.fish;
             fatigue = fish_item->data.fish.fatigue;
-            RaceInfo.fish[racer].stamina = static_cast<int>(static_cast<float>(data->param[BREEDFISH_STAT_STAMINA]) - (0.1f * static_cast<float>(fatigue - 1) * static_cast<float>(fish_item->data.fish.param[BREEDFISH_STAT_STAMINA])));
+            RaceInfo.fish[racer].stamina = balance::AquariumRules().RaceStamina(
+                data->param[BREEDFISH_STAT_STAMINA], fatigue);
             dc2::log::PrintGame(">>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>MY_FISH TUKARE=%d \n", fatigue);
         } else {
             RaceInfo.fish[racer].stamina = data->param[BREEDFISH_STAT_STAMINA];

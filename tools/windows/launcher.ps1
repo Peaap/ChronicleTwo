@@ -1,5 +1,5 @@
 param(
-    [string]$PlaytestScript = (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'DC2 prot\launch_ct_native.ps1'),
+    [string]$PlaytestScript = (Join-Path $PSScriptRoot '../pc-build/launch_windows_native.ps1'),
     [string]$Artwork,
     [switch]$Check
 )
@@ -87,11 +87,11 @@ $play = $window.FindName('Play')
 $logs = $window.FindName('OpenLogs')
 $dataStatus = $window.FindName('DataStatus')
 $launchStatus = $window.FindName('LaunchStatus')
-$playtestRoot = Split-Path -Parent $PlaytestScript
-$profile = Join-Path $playtestRoot 'native60-profile'
+$playtestRoot = (Resolve-Path (Join-Path $PSScriptRoot '../../..')).Path
+$profile = Join-Path $playtestRoot 'windows-native-profile'
 $dataRoot = Join-Path $env:LOCALAPPDATA 'chronicletwo'
-$playtestExe = Join-Path $playtestRoot 'ct-native-build\darkchronicle-native60.exe'
-$extractor = Join-Path $playtestRoot 'ct-native-build\dc2data.exe'
+$playtestExe = Join-Path $playtestRoot 'windows-native-build\darkchronicle-raster.exe'
+$extractor = Join-Path $playtestRoot 'windows-native-build\dc2data.exe'
 $setupLog = Join-Path $dataRoot 'launcher-setup.log'
 $setupErrorLog = Join-Path $dataRoot 'launcher-setup-errors.log'
 $requiredData = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../../tools/kazarov/data_version.json') -Raw | ConvertFrom-Json
@@ -192,7 +192,7 @@ $runningTimer.Add_Tick({
         }
         return
     }
-    $running = (Get-Process -Name 'darkchronicle-native60' -ErrorAction SilentlyContinue).Path -contains $playtestExe
+    $running = (Get-Process -Name 'darkchronicle-raster' -ErrorAction SilentlyContinue).Path -contains $playtestExe
     if (!$running) {
         $runningTimer.Stop()
         Show-LauncherScreen 'Home'
@@ -277,7 +277,7 @@ $window.Add_Closing({
 
 if (Test-GameData) {
     Show-LauncherScreen 'Home'
-    if ((Get-Process -Name 'darkchronicle-native60' -ErrorAction SilentlyContinue).Path -contains $playtestExe) {
+    if ((Get-Process -Name 'darkchronicle-raster' -ErrorAction SilentlyContinue).Path -contains $playtestExe) {
         Show-LauncherScreen 'Playing'
         $runningTimer.Start()
     }

@@ -42,8 +42,23 @@ function vm.wait(site: number?, simulation_field: boolean?): ()
     end
 end
 
+function vm.wait_field(site: number?)
+    vm.wait(site, true)
+end
+
 function vm.step_fraction(): number
     return vmhost.step_fraction()
+end
+
+-- Sequence completion is visible one simulation field after the final
+-- pose. Poll on the caller's phase so chaining does not accumulate drift.
+-- Native tracks continue to move and skip remains interruptible each field.
+function vm.wait_sequence_frame(site: number?)
+    local elapsed = 0
+    repeat
+        vm.wait_field(site)
+        elapsed += vm.step_fraction()
+    until elapsed >= 1
 end
 
 function vm.authored_tick_due(): boolean

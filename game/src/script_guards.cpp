@@ -277,7 +277,9 @@ bool RaceResultFits(dc2::script::RunArguments args, int argc) {
     if (!command) {
         return false;
     }
-    if (*command == EVENT_SET_GYORACE_ADD_TOUR) {
+    // Both operations take only the subcommand. The host refreshes the table
+    // before sign-up and after a win so the next prize reflects the saved tier.
+    if (*command == EVENT_SET_GYORACE_ADD_TOUR || *command == EVENT_SET_GYORACE_LOAD_PRIZE) {
         return true;
     }
     if (*command != EVENT_SET_GYORACE_FISH_NAME && *command != EVENT_SET_GYORACE_FISH_TIME) {

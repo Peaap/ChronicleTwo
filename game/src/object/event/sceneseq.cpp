@@ -994,20 +994,24 @@ static int scsMoveAHD(_SEN_CMR_SEQ *node, CSceneCmrSeq *owner) {
 
 static int scsMoveAHD2(_SEN_CMR_SEQ *node, CSceneCmrSeq *owner) {
     float angle_delta = {};
-    int   ended = {};
-
-    if (node->mode == SCENE_SEQ_EASE_IN_OUT) {
-        ended = owner->ease_frame;
-    } else {
-        ended = owner->ease_frame / 2;
-    }
-
-    if (owner->ahd_cnt >= node->frame + ended) {
+    // Easing rounds twice in authored units. Split each displacement across
+    // two fields but change the velocity only at the start of each pair.
+    const bool native = native60::StepFraction() < 1.0f;
+    const bool midpoint = native && owner->ahd_cnt % 2 != 0;
+    const int count = native ? (owner->ahd_cnt + 1) / 2 : owner->ahd_cnt;
+    const bool advance_speed = !native || midpoint;
+    const float fraction = native ? 0.5f : 1.0f;
+    const int ended = node->mode == SCENE_SEQ_EASE_IN_OUT ? owner->ease_frame : owner->ease_frame / 2;
+    if (node->frame <= 0 || count >= node->frame + ended) {
+        if (midpoint) {
+            ++owner->ahd_cnt;
+            return SCENE_SEQ_WAIT;
+        }
         owner->ahd_cnt = 0;
         return 0;
     }
 
-    if (owner->ahd_cnt <= 0) {
+    if (count <= 0) {
         if (owner->sync != 0) {
             angle_delta = node->vec0[0] - owner->sync_angle;
         } else {
@@ -1020,15 +1024,15 @@ static int scsMoveAHD2(_SEN_CMR_SEQ *node, CSceneCmrSeq *owner) {
             angle_delta += TWO_PI;
         }
 
-        owner->angle_spd = angle_delta / (float) node->frame;
-        owner->height_spd = (node->vec0[1] - owner->height) / (float) node->frame;
-        owner->dist_spd = (node->vec0[2] - owner->dist) / (float) node->frame;
+        owner->angle_spd = angle_delta / static_cast<float>(node->frame) * fraction;
+        owner->height_spd = (node->vec0[1] - owner->height) / static_cast<float>(node->frame) * fraction;
+        owner->dist_spd = (node->vec0[2] - owner->dist) / static_cast<float>(node->frame) * fraction;
         owner->ease_frame = (int) (node->frame * node->ease_rate);
         owner->pos_ease_acc[0] = owner->angle_spd;
         owner->pos_ease_acc[1] = owner->height_spd;
         owner->pos_ease_acc[2] = owner->dist_spd;
         owner->pos_ease_acc[3] = 1.0f;
-        sceVu0DivVector(owner->pos_ease_acc, owner->pos_ease_acc, owner->ease_frame);
+        sceVu0DivVector(owner->pos_ease_acc, owner->pos_ease_acc, std::max(1, owner->ease_frame));
 
         if (node->mode != SCENE_SEQ_EASE_OUT) {
             sceVu0CopyVector(owner->pos_ease_spd, owner->pos_ease_acc);
@@ -1041,9 +1045,9 @@ static int scsMoveAHD2(_SEN_CMR_SEQ *node, CSceneCmrSeq *owner) {
     } else if (owner->sync != 0) {
         int moved = 0;
 
-        if (owner->ahd_cnt < owner->ease_frame &&
+        if (count < owner->ease_frame &&
             (node->mode == SCENE_SEQ_EASE_IN_OUT || node->mode == SCENE_SEQ_EASE_IN)) {
-            sceVu0AddVector(owner->pos_ease_spd, owner->pos_ease_spd, owner->pos_ease_acc);
+            if (advance_speed) sceVu0AddVector(owner->pos_ease_spd, owner->pos_ease_spd, owner->pos_ease_acc);
             owner->sync_angle += owner->pos_ease_spd[0];
 
             if (owner->sync_angle > PI) {
@@ -1057,9 +1061,9 @@ static int scsMoveAHD2(_SEN_CMR_SEQ *node, CSceneCmrSeq *owner) {
             owner->sync_dist += owner->pos_ease_spd[2];
         }
 
-        if ((node->mode == SCENE_SEQ_EASE_OUT && owner->ahd_cnt >= node->frame - owner->ease_frame / 2) ||
-            (node->mode == SCENE_SEQ_EASE_IN_OUT && owner->ahd_cnt >= node->frame)) {
-            sceVu0SubVector(owner->pos_ease_spd, owner->pos_ease_spd, owner->pos_ease_acc);
+        if ((node->mode == SCENE_SEQ_EASE_OUT && count >= node->frame - owner->ease_frame / 2) ||
+            (node->mode == SCENE_SEQ_EASE_IN_OUT && count >= node->frame)) {
+            if (advance_speed) sceVu0SubVector(owner->pos_ease_spd, owner->pos_ease_spd, owner->pos_ease_acc);
             owner->sync_angle += owner->pos_ease_spd[0];
 
             if (owner->sync_angle > PI) {
@@ -1089,9 +1093,9 @@ static int scsMoveAHD2(_SEN_CMR_SEQ *node, CSceneCmrSeq *owner) {
     } else {
         int moved = 0;
 
-        if (owner->ahd_cnt < owner->ease_frame &&
+        if (count < owner->ease_frame &&
             (node->mode == SCENE_SEQ_EASE_IN_OUT || node->mode == SCENE_SEQ_EASE_IN)) {
-            sceVu0AddVector(owner->pos_ease_spd, owner->pos_ease_spd, owner->pos_ease_acc);
+            if (advance_speed) sceVu0AddVector(owner->pos_ease_spd, owner->pos_ease_spd, owner->pos_ease_acc);
             owner->angle += owner->pos_ease_spd[0];
 
             if (owner->angle > PI) {
@@ -1105,9 +1109,9 @@ static int scsMoveAHD2(_SEN_CMR_SEQ *node, CSceneCmrSeq *owner) {
             owner->dist += owner->pos_ease_spd[2];
         }
 
-        if ((node->mode == SCENE_SEQ_EASE_OUT && owner->ahd_cnt >= node->frame - owner->ease_frame / 2) ||
-            (node->mode == SCENE_SEQ_EASE_IN_OUT && owner->ahd_cnt >= node->frame)) {
-            sceVu0SubVector(owner->pos_ease_spd, owner->pos_ease_spd, owner->pos_ease_acc);
+        if ((node->mode == SCENE_SEQ_EASE_OUT && count >= node->frame - owner->ease_frame / 2) ||
+            (node->mode == SCENE_SEQ_EASE_IN_OUT && count >= node->frame)) {
+            if (advance_speed) sceVu0SubVector(owner->pos_ease_spd, owner->pos_ease_spd, owner->pos_ease_acc);
             owner->angle += owner->pos_ease_spd[0];
 
             if (owner->angle > PI) {
@@ -1144,12 +1148,46 @@ static int scsMoveAHD2(_SEN_CMR_SEQ *node, CSceneCmrSeq *owner) {
     return 1;
 }
 
+namespace {
+// Character paths publish their root before the next skeleton update.
+// Retain the preceding field's root, but always evaluate the live local pose.
+// Caching the entire world-space bone also delays the character's head motion.
+struct CameraBoneSample {
+    const mgCFrame *source{};
+    sceVu0FMATRIX root_world{};
+
+    void sample(mgCFrame *bone, mgCFrame *root, sceVu0FMATRIX world) {
+        if (source == bone) {
+            mgCFrame *node = bone;
+            sceVu0UnitMatrix(world);
+            while (node && node != root && !node->reference) {
+                sceVu0FMATRIX local;
+                node->GetLocalMatrix(local);
+                for (int i = 0; i < 4; ++i) sceVu0ApplyMatrix(world[i], local, world[i]);
+                node = node->parent;
+            }
+            if (node == root) {
+                for (int i = 0; i < 4; ++i) sceVu0ApplyMatrix(world[i], root_world, world[i]);
+            } else {
+                bone->GetLWMatrix(world);
+            }
+        } else {
+            bone->GetLWMatrix(world);
+        }
+        root->GetLWMatrix(root_world);
+        source = bone;
+    }
+};
+CameraBoneSample previous_bone;
+} // namespace
+
 /**
  *
  * Attaches the camera orbit to a frame of a synchronized object.
  *
  */
 static int scsSetSyncObj(_SEN_CMR_SEQ *seq, CSceneCmrSeq *owner) {
+    if (owner == &CameraSeq) previous_bone.source = nullptr;
     owner->sync_obj = seq->frame;
     owner->sync_mode = seq->mode;
     sceVu0CopyVector(owner->sync_ofs, seq->vec1);
@@ -1201,7 +1239,16 @@ static int scsAHDSlowing(_SEN_CMR_SEQ *seq, CSceneCmrSeq *owner) {
         return 0;
     }
 
-    sceVu0ScaleVector(owner->ahd_vel, owner->ahd_vel, seq->value);
+    // The authored first sample holds the starting pose. Integrate each
+    // following displacement on two fields and hold the final half tick.
+    const bool native = native60::StepFraction() < 1.0f;
+    if (native && owner->ahd_cnt == seq->mode - 1) {
+        ++owner->ahd_cnt;
+        return SCENE_SEQ_WAIT;
+    }
+    if (!native || owner->ahd_cnt % 2 != 0) {
+        sceVu0ScaleVector(owner->ahd_vel, owner->ahd_vel, seq->value);
+    }
 
     if (owner->sync != 0) {
         owner->sync_angle += owner->ahd_vel[0];
@@ -1336,8 +1383,17 @@ static int scsPRSlowing(_SEN_CMR_SEQ *seq, CSceneCmrSeq *owner) {
         return 0;
     }
 
-    sceVu0ScaleVector(owner->pos_vel, owner->pos_vel, seq->value);
-    sceVu0ScaleVector(owner->ref_vel, owner->ref_vel, seq->value);
+    // The authored first sample holds the starting pose. Integrate each
+    // following displacement on two fields and hold the final half tick.
+    const bool native = native60::StepFraction() < 1.0f;
+    if (native && owner->pr_cnt == seq->mode - 1) {
+        ++owner->pr_cnt;
+        return SCENE_SEQ_WAIT;
+    }
+    if (!native || owner->pr_cnt % 2 != 0) {
+        sceVu0ScaleVector(owner->pos_vel, owner->pos_vel, seq->value);
+        sceVu0ScaleVector(owner->ref_vel, owner->ref_vel, seq->value);
+    }
     sceVu0AddVector(owner->pos, owner->pos, owner->pos_vel);
     sceVu0AddVector(owner->ref, owner->ref, owner->ref_vel);
     owner->pr_cnt++;
@@ -1693,6 +1749,7 @@ void CSceneCmrSeq::Initialize(_SEN_CMR_SEQ *nodes, int count) {
 }
 
 void CSceneCmrSeq::Clear() {
+    if (this == &CameraSeq) previous_bone.source = nullptr;
     int i = {};
 
     pr_keep = nullptr;
@@ -1922,8 +1979,16 @@ void CSceneCmrSeq::Play() {
             frame = EventObjHandleMother.SearchFrame(sync_obj, sync_frame);
 
             if (frame != nullptr) {
-                frame->GetWorldPosition0(ref);
+                if (this == &CameraSeq && native60::StepFraction() == 0.5f) {
+                    auto *actor = EventObjHandleMother.eoh[sync_obj].chara;
+                    previous_bone.sample(frame, actor->CObjectFrame::frame, frame_matrix);
+                } else {
+                    if (this == &CameraSeq) previous_bone.source = nullptr;
+                    frame->GetLWMatrix(frame_matrix);
+                }
+                sceVu0CopyVector(ref, frame_matrix[3]);
             } else {
+                if (this == &CameraSeq) previous_bone.source = nullptr;
                 EventObjHandleMother.GetPos(sync_obj, ref);
                 sync_mode = SCENE_CMR_SYNC_YAW;
             }
@@ -1969,11 +2034,8 @@ void CSceneCmrSeq::Play() {
             pos[2] = ref[2] + sync_dist * cosf(yaw);
             sceVu0SubVector(pos, pos, ref);
             mgZeroVector(frame_rot);
-            frame = EventObjHandleMother.SearchFrame(sync_obj, sync_frame);
-
             if (frame != nullptr) {
-                frame->GetLWMatrix(frame_matrix);
-                frame->GetWorldPosition0(frame_pos);
+                sceVu0CopyVector(frame_pos, frame_matrix[3]);
                 frame_matrix[3][3] = 1.0f;
                 frame_matrix[3][2] = 0.0f;
                 frame_matrix[3][1] = 0.0f;
@@ -2288,7 +2350,7 @@ void CSceneCmrSeq::PRSlowing(float rate, int frames) {
     if (node != nullptr) {
         CONVERT_TO_PAL_FRAMES(frames);
         node->cmd = SCENE_CMR_CMD_PR_SLOWING;
-        node->value = rate > 0.0f ? std::pow(rate, native60::StepFraction()) : rate;
+        node->value = rate;
         node->mode = MotionDuration(frames);
     }
 }
@@ -2395,7 +2457,7 @@ void CSceneCmrSeq::MoveAHD2(float new_angle, float new_height, float new_dist, i
         node->vec0[0] = new_angle;
         node->vec0[1] = new_height;
         node->vec0[2] = new_dist;
-        node->frame = MotionDuration(frames);
+        node->frame = frames;
         node->mode = param34;
         node->ease_rate = param38;
     }
@@ -2417,7 +2479,7 @@ void CSceneCmrSeq::AHDSlowing(float rate, int frames) {
     if (node != nullptr) {
         CONVERT_TO_PAL_FRAMES(frames);
         node->cmd = SCENE_CMR_CMD_AHD_SLOWING;
-        node->value = rate > 0.0f ? std::pow(rate, native60::StepFraction()) : rate;
+        node->value = rate;
         node->mode = MotionDuration(frames);
     }
 }
@@ -3240,11 +3302,17 @@ static int scsSetMotion(_SEN_OBJ_SEQ *seq, CSceneObjSeq *owner) {
             }
         }
 
-        seq->started = 1;
+        seq->started = MotionDuration(1);
         return 1;
     }
 
-    return 0;
+    // Starting a motion occupies one authored frame on this command
+    // track. The character still advances its pose on each native field.
+    if (seq->started > 1) {
+        --seq->started;
+        return SCENE_SEQ_WAIT;
+    }
+    return SCENE_SEQ_NEXT;
 }
 
 /**
@@ -3261,14 +3329,20 @@ static int scsNextMotion(_SEN_OBJ_SEQ *seq, CSceneObjSeq *owner) {
                 return 0;
             }
 
-            seq->started = 1;
+            seq->started = MotionDuration(1);
             return 1;
         } else {
             return 1;
         }
     }
 
-    return 0;
+    // Starting a motion occupies one authored frame on this command
+    // track. The character still advances its pose on each native field.
+    if (seq->started > 1) {
+        --seq->started;
+        return SCENE_SEQ_WAIT;
+    }
+    return SCENE_SEQ_NEXT;
 }
 
 /**

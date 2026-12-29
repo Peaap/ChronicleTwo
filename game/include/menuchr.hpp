@@ -445,7 +445,7 @@ class CMenuChrCngMenu : public CBaseMenuClass {
 public:
     int                     select;      /**< Character the cursor is on: a USER_CHARA, or CHR_CNG_SELECT_NPC. */
     int                     last_select; /**< Character the cursor was last moved to. */
-    s32                     unk_118;
+    s32                     roster_npc;  /**< Roster entry in the Character help window, zero for normal help. */
     s16                     open_wait;                              /**< Frames left before the screen takes keys. */
     u8                      set_cursor;                             /**< Non-zero to put the cursor on its place at once. */
     u8                      change_ready;                           /**< Non-zero once a change of character may be loaded. */
@@ -489,7 +489,7 @@ public:
     int                     npc_mes_cmd{};                          /**< Message of the townsperson's command question. */
     int                     npc_mes_cancel{};                       /**< Message the townsperson says when their ability is cancelled. */
     int                     npc_cmd_mes[CHR_CNG_NPC_COMMAND_NUM]{}; /**< Message of each of the townsperson's commands. */
-    s32                     unk_23C;
+    s32                     roster_action;
     float                   cursor_wave;      /**< Angle that bobs the character under the cursor. */
     dc2::text::MessageTable sys_mes{};        /**< System message data. */
     dc2::text::MessageTable mes_data{};       /**< Message data of the screen. */

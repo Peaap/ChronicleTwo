@@ -1,3 +1,4 @@
+#include "platform/runtime_ownership.hpp"
 #include "common.h"
 
 #include <gtest/gtest.h>
@@ -3240,4 +3241,21 @@ TEST_F(NativeModel, SkinUpdatesReuseExactEntryNamesAfterExternalRootReferenceCha
     ASSERT_TRUE(character.Copy(destination, &copy_memory));
     EXPECT_EQ(destination.entry_frame[0], destination.CObjectFrame::frame);
     EXPECT_TRUE(dc2::character::CloneInputsLive(destination));
+}
+
+TEST_F(NativeModel, NativeSamplerCannotFollowARecycledMotionAddress) {
+    auto motion = Motion();
+    const auto actions = character_motion::Actions(motion);
+    ASSERT_EQ(actions.size(), 1u);
+    auto *channel = actions.front().head;
+    ASSERT_NE(channel, nullptr);
+    model_assets::RetireModeAssets();
+    EXPECT_TRUE(model_assets::IsNativeChannel(*channel));
+    const int used = memory.stack_used;
+    memory.stReset();
+    ASSERT_NE(memory.Alloc(used), nullptr);
+    auto *fresh = std::construct_at(channel);
+    EXPECT_FALSE(model_assets::IsNativeChannel(*fresh));
+    model_assets::RetireModeAssets();
+    EXPECT_FALSE(model_assets::IsNativeChannel(*fresh));
 }

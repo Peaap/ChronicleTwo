@@ -1,4 +1,8 @@
+#include <unordered_map>
+#include <unordered_set>
 // clang-format off
+#include "platform/content_registry.hpp"
+#include "platform/weapon_ids.hpp"
 #include "platform/native_config.hpp"
 // clang-format on
 
@@ -480,56 +484,56 @@ CGameData GameItemDataManage;
  * Common records for the master item catalog.
  *
  */
-CDataCommon local_com_itemdata[ITEM_COMMON_DATA_MAX];
+std::vector<CDataCommon> local_com_itemdata(1);
 
 /**
  *
  * Usable item records loaded from item data scripts.
  *
  */
-CDataItem local_itemdata[162];
+std::vector<CDataItem> local_itemdata(1);
 
 /**
  *
  * Weapon records loaded from weapon data scripts.
  *
  */
-CDataWeapon local_weapondata[116];
+std::vector<CDataWeapon> local_weapondata(1);
 
 /**
  *
  * Attachment records loaded from attachment data scripts.
  *
  */
-CDataAttach local_attachdata[38];
+std::vector<CDataAttach> local_attachdata(1);
 
 /**
  *
  * Ridepod part records loaded from part data scripts.
  *
  */
-CDataRoboPart local_robodata[68];
+std::vector<CDataRoboPart> local_robodata(1);
 
 /**
  *
  * Breedable fish records loaded from fish data scripts.
  *
  */
-CDataBreedFish local_fishdata[20];
+std::vector<CDataBreedFish> local_fishdata(1);
 
 /**
  *
  * Guard values loaded from guard data scripts.
  *
  */
-short local_guarddata[35];
+std::vector<short> local_guarddata(1);
 
 /**
  *
  * Lookup from item numbers to common-record indices.
  *
  */
-short local_itemdatano_converttable[ITEM_NO_MAX];
+std::vector<short> local_itemdatano_converttable(2, -1);
 
 /**
  *
@@ -602,19 +606,24 @@ CDataBreedFish::CDataBreedFish() {
 
 void CGameData::Initialize() {
     max_item_no = 0;
-    common_data = local_com_itemdata;
+    if (this == &GameItemDataManage) {
+        local_itemdatano_converttable.assign(2, -1);
+        comdatapt_num = 0;
+        comdatapt = local_com_itemdata.data();
+    }
+    common_data = local_com_itemdata.data();
     common_num = 0;
-    item_data = local_itemdata;
+    item_data = local_itemdata.data();
     item_num = 0;
-    weapon_data = local_weapondata;
+    weapon_data = local_weapondata.data();
     weapon_num = 0;
-    guard_data = local_guarddata;
+    guard_data = local_guarddata.data();
     guard_num = 0;
-    attach_data = local_attachdata;
+    attach_data = local_attachdata.data();
     attach_num = 0;
-    robo_data = local_robodata;
+    robo_data = local_robodata.data();
     robo_num = 0;
-    fish_data = local_fishdata;
+    fish_data = local_fishdata.data();
     fish_num = 0;
     InitItemMes(1, 1);
 }
@@ -626,70 +635,26 @@ void CGameData::Initialize() {
  */
 int LoadGameDataAnalyze(char *name);
 
-int CGameData::LoadData() {
-    int item_no = {};
-
-    Initialize();
-    comdatapt = common_data;
-    comdatapt_num = 0;
-    memset(local_itemdatano_converttable, -1, sizeof(local_itemdatano_converttable));
-    LoadGameDataAnalyze("comdat.cfg.json");
-    LoadGameDataAnalyze("wepdat.cfg.json");
-    LoadGameDataAnalyze("itemdat.cfg.json");
-    LoadGameDataAnalyze("atdat.cfg.json");
-    LoadGameDataAnalyze("robodat.cfg.json");
-    LoadGameDataAnalyze("fishdat.cfg.json");
-    LoadGameDataAnalyze("grddat.cfg.json");
-    item_no = 0;
-    common_num = comdatapt_num;
-    max_item_no = 0;
-
-    do {
-        if (0 <= local_itemdatano_converttable[item_no]) {
-            max_item_no = item_no;
-        }
-
-        item_no += 1;
-    } while (item_no < ITEM_NO_MAX);
-
-    return unk_0;
-}
-
 void CGameData::InitItemMes(int clear, int unused) {
-    int index = {};
-
-    if (clear != 0) {
-
-        clear = 0;
-        index = 0;
-
-        do {
-            clear += 8;
-            local_com_itemdata[index].name = nullptr;
-            local_com_itemdata[index + 1].name = nullptr;
-            local_com_itemdata[index + 2].name = nullptr;
-            local_com_itemdata[index + 3].name = nullptr;
-            local_com_itemdata[index + 4].name = nullptr;
-            local_com_itemdata[index + 5].name = nullptr;
-            local_com_itemdata[index + 6].name = nullptr;
-            local_com_itemdata[index + 7].name = nullptr;
-            index += 8;
-        } while (clear < ITEM_COMMON_DATA_MAX);
+    if (clear) {
+        if (common_data == local_com_itemdata.data()) {
+            for (auto &item : local_com_itemdata) item.name = nullptr;
+        } else {
+            for (int i = 0; i < common_num; ++i) common_data[i].name = nullptr;
+        }
     }
 }
 
 CDataCommon *CGameData::GetCommonData(int item_no) {
     short index = {};
 
-    if (item_no <= 0 || item_no > ITEM_NO_MAX - 1) {
+    if (!IsSavedItemId(item_no) || static_cast<size_t>(item_no) >= local_itemdatano_converttable.size()) {
         return nullptr;
     }
 
     index = local_itemdatano_converttable[item_no];
 
-    if (index < 0) {
-        return nullptr;
-    }
+    if (!common_data || index < 0 || static_cast<size_t>(index) >= (common_data == local_com_itemdata.data() ? local_com_itemdata.size() : common_num)) return nullptr;
 
     return common_data + index;
 }
@@ -858,16 +823,17 @@ void SetItemSpectolPoint(int item_no, ATTACH_USED *used, int multiplier) {
     int list_no = {};
     int points = {};
 
-    if (item_no > 0 && used != nullptr) {
+    // Only retail items have entries in the miscellaneous synthesis table.
+    if (item_no > 0 && item_no <= static_cast<int>(std::size(etcitem_spectol_table)) && used != nullptr) {
         index = item_no - 1;
         list_no = etcitem_spectol_table[index][0];
         points = etcitem_spectol_table[index][1];
 
-        if (list_no < 8) {
+        if (list_no >= 0 && list_no < 8) {
             used->attribute[list_no] = points * multiplier;
         }
 
-        if (list_no >= 10) {
+        if (list_no >= 10 && list_no < 12) {
             used->status[list_no - 10] = points * multiplier;
         }
     }
@@ -1036,7 +1002,7 @@ int SearchItemByName(char *name) {
     int          item_no = {};
     CDataCommon *record = {};
 
-    for (item_no = 1; item_no < ITEM_NO_MAX; item_no++) {
+    for (item_no = 1; static_cast<size_t>(item_no) < local_itemdatano_converttable.size(); item_no++) {
         record = GetCommonItemData(item_no);
 
         if (record != nullptr) {
@@ -1145,10 +1111,9 @@ void CItemUseTarget::SetPtr(int new_type, void *new_ptr) {
 #include "stubs/gamedata.hpp"
 
 namespace {
-/**
- * Key of the arena root holding the loaded item names.
- */
-char message_root;
+// Reuse each name buffer on language changes when the translated text fits.
+// A longer translation can grow its own buffer without moving other names.
+std::unordered_map<int, std::vector<char>> item_names;
 
 /**
  * Values one COM row gives a common item record.
@@ -1302,8 +1267,15 @@ std::array<int, N> IntArray(const native_config::Json &object, const char *key) 
 CommonTable ParseCommon(const native_config::Json &document) {
     using namespace native_config;
     CommonTable table{.count = OptionalInt(document, "count"), .records = {}};
+    std::unordered_set<int> seen;
     for (const auto &entry : Array(document, "records")) {
         CommonRecord record{.item_no = Int(entry, "item_no"), .type = Int(entry, "type"), .list_no = Int(entry, "list_no"), .active_set = Int(entry, "active_set"), .stack_num = Int(entry, "stack_num"), .max_num = Int(entry, "max_num"), .icon_texture_no = Int(entry, "icon_texture_no"), .icon_no = Int(entry, "icon_no"), .message_no = Int(entry, "message_no"), .file_name = OptionalText(entry, "file_name"), .attribute = Int(entry, "attribute")};
+        if (!IsSavedItemId(record.item_no) || !seen.insert(record.item_no).second) {
+            throw std::runtime_error("duplicate or out-of-range item ID " + std::to_string(record.item_no));
+        }
+        if (record.item_no == ITEM_ID_BACK_ROOM_KEY || record.type < 0 || record.type > ITEM_DATA_BOILED ||
+            record.type == 31 || record.list_no < 0 || record.list_no > MaxSavedItemId)
+            throw std::runtime_error("invalid common record " + std::to_string(record.item_no));
         if (record.file_name && record.file_name->size() >= sizeof(CDataCommon::file_name)) {
             throw std::runtime_error("file_name does not fit the common item record");
         }
@@ -1318,13 +1290,21 @@ CommonTable ParseCommon(const native_config::Json &document) {
 CountedTable<WeaponRecord> ParseWeapons(const native_config::Json &document) {
     using namespace native_config;
     CountedTable<WeaponRecord> table{.count = Int(document, "count"), .rows = {}};
-    for (const auto &weapon : Array(document, "weapons")) {
+    const auto &rows = Array(document, "weapons");
+    if (table.count < 0 || table.count > MaxSavedItemId + 1 || rows.size() != static_cast<std::size_t>(table.count)) {
+        throw std::runtime_error("invalid weapon table count");
+    }
+    for (const auto &weapon : rows) {
         const auto                       &special = At(weapon, "special");
         std::optional<std::array<int, 3>> monster;
         if (weapon.contains("buildup_monster")) {
             monster = IntArray<3>(weapon, "buildup_monster");
         }
         table.rows.push_back({.durability = Int(weapon, "durability"), .levelup_exp = Int(weapon, "levelup_exp"), .status = IntArray<2>(weapon, "status"), .status_max = IntArray<2>(weapon, "status_max"), .attribute = IntArray<8>(weapon, "attribute"), .attribute_max = IntArray<8>(weapon, "attribute_max"), .initial_fusion_point = Float(special, "initial_fusion_point"), .pallet_color = Int(special, "pallet_color"), .unk_47 = Int(special, "unk_47"), .fusion_point = Int(special, "fusion_point"), .special = Int(special, "special"), .attack_type = OptionalInt(special, "attack_type"), .model_no = OptionalInt(special, "model_no"), .buildup_weapon = IntArray<3>(weapon, "buildup_weapon"), .buildup_monster = monster});
+        for (int target : table.rows.back().buildup_weapon) {
+            if (target < -1 || target > MaxSavedItemId || target == ITEM_ID_BACK_ROOM_KEY)
+                throw std::runtime_error("invalid Build Up target " + std::to_string(target));
+        }
     }
     return table;
 }
@@ -1496,30 +1476,19 @@ std::optional<ItemTable> ReadItemTable(const std::string &game_name) {
 }
 
 /**
- * Whether an index lies inside an array.
- */
-template <typename Array>
-bool Inside(const Array &array, int index) {
-    return index >= 0 && static_cast<std::size_t>(index) < std::size(array);
-}
-
-/**
  * Fills common item records through the common cursor, as COMINIT and COM do.
  */
 void Apply(const CommonTable &table) {
     CGameData &data = GameItemDataManage;
     if (table.count) {
-        data.common_num = static_cast<u16>(*table.count);
+        data.common_num = 0;
         comdatapt_num = 0;
         comdatapt = data.common_data;
-        std::memset(local_itemdatano_converttable, -1, sizeof(local_itemdatano_converttable));
+        local_itemdatano_converttable.assign(2, -1);
     }
     for (const auto &source : table.records) {
-        // Retail runs its cursor past the 432-entry table; records past it are dropped.
-        if (!Inside(local_com_itemdata, comdatapt_num)) {
-            continue;
-        }
-        CDataCommon &record = local_com_itemdata[comdatapt_num];
+        if (comdatapt_num >= MaxSavedItemId) throw std::runtime_error("too many item records");
+        CDataCommon &record = data.common_data[comdatapt_num];
         record.item_no = static_cast<s16>(source.item_no);
         record.type = static_cast<u8>(source.type);
         record.list_no = static_cast<s16>(source.list_no);
@@ -1537,10 +1506,11 @@ void Apply(const CommonTable &table) {
         }
         record.attribute = static_cast<u32>(source.attribute);
         record.name = nullptr;
-        // Retail indexes the item-number lookup unchecked.
-        if (Inside(local_itemdatano_converttable, record.item_no)) {
-            local_itemdatano_converttable[record.item_no] = static_cast<short>(comdatapt_num);
-        }
+        auto &lookup = local_itemdatano_converttable;
+        if (static_cast<size_t>(record.item_no) >= lookup.size()) lookup.resize(record.item_no + 1, -1);
+        if (lookup[record.item_no] >= 0) throw std::runtime_error("duplicate item ID");
+        lookup[record.item_no] = static_cast<short>(comdatapt_num);
+        data.common_num = comdatapt_num + 1;
         comdatapt = &record + 1;
         ++comdatapt_num;
     }
@@ -1585,8 +1555,7 @@ void Apply(const CountedTable<WeaponRecord> &table) {
         if (source.buildup_monster) {
             CopyValues(weapon.buildup_monster, *source.buildup_monster);
         }
-        // Retail advances the cursor past the 116-entry table; it becomes null at the table's end.
-        if (++SpiWeaponPt == std::end(local_weapondata)) {
+        if (++SpiWeaponPt == data.weapon_data + data.weapon_num) {
             SpiWeaponPt = nullptr;
         }
     }
@@ -1631,7 +1600,7 @@ void Apply(const CountedTable<AttachmentRecord> &table) {
         CopyValues(SpiAttach->attribute, source.attribute);
         SpiAttach->special = static_cast<u32>(source.special);
         // Retail advances the cursor past the 38-entry table; it becomes null at the table's end.
-        if (++SpiAttach == std::end(local_attachdata)) {
+        if (++SpiAttach == data.attach_data + data.attach_num) {
             SpiAttach = nullptr;
         }
     }
@@ -1716,46 +1685,357 @@ void Apply(const CountedTable<GuardRecord> &table) {
 }
 
 /**
- * Copies an item name into the message arena, converting font codes for the languages that use them.
+ * Stores an item name, converting font codes for the languages that use them.
  */
-char *CopyItemName(std::optional<std::string> name, mgCMemory *memory) {
-    if (LanguageCode >= 2 && LanguageCode < 6) {
-        // ConvertFontCode only shortens text, so the source length bounds the result.
-        std::vector<char> converted(std::max<std::size_t>(0x100, name ? name->size() + 1 : 0), '\0');
-        if (name) {
-            ConvertFontCode(name->data(), converted.data());
-        }
-        return mgCopyString(converted.data(), memory);
+char *CopyItemName(int id, std::optional<std::string> name) {
+    const bool convert = LanguageCode >= 2 && LanguageCode < 6;
+    if (!name && !convert) return nullptr;
+    auto &bytes = item_names[id];
+    const size_t required = name ? name->size() + 1 : 1;
+    if (bytes.size() < required) bytes.resize(required);
+    std::fill(bytes.begin(), bytes.end(), '\0');
+    if (name) {
+        if (convert) ConvertFontCode(name->data(), bytes.data());
+        else std::copy(name->begin(), name->end(), bytes.begin());
     }
-    return mgCopyString(name ? name->data() : nullptr, memory);
+    return bytes.data();
+}
+
+// Existing imports keep their original cfg7 tables in data.zip. Recover the
+// missing sword from the same archive's cfg6 without renumbering any weapons.
+void RestoreMachoSword(CountedTable<WeaponRecord> &weapons) {
+    constexpr int sword = 53;
+    auto &data = GameItemDataManage;
+    if (data.GetCommonData(sword) || !data.GetCommonData(67) || !data.GetCommonData(69) ||
+        !data.GetCommonData(86) || comdatapt_num >= MaxSavedItemId ||
+        weapons.rows.size() != static_cast<size_t>(weapons.count) || weapons.rows.size() > MaxSavedItemId) return;
+
+    const auto items = ReadItemTable("menu/cfg6/comdat.cfg.json");
+    const auto stats = ReadItemTable("menu/cfg6/wepdat.cfg.json");
+    const auto *common = items ? std::get_if<CommonTable>(&*items) : nullptr;
+    const auto *older = stats ? std::get_if<CountedTable<WeaponRecord>>(&*stats) : nullptr;
+    if (!common || !older) return;
+    for (auto item : common->records) {
+        if (item.item_no != sword || item.file_name != "ws013" || item.list_no < 0 ||
+            static_cast<size_t>(item.list_no) >= older->rows.size()) continue;
+        weapons.rows.push_back(older->rows[item.list_no]);
+        item.list_no = weapons.count++;
+        Apply(CommonTable{std::nullopt, {item}});
+        for (int source : {67, 69}) {
+            const int slot = data.GetCommonData(source)->list_no;
+            if (slot < 0 || slot >= item.list_no) continue;
+            auto &targets = weapons.rows[slot].buildup_weapon;
+            if (std::find(targets.begin(), targets.end(), sword) != targets.end()) continue;
+            auto empty = std::find(targets.begin(), targets.end(), 0);
+            if (empty != targets.end()) *empty = sword;
+        }
+        return;
+    }
+}
+
+// Older imports end at Macho Sword after restoration. Never replace a modded slot.
+void AddAgaSwordToLegacyTable(CountedTable<WeaponRecord> &weapons) {
+    constexpr int id = dc2::weapon_id::AgaSword;
+    auto &data = GameItemDataManage;
+    const auto *branch = data.GetCommonData(75);
+    if (data.GetCommonData(id) || !branch || branch->list_no != 73 || weapons.count != 113 ||
+        weapons.rows.size() != 113 || comdatapt_num >= MaxSavedItemId) return;
+    for (int target : {78, 83, 57})
+        if (!data.GetCommonData(target)) return;
+    auto sword = weapons.rows[73];
+    auto &targets = weapons.rows[73].buildup_weapon;
+    auto free = std::find(targets.begin(), targets.end(), 0);
+    if (free == targets.end()) return;
+    *free = id;
+    sword.status = {110, 80};
+    sword.status_max = {180, 99};
+    sword.attribute = {95, 95, 0, 0, 90, 90, 90, 90};
+    sword.buildup_weapon = {78, 83, 57};
+    weapons.rows.push_back(sword);
+    CommonRecord item{id, 3, weapons.count++, 0, 1, 300, 0, 75, id, "ws035", 3};
+    Apply(CommonTable{std::nullopt, {item}});
 }
 
 } // namespace
 
+namespace {
+// The owner thread builds a replacement using the existing config adapters.
+// Readers see only completed catalogs. Legacy scratch arrays remain available
+// for single-table imports and tools that call Initialize directly.
+struct Catalog {
+    bool campaign = false;
+    std::vector<CDataCommon> common;
+    std::vector<CDataWeapon> weapons;
+    std::vector<CDataItem> items;
+    std::vector<CDataAttach> attachments;
+    std::vector<CDataRoboPart> parts;
+    std::vector<CDataBreedFish> fish;
+    std::vector<s16> guards;
+    std::vector<int> ids;
+};
+
+Catalog &Published() {
+    static Catalog catalog;
+    return catalog;
+}
+
+void Require(bool condition, const char *reason, int id) {
+    if (!condition) throw std::runtime_error(std::string(reason) + " (" + std::to_string(id) + ")");
+}
+
+// Stable ID -> item type from tools/weapons/item_ids.csv, plus runtime key 429.
+// Never infer identity from a row offset or reuse a historic hole.
+constexpr unsigned char published_types[] = {
+    0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
+    2, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3,
+    3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3,
+    3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 1, 4, 4, 4, 4, 4, 4, 4, 4, 4,
+    4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 3, 6, 6, 6, 6, 6, 6, 7, 7, 7,
+    7, 7, 7, 9, 9, 9, 9, 9, 9, 10, 10, 10, 10, 10, 10, 12, 12, 12, 12, 12,
+    12, 12, 12, 0, 0, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 14, 14, 14, 14, 14,
+    14, 14, 14, 14, 0, 15, 15, 15, 15, 15, 15, 0, 27, 27, 33, 16, 16, 16, 16, 16,
+    16, 16, 16, 16, 16, 17, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18,
+    19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20,
+    20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20,
+    20, 20, 20, 20, 20, 20, 11, 11, 11, 11, 11, 11, 11, 25, 25, 25, 25, 25, 5, 5,
+    5, 5, 5, 8, 8, 8, 8, 8, 22, 22, 22, 22, 22, 24, 22, 22, 22, 22, 22, 22,
+    23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 24, 24, 24, 33, 27, 24, 22,
+    27, 22, 1, 1, 28, 33, 33, 23, 21, 29, 30, 33, 33, 33, 33, 33, 33, 33, 33, 33,
+    30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 26, 26, 26,
+    26, 26, 26, 26, 26, 26, 26, 26, 26, 26, 26, 26, 24, 27, 27, 27, 27, 27, 27, 27,
+    27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 33, 32, 32, 32,
+    32, 24, 27, 34, 33, 27, 27, 1, 33, 33, 23, 23, 13, 13, 13, 13, 13, 13, 13, 13,
+    13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13,
+    13, 13, 33, 33, 27, 22, 35, 27, 27, 26, 3,
+};
+
+void CheckLinks(CGameData &data, Catalog &next, bool campaign) {
+    std::array<std::unordered_set<int>, USED_ITEM_TYPE_BOILED + 1> slots;
+    for (int id = 1; static_cast<size_t>(id) < std::max(local_itemdatano_converttable.size(), std::size(published_types)); ++id) {
+        auto *row = data.GetCommonData(id);
+        if (campaign && id < static_cast<int>(std::size(published_types))) {
+            Require((row ? row->type : 0) == published_types[id], "missing or reassigned published item", id);
+        }
+        if (!row) continue;
+        next.ids.push_back(id);
+        const int type = ConvertUsedItemType(row->type);
+        bool linked = false;
+        switch (type) {
+        case USED_ITEM_TYPE_WEAPON:
+            if (auto *weapon = data.GetWeaponData(id)) {
+                linked = true;
+                for (int target : weapon->buildup_weapon) {
+                    if (target <= 0) continue;
+                    auto *dest = data.GetCommonData(target);
+                    // Standalone test/tool catalogs may reference external branches.
+                    if (!campaign && !dest) continue;
+                    Require(target != id && dest && dest->type == row->type && data.GetWeaponData(target),
+                            "missing or incompatible Build Up target from item", id);
+                }
+            }
+            break;
+        case USED_ITEM_TYPE_ITEM:
+        case USED_ITEM_TYPE_GIFT_BOX:
+        case USED_ITEM_TYPE_BOILED: linked = data.GetItemData(id); break;
+        case USED_ITEM_TYPE_ATTACH: linked = data.GetAttachData(id); break;
+        case USED_ITEM_TYPE_ROBO_PART: linked = data.GetRoboData(id); break;
+        case USED_ITEM_TYPE_FISH: linked = data.GetFishData(id); break;
+        case USED_ITEM_TYPE_COSTUME: linked = data.GetGuardData(id); break;
+        }
+        Require(linked, "invalid item family slot", id);
+        if (id != ITEM_ID_BACK_ROOM_KEY) {
+            const auto family = type == USED_ITEM_TYPE_GIFT_BOX || type == USED_ITEM_TYPE_BOILED ? USED_ITEM_TYPE_ITEM : type;
+            Require(slots[family].insert(row->list_no).second, "shared family slot", id);
+        }
+    }
+    Require(!next.ids.empty(), "empty item catalog", 0);
+    data.max_item_no = next.ids.back();
+}
+
+template<class Row, class Record>
+void Populate(const CountedTable<Row> &table, std::vector<Record> &storage, Record *&view) {
+    Require(table.count >= 0 && table.count <= MaxSavedItemId + 1 &&
+            table.rows.size() == static_cast<size_t>(table.count), "invalid family count", table.count);
+    if constexpr (requires(Row row) { row.item_no; }) {
+        std::vector<bool> filled(table.rows.size());
+        for (const auto &row : table.rows) {
+            auto *entry = GameItemDataManage.GetCommonData(row.item_no);
+            Require(entry && entry->list_no >= 0 && entry->list_no < table.count &&
+                    !filled[entry->list_no], "missing or duplicate family slot", row.item_no);
+            filled[entry->list_no] = true;
+            const int family = ConvertUsedItemType(entry->type);
+            if constexpr (std::is_same_v<Row, UsableItemRecord>)
+                Require(family == USED_ITEM_TYPE_ITEM || family == USED_ITEM_TYPE_GIFT_BOX ||
+                        family == USED_ITEM_TYPE_BOILED, "wrong usable item family", row.item_no);
+            if constexpr (std::is_same_v<Row, RidepodPartRecord>)
+                Require(family == USED_ITEM_TYPE_ROBO_PART, "wrong Ridepod family", row.item_no);
+            if constexpr (std::is_same_v<Row, FishRecord>)
+                Require(family == USED_ITEM_TYPE_FISH, "wrong fish family", row.item_no);
+        }
+    }
+    storage.resize(table.rows.size());
+    view = storage.data();
+    Apply(table);
+}
+
+bool Reload(bool campaign) {
+    SetCurrentDir(nullptr);
+    auto &data = GameItemDataManage;
+    const auto old = data;
+    auto index = std::move(local_itemdatano_converttable);
+    const auto old_count = comdatapt_num;
+    auto *old_cursor = comdatapt;
+    Catalog next;
+    next.campaign = campaign;
+    try {
+        auto read = [](const char *name) {
+            auto table = ReadItemTable(std::string("menu/cfg7/") + name + ".cfg.json");
+            if (!table) throw std::runtime_error(std::string("cannot read ") + name);
+            return std::move(*table);
+        };
+        auto common = std::get<CommonTable>(read("comdat"));
+        auto weapons = std::get<CountedTable<WeaponRecord>>(read("wepdat"));
+        next.common.resize(common.records.size() + 3); // key and two legacy swords
+        data.common_data = comdatapt = next.common.data();
+        comdatapt_num = 0;
+        local_itemdatano_converttable.assign(2, -1);
+        Apply(common);
+        if (auto *source = data.GetCommonData(338)) {
+            auto &key = next.common[comdatapt_num];
+            key = *source;
+            key.item_no = ITEM_ID_BACK_ROOM_KEY;
+            key.stack_num = key.max_num = 1;
+            if (local_itemdatano_converttable.size() <= ITEM_ID_BACK_ROOM_KEY)
+                local_itemdatano_converttable.resize(ITEM_ID_BACK_ROOM_KEY + 1, -1);
+            local_itemdatano_converttable[key.item_no] = static_cast<short>(comdatapt_num++);
+            comdatapt = &key + 1;
+        }
+        RestoreMachoSword(weapons);
+        AddAgaSwordToLegacyTable(weapons);
+        data.common_num = comdatapt_num;
+        Populate(weapons, next.weapons, data.weapon_data);
+        Populate(std::get<CountedTable<UsableItemRecord>>(read("itemdat")), next.items, data.item_data);
+        Populate(std::get<CountedTable<AttachmentRecord>>(read("atdat")), next.attachments, data.attach_data);
+        Populate(std::get<CountedTable<RidepodPartRecord>>(read("robodat")), next.parts, data.robo_data);
+        Populate(std::get<CountedTable<FishRecord>>(read("fishdat")), next.fish, data.fish_data);
+        Populate(std::get<CountedTable<GuardRecord>>(read("grddat")), next.guards, data.guard_data);
+        CheckLinks(data, next, campaign);
+        Published() = std::move(next);
+        return true;
+    } catch (const std::exception &error) {
+        data = old;
+        local_itemdatano_converttable = std::move(index);
+        comdatapt_num = old_count;
+        comdatapt = old_cursor;
+        SpiWeaponPt = nullptr;
+        SpiAttach = nullptr;
+        SpiRoboPart = nullptr;
+        SpiFish = nullptr;
+        SpiItemPt = nullptr;
+        native_config::Report("menu/cfg7", error.what());
+        return false;
+    }
+}
+} // namespace
+
+int CGameData::LoadData() {
+    if (this != &GameItemDataManage || !Reload(dc2::catalog::Ready() && Published().campaign)) return -1;
+    return unk_0;
+}
+
+bool dc2::catalog::LoadCampaign() { return Reload(true); }
+
+bool dc2::catalog::Ready() {
+    const auto &registry = Published();
+    return !registry.ids.empty() && GameItemDataManage.common_data == registry.common.data();
+}
+
+std::span<const int> dc2::catalog::ItemIds() {
+    if (!Ready()) return {};
+    return Published().ids;
+}
+
+bool dc2::catalog::ValidItem(const CGameDataUsed &item) {
+    if (item.used_type == USED_ITEM_TYPE_NONE) return item.item_no == 0 || item.item_no == -1;
+    if (!IsSavedItemId(item.item_no) ||
+        item.used_type != ConvertUsedItemType(item.item_type)) return false;
+    if (!Ready()) return true; // Header and format tools can run before game startup.
+    const auto *row = GameItemDataManage.GetCommonData(item.item_no);
+    if (!row || item.item_type != row->type) return false;
+    auto known = [](int id) { return id == 0 || id == -1 || GameItemDataManage.GetCommonData(id); };
+    if (item.used_type == USED_ITEM_TYPE_GIFT_BOX) {
+        for (int id : item.data.giftbox.item_no)
+            if (!known(id)) return false;
+    } else if (item.item_type == ITEM_DATA_SPECTOL) {
+        return known(item.data.attach.spectol_item_no);
+    } else if (item.used_type == USED_ITEM_TYPE_BOILED) {
+        const int id = item.data.boiled.base_item_no;
+        return id == 0 || GameItemDataManage.GetFishData(id);
+    }
+    return true;
+}
+
+
 int LoadGameDataAnalyze(char *name) {
+    if (dc2::catalog::Ready()) return 0;
     if (name == nullptr) {
         return 0;
     }
     SetCurrentDir(nullptr);
-    const auto table = ReadItemTable("menu/cfg7/" + std::string(name));
+    auto table = ReadItemTable("menu/cfg7/" + std::string(name));
     if (!table) {
         return 0;
     }
-    std::visit([](const auto &contents) { Apply(contents); }, *table);
+    if (auto *weapons = std::get_if<CountedTable<WeaponRecord>>(&*table)) {
+        RestoreMachoSword(*weapons);
+        AddAgaSwordToLegacyTable(*weapons);
+    }
+    // Single-table tools use owned scratch storage, independent of the published campaign.
+    auto &data = GameItemDataManage;
+    const bool valid = std::visit([&](const auto &contents) {
+        using Table = std::decay_t<decltype(contents)>;
+        if constexpr (std::is_same_v<Table, CommonTable>) {
+            const size_t start = contents.count ? 0 : comdatapt_num;
+            if (start + contents.records.size() > MaxSavedItemId) return false;
+            if (start) for (const auto &row : contents.records)
+                if (data.GetCommonData(row.item_no)) return false;
+            local_com_itemdata.resize(start + contents.records.size() + 3);
+            data.common_data = local_com_itemdata.data();
+        } else {
+            if (contents.count < 0 || contents.count > MaxSavedItemId + 1 ||
+                contents.rows.size() != static_cast<size_t>(contents.count)) return false;
+            auto bind = [&](auto &storage, auto &view) {
+                storage.clear();
+                storage.resize(contents.rows.size());
+                view = storage.data();
+            };
+            if constexpr (std::is_same_v<Table, CountedTable<WeaponRecord>>) bind(local_weapondata, data.weapon_data);
+            if constexpr (std::is_same_v<Table, CountedTable<UsableItemRecord>>) bind(local_itemdata, data.item_data);
+            if constexpr (std::is_same_v<Table, CountedTable<AttachmentRecord>>) bind(local_attachdata, data.attach_data);
+            if constexpr (std::is_same_v<Table, CountedTable<RidepodPartRecord>>) bind(local_robodata, data.robo_data);
+            if constexpr (std::is_same_v<Table, CountedTable<FishRecord>>) bind(local_fishdata, data.fish_data);
+            if constexpr (std::is_same_v<Table, CountedTable<GuardRecord>>) bind(local_guarddata, data.guard_data);
+        }
+        Apply(contents);
+        return true;
+    }, *table);
+    if (!valid) return 0;
     return 1;
 }
 
 int CGameData::LoadItemSystemMes(int language) {
-    // Cleared here on every language load: cursor rebinding elsewhere must keep live sound records.
-    auto *root = ArenaRoot(&message_root, 0x280, "ItemMessages");
-    std::memset(root, 0, 0x2800 * kArenaHeadroom);
-    mgCMemory memory;
-    memory.stSetBuffer(root, 0x280 * kArenaHeadroom);
+    GameItemDataManage.InitItemMes(1, 1);
+    std::erase_if(item_names, [this](const auto &entry) { return !GetCommonData(entry.first); });
+    if (auto *key = GameItemDataManage.GetCommonData(ITEM_ID_BACK_ROOM_KEY))
+        key->name = CopyItemName(ITEM_ID_BACK_ROOM_KEY, "Back Room Key");
+    if (auto *aga = GameItemDataManage.GetCommonData(dc2::weapon_id::AgaSword))
+        aga->name = CopyItemName(dc2::weapon_id::AgaSword, "Aga's Sword");
     const auto path = "menu/cfg7/comdatmes" + std::to_string(language) + ".cfg.json";
     if (auto messages = native_config::ReadGame<ItemMessages>(path.c_str(), "item_messages", ParseMessages)) {
         for (auto &message : messages->messages) {
             if (CDataCommon *record = GameItemDataManage.GetCommonData(message.item_no)) {
-                record->name = CopyItemName(std::move(message.name), &memory);
+                record->name = CopyItemName(message.item_no, std::move(message.name));
             }
         }
     }

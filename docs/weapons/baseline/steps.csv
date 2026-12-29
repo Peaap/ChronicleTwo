@@ -1,0 +1,38 @@
+start,goal,source,target,name,levels,abs,cumulative_abs,points_spent,points_left,attack_after,gates,supplies
+1,20,1,2,Drill Wrench,2,64,64,6,1,17,,Power Crystal x2 | Destruction Crystal x2 | Hunter Crystal x2
+1,20,2,3,Smash Wrench,5,416,480,16,0,36,,Power Crystal x3 | Flame Crystal x6 | Lightning Crystal x3 | Destruction Crystal x2 | Sea Dragon Crystal x2
+1,20,3,4,Stinger Wrench,5,1040,1520,19,1,55,,Power Crystal x2 | Lightning Crystal x10 | Hunter Crystal x7
+1,20,4,5,Poison Wrench,10,4256,5776,41,0,88,,Power Crystal x5 | Lightning Crystal x10 | Hunter Crystal x13 | Sea Dragon Crystal x13
+1,20,5,19,Sigma Breaker,16,12168,17944,62,2,119,45 30,Lightning Crystal x9 | Wind Crystal x36 | Hunter Crystal x5 | Sea Dragon Crystal x12
+1,20,19,20,Grade Zero,7,3784,21728,40,4,151,105 50 158,Flame Crystal x23 | Lightning Crystal x5 | Hunter Crystal x12
+15,21,15,17,Frozen Tuna,5,416,416,15,1,34,,Power Crystal x5 | Chill Crystal x5 | Destruction Crystal x5
+15,21,17,6,Cubic Hammer,4,760,1176,16,1,57,,Power Crystal x5 | Chill Crystal x6 | Destruction Crystal x5
+15,21,6,7,Digi Hammer,7,2408,3584,28,1,90,,Power Crystal x6 | Chill Crystal x10 | Destruction Crystal x12
+15,21,7,8,Heavy Hammer,12,7416,11000,46,3,117,133 217,Chill Crystal x10 | Destruction Crystal x3 | Holy Crystal x33
+15,21,8,21,LEGEND,26,35552,46552,155,4,165,174 166 213,Chill Crystal x2 | Wind Crystal x45 | Destruction Crystal x9 | Holy Crystal x9 | Hunter Crystal x45 | Sea Dragon Crystal x45
+22,34,22,24,Trumpet Gun,2,104,104,6,1,16,,Power Crystal x2 | Wind Crystal x4
+22,34,24,25,Bell Trigger,3,328,432,7,3,24,,Wind Crystal x2 | Holy Crystal x5
+22,34,25,26,Magic Gun,8,2187,2619,25,2,40,,Wind Crystal x1 | Destruction Crystal x8 | Hunter Crystal x8 | Sea Dragon Crystal x8
+22,34,26,32,Question Shooter,7,2259,4878,28,2,57,,Lightning Crystal x14 | Holy Crystal x9 | Sea Dragon Crystal x5
+22,34,32,33,Steal Gun,12,6825,11703,49,1,106,197 22,Power Crystal x11 | Lightning Crystal x14 | Holy Crystal x13 | Sea Dragon Crystal x11
+22,34,33,34,Supernova,24,37523,49226,145,0,155,50 6 236,Chill Crystal x30 | Lightning Crystal x13 | Destruction Crystal x37 | Holy Crystal x14 | Hunter Crystal x34 | Sea Dragon Crystal x17
+41,81,41,42,Broad Sword,5,416,416,14,2,27,,Wind Crystal x7 | Holy Crystal x7
+41,81,42,74,Sax,3,416,832,11,0,36,,Wind Crystal x2 | Hunter Crystal x6 | Sea Dragon Crystal x3
+41,81,74,58,Brave Ark,6,1360,2192,24,0,52,,Wind Crystal x8 | Holy Crystal x11 | Hunter Crystal x5
+41,81,58,64,Ruler's Sword,7,2408,4600,28,0,88,,Power Crystal x8 | Wind Crystal x10 | Holy Crystal x10
+41,81,64,80,Chronicle Sword,11,6408,11008,43,1,115,221 212,Destruction Crystal x27 | Holy Crystal x3 | Hunter Crystal x13
+41,81,80,81,Chronicle 2,12,9064,20072,71,2,152,150 202 174,Destruction Crystal x12 | Holy Crystal x5 | Hunter Crystal x12 | Sea Dragon Crystal x42
+44,88,44,46,Cliff Knife,2,128,128,5,2,26,,Wind Crystal x2 | Hunter Crystal x3
+44,88,46,69,Chopper,3,416,544,11,0,35,,Wind Crystal x4 | Hunter Crystal x7
+44,88,69,76,Dusack,5,1040,1584,20,0,54,,Power Crystal x2 | Destruction Crystal x14 | Hunter Crystal x4
+44,88,76,71,Claymore,9,3584,5168,33,3,90,,Power Crystal x7 | Destruction Crystal x18 | Hunter Crystal x8
+44,88,71,77,Cross Heinder,7,3096,8264,30,1,112,57,Holy Crystal x30
+44,88,77,79,Sword of Zeus,13,10384,18648,76,3,149,114 118 86,Destruction Crystal x4 | Holy Crystal x12 | Hunter Crystal x15 | Sea Dragon Crystal x45
+44,88,79,88,Island King,7,4472,23120,40,5,181,213 225 241,Destruction Crystal x10 | Holy Crystal x10 | Hunter Crystal x10 | Sea Dragon Crystal x10
+91,109,91,92,Gold Brassard,2,128,128,5,2,24,,Power Crystal x2 | Flame Crystal x3
+91,109,92,94,Crystal Brassard,2,256,384,5,3,35,,Power Crystal x2 | Flame Crystal x3
+91,109,94,95,Platinum Brassard,3,520,904,13,2,56,,Power Crystal x5 | Flame Crystal x8
+91,109,95,98,Destruction Brassard,15,8456,9360,62,0,88,,Power Crystal x2 | Lightning Crystal x30 | Destruction Crystal x30
+91,109,98,99,Satan Brassard,4,1083,10443,15,1,106,189 209,Flame Crystal x10 | Lightning Crystal x5
+91,109,99,101,Mobius Bangle,11,7832,18275,63,4,150,210 236 237,Power Crystal x4 | Flame Crystal x11 | Lightning Crystal x3 | Holy Crystal x45
+91,109,101,109,Love,16,17576,35851,99,1,191,229 154 178,Destruction Crystal x9 | Hunter Crystal x45 | Sea Dragon Crystal x45

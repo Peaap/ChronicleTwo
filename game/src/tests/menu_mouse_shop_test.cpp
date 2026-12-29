@@ -1,3 +1,4 @@
+#include "picker_fixture.hpp"
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -31,11 +32,11 @@ protected:
     CGamePad                   old_pad = GamePad__2;
     CMenuPosDataForm          *old_gift = GiftBoxViewForm;
     int                        old_width = mgScreenWidth, old_height = mgScreenHeight;
-    float                      old_x = MenuItemBrdUnderBrdPosXY[0], old_y = MenuItemBrdUnderBrdPosXY[1];
     u32                        old_sound = SystemSND_ID;
     CSaveData                 *old_save = PortActiveSaveData;
     std::unique_ptr<CSaveData> save = std::make_unique<CSaveData>();
 
+    dc::test::PickerItems choices{};
     void SetUp() override {
         MenuMouseEnable(false);
         InputSetScriptedDevices({});
@@ -90,8 +91,6 @@ protected:
         menu.AttachForm();
         stock.CheckSyojiHin(); // Registers the same stock object used by the retail initialization path.
         stock.item_num = 20;
-        MenuItemBrdUnderBrdPosXY[0] = 256;
-        MenuItemBrdUnderBrdPosXY[1] = 60;
         ClockSetUnbounded(true);
         MenuMouseEnable(true);
     }
@@ -111,8 +110,6 @@ protected:
         PortActiveSaveData = old_save;
         mgScreenWidth = old_width;
         mgScreenHeight = old_height;
-        MenuItemBrdUnderBrdPosXY[0] = old_x;
-        MenuItemBrdUnderBrdPosXY[1] = old_y;
     }
 
     void At(float x, float y, unsigned buttons = 0, float wheel = 0) {
@@ -139,7 +136,7 @@ protected:
                 break;
             }
             case SHOP_MENU_MODE_BAG:
-                MenuItemBrdKey(lr, &menu.bag_pos, &menu.bag_top, ITEM_BOARD_MAIN); // Retail's own sound.
+                picker::Navigate(lr, menu.bag_pos, menu.bag_top); // Retail's own sound.
                 break;
             case SHOP_MENU_MODE_BUY_NUM:
             case SHOP_MENU_MODE_SELL_NUM: {
@@ -169,7 +166,7 @@ TEST_F(ShopMouse, HoverSelectsBothPanesBeforeClickConfirms) {
     EXPECT_EQ(menu.key_arg_no, SHOP_MENU_MODE_BUY_LIST);
     EXPECT_EQ(MenuMouseButtons(), 0);
     At(320, 170, 1);
-    EXPECT_EQ(menu.bag_pos, 13);
+    EXPECT_EQ(menu.bag_pos, 4);
     EXPECT_EQ(menu.key_arg_no, SHOP_MENU_MODE_BAG);
     EXPECT_TRUE(GamePad__2.Down(PAD_CROSS));
     At(60, 180);
@@ -206,39 +203,25 @@ TEST_F(ShopMouse, WheelScrollsTheLongGoodsListARowAndTakesTheRowUnderThePointer)
     EXPECT_EQ(keys.CheckLRKey(), 0);
 }
 
-TEST_F(ShopMouse, WheelScrollsTheBagARowAndTakesTheCellThatSettlesUnderThePointer) {
-    const auto saved_manner = MenuItemBrdCalcManner;
-    MenuItemBrdCalcManner = MENU_ITEM_BRD_CALC_EASE;
-    const int count = GetNowBagMax(ITEM_BOARD_MAIN);
-    ASSERT_GT(count, 30);
-    MenuItemBrdUnderBrdPosXY[1] = 66; // The board's resting origin at top line 0.
+TEST_F(ShopMouse, WheelScrollsVisibleRowsAndResolvesTheCorrectPhysicalSlot) {
+    MenuDrawItemInfo[1] = nullptr;
     At(300, 80);
-    EXPECT_EQ(menu.key_arg_no, SHOP_MENU_MODE_BAG);
-    EXPECT_EQ(menu.bag_pos, 1);
-    // The pointer stays on the top row while the wheel turns.
+    ASSERT_EQ(menu.key_arg_no, SHOP_MENU_MODE_BAG);
+    EXPECT_EQ(menu.bag_pos, 0);
     At(300, 80, 0, -1);
     EXPECT_EQ(menu.bag_top, 1);
-    EXPECT_EQ(menu.bag_pos, 7);
+    EXPECT_EQ(menu.bag_pos, 2);
     EXPECT_EQ(keys.CheckLRKey(), 0);
-    EXPECT_FLOAT_EQ(MenuItemBrdUnderBrdPosXY[1], 66); // Not snapped by the mouse.
-    MenuItemBrdKey(keys.CheckLRKey(), &menu.bag_pos, &menu.bag_top, ITEM_BOARD_MAIN);
-    EXPECT_EQ(menu.bag_top, 1);
-    EXPECT_EQ(menu.bag_pos, 7);
-    Func_MenuItemBrdPosStep(menu.bag_top);
-    EXPECT_LT(MenuItemBrdUnderBrdPosXY[1], 66); // The retail board eases like a D-pad scroll.
-    EXPECT_GT(MenuItemBrdUnderBrdPosXY[1], 16);
-    MenuItemBrdUnderBrdPosXY[1] = 50;
-    At(301, 62); // Cell 1 is still drawn here, sliding out.
-    EXPECT_EQ(menu.bag_pos, 7);
-    At(341, 110);
-    EXPECT_EQ(menu.bag_pos, 8);
-    At(341, 110, 0, -2);
+    picker::Navigate(0, menu.bag_pos, menu.bag_top);
+    EXPECT_EQ(menu.bag_pos, 2);
+    At(340, 110);
+    EXPECT_EQ(menu.bag_pos, 3);
+    At(340, 110, 0, -2);
     EXPECT_EQ(menu.bag_top, 3);
-    EXPECT_EQ(menu.bag_pos, 20);
-    At(341, 110, 0, 9);
+    EXPECT_EQ(menu.bag_pos, 5);
+    At(340, 110, 0, 5);
     EXPECT_EQ(menu.bag_top, 0);
     EXPECT_EQ(menu.bag_pos, 2);
-    MenuItemBrdCalcManner = saved_manner;
 }
 
 TEST_F(ShopMouse, WheelRoutesToThePaneUnderThePointer) {
@@ -307,7 +290,7 @@ TEST_F(ShopMouse, CursorMovesSoundOnceAndSynthesizedKeysLeaveTheSoundToRetail) {
     At(320, 170); // Holding still.
     EXPECT_EQ(MenuMouseCursorSounds(), sounds + 2);
     At(320, 170, 0, -1);
-    EXPECT_EQ(menu.bag_pos, 19); // A scroll that brings another cell under the pointer.
+    EXPECT_EQ(menu.bag_pos, 5); // A scroll that brings another cell under the pointer.
     EXPECT_EQ(MenuMouseCursorSounds(), sounds + 3);
     // A notch over a list that fits presses Down, and the retail key step sounds the move.
     stock.item_num = 4;

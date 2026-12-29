@@ -1,3 +1,10 @@
+#include "platform/gameplay_services.hpp"
+#include "platform/content_registry.hpp"
+#include "dungeon_lab.hpp"
+#include "object/dun/spheda_attempt.hpp"
+#include "object/dun/floor_snapshot.hpp"
+#include "platform/gameplay_events.hpp"
+#include "platform/party_affinity.hpp"
 #include "object/dun/minimap_layout.hpp"
 #include "common.h"
 #include "platform/event_clock.hpp"
@@ -352,7 +359,7 @@ void memoryInit() {
     dc2::text::Copy(BuffWorkData.name, dc2::text::View("Work Buffer"));
 
     BuffWorkData.stReset();
-    const bool roster_stress = dc2::debug::RosterStressEnabled();
+    const bool roster_stress = dungeon_lab::active || dc2::debug::RosterStressEnabled();
     mgTexManager.SetTableBuffer(roster_stress ? 0x1000 : 0x140,
                                 roster_stress ? static_cast<int>(MONSTER_TEXB_REFER_EXTRA) + MONSTER_REFER_MAX : MONSTER_TEXB_REFER_EXTRA, MainBuffer);
     mgTexManager.Initialize(GetVramTopAddress(), -1);
@@ -387,7 +394,126 @@ static inline unsigned int DngAlign16Size(unsigned int size) {
     return size >> 4;
 }
 
+namespace {
+struct LabKit {
+    int hp, defence;
+    int weapons[2][2]; // Max and Monica, melee then sub
+    int parts[4]; // ROBO_PART_SLOT order
+};
+
+// Lab 01 includes the late Channel roster. Use the chapter 2 health tier
+// there, then follow the chapter presets through Zelmite. Use the same
+// defence for both humans (cap6 has an outlying 504 for Monica).
+constexpr LabKit labKits[] = {
+    { 48,  8, {{ 2,24}, {42, 92}}, {145,135,165,155}},
+    { 64, 16, {{ 3,25}, {54, 94}}, {146,136,166,157}},
+    { 96, 28, {{ 4,29}, {76, 95}}, {148,138,167,158}},
+    {128, 34, {{ 6,36}, {58,103}}, {152,140,168,161}},
+    {160, 50, {{ 7,37}, {51,100}}, {149,141,169,160}},
+    {200, 70, {{19,38}, {80,107}}, {153,142,170,162}},
+    {240, 94, {{20,34}, {81,109}}, {420,142,170,162}},
+};
+static_assert(std::size(labKits) == dungeon_lab::floors.size());
+
+void EquipLabFloor(CUserDataManager &user, int stage) {
+    const auto &kit = labKits[stage];
+    for (int id : {USER_CHARA_MAX, USER_CHARA_MONICA}) {
+        auto &human = *user.GetCharaDataPtr(id);
+        human.hp.now = human.hp.max = static_cast<float>(kit.hp);
+        human.defence = kit.defence;
+        human.status_attr = 0;
+        std::fill_n(human.status_time, 4, 0);
+        for (int slot : {CHARA_EQUIP_MELEE, CHARA_EQUIP_SUB}) {
+            CGameDataUsed weapon;
+            if (weapon.CopyDataWeapon(kit.weapons[id][slot])) human.equip[slot] = weapon;
+        }
+    }
+
+    auto &robot = user.robo_data;
+    const int core = ITEM_ID_CORE + stage;
+    const int oldCore = user.CheckRobotCore();
+    if (oldCore < 0) {
+        user.GetItemNotOver(core, 1);
+    } else if (oldCore != core) {
+        // Reuse the current core's slot even when the bag is full.
+        for (auto &item : user.used_data) {
+            if (item.item_no != oldCore) continue;
+            item.CopyDataItem(core);
+            break;
+        }
+    }
+    user.JoinPartyMember(USER_CHARA_ROBO);
+    user.EnableCharaChange(USER_CHARA_ROBO);
+    user.EnableCharaChange(USER_CHARA_MONICA);
+    for (int slot = 0; slot < 4; ++slot) {
+        CGameDataUsed part;
+        if (part.CopyDataRoboPart(kit.parts[slot])) robot.parts[slot] = part;
+    }
+    // Opt-in dual-barrel regression loadout for isolated Dungeon Lab runs.
+    if (const char *gun = std::getenv("DC2_LAB_MACHINE_GUN"); gun && std::string_view(gun) == "1") {
+        CGameDataUsed arm;
+        if (arm.CopyDataRoboPart(150)) robot.parts[ROBO_PART_ARM] = arm;
+    }
+    robot.hp.now = robot.hp.max = robot.parts[ROBO_PART_PACK].data.robopart.energy.max;
+    std::fill_n(robot.status_time, 3, 0);
+
+    // Replenish supplies without accumulating a new stack every lap.
+    auto stock = [&](int item, int target) {
+        const int missing = target - user.GetNumSameItem(item);
+        if (missing > 0) user.GetItemNotOver(item, missing);
+    };
+    if (dungeon_lab::armory) {
+        GetSaveData()->SetBitFlag(SAVE_FLAG_ITEM_BOARD_EXPANDED, 1);
+        // Keep the original lab inventory order for existing recordings.
+        for (int id = 1; id <= 110; ++id) {
+            if (GetCommonItemData(id) && GetWeaponInfoData(id)) stock(id, 1);
+        }
+    }
+    stock(268, 10); // bread
+    stock(270, 5);  // premium chicken
+    stock(ITEM_ID_RESURRECTION_POWDER, 3);
+    stock(ITEM_ID_RIDEPOD_FUEL, 5);
+    for (int powder : {ITEM_ID_MELEE_REPAIR, ITEM_ID_GUN_REPAIR, ITEM_ID_MAGIC_REPAIR}) stock(powder, 10);
+    if (dungeon_lab::armory) {
+        // Extension weapons follow supplies. Leave space for the gate key and loot.
+        int freeSlots = 0;
+        for (int i = 0; i < GetNowBagMax(ITEM_BOARD_MAIN); ++i)
+            if (user.used_data[i].item_no <= 0) ++freeSlots;
+        for (int id : dc2::catalog::ItemIds()) {
+            if (freeSlots <= 10) break;
+            if (id < ITEM_EXTENSION_FIRST) continue;
+            if (GetWeaponInfoData(id) && !user.GetNumSameItem(id))
+                freeSlots -= user.GetItemNotOver(id, 1);
+        }
+    }
+}
+} // namespace
+
+bool dc2::sphida::CanRevisit() {
+    if (dungeon_lab::active || dc2::floor::BackFloor() || dc2::floor::InTrial() ||
+        !DngSaveData || !DngSaveDataDungeon || !BattleAreaScene || BattleAreaScene->battle_clear ||
+        !ActiveMonster || !TreasureBoxMan || GetSphidaPtr() ||
+        !DngSaveData->GetBitFlag(SAVE_FLAG_SPHEDA_UNLOCKED)) return false;
+    const auto *floor = NowFloorInfoPtr;
+    return floor && (floor->flag & DNG_FLOOR_FLAG_CLEAR) &&
+           !(floor->flag & DNG_FLOOR_FLAG_SPHEDA_CLEAR) && floor->spheda_clear == 0 &&
+           (BattleAreaScene->floor_manager.IsPlaySubGame() & DNGMAP_SUB_GAME_SPHEDA);
+}
+
+bool dc2::sphida::BeginRevisit() {
+    if (!CanRevisit()) return false;
+    // Suppress the automatic zero-monster victory event, including party credit.
+    // The persistent clear and medal flags remain owned by the normal events.
+    revisiting = true;
+    BattleAreaScene->battle_clear = true;
+    for (auto &box : TreasureBoxMan->box) box.Initialize();
+    TreasureBoxMan->near_box = -1;
+    dc2::events::Publish({.kind = dc2::events::Kind::SphedaRevisit});
+    return true;
+}
+
 void InitDungeonMain(INIT_LOOP_ARG arg) {
+    dc2::sphida::revisiting = false;
     SetCurrentDir(nullptr);
     memoryInit();
     nowload.tex_block = 0x51;
@@ -405,6 +531,8 @@ void InitDungeonMain(INIT_LOOP_ARG arg) {
     NowFloorInfoPtr = nullptr;
     DngSaveDataDungeon = &DngSaveData->save_dungeon;
     SetEnvUserDataMan(1);
+    if (dungeon_lab::active && dungeon_lab::progressive && arg.map_no == dungeon_lab::stage)
+        EquipLabFloor(*DngUserData, dungeon_lab::stage);
     DngMainScene = GetMainScene();
     BattleAreaScene = &DngMainScene->battle_area;
     DngSaveDataDungeon->stage_id = arg.map_no;
@@ -1075,6 +1203,12 @@ int LoopDungeonMain() {
                 LoopSoundManager(1);
                 CheckWeaponEnable();
                 DngStatus.mode = DNG_STATUS_FIELD;
+                // Scripted doors resume via DNG_STATUS_EVENT_MENU. Only the
+                // cyan entrance opens the field's standalone Use Item picker.
+                if (MenuArg.open_type == MENU_OPEN_USE_ITEM) {
+                    dc2::floor::FinishGateSelection(MenuArg.result[0]);
+                    MenuArg.end_code = MENU_END_NONE;
+                }
 
                 if (BattleAreaScene->statusbar_show_old) {
                     BattleAreaScene->SetStatusBarNow(1);
@@ -1156,9 +1290,9 @@ int LoopDungeonMain() {
 
     if (DngStatus.mode == DNG_STATUS_EXIT) {
         sgBreakSubGame();
-        CheckItemDngKey();
+        if (!dc2::floor::BackFloor()) CheckItemDngKey();
 
-        if (!(BattleAreaScene->pause_flag & DNG_PAUSE_EXIT_HEAL)) {
+        if (!dc2::floor::BackFloor() && !(BattleAreaScene->pause_flag & DNG_PAUSE_EXIT_HEAL)) {
             PlayerPartyCure();
         }
 
@@ -2234,7 +2368,9 @@ void IsEventRun() {
         }
     }
 
-    if (MainChara__2->move_check.ground_poly.area_kind == COL_AREA_HEALING && info->chr_no != USER_CHARA_ROBO) {
+    const bool labHeal = dungeon_lab::active && dungeon_lab::healingFallback &&
+                         mgDistVector(pos, HealingEffectMan.center) < 45.0f;
+    if ((MainChara__2->move_check.ground_poly.area_kind == COL_AREA_HEALING || labHeal) && info->chr_no != USER_CHARA_ROBO) {
         int max = {};
         int attr = {};
 
@@ -2274,9 +2410,13 @@ void IsEventRun() {
     int num = ActiveMonster->GetMonsterNum(-1.0f);
     num += TreasureBoxMan->MimicCount();
 
-    if (num == 0 && !BattleAreaScene->battle_clear) {
+    if (num == 0 && !BattleAreaScene->battle_clear && !dc2::floor::BackFloor() && !dc2::floor::InTrial()) {
+        if (dungeon_lab::active && dungeon_lab::cursor < dungeon_lab::roster.size()) {
+            if (++dungeon_lab::delay >= (dungeon_lab::sweep ? 5 : 90)) dungeon_lab::SpawnWave();
+            return;
+        }
         *event_no = DNG_EVENT_FLOOR_CLEAR;
-        BattleAreaScene->battle_clear = true;
+        dc2::gameplay::CreditFloor(*BattleAreaScene, DngUserData);
         ColPrimMan.Initialize(DngMainScene);
         BTsubo.Clear();
         BTsuboCol = nullptr;
@@ -2322,9 +2462,11 @@ void IsEventRun() {
 
     CSceneEventData data;
 
-    if (DngMainScene->GetMapEvent(pos, button, &data)) {
-        DngMainScene->RunEvent(data.event.point_no, &data);
-        return;
+    if (!dc2::floor::BackFloor() && DngMainScene->GetMapEvent(pos, button, &data)) {
+        if (!dc2::floor::IsBackExitEvent(data.map_event.parts_no)) {
+            DngMainScene->RunEvent(data.event.point_no, &data);
+            return;
+        }
     }
 
     if (DngMainScene->map_event_no) {
@@ -2353,7 +2495,7 @@ void IsEventRun() {
         return;
     }
 
-    if (GeoStone.CheckEvent(pos)) {
+    if (!dc2::floor::BackFloor() && GeoStone.CheckEvent(pos)) {
         if (button == MAP_EVENT_CHECK_ACTION) {
             *event_no = DNG_EVENT_GEOSTONE;
             return;
@@ -2377,6 +2519,8 @@ void IsEventRun() {
         RedMarkModel->draw_request = true;
     }
 
+    if (button == MAP_EVENT_CHECK_ACTION && dc2::floor::BackFloor() && dc2::floor::RequestGateAction()) return;
+
     int talk = ActiveMonster->CheckMonsterTolk(pos);
 
     if (auto *monster = ActiveMonster->GetActiveMonster(talk)) {
@@ -2396,6 +2540,7 @@ int EventScriptSetup(SYSTEM_SCRIPT_INFO *script) {
     VoiceUnit.StopVoice(10);
     DngMainScene->fade.ResetFade();
 
+    script->event_no = dc2::floor::TrialEvent(script->event_no);
     if (RunEvent(script->event_no, DngMainScene)) {
         script->running = true;
         dc2::log::PrintGame("RUN SYS_SCRIPT %d\n", script->event_no);
@@ -2409,6 +2554,7 @@ int EventScriptSetup(SYSTEM_SCRIPT_INFO *script) {
         BattleAreaScene->pause_flag |= DNG_PAUSE_PLAYER_STATUS;
         MainChara__2->RemoveThrowItem();
         MsgTaskMan.Clear();
+        dc2::floor::OnScriptStart(script->event_no);
         BattleAreaScene->script.event_no = -1;
         return true;
     }
@@ -2820,7 +2966,8 @@ int dc2::dungeon::MainKeyCore() {
             }
         }
 
-        if (GamePad__2.Down(PAD_R3)) {
+        // Debug jumps enable this shortcut. Progressive lab runs need R3 for the Ridepod.
+        if (!(dungeon_lab::active && dungeon_lab::progressive) && GamePad__2.Down(PAD_R3)) {
             dngDebugStart();
             return 0;
         }
@@ -2901,6 +3048,29 @@ int dc2::dungeon::MainKeyCore() {
     if (DngStatus.eye_view && NowTakePhoto()) {
         EyeCamera(DngMainScene->GetCamera(DngMainScene->active_camera), MainChara__2, 0);
         LoopTakePhoto(&PadCtrl, &DngUserData->invent_data);
+    }
+
+    // Square is shared with active items and Max's camera. Consume this
+    // press on the cyan tile before either can take control of the field.
+    if (GamePad__2.Down(PAD_SQUARE) && chara_info && !dead &&
+        !(BattleAreaScene->pause_flag & DNG_PAUSE_PLAYER_CONTROL) &&
+        !(chara_info->GetAttr() & (CHARA_STATUS_STOP | CHARA_STATUS_STONE)) &&
+        MainChara__2->CheckRunEvent() && dc2::floor::CanUseGate()) {
+        if (dc2::floor::BackFloor()) {
+            dc2::floor::RequestGateAction();
+        } else {
+            // An empty request list keeps the picker manual even with auto-use
+            // enabled. The key stays in the bag for the rest of this floor.
+            MenuArg.open_type = MENU_OPEN_USE_ITEM;
+            MenuArg.param[0] = MenuArg.param[1] = 0;
+            MenuArg.result[0] = 0;
+            MenuArg.end_code = MENU_END_NONE;
+            VoiceUnit.StopVoice(10);
+            DngStatus.mode = DNG_STATUS_MENU;
+            DngMainScene->fade.ResetFade();
+            BattleAreaScene->SetStatusBarNow(0);
+        }
+        return 0;
     }
 
     IsEventRun();
@@ -3001,7 +3171,7 @@ int dc2::dungeon::MainKeyCore() {
             ResetEyeView(MainChara__2);
             return 0;
         }
-    } else if (GamePad__2.Down(PAD_R2) && !SubGameRunning() && MainChara__2->CheckRunEvent()) {
+    } else if (GamePad__2.Down(PAD_R2) && !dc2::floor::AtTrialGate() && !SubGameRunning() && MainChara__2->CheckRunEvent()) {
         InitEyeCamera(MainChara__2);
         return 0;
     }

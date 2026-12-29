@@ -7,6 +7,32 @@
 namespace dc2::weapon_build_up {
 namespace {
 
+TEST(WeaponBuildUpPlan, CompareMergedPathsRetainsDetoursAndIgnoresCycles) {
+    std::array<CDataWeapon, 6> weapons{};
+    weapons[1].buildup_weapon[0] = 2;
+    weapons[1].buildup_weapon[1] = 3;
+    weapons[1].buildup_weapon[2] = 3;
+    weapons[2].buildup_weapon[0] = 3;
+    weapons[3].buildup_weapon[0] = 1;
+    weapons[3].buildup_weapon[1] = 5;
+    weapons[3].buildup_weapon[2] = 99;
+    auto lookup = [&](int id) { return id > 0 && id < 6 ? &weapons[id] : nullptr; };
+    const auto routes = Alternatives(1, 5, lookup);
+    ASSERT_EQ(routes.size(), 2u);
+    EXPECT_EQ(routes[0].steps, (std::vector<int>{3, 5}));
+    EXPECT_EQ(routes[1].steps, (std::vector<int>{2, 3, 5}));
+    const std::vector<int> pin{1, 2, 3, 5};
+    EXPECT_FALSE(FollowsPin(pin, 1, routes[0]));
+    EXPECT_TRUE(FollowsPin(pin, 1, routes[1]));
+    EXPECT_TRUE(FollowsPin(pin, 2, routes[0]));
+    EXPECT_FALSE(FollowsPin(pin, 4, routes[0]));
+    EXPECT_TRUE(Alternatives(1, 4, lookup).empty());
+    EXPECT_EQ(CrystalsNeeded(42, 0, 3), 14);
+    EXPECT_EQ(CrystalsNeeded(42, 41, 3), 1);
+    EXPECT_EQ(CrystalsNeeded(42, 43, 3), 0);
+    EXPECT_EQ(CrystalsNeeded(42, 0, 0), 0);
+}
+
 TEST(WeaponBuildUpPlan, FollowsShortestRoutesInAuthoredOrder) {
     std::array<CDataWeapon, 5> weapons;
     for (auto &weapon : weapons) {

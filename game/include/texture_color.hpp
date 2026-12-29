@@ -5,7 +5,8 @@ enum class MgTextureColorMode {
     IconHighlight,
     Grey,
     Sepia,
-    PartyLocked
+    PartyLocked,
+    CyanExit
 };
 mgCTexture *MgTextureCreateColorVariant(const mgCTexture *source, char *name, MgTextureColorMode mode);
 void        MgTextureSetDrawVariant(const mgCTexture *source, mgCTexture *variant);

@@ -1,0 +1,23 @@
+# Native 60 Hz, interpolation off, --jump town:10 --fast-load --seed 1234 --window 960x540
+# --give 135,145,155,165,246,136,146,156,166
+# Return from the bag to the arm. 1170 Cannonball Arm commands, 1410 arm Status.
+300 triangle
+306
+420 cross
+426
+600 left
+606
+660 l1
+666
+900 down
+906
+960 down
+966
+1010 right
+1016
+1060 left
+1066
+1110 cross
+1116
+1200 cross
+1206

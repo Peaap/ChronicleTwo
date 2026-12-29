@@ -1,3 +1,4 @@
+#include "platform/runtime_ownership.hpp"
 #include "common.h"
 
 #include <algorithm>
@@ -86,6 +87,12 @@ void dc2::event::ResetReadFiles() {
     EdEventInfo.pack_loaded = false;
 }
 
+void dc2::runtime::RetireModeResources() {
+    InitReadBG();
+    dc2::event::ResetReadFiles();
+    model_assets::RetireModeAssets();
+}
+
 int _SET_LOADBG_FILE(dc2::script::RunArguments stack, int argc) {
     if (argc < 0 || !CanReadEventFiles()) {
         return false;
@@ -121,6 +128,7 @@ int _SET_LOADBG_FILE(dc2::script::RunArguments stack, int argc) {
     dc2::event::ResetReadFiles();
     for (auto &path : paths) {
         if (!dc2::io::QueueBackgroundRead(path)) {
+            InitReadBG(); // Never expose a partially submitted event batch.
             return false;
         }
     }

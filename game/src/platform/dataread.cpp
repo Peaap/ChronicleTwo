@@ -154,6 +154,8 @@ DataReadPathNameExt DivPathNameExt(std::string_view path) {
 #include "log/log.hpp"
 #include "luau_runtime.hpp"
 #include "platform/archive_mount.hpp"
+#include "platform/owned_read_worker.hpp"
+#include "platform/load_pipeline.hpp"
 #include "platform/config_catalog.hpp"
 #include "platform/datapacks.hpp"
 #include "platform/paths.hpp"
@@ -170,6 +172,8 @@ namespace dc2::io {
  *
  */
 struct FileReadState {
+    detail::ReadWorker::Ticket pending;
+    bool failed = false;
     FileReadState() = default;
     FileReadState(const FileReadState &) = delete;
     FileReadState &operator=(const FileReadState &) = delete;
@@ -695,6 +699,7 @@ void BuildIndex(const std::shared_ptr<const vfs::Mount> &base, const fs::path &r
 void DataReadIndex(const fs::path &root) {
     CT_PROFILE_ZONE("Index game assets");
     const auto start = std::chrono::steady_clock::now();
+    InitReadBG(); // Retire pending tickets before replacing mounts and registrations.
     TextureSourceClear();
     ClearExtents();
     const fs::path data_root = root.has_filename() ? root : root.parent_path();
@@ -847,6 +852,11 @@ void InitReadBG() {
     for (auto &owned : owned_bg_slots) {
         if (owned && !owned->done) {
             owned->cancelled = true;
+            if (owned->pending.task) {
+                owned->pending = {};
+                owned->size = 0;
+                owned->failed = true;
+            }
         }
         owned.reset();
     }
@@ -917,14 +927,46 @@ int LoadFileBG(char *name, std::span<u8> destination, int *out_size) {
 
 dc2::io::FileRead::FileRead(std::shared_ptr<FileReadState> value) : state(std::move(value)) {}
 
-dc2::io::FileRead::operator bool() const { return state != nullptr; }
+namespace {
+void PublishOwnedBytes(dc2::io::FileReadState &read) {
+    ReportDestination(read.storage.data(), read.storage.size());
+    read.extent_registration = std::make_shared<ExtentRegistration>(read.storage.data(), static_cast<std::size_t>(read.size));
+    read.source_registration = dc2::assets::RegisterOwnedSource(read.storage.data(), read.source);
+}
+
+// Only the game thread publishes storage or modifies the two pointer registries.
+// A legacy consumer explicitly requesting bytes before polling needs a read barrier.
+bool Materialize(dc2::io::FileReadState &read, bool wait) {
+    if (!read.pending.task) return true;
+    auto &result = read.pending.result;
+    if (!wait && result.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return false;
+    try {
+        read.storage = result.get();
+    } catch (const std::exception &) {
+        read.storage.clear();
+    }
+    read.pending = {};
+    if (read.storage.empty() || reinterpret_cast<std::uintptr_t>(read.storage.data()) % alignof(u_long128) != 0) {
+        CT_LOG_WARN(Data, "Background read failed: {}", read.name);
+        read.failed = true;
+        read.size = 0;
+        return true;
+    }
+    PublishOwnedBytes(read);
+    return true;
+}
+} // namespace
+
+dc2::io::FileRead::operator bool() const { return state && !state->failed; }
 
 std::span<u8> dc2::io::FileRead::Bytes() const & {
-    return state ? std::span(state->storage).first(static_cast<std::size_t>(state->size)) : std::span<u8>{};
+    if (state) Materialize(*state, true);
+    return *this ? std::span(state->storage).first(static_cast<std::size_t>(state->size)) : std::span<u8>{};
 }
 
 std::span<const u8> dc2::io::FileRead::PaddedBytes() const & {
-    return state ? std::span<const u8>(state->storage) : std::span<const u8>{};
+    if (state) Materialize(*state, true);
+    return *this ? std::span<const u8>(state->storage) : std::span<const u8>{};
 }
 
 int dc2::io::FileRead::Size() const { return state ? state->size : 0; }
@@ -938,7 +980,8 @@ bool dc2::io::FileRead::Issued() const { return state && state->issued; }
 bool dc2::io::FileRead::Done() const { return state && state->done; }
 
 bool dc2::io::FileRead::Retain(const dc2::memory::ArenaBuffer &consumer) const {
-    return state && consumer.Retain(state);
+    if (state) Materialize(*state, true);
+    return *this && consumer.Retain(state);
 }
 
 bool dc2::io::FileRead::Cancelled() const { return state && state->cancelled; }
@@ -1043,6 +1086,41 @@ dc2::io::FileRead dc2::io::QueueBackgroundRead(std::string_view name) {
         return {};
     }
     const std::string composed = GetCurrentDir() + std::string(name);
+    // Resolve overrides and the current directory on the owner. The worker
+    // only sees an immutable, pinned VFS entry and its expected size.
+    if (dc2::loading::PipelineEnabled() && !IsHostName(name)) {
+        const auto key = IndexKey(name);
+        if (!key.ends_with(".stb") && !key.ends_with(".txt") && !CacheFind(key)) {
+            const auto *file = Lookup(key);
+            if (!file) return {};
+            if (!NameOnly(*file)) {
+                const auto size = FileSize(*file);
+                if (!size) return {};
+                auto state = std::make_shared<FileReadState>();
+                state->name = composed;
+                state->source = file->relative;
+                state->size = *size;
+                CrashContextSet(CrashKey::LastAsset, state->name.c_str());
+                // Tiny metadata stays synchronous. Reuse the resolved VFS entry and
+                // size so this path doesn't repeat the entire name lookup.
+                constexpr int asyncThreshold = 64 * 1024;
+                if (*size < asyncThreshold) {
+                    state->storage.resize(std::max<std::size_t>(kSector, PaddedSize(static_cast<std::size_t>(*size))));
+                    if (reinterpret_cast<std::uintptr_t>(state->storage.data()) % alignof(u_long128) != 0 ||
+                        ReadUnregistered(*file, state->storage.data(), state->storage.size()) != *size) return {};
+                    PublishOwnedBytes(*state);
+                } else {
+                    state->pending = detail::BackgroundReads().Submit([entry = *file, expected = *size] {
+                        detail::ReadWorker::Bytes bytes(PaddedSize(static_cast<std::size_t>(expected)));
+                        if (ReadUnregistered(entry, bytes.data(), bytes.size()) != expected) bytes.clear();
+                        return bytes;
+                    });
+                }
+                *slot = state;
+                return FileRead(std::move(state));
+            }
+        }
+    }
     auto              read = ReadFile(name);
     if (!read) {
         return {};
@@ -1063,12 +1141,24 @@ void ReadBG() {
         }
         if (!read->issued) {
             read->issued = true;
-        } else {
+        } else if (Materialize(*read, false)) {
             read->done = true;
         }
         return;
     }
 }
+
+// Used at an existing hard scene boundary. Wait on futures instead of
+// repeatedly polling them. Publication still happens on the caller thread.
+namespace dc2::io {
+void FinishBackgroundReads() {
+    for (const auto &read : owned_bg_slots) {
+        if (!read || read->done) continue;
+        read->issued = true;
+        read->done = Materialize(*read, true);
+    }
+}
+} // namespace dc2::io
 
 int ReadBGSync() {
     ReadBG();

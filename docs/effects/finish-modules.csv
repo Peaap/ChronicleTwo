@@ -1,0 +1,12 @@
+module,field,step,wait1,waits,motion,floor,result0,flags0,result1,flags1
+dungeon/articles/eff01.assets/monica_magic_charge,92 137,21 104,130,130,,,end 31 / end 31,,end 31 / end 31,
+dungeon/articles/eff01.assets/thrown_item,31 374,37,,,,,end 60 / end 60,combat_count field_write,end 5 / end 5,combat_count field_write
+dungeon/eff_script/atora_light,204 338,200 306,,,,,end 90 / end 90,,end 90 / end 90,
+dungeon/eff_script/butterfly_beam,67 130,90,,,,,end 31 / end 31,field_write,end 31 / end 31,field_write
+dungeon/eff_script/butterfly_union,31 46,37,,,,,end 25 / end 25,,end 25 / end 25,
+dungeon/eff_script/monica_magic_charge,92 137,21 104,130,130,,,end 31 / end 31,,end 31 / end 31,
+dungeon/eff_script/seagura_sweep,139 151,27 145,,,,,end 30 / end 30,,end 30 / end 30,
+dungeon/eff_script/shigu_spit,186,103,,192 200,,,end 90 / end 90,,end 90 / end 90,
+dungeon/eff_script/small_machine_gun_fire,51,26,,,,,end 0 / end 0,,end 0 / end 0,
+dungeon/eff_script/sun_rose,116 125 164 251 276,34 270,,,,,end 9 / end 9,field_write,end 9 / end 9,field_write
+dungeon/eff_script/thrown_item,31 374,57,,,,,end 60 / end 60,combat_count field_write,end 5 / end 5,combat_count field_write

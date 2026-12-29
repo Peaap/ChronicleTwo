@@ -1,0 +1,255 @@
+module,field,step,wait1,waits,motion,floor,result0,flags0,result1,flags1,result2,flags2
+dungeon/articles/eff01.assets/bomb_explosion,73,22,,,,,end 114 / end 114,,end 114 / end 114,combat_count,end 114 / end 114,combat_count
+dungeon/articles/eff01.assets/dust_puff,80,74,,,,,end 30 / end 30,field_write,end 30 / end 30,field_write,end 30 / end 30,field_write
+dungeon/articles/eff01.assets/final_bomb_hit,46,,,,,,end 24 / end 24,,end 24 / end 24,,end 24 / end 24,
+dungeon/articles/eff01.assets/footstep_dust,80,72,,,,,end 30 / end 30,field_write,end 30 / end 30,field_write,end 30 / end 30,field_write
+dungeon/articles/eff01.assets/footstep_grass,76,64,,,,,end 30 / end 30,field_write,end 30 / end 30,field_write,end 30 / end 30,field_write
+dungeon/articles/eff01.assets/footstep_ripple,76,28,,,,,end 55 / end 55,field_write,end 55 / end 55,field_write,end 55 / end 55,field_write
+dungeon/articles/eff01.assets/footstep_splash,,,,140,,,end 30 / end 30,,end 30 / end 30,,end 30 / end 30,
+dungeon/articles/eff01.assets/guard_flash,75 127,24,,,,,end 37 / end 37,field_write,end 37 / end 37,field_write,end 37 / end 37,field_write
+dungeon/articles/eff01.assets/gun_bullet,145 184,39,153,153,,,end 60 / end 60,combat_count field_write,end 5 / end 5,combat_count field_write,end 13 / end 13,combat_count field_write
+dungeon/articles/eff01.assets/lightning_flint_hit,45,,,,,,end 24 / end 24,,end 24 / end 24,,end 24 / end 24,
+dungeon/articles/eff01.assets/magic_stone_fire,47,21,,,,,end 114 / end 114,combat_count,end 114 / end 114,combat_count,end 114 / end 114,combat_count
+dungeon/articles/eff01.assets/magic_stone_holy,53,22,,,,,end 114 / end 114,combat_count,end 114 / end 114,combat_count,end 114 / end 114,combat_count
+dungeon/articles/eff01.assets/magic_stone_ice,47,21,,,,,end 114 / end 114,combat_count,end 114 / end 114,combat_count,end 114 / end 114,combat_count
+dungeon/articles/eff01.assets/magic_stone_thunder,47,21,,,,,end 114 / end 114,combat_count,end 114 / end 114,combat_count,end 114 / end 114,combat_count
+dungeon/articles/eff01.assets/magic_stone_wind,47,21,,,,,end 114 / end 114,combat_count,end 114 / end 114,combat_count,end 114 / end 114,combat_count
+dungeon/articles/eff01.assets/max_charge_attack,46,24,,,,,end 48 / end 48,field_write,end 48 / end 48,field_write,end 48 / end 48,field_write
+dungeon/articles/eff01.assets/monica_charge_attack,46 64,24,,,,,end 68 / end 68,,end 68 / end 68,,end 68 / end 68,
+dungeon/articles/eff01.assets/monica_fire_hit,121,21,,,,,end 60 / end 60,sparse_write,end 60 / end 60,sparse_write,end 60 / end 60,sparse_write
+dungeon/articles/eff01.assets/monica_fire_shot,301 309,39,,,,,end 80 / end 80,combat_count field_write sparse_write,end 25 / end 25,combat_count event_count field_write sparse_write,end 26 / end 26,combat_count event_count field_write sparse_write
+dungeon/articles/eff01.assets/monica_ice_hit,113 118 124,24,,,,,end 25 / end 25,field_write sparse_write,end 25 / end 25,field_write sparse_write,end 25 / end 25,field_write sparse_write
+dungeon/articles/eff01.assets/monica_ice_shot,280 289,42,,,,,end 80 / end 80,combat_count field_write,end 25 / end 25,combat_count event_count field_write,end 26 / end 26,combat_count event_count field_write
+dungeon/articles/eff01.assets/monica_lightning_hit,,,153,153,,,end 32 / end 32,,end 32 / end 32,,end 32 / end 32,
+dungeon/articles/eff01.assets/monica_lightning_shot,220 396 405,49,,,,,end 80 / end 80,combat_count field_write sparse_write,end 15 / end 15,combat_count event_count field_write sparse_write,end 20 / end 20,combat_count event_count field_write sparse_write
+dungeon/articles/eff01.assets/monica_magic_charge,92 137,21 104,130,130,,,cap 180 / cap 180,cap field_write sparse_write,cap 180 / cap 180,cap field_write sparse_write,cap 180 / cap 180,cap field_write sparse_write
+dungeon/articles/eff01.assets/monica_wind_hit,76 81,21,,,,,end 30 / end 30,sparse_write,end 30 / end 30,sparse_write,end 30 / end 30,sparse_write
+dungeon/articles/eff01.assets/monica_wind_shot,196 352 360,47,,,,,end 100 / end 100,combat_count field_write,end 35 / end 35,combat_count field_write,end 40 / end 40,combat_count field_write
+dungeon/articles/eff01.assets/muzzle_flash,84 108,28,,,,,end 5 / end 5,field_write sparse_write,end 5 / end 5,sparse_write,end 0 / end 0,
+dungeon/articles/eff01.assets/normal_heal,252,139,,,,,end 60 / end 60,field_write sparse_write,end 60 / end 60,field_write sparse_write,end 60 / end 60,field_write sparse_write
+dungeon/articles/eff01.assets/thrown_item,31 374,37,,,,,cap 180 / cap 180,cap field_write,cap 180 / cap 180,cap field_write,cap 180 / cap 180,cap field_write
+dungeon/articles/eff01.assets/wine_barrel_shell,212,37,,,,,end 90 / end 90.5,combat_count duration field_write sparse_write,end 5 / end 5,combat_count field_write sparse_write,end 6 / end 6,combat_count field_write sparse_write
+dungeon/articles/eff01.assets/y_beam_hit,53,,,,,,end 24 / end 24,,end 24 / end 24,,end 24 / end 24,
+dungeon/articles/eff01.assets/y_grenade_hit,41,,,,,,end 24 / end 24,,end 24 / end 24,,end 24 / end 24,
+dungeon/eff_script/atora_light,204 338,200 306,,,,,cap 180 / cap 180,cap field_write,cap 180 / cap 180,cap field_write sparse_write,cap 180 / cap 180,cap field_write sparse_write
+dungeon/eff_script/barrel_shell_test,98,59,,,,,end 149 / end 149,,end 149 / end 149,,end 149 / end 149,
+dungeon/eff_script/bomb_explosion,73,22,,,,,end 114 / end 114,,end 114 / end 114,combat_count,end 114 / end 114,combat_count
+dungeon/eff_script/bomber_head_self_destruct,56 67,24,,,70,,end 47 / end 47,combat_count,end 35 / end 35,combat_count,end 47 / end 47,combat_count
+dungeon/eff_script/buggy_dust_cloud,103,23,,,,,cap 180 / cap 180,cap sparse_write,cap 180 / cap 180,cap sparse_write,cap 180 / cap 180,cap sparse_write
+dungeon/eff_script/buggy_shell_casing,56,20,,,,,cap 180 / cap 180,cap sparse_write,cap 180 / cap 180,cap sparse_write,cap 180 / cap 180,cap sparse_write
+dungeon/eff_script/butterfly_beam,67 130,90,,,,,cap 180 / cap 180,cap field_write,cap 180 / cap 180,cap field_write,cap 180 / cap 180,cap field_write
+dungeon/eff_script/butterfly_fire_pillar,49,23,,,51,,end 24 / end 24,combat_count,end 24 / end 24,combat_count,end 24 / end 24,combat_count
+dungeon/eff_script/butterfly_scale_beam,175 181,27,,,,,cap 180 / cap 180,cap combat_count sparse_write,cap 180 / cap 180,cap combat_count sparse_write,cap 180 / cap 180,cap combat_count sparse_write
+dungeon/eff_script/butterfly_scales,167 176,30,,,,,cap 180 / cap 180,cap combat_count field_write,end 35 / end 35,combat_count field_write,cap 180 / cap 180,cap combat_count field_write
+dungeon/eff_script/butterfly_scales_hit,33,,,,,,end 24 / end 24,,end 24 / end 24,,end 24 / end 24,
+dungeon/eff_script/butterfly_sticky_shot,176,33,,,,,end 60 / end 60,combat_count field_write,end 5 / end 5,combat_count field_write,end 6 / end 6,combat_count field_write
+dungeon/eff_script/butterfly_union,31 46,37,,,,,cap 180 / cap 180,cap,cap 180 / cap 180,cap,cap 180 / cap 180,cap
+dungeon/eff_script/cannon_shell,133,34,,,,,end 120 / end 120,combat_count field_write,end 5 / end 5,combat_count field_write,end 6 / end 6,combat_count field_write
+dungeon/eff_script/clown_knife,212 225 237,40,,,,89,end 90 / end 90,combat_count field_write,end 5 / end 5,combat_count field_write,end 36 / end 36,combat_count field_write
+dungeon/eff_script/curse_ball_fire,43,,,,,,end 24 / end 24,,end 24 / end 24,,end 24 / end 24,
+dungeon/eff_script/curse_ball_hit,,,31,31,32,,end 24 / end 24,,end 24 / end 24,,end 24 / end 24,
+dungeon/eff_script/dark_element_arrow,93 164 302 310,38,,,,,cap 180 / cap 180,cap field_write,end 20 / end 20,combat_count field_write,end 21 / end 21,combat_count field_write
+dungeon/eff_script/dark_element_arrow_hit,33,,,,,,end 24 / end 24,,end 24 / end 24,,end 24 / end 24,
+dungeon/eff_script/dark_element_arrow_homing,96 311 321,35,,,,,cap 180 / cap 180,cap field_write,end 5 / end 5,combat_count field_write,end 66 / end 66,combat_count field_write
+dungeon/eff_script/dark_element_beam,56 62,,,,,,cap 180 / cap 180,cap combat_count field_write,end 24 / end 24,field_write,end 24 / end 24,field_write
+dungeon/eff_script/dark_element_beam_charge,38,24,,,,,end 73 / end 73,field_write,end 73 / end 73,field_write,end 73 / end 73,field_write
+dungeon/eff_script/dark_element_beam_launch,81 166 205,38,,,,,cap 180 / cap 180,cap event_count field_write,cap 180 / cap 180,cap event_count field_write,end 41 / end 40.5,duration field_write
+dungeon/eff_script/dark_element_delayed_arrow,97 309 319,46,,,,,cap 180 / cap 180,cap field_write,end 5 / end 5,combat_count field_write,end 66 / end 66,combat_count field_write
+dungeon/eff_script/dark_element_light_blue,62,25,,,,,cap 180 / cap 180,cap field_write,cap 180 / cap 180,cap event_count field_write,cap 180 / cap 180,cap event_count field_write
+dungeon/eff_script/dark_element_light_red,62,25,,,,,cap 180 / cap 180,cap field_write,cap 180 / cap 180,cap event_count field_write,cap 180 / cap 180,cap event_count field_write
+dungeon/eff_script/demon_beam,159 263 314,36,,,,,cap 180 / cap 180,cap combat_count field_write,end 65 / end 65,combat_count field_write,cap 180 / cap 180,cap combat_count field_write
+dungeon/eff_script/demon_beam_hit,51,23,,,53,,end 24 / end 24,combat_count,end 24 / end 24,combat_count,end 24 / end 24,combat_count
+dungeon/eff_script/demon_beam_hit_2,56 62,,,,,,cap 180 / cap 180,cap combat_count field_write,end 24 / end 24,field_write,end 24 / end 24,field_write
+dungeon/eff_script/demon_beam_line_2,81 166 192,38,,,,,cap 180 / cap 180,cap event_count field_write,cap 180 / cap 180,cap event_count field_write,end 41 / end 40.5,duration field_write
+dungeon/eff_script/demon_beam_muzzle_2,48,27,,,,,end 73 / end 73,field_write,end 73 / end 73,field_write,end 73 / end 73,field_write
+dungeon/eff_script/dragon_fire_pillar,55,24,,,58,,end 40 / end 40,combat_count,end 24 / end 24,combat_count,end 40 / end 40,combat_count
+dungeon/eff_script/dragon_fireball_muzzle_flash,44,,,,,,end 24 / end 24,,end 24 / end 24,,end 24 / end 24,
+dungeon/eff_script/dragon_fireball_shot,125,31,,,,,end 90 / end 90,combat_count field_write,end 5 / end 5,combat_count field_write,end 6 / end 6,combat_count field_write
+dungeon/eff_script/dust_puff,80,74,,,,,end 30 / end 30,field_write,end 30 / end 30,field_write,end 30 / end 30,field_write
+dungeon/eff_script/ember_shower,90,50,,,,,cap 180 / cap 180,cap sparse_write,cap 180 / cap 180,cap,cap 180 / cap 180,cap sparse_write
+dungeon/eff_script/ember_sparks,,,81,81,,,end 20 / end 20,sparse_write,end 20 / end 20,sparse_write,end 20 / end 20,sparse_write
+dungeon/eff_script/event_monica_fire_bolt,301 308,39,,,,,end 140 / end 140,field_write sparse_write,end 140 / end 140,field_write sparse_write,end 26 / end 26,event_count field_write sparse_write
+dungeon/eff_script/event_monica_fire_bolt_hit,116,21,,,,,end 60 / end 60,sparse_write,end 60 / end 60,sparse_write,end 60 / end 60,sparse_write
+dungeon/eff_script/final_bomb_explosion,51,23,,,53,,end 24 / end 24,combat_count,end 24 / end 24,combat_count,end 24 / end 24,combat_count
+dungeon/eff_script/final_bomb_hit,46,,,,,,end 24 / end 24,,end 24 / end 24,,end 24 / end 24,
+dungeon/eff_script/final_bomb_shot,198 283,37,211,211,,101,end 91 / end 91,combat_count field_write,end 6 / end 6,combat_count field_write,end 7 / end 7,combat_count field_write
+dungeon/eff_script/fire_pillar_blast,48 57,24,,,,,end 48 / end 48,combat_count,end 24 / end 23.5,combat_count duration,end 48 / end 48,combat_count
+dungeon/eff_script/footstep_dust,80,72,,,,,end 30 / end 30,field_write,end 30 / end 30,field_write,end 30 / end 30,field_write
+dungeon/eff_script/footstep_grass,76,64,,,,,end 30 / end 30,field_write,end 30 / end 30,field_write,end 30 / end 30,field_write
+dungeon/eff_script/footstep_ripple,76,28,,,,,end 55 / end 55,field_write,end 55 / end 55,field_write,end 55 / end 55,field_write
+dungeon/eff_script/footstep_splash,,,,140,,,end 30 / end 30,,end 30 / end 30,,end 30 / end 30,
+dungeon/eff_script/fox_gun_bullet,127,29,,,,,cap 180 / cap 180,cap combat_count field_write,end 5 / end 5,combat_count field_write,end 6 / end 6,combat_count field_write
+dungeon/eff_script/gear_arrow,212 225 236,41,,,,,end 90 / end 90,combat_count field_write,end 5 / end 5,combat_count field_write,end 36 / end 36,combat_count field_write
+dungeon/eff_script/gear_poison_arrow,212 225 236,41,,,,,end 90 / end 90,combat_count field_write,end 5 / end 5,combat_count field_write,end 36 / end 36,combat_count field_write
+dungeon/eff_script/giltoni2_fire_bolt,280 287,39,,,,,end 65 / end 65,combat_count field_write sparse_write,end 31 / end 31,event_count field_write sparse_write,end 26 / end 26,event_count field_write sparse_write
+dungeon/eff_script/giltoni2_fire_bolt_hit,121,21,,,,,end 60 / end 60,sparse_write,end 60 / end 60,sparse_write,end 60 / end 60,sparse_write
+dungeon/eff_script/giltoni_magic_bolt,60 74 133,30,,,,,cap 180 / cap 180,cap combat_count field_write,cap 180 / cap 180,cap combat_count field_write,end 34 / end 34,field_write
+dungeon/eff_script/giltoni_magic_bolt_alt,60 74 133,30,,,,,cap 180 / cap 180,cap combat_count field_write,cap 180 / cap 180,cap combat_count field_write,end 34 / end 34,field_write
+dungeon/eff_script/giltoni_magic_spark,60,25,,,,,end 35 / end 35,field_write,end 35 / end 35,field_write,end 35 / end 35,field_write
+dungeon/eff_script/giltoni_magic_spark_alt,60,25,,,,,end 35 / end 35,field_write,end 35 / end 35,field_write,end 35 / end 35,field_write
+dungeon/eff_script/giltoni_shield,49 55,26,43,43,44,,end 79 / end 79,,end 79 / end 79,,end 79 / end 79,
+dungeon/eff_script/griffon_combo,,,40,40,41,,end 24 / end 24,,end 24 / end 24,,end 24 / end 24,
+dungeon/eff_script/griffon_cross_cutter,108,34,,,,,end 130 / end 130,combat_count field_write,end 19 / end 19.5,combat_count duration field_write,end 20 / end 20.5,combat_count duration field_write
+dungeon/eff_script/griffon_feather_hit,,,30,30,31,,end 24 / end 24,,end 24 / end 24,,end 24 / end 24,
+dungeon/eff_script/griffon_feather_homing,253 259,45,,,,,end 105 / end 105,combat_count field_write,end 20 / end 20,combat_count field_write,end 26 / end 26,combat_count field_write
+dungeon/eff_script/griffon_feather_shot,116 125,30,,,,,end 120 / end 120,combat_count field_write,end 35 / end 35,combat_count field_write,end 36 / end 36,combat_count field_write
+dungeon/eff_script/griffon_hand_fire,151,105,,,,,cap 180 / cap 180,cap sparse_write,cap 180 / cap 180,cap sparse_write,cap 180 / cap 180,cap sparse_write
+dungeon/eff_script/griffon_shockwave,61,25,,,66,,end 26 / end 26,,end 26 / end 26,,end 26 / end 26,
+dungeon/eff_script/griffon_sonic_wave_charge,,,40,40,,,end 17 / end 17,,end 17 / end 17,,end 17 / end 17,
+dungeon/eff_script/griffon_sonic_wave_shot,258 268,43,,,,,end 40 / end 40,combat_count field_write,end 20 / end 20,combat_count field_write,end 21 / end 21,combat_count field_write
+dungeon/eff_script/ground_dust_burst,,,,83,,,end 60 / end 60,,end 60 / end 60,,end 60 / end 60,
+dungeon/eff_script/guard_flash,75 127,24,,,,,end 37 / end 37,field_write,end 37 / end 37,field_write,end 37 / end 37,field_write
+dungeon/eff_script/gun_bullet,145 184,39,153,153,,,end 60 / end 60,combat_count field_write,end 5 / end 5,combat_count field_write,end 13 / end 13,combat_count field_write
+dungeon/eff_script/himarra_spin_attack,94 110,26,,,,,end 45 / end 45,field_write,end 45 / end 45,field_write,end 45 / end 45,field_write
+dungeon/eff_script/ice_ball_arc,102 205 308,37,212,212,,110,end 71 / end 71,combat_count field_write,end 11 / end 11,,end 11 / end 11,
+dungeon/eff_script/ice_ball_fire,,,73,73,,,end 25 / end 25,,end 25 / end 25,,end 25 / end 25,
+dungeon/eff_script/ice_ball_hit,,,34,34,35,,end 24 / end 24,,end 24 / end 24,,end 24 / end 24,
+dungeon/eff_script/ice_ball_straight,139 224,35,152,152,,,end 91 / end 91,combat_count field_write,end 6 / end 6,combat_count field_write,end 7 / end 7,combat_count field_write
+dungeon/eff_script/inferno_red_shockwave,78 137,30,,,,,end 130 / end 130,combat_count field_write,end 20 / end 20,combat_count field_write,end 21 / end 21,combat_count field_write
+dungeon/eff_script/light_rain,97 102,27,,,,,cap 180 / cap 180,cap sparse_write,cap 180 / cap 180,cap sparse_write,cap 180 / cap 180,cap sparse_write
+dungeon/eff_script/lightning_flint_hit,45,,,,,,end 24 / end 24,,end 24 / end 24,,end 24 / end 24,
+dungeon/eff_script/machine_gun_bullet,143 200,44,151,151,,,end 60 / end 60,combat_count field_write,end 5 / end 5,combat_count field_write,end 13 / end 13,combat_count field_write
+dungeon/eff_script/machine_gun_impact,,,22,22,,,end 24 / end 24,,end 24 / end 24,,end 24 / end 24,
+dungeon/eff_script/magic_stone_fire,48,22,,,50,,end 40 / end 40,combat_count,end 40 / end 40,combat_count,end 40 / end 40,combat_count
+dungeon/eff_script/magic_stone_holy,54,23,,,56,,end 40 / end 40,combat_count,end 40 / end 40,combat_count,end 40 / end 40,combat_count
+dungeon/eff_script/magic_stone_ice,48,22,,,50,,end 114 / end 114,combat_count,end 114 / end 114,combat_count,end 114 / end 114,combat_count
+dungeon/eff_script/magic_stone_thunder,48,22,,,50,,end 40 / end 40,combat_count,end 40 / end 40,combat_count,end 40 / end 40,combat_count
+dungeon/eff_script/magic_stone_wind,48,22,,,50,,end 40 / end 40,combat_count,end 40 / end 40,combat_count,end 40 / end 40,combat_count
+dungeon/eff_script/max_charge_attack,46,24,,,,,end 48 / end 48,field_write,end 48 / end 48,field_write,end 48 / end 48,field_write
+dungeon/eff_script/memo_eater_bullet,126,28,,,,,end 150 / end 150,combat_count field_write,end 5 / end 5,combat_count field_write,end 6 / end 6,combat_count field_write
+dungeon/eff_script/memo_eater_nose_bullet_flight,135,28,,,,,end 150 / end 150,combat_count field_write,end 10 / end 10,field_write,end 6 / end 6,field_write
+dungeon/eff_script/memo_eater_nose_bullet_hit,,,33,33,,,end 24 / end 24,,end 24 / end 24,,end 24 / end 24,
+dungeon/eff_script/menu_flame.pac/monica_fire_hit,116,21,,,,,end 60 / end 60,sparse_write,end 60 / end 60,sparse_write,end 60 / end 60,sparse_write
+dungeon/eff_script/menu_flame.pac/monica_fire_shot,301 309,39,,,,,end 140 / end 140,combat_count field_write sparse_write,end 25 / end 25,combat_count event_count field_write sparse_write,end 26 / end 26,combat_count event_count field_write sparse_write
+dungeon/eff_script/menu_ice.pac/monica_ice_hit,108 113 119,24,,,,,end 25 / end 25,field_write sparse_write,end 25 / end 25,field_write sparse_write,end 25 / end 25,field_write sparse_write
+dungeon/eff_script/menu_ice.pac/monica_ice_shot,280 289,42,,,,,end 140 / end 140,combat_count field_write,end 25 / end 25,combat_count event_count field_write,end 26 / end 26,combat_count event_count field_write
+dungeon/eff_script/menu_thun.pac/monica_lightning_hit,,,148,148,,,end 32 / end 32,,end 32 / end 32,,end 32 / end 32,
+dungeon/eff_script/menu_thun.pac/monica_lightning_shot,220 396 405,49,,,,,end 110 / end 110,combat_count field_write sparse_write,end 15 / end 15,combat_count event_count field_write sparse_write,end 20 / end 20,combat_count event_count field_write sparse_write
+dungeon/eff_script/menu_wind.pac/monica_wind_hit,71 76,21,,,,,end 30 / end 30,sparse_write,end 30 / end 30,sparse_write,end 30 / end 30,sparse_write
+dungeon/eff_script/menu_wind.pac/monica_wind_shot,196 349 357,47,,,,,end 130 / end 130,combat_count field_write,end 35 / end 35,combat_count field_write,end 40 / end 40,combat_count field_write
+dungeon/eff_script/mguil_drip,112,46,,,,,cap 180 / cap 180,cap sparse_write,cap 180 / cap 180,cap,cap 180 / cap 180,cap sparse_write
+dungeon/eff_script/mguil_fire_pillar,60 64,21,,,,,end 26 / end 25.5,combat_count duration,end 26 / end 25.5,duration,end 26 / end 25.5,combat_count duration
+dungeon/eff_script/mguil_fireball_1,210,42,,,,,end 60 / end 60,combat_count field_write,end 5 / end 5,combat_count field_write,end 6 / end 6,combat_count field_write
+dungeon/eff_script/mguil_fireball_2,336 340,82,,,,,end 106 / end 106,combat_count field_write sparse_write,end 106 / end 106,combat_count field_write sparse_write,end 27 / end 27,combat_count field_write sparse_write
+dungeon/eff_script/mguil_fireball_3,147 254,42,,,,,end 76 / end 76,combat_count field_write,end 76 / end 76,combat_count field_write,end 16 / end 16,field_write
+dungeon/eff_script/mguil_smoke,201,117,,,,,cap 180 / cap 180,cap field_write sparse_write,cap 180 / cap 180,cap field_write,cap 180 / cap 180,cap field_write
+dungeon/eff_script/mguil_splash,,,33,33,34,,end 24 / end 24,,end 24 / end 24,,end 24 / end 24,
+dungeon/eff_script/monica_charge_attack,46 64,24,,,,,end 68 / end 68,,end 68 / end 68,,end 68 / end 68,
+dungeon/eff_script/monica_fire_hit,121,21,,,,,end 60 / end 60,sparse_write,end 60 / end 60,sparse_write,end 60 / end 60,sparse_write
+dungeon/eff_script/monica_fire_shot,301 309,39,,,,,end 80 / end 80,combat_count field_write sparse_write,end 25 / end 25,combat_count event_count field_write sparse_write,end 26 / end 26,combat_count event_count field_write sparse_write
+dungeon/eff_script/monica_ice_hit,113 118 124,24,,,,,end 25 / end 25,field_write sparse_write,end 25 / end 25,field_write sparse_write,end 25 / end 25,field_write sparse_write
+dungeon/eff_script/monica_ice_shot,280 289,42,,,,,end 80 / end 80,combat_count field_write,end 25 / end 25,combat_count event_count field_write,end 26 / end 26,combat_count event_count field_write
+dungeon/eff_script/monica_lightning_hit,,,153,153,,,end 32 / end 32,,end 32 / end 32,,end 32 / end 32,
+dungeon/eff_script/monica_lightning_shot,220 396 405,49,,,,,end 80 / end 80,combat_count field_write sparse_write,end 15 / end 15,combat_count event_count field_write sparse_write,end 20 / end 20,combat_count event_count field_write sparse_write
+dungeon/eff_script/monica_magic_charge,92 137,21 104,130,130,,,cap 180 / cap 180,cap field_write sparse_write,cap 180 / cap 180,cap field_write sparse_write,cap 180 / cap 180,cap field_write sparse_write
+dungeon/eff_script/monica_wind_hit,76 81,21,,,,,end 30 / end 30,sparse_write,end 30 / end 30,sparse_write,end 30 / end 30,sparse_write
+dungeon/eff_script/monica_wind_shot,196 352 360,47,,,,,end 100 / end 100,combat_count field_write,end 35 / end 35,combat_count field_write,end 40 / end 40,combat_count field_write
+dungeon/eff_script/monster_curse_ball_flight,185 296,37,197,197,,110,end 61 / end 61,combat_count field_write,end 7 / end 7,combat_count field_write,end 7 / end 7,combat_count field_write
+dungeon/eff_script/monster_electric_shock,37 49,21,,,,,end 30 / end 30,field_write,end 30 / end 30,field_write,end 30 / end 30,field_write
+dungeon/eff_script/monster_explosion_large,51,25,,,56,,end 40 / end 40,,end 40 / end 40,,end 40 / end 40,
+dungeon/eff_script/monster_fire_pillar,55,24,,,58,,end 24 / end 24,combat_count,end 24 / end 24,combat_count,end 24 / end 24,combat_count
+dungeon/eff_script/monster_fire_pillar_shot_flight,119,31,,,,,end 90 / end 90,combat_count field_write,end 5 / end 5,combat_count field_write,end 6 / end 6,combat_count field_write
+dungeon/eff_script/monster_fire_shot_flight,102 204 307,37,211,211,,110,end 71 / end 71,combat_count field_write,end 11 / end 11,,end 11 / end 11,
+dungeon/eff_script/monster_fire_shot_hit,,,34,34,35,,end 24 / end 24,,end 24 / end 24,,end 24 / end 24,
+dungeon/eff_script/monster_fire_shot_launch,,,43,43,,,end 24 / end 24,,end 24 / end 24,,end 24 / end 24,
+dungeon/eff_script/monster_fireball_flight,90 181,33,,,,98,end 70 / end 70,combat_count field_write,end 10 / end 10,,end 10 / end 10,
+dungeon/eff_script/monster_fireball_hit,,,32,32,33,,end 24 / end 24,,end 24 / end 24,,end 24 / end 24,
+dungeon/eff_script/monster_fireball_homing_flight,292 301,46,,,,,end 30 / end 30,,end 31 / end 31,combat_count,end 32 / end 32,combat_count field_write
+dungeon/eff_script/monster_fireball_launch,,,73,73,74,,end 24 / end 24,,end 24 / end 24,,end 24 / end 24,
+dungeon/eff_script/monster_fireball_meteor,120 218,42,,,,,end 76 / end 76,combat_count field_write,end 76 / end 76,combat_count field_write,end 16 / end 16,field_write
+dungeon/eff_script/monster_fireball_reflectable,139 224,35,152,152,,,end 91 / end 91,combat_count field_write,end 6 / end 6,combat_count field_write,end 7 / end 7,combat_count field_write
+dungeon/eff_script/monster_generic_smoke,,,134,132 134,,,cap 180 / cap 180,cap sparse_write,cap 180 / cap 180,cap sparse_write,cap 180 / cap 180,cap sparse_write
+dungeon/eff_script/monster_heal,,,32,32,,,end 90 / end 90,sparse_write,end 90 / end 90,sparse_write,end 90 / end 90,sparse_write
+dungeon/eff_script/monster_heal_cast,,,32,32,,,end 20 / end 20,,end 20 / end 20,,end 20 / end 20,
+dungeon/eff_script/monster_holy_ball_flight,102 204 307,37,211,211,,110,end 71 / end 71,combat_count field_write,end 11 / end 11,,end 11 / end 11,
+dungeon/eff_script/monster_holy_ball_hit,,,34,34,35,,end 24 / end 24,,end 24 / end 24,,end 24 / end 24,
+dungeon/eff_script/monster_holy_ball_launch,,,73,73,,,end 25 / end 25,,end 25 / end 25,,end 25 / end 25,
+dungeon/eff_script/monster_holy_ball_reflectable,139 224,35,152,152,,,end 91 / end 91,combat_count field_write,end 6 / end 6,combat_count field_write,end 7 / end 7,combat_count field_write
+dungeon/eff_script/monster_holy_pillar,52,23,,,,,end 24 / end 23.5,combat_count duration,end 24 / end 23.5,combat_count duration,end 24 / end 23.5,combat_count duration
+dungeon/eff_script/monster_ice_pillar,52,23,,,,,end 24 / end 23.5,combat_count duration,end 24 / end 23.5,combat_count duration,end 24 / end 23.5,combat_count duration
+dungeon/eff_script/monster_ice_pillar_shot_flight,116,31,,,,,end 90 / end 90,combat_count field_write,end 5 / end 5,combat_count field_write,end 6 / end 6,combat_count field_write
+dungeon/eff_script/monster_paralysis_cast,,,43,43,,,end 20 / end 20,,end 20 / end 20,,end 20 / end 20,
+dungeon/eff_script/monster_paralysis_flight,120,31,,,,,end 90 / end 90,combat_count field_write,end 5 / end 5,combat_count field_write,end 6 / end 6,combat_count field_write
+dungeon/eff_script/monster_paralysis_hit,,,41,41,42,,end 24 / end 24,,end 24 / end 24,,end 24 / end 24,
+dungeon/eff_script/monster_petrify_ball_flight,197 282,37,210,210,,102,end 61 / end 61,combat_count field_write,end 6 / end 6,combat_count field_write,end 7 / end 7,combat_count field_write
+dungeon/eff_script/monster_poison_mist_flight,175 184,33,,,,93,end 90 / end 90,combat_count field_write,end 35 / end 35,combat_count field_write,end 36 / end 36,combat_count field_write
+dungeon/eff_script/monster_poison_mist_hit,37,21,,,,,end 20 / end 20,,end 20 / end 20,,end 20 / end 20,
+dungeon/eff_script/monster_shockwave,46,40,,,49,,end 24 / end 24,,end 24 / end 24,,end 24 / end 24,
+dungeon/eff_script/monster_small_explosion,50,23,,,52,,end 40 / end 40,combat_count,end 40 / end 40,combat_count,end 40 / end 40,combat_count
+dungeon/eff_script/monster_smoke_puff,40,,,,,,end 24 / end 24,,end 24 / end 24,,end 24 / end 24,
+dungeon/eff_script/monster_spin_aura,45 51,22,,,,,end 15 / end 15,,end 16 / end 16,,end 17 / end 17,field_write
+dungeon/eff_script/monster_sticky_goo_flight,178,34,,,,,end 100 / end 100,combat_count field_write,end 6 / end 6,field_write,end 6 / end 6,field_write
+dungeon/eff_script/monster_sticky_goo_hit,,,,30,,,end 20 / end 20,,end 20 / end 20,,end 20 / end 20,
+dungeon/eff_script/monster_sticky_goo_lob_flight,176,34,,,,93,end 60 / end 60,combat_count field_write,end 5 / end 5,combat_count field_write,end 6 / end 6,combat_count field_write
+dungeon/eff_script/monster_thunder_ball_flight,99 202 281,38,209,209,,107,end 71 / end 71,combat_count field_write,end 11 / end 11,,end 11 / end 11,
+dungeon/eff_script/monster_thunder_ball_hit,,,34,34,35,,end 24 / end 24,,end 24 / end 24,,end 24 / end 24,
+dungeon/eff_script/monster_thunder_ball_launch,,,73,73,,,end 25 / end 25,,end 25 / end 25,,end 25 / end 25,
+dungeon/eff_script/monster_thunder_pillar,52,23,,,,,end 24 / end 23.5,combat_count duration,end 24 / end 23.5,combat_count duration,end 24 / end 23.5,combat_count duration
+dungeon/eff_script/monster_thunderball_reflectable,139 224,35,152,152,,,end 91 / end 91,combat_count field_write,end 6 / end 6,combat_count field_write,end 7 / end 7,combat_count field_write
+dungeon/eff_script/monster_ultrasonic_wave,60,46,,,,,end 30 / end 30,,end 30 / end 30,,end 30 / end 30,
+dungeon/eff_script/monster_venom_flight,160,33,,,,,end 100 / end 100,combat_count field_write,end 6 / end 6,field_write,end 6 / end 6,field_write
+dungeon/eff_script/monster_venom_hit,,,34,34,,,end 25 / end 25,,end 25 / end 25,,end 25 / end 25,
+dungeon/eff_script/monster_venom_lob_flight,151,38,,,,,end 60 / end 60,combat_count field_write,end 5 / end 5,combat_count field_write,end 6 / end 6,combat_count field_write
+dungeon/eff_script/monster_water_ball_flight,102 205 308,37,212,212,,110,end 71 / end 71,combat_count field_write,end 11 / end 11,,end 11 / end 11,
+dungeon/eff_script/monster_water_ball_hit,,,34,34,35,,end 24 / end 24,,end 24 / end 24,,end 24 / end 24,
+dungeon/eff_script/monster_water_ball_launch,,,73,73,,,end 25 / end 25,,end 25 / end 25,,end 25 / end 25,
+dungeon/eff_script/monster_water_ball_reflectable,139 224,35,152,152,,,end 91 / end 91,combat_count field_write,end 6 / end 6,combat_count field_write,end 7 / end 7,combat_count field_write
+dungeon/eff_script/monster_water_pillar,52,23,,,,,end 24 / end 23.5,combat_count duration,end 24 / end 23.5,combat_count duration,end 24 / end 23.5,combat_count duration
+dungeon/eff_script/monster_wave_flight,78 137,30,,,,,end 130 / end 130,combat_count field_write,end 20 / end 20,combat_count field_write,end 21 / end 21,combat_count field_write
+dungeon/eff_script/monster_wave_launch,,,40,40,,,end 20 / end 20,,end 20 / end 20,,end 20 / end 20,
+dungeon/eff_script/monster_wind_ball_delayed,97 187,36,,,,105,end 60 / end 60,combat_count field_write,end 5 / end 5,combat_count field_write,end 6 / end 6,combat_count field_write
+dungeon/eff_script/monster_wind_ball_flight,102 205 308,37,212,212,,110,end 71 / end 71,combat_count field_write,end 11 / end 11,,end 11 / end 11,
+dungeon/eff_script/monster_wind_ball_hit,,,34,34,35,,end 24 / end 24,,end 24 / end 24,,end 24 / end 24,
+dungeon/eff_script/monster_wind_ball_hit_2,,,33,33,34,,end 24 / end 24,,end 24 / end 24,,end 24 / end 24,
+dungeon/eff_script/monster_wind_ball_launch,,,73,73,,,end 25 / end 25,,end 25 / end 25,,end 25 / end 25,
+dungeon/eff_script/monster_wind_ball_reflectable,139 224,35,152,152,,,end 91 / end 91,combat_count field_write,end 6 / end 6,combat_count field_write,end 7 / end 7,combat_count field_write
+dungeon/eff_script/moon_flower_beam_a,126,66,58 65,58 65 129,,,end 54 / end 54,field_write,end 54 / end 54,field_write,end 54 / end 54,field_write
+dungeon/eff_script/moon_flower_beam_b,126,66,58 65,58 65 129,,,end 54 / end 54,field_write,end 54 / end 54,field_write,end 54 / end 54,field_write
+dungeon/eff_script/moon_flower_beam_burst,346,132,75,75 349,,,end 54 / end 54,field_write,end 54 / end 54,field_write,end 54 / end 54,field_write
+dungeon/eff_script/muzzle_flash,84 108,28,,,,,end 5 / end 5,field_write sparse_write,end 5 / end 5,sparse_write,end 0 / end 0,
+dungeon/eff_script/normal_heal,252,139,,,,,end 60 / end 60,field_write sparse_write,end 60 / end 60,field_write sparse_write,end 60 / end 60,field_write sparse_write
+dungeon/eff_script/normal_heal_spark,56,44,,,,,end 31 / end 31,field_write,end 31 / end 31,field_write,end 31 / end 31,field_write
+dungeon/eff_script/pirate_bomb_explosion,47,24,,,49,,end 40 / end 40,,end 40 / end 40,,end 40 / end 40,
+dungeon/eff_script/pirate_bomb_explosion_2,47,24,,,49,,end 40 / end 40,,end 40 / end 40,,end 40 / end 40,
+dungeon/eff_script/pirate_tank_bullet,105,31,,,,,end 90 / end 90,combat_count field_write,end 5 / end 5,combat_count field_write,end 6 / end 6,combat_count field_write
+dungeon/eff_script/pol_jet_flame,66 106,73,,,,,cap 180 / cap 180,cap field_write,end 31 / end 30.5,duration field_write,end 31 / end 30.5,duration field_write
+dungeon/eff_script/pol_sparkles,103 108,28,,,,,end 120 / end 120,sparse_write,end 120 / end 120,sparse_write,end 120 / end 120,sparse_write
+dungeon/eff_script/pumpkin_bomb_explosion,56,22,,,58,,end 24 / end 24,combat_count,end 24 / end 24,combat_count,end 24 / end 24,combat_count
+dungeon/eff_script/pumpkin_bomb_shot,198 283,37,211,211,,101,end 91 / end 91,combat_count field_write,end 6 / end 6,combat_count field_write,end 7 / end 7,combat_count field_write
+dungeon/eff_script/pumpkin_knockback_shot,177,33,,,,92,end 60 / end 60,combat_count field_write,end 5 / end 5,combat_count field_write,end 6 / end 6,combat_count field_write
+dungeon/eff_script/pumpkinhead_bomb,144,38,,,,,end 60 / end 60,combat_count field_write,end 60 / end 60,combat_count field_write,end 6 / end 6,combat_count field_write
+dungeon/eff_script/rafflesia_pollen,73,50,,,,,end 160 / end 160,field_write,end 160 / end 160,field_write,end 160 / end 160,field_write
+dungeon/eff_script/rafflesia_pollen_sub,124,21,,,,,end 120 / end 120,event_count field_write sparse_write,end 120 / end 120,event_count field_write sparse_write,end 120 / end 120,event_count field_write sparse_write
+dungeon/eff_script/robo_missile_explosion,43,23,,,45,,end 40 / end 40,,end 40 / end 40,,end 40 / end 40,
+dungeon/eff_script/robot_malfunction,82,23,,,,,cap 180 / cap 180,cap sparse_write,cap 180 / cap 180,cap sparse_write,cap 180 / cap 180,cap sparse_write
+dungeon/eff_script/robot_missile,184,35,,,,,end 150 / end 150.5,duration field_write,end 150 / end 150.5,duration field_write,end 6 / end 6,field_write
+dungeon/eff_script/robot_missile_smoke,62,54,,,,,end 21 / end 21,field_write,end 21 / end 21,field_write,end 21 / end 21,field_write
+dungeon/eff_script/sand_smoke_2,,,,83,,,end 60 / end 60,,end 60 / end 60,,end 60 / end 60,
+dungeon/eff_script/sand_smoke_3,,,,83,,,end 60 / end 60,,end 60 / end 60,,end 60 / end 60,
+dungeon/eff_script/sand_smoke_e107,,,,83,,,end 150 / end 150,,end 150 / end 150,,end 150 / end 150,
+dungeon/eff_script/sand_smoke_fade,75,61,,,,,end 30 / end 30,field_write,end 30 / end 30,field_write,end 30 / end 30,field_write
+dungeon/eff_script/seagura_sweep,139 151,27 145,,,,,cap 180 / cap 180,cap combat_count sparse_write,cap 180 / cap 180,cap combat_count sparse_write,cap 180 / cap 180,cap combat_count sparse_write
+dungeon/eff_script/shigu_spit,186,103,,192 200,,,cap 180 / cap 180,cap sparse_write,end 90 / end 90,,cap 180 / cap 180,cap sparse_write
+dungeon/eff_script/small_machine_gun_fire,51,26,,,,,cap 180 / cap 180,cap field_write,end 0 / end 0,,end 0 / end 0,
+dungeon/eff_script/spark_flash,47,38,,,,,end 4 / end 4,field_write,end 4 / end 4,field_write,end 4 / end 4,field_write
+dungeon/eff_script/sticky_peach_shot,167 248 259,37,180,180,,100,end 91 / end 91,combat_count field_write,end 6 / end 6,combat_count field_write,end 37 / end 37,combat_count field_write
+dungeon/eff_script/stone_berry_shot,153 228,37,166,166,,92,end 91 / end 91,combat_count field_write,end 6 / end 6,combat_count field_write,end 7 / end 7,combat_count field_write
+dungeon/eff_script/sun_rose,116 125 164 251 276,34 270,,,,,cap 180 / cap 180,cap field_write,end 31 / end 30.5,duration field_write,cap 180 / cap 180,cap field_write
+dungeon/eff_script/sun_rose_hit,,,35,35,36,,end 24 / end 24,,end 24 / end 24,,end 24 / end 24,
+dungeon/eff_script/sun_tornado,51 56,22,,,,,end 40 / end 40,combat_count,end 40 / end 40,combat_count,end 40 / end 40,combat_count
+dungeon/eff_script/sun_warp,39,,,,,,end 36 / end 18,duration field_write,end 36 / end 18,duration field_write,end 36 / end 18,duration field_write
+dungeon/eff_script/sun_warp_static,30,,,,,,end 36 / end 18,duration,end 36 / end 18,duration,end 36 / end 18,duration
+dungeon/eff_script/thrown_item,31 374,57,,,,,cap 180 / cap 180,cap field_write,cap 180 / cap 180,cap field_write,cap 180 / cap 180,cap field_write
+dungeon/eff_script/tigriff_feather_hit,,,30,30,,,end 22 / end 22,,end 22 / end 22,,end 22 / end 22,
+dungeon/eff_script/tigriff_feather_shot,128 138,31,,,,,end 90 / end 90,combat_count field_write,end 5 / end 5,combat_count field_write,end 36 / end 36,combat_count field_write
+dungeon/eff_script/tore_smoke,114,20,,,,,end 90 / end 90,field_write sparse_write,end 90 / end 90,field_write sparse_write,end 90 / end 90,field_write sparse_write
+dungeon/eff_script/tortoise_magic_bolt,68 81,24,,,,,end 30 / end 30,field_write,end 30 / end 30,field_write,end 30 / end 30,field_write
+dungeon/eff_script/train_smoke,,,143,141 143,,,cap 180 / cap 180,cap,cap 180 / cap 180,cap sparse_write,cap 180 / cap 180,cap sparse_write
+dungeon/eff_script/treasure_chest_explosion,,,,,31,,end 24 / end 24,,end 24 / end 24,,end 24 / end 24,
+dungeon/eff_script/vanguard_shockwave,54,48,,,57,,end 24 / end 24,,end 24 / end 24,,end 24 / end 24,
+dungeon/eff_script/warship_damage_explosion,50,24,,,,,end 47 / end 47,,end 47 / end 47,,end 47 / end 47,
+dungeon/eff_script/wine_barrel_shell,208,37,,,,,end 90 / end 90.5,combat_count duration field_write sparse_write,end 5 / end 5,combat_count field_write sparse_write,end 6 / end 6,combat_count field_write sparse_write
+dungeon/eff_script/y_beam_hit,53,,,,,,end 24 / end 24,,end 24 / end 24,,end 24 / end 24,
+dungeon/eff_script/y_grenade_hit,41,,,,,,end 24 / end 24,,end 24 / end 24,,end 24 / end 24,
+dungeon/sphida/mizu_eff.assets/footstep_splash,,,,140,,,end 30 / end 30,,end 30 / end 30,,end 30 / end 30,
+event/tbox/bomb.pack/treasure_chest_explosion,,,,29,,,end 70 / end 70,,end 70 / end 70,,end 70 / end 70,

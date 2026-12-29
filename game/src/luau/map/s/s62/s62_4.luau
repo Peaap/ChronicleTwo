@@ -6,6 +6,7 @@ local calc = require("@lib/event/calc")
 local character = require("@lib/event/character")
 local cutscene = require("@lib/event/cutscene")
 local dungeon = require("@lib/event/dungeon")
+local dungeon_minigame = require("@lib/event/dungeon_system_scripts_minigame")
 local message = require("@lib/event/message")
 local object = require("@lib/event/object")
 local sphida_hint = require("@lib/event/italian/sphida_hint")
@@ -221,7 +222,6 @@ function script.random_circle()
 	local candidate_angle: f32 = 0
 	local random_roll: s32 = 0
 	local chance_threshold: s32 = 0
-	local brightness_rate: f32 = 0
 	local effect_id: s32 = 0
 	local effect_amount: f32 = 0
 	local restored_x: f32 = 0
@@ -314,32 +314,8 @@ function script.random_circle()
 	event.set_object_sequence_scale(5, 0.0, 0.0, 0.0)
 	event.set_object_sequence_scale(5, 1.0, 1.0, 1.0, 40)
 	event.move_object_sequence_eased(5, ring_x, ring_y + 40.0, ring_z, 30, 2, 0.5)
-	frame_count = 0
 	spin_speed = vm.f32(0.6)
-	while true do
-		do
-			local _, out2, _ = event.get_character_rotation(13)
-			coin_yaw = out2 or coin_yaw
-		end
-		coin_yaw = vm.f32(coin_yaw + spin_speed)
-		coin_yaw = event.wrap_angle(coin_yaw) or coin_yaw
-		event.set_character_rotation(13, 0.0, coin_yaw, 0.0)
-		if frame_count == 10 then
-			event.play_sound_effect(sound_bank, 0)
-		end
-		if frame_count == 30 then
-			sphida_hint.show_stop_hint()
-		end
-		if (if frame_count >= 30 then wait.get_button_state(0) else 0) ~= 0 or frame_count > 300 then
-			event.stop_sound_effect(sound_bank, 0)
-			event.play_sound_effect(sound_bank, 3)
-			vm.wait(7)
-			break
-		else
-			frame_count = frame_count + 1
-			vm.wait(8)
-		end
-	end
+	coin_yaw = dungeon_minigame.spin_until_stop(coin_yaw, spin_speed, sound_bank, sphida_hint.show_stop_hint, 7, true)
 	message.close_second_window()
 	event.attach_object_handle_to_character(5, 13)
 	event.clear_object_sequence(5)
@@ -362,14 +338,7 @@ function script.random_circle()
 	min_spin_frames = vm.i32(min_spin_frames + 4)
 	frame_count = 0
 	while true do
-		do
-			local _, out2, _ = event.get_character_rotation(13)
-			coin_yaw = out2 or coin_yaw
-		end
-		coin_yaw = vm.f32(coin_yaw + spin_speed)
-		coin_yaw = event.wrap_angle(coin_yaw) or coin_yaw
-		event.set_character_rotation(13, 0.0, coin_yaw, 0.0)
-		vm.wait(9)
+		coin_yaw = dungeon_minigame.spin_coin_frame(coin_yaw, spin_speed, 9)
 		if frame_count >= min_spin_frames then
 			if spin_speed > vm.f32(0.08) then
 				spin_speed = vm.f32(spin_speed * vm.f32(0.9))
@@ -461,17 +430,10 @@ function script.random_circle()
 	event.apply_message_window_preset(0, 4)
 	event.set_message_window_mode(0, 4)
 	event.set_message_draw_speed(0, 1)
-	brightness_rate = 1.0
-	frame_count = 0
 	effect_id = event.get_random_circle_effect(circle_side) or effect_id
 	if circle_side == 0 then
 		event.play_sound_effect(sound_bank, 1)
-		while frame_count < 30 do
-			event.set_dungeon_brightness_rate(brightness_rate)
-			brightness_rate = vm.f32(brightness_rate + vm.f32(0.03) * vm.step_fraction())
-			frame_count = frame_count + vm.step_fraction()
-			vm.wait(13, true)
-		end
+		dungeon_minigame.circle_brightness(1, 13)
 		message.show_and_wait(0, 2310, 8, 0, 0)
 		effect_amount = event.apply_random_circle_effect(effect_id) or effect_amount
 		if effect_id == 1 then
@@ -489,12 +451,7 @@ function script.random_circle()
 		end
 	else
 		event.play_sound_effect(sound_bank, 2)
-		while frame_count < 30 do
-			event.set_dungeon_brightness_rate(brightness_rate)
-			brightness_rate = vm.f32(brightness_rate - vm.f32(0.03) * vm.step_fraction())
-			frame_count = frame_count + vm.step_fraction()
-			vm.wait(19, true)
-		end
+		dungeon_minigame.circle_brightness(-1, 19)
 		message.show_and_wait(0, 2320, 8, 0, 0)
 		effect_amount = event.apply_random_circle_effect(effect_id) or effect_amount
 		if effect_id == 5 then

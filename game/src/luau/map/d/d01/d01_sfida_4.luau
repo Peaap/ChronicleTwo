@@ -14,6 +14,9 @@ local wait = require("@lib/event/wait")
 
 --- Ends a Sphida shot by restoring the dungeon view, awarding a medal when the goal was reached, and either advancing the bonus course or reporting that no par remains.
 local function finish_sphida_shot(reached_goal: s32)
+	if reached_goal == 1 then
+		event.record_sphida_result(1)
+	end
 	local is_bonus_course: s32 = 0
 	local saved_hole: s32 = 0
 	local remaining_shots: s32 = 0
@@ -65,9 +68,10 @@ local function finish_sphida_shot(reached_goal: s32)
 			stage_id = event.get_dungeon_stage_id() or stage_id
 			floor_number = event.get_dungeon_floor() or floor_number
 			goal_count = event.get_dungeon_floor_info(stage_id, floor_number, 4) or goal_count
-			if goal_count == 1 then
+			if goal_count == 1 and bit32.band(event.get_dungeon_floor_info(stage_id, floor_number, 5) or 0, 128) == 0 then
 				event.set_dungeon_floor_info(stage_id, floor_number, 5, 128)
 				event.add_yarikomi_medals(1)
+				event.record_sphida_result(2)
 				do
 					local out1, out2, out3 = event.get_previous_camera_next_position()
 					camera_x = out1 or camera_x
@@ -88,8 +92,13 @@ local function finish_sphida_shot(reached_goal: s32)
 			end
 		end
 	end
+	if reached_goal == 1 and is_bonus_course == 0 then minigame.dungeon_sphida_result(true) end
 	remaining_shots_now = event.get_sphida_par() or remaining_shots_now
+	if reached_goal == 0 and remaining_shots_now > 0 then
+		event.record_sphida_result(3)
+	end
 	if reached_goal == 0 and remaining_shots_now <= 0 then
+		event.record_sphida_result(0)
 		do
 			local out1, out2, out3 = event.get_previous_camera_next_position()
 			restore_camera_x = out1 or restore_camera_x
@@ -106,7 +115,7 @@ local function finish_sphida_shot(reached_goal: s32)
 		event.set_camera_look_at(restore_camera_x, restore_camera_y, restore_camera_z)
 		event.set_message_window_mode(0, 4)
 		if is_bonus_course == 0 then
-			message.show(0, 2003, 8, 0, 0)
+			minigame.dungeon_sphida_result(false)
 		else
 			if saved_hole == 8 then
 				message.show(0, 2003, 8, 0, 0)
@@ -999,7 +1008,8 @@ function script.sphida_shot()
 			event.play_sound_effect(sound_id, 1)
 		end
 	end
-	if level == 4 then
+	local guided = event.guaranteed_sphida_shot()
+	if level == 4 and not guided then
 		wait.frames(50)
 		minigame.consume_sphida_shot(sound_id)
 		event.set_sphida_ball_position(start_x, start_y, start_z)
@@ -1064,7 +1074,12 @@ function script.sphida_shot()
 	local flight_step = vm.step_fraction()
 	local water_effect_cooldown = 0.0
 	local flight_camera_speed = minigame.sphida_camera_speed(8.0, flight_step)
-	while true do
+	if guided then
+		minigame.guide_sphida_ball(ball_x, ball_y, ball_z, pin_x, pin_y, pin_z)
+		ball_x, ball_y, ball_z = pin_x, pin_y, pin_z
+		reached_goal = 1
+	end
+	while not guided do
 		water_effect_cooldown = math.max(0.0, water_effect_cooldown - flight_step)
 		if ball_y >= 180.0 then
 			velocity_x = vm.f32(velocity_x * (vm.f32(0.999) ^ flight_step))

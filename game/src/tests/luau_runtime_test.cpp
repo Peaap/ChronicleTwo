@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "dng_main.hpp"
+#include "event.hpp"
 #include "event_func.hpp"
 #include "luau_bytecode.hpp"
 #include "luau_runtime.hpp"
@@ -217,15 +218,22 @@ struct Loaded {
 
 class LuauRuntime : public ::testing::Test {
 protected:
+    // WSL cross-builds embed Linux source paths that the Windows test executable cannot open.
+    static std::filesystem::path ScriptSource(bool fixtures = false) {
+        if (const char *src = std::getenv("DC2_GAME_SRC"); src && *src)
+            return std::filesystem::path(src) / (fixtures ? "tests/luau" : "luau");
+        return fixtures ? CT_TEST_LUAU_DIR : CT_LUAU_SOURCE_DIR;
+    }
+
     void SetUp() override {
         const auto suffix = std::to_string(std::random_device{}());
         root = std::filesystem::temp_directory_path() / ("ct-luau-" + suffix);
         std::error_code ec;
         std::filesystem::create_directories(root / "lib", ec);
         ASSERT_FALSE(ec);
-        std::filesystem::copy(CT_TEST_LUAU_DIR, root, std::filesystem::copy_options::recursive, ec);
-        ASSERT_FALSE(ec);
-        std::filesystem::copy_file(std::filesystem::path(CT_LUAU_SOURCE_DIR) / "lib" / "vm.luau", root / "lib" / "vm.luau",
+        std::filesystem::copy(ScriptSource(true), root, std::filesystem::copy_options::recursive, ec);
+        ASSERT_FALSE(ec) << ScriptSource(true) << ": " << ec.message();
+        std::filesystem::copy_file(ScriptSource() / "lib" / "vm.luau", root / "lib" / "vm.luau",
                                    std::filesystem::copy_options::overwrite_existing, ec);
         ASSERT_FALSE(ec);
 
@@ -611,7 +619,7 @@ TEST_F(LuauRuntime, FieldSchedulingKeepsLegacyDurationsAndExplicitCueTicks) {
 TEST_F(LuauRuntime, MonsterDurationWaitsUseSimulationFieldsAndKeepTheirLength) {
     const auto module = root / "lib" / "monster" / "timer.luau";
     std::filesystem::create_directories(module.parent_path());
-    std::filesystem::copy_file(std::filesystem::path(CT_LUAU_SOURCE_DIR) / "lib" / "monster" / "timer.luau", module,
+    std::filesystem::copy_file(ScriptSource() / "lib" / "monster" / "timer.luau", module,
                                std::filesystem::copy_options::overwrite_existing);
     {
         std::ofstream output(root / "facade" / "monster_duration.luau");
@@ -645,7 +653,7 @@ TEST_F(LuauRuntime, MonsterDurationWaitsUseSimulationFieldsAndKeepTheirLength) {
 
 TEST_F(LuauRuntime, SphedaGravityIntegratesTheSameImpulseAtBothCadences) {
     std::filesystem::create_directories(root / "lib" / "event");
-    std::filesystem::copy_file(std::filesystem::path(CT_LUAU_SOURCE_DIR) / "lib" / "event" / "minigame.luau",
+    std::filesystem::copy_file(ScriptSource() / "lib" / "event" / "minigame.luau",
                                root / "lib" / "event" / "minigame.luau");
     {
         std::ofstream output(root / "facade" / "spheda_step.luau");
@@ -1259,6 +1267,56 @@ return { setup = function() ping.start(3) pong.answer(1) end }
     }
 }
 
+TEST_F(LuauRuntime, BoardingTriggerReturnsPlatformPositionAndFacing) {
+    std::ofstream(root / "map" / "boarding_trigger.luau") << R"(
+return { event_3 = function()
+    local x, y, z, yaw = event.get_triggered_event_data_5(8)
+    return x == -302.5 and y == 19.75 and z == 4750 and math.abs(yaw + math.pi / 2) < 0.00001 and 1 or 0
+end }
+)";
+    Loaded loaded("map/boarding_trigger");
+    SetEventFunc(&loaded.script);
+    CScene scene{};
+    auto &matrix = scene.event_data.map_event.matrix;
+    matrix[3][0] = -302.5f;
+    matrix[3][1] = 19.75f;
+    matrix[3][2] = 4750.f;
+    matrix[2][0] = -1.f;
+    matrix[2][2] = 0.f;
+    auto *previous = EventScene;
+    EventScene = &scene;
+    loaded.script.run(3);
+    EventScene = previous;
+    EXPECT_EQ(loaded.script.result, 1);
+}
+
+TEST_F(LuauRuntime, WebCutsceneUsesRotatedWorldTrigger) {
+    std::filesystem::create_directories(root / "lib" / "event");
+    const auto module = std::filesystem::path("lib/event/rainbow_butterfly_wood.luau");
+    std::filesystem::copy_file(ScriptSource() / module, root / module);
+    std::ofstream(root / "map" / "web_trigger.luau") << R"(
+local wood = require("@lib/event/rainbow_butterfly_wood")
+return { event_3 = function()
+    local x, y, z, yaw = wood.web_transform()
+    return x == 1280 and y == 12 and z == 3520 and math.abs(yaw - math.pi / 2) < 0.00001 and 1 or 0
+end }
+)";
+    Loaded loaded("map/web_trigger");
+    SetEventFunc(&loaded.script);
+    CScene scene{};
+    auto &matrix = scene.event_data.map_event.matrix;
+    matrix[3][0] = 1280.f;
+    matrix[3][1] = 12.f;
+    matrix[3][2] = 3520.f;
+    matrix[2][0] = 1.f;
+    matrix[2][2] = 0.f;
+    auto *previous = EventScene;
+    EventScene = &scene;
+    loaded.script.run(3);
+    EventScene = previous;
+    EXPECT_EQ(loaded.script.result, 1);
+}
+
 TEST_F(LuauRuntime, ItemMenuResultReachesTheScriptAfterTheMenuExits) {
     std::ofstream(root / "map" / "deferred_menu.luau") << R"(
 local script = {}
@@ -1420,7 +1478,7 @@ TEST_F(LuauRuntime, AReusedControllerCannotReviveItsInstanceWhileTheSeparateStac
 TEST_F(LuauRuntime, EventDurationWaitsPreserveLengthAndSkipBoundaries) {
     const auto module = root / "lib" / "event" / "wait.luau";
     std::filesystem::create_directories(module.parent_path());
-    std::filesystem::copy_file(std::filesystem::path(CT_LUAU_SOURCE_DIR) / "lib" / "event" / "wait.luau", module,
+    std::filesystem::copy_file(ScriptSource() / "lib" / "event" / "wait.luau", module,
                                std::filesystem::copy_options::overwrite_existing);
     {
         std::ofstream output(root / "facade" / "event_duration.luau");

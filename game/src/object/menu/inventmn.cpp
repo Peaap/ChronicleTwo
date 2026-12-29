@@ -1,3 +1,6 @@
+#include "ui/item_picker.hpp"
+#include "ui/idea_book.hpp"
+#include "menu_mouse.hpp"
 #include <format>
 
 #include "text/bounded.hpp"
@@ -2537,7 +2540,8 @@ CGameDataUsed *CMenuInvent::SearchNowPosItemExist() {
             item->item_no = InventUserDataPtr->GetCreateItemID(card_cursor);
             break;
         case INVENT_MODE_ITEM_LIST:
-            item = &MenuUserParam.used_data[item_cursor];
+            if (MenuUserParam.used_data && item_cursor >= 0 && item_cursor < MENU_BAG_PLACE_MAX)
+                item = &MenuUserParam.used_data[item_cursor];
             break;
     }
 
@@ -2725,7 +2729,10 @@ void CMenuInvent::GradationStep() {
     }
 }
 
+static idea_book::State bookState = idea_book::State::Ready;
+
 void CMenuInvent::InitEnd() {
+    bookState = idea_book::State::Ready;
     dc2::io::FileRead read_info = {};
 
     read_info = InventSubDataReadBGInfo;
@@ -2745,7 +2752,6 @@ void CMenuInvent::InitEnd() {
 
     cursor_snap = true;
     ExeScript("INIT_END");
-    MenuItemBrdCalcManner = MENU_ITEM_BRD_CALC_EASE;
 }
 
 void CMenuInvent::ExitEnd() {
@@ -3620,9 +3626,8 @@ void CMenuInvent::CalcCursorPosition() {
 
             break;
         case INVENT_MODE_ITEM_LIST:
-            MenuPosData->GetPosMenuItemOnItemBrd(cursor, item_cursor, 1);
-            cursor[0] -= 8;
-            cursor[1] -= 10;
+            MenuCommonInfo->SetWakuType(-1);
+            picker::Position(cursor, item_cursor, picker::Anchor::Cursor);
             command_pos.x = cursor[0];
             command_pos.y = cursor[1];
             break;
@@ -3702,19 +3707,8 @@ int CMenuInvent::IsMakeObject(int keys, int button) {
 
                             InventManagePt->DeleteUserUsedItem(make_item_no, make_num);
                             make_space_no = GetUserDataMan()->SearchSpaceUsedData();
-                            int row = make_space_no / 6;
-
-                            if (item_top > row) {
-                                while (row < item_top) {
-                                    item_top--;
-                                }
-                            } else if (item_top + 5 <= row) {
-                                while (item_top + 5 <= row) {
-                                    item_top++;
-                                }
-                            }
-
                             item_cursor = make_space_no;
+                            picker::Bind(item_cursor, item_top, GetNowBagMax(ITEM_BOARD_MAIN), picker::Page::Make, true, make_space_no);
                             step = INVENT_MAKE_STEP_LOAD_SOUND;
                             MenuCharaLoadStack.stClearUsed();
                             MenuCharaLoadStack.stSetLocked(false);
@@ -3742,7 +3736,7 @@ int CMenuInvent::IsMakeObject(int keys, int button) {
         case INVENT_MAKE_STEP_LOAD_SOUND:
             if (ReadBGSync() == 0) {
                 int koma[10] = {256, 225, 100, 100};
-                MenuPosData->GetPosMenuItemBrdKoma(koma, make_space_no, 0);
+                picker::Position(koma, make_space_no, picker::Anchor::Icon);
                 mgCTexture *effect_tex = MenuPosData->icon_effect_tex;
                 MenuEffect[0]->PresetEffect(&MenuCharaLoadStack, effect_tex, MENU_EFFECT_TYPE_GATHER, koma);
                 MenuEffect[0]->EffectStart();
@@ -4177,7 +4171,7 @@ void CMenuInvent::CalcTex() {
         int gift_pos[2] = {0, 0};
 
         if (key_arg_no == INVENT_MODE_ITEM_LIST) {
-            MenuPosData->GetPosMenuItemOnItemBrd(gift_pos, item_cursor, 0);
+            picker::Position(gift_pos, item_cursor, picker::Anchor::Icon);
         }
 
         CMenuPosDataForm *gift_form = GiftBoxViewForm;
@@ -4190,13 +4184,15 @@ void CMenuInvent::CalcTex() {
     }
 
     if (itembrd_form != nullptr && itembrd_form->draw_flag != 0) {
-        Func_MenuItemBrdPosStep(item_top);
-        Func_MenuItemBrdPrepare(itembrd_form->GetPartInfo("icon"), MenuUserParam.used_data, nullptr, 1);
+        const bool crafting = mode == MENU_ASK_MODE_MAKE &&
+                              (step == INVENT_MAKE_STEP_LOAD_SOUND || step == INVENT_MAKE_STEP_EFFECT);
+        picker::Bind(item_cursor, item_top, GetNowBagMax(ITEM_BOARD_MAIN), picker::Page::Make,
+                     key_arg_no == INVENT_MODE_ITEM_LIST, crafting ? make_space_no : -1);
     }
 
     if (mode == MENU_ASK_MODE_MAKE && step == INVENT_MAKE_STEP_EFFECT) {
         int effect_pos[2];
-        MenuPosData->GetPosMenuItemBrdForEffect(effect_pos, make_space_no, 0);
+        picker::Position(effect_pos, make_space_no, picker::Anchor::Effect);
         MenuEffect[0]->base_info[0] = effect_pos[0];
         MenuEffect[0]->base_info[1] = effect_pos[1];
         MenuEffect[1]->base_info[0] = effect_pos[0] + 2;
@@ -4717,7 +4713,10 @@ CStarDust::CStarDust() {
 }
 
 void CMenuInvent::IsAccessAlbum() {
-    if (MCManagerPtr == nullptr && step != INVENT_ALBUM_STEP_ALLOCATE) {
+    // The picker runs before allocation. Cancel needs no manager, and
+    // confirming a slot schedules creation of the manager on the next tick.
+    if (MCManagerPtr == nullptr && step != INVENT_ALBUM_STEP_SLOT_SELECT &&
+        step != INVENT_ALBUM_STEP_ALLOCATE) {
         album_open = false;
         return;
     }
@@ -5526,7 +5525,7 @@ static int neta_sort(int mode, int first, int last, int *keys) {
 }
 
 void CMenuInvent::UpdataNetaMemoStr() {
-    int              sort_keys[0x184];
+    int              sort_keys[std::size(NetaMemoID)];
     CInventUserData *user_data = {};
     int              i = {};
     int              standard_count = {};
@@ -5537,14 +5536,14 @@ void CMenuInvent::UpdataNetaMemoStr() {
     standard_count = 0;
     i = 0;
 
-    while (i < pic_name_info_num && i < 512) {
+    while (i < pic_name_info_num_count && i < 512) {
         info = &pic_name_info_top[i];
 
         if (info == nullptr) {
             break;
         }
 
-        if (0 <= user_data->CheckNetaFlag(info->neta_id)) {
+        if (info->name && *info->name && info->neta_id && 0 <= user_data->CheckNetaFlag(info->neta_id)) {
             NetaMemoID[NetaMemoStrNum] = info->neta_id;
             NetaMemoStr[NetaMemoStrNum] = info->name;
             sort_keys[NetaMemoStrNum] = info->sort_key;
@@ -6176,7 +6175,7 @@ int MenuInventInit(mgCMemory *memory, int *tex_block, int arg) {
     }
 
     CMenuInvent *menu = CMenuInventPt;
-    MenuItemBrdSetInfo(menu->item_cursor, menu->item_top, GetNowBagMax(ITEM_BOARD_MAIN) / 6, 5);
+
     MenuCommonInfo->cursor = 0;
     MenuCommonInfo->key_enable = false;
     MenuCommonInfo->SetWakuType(-1);
@@ -6185,6 +6184,7 @@ int MenuInventInit(mgCMemory *memory, int *tex_block, int arg) {
     InventInNetaEffectFlag = false;
     InitMenuDl(nullptr, 0);
     SetModeMenuDrawItemBoard(MENU_ITEM_BOARD_BAG);
+    picker::Bind(menu->item_cursor, menu->item_top, GetNowBagMax(ITEM_BOARD_MAIN), picker::Page::Make, false);
     return 1;
 }
 
@@ -6208,7 +6208,7 @@ void CMenuInvent::NextDifferentMode(int next, int arg) {
         case INVENT_MODE_ITEM_LIST:
             this->CreateModeSwapForm(1);
             MenuMesForm[0]->SetAction("\x92\x86\x82\xd6");
-            this->item_cursor = (this->item_top + (this->card_cursor - this->card_top)) * 6;
+            this->item_cursor = picker::board.At(item_top + card_cursor - card_top);
             break;
         case INVENT_MODE_THINK_WITH_ALBUM: {
             int gap = {};
@@ -6298,9 +6298,9 @@ static int MenuInventDebugKey() {
                     break;
                 }
                 case MENU_PUSH_BUTTON_TRIANGLE:
-                    for (int i = 0; i < pic_name_info_num; i++) {
-                        GetInventUserDataPtr()->SetNetaFlag(pic_name_info_top[i].neta_id);
-                    }
+                    if (pic_name_info_top && pic_name_info_num_count > 0)
+                        idea_book::Fill(GetInventUserDataPtr()->neta_id,
+                                        {pic_name_info_top, static_cast<size_t>(pic_name_info_num_count)});
 
                     break;
                 case MENU_PUSH_BUTTON_SQUARE:
@@ -6388,6 +6388,67 @@ static void MenuInventDebugDraw() {
         }
     }
 }
+
+namespace {
+bool CanFillBook(const CMenuInvent &menu) {
+    // Memo selections refer to sorted row indices. Never reorder a populated board.
+    return menu.mode == MENU_ASK_MODE_NONE && !menu_debug_flag && !menu.photo_only &&
+           (menu.key_arg_no == INVENT_MODE_MEMO_CORK || menu.key_arg_no == INVENT_MODE_MEMO_LIST) &&
+           !menu.neta_select_num && pic_name_info_top && pic_name_info_num_count > NetaMemoStrNum &&
+           pic_name_info_num_count <= 512;
+}
+
+bool HandleBook(CMenuInvent &menu, int pad, int button) {
+    using namespace idea_book;
+    if (!CanFillBook(menu)) {
+        bookState = State::Ready;
+        return false;
+    }
+    if (!MenuCommonInfo->key_enable || GamePad__2.key_lock || MenuMoveItemPtr->move_on)
+        return bookState != State::Ready;
+    const auto &mouse = MenuMouseTake();
+    const bool click = mouse.pointing && (mouse.clicked & 1);
+    if (bookState == State::Ready) {
+        if (button != MENU_PUSH_BUTTON_SELECT && !(click && action.Contains(mouse.x, mouse.y))) return false;
+        bookState = State::Cancel;
+        MenuSePlay(SYSTEM_SE_DECIDE);
+        return true;
+    }
+    if (button == MENU_PUSH_BUTTON_CANCEL || (mouse.pointing && (mouse.clicked & 2))) {
+        bookState = State::Ready;
+        MenuSePlay(SYSTEM_SE_CANCEL);
+        return true;
+    }
+    if (bookState == State::NoSpace) {
+        if (click || button == MENU_PUSH_BUTTON_DECIDE) bookState = State::Ready;
+        return true;
+    }
+    if (pad & MENU_SELECT_KEY_LEFT) bookState = State::Fill;
+    if (pad & MENU_SELECT_KEY_RIGHT) bookState = State::Cancel;
+    if (mouse.pointing && (mouse.moved || click)) {
+        if (accept.Contains(mouse.x, mouse.y)) bookState = State::Fill;
+        else if (cancel.Contains(mouse.x, mouse.y)) bookState = State::Cancel;
+        else if (click) return true;
+    }
+    if (click || button == MENU_PUSH_BUTTON_DECIDE) {
+        if (bookState == State::Fill) {
+            if (Fill(GetInventUserDataPtr()->neta_id,
+                     {pic_name_info_top, static_cast<size_t>(pic_name_info_num_count)}) < 0) {
+                bookState = State::NoSpace;
+                return true;
+            }
+            menu.UpdataNetaMemoStr();
+            menu.memo_cursor = menu.memo_top = 0;
+            menu.memo_scroll_reset = true;
+            MenuSePlay(SYSTEM_SE_DECIDE);
+        } else {
+            MenuSePlay(SYSTEM_SE_CANCEL);
+        }
+        bookState = State::Ready;
+    }
+    return true;
+}
+} // namespace
 
 /**
  *
@@ -6519,8 +6580,7 @@ static int MenuInventPushKey(int pad, int pushed) {
                 break;
             }
             case INVENT_MODE_ITEM_LIST:
-                if (MenuItemBrdKey(pad, &CMenuInventPt->item_cursor, &CMenuInventPt->item_top,
-                                   0) == 1) {
+                if (picker::Navigate(pad, CMenuInventPt->item_cursor, CMenuInventPt->item_top)) {
                     CMenuInventPt->NextDifferentMode(INVENT_MODE_CARD_LIST, 0);
                     mode_changed = true;
                 }
@@ -6627,9 +6687,9 @@ static int MenuInventPushKey(int pad, int pushed) {
         }
 
         int                swap_slot = CMenuInventPt->item_cursor;
-        CGameDataUsed     *item = &MenuUserParam.used_data[swap_slot];
         MENU_SWAPITEM_INFO swap_info{};
         swap_info.Set(MENU_SWAP_TYPE_INVENT_ITEM, swap_slot, -1, 0);
+        auto *item = GetGameDataUsedForSWAPINFO(&swap_info);
         int next_mode = -1;
 
         if (mode_changed == 0) {
@@ -6732,6 +6792,7 @@ static int MenuInventPushKey(int pad, int pushed) {
 
                     break;
                 case INVENT_MODE_ITEM_LIST:
+                    if (!item && pushed != MENU_PUSH_BUTTON_CANCEL) break;
                     switch (pushed) {
                         case MENU_PUSH_BUTTON_TRIANGLE:
                             command = INVENT_KEY_COMMAND_SWAP_ITEM;
@@ -7020,6 +7081,11 @@ static int MenuInventPushKey(int pad, int pushed) {
                 held_info.Set(MENU_SWAP_TYPE_NONE, 0, -1, 0);
                 dc2::memory::CopyTrackedBytes(&held_info, &MenuCommonInfo->have_swap, sizeof(held_info));
                 CGameDataUsed *source = GetGameDataUsedForSWAPINFO(&held_info);
+                if (!source) {
+                    leave = MenuCommonInfo->have_item.item_no <= 0;
+                    MenuSePlay(SYSTEM_SE_CANCEL);
+                    break;
+                }
                 CGameDataUsed  source_copy;
                 CGameDataUsed  held_copy;
 
@@ -7239,7 +7305,7 @@ int MenuInventKey() {
                 button = 0;
             }
 
-            MenuInventPushKey(lr_key, button);
+            if (!HandleBook(*CMenuInventPt, lr_key, button)) MenuInventPushKey(lr_key, button);
             break;
         case MENU_ASK_MODE_ALBUM_ACCESS:
             CMenuInventPt->IsAccessAlbum();
@@ -7437,6 +7503,8 @@ void MenuInventDraw() {
 
     if (menu_debug_flag != 0) {
         MenuInventDebugDraw();
+    } else if (CanFillBook(*CMenuInventPt)) {
+        idea_book::Draw(bookState, pic_name_info_num_count - NetaMemoStrNum);
     }
 }
 

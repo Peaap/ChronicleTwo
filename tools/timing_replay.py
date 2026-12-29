@@ -1,6 +1,9 @@
 """Compare ChronicleTwo simulation traces at original cadence and native 60 Hz."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
+from collections import Counter, defaultdict
+import csv
 import json
 import math
 import os
@@ -22,6 +25,10 @@ CASES = {
     "fish-race": ("town:96", 5500, ""),
     "spheda": ("dungeon:0:1", 1180, (Path(__file__).parent / "input" / "spheda.input").read_text(encoding="ascii")
                + "\n# Answer the prompt to return to the landed Sphere.\n950 cross\n954\n"),
+    "spheda-retry": ("dungeon:0:1", 1440, (Path(__file__).parent / "input" / "spheda.input").read_text(encoding="ascii")
+                     + "\n1040 left\n1044\n1120 cross\n1124\n1250 cross\n1254\n"),
+    "spheda-best": ("dungeon:0:1", 1830, (Path(__file__).parent / "input" / "spheda.input").read_text(encoding="ascii")
+                    + "\n1270 cross\n1274\n1410 cross\n1414\n1580 cross\n1584\n"),
     "spheda-score": ("dungeon:0:1", 2000, (Path(__file__).parent / "input" / "spheda.input").read_text(encoding="ascii")
                      + "\n# Advance the cup-in results.\n1350 cross\n1354\n1470 cross\n1474\n1590 cross\n1594\n"),
     "aquarium-feed": ("town:10", 1700, """300 triangle
@@ -56,9 +63,9 @@ CASES = {
 301
 420 cross
 421
-540 right
+540 down
 545
-570 right
+570 down
 575
 600 cross
 605
@@ -79,9 +86,9 @@ CASES = {
 301
 420 cross
 421
-540 right
+540 down
 545
-570 right
+570 down
 575
 600 cross
 605
@@ -97,33 +104,35 @@ CASES = {
 1168
 1200 cross
 1210
-# The first seeded bite starts at simulation field 2378.
-2390 255 128 128 128
-2398
-2410 cross
-2460
-2520 cross
-2580
-2660 cross
-2720
-2800 cross
-2860
-2940 cross
-3000
-3080 cross
-3140
-"""),
+# Rod ready at 840, seeded bite 1636 fields later. Pull 12 fields after the bite.
+2488 255 128 128 128
+2496
+""" + "".join(f"{tick} cross\n{tick + 16}\n" for tick in range(2508, 4710, 120))),
 }
 
 
 PLAYER_SAMPLE = re.compile(r"^audio:\s+port 9 program (\d+) note \d+ -> sample \d+ .* gain ([\d.]+),")
 
 
+# Equip the rod, toggle on/off before the first cast, then enable for two catches.
+CASES["fishing-auto"] = ("town:10", 11000, CASES["fishing-bite"][2].split("1100 cross")[0] + """1100 l3
+1102
+1110 l3
+1112
+1200 l3
+1205
+""")
+CASES["fishing-fast"] = ("town:10", 7500, CASES["fishing-auto"][2])
+CASES["spheda-repeat"] = CASES["spheda-best"]
+# Use the losing retry tee with the normal win acknowledgement inputs.
+CASES["spheda-guided"] = CASES["spheda-best"]
+
+
 def parse_trace(path):
     rows = {}
     field = -1
     for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
-        if (position := line.find("timing spheda-")) >= 0:
+        if (position := line.find("timing ")) > 0 and line[position:].startswith(("timing spheda-", "timing cut ")):
             # Legacy sprite diagnostics can write to stdout without a newline.
             line = line[position:]
         if line.startswith("timing "):
@@ -134,6 +143,25 @@ def parse_trace(path):
         elif field >= 0 and (sample := PLAYER_SAMPLE.match(line)) and float(sample[2]) > 0:
             rows.setdefault("player_sample", []).append((field, int(sample[1])))
     return rows
+
+
+def script_summary(trace):
+    """Separate request counts from observed outcomes in the native replay."""
+    modules = defaultdict(lambda: {"programs": set(), "resumes": Counter(), "calls": Counter()})
+    for tick, name, program, status in trace.get("resume", []):
+        modules[name]["programs"].add(int(program))
+        modules[name]["resumes"][status] += 1
+    for tick, name, program, number, command, *_ in trace.get("call", []):
+        modules[name]["programs"].add(int(program))
+        modules[name]["calls"][number if command == "generic" else command] += 1
+    for module in modules.values():
+        module["programs"] = sorted(module["programs"])
+    repeats = {}
+    for kind, offset in (("camera", 3), ("player", 2), ("ridepod", 3)):
+        rows = trace.get(kind, [])
+        repeats[kind] = sum(a[offset:] == b[offset:] for a, b in zip(rows, rows[1:]) if b[0] > a[0])
+    return {"modules": dict(sorted(modules.items())), "repeated_samples_including_idle": repeats,
+            "confirmed_hit_fields": [r[0] for r in trace.get("hit", [])]}
 
 
 def paired(rows_a, rows_b):
@@ -196,11 +224,21 @@ def compare_opening(a, b, errors):
     if len(pose_errors) < 100 or not moving:
         errors.append("Missing shared camera samples or consecutive native motion")
     off_path = [(field, error) for field, error in pose_errors if error > 0.1]
+    # Keep the strict comparison above. Diagnose one-field phase shifts
+    # separately without allowing a different camera generation to match.
+    outside_one_field = []
+    for field, error in off_path:
+        left = original_poses[field][1:]
+        nearby = [native_poses[t][1:] for t in (field - 1, field + 1)
+                  if t in native_poses and native_poses[t][1] == left[0] and t not in crossed_cut_fields]
+        if not any(camera_error(left, right) <= 0.1 for right in nearby):
+            outside_one_field.append(field)
     cut_error = max((camera_error(original_poses[left][1:], native_poses[right][1:])
                      for left, right in cut_pairs if left in original_poses and right in native_poses), default=0)
     return {"shared_camera_samples": len(pose_errors), "native_moving_triplets": moving,
             "original_bootstrap_fields": original_start, "native_bootstrap_fields": native_start,
             "camera_mismatches": len(off_path),
+            "outside_one_field": len(outside_one_field),
             "first_camera_difference_field": off_path[0][0] if off_path else None,
             "maximum_cut_offset_fields": max((abs(left - right) for left, right in cut_pairs), default=0),
             "maximum_cut_error": cut_error,
@@ -319,6 +357,16 @@ def compare_fishing(a, b, errors):
     elif abs(original - native) > 2:
         errors.append(f"Casting took {original} fields originally and {native} at 60 Hz")
     return {"original_cast_fields": original, "native60_cast_fields": native}
+
+
+def compare_auto_fishing(trace, errors):
+    rows = trace.get("fishing", [])
+    modes = transitions(rows, 1)
+    if [m for _, m in modes] != ["0"] + ["1", "2", "3", "5", "7", "0"] * 2:
+        errors.append(f"Expected two catches and a stop after bait exhaustion, saw {modes}")
+    elif modes[1][0] < 350 or rows[-1][-1] != "-1":
+        errors.append("Cast while disabled or bait not consumed")
+    return {"modes": modes}
 
 
 def compare_fishing_bite(trace, errors):
@@ -571,7 +619,8 @@ COMPARISONS = {
     "ridepod": compare_ridepod,
     "town-walk": compare_town_walk,
     "opening": compare_opening, "combat": compare_combat, "georama": compare_georama,
-    "fishing": compare_fishing, "fishing-bite": compare_fishing_bite,
+    "fishing": compare_fishing, "fishing-bite": compare_fishing_bite, "fishing-auto": compare_auto_fishing,
+    "fishing-fast": compare_auto_fishing,
     "chest": compare_chest, "fish-race": compare_fish_race,
     "spheda": compare_spheda, "spheda-score": lambda a, b, e: compare_spheda(a, b, e, scored=True),
     "aquarium-feed": lambda a, b, e: compare_aquarium(a, b, e, lambda row: 0 <= int(row[8]) < 30, "Feeding"),
@@ -585,24 +634,37 @@ def run_case(case, args):
     traces = []
     errors = []
     # These end-to-end input checks exercise native cadence with interpolation off.
-    modes = (1,) if case in ("fishing-bite", "weapon-combat") else (0, 1)
+    guided = case == "spheda-guided"
+    dungeon_golf = guided or case in ("spheda-retry", "spheda-best", "spheda-repeat")
+    automatic = case in ("fishing-auto", "fishing-fast")
+    modes = (1,) if dungeon_golf or automatic or case in ("fishing-bite", "weapon-combat") else (0, 1)
     for mode in modes:
         log = args.output / f"{case}-{mode}.log"
         with tempfile.TemporaryDirectory(prefix=f"dc2-{case}-{mode}-") as directory:
             profile = Path(directory)
             (profile / "config.json").write_text(json.dumps({"video": {"interpolation": False},
                                                               "game": {"autosave": False}}), encoding="utf-8")
+            if guided:
+                (profile / "balance.json").write_text('{"guaranteed_spheda":true}', encoding="utf-8")
+            if case == "fishing-fast":
+                (profile / "balance.json").write_text(json.dumps({
+                    "preset": "Custom", "fast_fishing": True, "custom": {"fp_percent": 1000}
+                }), encoding="utf-8")
             script = profile / "schedule.input"
             script.write_text(schedule or "0\n", encoding="ascii")
             env = {key: value for key, value in os.environ.items() if not key.upper().startswith("DC2_")}
-            env.update(DC2_NATIVE_60=str(mode), DC2_FIRST_FLOOR_60="0", DC2_TIMING_REPLAY=case)
+            env.update(DC2_NATIVE_60=str(mode), DC2_FIRST_FLOOR_60="0", DC2_TIMING_REPLAY="spheda-retry" if guided else "fishing-auto" if automatic else case)
+            if args.script_trace:
+                env["DC2_SCRIPT_TRACE"] = "1"
+            if args.stats or dungeon_golf:
+                env["DC2_GAMEPLAY_STATS"] = "1"
             command = [str(args.exe), "--offscreen", "--window", "640x360", "--jump", jump,
                        "--fast-load", "--run-dir", directory, "--save", str(profile / "saves"),
                        "--data", str(args.data), "--input", str(script),
                        "--seed", "1234", "--frames", str(fields if mode or case == "fishing" else fields // 2)]
-            if case in ("fishing", "fishing-bite"):
+            if automatic or case in ("fishing", "fishing-bite"):
                 # Equipping the rod uses the menu before the fishing clock starts.
-                command.extend(("--give", "302,287"))
+                command.extend(("--give", "302" if automatic else "302,287"))
             else:
                 command.append("--input-fields")
             if case in ("combat", "charge", "ridepod", "chest", "chest-key"):
@@ -618,12 +680,89 @@ def run_case(case, args):
                         errors.append(f"Mode {mode} exited with status {result.returncode}")
                 except subprocess.TimeoutExpired:
                     errors.append(f"Mode {mode} timed out")
+            if args.stats or dungeon_golf:
+                sessions = list((profile / "saves/gameplay-stats").glob("*.csv"))
+                if len(sessions) == 1:
+                    log.with_suffix(".csv").write_bytes(sessions[0].read_bytes())
+                    with sessions[0].open(newline="") as stream:
+                        events = list(csv.DictReader(stream))
+                    if not events or events[-1]["event"] != "session_end":
+                        errors.append(f"Mode {mode} incomplete gameplay session")
+                    if dungeon_golf:
+                        results = [e["event"] for e in events if e["event"] in
+                                   ("spheda_loss", "spheda_retry", "spheda_win", "spheda_medal")]
+                        records = list((profile / "saves/spheda").glob("*.txt"))
+                        if case == "spheda-retry":
+                            if results != ["spheda_loss", "spheda_retry"] or records:
+                                errors.append(f"Unexpected rewards or retry sequence {results}")
+                        elif guided:
+                            if records or results != ["spheda_win", "spheda_medal"]:
+                                errors.append(f"Expected an assisted win and medal without a best, saw {results}, {records}")
+                        elif len(records) != 1 or records[0].read_text().strip() != "1":
+                            errors.append("Missing one-shot floor record")
+                        elif results != (["spheda_win"] if case == "spheda-repeat" else ["spheda_win", "spheda_medal"]):
+                            errors.append(f"Unexpected clear sequence {results}")
+                    if automatic and sum(e["event"] == "fp" for e in events) != 2:
+                        errors.append("Expected exactly two FP awards")
+                    if case == "fishing-fast" and any(
+                            int(e["fp_percent"]) != 1000 or float(e["amount"]) % 10
+                            for e in events if e["event"] == "fp"):
+                        errors.append("Expected 10x fishing points")
+                    if case == "fishing-bite":
+                        # This rod/menu input yields 47 FP with the multiplier set to 100%.
+                        awards = [(e["preset"], int(e["fp_percent"]), float(e["amount"]))
+                                  for e in events if e["event"] == "fp"]
+                        if awards != [("Enhanced", 115, (47 * 115 + 50) // 100)]:
+                            errors.append(f"Expected one Enhanced 54 FP catch, saw {awards}")
+                    if case == "spheda-score" and [e["event"] for e in events if e["event"] in
+                                                   ("spheda_win", "spheda_loss")] != ["spheda_win"]:
+                        errors.append(f"Mode {mode} expected exactly one cup-in win")
+                    if case == "weapon-combat" and [(e["item"], e["target"]) for e in events
+                                                    if e["event"] == "build_up"] != [("1", "90")]:
+                        errors.append("Expected one Battle Wrench to True Battle Wrench upgrade")
+                else:
+                    errors.append(f"Mode {mode} expected one gameplay log")
             trace = parse_trace(log)
+            if args.script_trace:
+                summary = script_summary(trace)
+                log.with_suffix(".scripts.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf8")
+                if not summary["modules"]:
+                    errors.append(f"Mode {mode} missing requested script diagnostic output")
             if len(trace.get("ready", [])) != 1:
                 errors.append(f"Mode {mode} did not reach its ready checkpoint")
             traces.append(trace)
+    if dungeon_golf:
+        prizes = [int(row[1]) for row in traces[0].get("spheda-prize", [])]
+        expected = {"spheda-retry": [], "spheda-guided": [0], "spheda-best": [0], "spheda-repeat": [1]}
+        if prizes != expected[case]:
+            errors.append(f"Unexpected prize indices {prizes}")
+        shots = traces[0].get("spheda-shot", [])
+        if len(shots) != (2 if case == "spheda-retry" else 1) or any(
+                int(shot[1]) != 1 or shot[1:] != shots[0][1:] for shot in shots):
+            errors.append("Expected the same one-shot allowance and tee on every attempt")
+        return {"errors": errors, "native60": {"shots": shots, "prize_indices": prizes}}
     metrics = check_weapon_combat(traces[0], errors) if case == "weapon-combat" else COMPARISONS[case](*traces, errors)
+    if case == "opening" and args.strict_camera:
+        if metrics["camera_mismatches"]:
+            errors.append(f'{metrics["camera_mismatches"]} shared camera samples exceed 0.1 world units')
+        if metrics["maximum_cut_offset_fields"] > 1 or metrics["maximum_cut_error"] > 0.1:
+            errors.append("Opening cut timing or pose exceeds tolerance")
     return {"errors": errors, **metrics}
+
+
+SMOKE_CASES = ("opening", "combat", "charge", "ridepod", "spheda", "chest", "chest-key", "town-walk")
+
+
+def failed_cases(report):
+    if not isinstance(report, dict) or not report:
+        raise ValueError("Expected a nonempty timing replay report")
+    failed = []
+    for name, result in report.items():
+        if name not in CASES or not isinstance(result, dict) or not isinstance(result.get("errors"), list):
+            raise ValueError(f"Invalid timing replay entry {name}")
+        if result["errors"]:
+            failed.append(name)
+    return failed
 
 
 def main():
@@ -631,12 +770,33 @@ def main():
     parser.add_argument("--exe", type=Path, required=True)
     parser.add_argument("--data", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--case", choices=CASES, action="append")
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--case", choices=CASES, action="append")
+    selection.add_argument("--smoke", action="store_true", help="Run eight core paired replays")
+    selection.add_argument("--failed-from", type=Path, help="Repeat only failures from an earlier report.json")
+    parser.add_argument("--jobs", type=int, choices=(1, 2, 3, 4), default=1,
+                        help="Run independent replay cases concurrently with separate profiles")
+    parser.add_argument("--strict-camera", action="store_true",
+                        help="Fail opening camera pose errors above 0.1 units or cuts over one tick apart")
+    parser.add_argument("--script-trace", action="store_true", help="Include coroutine and native command traces")
+    parser.add_argument("--stats", action="store_true", help="Keep local gameplay CSVs alongside replay logs")
     parser.add_argument("--timeout", type=float, default=120)
     args = parser.parse_args()
     args.exe, args.data, args.output = (path.resolve() for path in (args.exe, args.data, args.output))
     args.output.mkdir(parents=True, exist_ok=True)
-    report = {case: run_case(case, args) for case in dict.fromkeys(args.case or CASES)}
+    cases = list(SMOKE_CASES) if args.smoke else list(dict.fromkeys(args.case or CASES))
+    if args.failed_from:
+        if args.failed_from.resolve() == args.output / "report.json":
+            parser.error("Choose a separate output directory to preserve the original report")
+        try:
+            cases = failed_cases(json.loads(args.failed_from.read_text(encoding="utf8")))
+        except (OSError, ValueError) as exc:
+            parser.error(str(exc))
+        if not cases:
+            print("No failing cases to repeat")
+            return 0
+    with ThreadPoolExecutor(max_workers=args.jobs) as pool:
+        report = dict(zip(cases, pool.map(lambda case: run_case(case, args), cases)))
     serialized = json.dumps(report, indent=2)
     (args.output / "report.json").write_text(serialized + "\n", encoding="utf-8")
     print(serialized)

@@ -85,6 +85,51 @@ TEST_F(GameplayTimingSites, EventCountdownExpiresAfterItsNumberOfSixtyHertzField
     EdEventInfo.stopwatch_style = saved_style;
 }
 
+TEST_F(GameplayTimingSites, EventMotionDoesNotRoundAcrossEndCue) {
+    CCharacter2 character;
+    CHRINFO_KEY_SET key{};
+    key.start_frame = 363;
+    key.end_frame = 409;
+    character.now_key = character.next_key = character.posed_key = &key;
+    character.motion[0].motion_list = nullptr;
+    character.event_motion = true;
+    character.now_flags = character.next_flags = CHARA_MOTION_HOLD;
+    character.frame = 363;
+    character.step = 0.4f;
+    float expected = character.frame;
+    for (int field = update_fields; field <= 228; field += update_fields) {
+        const float previous = character.frame;
+        character.NormalDrive();
+        EXPECT_GT(character.frame, previous);
+        if (field % 2 == 0) {
+            expected += 0.4f;
+            EXPECT_EQ(character.frame, expected);
+        }
+        EXPECT_EQ(bool(character.CheckMotionEnd()), field == 228) << field;
+    }
+    character.ResetMotion();
+    EXPECT_FALSE(character.event_motion);
+}
+
+TEST_F(GameplayTimingSites, EventBlendAdvancesEveryFieldAndEndsOnItsAuthoredBoundary) {
+    CCharacter2 character;
+    CHRINFO_KEY_SET key{}, previous{};
+    key.start_frame = 100;
+    key.end_frame = 200;
+    character.now_key = character.next_key = &key;
+    character.posed_key = &previous;
+    character.motion[0].motion_list = nullptr;
+    character.event_motion = true;
+    character.blend = 0.1f;
+    character.blend_speed = 0.2f;
+    for (int field = update_fields; field <= 10; field += update_fields) {
+        character.NormalDrive();
+        EXPECT_NEAR(character.blend, 0.1f + field * 0.1f, 0.00001f);
+        EXPECT_EQ(character.posed_key == &key, field == 10);
+    }
+    EXPECT_EQ(character.frame, 100.0f);
+}
+
 TEST_F(GameplayTimingSites, CharacterNormalDriveUsesNtscMotionSpeed) {
     CCharacter2     character;
     CHRINFO_KEY_SET key{};
@@ -174,6 +219,114 @@ TEST_F(GameplayTimingSites, CameraDelayAndFadeCommandsConvertFrames) {
     EXPECT_EQ(sequence.chara_last->attach_frame, 12 * motion_units);
 }
 
+namespace {
+class GameplayTimingCamera : public GameplayTimingSites {
+protected:
+    mgCCamera               camera{1.0f};
+    std::unique_ptr<CScene> scene = std::make_unique<CScene>();
+    _SEN_CMR_SEQ            nodes[3]{};
+    CSceneCmrSeq            sequence;
+
+    void SetUp() override {
+        GameplayTimingSites::SetUp();
+        camera.SetPos(0.0f, 0.0f, 100.0f);
+        camera.SetRef(0.0f, 0.0f, 0.0f);
+        ASSERT_EQ(scene->AssignCamera(0, &camera, nullptr), 0);
+        scene->active_camera = 0;
+        EventScene = scene.get();
+        ASSERT_EQ(GetActiveCamera(), &camera);
+        sequence.Initialize(nodes, 3);
+    }
+};
+} // namespace
+
+TEST_F(GameplayTimingCamera, OrbitEaseOutRoundsInAuthoredFramesBeforeChaining) {
+    // m08's 48 * 0.4 gives 19 easing samples, adding 9 frames to the move.
+    sequence.MoveAHD2(0.0f, 48.0f, 100.0f, 48, SCENE_SEQ_EASE_OUT, 0.4f);
+    sequence.AHDDelay(1);
+    ASSERT_NE(sequence.ahd_seq, sequence.ahd_last);
+    auto *const delay = sequence.ahd_last;
+    float height = 0.0f;
+    for (int frame = 0; frame < 57; ++frame) {
+        sequence.Play();
+        ASSERT_NE(sequence.ahd_seq, delay) << frame;
+        EXPECT_NEAR(sequence.pos[1], height, 0.001f) << frame;
+        const float advance = frame < 38 ? 1.0f : (56 - frame) / 19.0f;
+        if (update_fields == 1) {
+            sequence.Play();
+            ASSERT_NE(sequence.ahd_seq, delay) << frame;
+            EXPECT_NEAR(sequence.pos[1], height + advance * 0.5f, 0.001f) << frame;
+        }
+        height += advance;
+    }
+    sequence.Play();
+    EXPECT_EQ(sequence.ahd_seq, delay);
+    EXPECT_NEAR(sequence.pos[1], 47.0f, 0.001f);
+}
+
+TEST_F(GameplayTimingCamera, EyeAndTargetCoastPreservesDistanceAndLastHold) {
+    // d01e01 moves for 300 frames before slowing at 0.96 for 60 frames.
+    float eye[4]{300.0f, 0.0f, 100.0f, 1.0f};
+    float target[4]{0.0f, -300.0f, 0.0f, 1.0f};
+    sequence.Move(eye, target, 300);
+    sequence.PRSlowing(0.96f, 60);
+    sequence.PRDelay(1);
+    ASSERT_NE(sequence.pr_seq, nullptr);
+    auto *const coast = sequence.pr_seq->next;
+    auto *const delay = sequence.pr_last;
+    ASSERT_NE(delay, nullptr);
+    ASSERT_NE(coast, nullptr);
+    for (int tick = 0; tick < 300 * (2 / update_fields); ++tick) {
+        sequence.Play();
+    }
+    float position = 300.0f;
+    float speed = 1.0f;
+    for (int frame = 0; frame < 60; ++frame) {
+        sequence.Play();
+        ASSERT_EQ(sequence.pr_seq, coast) << frame;
+        EXPECT_NEAR(sequence.pos[0], position, 0.001f) << frame;
+        EXPECT_NEAR(sequence.ref[1], -position, 0.001f) << frame;
+        speed = frame < 59 ? speed * 0.96f : 0.0f;
+        if (update_fields == 1) {
+            sequence.Play();
+            ASSERT_EQ(sequence.pr_seq, coast) << frame;
+            EXPECT_NEAR(sequence.pos[0], position + speed * 0.5f, 0.001f) << frame;
+            EXPECT_NEAR(sequence.ref[1], -position - speed * 0.5f, 0.001f) << frame;
+        }
+        position += speed;
+    }
+    sequence.Play();
+    EXPECT_EQ(sequence.pr_seq, delay);
+    EXPECT_NEAR(sequence.pos[0], position, 0.001f);
+    EXPECT_FLOAT_EQ(sequence.pos_vel[0], 0.0f);
+    EXPECT_FLOAT_EQ(sequence.ref_vel[1], 0.0f);
+}
+
+TEST_F(GameplayTimingSites, QueuedMotionReservesOneAuthoredFrame) {
+    _SEN_OBJ_SEQ nodes[3]{};
+    CSceneObjSeq sequence;
+    sequence.Initialize(nodes, 3);
+    auto character = std::make_unique<CCharacter2>();
+    auto saved = EventObjHandleMother.eoh[0];
+    ASSERT_TRUE(EventObjHandleMother.Set(0, EOH_TYPE_CHARA, 0, character.get()));
+    sequence.SetEohNo(0);
+    char name[] = "idle";
+    sequence.SetMotion(name, 0, -1.0f);
+    sequence.NextMotion(name, 0, -1.0f);
+    auto *second = sequence.mot_last;
+    for (int i = 0; i < 2 / update_fields; ++i) {
+        sequence.Play();
+        EXPECT_NE(sequence.mot_seq, second);
+    }
+    for (int i = 0; i < 2 / update_fields; ++i) {
+        sequence.Play();
+        EXPECT_EQ(sequence.mot_seq, second);
+    }
+    sequence.Play();
+    EXPECT_EQ(sequence.mot_seq, nullptr);
+    EventObjHandleMother.eoh[0] = saved;
+}
+
 TEST_F(GameplayTimingSites, ObjectSequenceDelayTracksKeepTheirRealTimeDuration) {
     _SEN_OBJ_SEQ nodes[3]{};
     CSceneObjSeq sequence;
@@ -211,7 +364,7 @@ TEST_F(GameplayTimingSites, FractionalDungeonTimerKeepsTheIntegerScriptContract)
 
 TEST_F(GameplayTimingSites, ItemPowerStatusUsesNtscDuration) {
     const CGameData previous_data = GameItemDataManage;
-    const auto      previous_index = local_itemdatano_converttable[1];
+    const auto      previous_index = local_itemdatano_converttable;
     GameItemDataManage.Initialize();
     local_itemdatano_converttable[1] = 0;
     CDataCommon *common = GetCommonItemData(1);
@@ -244,7 +397,7 @@ TEST_F(GameplayTimingSites, ItemPowerStatusUsesNtscDuration) {
     *common = previous_common;
     GameItemDataManage.item_data = previous_items;
     GameItemDataManage.item_num = previous_count;
-    local_itemdatano_converttable[1] = previous_index;
+    local_itemdatano_converttable = previous_index;
     GameItemDataManage = previous_data;
 }
 

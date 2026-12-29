@@ -24,7 +24,7 @@ namespace {
 using Json = nlohmann::json;
 
 /**
- * UTF-8 "以後", the condition making a progress entry apply to later progress too.
+ * UTF-8 "ä»¥å¾Œ", the condition making a progress entry apply to later progress too.
  */
 constexpr const char *kAfter = "\xE4\xBB\xA5\xE5\xBE\x8C";
 
@@ -224,7 +224,7 @@ TEST_F(NativeConfigLoaders, NpcRecordsAfterPaddingExceedTheOriginal32KiBBuffer) 
     EXPECT_STREQ(GetNPCName(9), "French NPC");
 }
 
-TEST_F(NativeConfigLoaders, NpcRecordsKeepTheTableBoundsAndNullTexts) {
+TEST_F(NativeConfigLoaders, NpcRecordsGrowBeyondLegacyBoundsAndKeepNullTexts) {
     Json characters = Json::array();
     characters.push_back(Character(1, "Named", "named", 0, 0, 0, {0, 0, 0, 0}, 0));
     ASSERT_GT(Write("npc1.cfg.json", "party_characters", {
@@ -246,7 +246,9 @@ TEST_F(NativeConfigLoaders, NpcRecordsKeepTheTableBoundsAndNullTexts) {
     EXPECT_STREQ(GetNPCName(2), "Named");
     EXPECT_STREQ(GetNPCModelName(2), "named");
     EXPECT_NE(GetPartyNPCData(1000 + 178), nullptr);
-    EXPECT_EQ(GetPartyNPCData(1000 + 179), nullptr);
+    ASSERT_NE(GetPartyNPCData(1000 + 179), nullptr);
+    EXPECT_STREQ(GetNPCName(1199), "Padding 199");
+    EXPECT_EQ(GetPartyNPCData(1200), nullptr);
 
     // A name too long for its field rejects the document.
     characters = Json::array();

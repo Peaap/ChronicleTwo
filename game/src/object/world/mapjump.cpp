@@ -11,6 +11,7 @@
 #include "event.hpp"
 #include "log/game_output.hpp"
 #include "mainloop.hpp"
+#include "object/world/world_session.hpp"
 #include "mapjump.hpp"
 #include "mapselect.hpp"
 #include "mg_camera.hpp"
@@ -38,33 +39,89 @@ static MapJumpMapInfo MainMapInfo;
  */
 static MapJumpMapInfo SubMapInfo;
 
-/**
- *
- * Number of the loaded main map.
- *
- */
-static int NowMainMapNo;
+namespace {
+dc2::world::Town &CurrentTown() {
+    return dc2::world::Session().town;
+}
 
-/**
- *
- * Number of the loaded sub map.
- *
- */
-static int NowSubMapNo;
+void CommitSubmap(CScene &scene, int id) {
+    auto &town = CurrentTown();
+    auto *save = GetSaveData();
+    if (town.submap >= 0 || id < 0) save->prev_sub_map_no = town.submap;
+    save->sub_map_no = id;
+    scene.SetNowSubMapNo(id);
+    town.submap = id;
+}
+} // namespace
 
-/**
- *
- * Number of the current interior map.
- *
- */
-static int NowInteriorMapNo;
+namespace dc2::world {
+void SubmapRequest::Begin(CScene &scene, int parent, int target) {
+    owner = &scene;
+    origin = parent;
+    destination = target;
+    slot = scene.bg_load_info.map_no;
+    storage = scene.bg_load_info.map_read_storage;
+}
 
-/**
- *
- * Number of the previous interior map.
- *
- */
-static int OldInteriorMapNo;
+bool SubmapRequest::Owns(const CScene &scene) const {
+    return owner == &scene && scene.bg_load_step > 0 && scene.bg_load_info.map_no == slot &&
+           !storage.expired() && storage.lock() == scene.bg_load_info.map_read_storage;
+}
+
+void SubmapRequest::Cancel(CScene &scene) {
+    if (Owns(scene)) {
+        scene.bg_load_step = 0;
+        scene.bg_load_info.Initialize();
+        scene.DeleteMap(slot, 1);
+    }
+    *this = {};
+}
+
+Progress SubmapRequest::Advance(CScene &scene, int parent, bool wait) {
+    if (!owner) return Progress::Idle;
+    if (parent != origin || !Owns(scene)) {
+        Cancel(scene);
+        return Progress::Retired;
+    }
+    if (wait) io::FinishBackgroundReads();
+    int result;
+    do {
+        result = scene.LoadMapBGStep(nullptr);
+    } while (wait && result == 0);
+    if (result == 0) return Progress::Loading;
+
+    const int index = slot;
+    *this = {};
+    if (result < 0 || !scene.GetMap(index)) {
+        scene.DeleteMap(index, 1);
+        return Progress::Failed;
+    }
+    return Progress::Ready;
+}
+
+void CancelSubmap(CScene &scene) {
+    auto &job = CurrentTown().pending;
+    if (job.Destination() < 0) return;
+    job.Cancel(scene);
+    scene.PreLoadVillagerEnd();
+}
+
+Progress AdvanceSubmap(CScene &scene, bool wait) {
+    auto &town = CurrentTown();
+    auto &job = town.pending;
+    const int target = job.Destination();
+    const int slot = job.Slot();
+    const auto result = job.Advance(scene, scene.GetNowMapNo(), wait);
+    if (result == Progress::Idle || result == Progress::Loading) return result;
+    if (result == Progress::Ready) {
+        CommitSubmap(scene, target);
+        scene.SetActive(SCENE_DATA_MAP, slot);
+        scene.LoadSubVillager(target, 0x5E);
+    }
+    scene.PreLoadVillagerEnd();
+    return result;
+}
+} // namespace dc2::world
 
 /**
  *
@@ -72,13 +129,6 @@ static int OldInteriorMapNo;
  *
  */
 static mgCMemory *ScriptBuffer;
-
-/**
- *
- * Whether the player is inside an interior.
- *
- */
-static int InteriorFlag;
 
 /**
  *
@@ -93,13 +143,6 @@ static int old_bgm_no;
  *
  */
 static std::string now_script_file;
-
-/**
- *
- * Sub-map name saved before entering an interior.
- *
- */
-static char old_mapname[0x40];
 
 /**
  *
@@ -151,15 +194,15 @@ static char NowInterior[0x40];
 static CScene::BGM_STATUS OldBgmStatus;
 
 int GetMainMapNo() {
-    return NowMainMapNo;
+    return CurrentTown().exterior;
 }
 
 int GetSubMapNo() {
-    return NowSubMapNo;
+    return CurrentTown().submap;
 }
 
 void ClearSubMapNo() {
-    NowSubMapNo = -1;
+    CurrentTown().submap = -1;
 }
 
 MapJumpMapInfo::MapJumpMapInfo() {
@@ -194,6 +237,7 @@ int PreLoadSync() {
 }
 
 void dc2::world::DeleteMapJumpMaps(CScene &scene) {
+    CancelSubmap(scene);
     scene.DeleteMap(SubMapInfo.map_no, 1);
     scene.DeleteMap(MainMapInfo.map_no, 1);
 }
@@ -201,7 +245,7 @@ void dc2::world::DeleteMapJumpMaps(CScene &scene) {
 int MapJump(CScene *scene, SCN_LOADMAP_INFO2 *info, int map_index) {
     char *map_name = GetMapName(map_index, nullptr);
 
-    if (map_name == nullptr) {
+    if (!map_name || !*map_name) {
         dc2::log::PrintGame("not found map %d\n", map_index);
         return 0;
     }
@@ -211,34 +255,35 @@ int MapJump(CScene *scene, SCN_LOADMAP_INFO2 *info, int map_index) {
     int chara_index = {};
 
     CSaveData *save_data = GetSaveData();
-    save_data->prev_map_no = static_cast<s16>(NowMainMapNo);
+    const int previous = CurrentTown().exterior;
     mgWaitFrame();
     mgInitLighting();
     dc2::world::DeleteMapJumpMaps(*scene);
-    NowMainMapNo = -1;
-    NowSubMapNo = -1;
+    CurrentTown() = {};
+    InitInterior();
 
     for (chara_index = 0; chara_index < 0x38; chara_index++) {
         scene->DeleteChara(chara_index + 8);
     }
 
     scene->ClearStack(1);
-    NowMainMapNo = SearchMapNo(map_name);
-    scene->SetNowMapNo(NowMainMapNo);
-    save_data->map_no = static_cast<s16>(NowMainMapNo);
-    save_data->prev_sub_map_no = -1;
-    save_data->sub_map_no = -1;
-    int area_no = GetMapAreaNo(NowMainMapNo);
-
-    if (area_no > 0) {
-        save_data->area_no = area_no;
-    }
-
     info->load_sky = 1;
-
-    if (scene->LoadMap(MainMapInfo.map_no, info, 0) < 0) {
+    if (scene->LoadMap(MainMapInfo.map_no, info, 0) < 0 || !scene->GetMap(MainMapInfo.map_no)) {
+        scene->DeleteMap(MainMapInfo.map_no, 1);
+        scene->SetNowMapNo(-1);
+        scene->SetNowSubMapNo(-1);
         return 0;
     }
+
+    CurrentTown().exterior = SearchMapNo(map_name);
+    scene->SetNowMapNo(CurrentTown().exterior);
+    scene->SetNowSubMapNo(-1);
+    save_data->prev_map_no = static_cast<s16>(previous);
+    save_data->map_no = static_cast<s16>(CurrentTown().exterior);
+    save_data->prev_sub_map_no = -1;
+    save_data->sub_map_no = -1;
+    const int area_no = GetMapAreaNo(CurrentTown().exterior);
+    if (area_no > 0) save_data->area_no = area_no;
 
     scene->SetActive(SCENE_DATA_MAP, MainMapInfo.map_no);
     scene->active_map = MainMapInfo.map_no;
@@ -249,9 +294,6 @@ int MapJump(CScene *scene, SCN_LOADMAP_INFO2 *info, int map_index) {
     }
 
     LoadMapScript(map_name);
-    InitInterior();
-    NowInteriorMapNo = -1;
-    OldInteriorMapNo = -1;
     GetSaveData()->ResetBitCtrl(1);
     return 1;
 }
@@ -260,7 +302,7 @@ int GetLoadMapInfo(SCN_LOADMAP_INFO2 *info, int map_no) {
     char  add_path[0x80];
     char *map_name = GetMapName(map_no, nullptr);
 
-    if (map_name == nullptr) {
+    if (!map_name || !*map_name) {
         dc2::log::PrintGame("not found map %d\n", map_no);
         return 0;
     }
@@ -330,14 +372,15 @@ int GetLoadMapInfo(SCN_LOADMAP_INFO2 *info, int map_no) {
 int LoadSubMap(CScene *scene, int sub_map_no, int flag) {
     char *map_name = GetMapName(sub_map_no, nullptr);
 
-    if (map_name == nullptr) {
+    if (!map_name || !*map_name) {
         dc2::log::PrintGame("not found map %d\n", sub_map_no);
         return 0;
     }
 
     mgWaitFrame();
-    scene->DeleteMap(SubMapInfo.map_no, 1);
+    dc2::world::CancelSubmap(*scene);
     scene->DeleteSubVillager();
+    scene->DeleteMap(SubMapInfo.map_no, 1);
     SCN_LOADMAP_INFO2 info;
     info.tex_block = SubMapInfo.tex_block;
     info.stack_no = SubMapInfo.stack_no;
@@ -360,16 +403,18 @@ int LoadSubMap(CScene *scene, int sub_map_no, int flag) {
     dc2::text::Copy(info.files[0].efp_name, file_name);
     dc2::text::Copy(info.name, file_name);
 
-    if (scene->LoadMap(SubMapInfo.map_no, &info, flag) < 0) {
+    if (scene->LoadMap(SubMapInfo.map_no, &info, flag) < 0 || (!flag && !scene->GetMap(SubMapInfo.map_no))) {
+        scene->DeleteMap(SubMapInfo.map_no, 1);
+        CommitSubmap(*scene, -1);
         return 0;
     }
 
-    CSaveData *save_data = GetSaveData();
-
-    save_data->prev_sub_map_no = NowSubMapNo;
-    scene->SetNowSubMapNo(sub_map_no);
-    NowSubMapNo = sub_map_no;
-    save_data->sub_map_no = sub_map_no;
+    if (flag) {
+        CommitSubmap(*scene, -1);
+        CurrentTown().pending.Begin(*scene, CurrentTown().exterior, sub_map_no);
+    } else {
+        CommitSubmap(*scene, sub_map_no);
+    }
     return 1;
 }
 
@@ -428,27 +473,23 @@ int GetOldInteriorMapNo() {
         return -1;
     }
 
-    return OldInteriorMapNo;
+    return CurrentTown().previousInterior;
 }
 
 void InitInterior() {
-    old_mapname[0] = 0;
-    InteriorFlag = 0;
+    CurrentTown().returnSubmap = -1;
+    CurrentTown().interior = -1;
     PrevInterior[0] = 0;
     NowInterior[0] = 0;
 }
 
 int InInterior() {
-    return InteriorFlag;
+    return CurrentTown().interior >= 0;
 }
 
 void SaveBeforeInterior(CScene *scene) {
-    char *map_name = scene->GetMapName(SubMapInfo.map_no);
-
-    if (map_name != nullptr) {
-        dc2::text::Copy(old_mapname, dc2::text::View(map_name));
-    }
-
+    // Main villager teardown may already have retired the submap stack.
+    CurrentTown().returnSubmap = CurrentTown().submap;
     CCharacter2 *chara = scene->GetCharacter(scene->player_chara);
 
     if (chara != nullptr) {
@@ -514,12 +555,14 @@ void GotoInterior(CScene *scene, int interior_no) {
         mgWaitFrame();
         SaveBeforeInterior(scene);
 
-        if (LoadSubMap(scene, interior_no, 0) != 0) {
-            scene->SetActive(SCENE_DATA_MAP, SubMapInfo.map_no);
-            scene->ResetActive(SCENE_DATA_MAP, MainMapInfo.map_no);
-            scene->active_map = SubMapInfo.map_no;
-            SetInteriorDoorPos(scene);
+        if (!LoadSubMap(scene, interior_no, 0)) {
+            InitInterior();
+            return;
         }
+        scene->SetActive(SCENE_DATA_MAP, SubMapInfo.map_no);
+        scene->ResetActive(SCENE_DATA_MAP, MainMapInfo.map_no);
+        scene->active_map = SubMapInfo.map_no;
+        SetInteriorDoorPos(scene);
 
         if (GetMapType(interior_no) == MAP_TYPE_GEORAMA_INTERIOR) {
             LoadMapScript("g00");
@@ -528,9 +571,7 @@ void GotoInterior(CScene *scene, int interior_no) {
         }
 
         scene->SetNowMapNo(-1);
-        scene->SetNowMapNo(NowMainMapNo);
-        OldInteriorMapNo = NowInteriorMapNo;
-        NowInteriorMapNo = NowMainMapNo;
+        scene->SetNowMapNo(CurrentTown().exterior);
         CEditMap *map = static_cast<CEditMap *>(scene->GetMap(scene->active_map));
 
         if (map != nullptr) {
@@ -539,18 +580,16 @@ void GotoInterior(CScene *scene, int interior_no) {
 
         dc2::text::Copy(NowInterior, dc2::text::View(map_name));
         PrevInterior[0] = 0;
-        InteriorFlag = 1;
+        CurrentTown().Enter(interior_no);
     }
 }
 
 void DeleteInterior(CScene *scene) {
     if (InInterior() != 0) {
         mgWaitFrame();
-        scene->DeleteMap(SubMapInfo.map_no, 1);
         scene->DeleteSubVillager();
-        NowSubMapNo = -1;
-        s16 *p = &(&GetSaveData()->map_no)[1];
-        *p = -1;
+        scene->DeleteMap(SubMapInfo.map_no, 1);
+        CommitSubmap(*scene, -1);
     }
 }
 
@@ -559,7 +598,7 @@ void ExitInterior(CScene *scene, int *map_no) {
         return;
     }
 
-    DeleteInterior(scene);
+    if (CurrentTown().submap >= 0) DeleteInterior(scene);
     CCharacter2 *chara = scene->GetCharacter(scene->player_chara);
 
     if (chara != nullptr) {
@@ -584,14 +623,10 @@ void ExitInterior(CScene *scene, int *map_no) {
         *map_no = -1;
     }
 
-    if (old_mapname[0] != 0) {
-        int old_map_no = SearchMapNo(old_mapname);
-
-        if (map_no != nullptr) {
-            *map_no = old_map_no;
-        }
-
-        if (old_map_no >= 0 && LoadSubMap(scene, old_map_no, 0) != 0) {
+    const int old_map_no = CurrentTown().returnSubmap;
+    if (old_map_no >= 0) {
+        if (LoadSubMap(scene, old_map_no, 0) != 0) {
+            if (map_no) *map_no = old_map_no;
             scene->SetActive(SCENE_DATA_MAP, SubMapInfo.map_no);
         }
     } else {
@@ -600,8 +635,7 @@ void ExitInterior(CScene *scene, int *map_no) {
 
     scene->SetActive(SCENE_DATA_MAP, MainMapInfo.map_no);
     scene->active_map = MainMapInfo.map_no;
-    OldInteriorMapNo = NowInteriorMapNo;
-    NowInteriorMapNo = -1;
+    CurrentTown().Enter(-1);
     CMap *map = scene->GetMap(scene->active_map);
 
     if (map != nullptr) {
@@ -635,8 +669,7 @@ int InteriorMapJump(CScene *scene, int interior_no) {
 
         SetInteriorDoorPos(scene);
         LoadMapScript(map_name);
-        OldInteriorMapNo = NowInteriorMapNo;
-        NowInteriorMapNo = interior_no;
+        CurrentTown().Enter(interior_no);
         return 1;
     }
 

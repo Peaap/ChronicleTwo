@@ -1150,9 +1150,15 @@ STATIC_ASSERT(sizeof(CInventUserData) == 0x3CE60);
  * Everything the player owns and has achieved, held inside the save data.
  *
  */
+inline constexpr int LegacyBagSlots = 150;
+inline constexpr int ExtraBagSlots = 96;
+inline constexpr int BagSlots = LegacyBagSlots + ExtraBagSlots;
+// Reserve six overflow slots on every save, regardless of story flags.
+inline constexpr int MainBagSlots = BagSlots - 6;
+
 class CUserDataManager {
 public:
-    CGameDataUsed      used_data[150]; /**< Inventory; the item board followed by its overflow places. */
+    CGameDataUsed      used_data[BagSlots]; /**< Inventory; the item board followed by its overflow places. */
     CHARA_DATA         chara_data[2];  /**< Status of Max and Monica. */
     ROBO_DATA          robo_data;      /**< Status of the ridepod. */
     CGameDataUsed      esa[2];         /**< Bait fitted to each of the two fishing rods. */
@@ -2177,7 +2183,7 @@ public:
     int CountFish();
 };
 
-STATIC_ASSERT(sizeof(CUserDataManager) == 0x457A0);
+STATIC_ASSERT(sizeof(CUserDataManager) == 0x457A0 + ExtraBagSlots * sizeof(CGameDataUsed));
 
 /**
  *
@@ -2473,7 +2479,7 @@ public:
      * @address 0x1A1110
      * @size 0x1A8
      */
-    float AddAbs(int slot, float amount, int *leveled_up);
+    float AddAbs(int slot, float amount, int *leveled_up, SpecialistAward *award = nullptr);
 
     /**
      *
@@ -2503,7 +2509,7 @@ public:
      * @address 0x1A1410
      * @size 0x68
      */
-    int LevelUpWeapon(CGameDataUsed *weapon);
+    int LevelUpWeapon(CGameDataUsed *weapon, SpecialistAward *award = nullptr);
 
     /**
      *

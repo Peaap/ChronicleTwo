@@ -28,6 +28,7 @@
 #include "editctrl.hpp"
 #include "effscript.hpp"
 #include "fishing.hpp"
+#include "fishing_points.hpp"
 #include "fishingobj.hpp"
 #include "gamedata.hpp"
 #include "gamepad.hpp"
@@ -429,6 +430,34 @@ static int MardanEventPlace;
  *
  */
 static int CharaMode;
+
+// Fishing-only input assist. Timers use the same clock as the rod simulation.
+static struct AutoFishing {
+    bool enabled = false;
+    bool winding = false;
+    float elapsed = 0;
+    float notice = 0;
+    const char *label = "";
+
+    void Set(bool on, const char *status) {
+        *this = {};
+        enabled = on;
+        label = status;
+        notice = 90;
+    }
+
+    bool Fast() const {
+        return enabled && balance::Get().fast_fishing && !MardanEventPlace;
+    }
+
+    float ResultRate() const { return Fast() ? 2.0f : 1.0f; }
+
+    bool Confirm() {
+        if (!enabled || elapsed * ResultRate() < 60) return false;
+        elapsed = 0;
+        return true;
+    }
+} autoFish;
 
 /**
  *
@@ -1069,6 +1098,7 @@ void ExitFishing(CScene *scene) {
 }
 
 int sgInitFishing(SubGameInfo *info) {
+    autoFish = {};
     CCharacter2 *chara = {};
     CScene      *scene = {};
 
@@ -1686,6 +1716,15 @@ int sgLoopFishing(SubGameInfo *info) {
     CPadControl *pad = &PadCtrl;
     sgSetMenuOpenEnableFlag(0);
 
+    if (GamePad__2.Down(PAD_L3)) {
+        autoFish.Set(!autoFish.enabled, autoFish.enabled ? "Auto fishing off" : "Auto fishing on");
+    }
+    if (autoFish.enabled && pad->Btn(PAD_BTN_CANCEL)) autoFish.Set(false, "Auto fishing off");
+    if (autoFish.enabled && CharaMode == FISHING_CHARA_MODE_CONTROL && LocalEsaNo < 0)
+        autoFish.Set(false, "Auto fishing off - equip bait or lure");
+    autoFish.notice = std::max(0.0f, autoFish.notice - step);
+    autoFish.elapsed += step;
+
     switch (CharaMode) {
         case FISHING_CHARA_MODE_CONTROL:
             CharaControl(scene, pad);
@@ -1719,6 +1758,10 @@ int sgLoopFishing(SubGameInfo *info) {
     oldPadRy = pad->Analog(PAD_ANALOG_LEFT_Y_2);
 
     if (NextCharaMode >= 0) {
+        if (CharaMode != NextCharaMode) {
+            autoFish.elapsed = 0;
+            autoFish.winding = false;
+        }
         CharaMode = NextCharaMode;
     }
 
@@ -1727,7 +1770,7 @@ int sgLoopFishing(SubGameInfo *info) {
     }
 
     DrawHit = std::max(0.0f, DrawHit - step);
-    DrawCongra = std::max(0.0f, DrawCongra - step);
+    DrawCongra = std::max(0.0f, DrawCongra - step * autoFish.ResultRate());
 
     if (RetCode != 0) {
         sgExitFishing(info);
@@ -1767,7 +1810,7 @@ int sgLoopFishing2(SubGameInfo *info) {
 
     scene = info->scene;
     const auto scenario = replay_timing::Scenario();
-    const bool trace_fishing = scenario == "fishing" || scenario == "fishing-bite";
+    const bool trace_fishing = scenario == "fishing" || scenario == "fishing-bite" || scenario == "fishing-auto";
     if (trace_fishing && replay_timing::Elapsed() < 0) {
         if (!PlaceFishingReplayAtPalmBrinksCanal(scene)) {
             std::fprintf(stderr, "timing fishing-bank-unavailable 0\n");
@@ -1933,7 +1976,7 @@ struct FishingGaugeLabels {
 
 const FishingGaugeLabels *FishingLabels() {
     constexpr static FishingGaugeLabels labels[] = {
-        {"LENGTH", "DANGER", "SAFETY"}, {"LONGUEUR", "DANGER", "OK"}, {"LÄNGE", "GEFÄHRLICH", "SICHER"},
+        {"LENGTH", "DANGER", "SAFETY"}, {"LONGUEUR", "DANGER", "OK"}, {"LÃƒâ€žNGE", "GEFÃƒâ€žHRLICH", "SICHER"},
         {"DISTANZA", "PERICOLO", "OK"}, {"LONGITUD", "PELIGRO", "SEGURIDAD"},
     };
     const int language = LanguageCode == LANG_JAPANESE ? 0 : LanguageCode - LANG_ENGLISH;
@@ -1975,9 +2018,9 @@ bool DrawFishingLengthBoard(mgCDrawPrim &prim, int top) {
 
 bool DrawFishingBanner(mgCDrawPrim &prim, bool hit) {
     constexpr std::string_view congratulations[] = {
-        "Congratulations!", "Félicitations !", "Glückwunsch!", "Congratulazioni!", "¡Enhorabuena!",
+        "Congratulations!", "FÃƒÂ©licitations !", "GlÃƒÂ¼ckwunsch!", "Congratulazioni!", "Ã‚Â¡Enhorabuena!",
     };
-    constexpr std::string_view hits[] = {"HIT!", "TOUCHE !", "ANGEBISSEN!", "Preso!", "¡Bien!"};
+    constexpr std::string_view hits[] = {"HIT!", "TOUCHE !", "ANGEBISSEN!", "Preso!", "Ã‚Â¡Bien!"};
     const int language = LanguageCode == LANG_JAPANESE ? 0 : LanguageCode - LANG_ENGLISH;
     if (!ConfigGet().font_sharp || language < 0 || language >= static_cast<int>(std::size(hits))) {
         return false;
@@ -2166,6 +2209,13 @@ int sgSystemDrawFishing(SubGameInfo *info) {
         prim.End();
     }
 
+    if (autoFish.enabled || autoFish.notice > 0) {
+        prim.Begin(MG_PRIM_SPRITE);
+        prim.Color(0x80, 0x80, 0x80, 0x80);
+        DrawFishingGaugeLabel(prim, autoFish.Fast() ? "Fast fishing on" : autoFish.label, 256, 44, 230);
+        prim.End();
+    }
+
     if (DrawHit > 0) {
         prim.Begin(MG_PRIM_SPRITE);
         prim.Color(0x80, 0x80, 0x80, 0x80);
@@ -2302,7 +2352,7 @@ static void CharaControl(CScene *scene, CPadControl *pad) {
             if (can_cast != 0 && CheckCasting(scene, position, cast_dir) != 0) {
                 ShowHelpMes(0x65, 1);
 
-                if (pad->Btn(PAD_BTN_FISH_ACTION) != 0 && InitSelectCastingPoint(scene) != 0) {
+                if ((pad->Btn(PAD_BTN_FISH_ACTION) != 0 || (autoFish.enabled && autoFish.elapsed >= 15 && stick_length < 0.1f)) && InitSelectCastingPoint(scene) != 0) {
                     SetNextMode(FISHING_CHARA_MODE_SELECT_POINT);
                 }
             }
@@ -2462,6 +2512,8 @@ void SelectCastingPoint(CScene *scene, CPadControl *pad) {
     CastDist -= 5.0f * step * pad->Analog(PAD_ANALOG_LEFT_Y_2);
     max_dist = 240.0f * (0.5f * (1.0f + static_cast<float>(RodData.status[0]) / 100.0f));
     max_dist += 160.0f;
+    if (autoFish.enabled && CastDist < 275.0f)
+        CastDist = std::min(275.0f, CastDist + 5.0f * step);
 
     if (CastDist < 160.0f) {
         CastDist = 160.0f;
@@ -2538,7 +2590,8 @@ void SelectCastingPoint(CScene *scene, CPadControl *pad) {
 
     ReadBG();
 
-    if (CastOKFlag != 0 && pad->Btn(PAD_BTN_FISH_ACTION) != 0) {
+    if (autoFish.enabled && autoFish.elapsed > 90) autoFish.Set(false, "Auto fishing off - adjust aim");
+    if (CastOKFlag != 0 && (pad->Btn(PAD_BTN_FISH_ACTION) != 0 || (autoFish.enabled && autoFish.elapsed >= 45))) {
         if (InitCasting(scene) != 0) {
             SetNextMode(FISHING_CHARA_MODE_CASTING);
         }
@@ -2805,6 +2858,14 @@ void UkiWaitLoop(CScene *scene, CPadControl *pad) {
     stick_side = pad->Analog(PAD_ANALOG_LEFT_X_2);
     stick_up = pad->Analog(PAD_ANALOG_LEFT_Y_2);
 
+    // A single rod flick hooks a true pull. Lures also need spaced twitches.
+    if (autoFish.enabled && ((GetFishingMode() == FISHING_MODE_BAIT && UkiMode == FISHING_UKI_MODE_PULL) ||
+        (GetFishingMode() == FISHING_MODE_LURE &&
+         ((UkiMode == FISHING_UKI_MODE_BITE && UkiModeCnt < 32) ||
+          (UkiMode == FISHING_UKI_MODE_CHARGE && autoFish.elapsed >= 42))))) {
+        stick_up = 1.0f;
+        autoFish.elapsed = 0;
+    }
     if (stick_up > 0.8f) {
         RodActFlag = 1;
         chara->SetMotion("\x82\xB5\x82\xE1\x82\xAD\x82\xE8\x8F\xE3", 6);
@@ -2918,7 +2979,7 @@ void UkiWaitLoop(CScene *scene, CPadControl *pad) {
                     hamon_count -= step;
 
                     if (FishData.fish_no < 0) {
-                        boze_cnt += step;
+                        boze_cnt += step * (autoFish.Fast() ? 4.0f : 1.0f);
                     } else if (UkiModeCnt <= 0) {
                         UkiMode = FISHING_UKI_MODE_POKE;
                         UkiModeCnt = GetUkiPokeTime(&FishData);
@@ -2986,7 +3047,7 @@ void UkiWaitLoop(CScene *scene, CPadControl *pad) {
                 act_interval = 0;
             case FISHING_UKI_MODE_CHARGE:
                 if (act_count <= 0 && pushed != 0) {
-                    RodActionPoint -= charge_point;
+                    RodActionPoint -= charge_point * (autoFish.Fast() ? 4 : 1);
                     act_count = 0;
                     charge_point = 0;
                 }
@@ -3035,7 +3096,9 @@ void UkiWaitLoop(CScene *scene, CPadControl *pad) {
         }
     }
 
-    UkiModeCnt = std::max(0.0f, UkiModeCnt - step);
+    // Scale waiting and nibbling only. Preserve the hook window and scripted pulls.
+    const bool waiting = UkiMode == FISHING_UKI_MODE_WAIT_BITE || UkiMode == FISHING_UKI_MODE_POKE;
+    UkiModeCnt = std::max(0.0f, UkiModeCnt - step * (waiting && autoFish.Fast() ? 4.0f : 1.0f));
 
     camera->SetRotCameraCancel(CAMERA_ROT_CANCEL_AUTO_MOVE);
 
@@ -3273,7 +3336,6 @@ void BattleLoop(CScene *scene, CPadControl *pad) {
     }
 
     RodStatusCnt = std::max(0.0f, RodStatusCnt - step);
-    BattleCount += step;
 
     if (stick_up > 0.8f) {
         chara->SetMotion("\x83\x71\x83\x62\x83\x67\x8E\x9E\x8A\xC6\x8F\xE3", 0);
@@ -3285,41 +3347,56 @@ void BattleLoop(CScene *scene, CPadControl *pad) {
         chara->SetMotion("\x83\x71\x83\x62\x83\x67\x8E\x9E\x97\xA7\x82\xBF", 0);
     }
 
-    reel_result = 0;
+    // Substep only the fish and line. Camera, input edges, rewards and story events run once.
+    const int ticks = autoFish.Fast() ? 2 : 1;
+    for (int tick = 0; tick < ticks; ++tick) {
+        BattleCount += step;
+        reel_result = 0;
 
-    if (pad->Btn(PAD_BTN_FISH_REEL) != 0) {
-        scene->loop_se.SeLoopPlayStop(FishSnd, 7, 2, 100);
-        reel_result = ExtendLine(-step);
-        WindReel = 1;
-    } else {
-        WindReel = 0;
-    }
+        if (autoFish.enabled) {
+            if (LineTension >= 0.73f) autoFish.winding = false;
+            else if (LineTension <= std::max(0.38f, MinLineTension + 0.01f)) autoFish.winding = true;
+        }
+        if (pad->Btn(PAD_BTN_FISH_REEL) != 0 || autoFish.winding) {
+            if (tick == 0) scene->loop_se.SeLoopPlayStop(FishSnd, 7, 2, 100);
+            reel_result = ExtendLine(-step);
+            WindReel = 1;
+        } else {
+            WindReel = 0;
+        }
 
-    if (pushed || pad->Btn(PAD_BTN_FISH_ACTION) != 0) {
-        ActionCount += 1.0f;
-        ActionDecCount = 10;
-    }
+        if (tick == 0 && (pushed || pad->Btn(PAD_BTN_FISH_ACTION) != 0)) {
+            ActionCount += 1.0f;
+            ActionDecCount = 10;
+        }
 
-    ActionDecCount -= step;
+        ActionDecCount -= step;
 
-    if (ActionDecCount <= 0) {
-        ActionCount = std::max(0.0f, ActionCount - step);
-    }
+        if (ActionDecCount <= 0) {
+            ActionCount = std::max(0.0f, ActionCount - step);
+        }
 
-    FishBattle(scene, polys, 0x400);
-    LineTensionStep(&FishData, rod_chance);
-    finished = 0;
-
-    if (GetFishDist(scene) < FishMinLen || reel_result < 0) {
-        finished = 1;
-    }
-
-    if (BattleCount < 100) {
+        FishBattle(scene, polys, 0x400);
+        LineTensionStep(&FishData, rod_chance);
         finished = 0;
-    }
 
-    if (MardanEventMap != 0 && MardanEventPlace != 0) {
-        finished = 0;
+        if (GetFishDist(scene) < FishMinLen || reel_result < 0) {
+            finished = 1;
+        }
+
+        if (BattleCount < 100) {
+            finished = 0;
+        }
+
+        if (MardanEventMap != 0 && MardanEventPlace != 0) {
+            finished = 0;
+        }
+
+        if (finished || !(LineTension < 1.0f)) break;
+        if (tick + 1 < ticks) {
+            u_long128 rod_polys[0x1400];
+            RodStep(scene, rod_polys);
+        }
     }
 
     if (!(LineTension < 1.0f)) {
@@ -3370,10 +3447,22 @@ float GetFishDist(CScene *scene) {
  *
  */
 void DeleteEsa() {
-    CSaveData *saved = GetSaveData();
+    auto &user = GetSaveData()->user_data;
+    auto *bait = user.GetActiveEsa();
+    const int previous = bait ? bait->item_no : -1;
+    user.DeleteBait();
+    if (autoFish.enabled && bait && LocalEsaNo >= 0 && previous == EsaInfo[LocalEsaNo]) {
+        // The item menu normally equips just one piece. Keep the loaded model
+        // and transfer one identical spare from the main bag when it runs out.
+        if (bait->GetNum() == 0 && GetFishingMode() == FISHING_MODE_BAIT) {
+            auto *spare = user.SearchItemOnItemBrd(previous, ITEM_BOARD_MAIN);
+            if (spare && spare->GetNum() > 0 && bait->CopyDataItem(previous))
+                spare->DeleteNum(1);
+        }
+        if (bait->item_no == previous && bait->GetNum() > 0) return;
+    }
     EsaInit();
     EsaChara = nullptr;
-    saved->user_data.DeleteBait();
 }
 
 /**
@@ -3472,7 +3561,9 @@ void FalseLoop(CScene *scene, CPadControl *pad) {
     camera->SetPos(cam_pos);
     camera->SetRotate(mgAngleLimit(chara_rot[1] - 0.2f));
     camera->Step(-1);
-    FalseMotionCount -= event_clock::StepFraction();
+    if (FalseStep == 0 && chara->now_key && chara->now_key == chara->next_key)
+        chara->SetStep(chara->now_key->step * autoFish.ResultRate());
+    FalseMotionCount -= event_clock::StepFraction() * autoFish.ResultRate();
 
     if (FalseStep == 0 && (FalseMotionCount <= 0 || chara->CheckMotionEnd() != 0)) {
         chara->SetMotion("\x92\xDE\x82\xEA\x82\xC8\x82\xA2\x82\xAA\x82\xC1\x82\xA9\x82\xE8\x4C", 4);
@@ -3480,7 +3571,7 @@ void FalseLoop(CScene *scene, CPadControl *pad) {
         FalseMotionCount = 40;
     }
 
-    if (FalseStep > 0 && FalseMotionCount <= 0 && pad->Btn(PAD_BTN_FISH_ACTION) != 0) {
+    if (FalseStep > 0 && FalseMotionCount <= 0 && (pad->Btn(PAD_BTN_FISH_ACTION) != 0 || autoFish.Confirm())) {
         ExtendLine(-1000.0f);
         ResetLineVelo();
         EndSelectCastingPoint(scene);
@@ -3571,6 +3662,7 @@ int InitSuccess(CScene *scene) {
         fish_item_no = fish_param->item_no;
         fish_weight = FishData.weight;
         GetItemRet = save_data->user_data.GetFishInAquarium(fish_item_no, fish_size, fish_weight);
+        if (GetItemRet && autoFish.enabled) autoFish.Set(false, "Auto fishing off - check storage");
         save_data->user_data.AddFp(FishData.fishing_point);
         save_data->user_data.CheckFishRecordUpdate(fish_item_no, fish_size, fish_weight);
     }
@@ -3657,7 +3749,9 @@ void SuccessLoop(CScene *scene, CPadControl *pad) {
     camera->SetPos(cam_pos);
     camera->SetRotate(mgAngleLimit(chara_rot[1] - 0.2f));
     camera->Step(-1);
-    FalseMotionCount -= event_clock::StepFraction();
+    if (FalseStep == 0 && chara->now_key && chara->now_key == chara->next_key)
+        chara->SetStep(chara->now_key->step * autoFish.ResultRate());
+    FalseMotionCount -= event_clock::StepFraction() * autoFish.ResultRate();
 
     if (FalseStep == 0 && (FalseMotionCount <= 0 || chara->CheckMotionEnd() != 0)) {
         chara->SetMotion("\x92\xDE\x82\xE8\x8F\xE3\x82\xB0\x8A\xEC\x82\xD1\x4C", 4);
@@ -3673,7 +3767,7 @@ void SuccessLoop(CScene *scene, CPadControl *pad) {
     static int font_h = 0;
 
     if (FalseStep == 1) {
-        if (FalseMotionCount <= 0 && pad->Btn(PAD_BTN_FISH_ACTION) != 0) {
+        if (FalseMotionCount <= 0 && (pad->Btn(PAD_BTN_FISH_ACTION) != 0 || autoFish.Confirm())) {
             if (message->select < 0) {
                 message->cursor_time = 0;
             }
@@ -3716,7 +3810,7 @@ void SuccessLoop(CScene *scene, CPadControl *pad) {
     if (FalseStep == 2) {
         ClsMes *result_message = scene->GetMessage(1);
         int     state = result_message->State();
-        int     confirm = pad->Btn(PAD_BTN_FISH_ACTION);
+        int     confirm = pad->Btn(PAD_BTN_FISH_ACTION) || ((state == 3 || state == 5) && autoFish.Confirm());
 
         switch (FalseStep2) {
             case 0:
@@ -4081,11 +4175,8 @@ int GetUkiWaitTime(FISH_DATA *fish, CScene *scene, float *position, int rod_no, 
             weight = width_rate * (size * param->weight_rate);
             vigour_recovery = 0.01f;
             pull_strength = param->pull_rate * (size / 80.0f * width_rate);
-            fishing_point = static_cast<int>(width_rate * (param->fishing_point_rate * size));
-
-            if (GetFishingMode() == FISHING_MODE_LURE) {
-                fishing_point *= 2;
-            }
+            fishing_point = fishing::CatchPoints(size, width_rate, param->fishing_point_rate,
+                                                GetFishingMode() == FISHING_MODE_LURE);
         }
 
         if (rod_no == ITEM_ID_LURE_ROD) {

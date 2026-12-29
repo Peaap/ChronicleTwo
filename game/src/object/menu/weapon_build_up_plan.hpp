@@ -11,6 +11,7 @@
 
 #include "gamedata.hpp"
 #include "mainloop.hpp"
+#include "platform/gameplay_balance.hpp"
 #include "userdata.hpp"
 
 namespace dc2::weapon_build_up {
@@ -33,7 +34,7 @@ std::vector<Route> FindRoutes(int current_weapon_id, WeaponLookup get_weapon) {
     for (std::size_t index = 0; index < routes.size(); ++index) {
         const auto *source = get_weapon(routes[index].goal);
         for (int next : source->buildup_weapon) {
-            if (next < 0 || seen.contains(next) || get_weapon(next) == nullptr) {
+            if (next <= 0 || seen.contains(next) || get_weapon(next) == nullptr) {
                 continue;
             }
             seen.insert(next);
@@ -44,6 +45,45 @@ std::vector<Route> FindRoutes(int current_weapon_id, WeaponLookup get_weapon) {
     }
     routes.erase(routes.begin()); // The current weapon is the starting point, not a selectable goal.
     return routes;
+}
+
+// Unlike the goal list, two paths may visit the same intermediate weapon.
+// Keep the shortest path first and retain authored order within each length.
+template <typename Lookup>
+std::vector<Route> Alternatives(int source, int goal, Lookup lookup) {
+    std::vector<Route> result;
+    std::unordered_set<int> ancestors{source};
+    std::vector<int> steps;
+    auto visit = [&](auto &self, int id) -> void {
+        const auto *data = lookup(id);
+        if (!data) return;
+        if (id == goal) {
+            if (!steps.empty()) result.push_back({goal, steps});
+            return;
+        }
+        std::unordered_set<int> siblings;
+        for (int next : data->buildup_weapon) {
+            if (next <= 0 || !siblings.insert(next).second || !ancestors.insert(next).second) continue;
+            steps.push_back(next);
+            self(self, next);
+            steps.pop_back();
+            ancestors.erase(next);
+        }
+    };
+    visit(visit, source);
+    std::stable_sort(result.begin(), result.end(), [](const Route &a, const Route &b) {
+        return a.steps.size() < b.steps.size();
+    });
+    return result;
+}
+
+inline int CrystalsNeeded(int minimum, int current, int gain) {
+    return gain > 0 ? (std::max(0, minimum - current) + gain - 1) / gain : 0;
+}
+
+inline bool FollowsPin(const std::vector<int> &pin, int source, const Route &route) {
+    auto start = std::ranges::find(pin, source);
+    return start != pin.end() && std::equal(start + 1, pin.end(), route.steps.begin(), route.steps.end());
 }
 
 inline std::vector<Route> FindRoutes(int current_weapon_id) {
@@ -150,12 +190,11 @@ struct Requirements {
     std::array<bool, 3> defeated{};
 };
 
-inline std::array<int, 9> StatRequirements(const CDataWeapon &target) {
-    // IsBuildUp compares integer stats with 90% of the destination's base stats.
-    const auto minimum = [](int base) { return static_cast<int>(std::ceil(0.9f * base)); };
+inline std::array<int, 9> StatRequirements(const CDataWeapon &target, int target_id = -1) {
     std::array<int, 9> values{};
-    values[0] = minimum(target.status[WEAPON_STAT_ATTACK]);
-    std::ranges::transform(target.attribute, values.begin() + 1, minimum);
+    values[0] = balance::BuildUpMinimum(target_id, 0, target.status[WEAPON_STAT_ATTACK]);
+    for (int i = 0; i < 8; ++i)
+        values[i + 1] = balance::BuildUpMinimum(target_id, i + 1, target.attribute[i]);
     return values;
 }
 
@@ -166,7 +205,7 @@ inline std::optional<Requirements> GetRequirements(int target_id, const CGameDat
     }
 
     Requirements result;
-    result.required = StatRequirements(*target);
+    result.required = StatRequirements(*target, target_id);
     if (current_weapon != nullptr && current_weapon->used_type == USED_ITEM_TYPE_WEAPON) {
         const auto &weapon = current_weapon->data.weapon;
         auto &current = result.current.emplace();

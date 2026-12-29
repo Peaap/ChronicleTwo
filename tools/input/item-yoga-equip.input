@@ -1,0 +1,12 @@
+# Native 60 Hz, default layout, --window 960x540 --jump town:10 --fast-load --seed 1234
+# --give 302,287,291,303,292,293,294,295,296,297,298,299 --frames 810
+# Drag Battle Wrench to the equipped Drill Wrench. Expect Battle Wrench 36/36
+# in the left weapon slot, Drill Wrench first in the bag and 61 items.
+300 triangle
+306
+420 cross
+426
+600 mouse1
+620 mouse1 mouse:-705,350
+621 mouse1
+665

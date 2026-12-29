@@ -28,7 +28,8 @@ function script.on_start()
 	end
 	effect.set_effect_character_position(warp_x, warp_y, warp_z)
 	effect.set_effect_character_motion("ワープ")
-	for frame = 0, 35 do
+	local elapsed = 0
+	while elapsed < 36 do
 		do
 			local out1, out2, out3 = effect.get_scene_character_position(owner_id)
 			warp_x = out1 or warp_x
@@ -37,6 +38,7 @@ function script.on_start()
 		end
 		effect.set_effect_character_position(warp_x, warp_y + 8.0, warp_z)
 		vm.wait(nil, true)
+		elapsed += vm.step_fraction()
 	end
 	effect.delete_collision_primitive(-1)
 end

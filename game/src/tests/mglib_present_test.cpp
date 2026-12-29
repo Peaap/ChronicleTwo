@@ -1,4 +1,5 @@
 #include "common.h"
+#include "platform/event_clock.hpp"
 
 #include <SDL3/SDL.h>
 #include <gtest/gtest.h>
@@ -1893,6 +1894,8 @@ TEST(DamagePresentation, RetailDamageInterpolatesProjectedBounceAndOpacity) {
 }
 
 TEST(DamagePresentation, RetailLifetimesRemainInGameSteps) {
+    const int ticks_per_step = native60::Enabled() ? 2 : 1;
+    ASSERT_FLOAT_EQ(event_clock::StepFraction(), 1.0f / ticks_per_step);
     float        position[4] = {0, 0, 1, 1};
     CDamageScore damage;
     damage.SetValue(position, 123);
@@ -1900,8 +1903,12 @@ TEST(DamagePresentation, RetailLifetimesRemainInGameSteps) {
     while (damage.active && steps < 500) {
         damage.Step();
         ++steps;
+        if (steps == 50 * ticks_per_step - 1) {
+            EXPECT_TRUE(damage.active);
+            EXPECT_FLOAT_EQ(damage.alpha, 2.0f / ticks_per_step);
+        }
     }
-    EXPECT_EQ(steps, 50);
+    EXPECT_EQ(steps, 50 * ticks_per_step);
     CDamageScore2 other{};
     other.SetValue(0, 123, 20);
     steps = 0;
@@ -1909,7 +1916,40 @@ TEST(DamagePresentation, RetailLifetimesRemainInGameSteps) {
         other.Step();
         ++steps;
     }
-    EXPECT_EQ(steps, 37);
+    EXPECT_EQ(steps, 37 * ticks_per_step);
+}
+
+TEST(DamagePresentation, HalfStepsMatchWholeStepsThroughTransitionsAndReuse) {
+    float position[4] = {0, 0, 1, 1};
+    CDamageScore digits[2];
+    CDamageScore2 player[2]{};
+    const float scale = 1.0f / event_clock::StepFraction();
+    for (int value : {123, 7, 12345}) {
+        for (int i = 0; i < 2; ++i) {
+            digits[i].SetValue(position, value);
+            player[i].SetValue(0, value, 20);
+        }
+        for (int frame = 1; frame <= 60; ++frame) {
+            for (int i = 0; i < 2; ++i) {
+                native60::ScopedSimulationScale rate(scale / (i + 1));
+                for (int step = 0; step <= i; ++step) {
+                    digits[i].Step();
+                    player[i].Step();
+                }
+            }
+            EXPECT_EQ(digits[0].active, digits[1].active);
+            EXPECT_EQ(digits[0].phase, digits[1].phase);
+            EXPECT_FLOAT_EQ(digits[0].alpha, digits[1].alpha);
+            for (int j = 0; j < digits[0].length; ++j)
+                EXPECT_FLOAT_EQ(digits[0].bounce[j], digits[1].bounce[j]);
+            EXPECT_EQ(player[0].phase, player[1].phase);
+            EXPECT_FLOAT_EQ(player[0].alpha, player[1].alpha);
+            EXPECT_FLOAT_EQ(player[0].offset_y, player[1].offset_y);
+            if (value == 123 && frame == 28) EXPECT_FLOAT_EQ(digits[0].alpha, 128);
+            if (value == 123 && frame == 29) EXPECT_FLOAT_EQ(digits[0].alpha, 122);
+            if (frame == 29) EXPECT_FLOAT_EQ(player[0].alpha, 0.875f);
+        }
+    }
 }
 
 TEST(PickupPresentation, EmissionPreservesRetailReuseAndTrailAllocation) {
@@ -1930,7 +1970,7 @@ TEST(PickupPresentation, EmissionPreservesRetailReuseAndTrailAllocation) {
     EXPECT_TRUE(afterWire[3].mode);
     EXPECT_FALSE(afterWire[7].mode);
     EXPECT_EQ(pickup.anim_frame, 13); // ABS retains the reused slot's animation frame.
-    EXPECT_EQ(pickup.wait_time, 180);
+    EXPECT_FLOAT_EQ(pickup.wait_time, 900.f); // 30 seconds before the separate fade.
     EXPECT_EQ(pickup.exp, 9.0f);
     EXPECT_EQ(pickup.num, 3);
     EXPECT_EQ(std::memcmp(pickup.pos, position, sizeof position), 0);

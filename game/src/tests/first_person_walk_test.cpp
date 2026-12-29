@@ -704,7 +704,8 @@ TEST(TownLocomotion, CameraRelativeTravelIgnoresFacingAndScalesWithStickAndTime)
     camera.SetAngleSoon(std::numbers::pi_v<float> / 2);
     for (const int rate : {1, 2}) {
         mgFrameRate = rate;
-        for (const float strength : {0.0f, 0.01f, 0.5f, 0.79f, 0.81f, 1.0f}) {
+        for (const float strength : {0.0f, 0.01f, 0.5f, 0.79f, 0.8f, 0.9f, 1.0f}) {
+            const float travel = strength * (strength == 1.0f ? 1.45f : strength == 0.9f ? 1.225f : 1.0f);
             SCOPED_TRACE(::testing::Message() << "rate=" << rate << " strength=" << strength);
             // In this camera orientation (0.8, -0.6) travels towards world (-0.6, -0.8).
             pad.analog[PAD_ANALOG_LEFT_X_2].value = 0.8f * strength;
@@ -716,11 +717,11 @@ TEST(TownLocomotion, CameraRelativeTravelIgnoresFacingAndScalesWithStickAndTime)
             for (int tick = 0; tick < 2 / rate; ++tick) {
                 PortEditCharaControl(&scene, &pad);
                 EXPECT_TRUE(EditOnGround());
-                EXPECT_NEAR(player->velocity[0], -0.6f * strength * 2.5f * rate, 0.0001f);
-                EXPECT_NEAR(player->velocity[2], -0.8f * strength * 2.5f * rate, 0.0001f);
+                EXPECT_NEAR(player->velocity[0], -0.6f * travel * 2.5f * rate, 0.0001f);
+                EXPECT_NEAR(player->velocity[2], -0.8f * travel * 2.5f * rate, 0.0001f);
             }
-            EXPECT_NEAR(player->position[0], -3.0f * strength, 0.0001f);
-            EXPECT_NEAR(player->position[2], -4.0f * strength, 0.0001f);
+            EXPECT_NEAR(player->position[0], -3.0f * travel, 0.0001f);
+            EXPECT_NEAR(player->position[2], -4.0f * travel, 0.0001f);
             sceVu0FVECTOR rotation;
             player->GetRotation(rotation);
             EXPECT_NEAR(rotation[1], facing + (strength > 0 ? 0.3f : 0.0f), 0.0001f);

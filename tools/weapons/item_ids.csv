@@ -1,0 +1,426 @@
+id,family,slot,label
+1,1,0,Battle Wrench
+2,1,1,Drill Wrench
+3,1,2,Smash Wrench
+4,1,3,Stinger Wrench
+5,1,4,Poison Wrench
+6,1,5,Cubic Hammer
+7,1,6,Digi Hammer
+8,1,7,Heavy Hammer
+9,1,8,Handy Stick
+10,1,9,Turkey
+11,1,10,Swan
+12,1,11,Flamingo
+13,1,12,Falcon
+14,1,13,Albatross
+15,1,14,Turtle Shell Hammer
+16,1,15,Big Bucks Hammer
+17,1,16,Frozen Tuna
+18,1,17,Kubera's Hand
+19,1,18,Sigma Breaker
+20,1,19,Grade Zero
+21,1,20,LEGEND
+22,2,21,Classic Gun
+23,2,22,Dryer Gun
+24,2,23,Trumpet Gun
+25,2,24,Bell Trigger
+26,2,25,Magic Gun
+27,2,26,Soul Breaker
+28,2,27,Grenade Launcher
+29,2,28,Dark Viper
+30,2,29,Twin Buster
+31,2,30,Jurak Gun
+32,2,31,Question Shooter
+33,2,32,Steal Gun
+34,2,33,Supernova
+35,2,34,Star Breaker
+36,2,35,Wild Cat
+37,2,36,Sexy Panther
+38,2,37,Desperado
+39,2,38,Sigma Bazooka
+40,2,39,Last Resort
+41,3,40,Long Sword
+42,3,41,Broad Sword
+43,3,42,Baselard
+44,3,43,Gladius
+45,3,44,Wise Owl Sword
+46,3,45,Cliff Knife
+47,3,46,Antique Sword
+48,3,47,Bastard Sword
+49,3,48,Kitchen Knife
+50,3,49,Tsukikage
+51,3,50,Sun Sword
+52,3,51,Serpent Slicer
+53,3,112,Macho Sword
+54,3,52,Shamshir
+55,3,53,Ama no Murakumo
+56,3,54,Lamb's Sword
+57,3,55,Dark Cloud
+58,3,56,Brave Ark
+59,3,57,Big Bang
+60,3,58,Atlamillia Sword
+61,3,59,Mardan Sword
+62,3,60,Garayan Sword
+63,3,61,Mardan Garayan
+64,3,62,Ruler's Sword
+65,3,63,Evilcise
+66,3,64,Small Sword
+67,3,65,Sand Breaker
+68,3,66,Drain Seeker
+69,3,67,Chopper
+70,3,68,Choora
+71,3,69,Claymore
+72,3,70,Maneater
+73,3,71,Bone Rapier
+74,3,72,Sax
+75,3,73,7 Branch Sword
+76,3,74,Dusack
+77,3,75,Cross Heinder
+78,3,76,7th Heaven
+79,3,77,Sword of Zeus
+80,3,78,Chronicle Sword
+81,3,79,Chronicle 2
+82,3,80,Holy Daedalus Blade
+83,3,81,Muramasa
+84,3,82,Dark Excalibur
+85,3,83,Sargatanas
+86,3,84,Halloween Blade
+87,3,85,Shining Bravado
+88,3,86,Island King
+89,3,87,Griffon Fork
+90,1,88,True Battle Wrench
+91,4,89,Magic Brassard
+92,4,90,Gold Brassard
+93,4,91,Bandit Brassard
+94,4,92,Crystal Brassard
+95,4,93,Platinum Brassard
+96,4,94,Goddess Brassard
+97,4,95,Spirit Brassard
+98,4,96,Destruction Brassard
+99,4,97,Satan Brassard
+100,4,98,Athena's Armlet
+101,4,99,Mobius Bangle
+102,4,100,Angel Shooter
+103,4,101,Pocklekul
+104,4,102,Thorn Armlet
+105,4,103,Star Armlet
+106,4,104,Moon Armlet
+107,4,105,Sun Armlet
+108,4,106,Five-Star Armlet
+109,4,107,Love
+110,3,108,Royal Sword
+111,6,0,Hunting Cap
+112,6,1,Fashionable Cap
+113,6,2,Two-Tone Beret
+114,6,3,Maintenance Cap
+115,6,4,Explorer's Helmet
+116,6,5,Clown Hat
+117,7,6,Leather Shoes
+118,7,7,Wing Shoes
+119,7,8,Work Shoes
+120,7,9,Dragon Shoes
+121,7,10,Clown Shoes
+122,7,11,Explorer's Shoes
+123,9,12,Yellow Ribbon
+124,9,13,Striped Ribbon
+125,9,14,Zipangu Comb
+126,9,15,Swallowtail
+127,9,16,Princess Orb
+128,9,17,Kitty Bell
+129,10,18,Knight Boots
+130,10,19,Metal Boots
+131,10,20,Wing Boots
+132,10,21,Spike Boots
+133,10,22,Princess Boots
+134,10,23,Panther Boots
+135,12,0,Drum Can Body
+136,12,1,Milk Can Body
+137,12,2,Refrigerator Body
+138,12,3,Wooden Box Body
+139,12,4,Clown Body
+140,12,5,Samurai Body
+141,12,6,Super-Alloy Body
+142,12,7,Sun and Moon Armor
+145,13,8,Cannonball Arm
+146,13,9,Barrel Cannon
+147,13,10,Drill Arm
+148,13,11,Missile Pod Arm
+149,13,12,Hammer Arm
+150,13,13,Machine Gun Arm
+151,13,14,Clown Hand
+152,13,15,Samurai Arm
+153,13,16,Laser Arm
+154,13,17,Nova Cannon
+155,14,18,Iron Leg
+156,14,19,Caterpillar
+157,14,20,Bucket Leg
+158,14,21,Roller Foot
+159,14,22,Buggy
+160,14,23,Propeller Leg
+161,14,24,Multi Feet
+162,14,25,Jet Hover
+163,14,26,Clown Foot
+165,15,27,Energy Pack
+166,15,28,Energy Pack (Barrel)
+167,15,29,Bucket Pack
+168,15,30,Cleaner Pack
+169,15,31,Energy Pack (Urn)
+170,15,32,Triple-Urn Pack
+172,27,0,Monster Notes
+173,27,1,Dynamite
+174,33,2,Seal-Breaking Scroll
+175,16,0,Flame Crystal
+176,16,1,Chill Crystal
+177,16,2,Lightning Crystal
+178,16,3,Hunter Crystal
+179,16,4,Holy Crystal
+180,16,5,Destruction Crystal
+181,16,6,Wind Crystal
+182,16,7,Sea Dragon Crystal
+183,16,8,Power Crystal
+184,16,9,Protector Crystal
+185,17,10,[line1]
+186,18,11,Garnet
+187,18,12,Amethyst
+188,18,13,Aquamarine
+189,18,14,Diamond
+190,18,15,Emerald
+191,18,16,Pearl
+192,18,17,Ruby
+193,18,18,Peridot
+194,18,19,Sapphire
+195,18,20,Opal
+196,18,21,Topaz
+197,18,22,Turquoise
+198,18,23,Sun Stone
+199,18,24,Moon Stone
+200,19,25,Wealth Coin
+201,19,26,Dark Coin
+202,19,27,Indestructible Coin
+203,19,28,Poison Coin
+204,19,29,Time Coin
+205,19,30,Bandit Coin
+206,19,31,Absorption Coin
+207,19,32,Healing Coin
+208,19,33,Bull's-Eye Coin
+209,19,34,Experience Coin
+210,20,3,Rolling Log
+211,20,4,Sturdy Rock
+212,20,5,Rough Rock
+213,20,6,Bundle of Hay
+214,20,7,Sturdy Cloth
+215,20,8,Gunpowder
+216,20,9,Glass Material
+217,20,10,Unknown Bone
+218,20,11,Sticky Clay
+219,20,12,Flour
+220,20,13,Sugar Cane
+221,20,14,Super Hot Pepper
+222,20,15,Poison
+223,20,16,Forest Dew
+224,20,17,Scrap of Metal
+225,20,18,Gold Bar
+226,20,19,Silver Ball
+227,20,20,Hunk of Copper
+228,20,21,Light Element
+229,20,22,Holy Element
+230,20,23,Earth Element
+231,20,24,Water Element
+232,20,25,Chill Element
+233,20,26,Thunder Element
+234,20,27,Wind Element
+235,20,28,Fire Element
+236,20,29,Life Element
+237,20,30,Paint (Red)
+238,20,31,Paint (Blue)
+239,20,32,Paint (Black)
+240,20,33,Paint (Green)
+241,20,34,Paint (Orange)
+242,20,35,Paint (Yellow)
+243,20,36,Paint (Purple)
+244,20,37,Paint (Pink)
+245,20,38,Thick Hide
+246,11,39,Core
+247,11,40,Improved Core
+248,11,41,Core II
+249,11,42,Core III
+250,11,43,Super Core
+251,11,44,Hyper Core
+252,11,45,Master Grade Core
+253,25,46,Anti-Petrify Amulet
+254,25,47,Non-Stop Amulet
+255,25,48,Anti-Curse Amulet
+256,25,49,Anti-Goo Amulet
+257,25,50,Antidote Amulet
+258,5,24,Green Overalls
+259,5,25,Red Vest
+260,5,26,Denim Overalls
+261,5,27,Explorer's Outfit
+262,5,28,Clown Suit
+263,8,29,Pumpkin Shorts
+264,8,30,Striped Dress
+265,8,31,Star Leotard
+266,8,32,Princess Dress
+267,8,33,Panther Ensemble
+268,22,51,Bread
+269,22,52,Cheese
+270,22,53,Premium Chicken
+271,22,54,Double Pudding
+272,22,55,Plum Rice Ball
+273,24,56,Resurrection Powder
+274,22,57,Stamina Drink
+275,22,58,Antidote Drink
+276,22,59,Holy Water
+277,22,60,Soap
+278,22,61,Medusa's Tear
+279,22,62,Mighty Healing
+280,23,63,Bomb
+281,23,64,Stone
+282,23,65,Flame Stone
+283,23,66,Chill Stone
+284,23,67,Lightning Stone
+285,23,68,Wind Stone
+286,23,69,Holy Stone
+287,23,70,Heart-Throb Cherry
+288,23,71,Stone Berry
+289,23,72,Gooey Peach
+290,23,73,Bomb Nut
+291,23,74,Poison Apple
+292,23,75,Mellow Banana
+293,24,76,Escape Powder
+294,24,77,Repair Powder
+295,24,78,Level Up Powder
+296,33,79,Fruit of Eden
+297,27,80,Treasure Chest Key
+298,24,81,Gun Repair Powder
+299,22,82,Crunchy Bread
+300,27,83,Crunchy Bread
+301,22,84,Roasted Chestnut
+302,1,109,Fishing Rod
+303,1,110,Lure Rod
+304,28,85,Gift Capsule
+305,33,86,Map
+306,33,87,Magic Crystal
+307,23,88,Lightspeed
+308,21,89,Badge Box
+309,29,90,Aquarium
+310,30,0,Priscleen
+311,33,91,Medal Holder
+312,33,92,Prickly
+313,33,93,Mimi
+314,33,94,Evy
+315,33,95,Carrot
+316,33,96,Potato Cake
+317,33,97,Minon
+318,33,98,Battan
+319,33,99,Petite Fish
+320,30,1,Bobo
+321,30,2,Gobbler
+322,30,3,Nonky
+323,30,4,Kaji
+324,30,5,Baku Baku
+325,30,6,Mardan Garayan
+326,30,7,Gummy
+327,30,8,Niler
+328,30,9,Umadakara
+329,30,10,Tarton
+330,30,11,Piccoly
+331,30,12,Bon
+332,30,13,Hama Hama
+333,30,14,Negie
+334,30,15,Den
+335,30,16,Heela
+336,30,17,Baron Garayan
+337,26,100,Key Handle
+338,26,101,Channel Key
+339,26,102,Fairy Saw
+340,26,103,Slash Branch
+341,26,104,Giant Meat
+342,26,105,Luna Stone
+343,26,106,Luna Stone Piece
+344,26,107,Magma Rock
+345,26,108,Rope
+346,26,109,"Stone ""T"""
+347,26,110,White Wind Vase
+348,26,111,Queen's Watering Pot
+349,26,112,Moon Clock Hand
+350,26,113,Trolley Oil
+351,26,114,Rusted Key
+352,24,115,Armband Repair Powder
+353,27,116,Circus Ticket
+354,27,117,Fire Horn
+355,27,118,Inside Scoop Memo
+356,27,119,Sundrop
+357,27,120,Photo Album
+358,27,121,Cooking Stove
+359,27,122,Help Receiver
+360,27,123,Electric Worm
+361,27,124,Lafrescia Seed
+362,27,125,Star Key
+363,27,126,White Windflower
+364,27,127,Miracle Dumplings
+365,27,128,Earth Gem
+366,27,129,Water Gem
+367,27,130,Wind Gem
+368,27,131,Fire Gem
+369,27,132,Camera
+370,27,133,Grape Juice
+371,27,134,Starglass
+372,27,135,Time Bomb
+373,27,136,Shell Talkie
+374,27,137,Flower of the Sun
+375,27,138,Secret Dragon Remedy
+376,33,139,Gold Paint
+377,32,140,Spinner
+378,32,141,Frog
+379,32,142,Minnow
+380,32,143,Fork
+381,24,144,Ridepod Fuel
+382,27,145,Wrench
+383,34,35,Monster Drop
+384,33,146,Name-Change Ticket
+385,27,147,Teal Envelope
+386,27,148,Notebook
+387,1,111,Wrench
+388,33,149,Potato Pie
+389,33,150,Witch Parfait
+390,23,151,Improved Bomb
+391,23,152,Final Bomb
+392,13,33,Cannonball Arm II
+393,13,34,Cannonball Arm III
+394,13,35,Cannonball Arm IV
+395,13,36,Barrel Cannon II
+396,13,37,Barrel Cannon III
+397,13,38,Barrel Cannon IV
+398,13,39,Drill Arm II
+399,13,40,Drill Arm III
+400,13,41,Drill Arm IV
+401,13,42,Missile Pod Arm II
+402,13,43,Missile Pod Arm III
+403,13,44,Missile Pod Arm IV
+404,13,45,Hammer Arm II
+405,13,46,Hammer Arm III
+406,13,47,Hammer Arm IV
+407,13,48,Machine Gun Arm II
+408,13,49,Machine Gun Arm III
+409,13,50,Machine Gun Arm IV
+410,13,51,Clown Hand II
+411,13,52,Clown Hand III
+412,13,53,Clown Hand IV
+413,13,54,Samurai Arm II
+414,13,55,Samurai Arm III
+415,13,56,Samurai Arm IV
+416,13,57,Laser Arm II
+417,13,58,Laser Arm III
+418,13,59,Laser Arm IV
+419,13,60,Nova Cannon II
+420,13,61,Nova Cannon III
+421,13,62,Nova Cannon IV
+422,33,153,Voice Unit
+423,33,154,Shield Kit
+424,27,155,Himarra Badge
+425,22,156,Tasty Water
+426,35,157,(unnamed)
+427,27,158,Sun Badge
+428,27,159,Moon Badge
+430,3,113,Aga's Sword

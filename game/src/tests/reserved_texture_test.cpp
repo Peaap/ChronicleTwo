@@ -1,3 +1,4 @@
+#include "platform/runtime_ownership.hpp"
 #include "common.h"
 
 #include <gtest/gtest.h>
@@ -219,4 +220,16 @@ TEST_F(NativeReservedTexture, MonsterEntryObjectSizeUsesValidatedTypedSlots) {
     arguments[1] = value;
     EXPECT_EQ(InvokeNativeExternal(_SET_INDEXOBJ_SIZE, std::span(arguments).first(2)), 1);
     EXPECT_FLOAT_EQ(monster.entry_object[0].size, 12.5f);
+}
+
+TEST_F(NativeReservedTexture, RetiredMonsterCannotReactivateAnOldReservation) {
+    std::string error;
+    ASSERT_TRUE(model_assets::ReserveMonsterTextureDocument(monster, 0, "reserved.json", error)) << error;
+    auto *old = monster.reserv_img[0];
+    monster.Initialize();
+    monster.reserv_img[0] = old;
+    EXPECT_FALSE(model_assets::ApplyReservedMonsterTexture(monster, 0, error));
+    ASSERT_TRUE(model_assets::ReserveMonsterTextureDocument(monster, 0, "reserved.json", error)) << error;
+    dc2::runtime::RetireModeResources();
+    EXPECT_FALSE(model_assets::ApplyReservedMonsterTexture(monster, 0, error));
 }

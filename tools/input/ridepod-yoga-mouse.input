@@ -1,0 +1,29 @@
+# Native 60 Hz, interpolation off, --jump town:10 --fast-load --seed 1234 --window 960x540
+# --give 135,145,155,165,246,136,146,156,166
+# 980 Energy Pack Refuel, Back, 1180 Cannonball Arm commands, 1410 arm Status.
+300 triangle
+306
+420 cross
+426
+600 left
+606
+660 l1
+666
+870 mouse:-1800,-1200
+876
+900 mouse:100,190
+901
+920 mouse1
+926
+1000 mouse:735,-35
+1001
+1020 mouse1
+1026
+1100 mouse:-735,70
+1101
+1120 mouse1
+1126
+1210 mouse:560,-108
+1211
+1230 mouse1
+1236

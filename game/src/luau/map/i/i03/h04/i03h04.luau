@@ -314,6 +314,7 @@ local function show_race_results()
 			frame[46] = out1 or frame[46]
 			frame[47] = out2 or frame[47]
 		end
+		frame[46], frame[47] = minigame.finny_prize(frame[8], frame[46], frame[47])
 		event.play_sound_effect(results_sound_bank, 0)
 		resume_step = 9
 		minigame.show_tournament_prize_with_variant(0, vm.i32(frame[8] + 1), frame[46], frame[47])

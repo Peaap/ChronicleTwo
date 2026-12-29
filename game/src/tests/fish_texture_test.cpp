@@ -16,6 +16,8 @@
 #include "character.hpp"
 #include "dataread.hpp"
 #include "fishing.hpp"
+#include "object/subgame/fishing_points.hpp"
+#include "platform/aquarium_balance.hpp"
 #include "fishingobj.hpp"
 #include "mainloop.hpp"
 #include "menuaqua.hpp"
@@ -208,6 +210,15 @@ TEST_F(NativeFishTexture, ElectricOrUnmappedFishPreserveTheirNativeTexture) {
     FishIMGReplace(scratch.data(), &character, -1, &fish);
     EXPECT_EQ(Visual()->material[0].texture, texture);
     EXPECT_EQ(texture->width, 2);
+}
+
+TEST(FishingRewards, RoundsBonusBeforeDoublingLureCatches) {
+    EXPECT_EQ(fishing::CatchPoints(0, 1, 1, false), 0);
+    EXPECT_EQ(fishing::CatchPoints(40, 1, 0.5f, false), 23);
+    EXPECT_EQ(fishing::CatchPoints(50, 1, 1, false), 58);
+    EXPECT_EQ(fishing::CatchPoints(50, 1, 1, true), 116);
+    EXPECT_EQ(fishing::CatchPoints(60, 1.25f, 0.5f, false), 43);
+    EXPECT_EQ(fishing::CatchPoints(80, 1, 4, true), 736);
 }
 
 TEST(FishingTiming, TackleTravelAndWaterDragMatchAfterTwoFields) {
@@ -457,4 +468,56 @@ TEST(NativeFishMessages, MissingDocumentLeavesEveryConstructedWindowUnbound) {
     EXPECT_FALSE(messages.menu_draw);
     EXPECT_FALSE(messages.info_draw);
     EXPECT_EQ(messages.question_num, 0);
+}
+
+TEST(AquariumBalance, EarlyTrainingOnlyBoostsPositiveTargetedGains) {
+    constexpr balance::Aquarium enhanced{true}, original{false};
+    for (int value = 0; value <= 100; ++value) {
+        EXPECT_EQ(enhanced.Gain(value, 0), 0);
+        EXPECT_EQ(original.Gain(value), 1);
+        EXPECT_EQ(enhanced.Gain(value), value < 39 ? 2 : 1);
+    }
+}
+
+TEST(AquariumBalance, BothParentsMatterAndIndividualCapHolds) {
+    constexpr balance::Aquarium enhanced{true}, original{false};
+    for (int a = 0; a <= 100; ++a) {
+        for (int b = 0; b <= a; ++b) {
+            EXPECT_EQ(original.Inherit(b, a), std::min(100, a + b / 7));
+            EXPECT_EQ(enhanced.Inherit(a, b), std::min(100, a + b / 5));
+            EXPECT_EQ(enhanced.Inherit(a, b), enhanced.Inherit(b, a));
+        }
+    }
+}
+
+TEST(AquariumBalance, RepeatEntriesRetainStamina) {
+    constexpr balance::Aquarium enhanced{true}, original{false};
+    EXPECT_EQ(original.RaceStamina(80, 2), 72);
+    EXPECT_EQ(enhanced.RaceStamina(80, 1), 80);
+    EXPECT_EQ(enhanced.RaceStamina(80, 2), 76);
+    EXPECT_EQ(enhanced.RaceStamina(80, 9), 48);
+    EXPECT_EQ(enhanced.RaceStamina(80, 65535), 48);
+}
+
+TEST(AquariumBalance, OnlyUnlimitedPrizeStacksAreCapped) {
+    constexpr balance::Aquarium enhanced{true}, original{false};
+    EXPECT_EQ(enhanced.RepeatStack(1, 2, 182, 5), 4);
+    EXPECT_EQ(enhanced.RepeatStack(2, 2, 183, 10), 7);
+    EXPECT_EQ(enhanced.RepeatStack(3, 2, 391, 2), 1);
+    EXPECT_EQ(enhanced.RepeatStack(2, 1, 183, 10), 10);
+    EXPECT_EQ(enhanced.RepeatStack(2, 2, 183, 3), 3);
+    EXPECT_EQ(enhanced.RepeatStack(3, 2, 100, 9), 9);
+    EXPECT_EQ(original.RepeatStack(3, 2, 391, 2), 2);
+}
+
+TEST(AquariumBalance, OnlyRepeatClassWinnersCanExchangeThePrize) {
+    constexpr balance::Aquarium enhanced{true}, original{false};
+    for (int race = 0; race < 4; ++race) {
+        EXPECT_EQ(original.CrystalCount(race, 0, 2), 0);
+        EXPECT_EQ(enhanced.CrystalCount(race, 0, 1), 0);
+        EXPECT_EQ(enhanced.CrystalCount(race, 1, 2), 0);
+        EXPECT_EQ(enhanced.CrystalCount(race, 2, 2), 0);
+        EXPECT_EQ(enhanced.CrystalCount(race, 0, 2), 3 + race);
+    }
+    EXPECT_EQ(enhanced.CrystalCount(4, 0, 2), 0);
 }

@@ -419,7 +419,7 @@ public:
     s8                                              damage_num{};                      /**< Number of damage entries entered. */
     s32                                             damage_req{};                      /**< Reaction that damage asks for, an ACTION_DAMAGE_REQ value. */
     s32                                             unk_be0{};
-    float                                           unk_be4{};
+    float                                           post_hit_fields{};                /**< Minimum player protection remaining in 60 Hz fields. */
     float                                           damage_time{};                    /**< Authored steps left before the character can be hit again. */
     s32                                             melee_hit{};                      /**< Non-zero after the character lands a melee hit. */
     s32                                             guard_flag{};                     /**< Nonzero while the character guards. */

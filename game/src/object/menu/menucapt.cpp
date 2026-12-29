@@ -10,6 +10,7 @@
 #include "gamedata.hpp"
 #include "mainloop.hpp"
 #include "menucapt.hpp"
+#include "platform/event_clock.hpp"
 #include "menucls1.hpp"
 #include "menucommon.hpp"
 #include "menudraw.hpp"
@@ -102,6 +103,7 @@ mgCTexture        *background;
 mgCTexture        *logo;
 unsigned int       sound_id;
 MenuChapterModeID  mode;
+float              chapter_elapsed;
 int                sound_frames;
 int                narration_frames;
 bool               narration_finished;
@@ -159,6 +161,7 @@ void MenuChapterInit(mgCMemory *stack, int *tex_block, int /*open_type*/, int ch
     std::snprintf(voice, sizeof(voice), "%s", voices[std::clamp(chapter, 0, 7)]);
     CSnd.StreamOpenFast(1, voice);
     CSnd.StreamStandBy(1);
+    chapter_elapsed = 0.0f;
     sound_frames = narration_frames = 0;
     narration_finished = false;
     mode = MENU_CHAPTER_MODE_FADE_IN;
@@ -171,17 +174,26 @@ int MenuChapterKey() {
     }
     const bool fade_done = MenuMainScene->fade.FadeCheck() != 0;
     if (mode == MENU_CHAPTER_MODE_FADE_IN && fade_done) {
-        if (++sound_frames == 2) {
-            CSnd.StreamSetVol(1, 0x7FFF, 0x7FFF);
-            CSnd.StreamPlay(1);
+        chapter_elapsed += event_clock::StepFraction();
+        if (chapter_elapsed >= 1.0f) {
+            chapter_elapsed -= 1.0f;
+            if (++sound_frames == 2) {
+                CSnd.StreamSetVol(1, 0x7FFF, 0x7FFF);
+                CSnd.StreamPlay(1);
+            }
         }
         if (CalcMenuAdd(&chapter_info->logo_alpha, 3.0f, 128.0f)) {
             mode = MENU_CHAPTER_MODE_SHOW;
+            chapter_elapsed = 0.0f;
             sound_frames = narration_frames = 0;
             chapter_info->show_cnt = 0;
             narration_finished = false;
         }
     } else if (mode == MENU_CHAPTER_MODE_SHOW) {
+        // Narration and sound cues count authored frames, unlike the logo fade.
+        chapter_elapsed += event_clock::StepFraction();
+        if (chapter_elapsed < 1.0f) return 0;
+        chapter_elapsed -= 1.0f;
         ++chapter_info->show_cnt;
         ++narration_frames;
         const int state = CSnd.StreamGetState(1);
@@ -203,6 +215,11 @@ int MenuChapterKey() {
             mode = MENU_CHAPTER_MODE_FADE_OUT;
         }
     } else if (mode == MENU_CHAPTER_MODE_FADE_OUT) {
+        // Finish on the chapter clock boundary. Fade completion can
+        // otherwise hand control back halfway through an authored frame.
+        chapter_elapsed += event_clock::StepFraction();
+        if (chapter_elapsed < 1.0f) return 0;
+        chapter_elapsed -= 1.0f;
         return fade_done;
     }
     return 0;

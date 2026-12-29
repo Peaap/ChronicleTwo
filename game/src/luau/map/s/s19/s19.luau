@@ -216,6 +216,7 @@ local function play_monster_encounter()
 		i = 0
 		while i < 440 do
 			event.set_camera_sequence_look_at(camera_look_x, 253.78, 519.17)
+			local start_x = camera_look_x
 			camera_look_x = vm.f32(camera_look_x + camera_look_speed)
 			if i < 42 then
 				camera_look_speed = vm.f32(camera_look_speed + camera_look_deceleration)
@@ -258,7 +259,17 @@ local function play_monster_encounter()
 			end
 			i = i + 1
 			resume_step = 7
-			vm.wait(7)
+			-- Integrate once per authored interval so voice cues and easing stay exact.
+			local step = vm.step_fraction()
+			vm.wait(7, true)
+			local phase = step
+			while phase < 1 do
+				if i < 440 then
+					event.set_camera_sequence_look_at(start_x + (camera_look_x - start_x) * phase, 253.78, 519.17)
+				end
+				vm.wait(7, true)
+				phase += step
+			end
 		end
 		message.close(0)
 		event.close_voice_stream(1)

@@ -37,7 +37,7 @@ function camera.wait_until_done()
 		if running == 0 then
 			break
 		else
-			vm.wait(1, true)
+			vm.wait_sequence_frame(1)
 		end
 	end
 end

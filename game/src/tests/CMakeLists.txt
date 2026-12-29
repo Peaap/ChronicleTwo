@@ -64,6 +64,9 @@ foreach(case IN ITEMS town dungeon)
 endforeach()
 
 file(GLOB_RECURSE TEST_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/*_test.cpp)
+if(discord_header)
+    set_source_files_properties(discord_presence_test.cpp PROPERTIES COMPILE_DEFINITIONS CT_DISCORD_SDK=1)
+endif()
 add_executable(darkchronicle_tests ${CMAKE_CURRENT_SOURCE_DIR}/main.cpp ${TEST_SOURCES})
 # Windows tests can run on a different machine from the compiler.
 file(GLOB movie_fixtures CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/*.mp4")

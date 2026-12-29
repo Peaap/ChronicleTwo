@@ -55,9 +55,7 @@ MakeLists Lists() {
     lists.item_count = 60;
     lists.card_list = {.x = 30, .y = 72};
     lists.card_clip = 72;
-    lists.board_origin = {.x = 236, .y = 50};
     lists.board_clip = {.x = 236, .y = 44, .w = 240, .h = 250};
-    lists.board_rest = {.x = 236, .y = 50};
     return lists;
 }
 } // namespace
@@ -81,13 +79,13 @@ TEST(MenuMouseMake, OverlapKeepsThePaneInFront) {
     items.items_front = true;
     result = MakeListsUpdate(items, {.x = 250, .y = 100}, true, 0, 0);
     EXPECT_TRUE(result.state.items_front);
-    EXPECT_EQ(result.state.item_cursor, 6);
+    EXPECT_EQ(result.state.item_cursor, 2);
 }
 
 TEST(MenuMouseMake, HoveringTheOtherPaneSwitchesWithoutConfirmingOrDoubleSound) {
     auto result = MakeListsUpdate(Lists(), {.x = 300, .y = 100}, false, 1, 0);
     EXPECT_TRUE(result.state.items_front);
-    EXPECT_EQ(result.state.item_cursor, 7);
+    EXPECT_EQ(result.state.item_cursor, 2);
     EXPECT_FALSE(result.sound); // The retail pane change plays its own sound.
     EXPECT_EQ(result.buttons, 0);
     auto items = result.state;
@@ -116,7 +114,7 @@ TEST(MenuMouseMake, WheelScrollsThePaneUnderThePointer) {
     result = MakeListsUpdate(Lists(), {.x = 300, .y = 100}, false, 0, -1);
     EXPECT_TRUE(result.state.items_front);
     EXPECT_EQ(result.state.item_top, 1);
-    EXPECT_EQ(result.state.item_cursor, 13);
+    EXPECT_EQ(result.state.item_cursor, 3);
     EXPECT_FALSE(result.sound);
     EXPECT_EQ(result.buttons, 0);
 }
@@ -130,54 +128,31 @@ TEST(MenuMouseMake, ClickWithAWheelNotchConfirmsTheDrawnTarget) {
     items.items_front = true;
     result = MakeListsUpdate(items, {.x = 300, .y = 100}, false, 1, -1);
     EXPECT_EQ(result.state.item_top, 0);
-    EXPECT_EQ(result.state.item_cursor, 7);
+    EXPECT_EQ(result.state.item_cursor, 2);
     EXPECT_EQ(result.buttons, PAD_CROSS);
 }
 
-TEST(MenuMouseMake, WheelOverTheBoardTopStripKeepsTheCursorInTheNewRows) {
+TEST(MenuMouseMake, WheelAndClickUseTheSameVisibleRows) {
     auto items = Lists();
     items.items_front = true;
-    // (300, 45) is inside the aperture but above the first resting row.
-    auto result = MakeListsUpdate(items, {.x = 300, .y = 45}, false, 0, -1);
+    auto result = MakeListsUpdate(items, {300,45}, false, 0, -1);
     EXPECT_EQ(result.state.item_top, 1);
-    EXPECT_EQ(result.state.item_cursor, 6);
-    // The retail scroll check that MenuItemBrdKey runs next keeps the new top line.
-    int top = result.state.item_top;
-    MenuCheckLine(&top, result.state.item_cursor / 6, 5);
-    EXPECT_EQ(top, 1);
+    EXPECT_EQ(result.state.item_cursor, 1);
+    result = MakeListsUpdate(result.state, {250,80}, true, 1, 0);
+    EXPECT_TRUE(result.state.items_front);
+    EXPECT_EQ(result.state.item_cursor, 2);
+    EXPECT_EQ(result.state.card_cursor, 0);
+    EXPECT_EQ(result.buttons, PAD_CROSS);
 }
 
-TEST(MenuMouseMake, AnEasingBoardRowDoesNotLetTheCardsBehindTakeInput) {
+TEST(MenuMouseMake, BlankSpaceCannotConfirmOrReachCardsBehindTheList) {
     auto items = Lists();
     items.items_front = true;
-    // (250, 80) is over card 0 and, in front of it, bag cell 6.
-    auto result = MakeListsUpdate(items, {.x = 250, .y = 80}, false, 0, -1);
+    items.item_count = 1;
+    const auto result = MakeListsUpdate(items, {250,80}, true, 1, 0);
     EXPECT_TRUE(result.state.items_front);
-    EXPECT_EQ(result.state.item_top, 1);
-    EXPECT_EQ(result.state.item_cursor, 6);
-    auto easing = result.state;
-    easing.board_origin.y = 37.5f; // Row 0 is still drawn under the pointer.
-    result = MakeListsUpdate(easing, {.x = 250, .y = 80}, false, 0, -1);
-    EXPECT_TRUE(result.state.items_front);
-    EXPECT_EQ(result.state.item_top, 2);
-    EXPECT_EQ(result.state.card_cursor, 0);
-    result = MakeListsUpdate(easing, {.x = 250, .y = 80}, true, 1, 0);
-    EXPECT_TRUE(result.state.items_front);
-    EXPECT_EQ(result.state.card_cursor, 0);
-    EXPECT_EQ(result.state.item_cursor, 6);
-    EXPECT_EQ(result.buttons, 0);
-}
-
-TEST(MenuMouseMake, RowsSlidingOutOfTheBoardAreNotHit) {
-    auto lists = Lists();
-    lists.items_front = true;
-    lists.item_top = 1;
-    lists.board_origin = {.x = 236, .y = 20}; // Easing from top 0 towards top 1: row 0 is still drawn.
-    auto result = MakeListsUpdate(lists, {.x = 300, .y = 50}, true, 1, 0);
     EXPECT_EQ(result.state.item_cursor, 0);
     EXPECT_EQ(result.buttons, 0);
-    result = MakeListsUpdate(lists, {.x = 300, .y = 80}, true, 0, 0);
-    EXPECT_EQ(result.state.item_cursor, 7);
 }
 
 namespace {

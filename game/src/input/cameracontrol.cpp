@@ -1,3 +1,4 @@
+#include "dungeon_lab_record.hpp"
 #include "common.h"
 
 #include <cmath>
@@ -499,6 +500,57 @@ int CCameraControl::Iam() {
 extern mgCCamera *PortContinuousEyeCamera;
 
 namespace {
+// Only the primary gameplay camera can acquire this state. Keep it out of
+// CCameraControl's fixed layout and the temporary cameras used by wheel zoom.
+float ForwardStability(InputMovementStick stick);
+struct FollowCenter {
+    bool turning = false;
+    float settle = 0;
+    bool requested = false;
+
+    void Update(CCameraControl &camera, InputMovementStick stick, float facing, bool reset, bool manual) {
+        const bool moving = stick.x != 0 || stick.y != 0;
+        if (reset) {
+            requested = true;
+            settle = 30;
+        } else if (manual) {
+            if (requested) camera.CancelRotBack();
+            *this = {};
+            return;
+        } else if (moving) {
+            // Direction is camera-relative. Never continuously chase the model
+            // while steering, or a held sideways input turns into a circle.
+            turning = ForwardStability(stick) < 1;
+            if (!requested) settle = 0;
+        } else if (turning) {
+            turning = false;
+            settle = 36;
+        }
+
+        if (settle <= 0) return;
+        settle -= event_clock::camera_step;
+        const float target = mgAngleLimit(facing + std::numbers::pi_v<float>);
+        if (!moving) {
+            // Follow the final facing through the turn animation. The normal
+            // camera step eases toward this bounded orbit and resolves walls.
+            const float limit = requested ? 0.8f : 0.40f;
+            camera.RotBack(mgAngleInterpolate(camera.GetAngle(), target, limit, MG_INTERPOLATE_STEP));
+        }
+        if (settle <= 0 || (moving && !reset && !camera.rot_back)) requested = false;
+    }
+};
+
+// Stabilize only near forward. Fade smoothly to normal orbit as the player
+// steers away from forward, independent of how far the stick is pressed.
+float ForwardStability(InputMovementStick stick) {
+    if (stick.y >= 0) return 0;
+    constexpr float degrees = 180.0f / std::numbers::pi_v<float>;
+    constexpr float stable = 3.0f, free = 25.0f;
+    const float angle = std::atan2(std::abs(stick.x), -stick.y) * degrees;
+    const float t = std::clamp((free - angle) / (free - stable), 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t);
+}
+
 void MeasureControlPose(CCameraControl &camera) {
     sceVu0FVECTOR offset;
     sceVu0SubVector(offset, camera.next_ref, camera.next_pos);
@@ -532,7 +584,7 @@ void CCameraControl::MoveCamera(CPadControl *pad, float *player_rot, CCPoly *pol
         control.height = -2.0f * pad->Analog(PAD_ANALOG_RIGHT_Y_2);
         control.rot_back = (pad->Btn(PAD_BTN_L2) || pad->Btn(PAD_BTN_CANCEL)) ? 1 : 0;
     }
-    const InputMouseLook &look = InputGetMouseLook();
+    const InputMouseLook &look = dungeon_lab::tape::playing ? dungeon_lab::tape::look : InputGetMouseLook();
     static std::uint64_t  consumed_read = 0;
     const bool            fresh = look.read != consumed_read;
     consumed_read = look.read;
@@ -565,6 +617,7 @@ void CCameraControl::MoveCamera(CPadControl *pad, float *player_rot, CCPoly *pol
     // A selected distance survives attacks and carrying, which only pause wheel
     // input; handing those ticks to retail would pull the eye in and back out.
     const bool                   zoom_keeps = owns && (!dungeon || !MainChara__2->lock_on);
+    static FollowCenter          center;
     static CameraZoom            zoom;
     static CCameraControl       *zoom_camera = nullptr;
     static CScene               *zoom_scene = nullptr;
@@ -578,6 +631,7 @@ void CCameraControl::MoveCamera(CPadControl *pad, float *player_rot, CCPoly *pol
     if (scene && (zoom_camera != this || zoom_scene != scene || zoom_map != scene->now_map_no ||
                   zoom_submap != scene->now_sub_map_no || zoom_param != active_param ||
                   zoom_floor != floor || zoom_visit != visit)) {
+        center = {};
         zoom = {};
         zoom_camera = this;
         zoom_scene = scene;
@@ -604,6 +658,36 @@ void CCameraControl::MoveCamera(CPadControl *pad, float *player_rot, CCPoly *pol
         // is a turn too, or avoidance swings the eye back against it at walls.
         if (stick_yaw != 0 || (fresh && look.yaw != 0)) {
             rot_cancel |= CAMERA_ROT_CANCEL_AUTO_MOVE;
+        }
+    }
+    const bool follow = owns && player_rot && !(rot_cancel & CAMERA_ROT_CANCEL_ROT_BACK) &&
+                        (!dungeon || (!MainChara__2->lock_on && MainChara__2->CheckRunEvent()));
+    if (follow) {
+        const bool manual = control.rot != 0 || stick_yaw != 0 || stick_pitch != 0 ||
+                            (fresh && (look.yaw != 0 || look.pitch != 0));
+        center.Update(*this, PortMovementStick(), player_rot[1], control.rot_back != 0, manual);
+    } else {
+        center = {};
+    }
+    // Moving the target sideways while leaving the eye behind turns the
+    // camera. That turn feeds back into the next tick's movement vector.
+    // Track the lateral displacement, leaving distance, height and collision
+    // to the normal follow step. Never interfere with automatic target framing.
+    if (owns && !reset && !rot_back && (!dungeon || !MainChara__2->lock_on)) {
+        const float stability = ForwardStability(PortMovementStick());
+        if (stability > 0) {
+            sceVu0FVECTOR target;
+            GetFollowNext(target);
+            const float dx = target[0] - next_ref[0];
+            const float dz = target[2] - next_ref[2];
+            const float x = next_pos[0] - next_ref[0];
+            const float z = next_pos[2] - next_ref[2];
+            const float length2 = x * x + z * z;
+            if (length2 > 1 && dx * dx + dz * dz < length2) {
+                const float lateral = stability * (dx * z - dz * x) / length2;
+                next_pos[0] += lateral * z;
+                next_pos[2] -= lateral * x;
+            }
         }
     }
     // Other camera owners never inherit wheel zoom limits.
@@ -761,11 +845,11 @@ void CCameraControl::MoveCamera(Control *control, float *player_rot, CCPoly *pol
 
     if (rot_back) {
         float angle = mgAngleInterpolate(GetAngle(), rot_back_angle, event_clock::camera_step, 0);
-        SetRotate(angle);
-
         if (mgAngleCmp(angle, rot_back_angle, 0.1f) == 0) {
+            angle = rot_back_angle;
             rot_back = false;
         }
+        SetRotate(angle);
     }
 
     if (!active->no_check) {
@@ -798,7 +882,7 @@ void CCameraControl::Step(int frames) {
     if (GetNowLoopNo() != LOOP_DUNGEON || frames <= 0) {
         return;
     }
-    const InputMouseLook &look = InputGetMouseLook();
+    const InputMouseLook &look = dungeon_lab::tape::playing ? dungeon_lab::tape::look : InputGetMouseLook();
     static std::uint64_t  consumed_eye_read = 0;
     if (look.read == consumed_eye_read) {
         return;

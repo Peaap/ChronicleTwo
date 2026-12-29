@@ -1,7 +1,7 @@
 --!strict
 --- Plays a warp motion at a fixed position.
 
-local vm = require("@lib/vm")
+local timing = require("@lib/effect/timing")
 
 local script = {}
 
@@ -26,9 +26,7 @@ function script.on_start()
 	end
 	effect.set_effect_character_position(warp_x, warp_y, warp_z)
 	effect.set_effect_character_motion("ワープ")
-	for frame = 0, 35 do
-		vm.wait(nil, true)
-	end
+	timing.wait_frames(36)
 end
 
 --- Ends an effect.

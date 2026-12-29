@@ -11,6 +11,7 @@
 #include "gfx/gfx.hpp"
 #include "mglib.hpp"
 #include "object/dun/pickup_presentation.hpp"
+#include "platform/gameplay_balance.hpp"
 #include "prespr.hpp"
 
 namespace {
@@ -151,7 +152,7 @@ void CPullItem::SetItem(float *position, float *new_velocity, int kind) {
             get_delay = 40;
             wait_time = 180;
             return;
-        case PULL_ITEM_WEAPON_EXP:
+        case PULL_ITEM_WEAPON_EXP: {
             state = PULL_ITEM_STATE_FALL;
             tex_u = 1;
             tex_v = 0x31;
@@ -161,7 +162,10 @@ void CPullItem::SetItem(float *position, float *new_velocity, int kind) {
             height = 3.0f;
             get_range = 4.5f;
             get_delay = 30;
-            wait_time = 180;
+            // Ground time in authored 30 Hz steps. Step() handles the final one-second fade.
+            const auto &preset = balance::Get().preset;
+            const int groundSeconds = (preset == "Enhanced" || preset == "Custom") ? 30 : 6;
+            wait_time = groundSeconds * 30;
             pull_speed = 1.8f;
             pull_accel = 0.1f;
             glow = true;
@@ -174,6 +178,7 @@ void CPullItem::SetItem(float *position, float *new_velocity, int kind) {
                 return;
             }
             return;
+        }
         case PULL_ITEM_ITEM:
         case PULL_ITEM_ITEM2:
         case PULL_ITEM_BADGE:

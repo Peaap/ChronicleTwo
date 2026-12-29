@@ -50,3 +50,6 @@ AGENTS.md
 /build-dir/
 /repo/
 /chronicletwo.flatpak
+/game/assets/icon/local/
+
+/game/local-discord/

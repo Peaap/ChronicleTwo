@@ -1,3 +1,4 @@
+#include "dungeon_lab_record.hpp"
 #include "menu_mouse.hpp"
 
 #include <SDL3/SDL.h>
@@ -245,7 +246,7 @@ void SetCapture(bool on) {
     if (on) {
         closing = false;
         InputSetMenuMouse(true);
-        held = InputTakeMenuMouse().buttons;
+        held = dungeon_lab::tape::Menu().buttons;
     } else {
         closing = true;
     }
@@ -313,7 +314,7 @@ const MenuMouseSample &MenuMouseTake() {
         return sample;
     }
     frame = mgPortFrameCount();
-    const auto mouse = InputTakeMenuMouse();
+    const auto mouse = dungeon_lab::tape::Menu();
     if (closing) {
         buttons = 0;
         if (mouse.buttons == 0) {

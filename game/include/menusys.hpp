@@ -237,19 +237,6 @@ enum MENU_CURSOR_RESULT {
 
 /**
  *
- * How the cursor of a key layout moves, as MENU_INPUTKEY_ARG::type holds it.
- *
- */
-// clang-format off
-enum MENU_INPUTKEY_TYPE {
-    MENU_INPUTKEY_TYPE_LINE = 0, /**< The cursor moves along one list. */
-    MENU_INPUTKEY_TYPE_GLID = 1, /**< The cursor moves over a grid of rows and columns. */
-};
-
-// clang-format on
-
-/**
- *
  * Question of the item menu while CBaseMenuClass::mode is MENU_ASK_MODE_EXTEND, as MENU_ASKMODE_PARA::ask_mode holds it.
  *
  */
@@ -350,24 +337,11 @@ enum MENU_SWAP_RESULT {
 
 /**
  *
- * Shape of the inventory board.
- *
- */
-// clang-format off
-enum MENU_ITEM_BOARD {
-    MENU_ITEM_BOARD_COLUMNS = 6, /**< Places in each row of the inventory board. */
-    MENU_ITEM_BOARD_ROWS    = 5, /**< Rows of the inventory board shown at once. */
-};
-
-// clang-format on
-
-/**
- *
  * Size of the inventory as the item menus walk it.
  *
  */
 enum MENU_BAG {
-    MENU_BAG_PLACE_MAX = 150, /**< Places of the inventory: the item board followed by its overflow places. */
+    MENU_BAG_PLACE_MAX = BagSlots, /**< Places of the inventory: the item board followed by its overflow places. */
 };
 
 /**
@@ -509,26 +483,6 @@ public:
 };
 
 STATIC_ASSERT(sizeof(CMENU_USERPARAM) == 0x18);
-
-/**
- *
- * One cursor layout of the item menu: the limits the cursor moves within and what each direction does at the edges.
- *
- */
-struct MENU_INPUTKEY_ARG {
-    s16 step[4];      /**< Amount the cursor moves for up, down, left and right. */
-    int type;         /**< How the cursor moves. @see MENU_INPUTKEY_TYPE */
-    s16 min;          /**< Lowest cursor position. */
-    s16 max;          /**< Position one past the highest in a list. */
-    u8  disp_lines;   /**< Number of rows on screen at once. */
-    u8  disp_columns; /**< Number of columns on screen at once. */
-    u8  rows;         /**< Number of rows of a grid. */
-    u8  columns;      /**< Number of columns of a grid. */
-    s16 limit[4];     /**< What each direction does at an edge, as MenuKeySelectCheck takes it. @see MENU_CURSOR_LIMIT */
-    s16 exit_no[4];   /**< Layout each direction leaves to when it passes an edge, or -1. @see ITEM_MENU_PANEL */
-};
-
-STATIC_ASSERT(sizeof(MENU_INPUTKEY_ARG) == 0x24);
 
 /**
  *
@@ -901,7 +855,6 @@ public:
     u8                  unk_A4[0x1C]{};
     CGameDataUsed       have_item;       /**< Item the cursor is carrying. */
     MENU_SWAPITEM_INFO  have_swap{};     /**< Where the carried item came from. */
-    MENU_INPUTKEY_ARG  *key_arg{};       /**< Cursor layout in use. */
     CMenuPosDataForm   *cursor_form{};   /**< Form of the cursor. */
     CMenuPosDataForm   *waku_form{};     /**< Form of the frame around the cursor. */
     CMenuPosDataForm   *how_much_form{}; /**< Form of the how-many board. */
@@ -1230,36 +1183,6 @@ public:
 
     /**
      *
-     * Moves the cursor of a list layout; returns the layout to leave to, or -1.
-     *
-     * @mangled menu_inputkey_limmit_check_line__12CMenuKeyFuncFi
-     * @address 0x2411A0
-     * @size 0xF0
-     */
-    int menu_inputkey_limmit_check_line(int select_key);
-
-    /**
-     *
-     * Moves the cursor of a grid layout; returns the layout to leave to, or -1.
-     *
-     * @mangled menu_inputkey_limmit_check_glid__12CMenuKeyFuncFi
-     * @address 0x241290
-     * @size 0x174
-     */
-    int menu_inputkey_limmit_check_glid(int select_key);
-
-    /**
-     *
-     * Moves the cursor within the current layout; returns the layout to leave to, or -1.
-     *
-     * @mangled CheckMoveSelect__12CMenuKeyFuncFi
-     * @address 0x241410
-     * @size 0x5C
-     */
-    int CheckMoveSelect(int select_key);
-
-    /**
-     *
      * Starts fading the background music down to a volume.
      *
      * @mangled FadeOutMenuBGMVol__12CMenuKeyFuncFii
@@ -1347,13 +1270,8 @@ public:
     CMenuPosDataForm   *money_form{};         /**< Form of the money board. */
     CMenuPosDataForm   *chara_poly_form[2]{}; /**< Forms behind the two character models. */
     CMenuPosDataForm   *fill_form{};          /**< Form that fills the main page. */
-    MENUFORMPARTS_TYPE *item_board_icon{};    /**< Icon part of the inventory board. */
-    MENUFORMPARTS_TYPE *wep_parts[2][16]{};   /**< Parts of the two weapon slots of each character page, from index 4. */
     u8                  unk_238[0x68]{};
-    MENUFORMPARTS_TYPE *robo_parts[6]{};    /**< Parts of the ridepod page. */
     MENUFORMPARTS_TYPE *hp_bar[2]{};        /**< Life bar of each character page. */
-    MENUFORMPARTS_TYPE *item_parts[2][3]{}; /**< Item icons of each character page. */
-    MENUFORMPARTS_TYPE *item_num[2][3]{};   /**< Item counts of each character page. */
     MENUFORMPARTS_TYPE *voice_part{};       /**< Voice part of the ridepod page. */
     CActionChara       *build_up_chara{};   /**< Model of the weapon being built up. */
     s32                 build_loading{};    /**< Non-zero while a build-up item model is loading. */
@@ -1980,16 +1898,6 @@ int MenuListSelectKeyCheck(int keys, int page_size);
 
 /**
  *
- * Moves the cursor of the inventory board; returns whether it moved.
- *
- * @mangled MenuItemBrdKey__FiPiPii
- * @address 0x23DC00
- * @size 0x180
- */
-int MenuItemBrdKey(int keys, int *cursor, int *scroll, int board);
-
-/**
- *
  * Reads the face buttons; returns the one pressed. @see MENU_PUSH_BUTTON
  *
  * @mangled MenuCheckPushButton__Fv
@@ -2242,16 +2150,6 @@ void local_item_infoview_set(MENUFORMPARTS_TYPE *part, CGameDataUsed *item);
 
 /**
  *
- * Updates a character's equipped weapon indicators and warning colors.
- *
- * @mangled MenuItemCharaActWepInfoDraw__FP16CMenuPosDataFormP13CGameDataUsedii
- * @address 0x24C460
- * @size 0x45C
- */
-void MenuItemCharaActWepInfoDraw(CMenuPosDataForm *form, CGameDataUsed *equip, int chara_no, int flag);
-
-/**
- *
  * Updates a character's visible health and equipment preview forms.
  *
  * @mangled MenuItemCharaViewCheck__FP10CHARA_DATAii
@@ -2279,16 +2177,6 @@ void MenuPosFormValueSetMonster(MOS_CHANGE_PARAM *monster, CHARA_DATA *chara);
  * @size 0x290
  */
 void MenuWeaponStatusInfoFormSet(CGameDataUsed *item, CDataWeapon *data);
-
-/**
- *
- * Looks up the destination cursor layout and row for a preview page selection.
- *
- * @mangled MenuItemSelectDiffer__Fi
- * @address 0x24E790
- * @size 0x268
- */
-int MenuItemSelectDiffer(int select);
 
 /**
  *

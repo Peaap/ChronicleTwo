@@ -141,9 +141,7 @@ TEST(MenuCursor, YesNoMouseTintsEachChoiceOnceAndControllerKeepsRetailColor) {
 TEST(MenuCursor, ResetReleasesBorrowedMenuStateAndRestoresInactiveModes) {
     CMenuKeyFunc      keys;
     CMenuPosDataForm  form{};
-    MENU_INPUTKEY_ARG layout{};
     keys.cursor_form = &form;
-    keys.key_arg = &layout;
     keys.cursor = 37;
     keys.top_line = 12;
     keys.now_mode = 7;
@@ -152,7 +150,6 @@ TEST(MenuCursor, ResetReleasesBorrowedMenuStateAndRestoresInactiveModes) {
     keys.tex_block[0] = 23;
     keys.Initialize();
     EXPECT_EQ(keys.cursor_form, nullptr);
-    EXPECT_EQ(keys.key_arg, nullptr);
     EXPECT_EQ(keys.cursor, 0);
     EXPECT_EQ(keys.top_line, 0);
     EXPECT_EQ(keys.now_mode, -1);

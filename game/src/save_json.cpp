@@ -3,6 +3,7 @@
 #include <nlohmann/json.hpp>
 // clang-format on
 
+#include "platform/content_registry.hpp"
 #include "save_json.hpp"
 
 #include <algorithm>
@@ -805,10 +806,14 @@ public:
                 Fail(SaveJsonError::BadValue);
             }
         } else if constexpr (std::is_array_v<T>) {
-            if (!value.is_array() || value.size() != std::extent_v<T>) {
+            if (!value.is_array()) Fail(SaveJsonError::BadValue);
+            if constexpr (std::is_same_v<T, CGameDataUsed[BagSlots]>) {
+                if (value.size() != LegacyBagSlots && value.size() != BagSlots) Fail(SaveJsonError::BadValue);
+                for (size_t i = value.size(); i < BagSlots; ++i) out[i].Init();
+            } else if (value.size() != std::extent_v<T>) {
                 Fail(SaveJsonError::BadValue);
             }
-            for (std::size_t i = 0; i < std::extent_v<T>; ++i) {
+            for (std::size_t i = 0; i < value.size(); ++i) {
                 Read(value[i], out[i]);
             }
         } else {
@@ -1044,6 +1049,15 @@ Json ParseDocument(std::string_view text, bool verify) {
     for (auto step = static_cast<std::size_t>(schema) - 1; step < kMigrations.size(); ++step) {
         kMigrations[step](document);
     }
+    if (const Json *pc = object.Find("pc")) {
+        if (const Json *extension = Reader(*pc).Find("progression")) {
+            const Reader fields(*extension);
+            const auto &revision = fields.At("version");
+            if (!revision.is_number_integer() || revision != kProgressVersion)
+                Fail(SaveJsonError::UnsupportedVersion);
+            if (!fields.At("data").is_object()) Fail(SaveJsonError::BadValue);
+        }
+    }
     return document;
 }
 
@@ -1065,6 +1079,7 @@ std::string SaveJsonWrite(const SaveDocument &document) {
     }
 
     OrderedJson pc = OrderedJson::object();
+    pc["progression"] = {{"version", kProgressVersion}, {"data", OrderedJson::parse(document.progress)}};
     if (document.spawn) {
         pc["spawn"] = SpawnJson(*document.spawn);
     }
@@ -1110,12 +1125,17 @@ SaveJsonError SaveJsonRead(std::string_view text, SaveDocument &document) {
             }
         }
 
+        document.progress = "{}";
         document.spawn.reset();
         if (const Json *pc = object.Find("pc")) {
+            if (const Json *extension = Reader(*pc).Find("progression")) {
+                document.progress = extension->at("data").dump();
+            }
             if (const Json *spawn = Reader(*pc).Find("spawn")) {
                 document.spawn = ReadSpawn(*spawn, image.unique_counter);
             }
         }
+        if (!dc2::catalog::ValidInventory(document)) return SaveJsonError::BadValue;
         return SaveJsonError::None;
     } catch (const Failure &failure) {
         return failure.error;
@@ -1124,7 +1144,8 @@ SaveJsonError SaveJsonRead(std::string_view text, SaveDocument &document) {
     }
 }
 
-SaveJsonError SaveJsonReadHeader(std::string_view text, SAVEDATA_INFO &info) {
+SaveJsonError SaveJsonReadHeader(std::string_view text, SAVEDATA_INFO &info, bool *plus) {
+    if (plus) *plus = false;
     try {
         const Json   root = ParseDocument(text, false);
         const Reader header(Reader(root).At("header"));
@@ -1142,6 +1163,11 @@ SaveJsonError SaveJsonReadHeader(std::string_view text, SAVEDATA_INFO &info) {
         info.play_time = static_cast<u64>(Number<s64>(header.At("play_time")));
         info.unique_counter = Number<u64>(header.At("unique_counter"));
         info.fish_num = Number<s32>(header.At("fish_num"));
+        if (plus && root.contains("pc") && root.at("pc").contains("progression")) {
+            const auto &data = root.at("pc").at("progression").at("data");
+            *plus = data.contains("ngplus") && data.at("ngplus").contains("active") &&
+                    data.at("ngplus").at("active") == true;
+        }
         return SaveJsonError::None;
     } catch (const Failure &failure) {
         return failure.error;

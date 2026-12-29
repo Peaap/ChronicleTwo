@@ -1,5 +1,5 @@
 {
-  "count": 112,
+  "count": 114,
   "kind": "weapons",
   "schema_version": 2,
   "weapons": [
@@ -3346,7 +3346,7 @@
       ],
       "buildup_weapon": [
         47,
-        0,
+        53,
         0
       ],
       "durability": 55,
@@ -3449,7 +3449,7 @@
       "buildup_weapon": [
         70,
         76,
-        0
+        53
       ],
       "durability": 55,
       "levelup_exp": 160,
@@ -3753,7 +3753,7 @@
         -1
       ],
       "buildup_weapon": [
-        0,
+        430,
         0,
         0
       ],
@@ -5713,6 +5713,107 @@
       "status_max": [
         20,
         19
+      ]
+    },
+    {
+      "attribute": [
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "attribute_max": [
+        110,
+        110,
+        110,
+        110,
+        110,
+        110,
+        110,
+        110
+      ],
+      "buildup_monster": [
+        -1,
+        -1,
+        -1
+      ],
+      "buildup_weapon": [
+        86,
+        0,
+        0
+      ],
+      "durability": 68,
+      "levelup_exp": 224,
+      "special": {
+        "attack_type": 0,
+        "fusion_point": 4,
+        "initial_fusion_point": 2.0,
+        "pallet_color": 0,
+        "special": 0,
+        "unk_47": 0
+      },
+      "status": [
+        56,
+        40
+      ],
+      "status_max": [
+        109,
+        71
+      ]
+    },
+    {
+      "attribute": [
+        95,
+        95,
+        0,
+        0,
+        90,
+        90,
+        90,
+        90
+      ],
+      "attribute_max": [
+        150,
+        150,
+        150,
+        150,
+        150,
+        150,
+        150,
+        150
+      ],
+      "buildup_monster": [
+        -1,
+        -1,
+        -1
+      ],
+      "buildup_weapon": [
+        78,
+        83,
+        57
+      ],
+      "durability": 75,
+      "levelup_exp": 288,
+      "special": {
+        "attack_type": 0,
+        "fusion_point": 4,
+        "initial_fusion_point": 2.0,
+        "model_no": 3,
+        "pallet_color": 1,
+        "special": 0,
+        "unk_47": 0
+      },
+      "status": [
+        110,
+        80
+      ],
+      "status_max": [
+        180,
+        99
       ]
     }
   ]

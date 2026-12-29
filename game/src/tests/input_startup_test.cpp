@@ -336,3 +336,37 @@ TEST(InputStartup, WindowedStillInitializesControllers) {
     EXPECT_EQ(SDL_WasInit(SDL_INIT_GAMEPAD | SDL_INIT_JOYSTICK), SDL_INIT_GAMEPAD | SDL_INIT_JOYSTICK);
     InputShutdown();
 }
+
+TEST_F(InputStickSettings, SeparateMeleeChargeAndRestore) {
+    constexpr std::string_view trigger[] = {"lefttrigger"};
+    ASSERT_TRUE(InputOverrideHold(trigger, true));
+    ASSERT_TRUE(SDL_SetJoystickVirtualButton(joystick, SDL_GAMEPAD_BUTTON_SOUTH, true));
+    PollUpdated();
+    EXPECT_NE(InputGetPad(0).buttons & kInputCross, 0);
+    EXPECT_EQ(InputSeparateHold(kInputCross), false);
+    ASSERT_TRUE(SDL_SetJoystickVirtualButton(joystick, SDL_GAMEPAD_BUTTON_SOUTH, false));
+    ASSERT_TRUE(SDL_SetJoystickVirtualAxis(joystick, SDL_GAMEPAD_AXIS_LEFT_TRIGGER, 32767));
+    PollUpdated();
+    EXPECT_EQ(InputGetPad(0).buttons & (kInputCross | kInputL2), 0);
+    EXPECT_EQ(InputSeparateHold(kInputCross), true);
+    ASSERT_TRUE(SDL_SetJoystickVirtualAxis(joystick, SDL_GAMEPAD_AXIS_LEFT_TRIGGER, -32768));
+    PollUpdated();
+    EXPECT_EQ(InputSeparateHold(kInputCross), false);
+    InputRestoreButtonBindings();
+    EXPECT_FALSE(InputSeparateHold(kInputCross).has_value());
+    ASSERT_TRUE(SDL_SetJoystickVirtualAxis(joystick, SDL_GAMEPAD_AXIS_LEFT_TRIGGER, 32767));
+    PollUpdated();
+    EXPECT_NE(InputGetPad(0).buttons & kInputL2, 0);
+}
+
+TEST_F(InputStickSettings, SeparateKeyboardChargeKeepsPadAttack) {
+    constexpr std::string_view key[] = {"G"};
+    ASSERT_TRUE(InputOverrideHold(key, false));
+    ASSERT_TRUE(SDL_SetJoystickVirtualButton(joystick, SDL_GAMEPAD_BUTTON_SOUTH, true));
+    PollUpdated();
+    EXPECT_EQ(InputSeparateHold(kInputCross), true);
+    ASSERT_TRUE(InputOverrideHold({}, true));
+    PollUpdated();
+    EXPECT_EQ(InputSeparateHold(kInputCross), false);
+    InputRestoreButtonBindings();
+}

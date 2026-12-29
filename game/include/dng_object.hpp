@@ -231,7 +231,7 @@ public:
      * @address 0x1B7E70
      * @size 0x120
      */
-    void Set(float *position, float *direction);
+    bool Set(float *position, float *direction, float *target = nullptr);
 
     /**
      *

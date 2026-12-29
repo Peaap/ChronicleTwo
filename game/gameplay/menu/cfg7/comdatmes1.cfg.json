@@ -1692,6 +1692,10 @@
     {
       "item_no": 428,
       "name": "Moon Badge"
+    },
+    {
+      "item_no": 430,
+      "name": "Aga's Sword"
     }
   ],
   "schema_version": 2

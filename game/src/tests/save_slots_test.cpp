@@ -1,3 +1,5 @@
+#include "platform/gameplay_events.hpp"
+#include "platform/runtime_ownership.hpp"
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 
@@ -40,6 +42,11 @@
 #include "play_time.hpp"
 #include "save_json.hpp"
 #include "save_slots.hpp"
+#include "campaign_save.hpp"
+#include "platform/party_affinity.hpp"
+#include "object/dun/floor_snapshot.hpp"
+#include "platform/gameplay_stats.hpp"
+#include "platform/gameplay_balance.hpp"
 #include "scene.hpp"
 #include "scoped_global_object.hpp"
 
@@ -110,6 +117,8 @@ protected:
     }
 
     void TearDown() override {
+        gameplay_stats::End();
+        campaign::ResetProgress();
         SaveSlotSetImportHook({});
         manager.FinishForMC();
         PortActiveSaveData = previous;
@@ -304,6 +313,161 @@ struct MenuRig {
 };
 } // namespace
 
+TEST_F(SaveSlotTest, NewGamePlusCreatesAnIndependentCampaign) {
+    auto &source = image->save_data;
+    source.SetBitFlag(SAVE_FLAG_CHAPTER_8, 1);
+    source.SetBitFlag(111, 1);
+    source.game_progress = 10;
+    source.user_data.money = 876;
+    source.save_dungeon.GetFloorInfoPtr(0, 7)->flag = DNG_FLOOR_FLAG_CLEAR;
+    auto &u = source.user_data;
+    auto &weapon = u.chara_data[0].equip[0];
+    weapon.item_no = 2;
+    weapon.used_type = USED_ITEM_TYPE_WEAPON;
+    weapon.data.weapon.fusion_point = 83;
+    u.chara_data[1].equip[1] = weapon;
+    u.chara_data[1].equip[1].item_no = 92;
+    u.used_data[149] = weapon;
+    u.used_data[0].item_no = 270;
+    u.used_data[0].used_type = USED_ITEM_TYPE_ITEM;
+    u.monster_box.monster[1].enable = 1;
+    auto &npc = u.party_chara[0];
+    npc.status = PARTY_CHARA_STATUS_JOINED;
+    npc.chara_no = 1;
+    npc.unk_6[0] = 0xA4;
+    npc.unk_6[1] = 1;
+    npc.unk_6[2] = 3;
+    npc.unk_6[3] = 4;
+    const auto original = SaveSlotPath(0);
+    image->program_loop_no = LOOP_EDIT;
+    Write(original);
+    const auto before = Bytes(original);
+    SaveSlots = SaveSlotScan(true);
+    campaign::Destination dest{};
+    ASSERT_TRUE(campaign::Load(0, dest));
+    live->save_dungeon.stage_id = 6;
+    live->save_dungeon.floor_id[6] = 38;
+    live->user_data.chara_data[0].equip[0].data.weapon.fusion_point = 97;
+    live->user_data.money = 42;
+    campaign::OnDungeonEvent(510);
+    ASSERT_TRUE(campaign::CanOfferPlus());
+    ASSERT_EQ(campaign::CreatePlusAfterCredits(), 2);
+    EXPECT_EQ(campaign::CreatePlusAfterCredits(), 0);
+    EXPECT_EQ(live->user_data.money, 42);
+    SaveSlots = SaveSlotScan(true);
+    ASSERT_EQ(SaveSlots.saves.size(), 2u);
+    int row = SaveSlots.saves[0].path == original ? 1 : 0;
+    EXPECT_TRUE(SaveSlots.saves[row].new_game_plus);
+    EXPECT_FALSE(SaveSlots.saves[1-row].new_game_plus);
+    ASSERT_TRUE(campaign::Load(row, dest));
+    EXPECT_TRUE(campaign::BeginPlus());
+    EXPECT_FALSE(campaign::BeginPlus());
+    EXPECT_EQ(live->game_progress, 1);
+    EXPECT_EQ(live->play_time, 0);
+    EXPECT_FALSE(live->GetBitFlag(111));
+    EXPECT_FALSE(live->GetBitFlag(SAVE_FLAG_CHAPTER_8));
+    EXPECT_EQ(live->save_dungeon.GetFloorInfoPtr(0,7)->flag, 0);
+    auto &out = live->user_data;
+    EXPECT_EQ(out.money, 0);
+    EXPECT_EQ(out.chara_data[0].equip[0].data.weapon.fusion_point, 97);
+    EXPECT_EQ(out.chara_data[1].equip[1].item_no, 92);
+    EXPECT_EQ(out.used_data[0].item_no, 2);
+    EXPECT_EQ(out.used_data[1].item_no, 0);
+    EXPECT_TRUE(out.monster_box.monster[1].enable);
+    EXPECT_EQ(out.party_chara[0].status, 0);
+    EXPECT_EQ(out.party_chara[0].chara_no, -1);
+    EXPECT_EQ(party::Clears(out.party_chara[0]), 2);
+    int old = 1 - row;
+    EXPECT_FALSE(campaign::Save(old, false, LOOP_EDIT));
+    live->map_no = 10;
+    ASSERT_TRUE(campaign::Save(row, false, LOOP_EDIT));
+    ASSERT_TRUE(campaign::Load(row, dest));
+    EXPECT_FALSE(campaign::BeginPlus());
+    EXPECT_EQ(party::Clears(live->user_data.party_chara[0]), 2);
+    EXPECT_TRUE(campaign::SourceProtected(1-row));
+    EXPECT_TRUE(SaveSlotScan(false).saves[row].new_game_plus);
+    EXPECT_FALSE(SaveSlotScan(false).saves[1-row].new_game_plus);
+    ASSERT_TRUE(SaveSlotWriteAutosave(LOOP_EDIT));
+    EXPECT_TRUE(SaveSlotScan(true).saves.front().new_game_plus);
+    EXPECT_EQ(Bytes(original), before);
+}
+
+TEST_F(SaveSlotTest, NewGamePlusHasNoSquareShortcut) {
+    image->save_data.SetBitFlag(SAVE_FLAG_CHAPTER_8, 1);
+    Write(SaveSlotPath(0));
+    const auto before = Bytes(SaveSlotPath(0));
+    SaveSlots = SaveSlotScan(true);
+    MenuRig rig;
+    rig.menu.mode = SAVE_MENU_MODE_LOAD;
+    rig.Idle();
+    rig.Press(PAD_SQUARE);
+    EXPECT_NE(rig.menu.phase, SAVE_LIST_PHASE_NOTICE);
+    EXPECT_EQ(SaveSlotScan(true).saves.size(), 1u);
+    EXPECT_EQ(Bytes(SaveSlotPath(0)), before);
+}
+
+TEST_F(SaveSlotTest, NewGamePlusRequiresChapterEightFinalVictory) {
+    live->save_dungeon.stage_id = 6;
+    live->save_dungeon.floor_id[6] = 38;
+    campaign::OnDungeonEvent(510);
+    EXPECT_FALSE(campaign::CanOfferPlus());
+    live->SetBitFlag(SAVE_FLAG_CHAPTER_8_STARTED, 1);
+    campaign::OnDungeonEvent(18200);
+    EXPECT_EQ(campaign::CreatePlusAfterCredits(), 0);
+    live->save_dungeon.floor_id[6] = 37;
+    campaign::OnDungeonEvent(510);
+    EXPECT_FALSE(campaign::CanOfferPlus());
+    live->save_dungeon.floor_id[6] = 38;
+    campaign::OnDungeonEvent(510);
+    EXPECT_TRUE(campaign::CanOfferPlus());
+    campaign::OnDungeonEvent(18200);
+    EXPECT_FALSE(campaign::CanOfferPlus());
+    EXPECT_TRUE(SaveSlotScan(true).saves.empty());
+}
+
+TEST_F(SaveSlotTest, ExcursionPreservesSpendingAndRewardsWithoutRepeatingThem) {
+    auto &d = live->save_dungeon;
+    d.stage_id = 1;
+    d.floor_id[1] = 4;
+    d.GetFloorInfoPtr(1, 4)->kill_count = 9;
+    live->user_data.money = 250;
+    auto parent = campaign::DungeonCheckpoint();
+    d.floor_id[1] = 3;
+    d.GetFloorInfoPtr(1, 3)->kill_count = 5;
+    d.GetFloorInfoPtr(1, 4)->kill_count = 0;
+    live->user_data.money -= 70;
+    live->user_data.yarikomi_medal = 7;
+    auto merged = campaign::WithExcursionRewards(parent);
+    ASSERT_FALSE(merged.empty());
+    d.floor_id[1] = 4;
+    for (int i = 0; i < 2; ++i) {
+        ASSERT_TRUE(campaign::RestoreDungeonCheckpoint(merged));
+        EXPECT_EQ(live->user_data.money, 180);
+        EXPECT_EQ(live->user_data.yarikomi_medal, 7);
+        EXPECT_EQ(d.GetFloorInfoPtr(1, 4)->kill_count, 9);
+        EXPECT_EQ(d.GetFloorInfoPtr(1, 3)->kill_count, 5);
+    }
+}
+
+TEST_F(SaveSlotTest, InvalidDungeonExtensionDoesNotReplaceCampaign) {
+    live->user_data.money = 321;
+    image->program_loop_no = LOOP_DUNGEON;
+    image->dungeon_no = image->save_data.save_dungeon.stage_id = 1;
+    image->floor_id = image->save_data.save_dungeon.floor_id[1] = 3;
+    for (const auto *payload : {R"({"dungeonSnapshot":{"version":2}})",
+                               R"({"dungeonSnapshot":{"version":1,"active":{"stage":1,"floor":3,"seed":1,"random":2,"layout":"zz"}}})"}) {
+        Document();
+        document->progress = payload;
+        WriteText(SaveSlotPath(0), SaveJsonWrite(*document));
+        SaveSlots = SaveSlotScan(false);
+        ASSERT_EQ(SaveSlots.saves.size(), 1u);
+        campaign::Destination target{};
+        EXPECT_FALSE(campaign::Load(0, target));
+        EXPECT_EQ(live->user_data.money, 321);
+        EXPECT_FALSE(dc2::floor::Tracking());
+    }
+}
+
 TEST_F(SaveSlotTest, NamesAreCanonicalAndIgnoreTemporaryFiles) {
     bool second = false;
     EXPECT_EQ(SaveSlotNumber("BESCES-51190dkcl0", second), 0);
@@ -321,6 +485,20 @@ TEST_F(SaveSlotTest, NamesAreCanonicalAndIgnoreTemporaryFiles) {
                              "BESCES-51190dkcl0.json.json", "icon.sys", "../BESCES-51190dkcl0"}) {
         EXPECT_EQ(SaveSlotNumber(name, second), -1) << name;
     }
+}
+
+TEST_F(SaveSlotTest, LegacyInventoryImageKeepsFollowingFields) {
+    auto &user = image->save_data.user_data;
+    user.money = 789;
+    auto *bytes = reinterpret_cast<char *>(image.get());
+    auto *gap = reinterpret_cast<char *>(&user.used_data[LegacyBagSlots]);
+    constexpr size_t growth = ExtraBagSlots * sizeof(CGameDataUsed);
+    std::memmove(gap, gap + growth, sizeof(*image) - (gap - bytes) - growth);
+    WriteRaw(Raw(0), sizeof(*image) - growth);
+    ASSERT_EQ(SaveSlotRead(Raw(0), *document), SaveSlotState::Ready);
+    auto &copy = document->image.save_data.user_data;
+    EXPECT_EQ(copy.money, 789);
+    for (int i = LegacyBagSlots; i < BagSlots; ++i) EXPECT_LE(copy.used_data[i].item_no, 0);
 }
 
 TEST_F(SaveSlotTest, ImportsBothCardsAndArchivesCompleteOriginalEntries) {
@@ -844,6 +1022,12 @@ TEST_F(SaveSlotTest, ArrivalAutosaveWaitsForControlAndEnabledConfigurationThenRu
     GetMainScene()->event_run = false;
     EXPECT_FALSE(fs::exists(SaveSlotAutosavePath()));
     EXPECT_TRUE(SaveSlotHasFloorEntry());
+    ASSERT_TRUE(fs::create_directory(SaveSlotAutosavePath()));
+    PortAutosaveStep(LOOP_DUNGEON);
+    EXPECT_TRUE(SaveSlotHasFloorEntry());
+    ASSERT_TRUE(fs::remove(SaveSlotAutosavePath()));
+    for (int i = 0; i < 179; ++i) PortAutosaveStep(LOOP_DUNGEON);
+    EXPECT_FALSE(fs::exists(SaveSlotAutosavePath()));
     PortAutosaveStep(LOOP_DUNGEON);
     EXPECT_EQ(Counter(SaveSlotAutosavePath()), 1);
     EXPECT_FALSE(SaveSlotHasFloorEntry());
@@ -989,6 +1173,94 @@ TEST_F(SaveSlotTest, CorruptRowUsesRetailOverwriteConfirmationAndNoNeverWrites) 
     EXPECT_EQ(Bytes(SaveSlotPath(0)), before);
 }
 
+TEST_F(SaveSlotTest, DirectCampaignRoundTripPreservesProgressAndOriginalBackup) {
+    struct RestoreRules {
+        fs::path dir;
+        ~RestoreRules() { balance::Load(dir); }
+    } restore{root / "defaults"};
+    manager.save_buffer = nullptr;
+    const auto path = SaveSlotPath(0);
+    auto old = nlohmann::json::parse(SaveJsonWrite(Document()));
+    old.erase("checksum");
+    old["pc"].erase("progression");
+    WriteText(path, old.dump());
+    const auto original = Bytes(path);
+    SaveSlots = SaveSlotScan();
+    campaign::Destination dest{};
+    int row = 0;
+    ASSERT_TRUE(campaign::Load(row, dest));
+    live->map_no = 44;
+    ASSERT_TRUE(campaign::Save(row, false, LOOP_EDIT));
+    const auto backup = root / "before-progress-v1" / path.filename();
+    EXPECT_EQ(Bytes(backup), original);
+    ASSERT_EQ(SaveSlotRead(path, *document), SaveSlotState::Ready);
+    document->progress = R"({"goal":27})";
+    ASSERT_EQ(SaveSlotWrite(path, *document, true), FilesResult::kWritten);
+    for (auto name : {"Original", "Custom", "Hardcore", "Enhanced"}) {
+        WriteText(root / "balance.json", nlohmann::json{{"preset", name}, {"custom", {{"abs_growth_percent", 10}}}}.dump());
+        balance::Load(root);
+        ASSERT_EQ(balance::Get().preset, name);
+        if (balance::Get().preset == "Custom") EXPECT_EQ(balance::Get().abs_growth_percent, 10);
+        campaign::ResetProgress();
+        SaveSlots = SaveSlotScan();
+        ASSERT_TRUE(campaign::Load(row, dest));
+        EXPECT_EQ(dest.map, 44);
+        ASSERT_TRUE(campaign::Save(row, false, LOOP_EDIT));
+        ASSERT_EQ(SaveSlotRead(path, *document), SaveSlotState::Ready);
+        EXPECT_EQ(document->progress, R"({"goal":27})");
+    }
+    EXPECT_EQ(Bytes(backup), original);
+    ASSERT_EQ(SaveSlotRead(backup, *document), SaveSlotState::Ready);
+    EXPECT_EQ(document->image.map_no, 10);
+    EXPECT_EQ(document->progress, "{}");
+    fs::copy_file(backup, path, fs::copy_options::overwrite_existing);
+    campaign::ResetProgress();
+    SaveSlots = SaveSlotScan();
+    ASSERT_TRUE(campaign::Load(row, dest));
+    EXPECT_EQ(dest.map, 10);
+    EXPECT_EQ(Bytes(path), original);
+    ASSERT_TRUE(campaign::Save(row, false, LOOP_EDIT));
+    ASSERT_EQ(SaveSlotRead(path, *document), SaveSlotState::Ready);
+    EXPECT_EQ(document->progress, "{}");
+    EXPECT_EQ(Bytes(backup), original);
+}
+
+TEST_F(SaveSlotTest, FutureProgressAndBlockedBackupPreventReplacement) {
+    const auto path = SaveSlotPath(0);
+    auto json = nlohmann::json::parse(SaveJsonWrite(Document()));
+    json.erase("checksum");
+    json["pc"]["progression"]["version"] = 999;
+    WriteText(path, json.dump());
+    const auto original = Bytes(path);
+    EXPECT_EQ(SaveSlotRead(path, *document), SaveSlotState::WrongVersion);
+    EXPECT_EQ(SaveSlotWrite(path, Document(), true), FilesResult::kFailed);
+    EXPECT_EQ(Bytes(path), original);
+    WriteText(path, SaveJsonWrite(Document()));
+    const auto valid = Bytes(path);
+    WriteText(root / "before-progress-v1", "blocked");
+    EXPECT_EQ(SaveSlotWrite(path, Document(), true), FilesResult::kFailed);
+    EXPECT_EQ(Bytes(path), valid);
+}
+
+TEST_F(SaveSlotTest, StatisticsAreOptInAndOutsideCampaignFiles) {
+    dc2::events::Publish({.kind = dc2::events::Kind::Fp, .amount = 6});
+    EXPECT_FALSE(fs::exists(root / "gameplay-stats"));
+    ASSERT_TRUE(gameplay_stats::Begin(root));
+    dc2::events::Publish({.kind = dc2::events::Kind::FloorEnter, .companion = 9, .stage = 1, .floor = 4});
+    dc2::events::Publish({.kind = dc2::events::Kind::WeaponAbs, .amount = 42, .item = 6});
+    dc2::events::Publish({.kind = dc2::events::Kind::FloorExit});
+    dc2::events::Publish({.kind = dc2::events::Kind::FloorExit});
+    gameplay_stats::End();
+    const auto file = fs::directory_iterator(root / "gameplay-stats")->path();
+    std::ifstream input(file);
+    std::string log((std::istreambuf_iterator<char>(input)), {});
+    EXPECT_NE(log.find(",1,4,weapon_abs,42,6,"), std::string::npos);
+    EXPECT_NE(log.find(",1,4,floor_exit,"), std::string::npos);
+    EXPECT_EQ(log.find(",floor_exit,"), log.rfind(",floor_exit,"));
+    EXPECT_EQ(log.find(",weapon_abs,"), log.rfind(",weapon_abs,"));
+    EXPECT_TRUE(SaveSlotScan().saves.empty());
+}
+
 TEST_F(SaveSlotTest, OverwriteRequiresYesAndRetainsConfirmationInputDelay) {
     Write(SaveSlotPath(0));
     manager.GetAllSaveFileInfo();
@@ -1003,7 +1275,7 @@ TEST_F(SaveSlotTest, OverwriteRequiresYesAndRetainsConfirmationInputDelay) {
     rig.Idle();
     rig.Press(PAD_CROSS);
     EXPECT_EQ(rig.menu.phase, SAVE_LIST_PHASE_SAVING);
-    EXPECT_EQ(manager.GetFuncNo(), MC_FUNC_SAVE);
+    EXPECT_EQ(manager.GetFuncNo(), MC_FUNC_IDLE);
     EXPECT_FALSE(SaveSlotNew);
 }
 
@@ -1198,8 +1470,8 @@ TEST_F(SaveSlotTest, NoFishAndOperationFailuresUseRetailNotices) {
         rig.Idle();
         rig.menu.phase = writing ? SAVE_LIST_PHASE_SAVING : SAVE_LIST_PHASE_LOADING;
         manager.save_buffer = nullptr;
-        manager.file_no = 99;
-        manager.SetFuncNo(writing ? MC_FUNC_SAVE : MC_FUNC_LOAD);
+        rig.menu.select = 99;
+        rig.menu.save_kind = SAVE_FILE_OVERWRITE;
         rig.menu.KeyStep();
         EXPECT_EQ(rig.menu.phase, SAVE_LIST_PHASE_NOTICE);
         EXPECT_EQ(rig.message.mes_no, writing ? 0xBC1 : 0xBC6);
@@ -1309,7 +1581,7 @@ TEST_F(SaveSlotTest, FirstFreeIsACatalogSnapshotRefreshedByScans) {
     EXPECT_EQ(SaveSlotFirstFree(SaveSlotScan()), 0);
 }
 
-TEST_F(SaveSlotTest, LocalizedSavePromptsContainRetailText) {
+TEST_F(SaveSlotTest, LocalizedSavePromptsUseNativeDocumentSize) {
     const char *data = std::getenv("DC2_DATA");
     if (!data) {
         GTEST_SKIP() << "DC2_DATA supplies localized menu folders and the font table";
@@ -1336,13 +1608,14 @@ TEST_F(SaveSlotTest, LocalizedSavePromptsContainRetailText) {
             rig.Press(PAD_CROSS);
             rig.message.StepMsg();
             const auto  text = MessageText(rig.message);
-            const char *expected = nullptr;
+            std::string expected;
+            const auto size = std::to_string(campaign::SizeKiB(NowProgramLoopNo));
             if (language == LANG_ENGLISH) {
                 expected = finny ? "File 8 has data for 5 fish.\nLoad fish data from file 8?"
-                                 : "At least 415KB is necessary\nfor a new file.\nOK to save?";
+                                 : "At least " + size + "KB is necessary\nfor a new file.\nOK to save?";
             } else {
                 expected = finny ? "El archivo 8 tiene datos de 5 peces.\nCargar los datos de peces del archivo 8?"
-                                 : "Necesitas al menos 415 KB \npara guardar datos.\nGuardar?";
+                                 : "Necesitas al menos " + size + " KB \npara guardar datos.\nGuardar?";
             }
             EXPECT_EQ(text, expected);
         }
@@ -1787,4 +2060,23 @@ TEST_F(SaveSlotTest, FailedSaveAdoptionKeepsPlayTimeFraction) {
     PlayTimeReset();
     PortPlayTimeCountFlag = old_flag;
     ClockSetTickRate(old_rate);
+}
+
+TEST_F(SaveSlotTest, CampaignReplacementRetiresSameFloorSnapshotOnlyOnSuccess) {
+    live->save_dungeon.stage_id = 3;
+    live->save_dungeon.floor_id[3] = 7;
+    SaveSlotRecordFloorEntry();
+    ASSERT_TRUE(SaveSlotHasFloorEntry());
+    ASSERT_TRUE(SaveSlotWriteAutosave(LOOP_DUNGEON));
+    manager.GetAllSaveFileInfo();
+    campaign::Destination destination{};
+    EXPECT_FALSE(campaign::Load(-1, destination));
+    EXPECT_TRUE(SaveSlotHasFloorEntry());
+    ASSERT_TRUE(campaign::Load(0, destination));
+    EXPECT_EQ(destination.floor, 7);
+    EXPECT_FALSE(SaveSlotHasFloorEntry());
+    SaveSlotRecordFloorEntry();
+    ASSERT_TRUE(SaveSlotHasFloorEntry());
+    campaign::ResetProgress();
+    EXPECT_FALSE(SaveSlotHasFloorEntry());
 }

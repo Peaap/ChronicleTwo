@@ -539,66 +539,6 @@ local function interact_with_door(door_index: s32)
 	event.set_dungeon_pause_flags(1, 0)
 end
 
---- Plays the key-turning unlock sequence on the triggered door while the follow camera swings to face it.
-local function unlock_door_with_key()
-	local door_parts: s32 = 0
-	local sound_bank: s32 = 0
-	local door_x: f32 = 0
-	local door_y: f32 = 0
-	local door_z: f32 = 0
-	local camera_target_x: f32 = 0
-	local camera_target_y: f32 = 0
-	local camera_target_z: f32 = 0
-	local camera_angle: f32 = 0
-	local frame: s32 = 0
-	door_parts = event.get_triggered_event_data_2(9) or door_parts
-	sound_bank = event.load_sound_effect_file_3(8, "snd2/sp/sp_038.sound.json") or sound_bank
-	event.attach_object_handle_to_map_part_2(0, door_parts)
-	do
-		local out1, out2, out3 = event.get_object_handle_position(0)
-		door_x = out1 or door_x
-		door_y = out2 or door_y
-		door_z = out3 or door_z
-	end
-	event.open_minimap_door(door_x, door_y, door_z)
-	event.call_command(1035, 8, camera_target_x, camera_target_y, camera_target_z, camera_angle) -- retail: the handler rejects 5 arguments
-	camera_angle = vm.bits_float(event.get_triggered_event_data_2(11)) or camera_angle
-	camera_angle = vm.f32(camera_angle - vm.f32(3.1415927))
-	camera_angle = event.wrap_angle(camera_angle) or camera_angle
-	event.play_sound_effect(sound_bank, 0)
-	event.set_map_piece_character_motion(door_parts, "d06d00_2-m", "キー付く")
-	frame = 0
-	while frame < 30 do
-		event.set_follow_camera_target(camera_target_x, camera_target_y + 40.0, camera_target_z)
-		event.set_camera_control_range(18.0, 10.0, 200.0, 220.0)
-		event.swing_camera_control_to_angle(camera_angle)
-		event.move_camera_control_with_pad(0)
-		event.step_camera_control()
-		frame = frame + vm.step_fraction()
-		vm.wait(1, true)
-	end
-	event.play_sound_effect(sound_bank, 1)
-	event.set_map_piece_character_motion(door_parts, "d06d00_2-m", "キー回転")
-	wait.for_frame_count(44)
-	event.set_map_piece_character_motion(door_parts, "d06d00_2-m", "キー止まる")
-	wait.for_frame_count(10)
-	event.attach_object_handle_to_map_part_3(0, door_parts, "d06d00_4-m")
-	event.set_object_handle_visible(0, 1)
-	event.attach_object_handle_to_map_part_3(0, door_parts, "d06d00_3-m")
-	event.set_object_handle_visible(0, 0)
-	wait.for_frame_count(10)
-	event.set_map_piece_character_motion(door_parts, "d06d00_2-m", "全回転")
-	wait.for_frame_count(60)
-	event.set_map_piece_character_motion(door_parts, "d06d00_2-m", "全停止")
-	event.attach_object_handle_to_map_part_3(0, door_parts, "d06da00_2-a")
-	event.set_object_handle_visible(0, 0)
-	event.attach_object_handle_to_map_part_3(0, door_parts, "d06dv00_1-c")
-	event.set_object_handle_visible(0, 0)
-	event.set_function_point_enabled(door_parts, "key1", 0)
-	event.set_camera_control_range(18.0, 10.0, 100.0, 160.0)
-	event.reset_follow_camera(0)
-end
-
 --- Plays the victory sequence for the finished floor, announces rewards and offers the Sphida courses.
 local function clear_floor()
 	local playable_character: s32 = 0
@@ -1102,7 +1042,7 @@ function script.unlock_door_with_key()
 		event.open_message_window_2(0, "ドニー「よっと！」")
 		message.show_and_wait(0, -1, 5, 0, 0)
 		event.show_dungeon_status_bar(0, 0.16666667)
-		unlock_door_with_key()
+		moon_flower_palace.unlock_door_with_key()
 		event.show_dungeon_status_bar(1, 0.16666667)
 		wait.for_frame_count(6)
 		event.set_dungeon_pause_flags(1, 0)
@@ -1128,7 +1068,7 @@ function script.unlock_door_with_key()
 		vm.wait(7)
 		item = vmhost.used_item() or item
 		if item == 349 then
-			unlock_door_with_key()
+			moon_flower_palace.unlock_door_with_key()
 		elseif item <= 0 then
 		else
 			character.shake_head()
@@ -2012,7 +1952,8 @@ function script.sphida_shot()
 			event.play_sound_effect(sound_effect, 1)
 		end
 	end
-	if level == 4 then
+	local guided = event.guaranteed_sphida_shot()
+	if level == 4 and not guided then
 		wait.for_frame_count(50)
 		minigame.consume_sphida_shot(sound_effect)
 		event.set_sphida_ball_position(tee_x, tee_y, tee_z)
@@ -2077,7 +2018,12 @@ function script.sphida_shot()
 	local flight_step = vm.step_fraction()
 	local water_effect_cooldown = 0.0
 	local flight_camera_speed = minigame.sphida_camera_speed(8.0, flight_step)
-	while true do
+	if guided then
+		minigame.guide_sphida_ball(ball_x, ball_y, ball_z, pin_x, pin_y, pin_z)
+		ball_x, ball_y, ball_z = pin_x, pin_y, pin_z
+		hit_pin = 1
+	end
+	while not guided do
 		water_effect_cooldown = math.max(0.0, water_effect_cooldown - flight_step)
 		if ball_y >= 180.0 then
 			velocity_x = vm.f32(velocity_x * (vm.f32(0.999) ^ flight_step))

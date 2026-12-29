@@ -67,7 +67,9 @@ struct AutosaveSpawn {
 /**
  * A whole save: the retail image, the towns' layouts kept beside it, and the PC's own data.
  */
+inline constexpr int kProgressVersion = 1;
 struct SaveDocument {
+    std::string progress = "{}"; // Opaque PC progression object, retained across presets.
     SAVEDATA_FORMAT              image{}; /**< Header and save data; the edit data's layout arrays are unused. */
     TownLayouts                  towns;   /**< Layout of each town's Georama, by edit data number. */
     std::optional<AutosaveSpawn> spawn;   /**< Player spot of a town autosave. */
@@ -104,7 +106,7 @@ SaveJsonError SaveJsonRead(std::string_view text, SaveDocument &document);
 /**
  * Reads only what the save list shows: the header and the play time and progress.
  */
-SaveJsonError SaveJsonReadHeader(std::string_view text, SAVEDATA_INFO &info);
+SaveJsonError SaveJsonReadHeader(std::string_view text, SAVEDATA_INFO &info, bool *plus = nullptr);
 
 /**
  * The live layout of the town whose save record is given, created empty when it has none.

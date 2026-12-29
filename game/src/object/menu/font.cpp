@@ -91,8 +91,12 @@ int GetGaijiH(int code) {
     return 0;
 }
 
+// English atlas slots overlap European accents. Use a distinct semantic
+// code for sharp text and fall back to plain e with the bitmap atlas.
+static constexpr int kEnglishEGrave = 0x7000;
+static constexpr int kEnglishEAcute = 0x7001;
 RECT GetRectFontTex(int font_no, int *tex_no) {
-    int font = font_no;
+    int font = (font_no == kEnglishEGrave || font_no == kEnglishEAcute) ? GetHalfFontNo('e') : font_no;
 
     if (font_no >= 0xFDE0 && font_no < 0xFDF8) {
         if ((LanguageCode == 2 || LanguageCode == 3 || LanguageCode == 4) || LanguageCode == 5) {
@@ -202,6 +206,7 @@ int CFont::CheckKanjiFont(int font_no) {
 }
 
 int CFont::CheckHalfFont(int font_no) {
+    if (font_no == kEnglishEGrave || font_no == kEnglishEAcute) return 1;
     if (font_no == 0xFF02) {
         return 1;
     }
@@ -397,6 +402,8 @@ u16 GetAlphabeticalFontNo_uc(u8 ch) {
 }
 
 u16 dc2::font::AlphabeticalCode(std::string_view text) {
+    if (LanguageCode == LANG_ENGLISH && text.starts_with("[UNI00e8]")) return kEnglishEGrave;
+    if (LanguageCode == LANG_ENGLISH && text.starts_with("[UNI00e9]")) return kEnglishEAcute;
     if (LanguageCode == LANG_ENGLISH || text.size() < 9 || !text.starts_with("[UNI0")) {
         return 0;
     }
@@ -956,6 +963,8 @@ char32_t Character(int language, int font_no, std::span<const std::uint8_t> tabl
     if (language < LANG_JAPANESE || language > LANG_SPANISH || font_no < 0) {
         return 0;
     }
+    if (language == LANG_ENGLISH && font_no == kEnglishEGrave) return 0xE8;
+    if (language == LANG_ENGLISH && font_no == kEnglishEAcute) return 0xE9;
     if (language >= LANG_FRENCH && font_no >= FONT_NO_ALPHABETICAL_TOP) {
         if (font_no >= FONT_NO_FONT_GAIJI_END) {
             return 0;

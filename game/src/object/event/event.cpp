@@ -63,6 +63,7 @@ constexpr int kDoorSoundFrame = 25;
 constexpr int kDoorFadeFrame = 30;
 constexpr int kDoorFinishedFrame = 61;
 float door_elapsed = -1.0f;
+bool submode_midpoint = false;
 
 // A coroutine can be waiting for part of an authored frame. A press or release
 // it did not read can still be observed on the next simulation field.
@@ -155,6 +156,7 @@ void InitEvent(CScene *scene) {
 int RunEvent(int event_no, CScene *scene) {
     EventScene = scene;
     door_elapsed = -1.0f;
+    submode_midpoint = false;
     const auto generation = ++event_script_generation;
     if (replay_timing::TracesEventCamera() && replay_timing::Elapsed() >= 0) {
         std::fprintf(stderr, "timing cue %d event %d\n", replay_timing::Elapsed(), event_no);
@@ -381,6 +383,12 @@ static int StepEventTimeline(bool authored_tick) {
             AdvanceEventDoor();
             break;
         case EVENT_COMMAND_SUB_MODE:
+            // A script requests a menu on one update and hands off on the
+            // next authored boundary. Continue live scene tracks in between.
+            if (submode_midpoint) {
+                submode_midpoint = false;
+                break;
+            }
             EdEventInfo.command_mode = EVENT_COMMAND_RUN;
             EdEventInfo.request = EVENT_REQUEST_NONE;
             SetCamWorldCoord(EventScene->GetCamera(EventScene->active_camera));
@@ -392,6 +400,8 @@ static int StepEventTimeline(bool authored_tick) {
             if (!luau_runtime::ResumeOnField(&EventScript, native60::StepFraction(), authored_tick) && authored_tick) {
                 EventScript.resume();
             }
+            submode_midpoint = EdEventInfo.command_mode == EVENT_COMMAND_SUB_MODE &&
+                               native60::StepFraction() == 0.5f;
             break;
     }
 
@@ -497,16 +507,16 @@ static int StepEventTimeline(bool authored_tick) {
 }
 
 static void TraceReplayCamera(int result) {
-    if (!replay_timing::TracesEventCamera()) return;
+    if (!replay_timing::TracesEventCamera() && !replay_timing::TracesScripts()) return;
     auto *camera = GetActiveCamera();
     if (camera == nullptr) return;
     float eye[4]{}, target[4]{};
     camera->GetPos(eye);
     camera->GetRef(target);
     std::fprintf(stderr, "timing camera %d %llu %d %.6f %.6f %.6f %.6f %.6f %.6f\n",
-                 replay_timing::Elapsed(), static_cast<unsigned long long>(event_script_generation), result,
+                 replay_timing::TraceField(), static_cast<unsigned long long>(event_script_generation), result,
                  eye[0], eye[1], eye[2], target[0], target[1], target[2]);
-    std::fprintf(stderr, "timing projection %d %.6f\n", replay_timing::Elapsed(), mgGetProjection());
+    std::fprintf(stderr, "timing projection %d %.6f\n", replay_timing::TraceField(), mgGetProjection());
 }
 
 int EventButtonsDown(int mask) {

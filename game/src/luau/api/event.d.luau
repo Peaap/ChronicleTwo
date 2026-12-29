@@ -2249,6 +2249,14 @@ declare event: {
 	--- Forces the tour boot on the save data day.
 	force_start_fishing_tournament: () -> (),
 	force_start_fishing_tournament_0: () -> (),
+	record_sphida_result: (result: s32) -> (),
+	expedition: (op: string, id: s32, job: s32) -> string,
+	finny_crystal_count: () -> s32,
+	retry_sphida: () -> boolean,
+	can_revisit_sphida: () -> boolean,
+	begin_sphida_revisit: () -> boolean,
+	guaranteed_sphida_shot: () -> boolean,
+	sphida_best: (stage: s32, floor: s32, won: boolean) -> (s32, s32),
 	--- Assigns semantic text to an event sprite. The texture rectangle supplies its bitmap fallback.
 	set_event_sprite_label: (sprite: s32, label: string, value: s32?) -> (),
 	--- Calls a command number that this kind does not register, or an arity the catalog does not list; it returns nothing.

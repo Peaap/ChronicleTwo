@@ -1,3 +1,5 @@
+#include "dungeon_lab.hpp"
+#include "platform/party_affinity.hpp"
 #include "platform/event_clock.hpp"
 #include "common.h"
 #include "mw_runtime.h"
@@ -3054,7 +3056,7 @@ int _SET_DEAD_START(dc2::script::RunArguments args, int argc) {
     money_rate = 1.0f;
     battle = GetBattleCharaInfo();
 
-    if (battle->GetNowNPC() == 17) {
+    if (party::HasPassive(battle->GetNowNPC(), 17)) {
         money_rate += 0.3f;
     }
 
@@ -3156,7 +3158,7 @@ int _SET_DEAD_START(dc2::script::RunArguments args, int argc) {
         drop_second = 1;
     }
 
-    if (battle->GetNowNPC() == 2) {
+    if (party::HasPassive(battle->GetNowNPC(), 2)) {
         drop_second = 1;
     }
 
@@ -3841,7 +3843,7 @@ int _LOAD_EFFECT_SCRIPT(dc2::script::RunArguments stack, int argc) {
     mgCMemory *memory = {};
     FxScriptMan->level = 3;
     level = -1;
-    memory = nowScene->GetStack(3);
+    memory = dungeon_lab::active ? dungeon_lab::MonsterEffectMemory() : nowScene->GetStack(3);
 
     switch (stack.At().type) {
         case RS_INT: {

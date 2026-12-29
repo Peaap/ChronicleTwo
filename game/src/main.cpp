@@ -1,4 +1,9 @@
+#include "dungeon_lab_record.hpp"
 #include "platform/native_60.hpp"
+#include "platform/gameplay_balance.hpp"
+#include "platform/discord_presence.hpp"
+#include "platform/gameplay_stats.hpp"
+#include "platform/texture_report.hpp"
 #include "platform/replay_timing.hpp"
 #include <SDL3/SDL_platform.h>
 
@@ -444,6 +449,16 @@ void RelaunchIfRequested() {
 
 // A closed window ends the process here: the game has no stop request to ask its loop to return.
 void PumpHost() {
+    if (dungeon_lab::tape::finished) {
+        if (dungeon_lab::tape::failed) std::exit(2);
+        // A crash can lose up to 59 unflushed samples. For diagnostics only,
+        // let play continue briefly past EOF with the last pad state.
+        static int tail = [] {
+            const char *mode = std::getenv("DC2_LAB_REPLAY_TAIL");
+            return mode && std::string_view(mode) == "1" ? 180 : 0;
+        }();
+        if (tail-- <= 0) std::exit(0);
+    }
     if (desktop_ui::RestartRequested()) {
         CT_LOG_FILE_INFO("main: restarting after graphics settings change");
         std::exit(kExitOk);
@@ -452,6 +467,7 @@ void PumpHost() {
         std::exit(kExitOk);
     }
     DisplayPump();
+    InputUpdateGameplayBindings();
     InputPoll();
     const int input_step = g_options.input_fields ? replay_timing::Elapsed() : mgPortFrameCount();
     if (input_step >= 0) {
@@ -569,6 +585,7 @@ int Run(int argc, const char **argv) {
         }
     }
     ConfigLoad();
+    balance::Load(PathsSaveRoot().parent_path());
     startup_dlss = ResolveDlssMode(ConfigGet().dlss);
 #ifndef KZ_PORT_RASTER_ONLY
     startup_ray_shadows = ConfigGet().ray_traced_shadows;
@@ -584,10 +601,13 @@ int Run(int argc, const char **argv) {
         CrashTestArm(*crash_test, CrashTestWhen::Early);
     }
     FirstRunRequireData(PathsDataRoot(), options.headless);
+    datapacks::BeginTextureReport(PathsSaveRoot());
     InitCDFile();
+#ifndef CT_KEEP_WINDOW_ICON
     if (!options.headless) {
         GameSetDataIcon();
     }
+#endif
     const HostSettings &settings = SettingsGet();
     const bool          offscreen = options.offscreen || (options.headless && !gfx::HeadlessSurfaceAvailable());
 
@@ -677,7 +697,17 @@ int Run(int argc, const char **argv) {
         CrashTestArm(*crash_test, CrashTestWhen::FirstFrame);
     }
     CT_PROFILE_THREAD("Game / host");
+    if (const auto *flag = std::getenv("DC2_GAMEPLAY_STATS"); flag && std::string_view(flag) == "1") {
+        if (!gameplay_stats::Begin(PathsSaveRoot()))
+            std::fprintf(stderr, "gameplay stats: cannot open local session log\n");
+        else
+            std::atexit(gameplay_stats::End); // Frame-limited replays exit inside Present.
+    }
+    if (!options.headless && options.input.empty() && !options.frames)
+        discord_presence::Start(PathsSaveRoot().parent_path());
     MainLoop();
+    discord_presence::Stop();
+    gameplay_stats::End();
 
     ClockRemovePumpHook(PumpHost);
     ConfigSetChangeHook(nullptr);

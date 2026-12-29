@@ -436,15 +436,17 @@ function script.loop()
 			end
 			if aim_button ~= 0 then
 				action.set_murderous(1, 3)
-				do
-					local out1, out2, out3 = action.get_object_position("item")
-					charge_x = out1 or charge_x
-					charge_y = out2 or charge_y
-					charge_z = out3 or charge_z
+				if not vmhost.instant_spells() then
+					do
+						local out1, out2, out3 = action.get_object_position("item")
+						charge_x = out1 or charge_x
+						charge_y = out2 or charge_y
+						charge_z = out3 or charge_z
+					end
+					charge_effect = action.create_effect_2("モニカ魔法－溜め") or charge_effect
+					action.set_effect_first_vector(charge_effect, charge_x, charge_y, charge_z)
+					action.set_effect_second_vector(charge_effect, 255, 128, 128)
 				end
-				charge_effect = action.create_effect_2("モニカ魔法－溜め") or charge_effect
-				action.set_effect_first_vector(charge_effect, charge_x, charge_y, charge_z)
-				action.set_effect_second_vector(charge_effect, 255, 128, 128)
 				prog = 800
 				action.set_program_value(prog)
 			end
@@ -467,7 +469,11 @@ function script.loop()
 			attack.monica_slash_downed_enemy()
 		end
 		if prog >= 800 and prog < 899 then
-			run_spell_charge()
+			if vmhost.instant_spells() then
+				attack.cast_instant_spell(prog)
+			else
+				run_spell_charge()
+			end
 		end
 		if prog >= 900 and prog < 999 then
 			run_guard_and_catch()
@@ -527,15 +533,17 @@ function script.loop()
 			if aim_button ~= 0 then
 				prog = 800
 				action.set_murderous(1, 3)
-				do
-					local out1, out2, out3 = action.get_object_position("item")
-					ready_x = out1 or ready_x
-					ready_y = out2 or ready_y
-					ready_z = out3 or ready_z
+				if not vmhost.instant_spells() then
+					do
+						local out1, out2, out3 = action.get_object_position("item")
+						ready_x = out1 or ready_x
+						ready_y = out2 or ready_y
+						ready_z = out3 or ready_z
+					end
+					charge_effect = action.create_effect_2("モニカ魔法－溜め") or charge_effect
+					action.set_effect_first_vector(charge_effect, ready_x, ready_y, ready_z)
+					action.set_effect_second_vector(charge_effect, 255, 128, 128)
 				end
-				charge_effect = action.create_effect_2("モニカ魔法－溜め") or charge_effect
-				action.set_effect_first_vector(charge_effect, ready_x, ready_y, ready_z)
-				action.set_effect_second_vector(charge_effect, 255, 128, 128)
 			end
 			action.set_program_value(prog)
 		end

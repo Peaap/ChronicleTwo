@@ -1189,9 +1189,9 @@ public:
     mgCTexture *icon_effect_tex;       /**< Texture of the item icon effects. */
     mgCTexture *effect_tex;            /**< Texture of the menu effects. */
     mgCTexture *item_icon_tex[4][2];   /**< Item icon textures: original, normal, grey and sepia, for each icon texture. */
-    float       fish_jump_wait[150];   /**< Frames until each item board fish next jumps. */
-    float       fish_jump_height[150]; /**< Height of the current jump of each item board fish. */
-    s8          fish_jump_count[150];  /**< Bounces left in the current jump of each item board fish. */
+    float       fish_jump_wait[BagSlots];   /**< Frames until each item board fish next jumps. */
+    float       fish_jump_height[BagSlots]; /**< Height of the current jump of each item board fish. */
+    s8          fish_jump_count[BagSlots];  /**< Bounces left in the current jump of each item board fish. */
 
     /**
      *
@@ -1219,37 +1219,6 @@ public:
      *
      */
     int MoveMainMenuIconsCore(int *icons, int select, int mode);
-
-    /**
-     *
-     * Gets the screen position of a cell of the item board, optionally kept
-     * inside the board.
-     *
-     * @mangled GetPosMenuItemBrdKoma__18CMenuPosDataManageFPiii
-     * @address 0x22E490
-     * @size 0x110
-     */
-    void GetPosMenuItemBrdKoma(int *position, int item_index, int clip);
-
-    /**
-     *
-     * Gets the screen position of the item icon in a cell of the item board.
-     *
-     * @mangled GetPosMenuItemOnItemBrd__18CMenuPosDataManageFPiii
-     * @address 0x22E5A0
-     * @size 0x40
-     */
-    void GetPosMenuItemOnItemBrd(int *out_pos, int no, int clip);
-
-    /**
-     *
-     * Gets the screen position of the effect over a cell of the item board.
-     *
-     * @mangled GetPosMenuItemBrdForEffect__18CMenuPosDataManageFPiii
-     * @address 0x22E5E0
-     * @size 0x40
-     */
-    void GetPosMenuItemBrdForEffect(int *out_pos, int no, int clip);
 
     /**
      *
@@ -2394,45 +2363,9 @@ void Func_MallocPartEffectInfo(MENUFORMPARTS_TYPE *part, mgCMemory *memory, int 
  */
 void Func_SetPartEffectInfo(MENU_PARTS_EFFECT_STRUCT1 *effect, unsigned int kind, short *values);
 
-/**
- *
- * Sets the number of lines of the item board and scrolls it to a line.
- *
- * @mangled MenuItemBrdSetInfo__Fiiii
- * @address 0x229020
- * @size 0x60
- */
-void MenuItemBrdSetInfo(int unused, int pos, int max_line, int view_line);
 
-/**
- *
- * Draws the frame and scroll bar of the item board.
- *
- * @mangled MenuItemBrdFrameDraw__FiiRiiiii
- * @address 0x229080
- * @size 0xAA0
- */
-void MenuItemBrdFrameDraw(int x, int y, int &tex_block, int a, int r, int g, int b);
 
-/**
- *
- * Draws the cells of the item board.
- *
- * @mangled MenuItemBrdDraw__FPf9mgRect_i_Riiiii
- * @address 0x229B20
- * @size 0x510
- */
-void MenuItemBrdDraw(float *pos, mgRect<int> clip_rect, int &tex_block, int a, int r, int g, int b);
 
-/**
- *
- * Draws the item icons on the item board.
- *
- * @mangled MenuItemModeItemDraw__FRi9mgRect_i_PfP18MENUFORMPARTS_TYPEP10mgCTexture9mgRect_i_i
- * @address 0x22A030
- * @size 0x810
- */
-void MenuItemModeItemDraw(int &tex_block, mgRect<int> clip_rect, float *pos, MENUFORMPARTS_TYPE *parts, mgCTexture *num_tex, mgRect<int> num_rect, int unused_arg);
 
 /**
  *
@@ -2474,25 +2407,7 @@ void MenuDrawParamStep();
  */
 int CheckItemUseVariable(CGameDataUsed *item, CItemUseTarget *target);
 
-/**
- *
- * Fills the item board parts from a list of items.
- *
- * @mangled Func_MenuItemBrdPrepare__FP18MENUFORMPARTS_TYPEP13CGameDataUsedP13CGameDataUsedi
- * @address 0x22DB20
- * @size 0xC0
- */
-void Func_MenuItemBrdPrepare(MENUFORMPARTS_TYPE *parts, CGameDataUsed *items, CGameDataUsed *used, int target_kind);
 
-/**
- *
- * Fills the item board parts from a list of items, in the second layout.
- *
- * @mangled Func_MenuItemBrdPrepare2__FP18MENUFORMPARTS_TYPEP13CGameDataUsedP13CGameDataUsed
- * @address 0x22DBE0
- * @size 0xE0
- */
-void Func_MenuItemBrdPrepare2(MENUFORMPARTS_TYPE *parts, CGameDataUsed *items, CGameDataUsed *used);
 
 /**
  *
@@ -2514,35 +2429,8 @@ int NowUseNeedItemCheck(CUserDataManager *manager);
  */
 void Func_MenuIconDrawPrepare(MENUFORMPARTS_TYPE *part, CGameDataUsed *item, int need_item);
 
-/**
- *
- * Sets the state bits of every item icon part of the item board.
- *
- * @mangled CheckItemBoardFunc_MenuIconDrawPrepare__FP16CUserDataManagerP18MENUFORMPARTS_TYPE
- * @address 0x22E210
- * @size 0xE0
- */
-void CheckItemBoardFunc_MenuIconDrawPrepare(CUserDataManager *manager, MENUFORMPARTS_TYPE *parts);
 
-/**
- *
- * Moves the item board scroll bar towards the current line.
- *
- * @mangled MenuItemBrdScrlBarStep__Fiii
- * @address 0x22E2F0
- * @size 0xA0
- */
-void MenuItemBrdScrlBarStep(int top_line, int height, int mode);
 
-/**
- *
- * Scrolls the item board towards a line.
- *
- * @mangled Func_MenuItemBrdPosStep__Fi
- * @address 0x22E390
- * @size 0x100
- */
-void Func_MenuItemBrdPosStep(int top_line);
 
 /**
  *
@@ -2553,16 +2441,6 @@ void Func_MenuItemBrdPosStep(int top_line);
  * @size 0x160
  */
 void Func_MenuItemIconSetEffectOne(MENUFORMPARTS_TYPE *part);
-
-/**
- *
- * Prepares the item icon parts of the item board and their effects.
- *
- * @mangled MenuItemBrdItemIconEffectMalloc__FP9mgCMemoryP18MENUFORMPARTS_TYPEi
- * @address 0x22E780
- * @size 0xD0
- */
-void MenuItemBrdItemIconEffectMalloc(mgCMemory *memory, MENUFORMPARTS_TYPE *parts, int count);
 
 /**
  *
@@ -2759,7 +2637,7 @@ void PrimQuad_i_(mgCDrawPrim *prim, mgRect_i_ rect, mgRect_i_ tex_rect);
  * Per-entry flags that limit what the item menus display.
  *
  */
-extern u8 menu_limmit_displayflag[0x9C];
+extern u8 menu_limmit_displayflag[BagSlots + 6];
 
 /**
  *
@@ -2773,7 +2651,7 @@ extern CMenuPosDataForm *MenuMesForm[9];
  * Items the item board shows.
  *
  */
-extern CGameDataUsed *MenuDrawItemInfo[150];
+extern CGameDataUsed *MenuDrawItemInfo[BagSlots + 6];
 
 /**
  *
@@ -2861,14 +2739,12 @@ extern int MenuCursorReverseFlag;
  * Way the item board scrolls, a MENU_ITEM_BRD_CALC.
  *
  */
-extern s8 MenuItemBrdCalcManner;
 
 /**
  *
  * Screen position of the item board's cells.
  *
  */
-extern float MenuItemBrdUnderBrdPosXY[2];
 
 /**
  *
@@ -2913,32 +2789,3 @@ extern mgRect<int> star_light;
  * Gives the texture rectangle of an item-board cell.
  *
  */
-extern mgRect<int> MenuItemBrdKomaRect;
-
-/**
- *
- * Gives the upper item-board scroll bar texture rectangle.
- *
- */
-extern mgRect<int> ItemBoardScrlBar1;
-
-/**
- *
- * Gives the middle item-board scroll bar texture rectangle.
- *
- */
-extern mgRect<int> ItemBoardScrlBar2;
-
-/**
- *
- * Gives the lower item-board scroll bar texture rectangle.
- *
- */
-extern mgRect<int> ItemBoardScrlBar3;
-
-/**
- *
- * Gives the item-board selection cursor texture rectangle.
- *
- */
-extern mgRect<int> ItemBoardCursor;

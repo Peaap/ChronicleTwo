@@ -140,7 +140,7 @@ function object.wait_until_done(sequence: s32)
 		if running == 0 then
 			break
 		else
-			vm.wait(1, true)
+			vm.wait_sequence_frame(1)
 		end
 	end
 end

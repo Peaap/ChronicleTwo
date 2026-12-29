@@ -11,12 +11,14 @@
 #include "menucls1.hpp"
 #include "menucommon.hpp"
 #include "menumain.hpp"
+#include "menudraw.hpp"
 #include "menuop.hpp"
 #include "mg_drawprim.hpp"
 #include "mg_math.hpp"
 #include "mg_memory.hpp"
 #include "mglib.hpp"
 #include "save_slots.hpp"
+#include "campaign_save.hpp"
 #include "sound.hpp"
 
 extern mgCMemory SaveMenuStack;
@@ -26,7 +28,8 @@ constexpr const char *kReadFailedNotice = "Could not read the save folder. Retur
 
 CSaveMenuClass *active_menu;
 int             input_wait;
-
+campaign::Destination destination{};
+int TileWidth() { return LanguageCode > 0 ? 0x1CA : 0x17E; }
 void Text(CDC2Mes *message, const char *text) {
     // CDC2Mes's string path rebuilds and resets the fade every StepMsg. Build
     // once through ClsMes, then let its -2 direct-message state keep animating.
@@ -71,12 +74,9 @@ void Notice(CSaveMenuClass &menu, int message) {
 void Close(CSaveMenuClass &menu) {
     menu.FadeOutMenu(40, 0);
     menu.CBaseMenuClass::mode = MENU_ASK_MODE_CLOSE;
-    SaveSlotNew = false;
 }
 
-void Load(CSaveMenuClass &menu, CMemoryCardManager &manager) {
-    manager.file_no = menu.select;
-    manager.SetFuncNo(MC_FUNC_LOAD);
+void Load(CSaveMenuClass &menu) {
     menu.phase = SAVE_LIST_PHASE_LOADING;
     MenuMesForm[2]->draw_flag = false;
     menu.cursor_form->draw_flag = false;
@@ -134,10 +134,7 @@ void CSaveMenuClass::SetDlInfoMsg(int /*unused*/, int /*unused*/) {
 }
 
 void CSaveMenuClass::EnvSetSave(int kind) {
-    auto *manager = SaveSlotManager();
-    SaveSlotNew = kind == SAVE_FILE_NEW;
-    manager->file_no = select;
-    manager->SetFuncNo(MC_FUNC_SAVE);
+    save_kind = kind;
     phase = SAVE_LIST_PHASE_SAVING;
     MenuMesForm[2]->draw_flag = false;
     cursor_form->draw_flag = false;
@@ -146,15 +143,15 @@ void CSaveMenuClass::EnvSetSave(int kind) {
 
 int CSaveMenuClass::KeyStep() {
     active_menu = this;
-    auto      *manager = SaveSlotManager();
     auto      *message = MenuDCMsg[2];
     const bool saving = mode == SAVE_MENU_MODE_SAVE;
     if (first_step) {
         first_step = false;
         slot = 0;
         step = SAVE_MENU_STEP_READY;
-        SaveSlotRefresh(*manager, !saving);
-        select = std::max(0, manager->GetUpdateFile());
+        const bool campaign_menu = saving || mode == SAVE_MENU_MODE_LOAD;
+        SaveSlots = campaign_menu ? SaveSlotMenuList() : SaveSlotScan(true);
+        select = std::max(saving ? 1 : 0, campaign::LatestRow(saving));
         top = std::max(0, select - 2);
         list_jump = true;
         chapter8_start = saving ? CheckStartChapter8(GetSaveData()) : 0;
@@ -177,7 +174,6 @@ int CSaveMenuClass::KeyStep() {
         }
     } else if (CBaseMenuClass::mode == MENU_ASK_MODE_CLOSE) {
         if (FadeCheckMenu()) {
-            manager->FinishForMC();
             if (saving) {
                 ResetMapInfo();
                 ReStartEnvSoundMenu();
@@ -237,6 +233,18 @@ int CSaveMenuClass::KeyStep() {
                 }
                 bool            is_new = SaveSlotIsNew(SaveSlots, select, saving);
                 const SaveSlot *entry = is_new ? nullptr : &SaveSlots.saves[select];
+                if (entry && entry->autosave && saving) {
+                    Notice(*this, "Autosave is automatic. Choose a manual slot.");
+                    break;
+                }
+                if (entry && entry->autosave && entry->path.empty()) {
+                    Notice(*this, "No autosave yet.");
+                    break;
+                }
+                if (saving && !is_new && campaign::SourceProtected(select)) {
+                    Notice(*this, "Original campaign protected. Choose another slot.");
+                    break;
+                }
                 if (!saving && entry->state != SaveSlotState::Ready) {
                     Notice(*this, SaveSlotStatus(entry->state));
                     break;
@@ -249,7 +257,7 @@ int CSaveMenuClass::KeyStep() {
                 }
                 // The autosave has no file number for the confirmation to name.
                 if (!saving && entry->autosave) {
-                    Load(*this, *manager);
+                    Load(*this);
                     MenuSePlay(SYSTEM_SE_DECIDE);
                     break;
                 }
@@ -260,7 +268,7 @@ int CSaveMenuClass::KeyStep() {
                     save_kind = is_new ? SAVE_FILE_NEW : SAVE_FILE_OVERWRITE;
                     if (is_new) {
                         // No occupied entry can reach this prompt.
-                        message->SetMsgVolumeNoOne(manager->GetSaveDataSize(MC_SIZE_SAVE_TOTAL) / 1024 + 4);
+                        message->SetMsgVolumeNoOne(campaign::SizeKiB(NowProgramLoopNo));
                         message->MakeMsg(0xBC3);
                     } else {
                         message->SetMsgVolumeNoOne(entry->number + 1);
@@ -301,7 +309,7 @@ int CSaveMenuClass::KeyStep() {
                     if (phase == SAVE_LIST_PHASE_CONFIRM_SAVE) {
                         EnvSetSave(save_kind);
                     } else {
-                        Load(*this, *manager);
+                        Load(*this);
                     }
                     MenuSePlay(SYSTEM_SE_DECIDE);
                 }
@@ -310,10 +318,10 @@ int CSaveMenuClass::KeyStep() {
             case SAVE_LIST_PHASE_SAVING:
             case SAVE_LIST_PHASE_LOADING: {
                 bool writing = phase == SAVE_LIST_PHASE_SAVING;
-                if (!manager->Step()) {
-                    break;
-                }
-                if (manager->error.code != MC_ERROR_NONE) {
+                int row = select;
+                const bool ok = writing ? campaign::Save(row, save_kind == SAVE_FILE_NEW, NowProgramLoopNo, true)
+                                        : campaign::Load(row, destination);
+                if (!ok) {
                     Notice(*this, writing ? 0xBC1 : 0xBC6);
                     break;
                 }
@@ -326,7 +334,7 @@ int CSaveMenuClass::KeyStep() {
                 if (writing) {
                     ++save_count;
                     ++TreeMapSaveNum;
-                    select = manager->file_no;
+                    select = row;
                 }
                 input_wait = 4;
                 MenuSePlay(SYSTEM_SE_COMPLETE);
@@ -341,11 +349,11 @@ int CSaveMenuClass::KeyStep() {
             case SAVE_LIST_PHASE_LOAD_DONE:
                 if (pushed && !input_wait) {
                     MenuArg.end_code = MENU_END_LOAD;
-                    MenuArg.result[0] = manager->load_program_loop_no;
-                    MenuArg.result[1] = manager->load_map_no;
-                    MenuArg.result[2] = manager->load_dungeon_no;
-                    MenuArg.result[3] = manager->load_floor_id;
-                    MenuArg.result[4] = manager->load_dng_tree_flag;
+                    MenuArg.result[0] = destination.loop;
+                    MenuArg.result[1] = destination.map;
+                    MenuArg.result[2] = destination.dungeon;
+                    MenuArg.result[3] = destination.floor;
+                    MenuArg.result[4] = destination.tree;
                     Close(*this);
                 }
                 break;
@@ -379,7 +387,7 @@ void SaveFileListDraw(int &tex_block, float *pos, int alpha) {
     int         first = std::max(0, menu.top - 1);
     int         last = std::min(count, menu.top + 4);
     mgRect<int> panel;
-    panel.Set(0, 0x42, LanguageCode > 0 ? 0x1CA : 0x17E, 0x4A);
+    panel.Set(0, 0x42, TileWidth(), 0x4A);
     const auto files = dc2::ui::MenuOffset("save", "files");
     mgRect<int> clip(0, 162 + files.y, mgScreenWidth - 1, 402 + files.y);
     MenuClipRectCheck(clip);
@@ -417,6 +425,15 @@ void SaveFileListDraw(int &tex_block, float *pos, int alpha) {
         row_message.MsgPreset(MENU_SCRIPT_MES_NO_WIN);
         const bool  is_new = SaveSlotIsNew(SaveSlots, row, menu.mode == SAVE_MENU_MODE_SAVE);
         const auto *slot = is_new ? nullptr : &SaveSlots.saves[row];
+        if (slot && slot->autosave) {
+            font.SetColor(255, 216, 115, alpha);
+            font.DrawDirect(const_cast<char *>("Autosave"), x, y + 12);
+            font.SetColor(128, 128, 128, alpha);
+            if (slot->path.empty()) {
+                font.DrawDirect(const_cast<char *>("Empty"), x, y + 40);
+                continue;
+            }
+        }
         row_message.SetMsgVolumeNoOne(is_new ? SaveSlotFirstFree(SaveSlots) + 1 : slot->number + 1);
         row_message.MakeMsg(0xC27);
         row_message.line_pos[0][0] = x;
@@ -431,9 +448,6 @@ void SaveFileListDraw(int &tex_block, float *pos, int alpha) {
             row_message.DrawMsg();
             if (slot) {
                 font.DrawDirect(const_cast<char *>(SaveSlotStatus(slot->state)), x, y + 38);
-                if (slot->autosave) {
-                    font.DrawDirect(const_cast<char *>("Autosave"), x, y + 12);
-                }
             }
             continue;
         }
@@ -453,6 +467,7 @@ void SaveFileListDraw(int &tex_block, float *pos, int alpha) {
             map = 11;
         }
         char *title = map >= 0 && map < 256 ? GetMapTitle(map) : nullptr;
+        if (slot->new_game_plus && info.play_time == 0) title = const_cast<char *>("Prologue");
         char *titles[1] = {title};
         row_message.SetMsgItemNo(titles, 1);
         int chapter = info.progress == 100 ? 11 : info.progress >= 4 ? info.progress - 2
@@ -475,11 +490,21 @@ void SaveFileListDraw(int &tex_block, float *pos, int alpha) {
         row_message.SetMsgAlpha(alpha);
         row_message.StepMsg();
         row_message.DrawMsg();
+        if (slot->new_game_plus) {
+            SetMenuScissor(clip);
+            constexpr int w = 49, h = 24;
+            const int bx = int(pos[0]) + TileWidth() - w - 10;
+            const int by = y + (0x4A - h) / 2;
+            DrawMenuFillBox(bx, by, w, h, alpha, 50, 26, 8);
+            DrawMenuFillBox(bx + 1, by + 1, w - 2, h - 2, alpha, 228, 170, 70);
+            DrawMenuFillBox(bx + 3, by + 3, w - 6, h - 6, alpha, 65, 37, 19);
+            CMenuFont badge;
+            badge.SetClearance(15, 16);
+            badge.SetColor(255, 216, 115, alpha);
+            badge.DrawDirect(const_cast<char *>("NG+"), bx + 10, by + 1);
+        }
         if (slot->second_card) {
             font.DrawDirect(const_cast<char *>("(import 2)"), x + 290, y + 40);
-        }
-        if (slot->autosave) {
-            font.DrawDirect(const_cast<char *>("Autosave"), x, y + 12);
         }
     }
     ResetMenuScissor();

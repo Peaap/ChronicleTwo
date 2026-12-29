@@ -1,4 +1,6 @@
 #pragma once
+#include <vector>
+#include <unordered_map>
 
 #include "common.h"
 
@@ -87,8 +89,6 @@ enum QUEST_VIEW_MODE {
  *
  */
 enum {
-    SHOP_ITEM_MAX = 0x40,          /**< Goods one shop can offer. */
-    SHOP_PRICE_MAX = 0x200,        /**< Item numbers the price list covers. */
     SHOP_LIST_LINE = 6,            /**< Lines of goods the shop list shows at once. */
     QUEST_VIEW_PHOTO_MAX = 0x1E,   /**< Photo album slots the quest viewer reads. */
     QUEST_VIEW_SCOOP_COUNT = 0x35, /**< Number of selectable photo scoops. */
@@ -129,10 +129,10 @@ public:
     s16             shop_id{}; /**< Number of the shop, whose entry is read from the shop script. */
     u8              unk_2[0x2]{};
     s32             item_num{};                /**< Number of goods on offer. */
-    s32             item_no[SHOP_ITEM_MAX]{};  /**< Item number of each of the goods. */
-    s32             have_num[SHOP_ITEM_MAX]{}; /**< Number of each of the goods the player already holds. */
+    std::vector<s32> item_no;  /**< Item number of each of the goods. */
+    std::vector<s32> have_num; /**< Number of each of the goods the player already holds. */
     s32             once_item_chosen{};        /**< Set once item 0x1A7, sold one per visit, has been chosen; removes it from the goods. */
-    SHOP_PRICE_INFO price[SHOP_PRICE_MAX]{};   /**< Buying and selling price of each item, by item number. */
+    std::unordered_map<int, SHOP_PRICE_INFO> price;   /**< Buying and selling price of each item, by item number. */
 
     /**
      *
@@ -140,6 +140,10 @@ public:
      *
      */
     CShop() = default;
+    SHOP_PRICE_INFO PriceFor(int id) const {
+        const auto found = price.find(id);
+        return found == price.end() ? SHOP_PRICE_INFO{} : found->second;
+    }
 
     /**
      *
@@ -147,7 +151,7 @@ public:
      *
      */
     int GetItemNo(int no) {
-        if (no < 0 || item_num <= no) {
+        if (no < 0 || item_num <= no || static_cast<size_t>(no) >= item_no.size()) {
             return 0;
         }
 
@@ -160,7 +164,7 @@ public:
      *
      */
     int GetHaveNum(int no) {
-        if (no < 0 || item_num <= no) {
+        if (no < 0 || item_num <= no || static_cast<size_t>(no) >= have_num.size()) {
             return 0;
         }
 
@@ -232,7 +236,7 @@ public:
     void AnalyzeShopList(char *script, int length);
 };
 
-STATIC_ASSERT(sizeof(CShop) == 0x120C);
+
 
 /**
  *
