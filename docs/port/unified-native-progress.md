@@ -102,7 +102,7 @@ Physical controller, hotplug and visual quality — NEEDS MANUAL CHECK.
 | 1. Reusable selection | Two distinct requests reach the right campaign | DONE at campaign load. WSL2 build_windows_native.ps1 -Tests completed in 18.10 s after correcting the fixture writer's create-only setup. All 16 focused tests passed in 289 ms. See ../windows-native-build/R2-1b.log and R2-tests-1b.log. |
 | 2. Mode outcomes and host shutdown | Quitting from Home and closing during gameplay each shut down once | DONE for scripted title Quit and injected SDL close at language selection and field control in both campaigns. Mouse polling passed a direct SDL test. Live mouse and event movie close remain NEEDS MANUAL CHECK. See R2 review 1. |
 
-SessionRequestsRescanAndConsumeOnlyTheSelectedSlot loads maps 10 and 11 with distinct play times in one process, rejects full paths, traversal, corrupt and missing slots, then retries. The game thread owns a single pending request since title callbacks take no arguments. Run snapshots the WPF filename and language once and clears them before a graphics relaunch. An invalid selection reports LoadFailed and stays at title. The existing title serves as Home until R3.
+SessionRequestsRescanAndConsumeOnlyTheSelectedSlot loads maps 10 and 11 with distinct play times in one process, rejects full paths, traversal, corrupt and missing slots, then retries. The game thread owns a single pending request since title callbacks take no arguments. Run reads the WPF filename and language once and clears only the filename so a graphics restart inherits the language. An invalid selection reports LoadFailed and stays at title. The existing title serves as Home until R3.
 
 ### R2 acceptance
 
@@ -142,3 +142,18 @@ The filter above plus MovieGlue.* and MoviePlayer.* passed all 44 tests in 1880 
 Offscreen acceptance passed in R2-review1-stage/cold-8d4bunvf. The selector run omitted both --jump and DC2_LAUNCH_LANGUAGE and injected close during its first frame. Selector, scripted title Quit and gameplay closes in A and B each returned Quit and stopped input, audio, renderer and window exactly once in order. Both slots matched the table above with unchanged save bytes and zero over-budget arenas.
 
 NEEDS MANUAL CHECK — close during an actual event movie (the movie tests cover playback, not this transition), live mouse Quit and window close with the pointer or fixed camera active, physical controller, hotplug and visual quality.
+
+### R2 review 2
+
+The language finding was valid. CreateProcessW inherits the environment on graphics restart. Clearing DC2_LAUNCH_LANGUAGE forced the selector to reopen. In d4fc1acd MainLoop still consumes initial_language once per process with std::exchange. Run clears DC2_LAUNCH_SAVE to prevent another automatic load.
+
+Windows denied reads of the existing test executable during staging. I left it untouched, temporarily redirected stage() to ../windows-native-build/R2-review2-stage under the existing lock and restored the script. The WSL2 build completed in 21.60 s (../windows-native-build/R2-review2-staged.log).
+
+```
+./tools/pc-build/build_windows_native.ps1 -Tests
+python tools/pc-build/test_cold_campaigns.py --sessions --build ../windows-native-build/R2-review2-stage --data E:/ChronicleTwo-Data/data.zip
+```
+
+All 44 review 1 tests passed in 1873 ms with the logo fixture in the disposable profile (R2-review2-stage/gtest-06dfedc8-c447-4e70-a58d-6f873e93df43/gtest.log). Offscreen acceptance passed in R2-review2-stage/cold-v4xfuf9n. A and B matched the table above with unchanged save bytes and zero over-budget arenas. Selector close, title Quit and both gameplay closes each returned Quit and stopped input, audio, renderer and window once in order.
+
+NEEDS MANUAL CHECK — launch from WPF with a disposable slot and a preset language other than the first entry. Apply a graphics change requiring restart. Verify the game returns to title in that language without opening the selector or reloading the slot.
