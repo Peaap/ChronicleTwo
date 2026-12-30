@@ -1679,11 +1679,18 @@ struct ColdBaseline {
         auto &user = save.user_data;
         if (replay_timing::Scenario() == "cold-create") {
             SaveSlots = SaveSlotScan(true);
-            if (SaveSlots.read_failed || !SaveSlots.saves.empty()) return;
+            if (SaveSlots.read_failed || !SaveSlots.saves.empty()) {
+                std::fprintf(stderr, "cold-fixture error=%s\n",
+                             SaveSlots.read_failed ? "catalog-read-failed" : "catalog-not-empty");
+                return;
+            }
             user.money = dungeon ? 1234 : 5678;
             user.GetItem(ITEM_ID_GUN_REPAIR, dungeon ? 2 : 4);
             int row = 0;
-            if (!campaign::Save(row, true, loop)) return;
+            if (!campaign::Save(row, true, loop)) {
+                std::fprintf(stderr, "cold-fixture error=save-failed\n");
+                return;
+            }
         }
         const auto &max = *user.GetCharaDataPtr(USER_CHARA_MAX);
         std::fprintf(stderr, "cold-play loop=%d map=%d floor=%d character=%d melee=%d ranged=%d repairs=%d "

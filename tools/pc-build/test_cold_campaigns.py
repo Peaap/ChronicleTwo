@@ -1,6 +1,7 @@
 """R1 Windows-native acceptance. Generate two saves, then cold-load each via title."""
 import argparse
 import json
+import msvcrt
 import os
 from pathlib import Path
 import re
@@ -33,7 +34,12 @@ def launch(root, data, name, jump, slots=None, selected=None):
     schedule = profile / "idle.input"
     schedule.write_text("0\n")
     env = {k: v for k, v in os.environ.items() if not k.startswith(("DC2_", "KZ_"))}
-    env.update(DC2_NATIVE_60="1", DC2_TIMING_REPLAY="cold-load" if selected else "cold-create")
+    for key in ("LOCALAPPDATA", "APPDATA", "TEMP", "TMP"):
+        directory = profile / key
+        directory.mkdir()
+        env[key] = str(directory)
+    env.update(DC2_NATIVE_60="1", SDL_AUDIO_DRIVER="dummy",
+               DC2_TIMING_REPLAY="cold-load" if selected else "cold-create")
     if selected:
         for filename, content in slots.items():
             (catalog / filename).write_bytes(content)
@@ -49,6 +55,9 @@ def launch(root, data, name, jump, slots=None, selected=None):
                        check=True, timeout=180)
         duration = round(1000 * (time.perf_counter() - start))
     log = path.read_text(errors="replace")
+    for line in log.splitlines():
+        if line.startswith("cold-fixture error="):
+            raise RuntimeError(f"{name} {line}")
     play = record(log, "cold-play ")
     memory = record(log, "memory-loop ")
     require(memory["active"] > 0 and memory["leases"] > 0 and memory["over_budget"] == 0,
@@ -72,7 +81,9 @@ def main():
     args = parser.parse_args()
     build = args.build.resolve()
     data = args.data.resolve()
-    with (build / ".kazarov-build.lock").open("a+b"):
+    with (build / ".kazarov-build.lock").open("a+b") as lock:
+        lock.seek(0)
+        msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
         root = Path(tempfile.mkdtemp(prefix="cold-", dir=build))
         slots, expected = {}, {}
         for label, jump, destination in [("A", "dungeon:1:4", (2, 1, 4, 1234)), ("B", "town:0", (1, 0, -1, 5678))]:
