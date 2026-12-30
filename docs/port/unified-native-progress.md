@@ -85,4 +85,12 @@ The WSL2 build with -Tests completed in 45.57 s. The four tests above plus Platf
 
 Cold acceptance passed in ../windows-native-build/cold-bzxfd9ml. Both loads matched the table's gameplay fields, frame numbers and listed resource counts, with zero over-budget arenas. A recorded 1479 / 20642 ms loop / process and 4072 / 5516 µs median / p95. B recorded 893 / 21064 ms and 2742 / 3712 µs respectively. Comparison to the historical table was manual. The driver still checks against freshly generated fixtures.
 
+### R1 review 2
+
+Both inventory omissions were valid. The worker notes above correct the Windows stack assumption and explain why setting the completion rate alone cannot release a partially filled bar. These are source findings. The cold test does not force a failed load or invalid registry. The earlier failed run in ../windows-native-build/cold-h7epyuu1 stopped at the missing game data check.
+
+The WSL2 incremental build with -Tests completed in 1.19 s. All 26 focused tests passed in 1179 ms using a disposable profile. The review 1 filter was extended with EeKernelThreads.*, NowLoadingMemory.*, TestHooks.FastLoadingOnlyChangesTheLoadingBarCompletionRate, FishingRewards.* and FishingTiming.*.
+
+Cold acceptance passed in ../windows-native-build/cold-jmhyqkq9. The run directory includes gtest.log, R1-review2-build.log and R1-review2-cold.log. Manual comparison confirmed both slots matched the original table's gameplay fields, sample frames and listed resource counts with zero over-budget arenas. A recorded 1627 / 19624 ms loop / process and 3798 / 5529 µs median / p95. B recorded 914 / 20287 ms and 2539 / 3644 µs respectively.
+
 Physical controller, hotplug and visual quality — NEEDS MANUAL CHECK.
