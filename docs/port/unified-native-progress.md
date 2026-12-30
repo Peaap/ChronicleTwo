@@ -6,7 +6,7 @@ Done when there is **a lifecycle inventory and repeatable isolated test with tim
 
 | Item | Done when | Evidence |
 | --- | --- | --- |
-| 1 | Lifecycle inventory covers startup through every exit below | DONE. WSL2 build_windows_native.ps1 -Tests completed in 8.47 s. Four focused tests passed in 91 ms. |
+| 1 | Lifecycle inventory covers startup through every exit below | DONE. Source audit at 5b0b82d5. Four focused tests cover read cancellation, input shutdown, pending spawn and floor snapshot ownership. |
 | 2 | Repeatable isolated cold A and B loads report timings and resource counts and pass gameplay checks | DONE. WSL2 build_windows_native.ps1 -Tests completed in 62.76 s. Cold acceptance passed below. |
 
 Focused GoogleTest filter from windows-native-build
@@ -32,6 +32,7 @@ Paths below are relative to game/src unless specified. These are ownership obser
 
 ### Work that can outlive a tick
 
+- MainLoop starts CreateGamePadThread(&GamePad__2). In input/gamepad.cpp the scheduler worker GamePadStep advances the captured pad by elapsed VSync ticks and yields. Replacing it, passing null or calling ShutdownInput stops the worker. StopControllerThread terminates and deletes it before clearing the capture and also runs at process exit before scheduler destruction. Keep host devices alive across sessions and retire the worker before releasing its pad.
 - platform/owned_read_worker.hpp BackgroundReads owns a static worker and weak queued tasks. The mode holds tickets and consumes future bytes on the owner thread. Cancellation can leave a running task with owned bytes. The worker joins on destruction.
 - platform/jobs.hpp owns static compute and coordinator pools. Job destruction waits on pending work, including model_assets.cpp first_batch and mg_texture.cpp next_decode. Datapack decode and shadow building use parallel batches. Pool shutdown joins the threads.
 - present.cpp published holds current, previous and overlay display list references under publish_mutex plus an optional canonical image. Render consumers can hold a copy. A mode interpolation cut alone does not establish GPU completion. ShutdownRenderer releases UI art before renderer shutdown.
@@ -44,14 +45,20 @@ Paths below are relative to game/src unless specified. These are ownership obser
 3. Continue opens MENU_OPEN_TITLE_SAVE. ContinueLauncherSave consumes DC2_LAUNCH_SAVE once per process via static checked, scans including autosave and requires exact basename, root and Ready state. Failure stays at title. campaign::Load rereads and validates the document and dungeon session before replacing live save, gauges, towns, progress and mods. It binds the campaign and conditionally restores town spawn. MenuArg.result feeds NextLoop with town submap, dungeon floor or tree and chapter overrides.
 4. NextLoop defaults to menu, redirected to title outside debug. Preserve mode-owned exit work. Developer return calls PreExitLoop for edit or runs a final dungeon/title tick. TitleExit stops effects and resets pad menu state and font. Dungeon redirect and LeaveDungeon precede LoopExit, then event_background.cpp RetireModeResources cancels reads, clears event pack and retires model assets, then FinishTrialExit. Capture ends and two pad updates straddle syncs. Returning to title resets sound ports. No reusable Home boundary exists.
 5. An out-of-range next loop ends MainLoop after mode teardown. It stops SE and voices, steps sound twice and closes the game pad. Run ends presence and stats, removes PumpHost and config hook, shuts input, audio, renderer, window and log. Registered exit handlers also run on normal return. Host flags guard repeated teardown.
-6. Window close and graphics restart exit from PumpHost. Lab tape failure exits 2, EOF exits 0 after optional tail. Frame caps in present.cpp exit successfully inside presentation. These skip normal loop cleanup. Registered handlers run in reverse order where installed (stats, audio, renderer, input, window, log, optional relaunch).
+6. Window close and graphics restart exit from PumpHost. Lab tape failure exits 2, EOF exits 0 after optional tail. Frame caps in present.cpp exit successfully inside presentation. These skip normal loop cleanup. On return or std::exit, atexit handlers run in reverse registration order. main.cpp registers relaunch, log, window, input, renderer, audio and optional stats teardown. Other registrations are the crash writer's g_exiting flag (crash/crash_report.cpp:571), Discord Stop (platform/discord_presence.cpp:114) and StopControllerThread (input/gamepad.cpp:554).
 7. Usage and missing data exit early. Kazarov window and renderer startup failures can exit 1. crash/crash.cpp CrashReportAndExit reports and flushes then aborts or uses _Exit, bypassing normal handlers. Never depend on these paths for campaign cleanup.
+   - **Dungeon load failure.** object/dun/dng_main.cpp:742 exits 1 if PortLoadDungeonArticleModels fails during initialization. This currently prevents a retry. Route recoverable failures through a session outcome in R2. The same file exits on allocation failure (121), unavailable monster arena lifetime (614) or failed monster slot assignment (623).
+   - **Menu and title failures.** Under object/menu, menuop.cpp:508/513/2020, title.cpp:2670 and menusys.cpp:12505/12515 exit on allocation or buffer sharing failures, as does object/world/editmenu.cpp:1296/2310 for message allocation. menuchr.cpp:8457/8546 exits on character asset or arena preparation failure and missing required texture reads. Check partial initialization before attempting recovery.
+   - **Runtime failures.** runtime.cpp:44 forwards exit__2 to std::exit. script/runscript.cpp exits on script errors including stack overflow and invalid operands. Explicit aborts such as memory/mg_memory.cpp invariant failures bypass atexit.
+   - **Deliberate capture and replay exits.** render/mglib.cpp:2434 exits with screenshot status. test_hooks.cpp exits 2 for invalid stress or roster runs (235/883), bad jump or item (1195/1202), lost scene control or actors (2170) and unclassified floors (2627). Stress failure first shuts down the renderer. Performance completion exits successfully (2224).
 
 ### Cold acceptance
 
 From the checkout root after the requested build, run `python tools/pc-build/test_cold_campaigns.py`. The default data argument points at the logical data directory beside the installed data.zip and data.json. Override with `--data DIR` for another conversion.
 
-The driver holds the build lock, clears inherited DC2 and KZ overrides in child processes and creates four fresh profiles. It generates manual saves at field control with campaign::Save, assigns canonical filenames 0 and 1, then copies both into each cold profile. Each cold process jumps to title with one DC2_LAUNCH_SAVE selection. Require one correct handoff, matching live gameplay fields and an unchanged catalog. Fixture creation requires a named replay, jump, marker and empty catalog. No player saves are inputs.
+The driver locks byte zero of .kazarov-build.lock across all four launches, clears inherited DC2 and KZ overrides and uses per-child app-data and temporary directories with dummy SDL audio. It generates manual saves at field control with campaign::Save, assigns canonical filenames 0 and 1, then copies both into each cold profile. Each cold process jumps to title with one DC2_LAUNCH_SAVE selection. Require one correct handoff, matching live gameplay fields and an unchanged catalog. The catalog check covers these scripted launches only. Autosave is disabled by configuration and --jump, so launcher autosave remains untested. Fixture creation requires a named replay, jump, marker and empty catalog. No player saves are inputs.
+
+The driver retains the printed cold run directory for diagnosis. After recording results, the specific disposable run directory can be removed from windows-native-build.
 
 Choices for reproducibility were seed 1234, idle scripted pad, native 60 Hz with interpolation off, offscreen 640×360, fast load, skip events, invincibility and a 600-frame cap. The test measures 30 consecutive wall-clock update intervals at field control. Loop time starts after GamePrepareJump and ends at sample 31. Process time includes host startup, all 600 frames and shutdown. These unpaced timings do not measure live display performance. Resource counts describe engine arenas and textures, not total process or GPU residency.
 
@@ -63,5 +70,13 @@ First pass in `../windows-native-build/cold-r3aut55h`. Each profile retains run.
 | B | Town 0 | 0 / 2 / 24 | 14 / 5678 | 33 | 997 / 20960 | 2981 / 4742 | 35 / 29597 | 118880128 | 129 / 129 |
 
 Repeat pass in `../windows-native-build/cold-gm3rfk8s` reproduced both gameplay records, sample frame numbers and all reported resource counts. Both runs had zero over-budget arenas. Repeat loop times were 1620 ms for A and 968 ms for B.
+
+### R1 review 1
+
+Both requested changes were valid. The driver now uses the WSL build's nonblocking byte lock. A separate Python process attempting the same lock received PermissionError during acceptance and acquired it after completion. Fixture errors use a separate cold-fixture prefix so they cannot be parsed as gameplay samples.
+
+The WSL2 build with -Tests completed in 45.57 s. The four tests above plus PlatformPad.* passed (11 tests in 124 ms), including worker replacement and retirement. After sandbox access failures, the build and tests ran outside the sandbox with disposable test profiles.
+
+Cold acceptance passed in ../windows-native-build/cold-bzxfd9ml. Both loads matched the table's gameplay fields, frame numbers and listed resource counts, with zero over-budget arenas. A recorded 1479 / 20642 ms loop / process and 4072 / 5516 µs median / p95. B recorded 893 / 21064 ms and 2742 / 3712 µs respectively. Comparison to the historical table was manual. The driver still checks against freshly generated fixtures.
 
 Physical controller, hotplug and visual quality — NEEDS MANUAL CHECK.
