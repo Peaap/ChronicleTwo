@@ -194,4 +194,16 @@ See ../windows-native-build/R3-stage/cold-p5b7ryeq/ under A, B, controller and m
 
 Both matched fresh launches for destination, character, both equipped weapons, repair inventory and money. A was dungeon 1 floor 4, character 0, weapons 1/22, 5 repairs and 1234 money. B was town 0, character 0, weapons 2/24, 14 repairs and 5678 money. The save catalog stayed byte-identical. Active arena counts were 63/40/67 on both paths with zero over budget. The two A visits had 139 textures and images each. These short runs do not establish long-term memory stability. Full suites and soak deferred to R9.
 
-NEEDS MANUAL CHECK ? physical controller and reconnect, live pointer, visual layout, audio transitions and on-screen presentation. The automated route exercised Load Game and return. New Game and Home Quit were not played through in this replay.
+NEEDS MANUAL CHECK — physical controller and hotplug, live pointer, visual layout, audio transitions and on-screen presentation. The automated route exercised Load Game and return. It did not exercise New Game, Home Quit, an invalid slot or a dungeon initialization failure.
+
+### R3 review 1
+
+Both requested fixes apply. With Home enabled, the first Quit or Restart supersedes a pending ReturnHome or LoadFailed. Other stops retain their original priority. The existing first-stop test still covers Home disabled. The new test covers both terminal outcomes in both Home transitions.
+
+Scripted exits can leave the default menu destination. Retire the campaign before that destination redirects to title when DebugFlag is zero. Leave the developer menu alone. For a repeatable check, the disposable replay sets the same scene exit_flag used by scripts after dungeon control begins. It skips the pause menu and loads B through Home.
+
+The first scripted replay in `cold-vp8ln73j` failed to reach B. The test hook for `--jump title` enables DebugFlag, so the default destination was the developer menu. Only the exit-flag fixture clears that flag at startup to reproduce normal play. Other jumps keep their existing behavior.
+
+Rebuilt with `./tools/pc-build/build_windows_native.ps1 -Tests` through WSL2 in 56.48 s, then 41.15 s after correcting the fixture. Reused the R3-stage workaround with the original build lock and restored the staging script. The sandbox denied executable access on the first attempt. Both builds passed 50/50 focused tests with the item 2 filter, in 903 ms and 927 ms respectively. See `../windows-native-build/R3-review-build2.log` and `R3-stage/R3-review-tests2.log` for the final build. WPF and packaging are unchanged.
+
+The R3 acceptance command above passed with disposable profiles under `R3-stage/cold-_mycvzoh` (see `../windows-native-build/R3-review-replay2.log`). Controller and mouse each cancelled and retried Load Game, matched cold A/B/A at the same control frames as the table above and stayed within arena budgets. The close-return run confirmed Home, received the SDL close and shut down input, audio, renderer and window once in order with no Home retirement. The exit-flag run retired dungeon A exactly once before loading town B and matching its cold gameplay fields. All four Home runs preserved the catalog byte for byte.
