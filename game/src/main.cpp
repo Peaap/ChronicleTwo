@@ -720,6 +720,10 @@ int Run(int argc, const char **argv) {
     if (!options.headless && options.input.empty() && !options.frames)
         discord_presence::Start(PathsSaveRoot().parent_path());
     auto &session = dc2::session::active;
+    if (const char *home = std::getenv("DC2_NATIVE_HOME"); home && std::string_view(home) == "1")
+        session.home = (!options.headless && options.input.empty() && !GameHasJump()) ||
+                       (jump && std::string_view(jump) == "title" && !options.input.empty() &&
+                        std::filesystem::is_regular_file(PathsSaveRoot() / "home.fixture"));
     if (const char *language = std::getenv("DC2_LAUNCH_LANGUAGE");
         language && language[0] >= '1' && language[0] <= '5' && !language[1])
         session.initial_language = language[0] - '0';

@@ -3,6 +3,24 @@
 
 namespace desktop_ui {
 
+struct HomeFocus {
+    bool ready = false;
+    int row = 0;
+    int first = 0;
+    static constexpr int visible = 6;
+
+    bool Released(bool neutral) {
+        if (ready) return true;
+        ready = neutral;
+        return false;
+    }
+
+    void Move(int target, int count) {
+        row = std::clamp(target, 0, count - 1);
+        first = std::clamp(first, std::max(0, row - visible + 1), row);
+    }
+};
+
 enum class QuitResult { Pass, Consumed, Quit };
 
 struct QuitDialog {

@@ -16,6 +16,7 @@ struct Request {
 };
 
 struct Control {
+    bool home = false;
     int initial_language = 0;
     std::optional<Request> pending;
     std::optional<Outcome> outcome;

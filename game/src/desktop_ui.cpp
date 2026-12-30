@@ -13,6 +13,8 @@
 #include <vector>
 
 #include "desktop_ui.hpp"
+#include "platform/session.hpp"
+#include "save_slots.hpp"
 #include "ui/hud_anchor.hpp"
 #include "desktop_ui_state.hpp"
 #include "font.hpp"
@@ -211,6 +213,94 @@ MenuMouseRect Choice(bool quit) {
     return {.x = mgScreenWidth / 2.0f + (quit ? 12.0f : -136.0f), .y = mgScreenHeight / 2.0f + 27.0f, .w = 124, .h = 30};
 }
 } // namespace
+
+namespace {
+HomeFocus focus;
+bool choosing = false;
+std::vector<std::string> labels;
+std::vector<std::string> filenames;
+
+MenuMouseRect HomeRow(int index) {
+    return {.x = 90, .y = 106.0f + index * 42, .w = 332, .h = 36};
+}
+
+void HomePage(bool load) {
+    choosing = load;
+    focus = {};
+    labels.clear();
+    filenames.clear();
+    if (!load) {
+        labels = {"New Game", "Load Game", "Quit"};
+        return;
+    }
+    const auto catalog = SaveSlotScan(true);
+    for (const auto &slot : catalog.saves) {
+        filenames.push_back(slot.path.filename().string());
+        std::string label = slot.autosave ? "Autosave" :
+            std::format("Card {}   Slot {}", slot.second_card ? 2 : 1, slot.number + 1);
+        if (slot.new_game_plus) label += "   NG+";
+        if (slot.state != SaveSlotState::Ready) label += "   Unavailable";
+        labels.push_back(label);
+    }
+    labels.push_back(catalog.read_failed ? "Read failed - Back" : filenames.empty() ? "No saves - Back" : "Back");
+}
+} // namespace
+
+void ResetHome() {
+    quit_dialog = {};
+    updating = false;
+    HomePage(false);
+}
+
+HomeAction RunHome() {
+    using namespace dc2::session;
+    if (RunQuit(true)) return HomeAction::None;
+    const auto &mouse = MenuMouseTake();
+    if (!focus.Released(!GamePad__2.GetPadOn() && !mouse.held)) return HomeAction::None;
+    const int down = GamePad__2.GetPadDown();
+    const int count = static_cast<int>(labels.size());
+    const int direction = !!(down & PAD_DOWN) - !!(down & PAD_UP);
+    focus.Move(MenuMouseWheelStep(focus.row, mouse.wheel, count) + direction, count);
+    bool click = false;
+    if (mouse.pointing && (mouse.moved || (mouse.clicked & 1))) {
+        for (int i = 0; i < HomeFocus::visible && focus.first + i < count; ++i) {
+            if (!HomeRow(i).Contains(mouse.x, mouse.y)) continue;
+            focus.row = focus.first + i;
+            click = mouse.clicked & 1;
+        }
+    }
+    if ((down & (LanguageCode ? PAD_CIRCLE : PAD_CROSS)) || (mouse.clicked & 2)) {
+        if (choosing) HomePage(false);
+        return HomeAction::None;
+    }
+    if (!click && !(down & (LanguageCode ? PAD_CROSS : PAD_CIRCLE))) return HomeAction::None;
+    active.outcome.reset();
+    if (choosing) {
+        if (focus.row == count - 1) HomePage(false);
+        else {
+            active.Select({filenames[focus.row]});
+            HomePage(false);
+            return HomeAction::Load;
+        }
+    } else if (focus.row == 0) return HomeAction::NewGame;
+    else if (focus.row == 1) HomePage(true);
+    else OpenQuit();
+    return HomeAction::None;
+}
+
+void DrawHome() {
+    DrawMenuFillBox(0, 0, mgScreenWidth, mgScreenHeight, 128, 23, 32, 43);
+    Text(choosing ? "Load Game" : "Home", 99, 68, 20, true);
+    for (int i = 0; i < HomeFocus::visible && focus.first + i < int(labels.size()); ++i) {
+        const auto box = HomeRow(i);
+        const bool selected = focus.first + i == focus.row;
+        DrawMenuFillBox(box.x, box.y, box.w, box.h, 128, selected ? 100 : 48, selected ? 76 : 46, 32);
+        UpgradeText(labels[focus.first + i], 103, int(box.y) + 8, 300, 15, selected);
+    }
+    if (dc2::session::active.outcome == dc2::session::Outcome::LoadFailed)
+        UpgradeText("Save missing or invalid. Choose Load Game to retry.", 56, 372, 400);
+    DrawQuit();
+}
 
 void RequestRestart() { restart_requested = true; }
 

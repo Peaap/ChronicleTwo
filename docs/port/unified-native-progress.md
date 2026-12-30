@@ -157,3 +157,17 @@ python tools/pc-build/test_cold_campaigns.py --sessions --build ../windows-nativ
 All 44 review 1 tests passed in 1873 ms with the logo fixture in the disposable profile (R2-review2-stage/gtest-06dfedc8-c447-4e70-a58d-6f873e93df43/gtest.log). Offscreen acceptance passed in R2-review2-stage/cold-v4xfuf9n. A and B matched the table above with unchanged save bytes and zero over-budget arenas. Selector close, title Quit and both gameplay closes each returned Quit and stopped input, audio, renderer and window once in order.
 
 NEEDS MANUAL CHECK — launch from WPF with a disposable slot and a preset language other than the first entry. Apply a graphics change requiring restart. Verify the game returns to title in that language without opening the selector or reloading the slot.
+
+## R3 playable Home
+
+| Item | Done when | Evidence |
+| --- | --- | --- |
+| 1. Home and catalog | Cancel or fail a load and successfully retry | In progress |
+| 2. Confirmed session exit | A to Home to B to Home to A in one process | Pending |
+| 3. Input replay | Pass the sequence with controller and mouse, including a cancelled or failed load and successful retry | Pending |
+
+Use DC2_NATIVE_HOME=1 for the development shell inside the existing title loop. Keep normal WPF, headless, direct jump and replay paths. Automated Home tests opt into a title jump with a disposable home.fixture marker. Use the existing costume and campaign transitions. Keep the existing WSL lock and temporarily stage to ../windows-native-build/R3-stage to avoid the test executable access issue recorded in R2.
+
+NEEDS MANUAL CHECK — physical controller, hotplug, live mouse feel and visual quality.
+
+Item 1 — WSL2 build_windows_native.ps1 -Tests completed in 107.39 s (R3-home.log). DesktopUi.*, SessionControl.*, MenuMouseInput.* and SaveSlotTest.*Session* passed 44/44 in 272 ms (R3-stage/R3-home-tests.log). End-to-end retry is checked in item 3.

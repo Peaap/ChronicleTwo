@@ -9,6 +9,7 @@
 #include "gamepad.hpp"
 #include "mainloop.hpp"
 #include "desktop_ui.hpp"
+#include "platform/session.hpp"
 #include "menu_mouse.hpp"
 #include "menu_mouse_floor.hpp"
 #include "menu_mouse_item.hpp"
@@ -140,6 +141,7 @@ void CostumeMouse() {
 }
 
 void TitleMouse() {
+    if (dc2::session::active.home) return;
     if (GetNowLoopNo() != LOOP_TITLE || !MouseTitle || MouseTitle->mode != TITLE_MODE_TITLE) {
         return;
     }

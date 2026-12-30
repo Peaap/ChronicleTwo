@@ -12,6 +12,19 @@
 
 using namespace desktop_ui;
 
+TEST(DesktopUi, HomeWaitsForNeutralAndScrollsThroughBackRow) {
+    HomeFocus focus;
+    EXPECT_FALSE(focus.Released(false));
+    EXPECT_FALSE(focus.Released(true));
+    EXPECT_TRUE(focus.Released(false));
+    focus.Move(99, 12);
+    EXPECT_EQ(focus.row, 11);
+    EXPECT_EQ(focus.first, 6);
+    focus.Move(-1, 12);
+    EXPECT_EQ(focus.first, 0);
+    EXPECT_EQ(focus.row, 0);
+}
+
 TEST(DesktopUi, OpeningAndConfirmingDefaultsToCancel) {
     QuitDialog dialog;
     EXPECT_EQ(dialog.Step(true, false, true, true, false), QuitResult::Consumed);

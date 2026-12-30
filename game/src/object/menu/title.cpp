@@ -929,13 +929,15 @@ int TitleLoop() {
 
             break;
         }
-        case TITLE_MODE_TITLE:
+        case TITLE_MODE_TITLE: {
+            const bool home = dc2::session::active.home;
+            const auto action = home && !dc2::session::active.pending ? desktop_ui::RunHome() : desktop_ui::HomeAction::None;
             if (ContinueSessionSave()) {
                 TitleMCCheck->FinishForMC();
                 next_loop = 2;
                 break;
             }
-            result = TitleModeKey();
+            result = home ? (action == desktop_ui::HomeAction::NewGame ? TITLE_KEY_NEW_GAME : 0) : TitleModeKey();
 
             if (result != 0) {
                 TitleMCCheck->FinishForMC();
@@ -1003,6 +1005,7 @@ int TitleLoop() {
             }
 
             break;
+        }
         case TITLE_MODE_MENU:
         case TITLE_MODE_SUBGAME_MENU:
             result = MenuMainKey();
@@ -1310,7 +1313,8 @@ void TitleDraw() {
             RushMovieDraw();
             break;
         case TITLE_MODE_TITLE:
-            TitleModeDraw();
+            if (dc2::session::active.home) desktop_ui::DrawHome();
+            else TitleModeDraw();
             break;
         case TITLE_MODE_MENU:
         case TITLE_MODE_SUBGAME_MENU:
@@ -1465,6 +1469,7 @@ void RushMovieDraw() {
  *
  */
 void TitleModeInit() {
+    if (dc2::session::active.home) desktop_ui::ResetHome();
     TitleScene->PlayEnvBgm();
     mgFrameRate = native60::FieldsPerFrame(1);
     TitleInfo->select = 0;
