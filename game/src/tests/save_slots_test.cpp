@@ -2066,6 +2066,20 @@ TEST_F(SaveSlotTest, FailedSaveAdoptionKeepsPlayTimeFraction) {
     ClockSetTickRate(old_rate);
 }
 
+TEST(SessionControl, FirstStopWinsAndCancelsPendingLoad) {
+    using namespace dc2::session;
+    for (auto reason : {Outcome::ReturnHome, Outcome::Restart, Outcome::Quit, Outcome::LoadFailed}) {
+        Control control;
+        control.Select({"pending.json"});
+        control.Stop(reason);
+        control.Stop(Outcome::Quit);
+        control.Select({"late.json"});
+        EXPECT_TRUE(control.stopping);
+        EXPECT_FALSE(control.pending);
+        EXPECT_EQ(control.outcome, reason);
+    }
+}
+
 TEST_F(SaveSlotTest, SessionRequestsRescanAndConsumeOnlyTheSelectedSlot) {
     dc2::session::Control control;
     campaign::Destination target{};

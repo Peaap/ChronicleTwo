@@ -20,7 +20,18 @@ struct Control {
     std::optional<Request> pending;
     std::optional<Outcome> outcome;
 
+    bool stopping = false;
+    bool failed_init = false;
+
+    void Stop(Outcome reason) {
+        if (stopping) return;
+        stopping = true;
+        pending.reset();
+        outcome = reason;
+    }
+
     void Select(Request request) {
+        if (stopping) return;
         pending = std::move(request);
         outcome.reset();
     }

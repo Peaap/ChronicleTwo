@@ -36,6 +36,7 @@
 #include "main.hpp"
 #include "mainloop.hpp"
 #include "platform/session.hpp"
+#include <SDL3/SDL_events.h>
 #include "mainloop3.hpp"
 #include "mapselect.hpp"
 #include "mapviewlp.hpp"
@@ -421,8 +422,6 @@ void LanguageChange(int language, u_long128 *buffer) {
     InitPauseData();
     InitPadTable(LanguageCode);
 }
-
-void MainLoop();
 
 /**
  *
@@ -1707,7 +1706,9 @@ struct ColdBaseline {
 };
 } // namespace
 
-void MainLoop() {
+dc2::session::Outcome MainLoop() {
+    using dc2::session::Outcome;
+    auto &control = dc2::session::active;
     auto trackDefeat = [](const dc2::events::Event &event) noexcept {
         if (event.kind == dc2::events::Kind::MonsterDefeated && event.credited)
             dc2::floor::MonsterDefeated();
@@ -1784,7 +1785,8 @@ void MainLoop() {
     PortInitPadTable(LanguageCode);
     if (!dc2::catalog::LoadCampaign()) {
         std::fprintf(stderr, "Invalid game data registry. Check cfg7 and enabled datapacks.\n");
-        return;
+        GamePad__2.Close();
+        return Outcome::StartupFailed;
     }
     GameItemDataManage.LoadItemSystemMes(LanguageCode);
     LoadSystemMes();
@@ -1862,6 +1864,7 @@ void MainLoop() {
     ColdBaseline baseline;
     const bool cold = (replay_timing::Scenario() == "cold-create" || replay_timing::Scenario() == "cold-load") &&
                       GameHasJump() && std::filesystem::is_regular_file(PathsSaveRoot() / "cold.fixture");
+    const bool close_on_play = cold && std::filesystem::is_regular_file(PathsSaveRoot() / "close.fixture");
     if (cold) dc2::memory::BeginSceneTracking();
     int memory_rounds = 8;
     if (dc2::memory::cycle_test) {
@@ -1870,7 +1873,7 @@ void MainLoop() {
             memory_rounds = std::clamp(std::atoi(value), 2, 100);
     }
 
-    while (true) {
+    while (!control.stopping) {
         if (PortLoopNo == LOOP_TITLE || OmakeFlag != 0) {
             if (PortSubGameSaveData == nullptr) {
                 static_assert(std::is_trivially_destructible_v<CSubGameData>);
@@ -1935,7 +1938,9 @@ void MainLoop() {
         dc2::input::ResetTravelHeading();
         dc2::world::Session().actors.Sync(nullptr);
         LoopInit[PortLoopNo](InitArg);
-        GameGiveOnArrival(PortLoopNo);
+        // An incomplete initialization cannot run a gameplay tick.
+        const bool failed_init = control.failed_init;
+        if (!failed_init) GameGiveOnArrival(PortLoopNo);
         PortAutosaveResetArrival();
         // Presses made while the last mode ended and this one loaded belong to neither.
         DebugModeDiscardMenuKey();
@@ -1954,9 +1959,14 @@ void MainLoop() {
             return true;
         };
 
-        while (true) {
-            request_developer_menu();
-            if (developer_menu_requested) {
+        while (!failed_init) {
+            if (control.stopping) {
+                PauseEnd();
+                PauseCancel();
+            } else {
+                request_developer_menu();
+            }
+            if (control.stopping || developer_menu_requested) {
                 DebugFlag = 1;
                 GamePad__2.KeyLock(0);
                 if (PortLoopNo == LOOP_EDIT) {
@@ -2282,7 +2292,14 @@ void MainLoop() {
             PortAutosaveStep(PortLoopNo);
             GamePerfStep(PortLoopNo);
             UpdatePresence(PortLoopNo);
-            if (cold) baseline.Step(PortLoopNo);
+            if (cold && !baseline.done) {
+                baseline.Step(PortLoopNo);
+                if (baseline.done && close_on_play) {
+                    SDL_Event close{};
+                    close.type = SDL_EVENT_WINDOW_CLOSE_REQUESTED;
+                    if (SDL_PushEvent(&close)) std::fprintf(stderr, "session: close during gameplay\n");
+                }
+            }
 
             if (dc2::memory::cycle_test) {
                 const bool dungeon = PortLoopNo == LOOP_DUNGEON;
@@ -2367,7 +2384,7 @@ void MainLoop() {
                     // The frame pause waits on sceGsSyncV, which ends no frame, so its presses are dropped here.
                     const bool frame_paused = pause != 0;
 
-                    while (pause != 0) {
+                    while (!control.stopping && pause != 0) {
                         sceGsSyncV(0);
                         GamePad__2.UpDate();
 
@@ -2399,7 +2416,7 @@ void MainLoop() {
             }
 
             bool paused = false;
-            while (!developer_menu_requested && PauseLoop() != 0) {
+            while (!control.stopping && !developer_menu_requested && PauseLoop() != 0) {
                 paused = true;
                 request_developer_menu();
             }
@@ -2454,5 +2471,7 @@ void MainLoop() {
     sndStep(2.0f);
     sceGsSyncV(0);
     sndStep(2.0f);
+    CreateGamePadThread(nullptr);
     GamePad__2.Close();
+    return control.outcome.value_or(Outcome::ReturnHome);
 }

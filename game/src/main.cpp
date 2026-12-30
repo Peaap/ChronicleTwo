@@ -376,6 +376,8 @@ bool host_window_initialized{};
 bool host_input_initialized{};
 /** Whether the application owns an initialized renderer. */
 bool host_renderer_initialized{};
+bool host_audio_initialized{};
+bool relaunch_after_shutdown{};
 
 /**
  * Releases the application's renderer while its dependent host services remain live.
@@ -388,6 +390,7 @@ void ShutdownRenderer() {
         dc2::ui::ReleaseMenuBackdrop();
 #endif
         gfx::RendererShutdown();
+        std::fprintf(stderr, "host: stopped renderer\n");
     }
 }
 
@@ -395,9 +398,10 @@ void ShutdownRenderer() {
  * Releases the application's input devices once.
  */
 void ShutdownInput() {
-    dc2::input::StopControllerThread();
     if (std::exchange(host_input_initialized, false)) {
+        dc2::input::StopControllerThread();
         InputShutdown();
+        std::fprintf(stderr, "host: stopped input\n");
     }
 }
 
@@ -407,6 +411,14 @@ void ShutdownInput() {
 void ShutdownWindow() {
     if (std::exchange(host_window_initialized, false)) {
         WindowShutdown();
+        std::fprintf(stderr, "host: stopped window\n");
+    }
+}
+
+void ShutdownAudio() {
+    if (std::exchange(host_audio_initialized, false)) {
+        AudioShutdown();
+        std::fprintf(stderr, "host: stopped audio\n");
     }
 }
 
@@ -418,7 +430,7 @@ std::wstring QuoteRestartPath(const std::wstring &path) {
 }
 
 void RelaunchIfRequested() {
-    if (!desktop_ui::RestartRequested()) {
+    if (!relaunch_after_shutdown) {
         return;
     }
     std::wstring exe(32768, L'\0');
@@ -449,7 +461,7 @@ void RelaunchIfRequested() {
                 L"Dark Chronicle", MB_OK | MB_ICONERROR);
 }
 
-// A closed window ends the process here: the game has no stop request to ask its loop to return.
+// Host pumping may run inside presentation or a loading fiber. Only signal here.
 void PumpHost() {
     if (dungeon_lab::tape::finished) {
         if (dungeon_lab::tape::failed) std::exit(2);
@@ -461,13 +473,10 @@ void PumpHost() {
         }();
         if (tail-- <= 0) std::exit(0);
     }
-    if (desktop_ui::RestartRequested()) {
-        CT_LOG_FILE_INFO("main: restarting after graphics settings change");
-        std::exit(kExitOk);
-    }
-    if (!WindowPollEvents()) {
-        std::exit(kExitOk);
-    }
+    if (desktop_ui::RestartRequested())
+        dc2::session::active.Stop(dc2::session::Outcome::Restart);
+    if (!WindowPollEvents())
+        dc2::session::active.Stop(dc2::session::Outcome::Quit);
     DisplayPump();
     InputUpdateGameplayBindings();
     InputPoll();
@@ -684,7 +693,8 @@ int Run(int argc, const char **argv) {
     PresentSetSettings(PresentSettingsFor(ConfigGet(), g_options));
     AudioInit(options.headless);
     // Frame-limited exits stop the mixer before its static storage is destroyed.
-    std::atexit(AudioShutdown);
+    host_audio_initialized = true;
+    std::atexit(ShutdownAudio);
 
     ClockSetTickRate(kConfigTickRateDefault);
     ClockSetUnbounded(options.headless);
@@ -718,19 +728,24 @@ int Run(int argc, const char **argv) {
         session.Select({slot});
     _putenv_s("DC2_LAUNCH_SAVE", "");
     _putenv_s("DC2_LAUNCH_LANGUAGE", "");
-    MainLoop();
+    const auto result = MainLoop();
+    using dc2::session::Outcome;
+    const int status = result == Outcome::StartupFailed || result == Outcome::LoadFailed ? EXIT_FAILURE : kExitOk;
+    relaunch_after_shutdown = result == Outcome::Restart;
+    if (relaunch_after_shutdown) CT_LOG_FILE_INFO("main: restarting after graphics settings change");
+    if (result == Outcome::Quit) std::fprintf(stderr, "session: quit returned\n");
     discord_presence::Stop();
     gameplay_stats::End();
 
     ClockRemovePumpHook(PumpHost);
     ConfigSetChangeHook(nullptr);
     ShutdownInput();
-    AudioShutdown();
+    ShutdownAudio();
     ShutdownRenderer();
     ShutdownWindow();
-    CT_LOG_FILE_INFO("main: exit {}", static_cast<int>(kExitOk));
+    CT_LOG_FILE_INFO("main: exit {}", status);
     LogShutdown();
-    return kExitOk;
+    return status;
 }
 
 } // namespace

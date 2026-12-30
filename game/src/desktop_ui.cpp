@@ -257,7 +257,7 @@ bool RunQuit(bool enabled) {
         }
         SDL_Event event{};
         event.type = SDL_EVENT_QUIT;
-        // The same path as closing the window: Present's pump runs registered shutdown handlers.
+        if (GetNowLoopNo() == LOOP_TITLE) std::fprintf(stderr, "session: title quit confirmed\n");
         quit_failed = !SDL_PushEvent(&event);
         if (updating && quit_failed) Offer().Undo();
     }

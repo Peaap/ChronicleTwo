@@ -667,7 +667,8 @@ void LanguageChange(int language, u_long128 *buffer);
  * @address 0x192270
  * @size 0xCC0
  */
-void MainLoop();
+namespace dc2::session { enum class Outcome; }
+dc2::session::Outcome MainLoop();
 
 /**
  *

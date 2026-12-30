@@ -21,18 +21,26 @@ def record(log, prefix):
     return {k: int(v) for k, v in re.findall(r"(\w+)=(-?\d+)", lines[0])}
 
 
-def launch(root, data, name, jump, slots=None, selected=None):
+def launch(root, data, name, jump, slots=None, selected=None, shutdown=None):
     profile = root / name
     saves = profile / "saves"
     catalog = saves / "saves"
     catalog.mkdir(parents=True)
-    (saves / "cold.fixture").touch()
+    if shutdown != "quit":
+        (saves / "cold.fixture").touch()
+    if shutdown == "close":
+        (saves / "close.fixture").touch()
     (profile / "config.json").write_text(json.dumps({
         "game": {"autosave": False, "skip_intro": True},
         "video": {"interpolation": False, "vsync": False},
     }))
     schedule = profile / "idle.input"
     schedule.write_text("0\n")
+    if shutdown == "quit":
+        # Enter the title menu, move to its last row, open Quit and confirm Yes.
+        schedule.write_text("300 start\n306\n700 start\n706\n" +
+                            "".join(f"{i} down\n{i+6}\n" for i in range(740, 980, 30)) +
+                            "1000 start\n1006\n1040 right\n1046\n1080 cross\n1086\n")
     env = {k: v for k, v in os.environ.items() if not k.startswith(("DC2_", "KZ_"))}
     for key in ("LOCALAPPDATA", "APPDATA", "TEMP", "TMP"):
         directory = profile / key
@@ -40,13 +48,17 @@ def launch(root, data, name, jump, slots=None, selected=None):
         env[key] = str(directory)
     env.update(DC2_NATIVE_60="1", SDL_AUDIO_DRIVER="dummy",
                DC2_TIMING_REPLAY="cold-load" if selected else "cold-create")
+    if shutdown == "quit":
+        env.pop("DC2_TIMING_REPLAY")
+        env["DC2_LAUNCH_LANGUAGE"] = "1"
     if selected:
         for filename, content in slots.items():
             (catalog / filename).write_bytes(content)
         env["DC2_LAUNCH_SAVE"] = selected
     command = [root.parent / "darkchronicle-raster-build.exe", "--offscreen", "--window", "640x360",
                "--jump", jump, "--fast-load", "--run-dir", profile, "--save", saves, "--data", data,
-               "--input", schedule, "--seed", "1234", "--frames", "600", "--skip-events", "--invincible"]
+               "--input", schedule, "--seed", "1234", "--frames", "1200" if shutdown == "quit" else "600",
+               "--skip-events", "--invincible"]
     path = profile / "run.log"
     print(path, flush=True)
     with path.open("wb") as output:
@@ -55,6 +67,16 @@ def launch(root, data, name, jump, slots=None, selected=None):
                        check=True, timeout=180)
         duration = round(1000 * (time.perf_counter() - start))
     log = path.read_text(errors="replace")
+    if shutdown:
+        trigger = "title quit confirmed" if shutdown == "quit" else "close during gameplay"
+        events = [line for line in log.splitlines() if line.startswith(("session: ", "host: stopped "))]
+        require(events == [f"session: {trigger}", "session: quit returned",
+                           "host: stopped input", "host: stopped audio", "host: stopped renderer",
+                           "host: stopped window"], f"{name} unexpected shutdown sequence {events}")
+        if shutdown == "quit":
+            require("launcher: loaded " not in log, "Unexpected campaign on title quit")
+            print("PASS title quit", flush=True)
+            return
     for line in log.splitlines():
         if line.startswith("cold-fixture error="):
             raise RuntimeError(f"{name} {line}")
@@ -76,6 +98,7 @@ def launch(root, data, name, jump, slots=None, selected=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--sessions", action="store_true", help="R2 title quit and gameplay window close")
     parser.add_argument("--build", type=Path, default=Path(__file__).resolve().parents[3] / "windows-native-build")
     parser.add_argument("--data", type=Path, default=Path(os.environ["LOCALAPPDATA"]) / "chronicletwo/data")
     args = parser.parse_args()
@@ -85,6 +108,8 @@ def main():
         lock.seek(0)
         msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
         root = Path(tempfile.mkdtemp(prefix="cold-", dir=build))
+        if args.sessions:
+            launch(root, data, "quit", "title", shutdown="quit")
         slots, expected = {}, {}
         for label, jump, destination in [("A", "dungeon:1:4", (2, 1, 4, 1234)), ("B", "town:0", (1, 0, -1, 5678))]:
             play, files = launch(root, data, "create-" + label, jump)
@@ -95,10 +120,12 @@ def main():
             slots[filename] = next(iter(files.values()))
             expected[filename] = play
         for label, filename in zip("AB", slots):
-            play, _ = launch(root, data, label, "title", slots, filename)
+            play, _ = launch(root, data, label, "title", slots, filename, "close" if args.sessions else None)
             for key in ("loop", "map", "floor", "character", "melee", "ranged", "repairs", "money"):
                 require(play[key] == expected[filename][key], f"{label} {key} differs from fixture")
         print("PASS cold A and B")
+        if args.sessions:
+            print("PASS single shutdown on gameplay close in A and B")
 
 
 if __name__ == "__main__":

@@ -49,6 +49,7 @@
 #include "helpmes.hpp"
 #include "log/game_output.hpp"
 #include "mainloop.hpp"
+#include "platform/session.hpp"
 #include "maintex.hpp"
 #include "map.hpp"
 #include "mapload.hpp"
@@ -739,7 +740,12 @@ void InitDungeonMain(INIT_LOOP_ARG arg) {
     MainTextureInterface(MainBuffer, DngMainScene);
     NowLoadingBarStep();
     if (!PortLoadDungeonArticleModels()) {
-        std::exit(1);
+        // Finish the target width too. Setting the rate alone leaves Delete waiting.
+        NowLoadingBarSteEnd();
+        NowLoadingBarStep(); // Recompute the target from the completed step count.
+        DeleteNowLoading();
+        dc2::session::active.failed_init = true;
+        dc2::session::active.Stop(dc2::session::Outcome::LoadFailed);
         return;
     }
 
