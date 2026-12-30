@@ -407,6 +407,7 @@ int TitleLoop();
  * @size 0x100
  */
 void TitleLangSelInit(mgCMemory *memory);
+void TitleLangSelEnd();
 
 /**
  *

@@ -3244,6 +3244,14 @@ void TitleLangSelInit(mgCMemory *memory) {
     title_lang_cursor_cnt = 0;
 }
 
+void TitleLangSelEnd() {
+    if (lang_tex) mgTexManager.DeleteBlock(lang_tex->block);
+    lang_tex = nullptr;
+    mgFrameRate = native60::FieldsPerFrame(2);
+    GamePad__2.AutoRepeatOff();
+    GamePad__2.MenuModeOff();
+}
+
 int TitleLangSelKey() {
     switch (title_lang_phase) {
         case TITLE_LANG_FADE_IN:
@@ -3282,11 +3290,7 @@ int TitleLangSelKey() {
 
             if (title_lang_fadealpha >= 0x80) {
                 title_lang_fadealpha = 0x80;
-                mgTexManager.DeleteBlock(0);
-                mgFrameRate = native60::FieldsPerFrame(2);
-                lang_tex = nullptr;
-                GamePad__2.AutoRepeatOff();
-                GamePad__2.MenuModeOff();
+                TitleLangSelEnd();
                 return title_lang_select + 1;
             }
 

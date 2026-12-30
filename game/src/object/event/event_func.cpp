@@ -4,6 +4,7 @@
 #include "common.h"
 #include "mw_runtime.h"
 #include "platform/event_clock.hpp"
+#include "platform/session.hpp"
 #include "platform/gameplay_events.hpp"
 #include "platform/replay_timing.hpp"
 
@@ -4800,7 +4801,8 @@ int PlayEventMovie(std::string_view name) {
 
         GamePad__2.UpDate();
 
-        if (movie.EndCheck() != 0 || (DebugFlag != 0 && GamePad__2.Down(PAD_START) != 0)) {
+        if (dc2::session::active.stopping || movie.EndCheck() != 0 ||
+            (DebugFlag != 0 && GamePad__2.Down(PAD_START) != 0)) {
             movie.Term();
             textures->ReloadTexture(movie_block, (sceVif1Packet *) nullptr);
             mgBeginFrame(nullptr);

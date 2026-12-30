@@ -1,4 +1,4 @@
-"""R1 Windows-native acceptance. Generate two saves, then cold-load each via title."""
+"""Cold-load two disposable saves (R1) and optionally verify session shutdown (R2)."""
 import argparse
 import json
 import msvcrt
@@ -26,7 +26,7 @@ def launch(root, data, name, jump, slots=None, selected=None, shutdown=None):
     saves = profile / "saves"
     catalog = saves / "saves"
     catalog.mkdir(parents=True)
-    if shutdown != "quit":
+    if jump and shutdown != "quit":
         (saves / "cold.fixture").touch()
     if shutdown == "close":
         (saves / "close.fixture").touch()
@@ -51,14 +51,18 @@ def launch(root, data, name, jump, slots=None, selected=None, shutdown=None):
     if shutdown == "quit":
         env.pop("DC2_TIMING_REPLAY")
         env["DC2_LAUNCH_LANGUAGE"] = "1"
+    elif shutdown == "selector":
+        env["DC2_TIMING_REPLAY"] = "close-selector"
     if selected:
         for filename, content in slots.items():
             (catalog / filename).write_bytes(content)
         env["DC2_LAUNCH_SAVE"] = selected
     command = [root.parent / "darkchronicle-raster-build.exe", "--offscreen", "--window", "640x360",
-               "--jump", jump, "--fast-load", "--run-dir", profile, "--save", saves, "--data", data,
+               "--fast-load", "--run-dir", profile, "--save", saves, "--data", data,
                "--input", schedule, "--seed", "1234", "--frames", "1200" if shutdown == "quit" else "600",
                "--skip-events", "--invincible"]
+    if jump:
+        command.extend(["--jump", jump])
     path = profile / "run.log"
     print(path, flush=True)
     with path.open("wb") as output:
@@ -68,14 +72,15 @@ def launch(root, data, name, jump, slots=None, selected=None, shutdown=None):
         duration = round(1000 * (time.perf_counter() - start))
     log = path.read_text(errors="replace")
     if shutdown:
-        trigger = "title quit confirmed" if shutdown == "quit" else "close during gameplay"
+        trigger = {"quit": "title quit confirmed", "close": "close during gameplay",
+                   "selector": "close at language selector"}[shutdown]
         events = [line for line in log.splitlines() if line.startswith(("session: ", "host: stopped "))]
         require(events == [f"session: {trigger}", "session: quit returned",
                            "host: stopped input", "host: stopped audio", "host: stopped renderer",
                            "host: stopped window"], f"{name} unexpected shutdown sequence {events}")
-        if shutdown == "quit":
-            require("launcher: loaded " not in log, "Unexpected campaign on title quit")
-            print("PASS title quit", flush=True)
+        if shutdown in ("quit", "selector"):
+            require("launcher: loaded " not in log, f"Unexpected campaign on {shutdown}")
+            print(f"PASS {trigger}", flush=True)
             return
     for line in log.splitlines():
         if line.startswith("cold-fixture error="):
@@ -98,7 +103,7 @@ def launch(root, data, name, jump, slots=None, selected=None, shutdown=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--sessions", action="store_true", help="R2 title quit and gameplay window close")
+    parser.add_argument("--sessions", action="store_true", help="R2 selector close, title quit and gameplay close")
     parser.add_argument("--build", type=Path, default=Path(__file__).resolve().parents[3] / "windows-native-build")
     parser.add_argument("--data", type=Path, default=Path(os.environ["LOCALAPPDATA"]) / "chronicletwo/data")
     args = parser.parse_args()
@@ -109,6 +114,7 @@ def main():
         msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
         root = Path(tempfile.mkdtemp(prefix="cold-", dir=build))
         if args.sessions:
+            launch(root, data, "selector", None, shutdown="selector")
             launch(root, data, "quit", "title", shutdown="quit")
         slots, expected = {}, {}
         for label, jump, destination in [("A", "dungeon:1:4", (2, 1, 4, 1234)), ("B", "town:0", (1, 0, -1, 5678))]:

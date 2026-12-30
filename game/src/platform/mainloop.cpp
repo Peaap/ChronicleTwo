@@ -1754,6 +1754,10 @@ dc2::session::Outcome MainLoop() {
         LanguageCode = language;
     } else if (!GameHasJump()) {
         SCElogoFade(0, memory);
+        if (control.stopping) {
+            GamePad__2.Close();
+            return *control.outcome;
+        }
     }
     PortLoopNo = LOOP_TITLE;
     DebugFlag = false;

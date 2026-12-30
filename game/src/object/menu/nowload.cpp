@@ -16,6 +16,9 @@
 #include "mglib.hpp"
 #include "nowload.hpp"
 #include "padcontrol.hpp"
+#include "platform/replay_timing.hpp"
+#include "platform/session.hpp"
+#include <SDL3/SDL_events.h>
 #include "savedata.hpp"
 #include "scenesnd.hpp"
 #include "snd_mngr.hpp"
@@ -634,6 +637,8 @@ void PauseCount() {
 }
 
 void SCElogoFade(int fade_out, mgCMemory *memory) {
+    const auto &control = dc2::session::active;
+    if (control.stopping) return;
     mgCMemory  packet0, packet1, data0, data1;
     u_long128 *vif0 = memory->stAlloc64(0x2710);
     u_long128 *vif1 = memory->stAlloc64(0x2710);
@@ -658,14 +663,26 @@ void SCElogoFade(int fade_out, mgCMemory *memory) {
         GamePad__2.WaitEnable();
         GamePad__2.UpDate();
         TitleLangSelInit(memory);
+        bool close_selector = replay_timing::Scenario() == "close-selector";
 
         do {
             mgBeginFrame(nullptr);
             language = TitleLangSelKey();
             TitleLangSelDraw();
             GamePad__2.UpDate();
+            if (close_selector) {
+                close_selector = false;
+                SDL_Event close{};
+                close.type = SDL_EVENT_WINDOW_CLOSE_REQUESTED;
+                if (SDL_PushEvent(&close)) std::fprintf(stderr, "session: close at language selector\n");
+            }
             mgEndFrame(nullptr);
-        } while (!(0 < language));
+        } while (language <= 0 && !control.stopping);
+
+        if (control.stopping) {
+            if (language <= 0) TitleLangSelEnd();
+            return;
+        }
 
         LanguageCode = language;
         char path[0x80];
@@ -686,7 +703,7 @@ void SCElogoFade(int fade_out, mgCMemory *memory) {
         int remaining = end_count - mgGetVSyncCount();
 
         if (remaining > 0 && remaining < 300) {
-            for (int frame = 0; frame < 65; ++frame) {
+            for (int frame = 0; frame < 65 && !control.stopping; ++frame) {
                 sceGsSyncV(0);
             }
         }
@@ -698,7 +715,7 @@ void SCElogoFade(int fade_out, mgCMemory *memory) {
     frame = 0;
     opacity_value = 0;
 
-    for (; frame <= 22 && !PortSkipIntro(); ++frame, opacity_value += 128) {
+    for (; frame <= 22 && !control.stopping && !PortSkipIntro(); ++frame, opacity_value += 128) {
         mgBeginFrame(nullptr);
         tex->ReloadTexture(0, (sceVif1Packet *) nullptr);
         logo = tex->GetTexture("moji", -1);
