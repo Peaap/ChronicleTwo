@@ -162,9 +162,9 @@ NEEDS MANUAL CHECK — launch from WPF with a disposable slot and a preset langu
 
 | Item | Done when | Evidence |
 | --- | --- | --- |
-| 1. Home and catalog | Cancel or fail a load and successfully retry | In progress |
-| 2. Confirmed session exit | A to Home to B to Home to A in one process | Pending |
-| 3. Input replay | Pass the sequence with controller and mouse, including a cancelled or failed load and successful retry | Pending |
+| 1. Home and catalog | Cancel or fail a load and successfully retry | DONE in 5911e474 and verified below |
+| 2. Confirmed session exit | A to Home to B to Home to A in one process | DONE in b5c7de06 |
+| 3. Input replay | Pass the sequence with controller and mouse, including a cancelled or failed load and successful retry | DONE on both input paths |
 
 Use DC2_NATIVE_HOME=1 for the development shell inside the existing title loop. Keep normal WPF, headless, direct jump and replay paths. Automated Home tests opt into a title jump with a disposable home.fixture marker. Use the existing costume and campaign transitions. Keep the existing WSL lock and temporarily stage to ../windows-native-build/R3-stage to avoid the test executable access issue recorded in R2.
 
@@ -175,3 +175,23 @@ Item 1 — WSL2 build_windows_native.ps1 -Tests completed in 107.39 s (R3-home.l
 Item 2 — 5911e474 introduced the shell. With Home enabled, the pause Quit row becomes Return to Home and reuses the unsaved-progress warning with Cancel selected. Confirm closes the menu normally, then runs town PreExitLoop or the dungeon exit tick, LoopExit and RetireModeResources before resetting campaign, voices, arrival tracking and input. Manual and arrival writes are synchronous on this same thread. The two MainLoop subscriptions persist once across visits.
 
 After adding the renderer header for the frame trace, WSL2 build_windows_native.ps1 -Tests completed in 44.06 s (R3-exit2.log). The item 1 filter plus SaveSlotTest.*Arrival* and SaveSlotTest.*Floor* passed 49/49 in 871 ms (R3-stage/R3-exit-tests.log). R3-stage/cold-ymbtjsks/controller/run.log shows load cancellation, retry, A/B/A control at frames 276/714/1196 and retirement at 533/992. Cold state and save bytes matched. Live arenas were 63/40/67, over budget 0 each. Growth analysis belongs to the R9 soak.
+
+### R3 acceptance
+
+Item 3 passed on the WSL2 build staged in 12.04 s. See ../windows-native-build/R3-replay.log and R3-stage/R3-replay-tests.log. All 49 item 2 focused tests passed again in 883 ms. The temporary staging change was restored. WPF and packaging are unchanged.
+
+```
+./tools/pc-build/build_windows_native.ps1 -Tests
+python tools/pc-build/test_cold_campaigns.py --home --build ../windows-native-build/R3-stage --data E:/ChronicleTwo-Data/data.zip
+```
+
+See ../windows-native-build/R3-stage/cold-p5b7ryeq/ under A, B, controller and mouse for run.log, input and configuration. Each input replay used a single offscreen game process at 640x360, native 60 Hz, interpolation off, autosave disabled. Both cancelled Load Game, reopened it and loaded A. Both cancelled the progress warning once and then confirmed it on each return. The mouse profile bound Mouse4 to the menu action and used left and right clicks. No live profile was used.
+
+| Script | A control | Dungeon retired | B control | Town retired | A control again |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Controller | 276 | 533 | 714 | 992 | 1196 |
+| Mouse | 275 | 532 | 713 | 991 | 1195 |
+
+Both matched fresh launches for destination, character, both equipped weapons, repair inventory and money. A was dungeon 1 floor 4, character 0, weapons 1/22, 5 repairs and 1234 money. B was town 0, character 0, weapons 2/24, 14 repairs and 5678 money. The save catalog stayed byte-identical. Active arena counts were 63/40/67 on both paths with zero over budget. The two A visits had 139 textures and images each. These short runs do not establish long-term memory stability. Full suites and soak deferred to R9.
+
+NEEDS MANUAL CHECK ? physical controller and reconnect, live pointer, visual layout, audio transitions and on-screen presentation. The automated route exercised Load Game and return. New Game and Home Quit were not played through in this replay.

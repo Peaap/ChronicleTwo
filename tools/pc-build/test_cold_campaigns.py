@@ -1,4 +1,4 @@
-"""Cold-load two disposable saves (R1) and optionally verify session shutdown (R2)."""
+"""Cold-load disposable saves (R1), verify shutdown (R2) or replay native Home (R3)."""
 import argparse
 import json
 import msvcrt
@@ -21,7 +21,38 @@ def record(log, prefix):
     return {k: int(v) for k, v in re.findall(r"(\w+)=(-?\d+)", lines[0])}
 
 
-def launch(root, data, name, jump, slots=None, selected=None, shutdown=None):
+def mouse_input():
+    # At 640x360 a logical unit spans 0.9375 horizontal and 0.75 vertical
+    # counts. Each new menu captures the pointer at (256, 240).
+    events = {90: "mouse:0,-56", 100: "mouse1", 120: "mouse2"}
+    for start, slot in [(160, 0), (620, 1), (1080, 0)]:
+        if start != 160:
+            events[start] = "mouse:0,-56"
+        events[start+20] = "mouse1"
+        if not slot:
+            events[start+50] = "mouse:0,-31"
+        events[start+60] = "mouse1"
+        if start < 1080:
+            events.update({start+180: "mouse4", start+270: "mouse:-120,107",
+                           start+280: "mouse1", start+300: "mouse2", start+320: "mouse1",
+                           start+350: "mouse:190,-76", start+360: "mouse1"})
+    return "".join(f"{tick} {key}\n{tick+1}\n" for tick, key in sorted(events.items()))
+
+
+def home_input():
+    presses = {80: "down", 100: "cross", 120: "circle"}
+    for start, slot in [(160, 0), (620, 1), (1080, 0)]:
+        presses.update({start: "down", start+20: "cross", start+60: "cross"})
+        if slot:
+            presses[start+40] = "down"
+        if start < 1080:
+            presses.update({start+180: "triangle", start+250: "up", start+270: "up",
+                            start+285: "cross", start+300: "circle",
+                            start+320: "cross", start+340: "right", start+360: "cross"})
+    return "".join(f"{tick} {key}\n{tick+4}\n" for tick, key in sorted(presses.items()))
+
+
+def launch(root, data, name, jump, slots=None, selected=None, shutdown=None, home=None):
     profile = root / name
     saves = profile / "saves"
     catalog = saves / "saves"
@@ -31,6 +62,7 @@ def launch(root, data, name, jump, slots=None, selected=None, shutdown=None):
     if shutdown == "close":
         (saves / "close.fixture").touch()
     (profile / "config.json").write_text(json.dumps({
+        "input": {"bindings": {"triangle": ["Mouse4"]}} if name == "mouse" else {},
         "game": {"autosave": False, "skip_intro": True},
         "video": {"interpolation": False, "vsync": False},
     }))
@@ -53,13 +85,18 @@ def launch(root, data, name, jump, slots=None, selected=None, shutdown=None):
         env["DC2_LAUNCH_LANGUAGE"] = "1"
     elif shutdown == "selector":
         env["DC2_TIMING_REPLAY"] = "close-selector"
-    if selected:
+    if home:
+        (saves / "home.fixture").touch()
+        schedule.write_text(mouse_input() if name == "mouse" else home_input())
+        env.update(DC2_NATIVE_HOME="1", DC2_TIMING_REPLAY="cold-load")
+    if selected or home:
         for filename, content in slots.items():
             (catalog / filename).write_bytes(content)
-        env["DC2_LAUNCH_SAVE"] = selected
+        if selected:
+            env["DC2_LAUNCH_SAVE"] = selected
     command = [root.parent / "darkchronicle-raster-build.exe", "--offscreen", "--window", "640x360",
                "--fast-load", "--run-dir", profile, "--save", saves, "--data", data,
-               "--input", schedule, "--seed", "1234", "--frames", "1200" if shutdown == "quit" else "600",
+               "--input", schedule, "--seed", "1234", "--frames", "1340" if home else "1200" if shutdown == "quit" else "600",
                "--skip-events", "--invincible"]
     if jump:
         command.extend(["--jump", jump])
@@ -85,6 +122,26 @@ def launch(root, data, name, jump, slots=None, selected=None, shutdown=None):
     for line in log.splitlines():
         if line.startswith("cold-fixture error="):
             raise RuntimeError(f"{name} {line}")
+    if home:
+        visits = [record(line, "cold-play ") for line in log.splitlines() if line.startswith("cold-play ")]
+        order = list(slots) + [next(iter(slots))]
+        require(re.findall(r"launcher: loaded (\S+)", log) == order, "Wrong Home selection order")
+        require(len(visits) == 3, f"Missing field control: {visits}")
+        for visit, filename in zip(visits, order):
+            for key in ("loop", "map", "floor", "character", "melee", "ranged", "repairs", "money"):
+                require(visit[key] == home[filename][key], f"{filename} {key} differs from cold launch")
+        require(log.count("home: confirmed") == log.count("home: retired") == 2, "Wrong return count")
+        require(log.count("home: page=load") == 4 and log.count("home: load cancelled") == 1
+                and log.index("home: load cancelled") < log.index("launcher: loaded "), "Missing cancel and retry")
+        require(log.count("home: return cancelled") == 2, "Cancel did not preserve gameplay")
+        require(re.findall(r"home: retired loop=(\d+)", log) == ["2", "1"], "Wrong retired modes")
+        resources = [record(line, "memory-loop ") for line in log.splitlines() if line.startswith("memory-loop ")]
+        require(len(resources) == 3 and all(r["over_budget"] == 0 for r in resources), "Arena budget exceeded")
+        if name == "mouse":
+            require(all(f"home: mouse=1 loop={loop} " in log for loop in (1, 2)), "Missing gameplay clicks")
+        require({p.name: p.read_bytes() for p in catalog.iterdir() if p.is_file()} == slots, "Save catalog changed")
+        print("PASS", name, visits, flush=True)
+        return
     play = record(log, "cold-play ")
     memory = record(log, "memory-loop ")
     require(memory["active"] > 0 and memory["leases"] > 0 and memory["over_budget"] == 0,
@@ -103,6 +160,7 @@ def launch(root, data, name, jump, slots=None, selected=None, shutdown=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--home", action="store_true")
     parser.add_argument("--sessions", action="store_true", help="R2 selector close, title quit and gameplay close")
     parser.add_argument("--build", type=Path, default=Path(__file__).resolve().parents[3] / "windows-native-build")
     parser.add_argument("--data", type=Path, default=Path(os.environ["LOCALAPPDATA"]) / "chronicletwo/data")
@@ -129,7 +187,11 @@ def main():
             play, _ = launch(root, data, label, "title", slots, filename, "close" if args.sessions else None)
             for key in ("loop", "map", "floor", "character", "melee", "ranged", "repairs", "money"):
                 require(play[key] == expected[filename][key], f"{label} {key} differs from fixture")
+            expected[filename] = play
         print("PASS cold A and B")
+        if args.home:
+            for device in ("controller", "mouse"):
+                launch(root, data, device, "title", slots, home=expected)
         if args.sessions:
             print("PASS single shutdown on gameplay close in A and B")
 

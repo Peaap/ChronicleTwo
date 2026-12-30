@@ -285,7 +285,10 @@ HomeAction RunHome() {
         }
     }
     if ((down & (LanguageCode ? PAD_CIRCLE : PAD_CROSS)) || (mouse.clicked & 2)) {
-        if (choosing) HomePage(false);
+        if (choosing) {
+            std::fprintf(stderr, "home: load cancelled\n");
+            HomePage(false);
+        }
         return HomeAction::None;
     }
     if (!click && !(down & (LanguageCode ? PAD_CROSS : PAD_CIRCLE))) return HomeAction::None;
@@ -344,6 +347,9 @@ bool RunQuit(bool enabled) {
     enabled = enabled && CanQuit();
     const auto &mouse = MenuMouseTake();
     const bool left = mouse.pointing && (mouse.clicked & 1) != 0;
+    if (dc2::session::active.home && enabled && mouse.clicked)
+        std::fprintf(stderr, "home: mouse=%u loop=%d x=%.0f y=%.0f frame=%d\n",
+                     mouse.clicked, GetNowLoopNo(), mouse.x, mouse.y, int(mgPortFrameCount()));
     const auto down = GamePad__2.GetPadDown();
     const int confirm = LanguageCode > 0 ? PAD_CROSS : PAD_CIRCLE;
     const int cancel = LanguageCode > 0 ? PAD_CIRCLE : PAD_CROSS;
@@ -362,9 +368,11 @@ bool RunQuit(bool enabled) {
             choice = 1;
         }
     }
+    const bool returning = quit_dialog.open && ReturningToHome();
     const auto result = quit_dialog.Step(enabled, GamePad__2.GetPadOn() == 0 && mouse.held == 0,
                                          request, (down & confirm) != 0, (down & cancel) != 0 || (mouse.clicked & 2) != 0,
                                          (down & PAD_RIGHT) != 0 ? 1 : (down & PAD_LEFT) != 0 ? -1 : 0, choice);
+    if (returning && !quit_dialog.open) std::fprintf(stderr, "home: return cancelled\n");
     if (!quit_dialog.open) updating = false;
     if (result == QuitResult::Quit) {
         if (updating && (!CanOfferRestart() || !Offer().Request())) {
