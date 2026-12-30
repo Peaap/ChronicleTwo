@@ -9,6 +9,7 @@
 #include <libgraph.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -1649,6 +1650,55 @@ void PortDrawFrameBorder() {
     frame_border.End();
 }
 
+namespace {
+// Only the cold baseline driver creates the marker. Never generate fixtures
+// from the launcher's load path or overwrite an existing catalog.
+struct ColdBaseline {
+    using Clock = std::chrono::steady_clock;
+    Clock::time_point start = Clock::now();
+    Clock::time_point previous{};
+    std::vector<long long> frames;
+    bool done = false;
+
+    void Step(int loop) {
+        if (done) return;
+        const bool dungeon = loop == LOOP_DUNGEON;
+        if (!(dungeon ? PortDungeonFieldControl() : loop == LOOP_EDIT && PortTownFieldControl())) {
+            frames.clear();
+            previous = {};
+            return;
+        }
+        const auto now = Clock::now();
+        if (previous != Clock::time_point{})
+            frames.push_back(std::chrono::duration_cast<std::chrono::microseconds>(now - previous).count());
+        previous = now;
+        if (frames.size() < 30) return;
+        done = true;
+        std::sort(frames.begin(), frames.end());
+        auto &save = *GetSaveData();
+        auto &user = save.user_data;
+        if (replay_timing::Scenario() == "cold-create") {
+            SaveSlots = SaveSlotScan(true);
+            if (SaveSlots.read_failed || !SaveSlots.saves.empty()) return;
+            user.money = dungeon ? 1234 : 5678;
+            user.GetItem(ITEM_ID_GUN_REPAIR, dungeon ? 2 : 4);
+            int row = 0;
+            if (!campaign::Save(row, true, loop)) return;
+        }
+        const auto &max = *user.GetCharaDataPtr(USER_CHARA_MAX);
+        std::fprintf(stderr, "cold-play loop=%d map=%d floor=%d character=%d melee=%d ranged=%d repairs=%d "
+                     "money=%d frame=%d loop_ms=%lld median_us=%lld p95_us=%lld\n",
+                     loop, dungeon ? int(save.save_dungeon.stage_id) : int(save.map_no),
+                     dungeon ? int(InitArg.floor_no) : -1, int(user.GetActiveChrNo()),
+                     int(max.equip[CHARA_EQUIP_MELEE].item_no), int(max.equip[CHARA_EQUIP_SUB].item_no),
+                     user.GetNumSameItem(ITEM_ID_GUN_REPAIR), int(user.money), int(mgPortFrameCount()),
+                     static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(now - start).count()),
+                     (frames[14] + frames[15]) / 2, frames[28]);
+        dc2::memory::LogSceneMemory(1, loop, InitArg.map_no, InitArg.floor_no, "cold");
+    }
+};
+} // namespace
+
 void MainLoop() {
     auto trackDefeat = [](const dc2::events::Event &event) noexcept {
         if (event.kind == dc2::events::Kind::MonsterDefeated && event.credited)
@@ -1802,6 +1852,10 @@ void MainLoop() {
     }
     GamePrepareJump(PortLoopNo, InitArg);
     int memory_visit = 0, controlled_fields = 0;
+    ColdBaseline baseline;
+    const bool cold = (replay_timing::Scenario() == "cold-create" || replay_timing::Scenario() == "cold-load") &&
+                      GameHasJump() && std::filesystem::is_regular_file(PathsSaveRoot() / "cold.fixture");
+    if (cold) dc2::memory::BeginSceneTracking();
     int memory_rounds = 8;
     if (dc2::memory::cycle_test) {
         dc2::memory::BeginSceneTracking();
@@ -2221,6 +2275,7 @@ void MainLoop() {
             PortAutosaveStep(PortLoopNo);
             GamePerfStep(PortLoopNo);
             UpdatePresence(PortLoopNo);
+            if (cold) baseline.Step(PortLoopNo);
 
             if (dc2::memory::cycle_test) {
                 const bool dungeon = PortLoopNo == LOOP_DUNGEON;
