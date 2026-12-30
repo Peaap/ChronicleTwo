@@ -53,6 +53,8 @@ bool PresentScreenshotDisplay(float alpha, std::vector<uint8_t> &rgba, uint32_t 
 bool PresentScreenshotFps(std::vector<uint8_t> &rgba, uint32_t &width, uint32_t &height);
 
 namespace dc2::presentation {
+void PollMouseInput();
+
 /**
  * Applies the Switch presentation defaults while preserving a positive lower frame cap.
  */

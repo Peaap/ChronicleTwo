@@ -37,7 +37,7 @@
 #include "kazarov/data_version.hpp"
 #include "log/log.hpp"
 #include "mainloop.hpp"
-#include "platform/session.hpp"
+#include "platform/session_events.hpp"
 #include "platform/clock.hpp"
 #include "platform/config.hpp"
 #include "platform/display.hpp"
@@ -475,8 +475,7 @@ void PumpHost() {
     }
     if (desktop_ui::RestartRequested())
         dc2::session::active.Stop(dc2::session::Outcome::Restart);
-    if (!WindowPollEvents())
-        dc2::session::active.Stop(dc2::session::Outcome::Quit);
+    dc2::session::PollWindowEvents();
     DisplayPump();
     InputUpdateGameplayBindings();
     InputPoll();

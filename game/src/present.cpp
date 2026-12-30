@@ -14,7 +14,6 @@
 #include <thread>
 
 #include "camera_fixed.hpp"
-#include "exitcodes.hpp"
 #include "gfx/displaylist.hpp"
 #include "gfx/gfx.hpp"
 #include "log/log.hpp"
@@ -24,7 +23,7 @@
 #include "platform/input.hpp"
 #include "platform/mouse.hpp"
 #include "platform/overlay.hpp"
-#include "platform/window.hpp"
+#include "platform/session_events.hpp"
 #include "present_timing.hpp"
 #include "profile.hpp"
 #include "render/renderer.hpp"
@@ -400,10 +399,7 @@ gfx::DisplayListRef RecordHostOverlay(bool fps) {
 
 const gfx::DisplayList *DisplayOverlayList() {
     if (PresentMouseActive() && !ClockUnbounded()) {
-        if (!WindowPollEvents()) {
-            std::exit(kExitOk);
-        }
-        InputPoll();
+        dc2::presentation::PollMouseInput();
     }
     MouseSetPointerCursor(MenuMousePointerVisible());
     if (!overlay.on && !MenuMousePointerVisible()) {
@@ -510,10 +506,7 @@ bool PresentCanonicalFrame() {
 // pointer and the fixed-camera look move with the display frames rather than once a tick.
 void RepublishMouse() {
     CT_PROFILE_ZONE("Republish mouse");
-    if (!WindowPollEvents()) {
-        std::exit(kExitOk);
-    }
-    InputPoll();
+    dc2::presentation::PollMouseInput();
     const bool pointer = MenuMousePointerVisible();
     MouseSetPointerCursor(pointer);
     gfx::DisplayListRef overlay_list;
@@ -873,6 +866,11 @@ std::chrono::steady_clock::duration PresentRenderIdle(void *) {
 } // namespace
 
 namespace dc2::presentation {
+void PollMouseInput() {
+    session::PollWindowEvents();
+    InputPoll();
+}
+
 
 PresentSettings SwitchPresentationSettings(PresentSettings value) {
     value.endpoint_preflight = true;

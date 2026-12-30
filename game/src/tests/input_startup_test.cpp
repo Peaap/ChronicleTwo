@@ -10,6 +10,24 @@
 #include "platform/input_script.hpp"
 #include "platform/input_startup.hpp"
 #include "platform/settings.hpp"
+#include "platform/session.hpp"
+#include "present.hpp"
+
+TEST(SessionControl, MousePollSignalsQuitForWindowAndMenuClose) {
+    ASSERT_TRUE(SDL_InitSubSystem(SDL_INIT_EVENTS)) << SDL_GetError();
+    auto saved = std::exchange(dc2::session::active, {});
+    for (auto type : {SDL_EVENT_WINDOW_CLOSE_REQUESTED, SDL_EVENT_QUIT}) {
+        dc2::session::active = {};
+        SDL_Event event{};
+        event.type = type;
+        EXPECT_TRUE(SDL_PushEvent(&event));
+        dc2::presentation::PollMouseInput();
+        EXPECT_TRUE(dc2::session::active.stopping);
+        EXPECT_EQ(dc2::session::active.outcome, dc2::session::Outcome::Quit);
+    }
+    dc2::session::active = std::move(saved);
+    SDL_QuitSubSystem(SDL_INIT_EVENTS);
+}
 
 namespace {
 /**
