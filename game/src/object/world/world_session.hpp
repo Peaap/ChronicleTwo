@@ -1,5 +1,7 @@
 #pragma once
 
+#include "object/world/actors.hpp"
+
 #include <memory>
 #include <optional>
 #include <utility>
@@ -78,6 +80,7 @@ private:
 struct WorldSession {
     Town town;
     Arrivals arrivals;
+    ActorChanges actors;
 };
 
 inline WorldSession &Session() {

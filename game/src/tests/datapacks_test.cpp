@@ -15,6 +15,11 @@
 
 #include "button_glyphs.hpp"
 #include "platform/datapacks.hpp"
+#include "platform/gameplay_definitions.hpp"
+#include "platform/asset_catalog.hpp"
+#include "platform/mod_api.hpp"
+#include "save_json.hpp"
+#include "platform/jobs.hpp"
 #include "platform/paths.hpp"
 #include "platform/settings.hpp"
 
@@ -135,6 +140,78 @@ protected:
     }
 };
 
+TEST_F(DatapacksTest, CatalogRejectsBrokenPacksWithoutLeakingOverridesOrIds) {
+    auto add = [&](const char *folder, const char *id, const char *deps) {
+        Png(Pack(folder), 3, 2, 80);
+        std::ofstream(Pack(folder, "chronicle.assets.json"))
+            << R"({"schema_version":1,"assets":[{"kind":"texture","path":"textures/base.png","id":")"
+            << id << R"(","dependencies":)" << deps << "}]}";
+    };
+    add("bad", "broken", R"(["missing"])");
+    add("cycle", "cycle", R"(["cycle"])");
+    add("good", "demo.color", "[]");
+    add("duplicate", "demo.color", "[]");
+    add("absent", "gone", "[]");
+    std::filesystem::remove(Pack("absent"));
+    Config(R"({"schema_version":1,"load_order":["bad","cycle","absent","good","duplicate"]})");
+    EXPECT_EQ(dc2::assets::Resolve("demo.color", "texture"), "textures/base.png");
+    EXPECT_FALSE(dc2::assets::Resolve("demo.color", "npc"));
+    EXPECT_FALSE(dc2::assets::Resolve("broken", "texture"));
+    EXPECT_FALSE(dc2::assets::Resolve("gone", "texture"));
+    EXPECT_FALSE(dc2::assets::Resolve("cycle", "texture"));
+    EXPECT_EQ(datapacks::Candidates("textures/base.png").size(), 2u);
+    Config(R"({"schema_version":1,"load_order":[]})");
+    EXPECT_FALSE(dc2::assets::Resolve("demo.color", "texture"));
+}
+
+TEST_F(DatapacksTest, NativeModulesKeepIndependentCountersAndMissingSaveData) {
+    using namespace dc2::mods;
+    using dc2::events::Kind;
+    auto manifest = [&](const char *id, const char *spec) {
+        const auto path = Pack(id, "chronicle.mod.json");
+        std::filesystem::create_directories(path.parent_path());
+        std::ofstream(path) << spec;
+    };
+    manifest("a", R"({"api":1,"id":"tracker","version":1,"capability":"event_counter","event":"floor_clear","counter":"clears"})");
+    manifest("b", R"({"api":1,"id":"hunts","version":1,"requires":{"tracker":1},"capability":"event_counter","event":"monster_defeated","counter":"kills"})");
+    manifest("bad", R"({"api":2,"id":"invalid","version":1,"capability":"event_counter","event":"floor_clear","counter":"x"})");
+    manifest("future", R"({"api":1,"id":"later","version":1,"requires":{"tracker":2},"capability":"event_counter","event":"floor_clear","counter":"x"})");
+    Config(R"({"schema_version":1,"load_order":["b","bad","a","future"]})");
+    ASSERT_EQ(modules.size(), 1u);
+    EXPECT_FALSE(Counter("hunts"));
+    Config(R"({"schema_version":1,"load_order":["a","b","bad","future","a"]})");
+    ASSERT_EQ(modules.size(), 2u);
+    auto observe = [](const dc2::events::Event &e) noexcept { Observe(e); };
+    dc2::events::Subscription listener(observe);
+    dc2::events::Publish({.kind = Kind::FloorClear});
+    dc2::events::Publish({.kind = Kind::MonsterDefeated});
+    dc2::events::Publish({.kind = Kind::MonsterDefeated, .credited = true});
+    EXPECT_EQ(Counter("tracker"), 1u);
+    EXPECT_EQ(Counter("hunts"), 1u);
+
+    auto save = std::make_unique<SaveDocument>();
+    save->progress = Snapshot(R"({"other":true})");
+    const auto text = SaveJsonWrite(*save);
+    Config(R"({"schema_version":1,"load_order":["a"]})");
+    auto copy = std::make_unique<SaveDocument>();
+    ASSERT_EQ(SaveJsonRead(text, *copy), SaveJsonError::None);
+    Restore(copy->progress);
+    EXPECT_FALSE(Counter("hunts"));
+    dc2::events::Publish({.kind = Kind::FloorClear});
+    copy->progress = Snapshot(copy->progress);
+    Config(R"({"schema_version":1,"load_order":["a","b"]})");
+    ASSERT_EQ(SaveJsonRead(SaveJsonWrite(*copy), *save), SaveJsonError::None);
+    Restore(save->progress);
+    EXPECT_EQ(Counter("tracker"), 2u);
+    EXPECT_EQ(Counter("hunts"), 1u);
+    const std::string newer = R"({"mods":{"hunts":{"version":2,"data":{"kills":99}}}})";
+    Restore(newer);
+    EXPECT_FALSE(Counter("hunts"));
+    EXPECT_NE(Snapshot(newer).find("\"kills\":99"), std::string::npos);
+    Restore("{}");
+    EXPECT_EQ(Counter("tracker"), 0u);
+}
+
 TEST_F(DatapacksTest, MissingConfigurationUsesPaddedRetailAndExplicitMips) {
     datapacks::Load(retail);
     const auto decoded = Decode();
@@ -168,10 +245,10 @@ TEST_F(DatapacksTest, CachedReplacementReportsActualFallbackSource) {
 
 TEST_F(DatapacksTest, LaterFoldersWinAndReorderingChangesWinner) {
     Png(Pack("First pack"), 3, 2, 80);
-    Png(Pack("日本語 pack"), 3, 2, 160);
-    Config(R"({"schema_version":1,"load_order":["First pack","日本語 pack"]})");
+    Png(Pack("æ—¥æœ¬èªž pack"), 3, 2, 160);
+    Config(R"({"schema_version":1,"load_order":["First pack","æ—¥æœ¬èªž pack"]})");
     EXPECT_EQ(Decode().levels[0][0], 160);
-    Config(R"({"schema_version":1,"load_order":["日本語 pack","First pack"]})");
+    Config(R"({"schema_version":1,"load_order":["æ—¥æœ¬èªž pack","First pack"]})");
     EXPECT_EQ(Decode().levels[0][0], 80);
     EXPECT_EQ(Decode().levels[1][0], 30);
 }
@@ -523,4 +600,137 @@ TEST(DatapacksPng, DecodesRgbaAndRejectsTruncatedData) {
     EXPECT_EQ(rgba, (std::vector<uint8_t>{10, 20, 30, 40, 50, 60, 70, 80}));
     EXPECT_FALSE(datapacks::DecodePng(std::span(png).first(40), width, height, rgba, error));
     EXPECT_FALSE(datapacks::DecodePng(std::span(png).first(20), width, height, rgba, error));
+}
+
+TEST(JobPool, ExactlyOnceAcrossBatchesAndInlineFallback) {
+    for (unsigned n : {0u, 1u, 4u}) {
+        dc2::jobs::Pool pool(n);
+        std::atomic<int> hits[127]{};
+        pool.ParallelFor(0, [](size_t) { FAIL(); });
+        for (int pass = 0; pass < 20; ++pass)
+            pool.ParallelFor(127, [&](size_t index) { ++hits[index]; });
+        for (auto &hit : hits) EXPECT_EQ(hit.load(), 20);
+    }
+}
+
+TEST(JobPool, ScopedJoinAndExceptions) {
+    dc2::jobs::Pool pool(2);
+    std::atomic<int> count{};
+    {
+        auto job = pool.Submit([&] { ++count; });
+        job = pool.Submit([&] { ++count; });
+    }
+    EXPECT_EQ(count.load(), 2);
+    auto failed = pool.Submit([] { throw std::runtime_error("worker"); });
+    EXPECT_THROW(failed.get(), std::runtime_error);
+    EXPECT_THROW(pool.ParallelFor(100, [](size_t i) {
+        if (i == 2) throw std::runtime_error("batch");
+    }), std::runtime_error);
+    pool.Submit([&] { ++count; }).get();
+    EXPECT_EQ(count.load(), 3);
+}
+
+TEST(JobPool, NestedFanOutAndDrain) {
+    dc2::jobs::Job last;
+    std::atomic<int> count{};
+    {
+        dc2::jobs::Pool compute(1);
+        dc2::jobs::Pool coordinator(1, true);
+        last = coordinator.Submit([&] {
+            compute.ParallelFor(64, [&](size_t) {
+                compute.Submit([&] { ++count; }).get();
+            });
+        });
+    }
+    EXPECT_EQ(count.load(), 64);
+    last.get();
+}
+
+TEST(JobPool, ReusesWorkerAndFallsBackWhenQueueIsFull) {
+    dc2::jobs::Pool pool(1);
+    if (!pool.Size()) GTEST_SKIP();
+    std::thread::id first, second;
+    pool.Submit([&] { first = std::this_thread::get_id(); }).get();
+    pool.Submit([&] { second = std::this_thread::get_id(); }).get();
+    EXPECT_EQ(first, second);
+    EXPECT_NE(first, std::this_thread::get_id());
+    std::promise<void> started, release;
+    auto gate = release.get_future();
+    auto running = pool.Submit([&] { started.set_value(); gate.wait(); });
+    started.get_future().wait();
+    std::vector<dc2::jobs::Job> queued;
+    std::atomic<int> ran{};
+    for (int i = 0; i < 5; ++i) queued.push_back(pool.Submit([&] { ++ran; }));
+    EXPECT_EQ(ran.load(), 1);
+    release.set_value();
+    queued.clear();
+    EXPECT_EQ(ran.load(), 5);
+}
+
+TEST_F(DatapacksTest, GameplayInheritsWithoutMutatingBaseOrOtherFloors) {
+    using dc2::content::FloorEnemy;
+    auto data = Pack("demo", "chronicle.gameplay.json");
+    std::filesystem::create_directories(data.parent_path());
+    std::ofstream(data) << R"({"schema_version":1,"enemies":[
+        {"id":"demo.captain","extends":"demo.guard","stats":{"defense":0,"gilda":50}},
+        {"id":"demo.guard","base":188,"name":"Deck Guard","stats":{"hp":321,"defense":5,"rage_percent":160}}
+    ],"placements":[{"dungeon":3,"floor":1,"enemy":"demo.captain","every":2}]})";
+    Config(R"({"schema_version":1,"load_order":["demo"]})");
+    auto a = FloorEnemy(3,1,188,0);
+    ASSERT_TRUE(a);
+    EXPECT_EQ(a->id, "demo.captain");
+    EXPECT_EQ(a->name, "Deck Guard");
+    EXPECT_EQ(a->hp, 321);
+    EXPECT_EQ(a->defense, 0);
+    EXPECT_EQ(a->gilda, 50);
+    EXPECT_EQ(a->rage_percent, 160);
+    EXPECT_FALSE(a->attack);
+    EXPECT_FALSE(FloorEnemy(3,1,188,1));
+    EXPECT_TRUE(FloorEnemy(3,1,188,2));
+    EXPECT_FALSE(FloorEnemy(3,2,188,0));
+    EXPECT_FALSE(FloorEnemy(3,1,189,0));
+    datapacks::Clear();
+    EXPECT_FALSE(FloorEnemy(3,1,188,0));
+    EXPECT_EQ(a->name, "Deck Guard");
+}
+
+TEST_F(DatapacksTest, GameplayRejectsBadGraphBeforePublishingPack) {
+    auto path = Pack("broken","chronicle.gameplay.json");
+    Png(Pack("broken"),3,2,90);
+    for (const char *spec : {
+        R"({"schema_version":2,"enemies":[{"id":"x.a","base":188}]})",
+        R"({"schema_version":1,"enemies":[{"id":"x.a","extends":"x.b"},{"id":"x.b","extends":"x.a"}]})",
+        R"({"schema_version":1,"enemies":[{"id":"x.a","extends":"x.missing"}]})",
+        R"({"schema_version":1,"enemies":[{"id":"x.a","base":245}]})",
+        R"({"schema_version":1,"enemies":[{"id":"x.a","base":32000}]})",
+        R"({"schema_version":1,"enemies":[{"id":"x.a","base":188,"stats":{"defense":256}}]})",
+        R"({"schema_version":1,"enemies":[{"id":"x.a","base":188,"stats":{"hp":1.5}}]})",
+        R"({"schema_version":1,"enemies":[{"id":"x.a","base":188,"stats":{"hp":18446744073709551615}}]})",
+        R"({"schema_version":1,"enemies":[{"id":"x.a","base":188,"stats":{"damage":10}}]})",
+        R"({"schema_version":1,"enemies":[{"id":"x.a","base":188},{"id":"x.a","base":188}]})",
+        R"({"schema_version":1,"enemies":[{"id":"x.a","base":188}],"placements":[{"dungeon":3,"floor":1,"enemy":"x.a","every":0}]})"}) {
+        SCOPED_TRACE(spec);
+        std::ofstream(path) << spec;
+        Config(R"({"schema_version":1,"load_order":["broken"]})");
+        EXPECT_FALSE(datapacks::Resolve("textures/base.png"));
+        EXPECT_FALSE(dc2::content::FloorEnemy(3,1,188,0));
+    }
+}
+
+TEST_F(DatapacksTest, GameplayLoadOrderAndConflictAreExplicit) {
+    auto pack = [&](const char *folder, const char *spec) {
+        const auto path = Pack(folder, "chronicle.gameplay.json");
+        std::filesystem::create_directories(path.parent_path());
+        std::ofstream(path) << spec;
+    };
+    pack("base", R"({"schema_version":1,"enemies":[{"id":"base.a","base":188,"stats":{"attack":55}}]})");
+    pack("child", R"({"schema_version":1,"enemies":[{"id":"child.b","extends":"base.a"}],"placements":[{"dungeon":3,"floor":1,"enemy":"child.b"}]})");
+    pack("conflict", R"({"schema_version":1,"enemies":[{"id":"conflict.c","base":188}],"placements":[{"dungeon":3,"floor":1,"enemy":"conflict.c"}]})");
+    Config(R"({"schema_version":1,"load_order":["child","base"]})");
+    EXPECT_FALSE(dc2::content::FloorEnemy(3,1,188,0));
+    Config(R"({"schema_version":1,"load_order":["base","child","conflict"]})");
+    auto def = dc2::content::FloorEnemy(3,1,188,0);
+    ASSERT_TRUE(def);
+    EXPECT_EQ(def->id,"child.b");
+    EXPECT_EQ(def->attack,55);
 }

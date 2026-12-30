@@ -8,6 +8,7 @@
 #include <string_view>
 
 #include "effect.hpp"
+#include "platform/datapacks.hpp"
 #include "effectlist.hpp"
 #include "memory/tracked_copy.hpp"
 #include "mg_drawenv.hpp"
@@ -508,12 +509,13 @@ void CEffect::Draw() {
         prim.AlphaTest(5, 0);
         prim.AlphaBlendEnable(1);
 
-        if (param.alpha_blend == 1) {
-            prim.AlphaBlend(MG_ALPHA_BLEND_ADD);
-        } else if (param.alpha_blend == 1) {
-            prim.AlphaBlend(MG_ALPHA_BLEND_SUB);
-        } else {
-            prim.AlphaBlend(MG_ALPHA_BLEND_NONE);
+        // Preserve the shipped raster output. The historical duplicate ADD
+        // branch mapped SUB to replace. Flag those emitters for visual review.
+        const bool additive = param.alpha_blend == EFFECT_ALPHA_BLEND_ADD;
+        prim.AlphaBlend(additive ? MG_ALPHA_BLEND_ADD : MG_ALPHA_BLEND_NONE);
+        if (datapacks::Tracing()) {
+            datapacks::Trace(additive ? "effects.add" :
+                param.alpha_blend == EFFECT_ALPHA_BLEND_SUB ? "effects.sub_compat" : "effects.replace");
         }
 
         prim.DepthTest(MG_DEPTH_TEST_GEQUAL);

@@ -1,3 +1,4 @@
+#include "object/world/actors.hpp"
 #include "common.h"
 
 #include <cstdio>
@@ -838,7 +839,9 @@ void CScene::RegisterVillager(int chara_id, int slot, int place_no) {
 }
 
 int CScene::RegisterVillager(int chara_id, int slot, CVillagerPlaceInfo *place) {
-    return villager_mngr.Register(slot, chara_id, place);
+    const auto actor = Actors().Capture(chara_id);
+    if (!Actors().Resolve(actor) || !villager_mngr.Register(slot, chara_id, place)) return false;
+    return Actors().AttachVillager(actor, slot);
 }
 
 int CScene::RegisterVillager(int chara_id, int slot, mgCMemory *memory) {
@@ -992,7 +995,7 @@ void CScene::StepVillager() {
             continue;
         }
 
-        CCharacter2 *chara = GetCharacter(villager->chara_id);
+        CCharacter2 *chara = Actors().Villager(villager->chara_id, villager->vlgr_id);
 
         if (chara == nullptr) {
             continue;
@@ -1122,7 +1125,7 @@ void CScene::StayNearVillager(float *position, int *stayed) {
                     mgDistVectorXZ(position, villager->pos) < position[3]) {
                     CCharacter2 *chara = {};
                     scene->villager_mngr.Stay(i);
-                    chara = scene->GetCharacter(villager->chara_id);
+                    chara = scene->Actors().Villager(villager->chara_id, villager->vlgr_id);
 
                     if (chara != nullptr) {
                         int motion = GetMotionID(chara->GetNowMotionName());
@@ -1180,7 +1183,7 @@ void CScene::CancelStayVillager(int chara_id) {
     }
 
     if (villager != nullptr && villager->stay == 0) {
-        CCharacter2 *chara = scene->GetCharacter(villager->chara_id);
+        CCharacter2 *chara = scene->Actors().Villager(villager->chara_id, villager->vlgr_id);
 
         if (chara != nullptr) {
             chara->GetPosition(villager->pos);

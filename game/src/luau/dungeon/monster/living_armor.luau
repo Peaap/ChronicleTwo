@@ -490,13 +490,14 @@ function script.loop()
 		rage_hits_left = vm.float_bits(monster.get_rage_hits_left()) or rage_hits_left
 		if rage_hits_left > 0 then
 			react_to_player_transformation()
-			target_distance = monster.get_target_distance() or target_distance
-			if target_distance < 225.0 then
-				fight_in_range()
-			else
-				roam_around_home()
-			end
-		else
+			target_distance = monster.get_target_distance() or -1
+		end
+		local intent = vmhost.armor_intent(rage_hits_left, target_distance)
+		if intent == "engage" then
+			fight_in_range()
+		elseif intent == "roam" then
+			roam_around_home()
+		elseif intent == "enraged" then
 			fight_while_enraged()
 		end
 	end

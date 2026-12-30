@@ -24,7 +24,7 @@ The Enhanced preset awards 115% fishing points, keeps the 2x lure multiplier, us
 
 The campaign menu, launcher load and autosave path use the PC slot catalog. The JSON document keeps the existing checksum and adds `pc.progression` with a version and data object. Old files start with empty data. Legacy imports, the title's Extras checks and separate photo albums still have compatibility code.
 
-**Recovery** — Close the game and keep a copy of the current slot outside the save folder. In the Windows-native profile, copy the matching file from `saves/before-progress-v1/` back to `saves/saves/` under its original name. Keep the backup. Check the recovered chapter and location before saving again. The first copy stays fixed for this schema and does not provide a rolling history.
+**Recovery** — The Phase 23 Windows test build checks the rolling copy in `saves/save-recovery/` when a slot is truncated or fails its checksum. The first-overwrite archive remains in `saves/before-progress-v1/`. Keep a separate copy of the profile before manual repairs. See [campaign save recovery](port/save-recovery.md) for the restart rules and test procedure.
 
 **Developer statistics** — Set `$env:DC2_GAMEPLAY_STATS = '1'` in PowerShell before launching the game from that shell. Remove the variable with `Remove-Item Env:DC2_GAMEPLAY_STATS` to turn recording off for subsequent launches. Each run writes a local CSV under `saves/gameplay-stats/`. From the checkout, run `./tools/pc-build/gameplay_report.ps1 -Path <session.csv>` for per-visit totals.
 

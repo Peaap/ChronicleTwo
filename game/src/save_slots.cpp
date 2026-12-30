@@ -28,6 +28,7 @@
 #include "platform/paths.hpp"
 #include "platform/content_registry.hpp"
 #include "save_slots.hpp"
+#include "save_recovery.hpp"
 #include "userdata.hpp"
 
 namespace fs = std::filesystem;
@@ -44,6 +45,7 @@ constexpr char               kAutosave[] = "autosave";
 constexpr char               kVersion2[] = "dc2Ver2";
 constexpr char               kVersion4[] = "dc2Ver4";
 SaveSlotImportHook           import_hook;
+thread_local dc2::save::WriteObserver write_observer = nullptr;
 
 bool ValidSpawn(const AutosaveSpawn &spawn) {
     if (spawn.counter == 0 || spawn.map_no < 0 || spawn.map_no >= 256) {
@@ -217,6 +219,43 @@ SaveSlotState ReadImageHeader(const fs::path &path, std::uintmax_t size, SAVEDAT
     return SaveSlotState::Ready;
 }
 
+// Recovery files are siblings of saves/, outside both slot and legacy discovery.
+fs::path RecoveryFile(const fs::path &path) {
+    return path.parent_path().parent_path() / "save-recovery" / path.filename();
+}
+
+struct SlotLock {
+    HANDLE handle;
+    explicit SlotLock(const fs::path &backup)
+        : handle(CreateFileW((backup.wstring() + L".lock").c_str(), GENERIC_WRITE | DELETE, 0,
+                             nullptr, OPEN_ALWAYS, FILE_FLAG_DELETE_ON_CLOSE, nullptr)) {}
+    SlotLock(const SlotLock &) = delete;
+    ~SlotLock() { if (handle != INVALID_HANDLE_VALUE) CloseHandle(handle); }
+    explicit operator bool() const { return handle != INVALID_HANDLE_VALUE; }
+};
+
+bool ReadVerified(const fs::path &path, std::string &bytes, SaveDocument &document, bool primary = false) {
+    std::error_code ec;
+    if (!fs::is_regular_file(path, ec)) return false;
+    const auto size = fs::file_size(path, ec);
+    return !ec && ReadJsonText(path, size, bytes) == SaveSlotState::Ready &&
+           (primary ? SaveJsonRead(bytes, document) : dc2::save::ReadVerifiedCopy(bytes, document)) ==
+               SaveJsonError::None;
+}
+
+// A missing mod or newer document must never send a player back in time.
+// Only malformed JSON and checksum failures can use a previous generation.
+SaveJsonError ReadRecoverable(const fs::path &path, std::string &bytes, SaveDocument &document) {
+    const auto error = SaveJsonRead(bytes, document);
+    if (path.parent_path() != SaveSlotsRoot() ||
+        (error != SaveJsonError::BadChecksum && error != SaveJsonError::NotJson)) return error;
+    std::string previous;
+    if (!ReadVerified(RecoveryFile(path), previous, document)) return error;
+    CT_LOG_WARN(Save, "Using previous verified save for {}. Damaged primary retained.", PathsDisplay(path));
+    bytes.swap(previous);
+    return SaveJsonError::None;
+}
+
 SaveSlotState ReadHeader(const fs::path &path, std::uintmax_t size, SAVEDATA_INFO &info, bool &plus) {
     if (!IsJson(path)) {
         return ReadImageHeader(path, size, info);
@@ -224,6 +263,13 @@ SaveSlotState ReadHeader(const fs::path &path, std::uintmax_t size, SAVEDATA_INF
     std::string text;
     if (const auto state = ReadJsonText(path, size, text); state != SaveSlotState::Ready) {
         return state;
+    }
+    std::error_code ec;
+    if (path.parent_path() == SaveSlotsRoot() && fs::is_regular_file(RecoveryFile(path), ec)) {
+        const auto state = dc2::save::CheckedHeader(text, info, &plus);
+        if (state != SaveJsonError::BadChecksum && state != SaveJsonError::NotJson) return JsonState(state);
+        auto document = std::make_unique<SaveDocument>();
+        if (!ReadVerified(RecoveryFile(path), text, *document)) return JsonState(state);
     }
     return JsonState(SaveJsonReadHeader(text, info, &plus));
 }
@@ -531,7 +577,7 @@ SaveSlotState ReadDocument(const fs::path &path, SaveDocument &document) {
     if (const auto state = ReadJsonText(path, size, text); state != SaveSlotState::Ready) {
         return state;
     }
-    return JsonState(SaveJsonRead(text, document));
+    return JsonState(ReadRecoverable(path, text, document));
 }
 
 } // namespace
@@ -578,12 +624,56 @@ SaveSlotState SaveSlotRead(const fs::path &path, SaveDocument &document) {
     return state;
 }
 
+// A complete, flushed pending file is the only evidence of an interrupted
+// publication. Never resurrect a slot from an ordinary backup after deletion.
+static bool RecoverPending(SaveSlotList &list) {
+    const auto folder = RecoveryFile(SaveSlotAutosavePath()).parent_path();
+    std::vector<fs::path> paths;
+    if (!ListDirectory(folder, paths)) return false;
+    for (const auto &pending : paths) {
+        if (pending.extension() != ".pending") continue;
+        const auto name = pending.stem();
+        bool second = false;
+        if (name != SaveSlotAutosavePath().filename() &&
+            (!IsJson(name) || SaveSlotNumber(name.string(), second) < 0)) continue;
+        const auto path = SaveSlotsRoot() / name;
+        // Reserve an interrupted manual name even if recovery is blocked by
+        // missing content or a concurrent writer. Other slots remain usable.
+        if (name != SaveSlotAutosavePath().filename())
+            list.occupied.insert(SaveSlotNumber(name.string(), second));
+        const SlotLock guard(RecoveryFile(path));
+        if (!guard) continue;
+        std::error_code ec;
+        if (fs::exists(path, ec)) {
+            // The rename never took place. The primary wins, even if older.
+            if (!fs::is_regular_file(path, ec)) continue;
+            auto current = std::make_unique<SaveDocument>();
+            std::string bytes;
+            if (ReadVerified(path, bytes, *current, true)) fs::remove(pending, ec);
+            continue;
+        }
+        if (ec) continue;
+        auto recovered = std::make_unique<SaveDocument>();
+        std::string bytes;
+        if (!ReadVerified(pending, bytes, *recovered) ||
+            FilesCreateDirectory(SaveSlotsRoot()) == FilesResult::kFailed ||
+            !MoveFileExW(pending.c_str(), path.c_str(), MOVEFILE_WRITE_THROUGH)) {
+            CT_LOG_WARN(Save, "Cannot publish interrupted save, retained {}", PathsDisplay(pending));
+            continue;
+        }
+        header_cache.erase(path);
+        CT_LOG_WARN(Save, "Recovered interrupted save {}", PathsDisplay(path));
+    }
+    return true;
+}
+
 static SaveSlotList ScanSlots(bool include_autosave, bool reserve_autosave) {
     SaveSlotList                             list;
     std::map<std::pair<int, bool>, fs::path> entries;
     std::vector<LegacySave>                  legacy;
     std::vector<fs::path>                    paths;
-    list.read_failed = !ListDirectory(SaveSlotsRoot(), paths);
+    const bool recovered = RecoverPending(list);
+    list.read_failed = !ListDirectory(SaveSlotsRoot(), paths) || !recovered;
     std::ranges::sort(paths);
     for (const auto &path : paths) {
         bool second = false;
@@ -667,7 +757,7 @@ SaveSlotList SaveSlotMenuList() {
 }
 
 // Never rotate away the first pre-upgrade file. Recovery copies live outside the slot scanner.
-static bool ProtectSlot(const fs::path &path) {
+static bool ProtectSlot(const fs::path &path, const fs::path &rolling) {
     std::error_code ec;
     if (!fs::exists(path, ec)) return !ec;
     const auto folder = path.parent_path().parent_path() / ("before-progress-v" + std::to_string(kProgressVersion));
@@ -681,21 +771,65 @@ static bool ProtectSlot(const fs::path &path) {
         (status == SaveJsonError::BadValue && !dc2::catalog::ValidInventory(*previous))) return false;
     if (FilesCreateDirectory(folder) == FilesResult::kFailed) return false;
     const auto result = FilesWrite(backup, bytes.data(), bytes.size(), false);
-    return result == FilesResult::kWritten ||
-           (result == FilesResult::kExists && fs::is_regular_file(backup, ec));
+    if (result != FilesResult::kWritten &&
+        !(result == FilesResult::kExists && fs::is_regular_file(backup, ec))) return false;
+    // Never rotate a corrupt primary over a good recovery copy.
+    if (status != SaveJsonError::None) return true;
+    // Canonicalize older, possibly checksum-free JSON only for the recovery
+    // generation. The immutable archive above always contains the exact input.
+    const auto verified = SaveJsonWrite(*previous);
+    return verified.size() <= kSaveJsonMaxBytes &&
+           FilesWrite(rolling, verified.data(), verified.size(), true) == FilesResult::kWritten;
 }
 
+void dc2::save::SetWriteObserver(WriteObserver observer) { write_observer = observer; }
+
 FilesResult SaveSlotWrite(const fs::path &path, const SaveDocument &document, bool replace) {
+    using enum dc2::save::WriteStage;
     if (!dc2::catalog::ValidInventory(document)) return FilesResult::kFailed;
     const std::string text = SaveJsonWrite(document);
-    if (text.size() > kSaveJsonMaxBytes || (replace && !ProtectSlot(path))) return FilesResult::kFailed;
-    const auto        result = FilesWrite(path, text.data(), text.size(), replace);
-    if (result == FilesResult::kWritten) {
-        header_cache.erase(path);
+    if (text.size() > kSaveJsonMaxBytes) return FilesResult::kFailed;
+
+    const auto backup = RecoveryFile(path);
+    const fs::path pending = backup.wstring() + L".pending";
+    if (FilesCreateDirectory(backup.parent_path()) == FilesResult::kFailed) return FilesResult::kFailed;
+    const SlotLock guard(backup);
+    if (!guard) return FilesResult::kFailed;
+    std::error_code ec;
+    const bool exists = fs::exists(path, ec);
+    if (ec) return FilesResult::kFailed;
+    if (exists && !replace) return FilesResult::kExists;
+    if (!exists) {
+        // Do not overwrite an interrupted first save or inherit a deleted slot's history.
+        if (fs::exists(pending, ec) || ec) return FilesResult::kFailed;
+        if (FilesWrite(backup, text.data(), text.size(), true) != FilesResult::kWritten)
+            return FilesResult::kFailed;
+    } else if (!ProtectSlot(path, backup)) {
+        return FilesResult::kFailed;
     }
-    CT_LOG_DEBUG(Save, "save slots: write {}: {}", PathsDisplay(path),
-                 result == FilesResult::kWritten ? "written" : "not written");
-    return result;
+    if (write_observer) write_observer(Protected);
+
+    // FilesWrite flushes to disk before making the staged file visible.
+    if (FilesWrite(pending, text.data(), text.size(), true) != FilesResult::kWritten)
+        return FilesResult::kFailed;
+    std::string staged;
+    auto check = std::make_unique<SaveDocument>();
+    if (!ReadVerified(pending, staged, *check) || staged != text) {
+        fs::remove(pending, ec);
+        return FilesResult::kFailed;
+    }
+    if (write_observer) write_observer(Prepared);
+    const DWORD flags = MOVEFILE_WRITE_THROUGH | (replace ? MOVEFILE_REPLACE_EXISTING : 0);
+    if (!MoveFileExW(pending.c_str(), path.c_str(), flags)) {
+        const auto error = GetLastError();
+        fs::remove(pending, ec);
+        return !replace && (error == ERROR_FILE_EXISTS || error == ERROR_ALREADY_EXISTS)
+                   ? FilesResult::kExists : FilesResult::kFailed;
+    }
+    header_cache.erase(path);
+    if (write_observer) write_observer(Published);
+    CT_LOG_DEBUG(Save, "save slots: wrote {}", PathsDisplay(path));
+    return FilesResult::kWritten;
 }
 
 FilesResult SaveSlotWrite(const SaveSlot &slot, const SaveDocument &document) {

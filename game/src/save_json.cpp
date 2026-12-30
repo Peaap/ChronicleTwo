@@ -5,6 +5,7 @@
 
 #include "platform/content_registry.hpp"
 #include "save_json.hpp"
+#include "save_recovery.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -1007,10 +1008,25 @@ std::optional<AutosaveSpawn> ReadSpawn(const Json &value, u64 counter) {
     }
 }
 
-/**
- * Parses a save file into its document, checking its format, version and checksum.
- */
-Json ParseDocument(std::string_view text, bool verify) {
+// Keep the schema-1 envelope readable by existing clients. Each component can
+// now evolve separately. Progression and individual mods already own versions.
+const Json &SectionVersions() {
+    static const Json versions = {{"header", 1}, {"save", 1}, {"towns", 1}, {"spawn", 1}};
+    return versions;
+}
+
+void CheckSectionVersions(const Json &root) {
+    const auto it = root.find("section_versions");
+    if (it == root.end()) return; // The original unversioned layout.
+    if (!it->is_object()) Fail(SaveJsonError::WrongSchema);
+    for (const auto &[key, revision] : it->items()) {
+        if (!SectionVersions().contains(key) || !revision.is_number_integer() ||
+            revision != SectionVersions().at(key)) Fail(SaveJsonError::UnsupportedVersion);
+    }
+    if (it->size() != SectionVersions().size()) Fail(SaveJsonError::WrongSchema);
+}
+
+Json ParseDocument(std::string_view text, bool verify, bool require_checksum = false) {
     if (text.size() > kSaveJsonMaxBytes) {
         Fail(SaveJsonError::BadValue);
     }
@@ -1034,6 +1050,19 @@ Json ParseDocument(std::string_view text, bool verify) {
     if (schema > kSaveJsonSchemaVersion) {
         Fail(SaveJsonError::UnsupportedVersion);
     }
+    CheckSectionVersions(document);
+    if (const auto *version_field = Reader(object.At("header")).Find("version")) {
+        if (*version_field != kVersion) Fail(SaveJsonError::UnsupportedVersion);
+    }
+    if (require_checksum && !document.contains("checksum")) Fail(SaveJsonError::BadChecksum);
+    // Reject future data before treating a checksum mismatch as recoverable.
+    if (const auto *pc = object.Find("pc")) {
+        if (const auto *extension = Reader(*pc).Find("progression")) {
+            const auto &revision = Reader(*extension).At("version");
+            if (!revision.is_number_integer() || revision != kProgressVersion)
+                Fail(SaveJsonError::UnsupportedVersion);
+        }
+    }
     if (verify) {
         if (const auto found = document.find("checksum"); found != document.end()) {
             if (!found->is_string()) {
@@ -1049,15 +1078,16 @@ Json ParseDocument(std::string_view text, bool verify) {
     for (auto step = static_cast<std::size_t>(schema) - 1; step < kMigrations.size(); ++step) {
         kMigrations[step](document);
     }
-    if (const Json *pc = object.Find("pc")) {
-        if (const Json *extension = Reader(*pc).Find("progression")) {
-            const Reader fields(*extension);
-            const auto &revision = fields.At("version");
-            if (!revision.is_number_integer() || revision != kProgressVersion)
-                Fail(SaveJsonError::UnsupportedVersion);
-            if (!fields.At("data").is_object()) Fail(SaveJsonError::BadValue);
-        }
-    }
+    // Upgrade in memory only, after checking the original bytes. Keep this
+    // migration pinned to v1 when adding later per-section migration steps.
+    if (!document.contains("section_versions"))
+        document["section_versions"] = {{"header", 1}, {"save", 1}, {"towns", 1}, {"spawn", 1}};
+    if (!document.contains("pc")) document["pc"] = Json::object();
+    auto &pc = document.at("pc");
+    if (!pc.is_object()) Fail(SaveJsonError::WrongSchema);
+    if (!pc.contains("progression"))
+        pc["progression"] = {{"version", 1}, {"data", Json::object()}};
+    if (!Reader(pc.at("progression")).At("data").is_object()) Fail(SaveJsonError::BadValue);
     return document;
 }
 
@@ -1087,6 +1117,7 @@ std::string SaveJsonWrite(const SaveDocument &document) {
     OrderedJson root = {
         {"format",         kFormat                       },
         {"schema_version", kSaveJsonSchemaVersion        },
+        {"section_versions", SectionVersions()           },
         {"header",         header                        },
         {"save",           Writer::Value(image.save_data)},
         {"towns",          towns                         },
@@ -1096,9 +1127,9 @@ std::string SaveJsonWrite(const SaveDocument &document) {
     return root.dump(2) + "\n";
 }
 
-SaveJsonError SaveJsonRead(std::string_view text, SaveDocument &document) {
+static SaveJsonError DecodeSave(std::string_view text, SaveDocument &document, bool require_checksum) {
     try {
-        const Json   root = ParseDocument(text, true);
+        const Json   root = ParseDocument(text, true, require_checksum);
         const Reader object(root);
 
         SAVEDATA_FORMAT &image = document.image;
@@ -1144,10 +1175,18 @@ SaveJsonError SaveJsonRead(std::string_view text, SaveDocument &document) {
     }
 }
 
-SaveJsonError SaveJsonReadHeader(std::string_view text, SAVEDATA_INFO &info, bool *plus) {
+SaveJsonError SaveJsonRead(std::string_view text, SaveDocument &document) {
+    return DecodeSave(text, document, false);
+}
+
+SaveJsonError dc2::save::ReadVerifiedCopy(std::string_view text, SaveDocument &document) {
+    return DecodeSave(text, document, true);
+}
+
+static SaveJsonError DecodeHeader(std::string_view text, SAVEDATA_INFO &info, bool *plus, bool verify) {
     if (plus) *plus = false;
     try {
-        const Json   root = ParseDocument(text, false);
+        const Json   root = ParseDocument(text, verify);
         const Reader header(Reader(root).At("header"));
         info = {};
         info.state = 1;
@@ -1174,6 +1213,14 @@ SaveJsonError SaveJsonReadHeader(std::string_view text, SAVEDATA_INFO &info, boo
     } catch (const nlohmann::json::exception &) {
         return SaveJsonError::BadValue;
     }
+}
+
+SaveJsonError SaveJsonReadHeader(std::string_view text, SAVEDATA_INFO &info, bool *plus) {
+    return DecodeHeader(text, info, plus, false);
+}
+
+SaveJsonError dc2::save::CheckedHeader(std::string_view text, SAVEDATA_INFO &info, bool *plus) {
+    return DecodeHeader(text, info, plus, true);
 }
 
 namespace {

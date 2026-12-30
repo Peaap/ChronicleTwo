@@ -2,9 +2,13 @@
 
 #include "common.h"
 
+namespace dc2::content { struct EnemyDefinition; }
+
 #include <libvu0.h>
 
 #include <array>
+#include <bitset>
+#include <vector>
 #include <span>
 
 #include "actionchara.hpp"
@@ -35,7 +39,6 @@ enum MONSTER_MAN_SIZE {
     MONSTER_ACTIVE_MAX = 96, /**< Monster slots; only the roster stress fixture uses more than the floor limit. */
     MONSTER_MORE_MAX = 60,   /**< Monsters that can be out on the floor at a higher density. */
     MONSTER_REFER_MAX = 128, /**< Monster kinds that can be loaded at once; floors use at most 12. */
-    MONSTER_LOCATE_MAX = 32, /**< Entries in the floor's list of monsters to place. */
     MONSTER_VAR_MAX = 8,     /**< Variables that each monster's script keeps for itself. */
     MONSTER_VAR2_MAX = 32,   /**< Second set of variables that each monster's script keeps for itself. */
     MONSTER_SHARE_MAX = 128  /**< Variables that every monster's script shares. */
@@ -392,11 +395,17 @@ STATIC_ASSERT(sizeof(MONSTER_REFER) == 0x14C0);
  */
 class CMonsterLocateInfo {
 public:
-    s32 num;                            /**< Number of entries in the list. */
-    s32 put_num;                        /**< Number of monsters placed. */
-    u32 put_flag;                       /**< One bit per monster slot that has been filled. */
-    s16 monster_id[MONSTER_LOCATE_MAX]; /**< Monster kind of each entry; -1 for none. */
-    s16 param[MONSTER_LOCATE_MAX];      /**< Value given to the monster of each entry; -1 for none. */
+    struct Placement {
+        int monster_id;
+        int param;
+    };
+    std::vector<Placement> roster;
+    std::bitset<MONSTER_ACTIVE_MAX> occupied;
+
+    int Count() const { return static_cast<int>(roster.size()); }
+    int Placed() const { return static_cast<int>(occupied.count()); }
+
+    /**< Value given to the monster of each entry; -1 for none. */
 
     /**
      *
@@ -409,7 +418,7 @@ public:
     void SetPutFlag(int slot, int put);
 };
 
-STATIC_ASSERT(sizeof(CMonsterLocateInfo) == 0x8C);
+
 
 /**
  *
@@ -589,6 +598,8 @@ public:
      * @size 0xA98
      */
     CActiveMonster *SetActiveMonster(int refer_no, float *pos, float *rot, int param);
+    CActiveMonster *SetActiveMonster(int refer_no, float *pos, float *rot, int param,
+                                     const dc2::content::EnemyDefinition *variant);
 
     /**
      *

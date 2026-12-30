@@ -10,6 +10,15 @@
 #include <utility>
 
 #include "character_motion.hpp"
+#include "player_pose.hpp"
+#include "character.hpp"
+#include "mg_frame.hpp"
+#include "mglib.hpp"
+#include "mg_texture.hpp"
+#include "render/renderer.hpp"
+#include "platform/native_60.hpp"
+#include <cstdio>
+#include <cstdlib>
 #include "gameutil.hpp"
 #include "mg_memory.hpp"
 #include "platform/model_assets.hpp"
@@ -205,10 +214,12 @@ void ForgetStorage(const void *begin, const void *end) {
 }
 
 void ForgetPose(const mgCFrame *root) {
+    dc2::pose::Forget(const_cast<mgCFrame *>(root));
     PosedActions().erase(root);
 }
 
 void Clear() {
+    dc2::pose::player = {};
     Registry().clear();
     PosedActions().clear();
 }
@@ -243,7 +254,17 @@ void Pose(mgCFrame &root, tagMOTION_TYPE &motion, float frame, mgCCamera *camera
         return;
     }
     const auto &action = set->actions[*index];
-    Apply(root, action, Local(action, frame), camera);
+    const float local = Local(action, frame);
+    Apply(root, action, local, camera);
+    if (dc2::pose::Live(&root) && dc2::pose::Gait(action.name) && action.duration > 0) {
+        const bool running = action.name == "run";
+        const float mix = running ? 1 - dc2::pose::player.run : dc2::pose::player.run;
+        if (mix > 0.f) {
+            const auto *other = Find(motion, running ? "walk" : "run");
+            if (other && other->duration > 0)
+                model_assets::BlendActions(root, action.head, local, other->head, local / action.duration * other->duration, mix);
+        }
+    }
     PosedActions().insert_or_assign(&root, Posed{.anchor = motion.motion_list, .stamp = set->stamp, .action = *index});
 }
 
@@ -304,3 +325,214 @@ void Blend(mgCFrame &root, tagMOTION_TYPE &motion, float from, float to, float b
     }
 }
 } // namespace character_motion
+
+namespace dc2::pose {
+namespace {
+bool Trace() {
+    static const bool enabled = std::getenv("DC2_TRACE_POSE") != nullptr;
+    return enabled;
+}
+Vec Vector(const float *p) { return {p[0], p[1], p[2]}; }
+Vec Position(mgCFrame *bone) {
+    sceVu0FVECTOR p;
+    bone->GetWorldPosition0(p);
+    return Vector(p);
+}
+const auto *Clip(CCharacter2 &actor) {
+    return actor.now_key && actor.now_set >= 0 && actor.now_set < CHARA_MOTION_SET_MAX
+        ? character_motion::At(actor.motion[actor.now_set], actor.now_key->start_frame) : nullptr;
+}
+bool Allowed(const character_motion::Action *clip) {
+    return clip && (Gait(clip->name) || clip->name == "idle" || clip->name == "battle_idle");
+}
+constexpr const char *feet[]{"L_foot","R_foot"};
+}
+
+bool Live(mgCFrame *root) {
+    return root && player.root == root && static_cast<unsigned>(mgGetVSyncCount()) - player.tick <= 2;
+}
+
+void Forget(mgCFrame *root) {
+    if (player.root == root) player = {};
+}
+
+void Observe(CCharacter2 &actor, float strength, float threshold, bool grounded,
+             CCPoly *polys, int count, int mask, const float *focus) {
+    auto *root = actor.CObjectFrame::frame;
+    const auto *clip = Clip(actor);
+    if (!root || actor.event_motion || actor.seq_mode || !Allowed(clip) || (actor.now_flags & CHARA_MOTION_PAUSE)) {
+        Forget(root);
+        return;
+    }
+    const unsigned tick = mgGetVSyncCount();
+    if (!Live(root)) player = {.root=root, .tick=tick, .run=RunWeight(strength, threshold)};
+    const float dt = native60::StepFraction();
+    const float ease = 1.f - std::pow(0.55f, dt);
+    player.tick = tick;
+    player.faceBlock = clip->name == "battle_idle" ? actor.texture_block : -1;
+    player.faceField = mgPortFrameCount();
+    player.grounded = grounded;
+    player.run += (RunWeight(strength, threshold)-player.run)*ease;
+    if (player.run < .001f) player.run=0;
+    if (player.run > .999f) player.run=1;
+
+    sceVu0FVECTOR position, rotation;
+    actor.GetPosition(position);
+    actor.GetRotation(rotation);
+    float yaw=0, pitch=0;
+    if (focus) {
+        const Vec delta=Vector(focus)-Vector(position);
+        const float distance=std::hypot(delta.x,delta.z);
+        const float angle=std::remainder(std::atan2(delta.x,delta.z)-rotation[1],6.28318531f);
+        if (distance > 2 && std::abs(angle)<1.45f) {
+            const float attention=Smooth((1.45f-std::abs(angle))/.5f)*(1-.6f*player.run);
+            yaw=std::clamp(angle,-.52f,.52f)*attention;
+            pitch=std::clamp(std::atan2(delta.y,distance),-.18f,.18f)*attention;
+        }
+    }
+    const float look=1.f-std::pow(.8f,dt);
+    player.yaw+=(yaw-player.yaw)*look;
+    player.pitch+=(pitch-player.pitch)*look;
+    for (int side=0; side<2; ++side) {
+        float goal=0;
+        auto *foot = grounded && count>0 ? root->SearchFrame(feet[side]) : nullptr;
+        if (foot) {
+            const Vec ankle=Position(foot);
+            const Vec relative=ankle-Vector(position);
+            if (relative.length()<45.f) {
+                sceVu0FVECTOR probe{ankle.x,position[1]+9,ankle.z,1}, hit{};
+                CCPoly support{};
+                if (GetFootPoly(probe,18,&support,hit,polys,count,mask)) {
+                    const float height=hit[1]-position[1];
+                    const float plant=1-Smooth((relative.y-5.f)/7.f);
+                    if (std::abs(height)<8 && std::isfinite(plant))
+                        goal=std::clamp(height,-3.f,4.f)*std::max(plant,player.contact[side]);
+                }
+            }
+        }
+        player.contact[side]=std::max(0.f,player.contact[side]-dt*.25f);
+        player.lift[side]=grounded ? player.lift[side]+(goal-player.lift[side])*ease : 0;
+    }
+    if (Trace()) {
+        std::fprintf(stderr,"pose %u %s %.4f %.4f %.4f %.4f %.4f %.4f\n", tick, clip->name.c_str(),
+                     actor.frame,player.run,player.lift[0],player.lift[1],player.yaw,player.pitch);
+    }
+}
+
+void Contacts(CCharacter2 &actor, float before) {
+    if (!Live(actor.CObjectFrame::frame) || !player.grounded || actor.event_motion || actor.seq_mode) return;
+    const auto *clip=Clip(actor);
+    if (!clip || !Gait(clip->name) || !actor.se_list[actor.now_set]) return;
+    // Keep audio's separate cooldown. Only the visual plant uses exact
+    // crossings; never replay a cue when a pose is drawn twice.
+    for (int i=0; i<actor.se_num[actor.now_set]; ++i) {
+        const auto &cue=actor.se_list[actor.now_set][i];
+        if (cue.loop_slot>0 || cue.kind<CHRINFO_SE_FOOT_0 || cue.kind>CHRINFO_SE_FOOT_1 ||
+            cue.frame<actor.now_key->start_frame || cue.frame>actor.now_key->end_frame ||
+            !Crossed(before,actor.frame,cue.frame)) continue;
+        auto *left=player.root->SearchFrame(feet[0]);
+        auto *right=player.root->SearchFrame(feet[1]);
+        if (!left || !right) return;
+        const int side=Position(left).y<=Position(right).y ? 0 : 1;
+        player.contact[side]=1;
+        if (Trace()) std::fprintf(stderr,"pose-contact %u %d %.3f\n",player.tick,side,cue.frame);
+    }
+}
+
+void DrawPose::Turn(mgCFrame *bone, Vec axis, float angle) {
+    if (!bone || !bone->parent || used>=saved.size() || !(std::abs(angle)>.0001f)) return;
+    sceVu0FMATRIX parent, local;
+    bone->parent->GetLWMatrix(parent);
+    const Vec x=Vector(parent[0]).unit(), y=Vector(parent[1]).unit(), z=Vector(parent[2]).unit();
+    if (std::abs(x.cross(y).dot(z))<.99f) return;
+    axis=Vec{axis.dot(x),axis.dot(y),axis.dot(z)}.unit();
+    if (axis.length()<.99f) return;
+    if (x.cross(y).dot(z)<0) angle=-angle;
+    bone->GetLocalMatrix(local);
+    auto &copy=saved[used++];
+    copy.bone=bone;
+    copy.srt=bone->use_srt;
+    std::memcpy(copy.local,bone->trans_matrix,sizeof(copy.local));
+    const float c=std::cos(angle), s=std::sin(angle);
+    for (int i=0;i<3;++i) {
+        const Vec v=Vector(local[i]);
+        const auto rotated=v*c+axis.cross(v)*s+axis*(axis.dot(v)*(1-c));
+        local[i][0]=rotated.x;
+        local[i][1]=rotated.y;
+        local[i][2]=rotated.z;
+    }
+    std::memcpy(bone->trans_matrix,local,sizeof(local));
+    bone->use_srt=0;
+    bone->changed=1;
+}
+
+void DrawPose::Leg(mgCFrame &root, int side, float offset) {
+    if (std::abs(offset)<.04f) return;
+    auto *upper=root.SearchFrame(side ? "R_upleg" : "L_upleg");
+    auto *lower=upper ? upper->SearchFrame(side ? "R_leg" : "L_leg") : nullptr;
+    auto *foot=lower ? lower->SearchFrame(feet[side]) : nullptr;
+    if (!foot) return;
+    const Vec hip=Position(upper), knee=Position(lower), ankle=Position(foot);
+    Vec joint, end;
+    if (!Solve(hip,knee,ankle,ankle+Vec{0,offset,0},joint,end)) return;
+    auto align=[&](mgCFrame *bone,Vec a,Vec b) {
+        const Vec axis=a.cross(b);
+        const float angle=std::min(.36f,std::atan2(axis.length(),a.dot(b)));
+        Turn(bone,axis,angle);
+        return axis.unit()*angle;
+    };
+    const Vec first=align(upper,knee-hip,joint-hip);
+    const Vec pivot=Position(lower);
+    const Vec second=align(lower,Position(foot)-pivot,end-pivot);
+    // Counter-rotate the ankle so the authored sole angle survives knee flexion.
+    Turn(foot,second,-second.length());
+    Turn(foot,first,-first.length());
+    if (Trace()) std::fprintf(stderr,"pose-leg %d request %.4f applied %.4f\n",side,offset,Position(foot).y-ankle.y);
+}
+
+DrawPose::DrawPose(CCharacter2 &actor) {
+    auto *root=actor.CObjectFrame::frame;
+    if (!Live(root) || actor.event_motion || actor.seq_mode) return;
+    const auto *clip = Clip(actor);
+    if (!Allowed(clip)) return;
+    player.faceBlock = clip->name == "battle_idle" ? actor.texture_block : -1;
+    player.faceField = mgPortFrameCount();
+    if (player.grounded) {
+        Leg(*root,0,player.lift[0]);
+        Leg(*root,1,player.lift[1]);
+    }
+    if (std::abs(player.yaw)+std::abs(player.pitch)>.001f) {
+        auto *spine=root->SearchFrame("spine");
+        auto *neck=spine ? spine->SearchFrame("neck") : nullptr;
+        if (neck) {
+            Turn(spine,{0,1,0},player.yaw*.18f);
+            Turn(neck,{0,1,0},player.yaw*.82f);
+            sceVu0FVECTOR facing;
+            actor.GetRotation(facing);
+            Turn(neck,{std::cos(facing[1]),0,-std::sin(facing[1])},-player.pitch);
+        }
+    }
+    if (Trace()) {
+        auto *anime=mgTexManager.GetTexAnime(actor.texture_block);
+        static bool listed=false;
+        if (!listed && anime && anime->group_num>0) {
+            listed=true;
+            for(int i=0;i<anime->group_num;++i)
+                std::fprintf(stderr,"pose-face %d %d %s\n",i,anime->enable[i],anime->name[i]?anime->name[i]:"-");
+        }
+        auto *bone=root->SearchFrame("R_foot");
+        if (bone) {
+            const Vec p=Position(bone)-Position(root);
+            std::fprintf(stderr,"pose-draw %u %u %.4f %.4f %.4f\n",player.tick,used,p.x,p.y,p.z);
+        }
+    }
+}
+DrawPose::~DrawPose() {
+    while (used) {
+        const auto &copy=saved[--used];
+        std::memcpy(copy.bone->trans_matrix,copy.local,sizeof(copy.local));
+        copy.bone->use_srt=copy.srt;
+        copy.bone->changed=1;
+    }
+}
+} // namespace dc2::pose

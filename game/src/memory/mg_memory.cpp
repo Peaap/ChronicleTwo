@@ -25,6 +25,7 @@
 #include "mg_memory.hpp"
 #include "platform/arena.hpp"
 #include "platform/arena_usage.hpp"
+#include "memory/scene_memory.hpp"
 #include "profile.hpp"
 #include "texture_source.hpp"
 
@@ -117,12 +118,17 @@ struct AuxiliaryResource {
  *
  */
 struct ArenaState {
-    std::uint64_t                  generation = 1; /**< Identity renewed when the whole owner is reset. */
-    std::uint64_t                  next_lease = 1; /**< Next allocation identity for this owner address. */
-    std::vector<AllocationLease>   leases;         /**< Current allocations and shared views ordered by increasing identity. */
-    std::uint64_t                  next_text = 1;  /**< Next immutable resource identity. */
-    std::vector<AuxiliaryResource> texts;          /**< Auxiliary storage ordered by increasing identity and released with its anchor. */
-    std::optional<ArenaBinding>    binding;        /**< Root or parent storage backing the arena. */
+    // All construction and renewal happens under GenerationRegistry::mutex.
+    // Never recycle an identity, even when a new object occupies the same address.
+    static std::uint64_t NewGeneration() {
+        static std::uint64_t next = 1;
+        if (next == std::numeric_limits<std::uint64_t>::max()) std::abort();
+        return next++;
+    }
+    std::uint64_t                  generation = NewGeneration();
+    std::vector<AllocationLease>   leases;
+    std::vector<AuxiliaryResource> texts;
+    std::optional<ArenaBinding>    binding;
 };
 
 /**
@@ -146,6 +152,8 @@ auto FindResource(ArenaState &state, std::uint64_t identity) {
  *
  */
 struct GenerationRegistry {
+    std::uint64_t next_lease = 1;
+    std::uint64_t next_text = 1;
     std::mutex                                        mutex;  /**< Protects arena bindings and allocation identities. */
     std::unordered_map<const mgCMemory *, ArenaState> values; /**< State retained for each owner address. */
 };
@@ -490,8 +498,11 @@ void ForgetArenaBinding(const mgCMemory &memory) {
     auto                 &registry = Generations();
     const std::lock_guard lock(registry.mutex);
     EndLivenessLocked();
-    registry.values[&memory].binding.reset();
+    const auto it = registry.values.find(&memory);
+    if (it == registry.values.end()) return;
+    it->second.binding.reset();
     PruneResourcesLocked(registry, memory);
+    registry.values.erase(it);
 }
 
 /**
@@ -570,10 +581,10 @@ std::optional<ArenaBinding> BorrowProof(const mgCMemory &parent, const void *buf
     const auto stack_bytes = static_cast<std::size_t>(parent.stack_size) * sizeof(u_long128);
     if (address < stack_begin || address - stack_begin > stack_bytes ||
         bytes > stack_bytes - static_cast<std::size_t>(address - stack_begin) ||
-        entry.next_lease == std::numeric_limits<std::uint64_t>::max()) {
+        registry.next_lease == std::numeric_limits<std::uint64_t>::max()) {
         return std::nullopt;
     }
-    const auto lease_id = entry.next_lease++;
+    const auto lease_id = registry.next_lease++;
     entry.leases.push_back({address, bytes, lease_id, LeaseKind::BorrowedView});
     return ArenaBinding{.root = entry.binding->root,
                         .parent = &parent,
@@ -692,10 +703,7 @@ void InvalidateArenaGeneration(const mgCMemory &memory) {
     const std::lock_guard lock(registry.mutex);
     EndLivenessLocked();
     if (const auto it = registry.values.find(&memory); it != registry.values.end()) {
-        if (it->second.generation == std::numeric_limits<std::uint64_t>::max()) {
-            std::abort();
-        }
-        ++it->second.generation;
+        it->second.generation = ArenaState::NewGeneration();
         it->second.leases.clear();
         PruneResourcesLocked(registry, memory);
     }
@@ -712,10 +720,10 @@ void RecordArenaAllocation(const mgCMemory &memory, const void *start, std::size
     auto                 &registry = Generations();
     const std::lock_guard lock(registry.mutex);
     auto                 &state = registry.values[&memory];
-    if (state.next_lease == std::numeric_limits<std::uint64_t>::max()) {
+    if (registry.next_lease == std::numeric_limits<std::uint64_t>::max()) {
         std::abort();
     }
-    state.leases.push_back({reinterpret_cast<std::uintptr_t>(start), bytes, state.next_lease++, kind});
+    state.leases.push_back({reinterpret_cast<std::uintptr_t>(start), bytes, registry.next_lease++, kind});
 }
 
 /**
@@ -851,10 +859,10 @@ ArenaResource ArenaResource::StoreErased(const ArenaBuffer &anchor, std::shared_
         return {};
     }
     auto &state = registry.values.at(anchor.backing_owner);
-    if (state.next_text == std::numeric_limits<std::uint64_t>::max()) {
+    if (registry.next_text == std::numeric_limits<std::uint64_t>::max()) {
         std::abort();
     }
-    candidate.id = state.next_text++;
+    candidate.id = registry.next_text++;
     ArenaResource result;
     result.owner = anchor.backing_owner;
     result.resource = candidate.id;
@@ -881,6 +889,22 @@ std::shared_ptr<const void> ArenaResource::AcquireErased(const void *type) const
 }
 
 bool ArenaResource::IsLive() const {
+    if (!owner || !resource) return false;
+    // The script host can validate the same actor many times per field. Cache only
+    // successful checks, never addresses into the registry or owning references.
+    // Resets/lease changes invalidate the first epoch, remaps invalidate the second.
+    struct Checked {
+        const mgCMemory *owner;
+        std::uint64_t resource;
+        LivenessEpochs epochs;
+    };
+    static thread_local std::array<Checked, 256> recent{};
+    auto &slot = recent[(resource ^ (reinterpret_cast<std::uintptr_t>(owner) >> 5)) % recent.size()];
+    if (slot.owner == owner && slot.resource == resource) {
+        const auto now = CurrentLivenessEpochs();
+        if (slot.epochs.epoch == now.epoch && slot.epochs.mapping_epoch == now.mapping_epoch)
+            return true;
+    }
     auto                 &registry = Generations();
     const std::lock_guard lock(registry.mutex);
     const auto            state = registry.values.find(owner);
@@ -888,7 +912,11 @@ bool ArenaResource::IsLive() const {
         return false;
     }
     const auto entry = FindResource(state->second, resource);
-    return entry != state->second.texts.end() && entry->id == resource && entry->type != nullptr && ResourceLiveLocked(registry, *entry);
+    const auto epochs = CurrentLivenessEpochs();
+    if (entry == state->second.texts.end() || entry->id != resource || !entry->type || !ResourceLiveLocked(registry, *entry))
+        return false;
+    slot = {owner, resource, epochs};
+    return true;
 }
 
 bool ArenaResource::WouldRetireOnReset(const mgCMemory &memory, ArenaResetKind kind) const {
@@ -934,10 +962,10 @@ ArenaText ArenaText::Copy(const ArenaBuffer &anchor, std::string_view text) {
             return result;
         }
     }
-    if (state.next_text == std::numeric_limits<std::uint64_t>::max()) {
+    if (registry.next_text == std::numeric_limits<std::uint64_t>::max()) {
         std::abort();
     }
-    candidate.id = state.next_text++;
+    candidate.id = registry.next_text++;
     candidate.text = std::make_unique<const std::string>(text);
     result.owner = anchor.backing_owner;
     result.resource = candidate.id;
@@ -1166,31 +1194,25 @@ struct PeakEntry {
 };
 
 // Function-local so arenas constructed during static initialisation can reach it.
-std::vector<PeakEntry> &PeakTable() {
-    static std::vector<PeakEntry> table;
+auto &PeakTable() {
+    static std::unordered_map<const mgCMemory *, PeakEntry> table;
     return table;
 }
 
 PeakEntry *FindPeak(const mgCMemory *memory) {
-    for (PeakEntry &entry : PeakTable()) {
-        if (entry.memory == memory) {
-            return &entry;
-        }
-    }
-
-    return nullptr;
+    auto &table = PeakTable();
+    const auto it = table.find(memory);
+    return it == table.end() ? nullptr : &it->second;
 }
 
 void ResetPeak(const mgCMemory *memory, bool heap, int capacity) {
-    PeakEntry *entry = FindPeak(memory);
-    PeakEntry  fresh{.memory = memory, .heap = heap, .capacity = capacity, .peak = 0, .name = {}};
-    std::memcpy(fresh.name.data(), memory->name, sizeof(memory->name));
-
-    if (entry == nullptr) {
-        PeakTable().push_back(fresh);
-    } else {
-        *entry = fresh;
+    if (capacity <= 0) {
+        MemoryForget(*memory);
+        return;
     }
+    PeakEntry fresh{.memory = memory, .heap = heap, .capacity = capacity, .peak = 0, .name = {}};
+    std::memcpy(fresh.name.data(), memory->name, sizeof(memory->name));
+    PeakTable().insert_or_assign(memory, fresh);
 }
 
 /**
@@ -1347,6 +1369,7 @@ void AlignStack(mgCMemory &memory) {
 mgCMemory::~mgCMemory() {
     dc2::memory::InvalidateArenaGeneration(*this);
     dc2::memory::ForgetArenaBinding(*this);
+    MemoryForget(*this);
     ForgetRun(this);
 }
 
@@ -1360,6 +1383,7 @@ void *MG_ADDRESS_CHECK(void *address, char *where) {
 void mgCMemory::Init() {
     dc2::memory::InvalidateArenaGeneration(*this);
     dc2::memory::ForgetArenaBinding(*this);
+    MemoryForget(*this);
     ForgetRun(this);
     heap_size = 0;
     heap = nullptr;
@@ -1712,8 +1736,60 @@ mgMemoryUsage MemoryUsage(const mgCMemory &memory) {
     return {.name = memory.name, .capacity = entry ? entry->capacity : 0, .peak = entry ? entry->peak : 0};
 }
 
+namespace {
+// A reset within the same object starts a new lifetime too. Never follow
+// an owner pointer from the registry, only compare its captured identity.
+std::unordered_map<const mgCMemory *, std::uint64_t> startup_generations;
+}
+
+void dc2::memory::BeginSceneTracking() {
+    auto &registry = Generations();
+    const std::lock_guard lock(registry.mutex);
+    startup_generations.clear();
+    for (const auto &[owner, state] : registry.values) {
+        if (StorageLiveLocked(registry, owner))
+            startup_generations.emplace(owner, state.generation);
+    }
+}
+
+void dc2::memory::LogSceneMemory(int visit, int loop, int map, int floor, const char *phase) {
+    const auto textures = SceneTextures();
+    auto &registry = Generations();
+    const std::lock_guard lock(registry.mutex);
+    std::size_t live = 0, roots = 0, leases = 0, metadata = 0, reserved = 0;
+    std::size_t startup_peak = 0, scene_peak = 0, over_budget = 0, mapped = 0;
+    std::unordered_map<const void *, std::size_t> mappings;
+    for (const auto &[owner, state] : registry.values) {
+        reserved += state.leases.capacity() * sizeof(AllocationLease) +
+                    state.texts.capacity() * sizeof(AuxiliaryResource);
+        metadata += state.texts.size();
+        if (!StorageLiveLocked(registry, owner)) continue;
+        ++live;
+        leases += state.leases.size();
+        if (!state.binding->parent) roots += state.binding->bytes;
+        const auto &root = state.binding->root;
+        if (mappings.emplace(root.root, root.writable.size()).second) mapped += root.writable.size();
+        // Per-binding high waters include nested slices. They diagnose pressure,
+        // not physical usage, and are never added to the unique mapping total.
+        if (const auto *entry = FindPeak(owner)) {
+            auto start = startup_generations.find(owner);
+            auto &peak = start != startup_generations.end() && start->second == state.generation
+                             ? startup_peak : scene_peak;
+            peak += static_cast<std::size_t>(entry->peak) * sizeof(u_long128);
+            if (entry->peak > entry->capacity) ++over_budget;
+        }
+    }
+    std::fprintf(stderr, "memory-loop visit=%d loop=%d map=%d floor=%d phase=%s owners=%zu active=%zu "
+                 "roots=%zu leases=%zu metadata=%zu reserved=%zu peaks=%zu mapped=%zu mappings=%zu "
+                 "startup_peak=%zu scene_peak=%zu over_budget=%zu textures=%zu images=%zu\n",
+                 visit, loop, map, floor, phase, registry.values.size(), live, roots, leases, metadata,
+                 reserved, PeakTable().size(), mapped, mappings.size(), startup_peak, scene_peak,
+                 over_budget, textures.records, textures.images);
+    std::fflush(stderr);
+}
+
 void MemoryLogPeaks() {
-    for (const PeakEntry &entry : PeakTable()) {
+    for (const auto &[owner, entry] : PeakTable()) {
         if (entry.name[0] == '\0') {
             CT_LOG_INFO(Memory, "mg_memory: ? [{}] peak {} of {} quadwords ({} free)",
                         static_cast<const void *>(entry.memory), entry.peak, entry.capacity,
@@ -1726,7 +1802,7 @@ void MemoryLogPeaks() {
 }
 
 void MemoryForget(const mgCMemory &memory) {
-    std::erase_if(PeakTable(), [&memory](const PeakEntry &entry) { return entry.memory == &memory; });
+    PeakTable().erase(&memory);
 }
 
 void mgCMemory::stClearUsed() {

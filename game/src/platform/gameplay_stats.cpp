@@ -18,6 +18,8 @@ auto observe = [](const dc2::events::Event &event) noexcept {
     using dc2::events::Kind;
     const char *name = nullptr;
     switch (event.kind) {
+    case Kind::ActorSpawned:
+    case Kind::ActorRetired: return; // Runtime identity is not a player statistic.
     case Kind::FloorEnter: Enter(event.stage, event.floor, event.companion); return;
     case Kind::FloorExit: Leave(); return;
     case Kind::FloorClear: name = "floor_clear"; break;

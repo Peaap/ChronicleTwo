@@ -14,6 +14,9 @@
 
 #include "assets/data_registry.hpp"
 #include "automap.hpp"
+#include "mapparts.hpp"
+#include "object/dun/navigation.hpp"
+#include "object/dun/monster_ai.hpp"
 #include "dataread.hpp"
 #include "dng_event.hpp"
 #include "dng_main.hpp"
@@ -196,10 +199,10 @@ TEST_F(NativeDungeon, MonsterFloorsFillOnlyTheCurrentFloor) {
 
     CreatMonsterFloorInfo(Script(), Load("dungeon/cfg_file/mos_place0.cfg.json"));
 
-    // The second list for floor 2 restarts it, and stops at the list's capacity.
-    EXPECT_EQ(manager->locate.num, MONSTER_LOCATE_MAX);
-    EXPECT_EQ(manager->locate.monster_id[0], 0);
-    EXPECT_EQ(manager->locate.param[31], 62);
+    // The second list for floor 2 restarts it, including entries beyond the old 32-slot limit.
+    EXPECT_EQ(manager->locate.Count(), 40);
+    EXPECT_EQ(manager->locate.roster.at(0).monster_id, 0);
+    EXPECT_EQ(manager->locate.roster.at(39).param, 78);
     ActiveMonster = saved_manager;
     DngSaveDataDungeon = saved_save;
 }
@@ -486,4 +489,66 @@ TEST_F(NativeDungeon, GridCoordinatesAndRoomLinksRejectOutOfRangeInputsBeforeWri
     float point[4]{0.0f, 0.0f, 0.0f, 1.0f};
     EXPECT_EQ(generator->GetAttrStatus(point), 0x45);
     EXPECT_FLOAT_EQ(generator->GetNaviDistance(point), 1920.0f);
+}
+
+TEST_F(NativeDungeon, NavigationRefreshesDoorDepthAndStorageAtSameOrigin) {
+    auto map = std::make_unique<CAutoMapGen>();
+    auto *cells = dc2::memory::NewArray<CAutoMapParts>(memory, 4);
+    ASSERT_NE(cells, nullptr);
+    for (auto &cell : std::span(cells, 4)) {
+        cell.Initialize();
+        cell.wall = 0;
+        cell.parts_no = 1;
+    }
+    map->grid_w = map->grid_h = 2;
+    map->cell_w = map->cell_d = 100;
+    map->navi_enable = true;
+    auto storage = dc2::memory::ArenaBuffer::Bind(memory, std::span(reinterpret_cast<u8 *>(cells), 4 * sizeof(*cells)));
+    map->SetGridStorage(storage);
+    float origin[4]{0, 0, 0, 1};
+    float east[4]{100, 12, 0, 1};
+    cells[0].wall = AUTOMAP_WALL_POS_X;
+    map->UpdateNaviMap(origin, 3);
+    EXPECT_EQ(map->GetNaviDistance(east), -1);
+    map->UpdateNaviMap(origin, 4);
+    EXPECT_EQ(map->GetNaviDistance(east), 300);
+    float goal[4]{0, 12, 0, 1};
+    EXPECT_TRUE(dc2::navigation::GroundWaypoint(*map, east, goal));
+    EXPECT_EQ(goal[0], 100);
+    EXPECT_EQ(goal[1], 12);
+    EXPECT_EQ(goal[2], 100);
+    CMapParts door;
+    cells[0].parts = &door;
+    cells[0].road_link = AUTOMAP_LINK_POS_X;
+    door.minimap_tile = 4;
+    map->MinimapDoorOpen(origin);
+    map->UpdateNaviMap(origin, 4);
+    EXPECT_EQ(map->GetNaviDistance(east), 100);
+    EXPECT_FALSE(dc2::navigation::GroundWaypoint(*map, east, origin));
+    cells[1].wall = AUTOMAP_WALL_NEG_X;
+    cells[2].parts_no = -1;
+    map->SetGridStorage(storage);
+    map->UpdateNaviMap(origin, 4);
+    EXPECT_EQ(map->GetNaviDistance(east), -1);
+    EXPECT_EQ(cells[2].navi, -1);
+    map->UpdateNaviMap(origin, 0);
+    EXPECT_EQ(map->GetNaviDistance(origin), -1);
+}
+
+TEST(MonsterDecision, RangeThreatAndFlightBoundaries) {
+    using namespace dc2::ai;
+    EXPECT_EQ(Pursuit(false, 90, 30), Intent::Hold);
+    EXPECT_EQ(Pursuit(true, 30, 30), Intent::Pursue);
+    EXPECT_EQ(Pursuit(true, 29, 30), Intent::Hold);
+    EXPECT_EQ(ArmorIntent(1, -1), Intent::Hold);
+    EXPECT_EQ(ArmorIntent(0, 300), Intent::Enraged);
+    EXPECT_EQ(ArmorIntent(1, 225), Intent::Roam);
+    EXPECT_EQ(ArmorIntent(1, 224), Intent::Engage);
+    EXPECT_TRUE(Dodge({0, 19, 20, 10, false}));
+    EXPECT_FALSE(Dodge({1, 10, 20, 10, false}));
+    EXPECT_FALSE(Dodge({0, 0, 100, 100, true}));
+    EXPECT_EQ(CheckFlight(10, 10, 50, 50), Flight::Clear);
+    EXPECT_EQ(CheckFlight(10, 10, 49, 50), Flight::Blocked);
+    EXPECT_EQ(CheckFlight(-1, 10, 50, 50), Flight::TooHighOrLow);
+    EXPECT_EQ(CheckFlight(11, 10, 50, 50), Flight::TooHighOrLow);
 }

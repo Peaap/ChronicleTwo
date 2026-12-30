@@ -12,6 +12,8 @@
 // clang-format on
 
 #include "common.h"
+#include "object/world/actors.hpp"
+#include "platform/gameplay_definitions.hpp"
 #include "mw_runtime.h"
 
 #include <cmath>
@@ -51,6 +53,12 @@
 #include "mg_texture.hpp"
 #include "mglib.hpp"
 #include "monster.hpp"
+#include "render/shadow_mesh.hpp"
+#include "monster_perception.hpp"
+#include "monster_ai.hpp"
+#include "combat.hpp"
+#include <cstdio>
+#include <cstdlib>
 #include "runscript_opcodes.hpp"
 #include "savedata.hpp"
 #include "scene.hpp"
@@ -614,42 +622,13 @@ void CActiveMonster::CheckStatusAttr(float elapsed) {
 }
 
 int CActiveMonster::CheckView(int rank_limit) {
-    int rank = {};
-
-    rank = priority;
-
-    if (rank < 0) {
-        rank = 99;
-    }
-
-    if (attrib & MONSTER_ATTRIB_ALWAYS_VIEW) {
-        view_state = MONSTER_VIEW_IN;
+    const bool always_visible = (attrib & MONSTER_ATTRIB_ALWAYS_VIEW) != 0;
+    const auto current = static_cast<MONSTER_VIEW>(view_state);
+    view_state = monster_perception::NextView(
+        {current, target_dist, clip_dist, priority, rank_limit, always_visible});
+    if (always_visible || current == MONSTER_VIEW_INIT) {
         view_alpha = 1.0f;
-        return view_state;
     }
-
-    if (view_state == MONSTER_VIEW_INIT) {
-        if (target_dist < clip_dist) {
-            view_state = MONSTER_VIEW_IN;
-            view_alpha = 1.0f;
-        } else {
-            view_state = MONSTER_VIEW_OUT;
-            view_alpha = 1.0f;
-        }
-
-        return view_state;
-    }
-
-    if (view_state == MONSTER_VIEW_IN) {
-        if (!(target_dist <= 30.0f + clip_dist) || rank >= rank_limit) {
-            view_state = MONSTER_VIEW_FADE_OUT;
-        }
-    }
-
-    if (view_state == MONSTER_VIEW_OUT && target_dist < clip_dist && rank < rank_limit) {
-        view_state = MONSTER_VIEW_FADE_IN;
-    }
-
     return view_state;
 }
 
@@ -744,15 +723,7 @@ BASE_MONSTER_TBL *GetMonsterTable(int monster_id) {
 }
 
 void CMonsterLocateInfo::SetPutFlag(int slot, int put) {
-    if (put != 0) {
-        if (put_num < num) {
-            put_flag |= 1 << slot;
-            put_num += 1;
-        }
-    } else if (put_num > 0) {
-        put_flag &= ~(1 << slot);
-        put_num -= 1;
-    }
+    if (slot >= 0 && slot < MONSTER_ACTIVE_MAX) occupied.set(slot, put != 0);
 }
 
 CScene *CMonsterMan::GetScene() const {
@@ -769,6 +740,7 @@ CActiveMonster *CMonsterMan::GetActiveMonster(int index) const {
 void CMonsterMan::Initialize(CScene *scene) {
     scene_view = scene != nullptr ? scene->GetSceneView() : dc2::scene::SceneView{};
     active_views = {};
+    locate = {};
     if (scene == nullptr) {
         return;
     }
@@ -778,7 +750,6 @@ void CMonsterMan::Initialize(CScene *scene) {
     int                texb = {};
     int                j = {};
     int                k = {};
-    int                m = {};
 
     SetMonsterExtendTable();
     textures = &mgTexManager;
@@ -810,16 +781,6 @@ void CMonsterMan::Initialize(CScene *scene) {
 
     boss_life_gage.Initialize(0);
     boss_max_life = 0;
-    locate.num = 0;
-    locate.put_num = 0;
-    locate.put_flag = 0;
-
-    for (m = 0; m < MONSTER_LOCATE_MAX; m++) {
-        s16 *param = locate.param;
-        s16 *id = locate.monster_id;
-        param[m] = -1;
-        id[m] = -1;
-    }
 }
 
 void CMonsterMan::DrawEffectScript() {
@@ -1023,11 +984,9 @@ int CMonsterMan::SearchActiveMonsterBlock() {
     for (slot = 0; slot < PortMonsterActiveLimit(); slot++) {
         monster = GetActiveMonster(slot);
 
-        if (monster == nullptr) {
-            return slot;
-        }
-
-        if (monster->state == ACTIVE_MONSTER_NONE) {
+        // A missing binding is not usable storage. A failed activation
+        // must not permanently block every slot after it.
+        if (monster && monster->state == ACTIVE_MONSTER_NONE) {
             return slot;
         }
     }
@@ -1067,11 +1026,40 @@ int CMonsterMan::EntryRefer(int monster_id, mgCMemory *memory) {
     return true;
 }
 
-static int TrialAttack(int base) {
-    return base + base * dc2::floor::TrialTier() / 4;
+bool dc2::content::RegularEnemy(int base) {
+    if (base < 0 || (base >= MONSTER_ID_MIMIC_FIRST && base <= MONSTER_ID_MIMIC_LAST)) return false;
+    const auto *table = GetMonsterTable(base);
+    return table && !table->boss;
+}
+
+bool dc2::world::Actors::BindMonster(EntityHandle id, MonsterCombat combat) {
+    if (!dynamic_cast<CActiveMonster *>(Resolve(id))) return false;
+    slots[id.slot].combat = std::move(combat);
+    return true;
+}
+
+// Legacy restored actors can predate a component assignment.
+static const dc2::world::MonsterCombat *CombatFor(CScene &scene, CActiveMonster &monster) {
+    auto &actors = scene.Actors();
+    const auto id = actors.Capture(monster.chara_type);
+    return actors.Resolve(id) == &monster ? actors.Combat(id) : nullptr;
+}
+
+static void RageAttack(CScene &scene, CActiveMonster &monster, bool enraged) {
+    const auto *combat = CombatFor(scene, monster);
+    dc2::world::MonsterCombat fallback;
+    fallback.attack = monster.tbl->attack;
+    const auto &stats = combat ? *combat : fallback;
+    if (enraged) monster.gekirin_time = stats.rage_duration;
+    if (!monster.tbl->boss) monster.attack = stats.Attack(dc2::floor::TrialTier(), enraged);
 }
 
 CActiveMonster *CMonsterMan::SetActiveMonster(int refer_no, float pos[], sceVu0FVECTOR rot, int param) {
+    return SetActiveMonster(refer_no, pos, rot, param, nullptr);
+}
+
+CActiveMonster *CMonsterMan::SetActiveMonster(int refer_no, float pos[], sceVu0FVECTOR rot, int param,
+                                               const dc2::content::EnemyDefinition *variant) {
     const auto activation_scene = scene_view;
     auto      *scene = activation_scene.Get();
     if (scene == nullptr) {
@@ -1092,6 +1080,8 @@ CActiveMonster *CMonsterMan::SetActiveMonster(int refer_no, float pos[], sceVu0F
         return nullptr;
     }
 
+    tbl = GetReferPtr2(refer[refer_no].id);
+    if (!tbl) return nullptr;
     slot = SearchActiveMonsterBlock();
 
     if (slot < 0) {
@@ -1116,8 +1106,7 @@ CActiveMonster *CMonsterMan::SetActiveMonster(int refer_no, float pos[], sceVu0F
     };
     active_views[slot] = {};
     memory[slot].stReset();
-    locate.SetPutFlag(slot, true);
-    tbl = GetReferPtr2(refer[refer_no].id);
+    locate.SetPutFlag(slot, false);
 
     if (tbl->share_model == 0) {
         refer[refer_no].chara.SetPosition(0.0f, 0.0f, 0.0f);
@@ -1152,6 +1141,21 @@ CActiveMonster *CMonsterMan::SetActiveMonster(int refer_no, float pos[], sceVu0F
     monster->base_tbl = tbl;
     monster->tbl = &monster->param;
     monster->monster_id = refer[refer_no].id;
+    tbl = monster->tbl;
+    dc2::world::MonsterCombat combat;
+    if (variant && variant->base == monster->monster_id && !tbl->boss) {
+        combat.variant = variant->id;
+        combat.rage_percent = variant->rage_percent;
+        combat.rage_duration = variant->rage_duration;
+        if (variant->name) dc2::text::Copy(tbl->name, dc2::text::View(variant->name->c_str()));
+        if (variant->hp) tbl->life = *variant->hp;
+        if (variant->attack) tbl->attack = *variant->attack;
+        if (variant->defense) tbl->defense = *variant->defense;
+        if (variant->abs_reward) tbl->reward_exp = *variant->abs_reward;
+        if (variant->gilda) tbl->reward_money = *variant->gilda;
+        if (variant->rage_hits) tbl->gekirin_num = *variant->rage_hits;
+    }
+    combat.attack = tbl->attack;
     monster->chara_type = DNG_CHARA_SLOT_MONSTER + slot;
     monster->chara_kind = ACTION_KIND_SCRIPT;
     monster->Show(1, 1);
@@ -1169,7 +1173,7 @@ CActiveMonster *CMonsterMan::SetActiveMonster(int refer_no, float pos[], sceVu0F
     monster->reward_money = tbl->reward_money;
     monster->unk_1322 = tbl->unk_5a;
     monster->whp = tbl->whp;
-    monster->attack = TrialAttack(tbl->attack);
+    monster->attack = combat.Attack(dc2::floor::TrialTier(), false);
     monster->defense = tbl->defense;
     monster->gekirin_num = tbl->gekirin_num;
 
@@ -1223,14 +1227,35 @@ CActiveMonster *CMonsterMan::SetActiveMonster(int refer_no, float pos[], sceVu0F
     }
     scene->chara[scene_slot] = destination_slot;
     active_views[slot] = scene->GetCharacterView(scene_slot);
+    // A projectile that hit the previous occupant has not hit this spawn.
+    if (ColPrimMan.scene == scene) {
+        for (auto &attack : ColPrimMan.prim) attack.hit_characters.reset(scene_slot);
+    }
     const auto bound_scene = scene_view;
     const auto bound_monster = active_views[slot];
+    auto &actors = scene->Actors();
+    const auto id = actors.Capture(scene_slot);
+    if (!actors.BindMonster(id, std::move(combat))) {
+        abandon_activation();
+        return nullptr;
+    }
     monster->req_prog = MONSTER_PROG_INIT;
     RunScript(slot);
     if (bound_scene.Get() != scene || bound_monster.Get() != monster) {
         return nullptr;
     }
     monster->req_prog = MONSTER_PROG_MAIN;
+    if (monster->state != ACTIVE_MONSTER_NONE) {
+        locate.SetPutFlag(slot, true);
+        if (variant && std::getenv("DC2_TRACE_AI") && scene->Actors().Combat(id)) {
+            std::fprintf(stderr, "variant id=%s base=%d slot=%d hp=%d attack=%d defense=%d abs=%d gilda=%d name=%s\n",
+                         scene->Actors().Combat(id)->variant.c_str(), int(monster->monster_id), slot, int(monster->life),
+                         int(monster->attack), int(monster->defense), int(monster->reward_exp),
+                         int(monster->reward_money), monster->tbl->name);
+        }
+    } else {
+        scene->Actors().Retire(id);
+    }
     return GetActiveMonster(slot);
 }
 
@@ -1438,6 +1463,7 @@ void CMonsterMan::DrawShadowActMonster() {
     }
 
     float shadow_normal[4] = {0.0f, 1.0f, 0.0f, 0.0f};
+    dc2::render::MonsterShadowBatch batch;
 
     for (index = 0; index < MONSTER_ACTIVE_MAX; index++) {
         auto *active_monster = GetActiveMonster(index);
@@ -1453,6 +1479,7 @@ void CMonsterMan::DrawShadowActMonster() {
             active_monster->DrawShadowDirect();
         }
     }
+    batch.Flush();
 }
 
 void CMonsterMan::PriorityLevelCheck() {
@@ -2456,12 +2483,9 @@ void CMonsterMan::CheckDamage() {
 
                 if (monster->gekirin <= 0.0f) {
                     monster->gekirin = 0.0f;
-                    monster->gekirin_time = 900;
+                    RageAttack(*scene, *monster, true);
                     monster->pallet[1].SetAnim(0xC8, 0xC8, 0x80, 1, 0x1E, -1);
 
-                    if (monster->tbl->boss == 0) {
-                        monster->attack = 1.3f * TrialAttack(monster->tbl->attack);
-                    }
                 }
             }
 
@@ -2675,6 +2699,9 @@ void CMonsterMan::MoveUnit(CActiveMonster *monster, CCPoly *poly, int poly_num) 
 
 void CMonsterMan::ThinkHost() {
     CT_PROFILE_ZONE("Monster host update");
+    static const bool trace_ai = std::getenv("DC2_TRACE_AI") != nullptr;
+    static unsigned trace_tick = 0;
+    if (trace_ai) ++trace_tick;
     const auto bound_scene = scene_view;
     auto      *scene = GetScene();
     if (scene == nullptr) {
@@ -2684,7 +2711,6 @@ void CMonsterMan::ThinkHost() {
     CCPoly           polys[128];
     sceVu0FVECTOR    camera_pos;
     sceVu0FVECTOR    target_pos;
-    sceVu0FVECTOR    own_pos;
     mgVu0FBOX        box{};
     sceVu0FVECTOR    item_pos;
     DNG_BATTLE_AREA *battle = &scene->battle_area;
@@ -2781,20 +2807,17 @@ void CMonsterMan::ThinkHost() {
         CActionChara     *target = nullptr;
 
         if (monster->target_no != -1) {
-            target = static_cast<CActionChara *>(scene->GetCharacter(monster->target_no));
+            target = dynamic_cast<CActionChara *>(scene->GetCharacter(monster->target_no));
         }
 
         if (target != nullptr) {
             target->GetPosition(target_pos);
-            monster->GetPosition(own_pos);
-            monster->target_dist = mgDistVector(target_pos, own_pos);
-
-            if (AutoMapGen.GetNaviDistance(own_pos) < 0.0f) {
-                monster->target_dist = 9999999.0f;
-            }
+            const float direct = mgDistVector(target_pos, monster_pos);
+            const float navigation = AutoMapGen.GetNaviDistance(monster_pos);
+            monster->target_dist = monster_perception::TargetDistance(direct, navigation);
 
             if (camera != nullptr) {
-                monster->camera_dist = mgDistVector(camera_pos, own_pos);
+                monster->camera_dist = mgDistVector(camera_pos, monster_pos);
             }
 
             if (monster->state != ACTIVE_MONSTER_DEAD && monster->CheckView(priority_limit) == MONSTER_VIEW_OUT) {
@@ -2819,18 +2842,10 @@ void CMonsterMan::ThinkHost() {
 
         if (target != nullptr && monster->state == ACTIVE_MONSTER_LIVE && target->murderous_time > 0 &&
             target->target_no == DNG_CHARA_SLOT_MONSTER + i) {
-            int chance = fptosi(100.0f * static_cast<float>(rand()) / 2147483648.0f);
-
-            if (monster->mask_flag & 2) {
-                chance = 100;
-            }
-
-            if (target->murderous == 0 && chance < tbl->escape_rate0) {
-                monster->req_prog = MONSTER_PROG_ESCAPE_0;
-            }
-
-            if (target->murderous == 1 && chance < tbl->escape_rate1) {
-                monster->req_prog = MONSTER_PROG_ESCAPE_1;
+            const int roll = fptosi(100.0f * static_cast<float>(rand()) / 2147483648.0f);
+            if (dc2::ai::Dodge({target->murderous, roll, tbl->escape_rate0, tbl->escape_rate1,
+                                (monster->mask_flag & 2) != 0})) {
+                monster->req_prog = target->murderous == 0 ? MONSTER_PROG_ESCAPE_0 : MONSTER_PROG_ESCAPE_1;
             }
 
             target->murderous_time = 0;
@@ -2852,6 +2867,14 @@ void CMonsterMan::ThinkHost() {
             continue;
         }
         MoveUnit(monster, polys, poly_num);
+        if (trace_ai) {
+            const auto id = scene->Actors().Capture(DNG_CHARA_SLOT_MONSTER + i);
+            std::fprintf(stderr, "ai %u %d %llu %d %d %d %d %d %d %d %.5f %.5f %.5f %.5f\n",
+                         trace_tick, i, static_cast<unsigned long long>(id.generation), int(monster->monster_id),
+                         int(monster->target_no), int(monster->view_state), int(monster->now_prog),
+                         int(monster->req_prog), int(monster->life), int(monster->tbl->boss),
+                         monster->move_speed, monster->position[0], monster->position[1], monster->position[2]);
+        }
 
         for (int n = 0; n < ACTION_DAMAGE_MAX; n++) {
             ACTION_DAMAGE *damage = &monster->damage[n];
@@ -2875,23 +2898,19 @@ void CMonsterMan::ThinkHost() {
             }
             float frame = monster->GetNowFrame(selector);
 
-            if (damage->prim == nullptr) {
-                if (!(frame < damage->start_frame) && frame < damage->end_frame) {
-                    damage->prim = ColPrimMan.GetPrim();
-
-                    if (damage->prim != nullptr) {
-                        if (!damage->prim->SetDamage(damage_name, monster->chara_type)) {
-                            damage->prim->Delete(-1);
-                            damage->prim = nullptr;
-                            continue;
-                        }
-                        damage->prim->SetCoord(damage->frame0, damage->frame1, damage->radius);
-                        damage->prim->damage = monster->attack;
-                    }
+            const dc2::combat::Window window{damage->start_frame, damage->end_frame};
+            const auto step = window.Sample(frame, damage->prim);
+            if (step == dc2::combat::Transition::Begin) {
+                if (auto *attack = dc2::combat::Begin(damage->prim, damage_name, monster->chara_type)) {
+                    attack->SetCoord(damage->frame0, damage->frame1, damage->radius);
+                    attack->damage = monster->attack;
                 }
-            } else if (frame < damage->start_frame || !(frame <= damage->end_frame)) {
-                damage->prim->Delete(-1);
-                damage->prim = nullptr;
+            } else if (step == dc2::combat::Transition::End || step == dc2::combat::Transition::Retire) {
+                dc2::combat::Release(damage->prim);
+                if (step == dc2::combat::Transition::Retire) {
+                    damage->use = false;
+                    if (monster->damage_num > 0) --monster->damage_num;
+                }
             }
         }
 
@@ -2909,6 +2928,8 @@ void CMonsterMan::ThinkHost() {
             if (monster->dead_alpha <= 0) {
                 KillMonsterCount(monster->tbl->id, 1);
                 monster->dead_alpha = 0;
+                locate.SetPutFlag(i, false);
+                scene->Actors().Retire(scene->Actors().Capture(DNG_CHARA_SLOT_MONSTER + i));
                 monster->state = ACTIVE_MONSTER_NONE;
                 monster->chara_kind = ACTION_KIND_NONE;
 
@@ -2950,9 +2971,7 @@ void CMonsterMan::ThinkHost() {
                 monster->life_gage.ResetGekirin(monster->gekirin_num);
                 monster->pallet[1].duration = 0;
 
-                if (monster->tbl->boss == 0) {
-                    monster->attack = TrialAttack(monster->tbl->attack);
-                }
+                RageAttack(*scene, *monster, false);
             }
         }
 

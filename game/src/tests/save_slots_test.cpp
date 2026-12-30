@@ -1,3 +1,4 @@
+#include "save_recovery.hpp"
 #include "platform/gameplay_events.hpp"
 #include "platform/runtime_ownership.hpp"
 #include <gtest/gtest.h>
@@ -27,6 +28,8 @@
 #include "font.hpp"
 #include "gamepad.hpp"
 #include "inventmn.hpp"
+#include "menushop.hpp"
+#include "ui/idea_book.hpp"
 #include "mainloop.hpp"
 #include "menuaqua.hpp"
 #include "menucls1.hpp"
@@ -2079,4 +2082,313 @@ TEST_F(SaveSlotTest, CampaignReplacementRetiresSameFloorSnapshotOnlyOnSuccess) {
     ASSERT_TRUE(SaveSlotHasFloorEntry());
     campaign::ResetProgress();
     EXPECT_FALSE(SaveSlotHasFloorEntry());
+}
+
+TEST_F(SaveSlotTest, LegacySectionsUpgradeInMemoryAndKeepOfflineModState) {
+    const auto path = SaveSlotPath(1);
+    auto legacy = nlohmann::json::parse(SaveJsonWrite(Document()));
+    legacy.erase("checksum");
+    legacy.erase("section_versions");
+    const auto mods = nlohmann::json::parse(R"({"absent":{"version":37,"data":{"score":14,"extra":[1,3]}}})");
+    legacy["pc"]["progression"]["data"]["mods"] = mods;
+    WriteText(path, legacy.dump());
+    const auto original = Bytes(path);
+    SaveSlots = SaveSlotScan();
+    campaign::Destination dest{};
+    int row = 0;
+    ASSERT_TRUE(campaign::Load(row, dest));
+    EXPECT_EQ(Bytes(path), original);
+    ASSERT_TRUE(campaign::Save(row, false, LOOP_EDIT));
+    const auto published = Bytes(path);
+    auto updated = nlohmann::json::parse(published);
+    EXPECT_EQ(updated.at("section_versions").at("towns"), 1);
+    EXPECT_EQ(updated.at("pc").at("progression").at("data").at("mods"), mods);
+    EXPECT_EQ(Bytes(root / "before-progress-v1" / path.filename()), original);
+    for (const auto *key : {"header", "save", "towns", "spawn", "unknown"}) {
+        auto future = updated;
+        future["section_versions"][key] = 999;
+        WriteText(path, future.dump());
+        const auto untouched = Bytes(path);
+        EXPECT_EQ(SaveSlotRead(path, *document), SaveSlotState::WrongVersion);
+        EXPECT_EQ(SaveSlotWrite(path, Document(), true), FilesResult::kFailed);
+        EXPECT_EQ(Bytes(path), untouched);
+    }
+}
+
+TEST_F(SaveSlotTest, TornPrimaryFallsBackWithoutMixingGenerationsOrRewritingFiles) {
+    for (const auto &path : {SaveSlotPath(0), SaveSlotPath(1, true), SaveSlotAutosavePath()}) {
+        const auto previous = root / "save-recovery" / path.filename();
+        for (int i = 1; i <= 3; ++i) {
+            image->unique_counter = i;
+            image->save_data.user_data.money = 100 * i;
+            Document();
+            document->progress = nlohmann::json{{"reward", i}}.dump();
+            ASSERT_EQ(SaveSlotWrite(path, *document, true), FilesResult::kWritten);
+        }
+        ASSERT_EQ(Counter(previous), 2u);
+        Corrupt(path);
+        const auto damaged = Bytes(path);
+        ASSERT_EQ(SaveSlotRead(path, *document), SaveSlotState::Ready);
+        EXPECT_EQ(document->image.unique_counter, 2u);
+        EXPECT_EQ(document->image.save_data.user_data.money, 200);
+        EXPECT_EQ(nlohmann::json::parse(document->progress).at("reward"), 2);
+        EXPECT_EQ(Bytes(path), damaged);
+        WriteText(path, "{");
+        const auto list = SaveSlotScan(true);
+        auto found = std::ranges::find(list.saves, path, &SaveSlot::path);
+        ASSERT_NE(found, list.saves.end());
+        EXPECT_EQ(found->info.unique_counter, 2u);
+        EXPECT_EQ(Counter(path), 2u);
+        image->unique_counter = 4;
+        ASSERT_EQ(SaveSlotWrite(path, Document(), true), FilesResult::kWritten);
+        EXPECT_EQ(Counter(previous), 2u);
+        EXPECT_EQ(Counter(path), 4u);
+        WriteText(previous, "{");
+        WriteText(path, "{");
+        EXPECT_EQ(SaveSlotRead(path, *document), SaveSlotState::Invalid);
+    }
+}
+
+TEST_F(SaveSlotTest, DeletedSlotDoesNotResurfaceAndRecreationDropsItsHistory) {
+    const auto path = SaveSlotPath(0);
+    ASSERT_EQ(SaveSlotWrite(path, Document(), false), FilesResult::kWritten);
+    fs::remove(path);
+    EXPECT_TRUE(SaveSlotScan().saves.empty());
+    image->unique_counter = 55;
+    ASSERT_EQ(SaveSlotWrite(path, Document(), false), FilesResult::kWritten);
+    WriteText(path, "");
+    EXPECT_EQ(Counter(path), 55u);
+}
+
+TEST_F(SaveSlotTest, BlockedRecoveryOrStageLeavesCommittedSaveAlone) {
+    const auto path = SaveSlotPath(0);
+    Write(path);
+    const auto original = Bytes(path);
+    const auto backup = root / "save-recovery" / path.filename();
+    fs::create_directories(backup);
+    image->unique_counter = 9;
+    EXPECT_EQ(SaveSlotWrite(path, Document(), true), FilesResult::kFailed);
+    EXPECT_EQ(Bytes(path), original);
+    fs::remove(backup);
+    fs::create_directory(backup.wstring() + L".pending");
+    EXPECT_EQ(SaveSlotWrite(path, Document(), true), FilesResult::kFailed);
+    EXPECT_EQ(Bytes(path), original);
+}
+
+// The external test harness terminates this process while it holds the
+// writer lock. A different process then scans the exact same scratch profile.
+TEST_F(SaveSlotTest, DISABLED_InterruptedWriteWorker) {
+    const char *action = std::getenv("DC2_TEST_WRITE_ACTION");
+    ASSERT_NE(action, nullptr);
+    const auto scratch = fs::temp_directory_path() / "power-test";
+    fs::create_directories(scratch / "saves");
+    PathsSetSaveRoot(scratch);
+    const auto path = std::getenv("DC2_TEST_AUTO") ? SaveSlotAutosavePath() : SaveSlotPath(0);
+    if (std::string_view(action) == "restart") {
+        const auto list = SaveSlotScan(true);
+        ASSERT_FALSE(list.read_failed);
+        ASSERT_EQ(list.saves.size(), 1u);
+        ASSERT_EQ(list.saves[0].path, path);
+        const int expected = std::getenv("DC2_TEST_NEW") ? 2 : 1;
+        EXPECT_EQ(list.saves[0].info.unique_counter, static_cast<u64>(expected));
+        ASSERT_EQ(SaveSlotRead(path, *document), SaveSlotState::Ready);
+        EXPECT_EQ(document->image.save_data.user_data.money, expected * 100);
+        EXPECT_EQ(nlohmann::json::parse(document->progress).at("floor"), expected);
+        EXPECT_EQ(document->image.unique_counter, static_cast<u64>(expected));
+        image->unique_counter = 3;
+        ASSERT_EQ(SaveSlotWrite(path, Document(), true), FilesResult::kWritten);
+        EXPECT_EQ(Counter(path), 3u);
+        return;
+    }
+    if (!std::getenv("DC2_TEST_FIRST")) {
+        image->save_data.user_data.money = 100;
+        Document();
+        document->progress = R"({"floor":1})";
+        ASSERT_EQ(SaveSlotWrite(path, *document, false), FilesResult::kWritten);
+    }
+    dc2::save::SetWriteObserver([](dc2::save::WriteStage stage) {
+        using enum dc2::save::WriteStage;
+        const std::string_view target = std::getenv("DC2_TEST_WRITE_ACTION");
+        if (target != (stage == Protected ? "protected" : stage == Prepared ? "prepared" : "published")) return;
+        std::ofstream(fs::temp_directory_path() / "checkpoint") << target;
+        std::this_thread::sleep_for(std::chrono::seconds(45));
+    });
+    image->unique_counter = 2;
+    image->save_data.user_data.money = 200;
+    Document();
+    document->progress = R"({"floor":2})";
+    SaveSlotWrite(path, *document, true);
+    dc2::save::SetWriteObserver(nullptr);
+    FAIL() << "Worker was not terminated at the selected checkpoint";
+}
+
+TEST_F(SaveSlotTest, UntrustedRecoveryFilesCannotReplaceOrBlockOtherSlots) {
+    const auto path = SaveSlotPath(0);
+    const auto backup = root / "save-recovery" / path.filename();
+    const fs::path pending = backup.wstring() + L".pending";
+    auto data = nlohmann::json::parse(SaveJsonWrite(Document()));
+    data.erase("checksum");
+    WriteText(pending, data.dump());
+    auto slots = SaveSlotScan();
+    EXPECT_FALSE(slots.read_failed);
+    EXPECT_TRUE(slots.saves.empty());
+    EXPECT_EQ(slots.first_free, 1);
+    EXPECT_TRUE(fs::exists(pending));
+    EXPECT_FALSE(fs::exists(path));
+    ASSERT_EQ(SaveSlotWrite(SaveSlotPath(1), Document(), false), FilesResult::kWritten);
+    WriteText(path, "{");
+    WriteText(backup, data.dump());
+    EXPECT_EQ(SaveSlotRead(path, *document), SaveSlotState::Invalid);
+    EXPECT_EQ(Counter(SaveSlotPath(1)), 1u);
+}
+
+TEST_F(SaveSlotTest, RecoveryOfHandEditedGenerationRequiresANewChecksum) {
+    const auto path = SaveSlotPath(0);
+    auto old = nlohmann::json::parse(SaveJsonWrite(Document()));
+    old.erase("checksum");
+    old.erase("section_versions");
+    WriteText(path, old.dump());
+    image->unique_counter = 2;
+    ASSERT_EQ(SaveSlotWrite(path, Document(), true), FilesResult::kWritten);
+    WriteText(path, "{");
+    EXPECT_EQ(Counter(path), 1u);
+    Corrupt(root / "save-recovery" / path.filename());
+    EXPECT_EQ(SaveSlotRead(path, *document), SaveSlotState::Invalid);
+}
+
+TEST_F(SaveSlotTest, CopiedCampaignsSurvivePublicationAndTornWrite) {
+    const char *folder = std::getenv("DC2_TEST_SAVE_COPIES");
+    if (!folder) GTEST_SKIP() << "Optional read-only copied campaigns";
+    int count = 0;
+    for (const auto &entry : fs::directory_iterator(folder)) {
+        if (entry.path().extension() != ".json") continue;
+        SCOPED_TRACE(entry.path().filename().string());
+        campaign::ResetProgress();
+        const auto scratch = root / std::to_string(++count);
+        PathsSetSaveRoot(scratch);
+        fs::create_directories(SaveSlotsRoot());
+        const bool automatic = entry.path().filename().string().ends_with("autosave.json");
+        const auto slot = automatic ? SaveSlotAutosavePath() : SaveSlotPath(0);
+        fs::copy_file(entry.path(), slot);
+        const auto original = Bytes(slot);
+        ASSERT_EQ(SaveSlotRead(slot, *document), SaveSlotState::Ready);
+        const auto canonical = SaveJsonWrite(*document);
+        const auto &saved = document->image.save_data;
+        const auto check_load = [&] {
+            SaveSlots = SaveSlotScan(true);
+            ASSERT_EQ(SaveSlots.saves.size(), 1u);
+            EXPECT_EQ(SaveSlots.saves[0].autosave, automatic);
+            campaign::Destination target{};
+            ASSERT_TRUE(campaign::Load(0, target));
+            EXPECT_EQ(target.map, document->image.map_no);
+            EXPECT_EQ(live->user_data.money, saved.user_data.money);
+            EXPECT_EQ(live->game_progress, saved.game_progress);
+            EXPECT_EQ(live->play_time, saved.play_time);
+        };
+        check_load();
+        EXPECT_EQ(Bytes(slot), original);
+        ASSERT_EQ(SaveSlotWrite(slot, *document, true), FilesResult::kWritten);
+        check_load();
+        EXPECT_EQ(Bytes(scratch / "before-progress-v1" / slot.filename()), original);
+        WriteText(slot, std::string_view(canonical).substr(0, canonical.size() / 2));
+        check_load();
+        auto recovered = std::make_unique<SaveDocument>();
+        ASSERT_EQ(SaveSlotRead(slot, *recovered), SaveSlotState::Ready);
+        EXPECT_TRUE(SaveJsonWrite(*recovered) == canonical);
+        EXPECT_TRUE(original == Bytes(entry.path()));
+    }
+    EXPECT_GT(count, 0);
+}
+
+TEST_F(SaveSlotTest, FullIdeaBookRepairsHiddenScoopsAndPreservesDonnyClaims) {
+    auto &user = live->user_data;
+    auto &book = user.invent_data;
+    char name[] = "Scoop";
+    PIC_NAME_INFO catalog[]{{1000, 0, name}};
+    for (int i = 0; i < INVENT_SCOOP_TABLE_NUM; ++i) {
+        const auto *entry = GetScoopDataTableIndex(i);
+        book.neta_id[i] = entry->scoop_id;
+        auto *row = book.scoop.GetScoopInfo(entry->scoop_id);
+        ASSERT_NE(row, nullptr);
+        row->obtained = 1;
+        row->known = i < 30;
+    }
+    for (int i = INVENT_SCOOP_TABLE_NUM; i < 512; ++i) book.neta_id[i] = i;
+    user.photo_subject[0] = 1000;
+    user.photo_subject[1] = 42;
+    book.shutter_num = 59;
+    const auto original = std::to_array(book.neta_id);
+    live->menu_system_data.GetGhobi(0xBD);
+    ASSERT_TRUE(idea_book::FillAndCompleteScoops(catalog));
+    ASSERT_TRUE(idea_book::FillAndCompleteScoops(catalog));
+    EXPECT_EQ(std::to_array(book.neta_id), original);
+    EXPECT_EQ(book.shutter_num, 59);
+    EXPECT_EQ(book.GetNowHavePictureNum(), 0);
+    EXPECT_EQ(book.CalcPhotoExp(), 2 + 5 * INVENT_SCOOP_TABLE_NUM);
+    EXPECT_EQ(book.GetLevel(), 3);
+    EXPECT_EQ(book.scoop.GetScoopTotal(nullptr), INVENT_SCOOP_TABLE_NUM);
+    for (int i = 0; i < INVENT_SCOOP_TABLE_NUM; ++i)
+        EXPECT_TRUE(book.scoop.GetScoopInfo(GetScoopDataTableIndex(i)->scoop_id)->known);
+    int items[8]{};
+    ASSERT_EQ(GetDonyShopLineUp(items, nullptr), 1);
+    EXPECT_EQ(items[0], 0x73);
+    EXPECT_TRUE(live->menu_system_data.CheckGetAlready(0xBD));
+    EXPECT_FALSE(live->menu_system_data.CheckGetAlready(0x73));
+    SaveSlots = SaveSlotScan(false);
+    int row = 0;
+    ASSERT_TRUE(campaign::Save(row, true, LOOP_EDIT));
+    book.scoop = {};
+    campaign::Destination dest{};
+    ASSERT_TRUE(campaign::Load(row, dest));
+    EXPECT_EQ(book.scoop.GetScoopTotal(nullptr), INVENT_SCOOP_TABLE_NUM);
+    EXPECT_TRUE(book.scoop.GetScoopInfo(1015)->known);
+    EXPECT_EQ(GetDonyShopLineUp(items, nullptr), 1);
+    EXPECT_EQ(items[0], 0x73);
+}
+
+TEST_F(SaveSlotTest, FillIdeaBookIsAtomicAndCreditsIdeasAndScoops) {
+    auto &user = live->user_data;
+    auto &book = user.invent_data;
+    char name[] = "Idea";
+    PIC_NAME_INFO catalog[]{{42, 0, name}, {1000, 0, name}};
+    std::ranges::fill(user.photo_subject, 1);
+    EXPECT_FALSE(idea_book::FillAndCompleteScoops(catalog));
+    EXPECT_EQ(book.neta_id[0], 0);
+    EXPECT_EQ(book.scoop.GetScoopTotal(nullptr), 0);
+    std::ranges::fill(user.photo_subject, 0);
+    ASSERT_TRUE(idea_book::FillAndCompleteScoops(catalog));
+    EXPECT_EQ(book.neta_id[0], 42);
+    EXPECT_EQ(book.CalcPhotoExp(), 2 + 5 * INVENT_SCOOP_TABLE_NUM);
+    EXPECT_EQ(book.scoop.GetScoopTotal(nullptr), INVENT_SCOOP_TABLE_NUM);
+}
+
+TEST_F(SaveSlotTest, RefillCreditsMissingPhotoSubjectsWithoutResettingDonnyRewards) {
+    auto &user = live->user_data;
+    auto &book = user.invent_data;
+    char name[] = "Idea";
+    PIC_NAME_INFO catalog[241]{};
+    for (int i = 0; i < 241; ++i) {
+        catalog[i].name = name;
+        catalog[i].neta_id = static_cast<short>(i + 1);
+        book.neta_id[i] = catalog[i].neta_id;
+        if (i < 25) user.photo_subject[i] = catalog[i].neta_id;
+    }
+    for (int i = 0; i < INVENT_SCOOP_TABLE_NUM; ++i) {
+        const auto id = GetScoopDataTableIndex(i)->scoop_id;
+        book.neta_id[241 + i] = user.photo_subject[25 + i] = id;
+    }
+    book.level = book.CalcPhotoExp() / 100;
+    ASSERT_EQ(book.GetLevel(), 4);
+    int items[8]{};
+    ASSERT_EQ(GetDonyShopLineUp(items, nullptr), 3);
+    for (int i = 0; i < 3; ++i) live->menu_system_data.GetGhobi(items[i]);
+    ASSERT_TRUE(idea_book::FillAndCompleteScoops(catalog));
+    ASSERT_TRUE(idea_book::FillAndCompleteScoops(catalog));
+    EXPECT_EQ(book.CalcPhotoExp(), 747);
+    EXPECT_EQ(book.GetLevel(), 8);
+    ASSERT_EQ(GetDonyShopLineUp(items, nullptr), 4);
+    EXPECT_EQ(items[0], 0x7A);
+    EXPECT_EQ(items[1], 0x105);
+    EXPECT_EQ(items[2], 0x1AC);
+    EXPECT_EQ(items[3], 0x1AB);
 }

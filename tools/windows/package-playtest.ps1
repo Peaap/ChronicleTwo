@@ -43,7 +43,7 @@ $z=[IO.Compression.ZipFile]::OpenRead("$b/assets/data.zip")
 try {if(!$z.Entries.Count -or @($z.Entries | Where-Object {$_.FullName -notmatch '^gameplay/.+\.json$' -or $_.FullName.Contains('..')}).Count){throw 'unexpected gameplay seed'}}finally{$z.Dispose()}
 $keys=(Get-Content "$b/staged.json" -Raw|ConvertFrom-Json -AsHashtable).Keys
 foreach($name in $keys){
-    if($name -notmatch '^((dc2data|ffmpeg)\.exe|[\w.+-]+\.dll|[\w.-]+license[^/]*\.txt|assets/data\.zip|scripts/.+\.luau|fonts/[^/]+|glyphs/[^/]+\.(png|json)|ui/(game-menus\.json|menu-backdrop\.(png|json))|notifications/autosave\.png)$'){continue}
+    if($name -notmatch '^((dc2data|ffmpeg)\.exe|[\w.+-]+\.dll|[\w.-]+license[^/]*\.txt|assets/data\.zip|scripts/.+\.luau|fonts/[^/]+|glyphs/[^/]+\.(png|json)|ui/(game-menus\.json|menu-backdrop\.(png|json))|notifications/(autosave|update)\.png)$'){continue}
     if($name.Contains('..') -or $name.Contains('\')){throw $name}
     [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName("$game/$name"))
     [IO.File]::Copy("$b/$name","$game/$name",$true)

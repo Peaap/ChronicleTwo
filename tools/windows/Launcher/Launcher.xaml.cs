@@ -17,6 +17,7 @@ public partial class Launcher : Window
     readonly bool checking;
     readonly bool packaged;
     bool importing;
+    GameUpdateSession? gameUpdates;
     readonly Brush gold = new SolidColorBrush(Color.FromRgb(245,194,92));
     string tab = "Home";
     string? chosen;
@@ -68,7 +69,13 @@ public partial class Launcher : Window
         InitializeComponent();
         if(packaged) {
             Setup.Content="Import PAL disc image";
-            Closing+=(_,e)=>{if(importing || installing) e.Cancel=true;};
+            Closing+=(_,e)=>{
+                if(importing || installing) e.Cancel=true;
+                else if(gameUpdates!=null && (searching || gameUpdates.Offer!=null)) {
+                    e.Cancel=true;
+                    Hide();
+                }
+            };
             UpdateLink.Visibility=Visibility.Visible;
             Loaded+=(_,_)=>CheckUpdates();
         }
@@ -220,14 +227,41 @@ public partial class Launcher : Window
         if(selected!=null) info.Environment["DC2_LAUNCH_SAVE"]=selected.FileName;
         return info;
     }
+    async void LaunchPackaged() {
+        GameUpdateSession? session=null;
+        try {
+            var info=GameStart();
+            session=GameUpdateSession.Attach(info);
+            using var game=Process.Start(info) ?? throw new IOException("Could not start the game.");
+            gameUpdates=session;
+            session?.Publish(plan,releases[0].Version);
+            if(QuitAfter.IsChecked==true) {
+                if(session==null || (!searching && session.Offer==null)) { Close(); return; }
+                Hide();
+            } else Refresh();
+            await game.WaitForExitAsync();
+            gameUpdates=null;
+            if(session?.Requested(game.ExitCode)==true) {
+                Show();
+                Refresh();
+                Navigate("Updates");
+                if(!busy && !searching && ReferenceEquals(plan,session.Offer)) Install(true);
+            } else if(!IsVisible) Close();
+            else Refresh();
+        } catch(Exception ex) {
+            Show();
+            MessageBox.Show(this,ex.Message,"Dark Chronicle",MessageBoxButton.OK,MessageBoxImage.Warning);
+        } finally {
+            if(ReferenceEquals(session,gameUpdates)) gameUpdates=null;
+            session?.Dispose();
+        }
+    }
     void Launch(object sender,RoutedEventArgs e)=>Safe(()=>{
-        if(checking || importing || installing || Running()) return;
+        if(checking || importing || installing || gameUpdates!=null || Running()) return;
         if(!ready){ OpenSetup(sender,e); return; }
         if(packaged) {
             Directory.CreateDirectory(root);
-            Process.Start(GameStart())?.Dispose();
-            if(QuitAfter.IsChecked==true) Close();
-            else Refresh();
+            LaunchPackaged();
             return;
         }
         using var gate=File.Open(Path.Combine(build,".kazarov-build.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);

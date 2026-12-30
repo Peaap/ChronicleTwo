@@ -5,6 +5,7 @@
 #include <libvu0.h>
 
 #include <bitset>
+#include <cstdint>
 
 #include "mg_frame.hpp"
 
@@ -40,7 +41,7 @@ class CScene;
 enum DamageShape {
     DAMAGE_SHAPE_POINT = 1 << 0, /**< Spheres around the first position. */
     DAMAGE_SHAPE_LINE  = 1 << 1, /**< Capsules along the line from the first position to the second. */
-    DAMAGE_SHAPE_TRAIL = 1 << 2, /**< Also tests the halfway point of the move since the previous step. */
+    DAMAGE_SHAPE_TRAIL = 1 << 2, /**< Sweep between the previous and current samples. */
 };
 
 // clang-format on
@@ -448,6 +449,19 @@ public:
 };
 
 STATIC_ASSERT(sizeof(CColPrimMan) == 0x4410);
+
+// A script, damage window or thrown pot can outlive its attack. The game
+// pool has static storage. Keep only a generation and index, never a pointer.
+class AttackBinding {
+    std::uint64_t key = 0;
+public:
+    AttackBinding &operator=(CColPrim *primitive);
+    CColPrim *Get() const;
+    bool Expired() const { return key && !Get(); }
+    operator CColPrim *() const { return Get(); }
+    CColPrim *operator->() const { return Get(); }
+};
+static_assert(sizeof(AttackBinding) == sizeof(void *));
 
 /**
  *

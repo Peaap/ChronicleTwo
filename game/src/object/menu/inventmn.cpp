@@ -6389,12 +6389,50 @@ static void MenuInventDebugDraw() {
     }
 }
 
+bool idea_book::FillAndCompleteScoops(std::span<const PIC_NAME_INFO> catalog) {
+    auto *user = GetUserDataMan();
+    if (!user || catalog.empty()) return false;
+    auto &book = user->invent_data;
+
+    // Stage both lists before publishing anything. A completed book can still
+    // have unrevealed Memo rows or lack the separate photography credit.
+    short ideas[std::size(book.neta_id)];
+    std::copy_n(book.neta_id, std::size(ideas), ideas);
+    if (Fill(ideas, catalog) < 0) return false;
+    auto subjects = std::to_array(user->photo_subject);
+    auto scoops = book.scoop;
+    const auto ensure = [](auto &list, short id) {
+        if (std::ranges::find(list, id) != std::end(list)) return true;
+        const auto empty = std::ranges::find(list, 0);
+        if (empty == std::end(list)) return false;
+        *empty = id;
+        return true;
+    };
+    // A learnt idea can lack photography credit on saves filled by an older build.
+    // Credit valid catalog entries even when Fill() added no new ideas.
+    for (const auto &entry : catalog) {
+        if (entry.name && *entry.name && entry.neta_id > 0 && entry.neta_id < INVENT_NETA_ID_SCOOP &&
+            !ensure(subjects, entry.neta_id)) return false;
+    }
+    for (const auto &entry : scoop_table) {
+        if (entry.info_no < 0 || static_cast<size_t>(entry.info_no) >= std::size(scoops.info) ||
+            !ensure(ideas, entry.scoop_id) || !ensure(subjects, entry.scoop_id)) return false;
+        auto &row = scoops.info[entry.info_no];
+        row.known = row.obtained = 1;
+    }
+    std::copy_n(ideas, std::size(ideas), book.neta_id);
+    std::copy(subjects.begin(), subjects.end(), user->photo_subject);
+    book.scoop = scoops;
+    book.level = std::max(book.level, book.CalcPhotoExp() / 100);
+    return true;
+}
+
 namespace {
 bool CanFillBook(const CMenuInvent &menu) {
     // Memo selections refer to sorted row indices. Never reorder a populated board.
     return menu.mode == MENU_ASK_MODE_NONE && !menu_debug_flag && !menu.photo_only &&
            (menu.key_arg_no == INVENT_MODE_MEMO_CORK || menu.key_arg_no == INVENT_MODE_MEMO_LIST) &&
-           !menu.neta_select_num && pic_name_info_top && pic_name_info_num_count > NetaMemoStrNum &&
+           !menu.neta_select_num && pic_name_info_top && pic_name_info_num_count > 0 &&
            pic_name_info_num_count <= 512;
 }
 
@@ -6432,8 +6470,7 @@ bool HandleBook(CMenuInvent &menu, int pad, int button) {
     }
     if (click || button == MENU_PUSH_BUTTON_DECIDE) {
         if (bookState == State::Fill) {
-            if (Fill(GetInventUserDataPtr()->neta_id,
-                     {pic_name_info_top, static_cast<size_t>(pic_name_info_num_count)}) < 0) {
+            if (!FillAndCompleteScoops({pic_name_info_top, static_cast<size_t>(pic_name_info_num_count)})) {
                 bookState = State::NoSpace;
                 return true;
             }

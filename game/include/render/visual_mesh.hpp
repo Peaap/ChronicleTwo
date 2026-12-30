@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <memory>
 #include <span>
 #include <vector>
 
@@ -67,6 +68,7 @@ std::optional<ProjectedBodyWitness> ProjectProg0BodyWitness(
 
 mgVisualFaceMesh        mgVisualPortBuildFace(const mgCVisualMDT &visual, const mgCFace &face, bool skinned);
 void                    mgVisualPortRefreshFace(mgCVisualMDT *visual, mgCFace *face);
+std::shared_ptr<const mgVisualFaceMesh> mgVisualRetainFace(const mgCFace *face);
 const mgVisualFaceMesh *mgVisualPortFaceMesh(const mgCFace *face);
 // The batch of the current face meshes of the groups from first up to end (exclusive), rebuilt when a face was
 // refreshed and uploaded when it can be.

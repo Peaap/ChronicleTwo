@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "enemies": [
+    {
+      "id": "dockyard.guard",
+      "base": 188,
+      "stats": {"hp": 300, "defense": 32, "rage_hits": 6}
+    },
+    {
+      "id": "dockyard.captain",
+      "extends": "dockyard.guard",
+      "name": "Corsair Captain",
+      "stats": {"attack": 42, "abs": 60, "gilda": 35, "rage_percent": 145}
+    }
+  ],
+  "placements": [
+    {"dungeon": 3, "floor": 1, "enemy": "dockyard.captain", "every": 2}
+  ]
+}

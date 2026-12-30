@@ -1,4 +1,5 @@
 #include "common.h"
+#include "physics_query.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -128,9 +129,17 @@ void CFragment::Step(CCPoly *polys, int poly_count) {
             velocity[2] += gravity[2] * elapsed;
             velocity[3] = 1.0f;
         } else {
-            position[0] = hit_position[0];
-            position[1] = hit_position[1];
-            position[2] = hit_position[2];
+            // Leave the contact plane on the incoming side. Otherwise the
+            // next segment can immediately hit the same triangle at t = 0.
+            float normal[4];
+            sceVu0Normalize(normal, polys[hit].normal);
+            const float bias = sceVu0InnerProduct(normal, velocity) > 0 ? -.02f : .02f;
+            for (int k = 0; k < 3; ++k) position[k] = hit_position[k] + bias * normal[k];
+            if (std::abs(normal[1]) >= .7f && reflected[1] >= 0 &&
+                sceVu0InnerProduct(reflected, reflected) < .16f) {
+                // Rest until the existing break effect fades or reuses this piece.
+                for (int k = 0; k < 3; ++k) reflected[k] = gravity[k] = 0;
+            }
             position[3] = 1.0f;
             velocity[0] = reflected[0];
             velocity[1] = reflected[1];
@@ -240,6 +249,17 @@ void CBPot::Step() {
         box.min[2] = position[2] - 100.0f;
         box.max[3] = 1.0f;
         box.min[3] = 1.0f;
+        // Fast pieces can leave the original break volume before fading.
+        for (int index = 0; index < fragment_num; ++index) {
+            const auto &piece = fragment[index];
+            if (!piece.active) continue;
+            float next[4];
+            ProjectPotFlight(next, piece.position, piece.velocity, piece.gravity, event_clock::StepFraction());
+            for (int axis = 0; axis < 3; ++axis) {
+                box.min[axis] = std::min({box.min[axis], piece.position[axis], next[axis]});
+                box.max[axis] = std::max({box.max[axis], piece.position[axis], next[axis]});
+            }
+        }
         poly_count = GetMainScene()->GetColPoly(polys, box, 0x200);
         timer = std::max(1.0f, timer - event_clock::StepFraction());
 
@@ -408,14 +428,7 @@ int CPot::FlyStep() {
         piece->Show(0);
     }
 
-    bounds.max[0] = 100.0f + position[0];
-    bounds.min[0] = position[0] - 100.0f;
-    bounds.max[1] = 100.0f + position[1];
-    bounds.min[1] = position[1] - 100.0f;
-    bounds.max[2] = 100.0f + position[2];
-    bounds.min[2] = position[2] - 100.0f;
-    bounds.max[3] = 1.0f;
-    bounds.min[3] = 1.0f;
+    dc2::physics::FlightBounds(bounds, position, next_position, 100.f);
     int poly_count = GetMainScene()->GetColPoly(polys, bounds, 512);
     int hit = CheckHit(polys, poly_count, position, next_position, hit_position, 1, 4);
 

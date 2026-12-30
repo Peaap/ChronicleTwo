@@ -14,6 +14,7 @@
 
 #include "actionchara.hpp"
 #include "object/dun/action_movement.hpp"
+#include "input/travel_heading.hpp"
 #include "actscript.hpp"
 #include "cameracontrol.hpp"
 #include "character.hpp"
@@ -996,7 +997,7 @@ int _CHECK_FRONT_KEY(dc2::script::RunArguments stack, int argc) {
     }
 
     sceVu0CopyVector(facing, action_info.chara->front_vec);
-    const auto [x, z] = dc2::action::CameraRelativeMovement(action_info.camera->GetAngle());
+    const auto [x, z] = dc2::action::CameraRelativeMovement(dc2::input::TravelHeading(action_info.camera));
     stick[0] = x;
     stick[2] = z;
     stick[3] = 1.0f;
@@ -1029,7 +1030,7 @@ int _CHECK_BACK_KEY(dc2::script::RunArguments stack, int argc) {
     }
 
     action_info.chara->GetRotation(rot);
-    const auto [x, z] = dc2::action::CameraRelativeMovement(action_info.camera->GetAngle());
+    const auto [x, z] = dc2::action::CameraRelativeMovement(dc2::input::TravelHeading(action_info.camera));
     float back = rot[1] - PI;
 
     if (back < -PI) {

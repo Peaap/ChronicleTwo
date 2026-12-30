@@ -22,6 +22,9 @@
 #include "mg_shadow.hpp"
 #include "mg_visual.hpp"
 #include "profile.hpp"
+#include "platform/jobs.hpp"
+#include <cstdlib>
+#include <string_view>
 #include "render/renderer.hpp"
 #include "render/shadow_mesh.hpp"
 #include "render/visual_mesh.hpp"
@@ -538,8 +541,8 @@ uptr mgCShadowMDT::CreatePacket(mgCDrawManager * /*draw_manager*/) {
 
 namespace {
 
-void DrawVolume(const void *caster, std::span<const gfx::Vertex3D> vertices, std::span<const uint32_t> indices,
-                const mgPortProjection &projection, const mgCDrawEnv &env) {
+void SubmitVolume(const void *caster, std::span<const gfx::Vertex3D> vertices, std::span<const uint32_t> indices,
+                const mgPortProjection &projection, gfx::DrawState volume) {
     if (indices.empty()) {
         return;
     }
@@ -560,8 +563,6 @@ void DrawVolume(const void *caster, std::span<const gfx::Vertex3D> vertices, std
     constants.diffuse[3] = kShadowAlpha;
 
     // Z-fail: a pixel's count is the number of volumes its surface lies inside. Colour is not written.
-    gfx::DrawState volume = mgPortDrawState();
-    mgPortApplyDrawEnv(volume, env);
     volume.blend = false;
     volume.alpha_test = false;
     volume.cull = gfx::CullMode::None;
@@ -576,6 +577,14 @@ void DrawVolume(const void *caster, std::span<const gfx::Vertex3D> vertices, std
     // interpolated into them.
     mgPortInterpScope scope(caster, kMgPortFrameTeleportDistance, false, true);
     mgPortDrawMeshImmediate(vertices, indices, constants, gfx::TextureBinding{}, volume, &transform);
+}
+
+void DrawVolume(const void *caster, std::span<const gfx::Vertex3D> vertices, std::span<const uint32_t> indices,
+                const mgPortProjection &projection, const mgCDrawEnv &env) {
+    if (indices.empty()) return;
+    auto state = mgPortDrawState();
+    mgPortApplyDrawEnv(state, env);
+    SubmitVolume(caster, vertices, indices, projection, state);
 }
 
 } // namespace
@@ -680,6 +689,80 @@ void AppendModelShadowFace(const mgVisualFaceMesh &face, const gfx::Prog0Palette
     }
 }
 
+namespace {
+// Snapshot on the game thread. Jobs never look up a live face, palette or actor.
+struct ShadowWork {
+    const void *caster;
+    vu::Mat4 eye, drop;
+    vu::Vec4 bias;
+    mgPortProjection projection;
+    gfx::DrawState state;
+    std::optional<gfx::Prog0Palette> palette;
+    std::vector<std::shared_ptr<const mgVisualFaceMesh>> faces;
+    std::vector<gfx::Vertex3D> vertices;
+    std::vector<uint32_t> indices;
+
+    void Build() {
+        CT_PROFILE_ZONE("Shadow geometry worker");
+        vertices.clear();
+        indices.clear();
+        for (const auto &face : faces)
+            AppendModelShadowFace(*face, palette ? &*palette : nullptr, eye, drop, bias, projection, vertices, indices);
+    }
+};
+
+struct ShadowQueue {
+    std::array<ShadowWork, 96> slots;
+    size_t count = 0;
+
+    void Reset() {
+        while (count) slots[--count].faces.clear();
+    }
+
+    void Drain() {
+        if (!count) return;
+        {
+            CT_PROFILE_ZONE("Monster shadow geometry and join");
+            if (count >= 32) {
+                jobs::Compute().ParallelFor(count, [this](size_t i) { slots[i].Build(); });
+            } else {
+                for (size_t i = 0; i < count; ++i) slots[i].Build();
+            }
+        }
+        {
+            CT_PROFILE_ZONE("Monster shadow submission");
+            for (size_t i = 0; i < count; ++i) {
+                const auto &work = slots[i];
+                SubmitVolume(work.caster, work.vertices, work.indices, work.projection, work.state);
+            }
+        }
+        Reset();
+    }
+};
+thread_local ShadowQueue *collecting = nullptr;
+} // namespace
+
+MonsterShadowBatch::MonsterShadowBatch() {
+    static const bool enabled = [] {
+        const auto *setting = std::getenv("DC2_PARALLEL_SHADOWS");
+        return !setting || std::string_view(setting) != "0";
+    }();
+    if (!enabled || collecting || !jobs::Compute().Size()) return;
+    static thread_local auto storage = std::make_unique<ShadowQueue>();
+    collecting = storage.get();
+    active = true;
+}
+
+MonsterShadowBatch::~MonsterShadowBatch() {
+    if (!active) return;
+    collecting->Reset();
+    collecting = nullptr;
+}
+
+void MonsterShadowBatch::Flush() {
+    if (active) collecting->Drain();
+}
+
 void DrawModelShadow(const mgCVisualMDT &visual, float (*matrix)[4], mgRENDER_INFO &info,
                      const gfx::Prog0Palette *palette) {
     if (!mgPortRendererReady() || !mgPortFrameOpen() || !mgPortInShadow()) {
@@ -704,6 +787,23 @@ void DrawModelShadow(const mgCVisualMDT &visual, float (*matrix)[4], mgRENDER_IN
     const auto to_eye = ToMat(model_eye);
     const auto to_drop = ToMat(drop_eye);
     const auto bias = light * (1.0f / length);
+    if (collecting) {
+        if (collecting->count == collecting->slots.size()) collecting->Drain();
+        auto &work = collecting->slots[collecting->count++];
+        work.caster = &visual;
+        work.eye = to_eye;
+        work.drop = to_drop;
+        work.bias = bias;
+        work.projection = projection;
+        work.state = mgPortDrawState();
+        mgPortApplyDrawEnv(work.state, visual.draw_env ? *visual.draw_env : info.draw_env[0]);
+        if (palette) work.palette = *palette;
+        else work.palette.reset();
+        for (const auto *group = visual.face_group; group; group = group->next)
+            for (const auto *face = group->face; face; face = face->next)
+                if (auto mesh = mgVisualRetainFace(face)) work.faces.push_back(std::move(mesh));
+        return;
+    }
     for (const auto *group = visual.face_group; group != nullptr; group = group->next) {
         for (const auto *face = group->face; face != nullptr; face = face->next) {
             if (const auto *mesh = mgVisualPortFaceMesh(face)) {

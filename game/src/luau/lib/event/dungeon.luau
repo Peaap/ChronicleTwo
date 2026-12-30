@@ -1732,10 +1732,7 @@ function dungeon.spawn_monster_from_chest(monster_id: s32, locate_param: s32)
 	event.initialize_event()
 	event.set_dungeon_pause_flags(513, 1)
 	event.start_crossfade(15)
-	event.set_nearest_treasure_box_state(0)
-	event.set_character_active(0, 0)
-	event.assign_memory_stack(5)
-	event.clear_memory_stack(5)
+	-- Removing the chest invalidates its interaction handle. Capture its world pose first.
 	do
 		local out1, out2, out3, out4 = event.get_dungeon_event_point(1)
 		x = out1 or x
@@ -1743,6 +1740,10 @@ function dungeon.spawn_monster_from_chest(monster_id: s32, locate_param: s32)
 		z = out3 or z
 		rotation_y = out4 or rotation_y
 	end
+	event.set_nearest_treasure_box_state(0)
+	event.set_character_active(0, 0)
+	event.assign_memory_stack(5)
+	event.clear_memory_stack(5)
 	event.set_event_world_coordinate(x, y, z, rotation_y)
 	event.copy_monster_to_scene_character(5, monster_id, 12)
 	event.set_character_active(12)
@@ -1773,10 +1774,7 @@ function dungeon.spawn_monster_from_chest_with_extra_frames(monster_id: s32, spa
 	event.initialize_event()
 	event.set_dungeon_pause_flags(513, 1)
 	event.start_crossfade(15)
-	event.set_nearest_treasure_box_state(0)
-	event.set_character_active(0, 0)
-	event.assign_memory_stack(5)
-	event.clear_memory_stack(5)
+	-- Removing the chest invalidates its interaction handle. Capture its world pose first.
 	do
 		local out1, out2, out3, out4 = event.get_dungeon_event_point(1)
 		event_point_x = out1 or event_point_x
@@ -1784,6 +1782,10 @@ function dungeon.spawn_monster_from_chest_with_extra_frames(monster_id: s32, spa
 		event_point_z = out3 or event_point_z
 		event_point_angle = out4 or event_point_angle
 	end
+	event.set_nearest_treasure_box_state(0)
+	event.set_character_active(0, 0)
+	event.assign_memory_stack(5)
+	event.clear_memory_stack(5)
 	event.set_event_world_coordinate(event_point_x, event_point_y, event_point_z, event_point_angle)
 	event.copy_monster_to_scene_character(5, monster_id, 12)
 	event.set_character_active(12)

@@ -3,6 +3,7 @@
 #include "platform/gameplay_events.hpp"
 #include "platform/native_60.hpp"
 #include "common.h"
+#include "object/world/actors.hpp"
 
 #include <libvu0.h>
 
@@ -14,7 +15,10 @@
 #include <new>
 
 #include "actionchara.hpp"
+#include "combat.hpp"
 #include "object/dun/action_movement.hpp"
+#include "input/travel_heading.hpp"
+#include "player_pose.hpp"
 #include "object/dun/player_hit.hpp"
 #include "actscript.hpp"
 #include "automap.hpp"
@@ -283,7 +287,7 @@ namespace {
  */
 void RetireExpiredDamage(CActionChara &chara) {
     for (auto &entry : chara.damage) {
-        if (entry.use && (entry.damage == nullptr || (entry.chara.HasValue() && entry.chara == nullptr))) {
+        if (entry.use && (entry.prim.Expired() || entry.damage == nullptr || (entry.chara.HasValue() && entry.chara == nullptr))) {
             if (entry.prim != nullptr) {
                 entry.prim->Delete(-1);
             }
@@ -1054,7 +1058,7 @@ void CActionChara::StepEffect() {
                     strcmp(watched->GetNowMotionName(), slot->motion.CString()) == 0) {
                     frame = watched->GetNowFrameWait(nullptr);
 
-                    if (!(frame < slot->start) && frame < slot->end) {
+                    if (dc2::combat::Window{slot->start, slot->end}.Contains(frame)) {
                         start_frame = watched->SearchObject(slot->frame0.CString());
                         end_frame = watched->SearchObject(slot->frame1.CString());
 
@@ -1626,7 +1630,7 @@ int CActionChara::HumanMoveIF() {
     GetRotation(rotation);
     sceVu0CopyVector(move_velocity, velocity);
     GetPosition(old_pos);
-    auto [move_x, move_z] = dc2::action::CameraRelativeMovement(action_info.camera->GetAngle());
+    auto [move_x, move_z] = dc2::action::CameraRelativeMovement(dc2::input::TravelHeading(action_info.camera));
 
     if (GetBattleCharaInfo()->GetAttr() & CHARA_STATUS_SLOW) {
         move_x *= 0.5f;
@@ -1812,7 +1816,7 @@ int CActionChara::HumanShrowMoveIF() {
 
     GetPosition(position);
     sceVu0CopyVector(move_velocity, velocity);
-    auto [move_x, move_z] = dc2::action::CameraRelativeMovement(action_info.camera->GetAngle());
+    auto [move_x, move_z] = dc2::action::CameraRelativeMovement(dc2::input::TravelHeading(action_info.camera));
 
     if (GetBattleCharaInfo()->GetAttr() & CHARA_STATUS_SLOW) {
         move_x *= 0.5f;
@@ -1866,7 +1870,7 @@ int CActionChara::HumanTameMoveIF() {
 
     GetPosition(position);
     sceVu0CopyVector(movement, velocity);
-    auto [world_x, world_z] = dc2::action::CameraRelativeMovement(action_info.camera->GetAngle());
+    auto [world_x, world_z] = dc2::action::CameraRelativeMovement(dc2::input::TravelHeading(action_info.camera));
     world_x *= 0.4f;
     world_z *= 0.4f;
     const float fields = PlayerMovementFields();
@@ -1898,7 +1902,7 @@ int CActionChara::HumanGunMoveIF(char *stand_motion, char *move_motion) {
 
     GetPosition(position);
     sceVu0CopyVector(move_velocity, velocity);
-    auto [move_x, move_z] = dc2::action::CameraRelativeMovement(action_info.camera->GetAngle());
+    auto [move_x, move_z] = dc2::action::CameraRelativeMovement(dc2::input::TravelHeading(action_info.camera));
     move_x *= 0.2f;
     move_z *= 0.2f;
     const float fields = PlayerMovementFields();
@@ -1947,7 +1951,7 @@ int CActionChara::RoboWalkMoveIF(int mode) {
 
     GetPosition(position);
     sceVu0CopyVector(move_velocity, velocity);
-    auto [move_x, move_z] = dc2::action::CameraRelativeMovement(action_info.camera->GetAngle());
+    auto [move_x, move_z] = dc2::action::CameraRelativeMovement(dc2::input::TravelHeading(action_info.camera));
     move_x *= 4.0f;
     move_z *= 4.0f;
     const bool running = std::hypot(move_x, move_z) >= 0.8f * max_speed;
@@ -2030,7 +2034,7 @@ int CActionChara::RoboTankMoveIF(int mode) {
 
     GetPosition(position);
     sceVu0CopyVector(move_velocity, velocity);
-    auto [move_x, move_z] = dc2::action::CameraRelativeMovement(action_info.camera->GetAngle());
+    auto [move_x, move_z] = dc2::action::CameraRelativeMovement(dc2::input::TravelHeading(action_info.camera));
     move_x *= 4.0f;
     move_z *= 4.0f;
 
@@ -2397,7 +2401,7 @@ int CActionChara::RoboAirMoveIF(int unused, int mode) {
 
     GetPosition(position);
     sceVu0CopyVector(move_velocity, velocity);
-    auto [move_x, move_z] = dc2::action::CameraRelativeMovement(action_info.camera->GetAngle());
+    auto [move_x, move_z] = dc2::action::CameraRelativeMovement(dc2::input::TravelHeading(action_info.camera));
     stand_flag = false;
     speed_limit = 7.0f;
     turn_speed = 8.0f;
@@ -2543,7 +2547,7 @@ int CActionChara::MonsterMoveIF() {
     sceVu0CopyVector(move_velocity, velocity);
     GetPosition(old_pos);
     stand_flag = false;
-    auto [move_x, move_z] = dc2::action::CameraRelativeMovement(action_info.camera->GetAngle());
+    auto [move_x, move_z] = dc2::action::CameraRelativeMovement(dc2::input::TravelHeading(action_info.camera));
 
     if (GetBattleCharaInfo()->GetAttr() & CHARA_STATUS_SLOW) {
         move_x *= 0.5f;
@@ -3129,6 +3133,19 @@ void CActionChara::RunScript(CScene *scene, RUN_SCRIPT_ENV *env) {
 
     nowScene__2 = scene;
     area = &scene->battle_area;
+    // Scripts still exchange slot numbers. A held lock belongs to a particular
+    // spawn, even when the replacement occupies exactly the same address.
+    const auto activeScene = scene->GetSceneView();
+    auto &actors = scene->Actors();
+    const auto self = actors.Capture(scene->player_chara);
+    if (actors.Resolve(self) == this) {
+        const auto previous = actors.Target(self);
+        if (previous && previous.slot == target_no && !actors.Resolve(previous)) {
+            lock_on = 0;
+            target_no = -1;
+            actors.Target(self, {});
+        }
+    }
     action_info.chara = this;
     action_info.camera = static_cast<mgCCameraFollow *>(scene->GetCamera(scene->GetCameraID("MainCam")));
     action_info.env = env;
@@ -3224,6 +3241,19 @@ void CActionChara::RunScript(CScene *scene, RUN_SCRIPT_ENV *env) {
     move_check.radius = MoveCheckRadius(body_width);
 #ifdef KZ_PORT_RASTER_ONLY
     MoveCheck(position, adjusted_velocity, new_position, &move_check, polys, poly_count, 1, this == MainChara__2);
+    if (this == MainChara__2 && !scene->event_run && !DngStatus.eye_view) {
+        sceVu0FVECTOR focus{};
+        auto *tracked = activeScene.Get() == scene ? actors.Resolve(actors.Target(self)) : nullptr;
+        if (tracked) {
+            tracked->GetPosition(focus);
+            if (!lock_on && mgDistVector(position, focus) > 140.f) tracked = nullptr;
+        }
+        const auto input = dc2::action::MovementStick();
+        dc2::pose::Observe(*this, std::hypot(input.x, input.y), 0.65f, move_check.landed,
+                           polys, poly_count, 1, tracked ? focus : nullptr);
+    } else if (this == MainChara__2) {
+        dc2::pose::Forget(CObjectFrame::frame);
+    }
     static const bool trace_movement = std::getenv("DC2_TRACE_LOCOMOTION") != nullptr;
     if (trace_movement && this == MainChara__2 && action_info.camera) {
         const auto stick = dc2::action::MovementStick();
@@ -3296,25 +3326,17 @@ void CActionChara::RunScript(CScene *scene, RUN_SCRIPT_ENV *env) {
         if (entry->use) {
             frame = GetNowFrame(entry->chara.CString());
 
-            if (entry->prim == nullptr) {
-                if (frame >= entry->start_frame && frame < entry->end_frame) {
-                    entry->prim = ColPrimMan.GetPrim();
-
-                    if (entry->prim != nullptr) {
-                        if (!entry->prim->SetDamage(entry->damage.CString(), 0)) {
-                            entry->prim->Delete(-1);
-                            entry->prim = nullptr;
-                            continue;
-                        }
-                        entry->prim->SetCoord(entry->frame0, entry->frame1, entry->radius);
-                        SetDamageParam(entry->prim, 0);
-                        entry->prim->damage = static_cast<int>(entry->prim->damage * entry->power_rate);
-                    }
+            const dc2::combat::Window window{entry->start_frame, entry->end_frame};
+            const auto step = window.Sample(frame, entry->prim);
+            if (step == dc2::combat::Transition::Begin) {
+                if (auto *attack = dc2::combat::Begin(entry->prim, entry->damage.CString(), 0)) {
+                    attack->SetCoord(entry->frame0, entry->frame1, entry->radius);
+                    SetDamageParam(attack, 0);
+                    attack->damage = static_cast<int>(attack->damage * entry->power_rate);
                 }
-            } else if (frame < entry->start_frame || frame > entry->end_frame) {
-                entry->prim->Delete(-1);
-                entry->prim = nullptr;
-            } else {
+            } else if (step == dc2::combat::Transition::End) {
+                dc2::combat::Release(entry->prim);
+            } else if (step == dc2::combat::Transition::Sustain) {
                 reversed = ColPrimMan.IsReversVec(entry->prim);
 
                 if (reversed != nullptr) {
@@ -3360,6 +3382,8 @@ void CActionChara::RunScript(CScene *scene, RUN_SCRIPT_ENV *env) {
             }
         }
     }
+    if (activeScene.Get() == scene && actors.Resolve(self) == this)
+        actors.Target(self, actors.Capture(target_no));
 }
 
 int CActionChara::CheckReleaseTimming(int hold_kind) {
@@ -3372,23 +3396,6 @@ int CActionChara::CheckReleaseTimming(int hold_kind) {
     }
 
     return ACTION_RELEASE_NONE;
-}
-
-static float StepCombatImpulse(float &speed, float deceleration, float &remaining, float elapsed) {
-    if (speed <= 0.0f || remaining == 0.0f) {
-        return 0.0f;
-    }
-    if (remaining < 0.0f) {
-        return speed * elapsed;
-    }
-
-    const float interval = std::min(elapsed, remaining);
-    // Preserve the displacement of an authored step when it is split into
-    // two updates. The original impulse moves before applying deceleration.
-    const float distance = interval * (speed + 0.5f * (1.0f - interval) * deceleration);
-    remaining -= interval;
-    speed = remaining > 0.0f ? speed - deceleration * interval : 0.0f;
-    return distance;
 }
 
 void CActionChara::StepParam() {
@@ -3448,14 +3455,14 @@ void CActionChara::StepParam() {
 
     if (!(add_speed <= 0.0f) && add_time != 0) {
         float knock[4];
-        const float distance = StepCombatImpulse(add_speed, add_decel, add_time, elapsed) * displacement_to_velocity;
+        const float distance = dc2::combat::StepImpulse(add_speed, add_decel, add_time, elapsed) * displacement_to_velocity;
         sceVu0ScaleVectorXYZ(knock, add_vec, distance);
         sceVu0AddVector(velocity, velocity, knock);
     }
 
     if (!(blow_speed <= 0.0f) && blow_time != 0) {
         float push[4];
-        const float distance = StepCombatImpulse(blow_speed, blow_decel, blow_time, elapsed) * displacement_to_velocity;
+        const float distance = dc2::combat::StepImpulse(blow_speed, blow_decel, blow_time, elapsed) * displacement_to_velocity;
         sceVu0ScaleVectorXYZ(push, blow_vec, distance);
         sceVu0AddVector(velocity, velocity, push);
     }

@@ -1,4 +1,5 @@
 #include "common.h"
+#include "input/travel_heading.hpp"
 #include "platform/event_clock.hpp"
 
 #include <libvu0.h>
@@ -9,6 +10,8 @@
 
 #include "cameracontrol.hpp"
 #include "character.hpp"
+#include "player_pose.hpp"
+#include "first_person_walk.hpp"
 #include "dng_effect.hpp"
 #include "dng_event.hpp"
 #include "editctrl.hpp"
@@ -418,6 +421,8 @@ void EditMoveChara(CScene *scene, sceVu0FVECTOR velocity, EditMoveCharaInfo *inf
     char             *motion = {};
     char             *effect_name = {};
 
+    sceVu0FVECTOR attention{};
+    float nearest = 130.f;
     character = scene->GetCharacter(scene->player_chara);
 
     if (character == nullptr) {
@@ -466,6 +471,11 @@ void EditMoveChara(CScene *scene, sceVu0FVECTOR velocity, EditMoveCharaInfo *inf
 
             if (other != nullptr && other->CheckDraw()) {
                 other->GetPosition(other_position);
+                const float distance = mgDistVector(position, other_position);
+                if (distance > 1.f && distance < nearest) {
+                    nearest = distance;
+                    sceVu0CopyVector(attention, other_position);
+                }
                 width = other->body_width;
 
                 if (width == 0.0f) {
@@ -553,7 +563,16 @@ void EditMoveChara(CScene *scene, sceVu0FVECTOR velocity, EditMoveCharaInfo *inf
     character->sound_info.foot_sound_id = -1;
     MoveInfo.radius = 13.0f;
     MoveCheckInfo &move_info = MoveInfo;
-    MoveCheck(position, velocity, next_position, &move_info, polys, poly_count, ignore_mask);
+    const bool freeMovement = !scene->event_run && CharaMotionMode == EDIT_CHARA_MOTION_FREE;
+    MoveCheck(position, velocity, next_position, &move_info, polys, poly_count, ignore_mask,
+              freeMovement && !move_info.in_water);
+    if (freeMovement && !MoveInfo.in_water) {
+        const auto movement = PortMovementStick();
+        dc2::pose::Observe(*character, std::hypot(movement.x, movement.y),
+                           0.8f, MoveInfo.landed, polys, poly_count, ignore_mask, nearest < 130.f ? attention : nullptr);
+    } else {
+        dc2::pose::Forget(character->CObjectFrame::frame);
+    }
 
     if (MoveInfo.landed) {
         if (velocity[1] < -5.0f * movement_step) {
@@ -920,7 +939,7 @@ static void CharaControl(CScene *scene, CPadControl *pad) {
     const float elapsed = event_clock::StepFraction();
     character->GetPosition(position);
     std::memmove(velocity, character->velocity, sizeof(float) * 4);
-    angle = camera->GetAngle();
+    angle = dc2::input::TravelHeading(camera);
 #ifdef KZ_PORT_RASTER_ONLY
     stick_x = pad->MovementAnalog(PAD_ANALOG_LEFT_X_2);
     stick_y = pad->MovementAnalog(PAD_ANALOG_LEFT_Y_2);

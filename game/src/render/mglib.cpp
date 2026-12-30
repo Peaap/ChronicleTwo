@@ -2141,6 +2141,10 @@ void mgInit(int screen_mode, int /*video_mode*/) {
     mgPortResetGs();
     ClockSetTickCallback(dc2::timing::OnVerticalBlank);
     mgSetPkFrameBuffer(-1, -1, -1, -1);
+    // A camera cut alone leaves the previous renderer's lists available to
+    // screenshot and replay callers until two new ticks have been recorded.
+    previous_list.reset();
+    last_list.reset();
     cut_next_tick = true;
     cut_camera_next_tick = true;
     letterbox_clears = -1;

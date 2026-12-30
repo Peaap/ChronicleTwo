@@ -24,6 +24,10 @@ Use --latest instead of --prerelease for a stable version. For a previously unbu
 
 The packaged launcher checks public GitHub Releases without credentials. Stable sees production releases. Playtest also sees previews. Experimental sees all three. Choosing a channel never downgrades a newer installation automatically. Offline play stays available.
 
+A newer verified release shows a sealed-letter banner in the game. The notice appears for seven seconds of visible time in towns or on the floor selection map. Active dungeon floors and their pause menus suppress both the notice and update shortcut. On the title screen and town pause menu, click the banner or use the displayed shortcut. Square opens it on the title menu. Select (Touchpad on PS5) opens it on the pause menu. Save before confirming. Cancel is selected initially, and updating does not force an autosave.
+
+The packaged launcher shares a version label and request state with its own child through a per-launch Windows memory mapping. When close-on-play is selected, the launcher window hides while the check is pending or an update is available. It waits for a clean exit and an explicit request before using Update and play. A changed plan requires review in Updates. Offline launches, same-version repairs and development builds do not show a banner. There is no additional polling of GitHub during gameplay.
+
 The launcher verifies the signed manifest and checks the installed files. It downloads affected components only, builds a complete staging copy alongside the installation, and verifies it before swapping files. Keep free space for the staged files and a previous installation. The Game directory is managed. Store custom packs in the per-user datapacks folder.
 
 The helper backs up Game, START HERE.txt, release.json and the launcher into a .ct-previous-* folder. Update errors during the swap trigger a reverse move. If power is lost during replacement, recover the previous files from that folder or extract a fresh release into a new directory. Player saves and settings live outside the installation under %LOCALAPPDATA%\chronicletwo\playtest.

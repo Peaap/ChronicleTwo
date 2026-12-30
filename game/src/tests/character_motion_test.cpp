@@ -19,6 +19,7 @@
 #include "assets/data_registry.hpp"
 #include "character_metadata_bridge.hpp"
 #include "character_motion.hpp"
+#include "player_pose.hpp"
 #include "editmap.hpp"
 #include "editmenu.hpp"
 #include "gameutil.hpp"
@@ -35,6 +36,7 @@
 #include "platform/arena.hpp"
 #include "platform/arena_usage.hpp"
 #include "platform/datapacks.hpp"
+#include "platform/asset_catalog.hpp"
 #include "platform/model_assets.hpp"
 #include "platform/native_60.hpp"
 #include "stubs/editmenu.hpp"
@@ -795,6 +797,37 @@ TEST(CharacterMetadata,
     EXPECT_EQ(source.se_num[0], 1);
 }
 
+TEST(AssetPipeline, LoadCompiledCoordinator) {
+    const auto *data = std::getenv("DC2_TEST_ASSET_ROOT");
+    if (!data || !*data) GTEST_SKIP() << "Supply an isolated data directory beside the compiled NPC datapack";
+    std::vector<u_long128> workspace(0x200000);
+    std::vector<u_long128> storage(65536);
+    mgCMemory models;
+    mgCMemory textures;
+    CCharacter2 character;
+    struct Cleanup {
+        ~Cleanup() {
+            mgTexManager.Initialize(0x1000, -1);
+            model_assets::Clear();
+            datapacks::Clear();
+        }
+    } cleanup;
+    models.stSetBuffer(workspace.data(), static_cast<int>(workspace.size()));
+    textures.stSetBuffer(storage.data(), static_cast<int>(storage.size()));
+    mgTexManager.SetTableBuffer(1024, 64, &textures);
+    mgTexManager.Initialize(0x1000, -1);
+    datapacks::Load(data);
+    auto path = dc2::assets::Resolve(dc2::assets::Coordinator, "npc");
+    ASSERT_TRUE(path);
+    character.Initialize();
+    model_assets::CharacterLoadOptions options{.model_memory = &models, .motion_memory = &models, .image_memory = &models};
+    options.outline = false;
+    std::string error;
+    ASSERT_TRUE(model_assets::LoadCharacter(character, std::filesystem::path(*path), "info", options, error)) << error;
+    ASSERT_NE(character.CObjectFrame::frame, nullptr);
+    EXPECT_FALSE(character_motion::Actions(character.motion[0]).empty());
+}
+
 TEST(NativeCharacterRetail, GeoramaNpcPreviewCyclesAdelAndBlendsEveryActionInReservedStorage) {
     const auto *data = std::getenv("DC2_DATA");
     if (data == nullptr || *data == char{}) {
@@ -955,4 +988,120 @@ TEST(NativeCharacterRetail, GeoramaRemovalMenuLoadsAndStepsAdelThroughItsActualP
             }
         }
     }
+}
+
+TEST(AnimationPose, SingleFrameIsFiniteAndFractionalPhasesSurvive) {
+    EXPECT_EQ(dc2::pose::Ratio(42,42,42),0);
+    EXPECT_FLOAT_EQ(dc2::pose::Ratio(11.5f,10,30),.075f);
+    EXPECT_EQ(dc2::pose::Ratio(32,10,30),1);
+    CCharacter2 actor;
+    CHRINFO_KEY_SET key{};
+    actor.now_key=actor.next_key=actor.posed_key=&key;
+    actor.motion[0].motion_list=nullptr;
+    actor.frame=0;
+    actor.step=0;
+    actor.NormalDrive();
+    EXPECT_EQ(actor.frame_ratio,0);
+}
+
+TEST(AnimationPose, GaitWeightHasNoThresholdJump) {
+    for (float threshold : {.65f,.8f}) {
+        EXPECT_FLOAT_EQ(dc2::pose::RunWeight(0,threshold),0);
+        EXPECT_FLOAT_EQ(dc2::pose::RunWeight(1,threshold),1);
+        EXPECT_FLOAT_EQ(dc2::pose::RunWeight(threshold,threshold),.5f);
+        float previous=0;
+        for (int i=0;i<=1000;++i) {
+            const float current=dc2::pose::RunWeight(i*.001f,threshold);
+            EXPECT_GE(current,previous);
+            EXPECT_LT(current-previous,.006f);
+            previous=current;
+        }
+    }
+}
+
+TEST(AnimationPose, KneesBendWithoutStretchOrFlip) {
+    using namespace dc2::pose;
+    Vec hip{0,20,0},knee{0,10,4},foot{0,0,0},joint{},end{};
+    for (int offset=-8;offset<12;++offset) {
+        ASSERT_TRUE(Solve(hip,knee,foot,{0,float(offset),0},joint,end));
+        EXPECT_NEAR((joint-hip).length(),(knee-hip).length(),.0001f);
+        EXPECT_NEAR((joint-end).length(),(knee-foot).length(),.0001f);
+        EXPECT_GT(joint.z,0);
+        if (offset>=0) EXPECT_NEAR(end.y,offset,.0001f);
+    }
+    EXPECT_FALSE(Solve(hip,hip,foot,foot,joint,end));
+    EXPECT_FALSE(Solve(hip,{0,10,0},foot,foot,joint,end));
+}
+
+TEST(AnimationPose, LoopMarkersFireOnceAcrossFractionalSteps) {
+    using dc2::pose::Crossed;
+    EXPECT_FALSE(Crossed(3,3,3));
+    EXPECT_TRUE(Crossed(2.75f,3.25f,3));
+    EXPECT_FALSE(Crossed(3.25f,3.75f,3));
+    EXPECT_TRUE(Crossed(19.5f,.25f,20));
+    EXPECT_TRUE(Crossed(19.5f,.25f,0));
+    EXPECT_FALSE(Crossed(19.5f,.25f,2));
+}
+
+TEST(AnimationPose, RetiringRigClearsPlayerOverrides) {
+    mgCFrame root;
+    dc2::pose::player={.root=&root,.tick=static_cast<unsigned>(mgGetVSyncCount()),.run=.8f,.yaw=.3f};
+    EXPECT_TRUE(dc2::pose::Live(&root));
+    character_motion::ForgetPose(&root);
+    EXPECT_FALSE(dc2::pose::Live(&root));
+    EXPECT_EQ(dc2::pose::player.yaw,0);
+}
+
+TEST(AnimationPose, DeferredExpressionIsLimitedToOneBlockAndField) {
+    using namespace dc2::pose;
+    player = {.faceBlock = 7, .faceField = 51};
+    EXPECT_TRUE(Focused(7, 51));
+    EXPECT_FALSE(Focused(6, 51));
+    EXPECT_FALSE(Focused(7, 52));
+    EXPECT_TRUE(FocusGroup("\x93\x7b\x82\xe8\x96\xda"));
+    EXPECT_TRUE(FocusGroup("\x93\x7b\x82\xe8\x8c\xfb"));
+    EXPECT_FALSE(FocusGroup(nullptr));
+    EXPECT_FALSE(FocusGroup("\x96\xda\x83\x70\x83\x60"));
+    player = {};
+    EXPECT_FALSE(Focused(7, 51));
+}
+
+TEST(AnimationPose, DrawRestoresNeckAndLeavesScriptedPosesAlone) {
+    mgCFrame root, spine, neck;
+    char spineName[] = "spine", neckName[] = "neck";
+    spine.SetName(spineName);
+    neck.SetName(neckName);
+    root.SetChild(&spine);
+    spine.SetChild(&neck);
+    for (auto *frame : {&root, &spine, &neck}) {
+        sceVu0UnitMatrix(frame->trans_matrix);
+        frame->use_srt = 0;
+        frame->changed = 1;
+    }
+    CCharacter2 actor;
+    CHRINFO_KEY_SET key{};
+    Mot_List anchor{};
+    actor.CObjectFrame::frame = &root;
+    actor.now_key = &key;
+    actor.now_set = 0;
+    actor.motion[0].motion_list = &anchor;
+    character_motion::Register(&anchor, {{.name = "idle", .duration = 10, .base = 0}}, {});
+    dc2::pose::player = {.root = &root, .tick = static_cast<unsigned>(mgGetVSyncCount()), .yaw = .32f};
+    sceVu0FMATRIX before, during, after;
+    neck.GetLWMatrix(before);
+    {
+        dc2::pose::DrawPose display(actor);
+        neck.GetLWMatrix(during);
+        EXPECT_GT(std::abs(during[0][2] - before[0][2]), .2f);
+    }
+    neck.GetLWMatrix(after);
+    EXPECT_EQ(std::memcmp(before, after, sizeof(before)), 0);
+    actor.event_motion = true;
+    {
+        dc2::pose::DrawPose display(actor);
+        neck.GetLWMatrix(during);
+        EXPECT_EQ(std::memcmp(before, during, sizeof(before)), 0);
+    }
+    character_motion::Clear();
+    actor.CObjectFrame::frame = nullptr;
 }

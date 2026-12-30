@@ -31,6 +31,8 @@ public partial class Launcher
             updateMessage="Update check unavailable. You can still play offline. "+ex.Message;
         } finally {
             searching=false;
+            gameUpdates?.Publish(plan,releases[0].Version);
+            if(gameUpdates!=null && !IsVisible && gameUpdates.Offer==null) Close();
             UpdateLink.Content=plan==null || plan.Downloads.Length==0 ? "Updates" :
                 plan.Build.Version==releases[0].Version ? "Repair installation" : $"Update available   ·   v{plan.Build.Version}";
             if(tab=="Updates" && !installing) Navigate(tab);

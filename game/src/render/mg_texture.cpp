@@ -1,3 +1,4 @@
+#include "memory/scene_memory.hpp"
 #include "gfx/texture_init.hpp"
 #include "platform/load_pipeline.hpp"
 #include "common.h"
@@ -694,6 +695,8 @@ struct TextureRegistry {
     std::unordered_map<const mgCTexture *, Entry>              entries;
     std::unordered_map<uint32_t, const mgCTexture *>           textures_by_key;
     std::unordered_map<gfx::TextureHandle, const mgCTexture *> textures_by_image;
+    // Only textures with a live override pay for this reverse association.
+    std::unordered_multimap<const mgCTexture *, const mgCTexture *> variant_users;
     std::vector<uint32_t>                                      free_keys;
     uint32_t                                                   next_key = kMgTextureKeyFirst;
 };
@@ -973,12 +976,24 @@ bool SnapshotChanged(const mgCTexture *texture, const Entry &entry) {
            std::cmp_not_equal(entry.tw, texture->tex0.TW) || std::cmp_not_equal(entry.th, texture->tex0.TH);
 }
 
+void ReleaseImage(Entry &entry) {
+    if (entry.image == gfx::kNullTexture) return;
+    Registry().textures_by_image.erase(entry.image);
+    DestroyHandle(entry.image);
+    datapacks::Trace("residency.releases");
+}
+
+void PublishImage(const mgCTexture *texture, const Entry &entry) {
+    if (entry.image == gfx::kNullTexture) return;
+    Registry().textures_by_image[entry.image] = texture;
+    datapacks::Trace("residency.uploads");
+}
+
 void Rebuild(const mgCTexture *texture, Entry &entry) {
     if (entry.image != gfx::kNullTexture) {
         mgPortReleaseTextureTarget(entry.key);
     }
-    Registry().textures_by_image.erase(entry.image);
-    DestroyHandle(entry.image);
+    ReleaseImage(entry);
     TakeSnapshot(texture, entry);
     // A picture the decoder rejects is not retried until its pointers change; retrying would decode the
     // same bytes every frame.
@@ -987,9 +1002,7 @@ void Rebuild(const mgCTexture *texture, Entry &entry) {
 
     if (IsMemory16(texture, entry)) {
         entry.image = UploadMemory16(texture, entry);
-        if (entry.image != gfx::kNullTexture) {
-            Registry().textures_by_image[entry.image] = texture;
-        }
+        PublishImage(texture, entry);
         return;
     }
 
@@ -998,9 +1011,7 @@ void Rebuild(const mgCTexture *texture, Entry &entry) {
         return;
     }
     entry.image = UploadPixels(texture);
-    if (entry.image != gfx::kNullTexture) {
-        Registry().textures_by_image[entry.image] = texture;
-    }
+    PublishImage(texture, entry);
 }
 
 void Resolve(const mgCTexture *texture, Entry &entry) {
@@ -1037,6 +1048,18 @@ Entry &Register(const mgCTextureManager *owner, mgCTexture *texture) {
     return registry.entries[texture] = entry;
 }
 
+void UnlinkVariant(TextureRegistry &registry, const mgCTexture *source, Entry &entry) {
+    if (!entry.draw_variant) return;
+    const auto [first, end] = registry.variant_users.equal_range(entry.draw_variant);
+    for (auto it = first; it != end; ++it) {
+        if (it->second == source) {
+            registry.variant_users.erase(it);
+            break;
+        }
+    }
+    entry.draw_variant = nullptr;
+}
+
 void ReleaseTexture(const mgCTexture *texture) {
     TextureRegistry &registry = Registry();
     const auto       found = registry.entries.find(texture);
@@ -1046,15 +1069,16 @@ void ReleaseTexture(const mgCTexture *texture) {
     }
 
     Entry &entry = found->second;
-    for (auto &[other, registered] : registry.entries) {
-        if (registered.draw_variant == texture) {
-            registered.draw_variant = nullptr;
-        }
+    UnlinkVariant(registry, texture, entry);
+    const auto [first, end] = registry.variant_users.equal_range(texture);
+    for (auto it = first; it != end; ++it) {
+        auto user = registry.entries.find(it->second);
+        if (user != registry.entries.end()) user->second.draw_variant = nullptr;
     }
+    registry.variant_users.erase(first, end);
     // A registry key can immediately name a different texture; its old rendered pixels cannot.
     mgPortReleaseTextureTarget(entry.key);
-    registry.textures_by_image.erase(entry.image);
-    DestroyHandle(entry.image);
+    ReleaseImage(entry);
 
     if (entry.key != 0) {
         const auto by_key = registry.textures_by_key.find(entry.key);
@@ -1086,6 +1110,12 @@ void ReleaseOwned(const mgCTextureManager *owner) {
 }
 
 } // namespace
+
+dc2::memory::Textures dc2::memory::SceneTextures() {
+    const auto &registry = Registry();
+    return {registry.entries.size(), registry.textures_by_image.size()};
+}
+
 
 bool mgCTextureManager::ValidateTableStorage() {
     if (!table_storage_bound || std::ranges::all_of(table_storage, [](const auto &allocation) { return !allocation.Bytes().empty(); })) {
@@ -1929,10 +1959,15 @@ mgCTexture *MgTextureCreateColorVariant(const mgCTexture *source, char *name, Mg
 }
 
 void MgTextureSetDrawVariant(const mgCTexture *source, mgCTexture *variant) {
-    const auto found = Registry().entries.find(source);
-    if (found != Registry().entries.end()) {
-        found->second.draw_variant = variant;
-    }
+    auto &registry = Registry();
+    const auto found = registry.entries.find(source);
+    if (found == registry.entries.end()) return;
+    if (variant == source || !registry.entries.contains(variant)) variant = nullptr;
+    auto &entry = found->second;
+    if (variant == entry.draw_variant) return;
+    UnlinkVariant(registry, source, entry);
+    if (variant) registry.variant_users.emplace(variant, source);
+    entry.draw_variant = variant;
 }
 
 mgCTexture *MgTextureDrawVariant(mgCTexture *source) {
@@ -2494,7 +2529,7 @@ int EnterSource(mgCTextureManager *manager, int block, const texture_catalog::So
     int last_block = block;
     const bool pipeline = dc2::loading::PipelineEnabled();
     CatalogUploads uploads;
-    std::future<void> next_decode;
+    dc2::jobs::Job next_decode;
     for (std::size_t index = 0; index < entries.size(); ++index) {
         const auto *entry = entries[index];
         // Upscaled pack PNGs take tens of milliseconds each to decode, so the catalog decodes are spread over

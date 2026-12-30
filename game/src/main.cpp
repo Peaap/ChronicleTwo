@@ -54,6 +54,7 @@
 #include "platform/window.hpp"
 #include "present.hpp"
 #include "profile.hpp"
+#include "memory/scene_memory.hpp"
 #include "sce/threads.hpp"
 #include "test_hooks.hpp"
 
@@ -565,6 +566,9 @@ int Run(int argc, const char **argv) {
     const char *fast = SettingsEnv("FAST_LOAD");
     GameSetFastLoad(options.fast_load || (fast && *fast && *fast != '0'));
     GameSetPerfSeconds(options.perf_seconds);
+    dc2::memory::cycle_test = options.headless && options.frames > 0 && !options.input.empty() && jump &&
+        std::string_view(jump) == "dungeon:1:4" && GameHasJump() &&
+        replay_timing::Scenario() == "memory-loop";
     if (!dc2::debug::ConfigureHalloweenPreambleAcknowledgement(options.perf_ack_halloween_preamble)) {
         Usage(argv[0]);
     }

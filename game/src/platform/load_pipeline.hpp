@@ -1,9 +1,9 @@
 #pragma once
 
+#include "platform/jobs.hpp"
+
 #include <cstdlib>
-#include <future>
 #include <string_view>
-#include <system_error>
 
 namespace dc2::loading {
 inline bool PipelineEnabled() {
@@ -14,15 +14,8 @@ inline bool PipelineEnabled() {
     return enabled;
 }
 
-// One outstanding batch per registration. A future from launch::async joins
-// on unwind, before any borrowed catalog entries leave scope.
 template<class Work>
-std::future<void> LookAhead(Work work) {
-    try {
-        return std::async(std::launch::async, work);
-    } catch (const std::system_error &) {
-        work();
-        return {};
-    }
+jobs::Job LookAhead(Work work) {
+    return jobs::LookAhead().Submit(std::move(work));
 }
 } // namespace dc2::loading

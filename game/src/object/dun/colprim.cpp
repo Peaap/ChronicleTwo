@@ -1,4 +1,5 @@
 #include "common.h"
+#include "physics_query.hpp"
 
 #include <cstring>
 #include <iterator>
@@ -6,6 +7,7 @@
 
 #include "character.hpp"
 #include "colprim.hpp"
+#include "object/world/entity_handle.hpp"
 #include "memory/tracked_copy.hpp"
 #include "mg_drawenv.hpp"
 #include "mg_drawprim.hpp"
@@ -2265,6 +2267,26 @@ DAMAGE_PARAM Damage_Param_Table[DAMAGE_PARAM_MAX] = {
      1},
 };
 
+extern CColPrimMan ColPrimMan;
+
+namespace {
+// Preserve final hit data after natural expiry until the slot is reused.
+std::uint64_t attack_keys[COLPRIM_MAX]{};
+bool InGamePool(const CColPrim *p) {
+    return p && p->id >= 0 && p->id < COLPRIM_MAX && p == &ColPrimMan.prim[p->id];
+}
+}
+
+AttackBinding &AttackBinding::operator=(CColPrim *p) {
+    key = InGamePool(p) ? attack_keys[p->id] : 0;
+    return *this;
+}
+
+CColPrim *AttackBinding::Get() const {
+    const auto slot = key % COLPRIM_MAX;
+    return key && attack_keys[slot] == key ? &ColPrimMan.prim[slot] : nullptr;
+}
+
 int CColPrim::SetDamage(const char *name, int owner_id) {
     if (name == nullptr) {
         return false;
@@ -2275,6 +2297,8 @@ int CColPrim::SetDamage(const char *name, int owner_id) {
 
         if (strcmp(damage_definition->name, name) == 0) {
             Initialize();
+            if (InGamePool(this))
+                attack_keys[id] = dc2::world::NewHandle(id).generation * COLPRIM_MAX + id;
             param_no = static_cast<int>(index);
             active = true;
             this->param = damage_definition;
@@ -2478,6 +2502,26 @@ int CColPrim::IsHit(CScene *scene, int chara_id) {
             }
         }
 
+        // Keep existing contacts first, filling gaps only on authored trails.
+        if (!hit && (param->shape & DAMAGE_SHAPE_TRAIL) && step_count > 0) {
+            const float reach = 2.f * (radius + entry->size);
+            if (param->shape & DAMAGE_SHAPE_LINE) {
+                hit = dc2::physics::Trail(old_pos[0], old_pos[1], pos[0], pos[1],
+                                          entry_position, reach, hit_pos);
+                if (hit) sceVu0SubVector(hit_vec, pos[1], old_pos[1]);
+            } else if (param->shape & DAMAGE_SHAPE_POINT) {
+                using dc2::physics::Point;
+                const Point target(entry_position);
+                const Point closest = dc2::physics::Closest(Point(old_pos[0]), Point(pos[0]), target);
+                if (reach >= 0 && (closest - target).squared() <= reach * reach) {
+                    target.store(hit_pos);
+                    sceVu0SubVector(hit_vec, pos[0], old_pos[0]);
+                    hit_vec[1] = 0.f;
+                    sceVu0Normalize(hit_vec, hit_vec);
+                    hit = true;
+                }
+            }
+        }
         if (hit) {
             if (self->param->multi_hit == 0) {
                 self->hit_characters.set(character_index);
@@ -2570,6 +2614,7 @@ void CColPrim::Delete(int entry_id) {
 }
 
 void CColPrim::Initialize() {
+    if (InGamePool(this)) attack_keys[id] = 0;
     active = false;
     owner = -1;
     hit_characters.reset();
@@ -2653,7 +2698,7 @@ void CColPrimMan::Initialize(CScene *new_scene) {
     scene = new_scene;
 
     for (int i = 0; i < COLPRIM_MAX; ++i) {
-        prim[i].Initialize();
         prim[i].id = i;
+        prim[i].Initialize();
     }
 }

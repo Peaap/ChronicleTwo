@@ -19,6 +19,8 @@
 #include "mg_memory.hpp"
 #include "mg_tanime.hpp"
 #include "mg_texture.hpp"
+#include "player_pose.hpp"
+#include <cstdlib>
 #include "mglib.hpp"
 #include "platform/native_60.hpp"
 #include "render/renderer.hpp"
@@ -974,23 +976,33 @@ void mgCTextureAnime::TexAnime(int texb, sceVif1Packet * /*unused*/, int simulat
     prim.DepthTest(MG_DEPTH_TEST_ALWAYS);
     prim.TextureMapEnable(1);
 
+    // Draw the player's alert expression over a neutral face only. Scripts
+    // own enabled expression groups and the blink clock keeps running.
+    bool focused = timed && dc2::pose::Focused(texb, simulation_field);
+    bool open = false;
+    for (int index = 0; focused && index < group_num; ++index) {
+        if (!enable[index] || !now[index] || !TextureRecordInBlock(now[index]->data, texb)) continue;
+        if (!name[index]) { focused = false; break; }
+        if (std::string_view(name[index]) == "\x96\xda\x83\x70\x83\x60") {
+            if (now[index] != list[index]) focused = false;
+            open = true;
+        } else {
+            focused = false;
+        }
+    }
     for (group = 0; group < group_num; group++) {
-        if (enable[group] == 0) {
-            continue;
-        }
-
-        if (now[group] == nullptr) {
-            continue;
-        }
-
-        node = now[group];
+        const bool overlay = focused && open && !enable[group] && dc2::pose::FocusGroup(name[group]);
+        if (!enable[group] && !overlay) continue;
+        node = overlay ? list[group] : now[group];
+        if (!node) continue;
         data = node->pGetData();
 
         if (!TextureRecordInBlock(*data, texb)) {
             continue;
         }
 
-        if (timed && group_clock[group].last_field < 0) {
+        if (overlay && std::getenv("DC2_TRACE_POSE")) std::fprintf(stderr,"pose-expression %d %d\n",texb,group);
+        if (!overlay && timed && group_clock[group].last_field < 0) {
             // A linked group may have been enabled after its slot was sampled this field.
             SampleGroupField(group, texb, simulation_field, fields_per_frame);
         }

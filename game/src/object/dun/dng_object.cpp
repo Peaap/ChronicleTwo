@@ -1,5 +1,6 @@
 #include "platform/event_clock.hpp"
 #include "common.h"
+#include "physics_query.hpp"
 #include "mw_runtime.h"
 
 #include <libvu0.h>
@@ -435,22 +436,16 @@ void CRocketLauncher::Step() {
         sceVu0ScaleVector(movement, dir, speed * step);
         sceVu0AddVector(pos, pos, movement);
 
-        if (prim != nullptr) {
-            prim->SetCoord(pos, 5.0f);
-        }
-
-        box.max[3] = 1.0f;
-        box.min[3] = 1.0f;
-        box.max[0] = 20.0f + (pos[0] + speed);
-        box.min[0] = (pos[0] - speed) - 20.0f;
-        box.max[1] = 20.0f + (pos[1] + speed);
-        box.min[1] = (pos[1] - speed) - 20.0f;
-        box.max[2] = 20.0f + (pos[2] + speed);
-        box.min[2] = (pos[2] - speed) - 20.0f;
+        dc2::physics::FlightBounds(box, old_pos, pos, 20.f);
         auto *collision_map = dc2::dungeon::MainMap().Get();
         count = collision_map != nullptr ? collision_map->GetColPoly(polys, box, 128) : 0;
 
-        if (CheckHit(polys, count, pos, old_pos, hit_pos, 1, 4) >= 0) {
+        const bool wall = CheckHit(polys, count, old_pos, pos, hit_pos, 1, 4) >= 0;
+        if (wall) sceVu0CopyVector(pos, hit_pos);
+        if (prim != nullptr) {
+            prim->SetCoord(pos, 5.0f);
+        }
+        if (wall) {
             state = SHOT_STATE_BURST;
             draw_flags &= ~SHOT_DRAW_MODEL;
         }
@@ -701,18 +696,11 @@ void CMachineGun::Step() {
                 col_prim->SetCoord(previous_pos, pos[bullet], 5.0f);
             }
 
-            box.max[3] = 1.0f;
-            box.min[3] = 1.0f;
-            box.max[0] = 20.0f + (40.0f + pos[bullet][0]);
-            box.min[0] = (pos[bullet][0] - 40.0f) - 20.0f;
-            box.max[1] = 20.0f + (40.0f + pos[bullet][1]);
-            box.min[1] = (pos[bullet][1] - 40.0f) - 20.0f;
-            box.max[2] = 20.0f + (40.0f + pos[bullet][2]);
-            box.min[2] = (pos[bullet][2] - 40.0f) - 20.0f;
+            dc2::physics::FlightBounds(box, previous_pos, pos[bullet], 20.f);
             auto *collision_map = dc2::dungeon::MainMap().Get();
             int   count = collision_map != nullptr ? collision_map->GetColPoly(polys, box, 128) : 0;
 
-            if (CheckHit(polys, count, pos[bullet], previous_pos, hit, 1, 4) >= 0) {
+            if (CheckHit(polys, count, previous_pos, pos[bullet], hit, 1, 4) >= 0) {
                 active[bullet] = false;
 
                 if (col_prim != nullptr) {
@@ -730,7 +718,7 @@ void CMachineGun::Step() {
                     float spread = 50.0f;
                     float speed = 30.0f;
                     float gravity = 0.1f;
-                    image->SethitEffect(previous_pos, dir.f, spread, speed, power, gravity, 16, 8);
+                    image->SethitEffect(hit, dir.f, spread, speed, power, gravity, 16, 8);
                     image->kind = HIT_EFFECT_SPARK_SHORT;
                 }
             } else if (col_prim != nullptr && col_prim->hit_num > 0) {
@@ -907,22 +895,16 @@ void CLaserGun::Step() {
             sceVu0ScaleVector(move, dir, travel);
             sceVu0AddVector(pos, pos, move);
 
-            if (col_prim != nullptr) {
-                col_prim->SetCoord(pos, 5.0f);
-            }
-
-            box.max[3] = 1.0f;
-            box.min[3] = 1.0f;
-            box.max[0] = 20.0f + (pos[0] + gun->speed);
-            box.min[0] = (pos[0] - gun->speed) - 20.0f;
-            box.max[1] = 20.0f + (pos[1] + gun->speed);
-            box.min[1] = (pos[1] - gun->speed) - 20.0f;
-            box.max[2] = 20.0f + (pos[2] + gun->speed);
-            box.min[2] = (pos[2] - gun->speed) - 20.0f;
+            dc2::physics::FlightBounds(box, previous, pos, 20.f);
             auto *collision_map = dc2::dungeon::MainMap().Get();
             int   count = collision_map != nullptr ? collision_map->GetColPoly(polys, box, 128) : 0;
 
-            if (CheckHit(polys, count, pos, previous, hit, 1, 4) >= 0) {
+            const bool wall = CheckHit(polys, count, previous, pos, hit, 1, 4) >= 0;
+            if (wall) sceVu0CopyVector(pos, hit);
+            if (col_prim != nullptr) {
+                col_prim->SetCoord(pos, 5.0f);
+            }
+            if (wall) {
                 state = SHOT_STATE_BURST;
                 draw_flags &= ~SHOT_DRAW_MODEL;
                 mgCCamera *camera = DngMainScene->GetCamera(DngMainScene->active_camera);

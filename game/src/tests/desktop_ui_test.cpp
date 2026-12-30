@@ -57,6 +57,19 @@ TEST(DesktopUi, MouseCancelAndQuitRequireTheirOwnButtonHit) {
     EXPECT_EQ(dialog.Step(true, false, false, false, false, 0, 1), QuitResult::Quit);
 }
 
+TEST(DesktopUi, DungeonPlayDoesNotConsumeOrRestartTheUpdateNotice) {
+    UpdateNotice notice;
+    EXPECT_EQ(notice.Step(false, 0), 0);
+    EXPECT_EQ(notice.Step(false, 1000), 0);
+    EXPECT_EQ(notice.Step(true, 1001), 0);
+    EXPECT_EQ(notice.Step(true, 1002), 1);
+    EXPECT_EQ(notice.Step(false, 1003), 0);
+    EXPECT_EQ(notice.Step(true, 5000), 1);
+    EXPECT_EQ(notice.Step(true, 5006), 0);
+    EXPECT_EQ(notice.Step(false, 5010), 0);
+    EXPECT_EQ(notice.Step(true, 5020), 0);
+}
+
 TEST(DesktopUi, AutosaveNoticeReportsActualOutcomeAndExpiresByTime) {
     SaveNotice notice;
     EXPECT_EQ(notice.At(1), SaveResult::None);
@@ -77,6 +90,7 @@ int main() {
     CancelCannotCloseTheUnderlyingMenuWhileItsButtonIsHeld();
     HiddenMenusCannotQuitAndClearOldSelection();
     MouseCancelAndQuitRequireTheirOwnButtonHit();
+    DungeonPlayDoesNotConsumeOrRestartTheUpdateNotice();
     AutosaveNoticeReportsActualOutcomeAndExpiresByTime();
 }
 #endif

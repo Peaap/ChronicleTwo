@@ -4551,7 +4551,7 @@ static int _SET_TB_STATUS(dc2::script::RunArguments stack) {
     }
 
     const int box_no = manager->near_box;
-    if (box_no < 0 || box_no >= TREASURE_BOX_MAX) return false;
+    if (box_no != manager->interaction.slot || !manager->Resolve(manager->interaction)) return false;
     // The script animates the lid before awarding the item. On a back floor
     // GrantCache owns the logical state so skipping cannot consume the loot.
     if (box_no == 0 && dc2::floor::BackFloor()) return true;
@@ -4585,12 +4585,9 @@ static int _SET_TB_ANGLE(dc2::script::RunArguments stack) {
         return false;
     }
 
-    const int box_no = manager->near_box;
-    if (box_no < 0 || box_no >= TREASURE_BOX_MAX) {
-        return false;
-    }
-
-    manager->box[box_no].lid_open = dc2::script::RunFloat(stack);
+    auto *box = manager->Resolve(manager->interaction);
+    if (!box) return false;
+    box->lid_open = dc2::script::RunFloat(stack);
     return true;
 }
 
@@ -18585,9 +18582,7 @@ static int _GET_TBOX_PARAM(dc2::script::RunArguments stack) {
         return false;
     }
 
-    int           near_box = manager->near_box;
-    int           box_no = near_box;
-    CTreasureBox *box = &manager->box[box_no];
+    CTreasureBox *box = manager->Resolve(manager->interaction);
 
     if (box == nullptr) {
         return false;

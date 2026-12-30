@@ -1,4 +1,6 @@
 #include "common.h"
+#include "object/world/actors.hpp"
+#include "monster.hpp"
 #include "platform/event_clock.hpp"
 #include "platform/native_60.hpp"
 #include "mw_runtime.h"
@@ -650,7 +652,9 @@ namespace dc2::scene {
  * Identifies one initialized scene lifetime independently of the scene's storage.
  */
 struct SceneView::State {
-    CScene *owner; /**< Scene that revokes this binding before reset or destruction. */
+    explicit State(CScene *scene) : owner(scene), actors(*scene) {}
+    CScene *owner;
+    dc2::world::Actors actors;
 };
 
 CScene *SceneView::Get() const {
@@ -1092,6 +1096,40 @@ dc2::scene::SceneView CScene::GetSceneView() {
         scene_view = std::make_shared<dc2::scene::SceneView::State>(this);
     }
     return dc2::scene::SceneView(scene_view);
+}
+
+dc2::world::Actors &CScene::Actors() {
+    if (!scene_view) (void)GetSceneView();
+    return scene_view->actors;
+}
+
+void dc2::world::ActorChanges::Sync(CScene *scene) {
+    using namespace dc2::events;
+    const int count = scene ? std::clamp(scene->chara_num, 0, static_cast<int>(std::size(scene->chara))) : 0;
+    if (previous.size() < static_cast<size_t>(count)) previous.resize(count);
+    std::vector<Event> changes;
+    for (int i = 0; i < static_cast<int>(previous.size()); ++i) {
+        EntityHandle current;
+        if (i < count && scene->chara[i].status != 0) {
+            auto &actors = scene->Actors();
+            current = actors.Capture(i);
+            // Dungeon setup assigns empty monster storage in advance.
+            if (scene->chara[i].type == SCENE_CHARA_TYPE_MONSTER) {
+                auto *m = dynamic_cast<CActiveMonster *>(actors.Resolve(current));
+                if (actors.State(current) != ActorState::Suspended && (!m || m->state == ACTIVE_MONSTER_NONE)) {
+                    actors.Retire(current);
+                    current = {};
+                }
+            }
+        }
+        auto &old = previous[i];
+        if (current == old) continue;
+        if (old) changes.push_back({.kind = Kind::ActorRetired, .slot = i, .generation = old.generation});
+        if (current) changes.push_back({.kind = Kind::ActorSpawned, .slot = i, .generation = current.generation});
+        old = current;
+    }
+    previous.resize(count);
+    for (const auto &event : changes) Publish(event);
 }
 
 dc2::scene::CharacterView CScene::GetCharacterView(int index) {
@@ -1596,11 +1634,7 @@ ClsMes *CScene::GetMessage(int index) {
 }
 
 int CScene::AssignChara(int index, dc2::scene::CharacterResource character, std::string_view character_name) {
-    if (index < 0 || index >= chara_num || static_cast<std::size_t>(index) >= std::size(chara) ||
-        chara[index].AssignData(std::move(character), character_name) == 0) {
-        return -1;
-    }
-    return index;
+    return Actors().Spawn(index, std::move(character), character_name).slot;
 }
 
 void CScene::SetCharaNo(int index, int value) {

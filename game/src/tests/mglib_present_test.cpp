@@ -119,6 +119,8 @@ public:
 
         ClockSetUnbounded(true);
         mgInit(MG_SCREEN_MODE_512X480, 3);
+        EXPECT_EQ(mgPortLastList(), nullptr);
+        EXPECT_EQ(mgPortPreviousList(), nullptr);
     }
 
     ~PresentRenderer() {

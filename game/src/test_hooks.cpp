@@ -1157,7 +1157,6 @@ std::array<std::uint64_t, 512> zone_last{};
 std::array<std::uint64_t, 512> zone_max{};
 
 void PerfLogZones(int ticks) {
-#ifndef CT_ENABLE_TRACY
     const int                               count = std::min(gfx::profile::site_count.load(), gfx::profile::kMaxSites);
     std::vector<const gfx::profile::Site *> order;
     for (int index = 0; index < count; ++index) {
@@ -1175,9 +1174,6 @@ void PerfLogZones(int ticks) {
                     static_cast<double>(site->game_count.load()) / std::max(1, ticks),
                     static_cast<double>(site->other_ns.load()) / per_tick, site->name);
     }
-#else
-    static_cast<void>(ticks);
-#endif
 }
 
 // The dungeon script event that loads the selected floor without opening the floor list.
@@ -1744,7 +1740,7 @@ bool DungeonStressPlaceMonsters() {
         return false;
     }
     if (!StressSceneValid() || !stress.treasures_placed || stress.monsters_placed || ActiveMonster == nullptr ||
-        ActiveMonster->locate.num < kStressBodies) {
+        ActiveMonster->locate.Count() < kStressBodies) {
         StressInvalid("monster placement order or loaded floor population is invalid");
     }
     constexpr std::array expected_ids{24, 24, 24, 24, 32, 32, 32, 32, 60, 60};
@@ -1766,7 +1762,7 @@ bool DungeonStressPlaceMonsters() {
     }
     for (int index = 0; index < kStressBodies; ++index) {
         const auto offset = static_cast<std::size_t>(index);
-        if (ActiveMonster->locate.monster_id[index] != expected_ids[offset] || ActiveMonster->locate.param[index] != expected_params[offset]) {
+        if (ActiveMonster->locate.roster[index].monster_id != expected_ids[offset] || ActiveMonster->locate.roster[index].param != expected_params[offset]) {
             StressInvalid("actual floor roster differs from the pinned native fixture");
         }
         const int   base = ActiveMonster->SearchBaseIndex(expected_ids[offset]);
@@ -1779,7 +1775,7 @@ bool DungeonStressPlaceMonsters() {
         if (slot < 0 || slot >= MONSTER_ACTIVE_MAX || ActiveMonster->GetActiveMonster(slot) != actor || actor->tbl == nullptr) {
             StressInvalid("native actor slot identity is invalid");
         }
-        actor->locate_param = ActiveMonster->locate.param[index];
+        actor->locate_param = ActiveMonster->locate.roster[index].param;
         if (index == 0) {
             const int key = GetGateKeyIndex(0, 3);
             if (key >= 0) {
@@ -2059,7 +2055,6 @@ void GameSetPerfSeconds(int seconds) {
 bool GamePerfEnabled() { return perf.seconds > 0; }
 
 void GamePerfTickTimes(double update_ms, double busy_ms) {
-#ifndef CT_ENABLE_TRACY
     if (gfx::profile::sampling) {
         const int count = std::min(gfx::profile::site_count.load(), gfx::profile::kMaxSites);
         for (int index = 0; index < count; ++index) {
@@ -2068,10 +2063,14 @@ void GamePerfTickTimes(double update_ms, double busy_ms) {
             zone_last[static_cast<std::size_t>(index)] = now_ns;
         }
     }
-#endif
     if (perf.window_start) {
         PerfAdd(perf.window, update_ms, busy_ms);
         PerfAdd(perf.total, update_ms, busy_ms);
+        static const bool report_ticks = [] {
+            const char *value = std::getenv("DC2_PERF_TICKS");
+            return value && std::string_view(value) == "1";
+        }();
+        if (report_ticks) CT_LOG_INFO(Main, "perf tick {} update {:.4f} busy {:.4f}", perf.total.ticks, update_ms, busy_ms);
     }
 }
 
@@ -2079,9 +2078,7 @@ void GamePerfStep(int mode) {
     if (perf.seconds <= 0) {
         return;
     }
-#ifndef CT_ENABLE_TRACY
     gfx::profile::game_thread = true;
-#endif
     const auto now = PerfClock::now();
     const auto native_now_ns = gfx::PresentationHistoryClockNs();
     if (mode == LOOP_DUNGEON) {
@@ -2140,10 +2137,8 @@ void GamePerfStep(int mode) {
             gfx::BeginPresentationHistory(native_now_ns);
             dc2::presentation::BeginSchedulingTrace(now, native_now_ns);
             PerfLogMarker("start");
-#ifndef CT_ENABLE_TRACY
             const char *zones = std::getenv("DC2_PERF_ZONES");
             gfx::profile::sampling = zones != nullptr && std::string_view(zones) == "1";
-#endif
             PerfLogScene("start", mode);
             CT_LOG_INFO(Main, "perf start: loop {} seconds {} thread {}", mode, perf.seconds,
                         std::hash<std::thread::id>{}(std::this_thread::get_id()));
@@ -2273,7 +2268,7 @@ static void StepSphedaReplay() {
     previous_gauge_state = gauge.state;
 
     const char *motion = MainChara__2->GetNowMotionName();
-    // The three authored swing clips share the Shift-JIS suffix for ショット.
+    // The three authored swing clips share the Shift-JIS suffix for ã‚·ãƒ§ãƒƒãƒˆ.
     if (motion && std::strlen(motion) == 10 && std::strcmp(motion + 2, "\x83\x56\x83\x87\x83\x62\x83\x67") == 0) {
         std::fprintf(stderr, "timing spheda-swing %d %.6f\n", replay_timing::Elapsed(),
                      MainChara__2->CCharacter2::GetNowFrame());

@@ -285,6 +285,133 @@ TEST_F(ItemMouse, DpadLeavesAListOnlyOnTheEquipmentSideAndRestoresSparseSelectio
     EXPECT_EQ(keys.cursor, 17);
 }
 
+TEST_F(ItemMouse, BagPagesAndWheelKeepSparseSlotsAligned) {
+    auto &menu = class_menu_item_info;
+    for (int i = 0; i < 41; ++i) items[2*i].item_no = 1;
+    OpenBag(0);
+    CMenuMoveItem move{};
+    MenuMoveItemPtr = &move;
+    keys.key_enable = true;
+    menu.key_arg_no = ITEM_MENU_PANEL_BAG;
+    int pos[2]{};
+    ASSERT_TRUE(inventory_browser::RowPosition(pos, 0, true));
+    menu.KeyStepLocal(MENU_SELECT_KEY_R2, 0, 1);
+    EXPECT_EQ(keys.cursor, 36);
+    EXPECT_EQ(inventory_browser::HitRow(menu, pos[0], pos[1]).cursor, 36);
+    menu.KeyStepLocal(MENU_SELECT_KEY_RIGHT, 0, 1);
+    EXPECT_EQ(keys.cursor, 38);
+    menu.KeyStepLocal(MENU_SELECT_KEY_DOWN, 0, 1);
+    EXPECT_EQ(keys.cursor, 44);
+    menu.KeyStepLocal(MENU_SELECT_KEY_UP, 0, 1);
+    menu.KeyStepLocal(MENU_SELECT_KEY_LEFT, 0, 1);
+    EXPECT_EQ(keys.cursor, 36);
+    menu.KeyStepLocal(MENU_SELECT_KEY_R2, 0, 1);
+    EXPECT_EQ(keys.cursor, 72);
+    menu.KeyStepLocal(MENU_SELECT_KEY_R2, 0, 1);
+    EXPECT_EQ(keys.cursor, 80);
+    menu.KeyStepLocal(MENU_SELECT_KEY_L2, 0, 1);
+    EXPECT_EQ(keys.cursor, 44);
+    int pad = 0;
+    auto wheel = [&](float amount, int place) {
+        EXPECT_TRUE(inventory_browser::Mouse(menu, pos[0], pos[1], 0, amount, pad));
+        EXPECT_EQ(keys.cursor, place);
+        EXPECT_EQ(inventory_browser::HitRow(menu, pos[0], pos[1]).cursor, place);
+        EXPECT_EQ(pad, 0);
+    };
+    wheel(100, 0);
+    wheel(-1, 18);
+    wheel(-0.5f, 24);
+    wheel(-0.5f, 36);
+    wheel(-100, 48);
+    // Clicking the name or its left-hand icon must pick the same storage slot.
+    EXPECT_EQ(inventory_browser::HitRow(menu, pos[0]+36, pos[1]).cursor, 48);
+    const int tab_y = pos[1] - 51;
+    int second[2]{};
+    ASSERT_TRUE(inventory_browser::RowPosition(second, 50, true));
+    EXPECT_TRUE(inventory_browser::Mouse(menu, second[0], tab_y, 1, 0, pad));
+    EXPECT_EQ(keys.cursor, -1); // These fixture items are untyped, not weapons.
+    EXPECT_TRUE(inventory_browser::Mouse(menu, pos[0], tab_y, 1, 0, pad));
+    EXPECT_EQ(keys.cursor, 0);
+    MenuMoveItemPtr = nullptr;
+}
+
+TEST_F(ItemMouse, DirectionalCategoryFocusHandlesEmptyTabsScrollAndReturn) {
+    auto &menu = class_menu_item_info;
+    items[2].item_no = 259;
+    items[2].used_type = USED_ITEM_TYPE_COSTUME;
+    OpenBag(2);
+    CMenuMoveItem move{};
+    MenuMoveItemPtr = &move;
+    keys.key_enable = true;
+    menu.key_arg_no = ITEM_MENU_PANEL_BAG;
+    auto direction = [&](int key) { menu.KeyStepLocal(key, 0, 1); };
+    float itemX{}, itemY{}, x{}, y{};
+    EXPECT_TRUE(inventory_browser::PointerOrigin(menu, itemX, itemY));
+    direction(MENU_SELECT_KEY_UP);
+    EXPECT_TRUE(inventory_browser::PointerOrigin(menu, x, y));
+    EXPECT_LT(y, itemY);
+    direction(MENU_SELECT_KEY_RIGHT); // Weapons
+    EXPECT_EQ(keys.cursor, -1);
+    direction(MENU_SELECT_KEY_DOWN);  // Materials
+    direction(MENU_SELECT_KEY_DOWN);  // Fishing, scroll the tab strip
+    direction(MENU_SELECT_KEY_LEFT);  // Gear
+    EXPECT_EQ(keys.cursor, 2);
+    EXPECT_EQ(menu.key_arg_no, ITEM_MENU_PANEL_BAG);
+    menu.KeyStepLocal(0, MENU_PUSH_BUTTON_DECIDE, 1);
+    EXPECT_EQ(menu.mode, MENU_ASK_MODE_NONE);
+    EXPECT_TRUE(inventory_browser::PointerOrigin(menu, x, y));
+    EXPECT_EQ(y, itemY);
+    direction(MENU_SELECT_KEY_UP);
+    direction(MENU_SELECT_KEY_UP);
+    direction(MENU_SELECT_KEY_UP);
+    EXPECT_EQ(keys.cursor, 2);
+    direction(MENU_SELECT_KEY_L1); // Other
+    EXPECT_EQ(keys.cursor, -1);
+    direction(MENU_SELECT_KEY_R1); // All
+    EXPECT_EQ(keys.cursor, 2);
+    menu.KeyStepLocal(0, MENU_PUSH_BUTTON_CANCEL, 1);
+    EXPECT_EQ(menu.mode, MENU_ASK_MODE_NONE);
+    EXPECT_TRUE(inventory_browser::PointerOrigin(menu, x, y));
+    EXPECT_EQ(y, itemY);
+    direction(MENU_SELECT_KEY_UP);
+    direction(MENU_SELECT_KEY_DOWN);
+    direction(MENU_SELECT_KEY_DOWN);
+    direction(MENU_SELECT_KEY_DOWN);
+    EXPECT_TRUE(inventory_browser::PointerOrigin(menu, x, y));
+    EXPECT_EQ(y, itemY);
+    EXPECT_EQ(keys.cursor, 2);
+    MenuMoveItemPtr = nullptr;
+}
+
+TEST_F(ItemMouse, GearSubgroupsSkipEmptyTypesAndRestoreTheWholeCategory) {
+    auto &menu = class_menu_item_info;
+    items[2].item_no = 259;
+    items[2].used_type = USED_ITEM_TYPE_COSTUME;
+    items[17].item_no = 260;
+    items[17].used_type = USED_ITEM_TYPE_ROBO_PART;
+    OpenBag(2);
+    CMenuMoveItem move{};
+    MenuMoveItemPtr = &move;
+    keys.key_enable = true;
+    menu.key_arg_no = ITEM_MENU_PANEL_BAG;
+    for (int i = 0; i < 3; ++i) menu.KeyStepLocal(MENU_SELECT_KEY_L1, 0, 1);
+    int pos[2]{};
+    EXPECT_TRUE(inventory_browser::RowPosition(pos, 2, true));
+    EXPECT_TRUE(inventory_browser::RowPosition(pos, 17, true));
+    menu.KeyStepLocal(MENU_SELECT_KEY_RIGHT, 0, 1);
+    EXPECT_EQ(keys.cursor, 17);
+    menu.KeyStepLocal(MENU_SELECT_KEY_RIGHT, 0, 1);
+    EXPECT_EQ(keys.cursor, 2);
+    EXPECT_FALSE(inventory_browser::RowPosition(pos, 17, true));
+    menu.KeyStepLocal(MENU_SELECT_KEY_RIGHT, 0, 1);
+    EXPECT_EQ(keys.cursor, 17);
+    EXPECT_FALSE(inventory_browser::RowPosition(pos, 2, true));
+    menu.KeyStepLocal(MENU_SELECT_KEY_RIGHT, 0, 1);
+    EXPECT_TRUE(inventory_browser::RowPosition(pos, 2, true));
+    EXPECT_TRUE(inventory_browser::RowPosition(pos, 17, true));
+    MenuMoveItemPtr = nullptr;
+}
+
 TEST_F(ItemMouse, StatFocusCannotWrapIntoAnotherRow) {
     auto &menu = class_menu_item_info;
     menu.key_arg_no = ITEM_MENU_PANEL_WEAPON_STATS;
@@ -475,8 +602,10 @@ TEST_F(ItemMouse, DragPreviewsSourceAndFollowsDestinationUntilRelease) {
     items[0].item_no = 1;
     items[7].item_no = 2;
     OpenBag(0);
+    int target[2]{};
+    ASSERT_TRUE(inventory_browser::RowPosition(target,7,true));
     Tick(0,0,1);
-    Tick(0,21,1);
+    Tick(target[0]-MenuMouseTake().x,target[1]-MenuMouseTake().y,1);
     EXPECT_EQ(keys.cursor,7);
     EXPECT_EQ(inventory_browser::DragItem(class_menu_item_info), &items[0]);
     EXPECT_EQ(GamePad__2.GetPadDown(),0);

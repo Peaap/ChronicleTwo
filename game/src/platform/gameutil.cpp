@@ -1129,11 +1129,14 @@ int CheckHitsSphere(CCPoly *polys, int count, float *sphere, int max_hits,
 static int CheckGroundedWidth(CCPoly *polys, int count, float *pos, float radius,
                               float *out, int mask, bool allow_step);
 
+static int FindSupport(float *pos, float depth, CCPoly *found, sceVu0FVECTOR ground,
+                       CCPoly *polys, int count, int ignore_mask, bool walking);
+
 int MoveCheck(float *pos, float *vel, float *out, MoveCheckInfo *info,
               CCPoly *polys, int count, int mask, bool allow_step) {
     float         point[4];
     float         start[4];
-    float         end[4];
+    float         end[4] = {0, 0, 0, 1};
     float         dir[4];
     int           hit_index[64];
     sceVu0FVECTOR hit_point[64];
@@ -1197,22 +1200,20 @@ int MoveCheck(float *pos, float *vel, float *out, MoveCheckInfo *info,
         margin = 0.0f;
     }
 
-    sceVu0CopyVector(foot_probe, start);
-
-    if (!info->skip_ground) {
-        if (GetFootPoly(foot_probe, 20.0f, &foot, point, polys, count, mask)) {
-            sceVu0Normalize(foot.normal, foot.normal);
-            info->ground_poly = foot;
-            info->second_poly = foot;
-            info->ground_found = true;
-            info->landed = false;
-            std::memcpy(info->ground_point, point, sizeof info->ground_point);
-
-            if (!(point[1] <= start[1] + vel[1] - 10.0f - margin)) {
-                info->landed = true;
-            }
-        }
-    }
+    auto resolveSupport = [&](float x, float z) {
+        foot_probe[0] = x;
+        foot_probe[1] = start[1];
+        foot_probe[2] = z;
+        foot_probe[3] = 4.f;
+        info->ground_found = FindSupport(foot_probe, 20.f, &foot, point, polys, count, mask, allow_step);
+        info->landed = false;
+        if (!info->ground_found) return;
+        sceVu0Normalize(foot.normal, foot.normal);
+        info->ground_poly = info->second_poly = foot;
+        sceVu0CopyVector(info->ground_point, point);
+        info->landed = point[1] > start[1] + vel[1] - 10.f - margin;
+    };
+    if (!info->skip_ground) resolveSupport(start[0], start[2]);
 
     if (info->landed) {
         out[0] = point[0];
@@ -1245,16 +1246,11 @@ int MoveCheck(float *pos, float *vel, float *out, MoveCheckInfo *info,
         out[2] = probe[2];
     }
 
-    if (!info->skip_ground) {
-        sceVu0CopyVector(foot_probe, start);
-
-        if (GetFootPoly(foot_probe, 20.0f, &foot, point, polys, count, mask)) {
-            std::memcpy(info->ground_point, point, sizeof info->ground_point);
-
-            if (!(point[1] <= start[1] + vel[1] - 10.0f - margin)) {
-                out[1] = point[1];
-            }
-        }
+    // A wall can move the feet onto a different tread, off a ledge or
+    // across a material seam. Resolve the final player support there.
+    if (allow_step && !info->skip_ground && (out[0] != start[0] || out[2] != start[2])) {
+        resolveSupport(out[0], out[2]);
+        out[1] = info->landed ? point[1] : start[1] - 10.f;
     }
 
     GetCPolyAttr(info, pos, out, 34.0f, polys, count, mask);
@@ -1263,6 +1259,11 @@ int MoveCheck(float *pos, float *vel, float *out, MoveCheckInfo *info,
 
 int GetFootPoly(float *pos, float depth, CCPoly *found, sceVu0FVECTOR ground,
                 CCPoly *polys, int count, int ignore_mask) {
+    return FindSupport(pos, depth, found, ground, polys, count, ignore_mask, false);
+}
+
+static int FindSupport(float *pos, float depth, CCPoly *found, sceVu0FVECTOR ground,
+                       CCPoly *polys, int count, int ignore_mask, bool walking) {
     s16           poly_ignore_mask{};
     u16           parts_no{};
     s16           attribute{};
@@ -1296,7 +1297,7 @@ int GetFootPoly(float *pos, float depth, CCPoly *found, sceVu0FVECTOR ground,
         sceVu0Normalize(normal, polys[hit_polys[i]].normal);
         normal_y = (normal[1] < 0.0f) ? -normal[1] : normal[1];
 
-        if (normal_y < 0.05f) {
+        if (walking ? !(normal[1] >= 0.5f) : normal_y < 0.05f) {
             continue;
         }
 

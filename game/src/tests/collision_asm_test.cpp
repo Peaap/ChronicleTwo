@@ -4,6 +4,7 @@
 
 #include "collision.hpp"
 #include "colprim.hpp"
+#include "object/dun/combat.hpp"
 #include "intersection.hpp"
 #include "object/dun/player_hit.hpp"
 #include "platform/arena.hpp"
@@ -441,4 +442,79 @@ TEST(CollisionAsm, PickUpNearPolyBoxTouchingPolyBoundsCounts) {
     CCPoly out[1] = {};
     EXPECT_EQ(collision.PickUpNearPoly(out, box, 4), 1);
     EXPECT_EQ(out[0].ground_kind, 7);
+}
+
+TEST(Physics11, FastTrailsRespectActivationAndSingleHitHistory) {
+    auto           scene = std::make_unique<CScene>();
+    auto           character = std::make_shared<CCharacter2>();
+    static char    model_key;
+    constexpr auto words = dc2::memory::ArrayQuadwords<mgCFrame>(1).value() + 8;
+    mgCMemory      memory;
+    memory.stSetBuffer(reinterpret_cast<u_long128 *>(ArenaBlock(&model_key, words * sizeof(u_long128))), words);
+    auto *frame_storage = dc2::memory::NewObject<mgCFrame>(memory);
+    ASSERT_NE(frame_storage, nullptr);
+    auto &frame = *frame_storage;
+    character->CObjectFrame::frame = &frame;
+    ASSERT_TRUE(dc2::character::CaptureModelResources(*character, memory));
+    character->entry_object[0] = {.frame = &frame,
+                                  .size = 1.0f,
+                                  .group = CHARA_ENTRY_GROUP_HIT,
+                                  .enable = true};
+    scene->chara[0].AssignData(dc2::scene::CharacterResource::FromOwned(character), "collision");
+    scene->chara[0].status = SCENE_DATA_LOADED;
+    for (auto shape : {DAMAGE_SHAPE_POINT, DAMAGE_SHAPE_LINE}) {
+        DAMAGE_PARAM damage{};
+        damage.shape = shape;
+        CColPrim attack{};
+        attack.Initialize();
+        attack.param = &damage;
+        attack.active = true;
+        float a[4]{-10, -30, 0, 1}, b[4]{-10, 10, 0, 1};
+        float c[4]{70, -30, 0, 1}, d[4]{70, 10, 0, 1};
+        if (shape == DAMAGE_SHAPE_POINT) a[1] = c[1] = 0;
+        attack.SetCoord(a, b, 1);
+        attack.step_count = .5f;
+        attack.SetCoord(c, d, 1);
+        EXPECT_FALSE(attack.IsHit(scene.get(), 0));
+        damage.shape |= DAMAGE_SHAPE_TRAIL;
+        attack.step_count = 0;
+        EXPECT_FALSE(attack.IsHit(scene.get(), 0));
+        attack.step_count = .5f;
+        EXPECT_TRUE(attack.IsHit(scene.get(), 0));
+        EXPECT_FALSE(attack.IsHit(scene.get(), 0));
+        EXPECT_EQ(attack.hit_num, 1);
+    }
+}
+
+TEST(CombatWindow, FreshAndReusedSlotsHaveExactlyOneLiveOwner) {
+    using namespace dc2::combat;
+    struct Reset { ~Reset() { ColPrimMan.Initialize(nullptr); } } reset;
+    ColPrimMan.Initialize(nullptr);
+    AttackBinding old{}, next{};
+    const Window window{2, 4};
+    EXPECT_EQ(window.Sample(1.5f, old), Transition::Wait);
+    EXPECT_EQ(window.Sample(4, old), Transition::Wait);
+    EXPECT_EQ(window.Sample(2, old), Transition::Begin);
+    auto *first = Begin(old, Damage_Param_Table[0].name, 3);
+    ASSERT_NE(first, nullptr);
+    ASSERT_EQ(old.Get(), first);
+    EXPECT_EQ(window.Sample(4, old), Transition::Sustain);
+    EXPECT_EQ(window.Sample(4.5f, old), Transition::End);
+    first->Delete(-1);
+    ASSERT_EQ(Begin(next, Damage_Param_Table[0].name, 4), first);
+    EXPECT_EQ(window.Sample(3, old), Transition::Retire);
+    Release(old);
+    ASSERT_TRUE(first->active);
+    Release(next);
+    EXPECT_FALSE(first->active);
+    EXPECT_EQ(Begin(next, nullptr, 0), nullptr);
+    EXPECT_EQ(next.Get(), nullptr);
+}
+
+TEST(CombatWindow, SplitLungePreservesDistanceAndExpiresOnce) {
+    float speed = 8, remaining = 1;
+    const float first = dc2::combat::StepImpulse(speed, 2, remaining, 0.5f);
+    const float second = dc2::combat::StepImpulse(speed, 2, remaining, 0.5f);
+    EXPECT_FLOAT_EQ(first + second, 8);
+    EXPECT_EQ(dc2::combat::StepImpulse(speed, 2, remaining, 0.5f), 0);
 }

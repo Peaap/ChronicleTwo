@@ -13,7 +13,7 @@ struct mgMemoryUsage {
 // included, measured at the moment a block is claimed or grown. The heap's sentinel header is not counted.
 mgMemoryUsage MemoryUsage(const mgCMemory &memory);
 
-// Prints one line per arena that has a peak entry. Entries outlive their arenas; the log reads only the copies.
+// Prints one line per arena that has a peak entry. The log uses copied labels. Init and destruction discard entries.
 void MemoryLogPeaks();
 
 void MemoryForget(const mgCMemory &memory);

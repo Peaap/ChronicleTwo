@@ -779,6 +779,26 @@ TEST(MgTexture, TableAllocationRejectsInvalidCountsWithoutConsumingArena) {
               reinterpret_cast<std::uintptr_t>(manager.hash_stack + 8));
 }
 
+TEST(MgTexture, DrawVariantRetirementUnlinksOnlyCurrentUsers) {
+    Harness h;
+    char a[] = "first", b[] = "second", c[] = "third", d[] = "fourth";
+    auto enter = [&](char *name) { return h.manager.EnterTexture(0, name, nullptr, 4, 4, 32, nullptr, 0, 0); };
+    auto *first = enter(a);
+    auto *second = enter(b);
+    auto *third = enter(c);
+    auto *fourth = enter(d);
+    ASSERT_TRUE(first && second && third && fourth);
+    MgTextureSetDrawVariant(first, third);
+    MgTextureSetDrawVariant(second, third);
+    EXPECT_EQ(MgTextureDrawVariant(first), third);
+    MgTextureSetDrawVariant(first, fourth);
+    h.manager.DeleteTexture(third);
+    EXPECT_EQ(MgTextureDrawVariant(first), fourth);
+    EXPECT_EQ(MgTextureDrawVariant(second), second);
+    h.manager.DeleteTexture(fourth);
+    EXPECT_EQ(MgTextureDrawVariant(first), first);
+}
+
 TEST(MgTexture, RetiredTableProducerIsRejectedBeforePoisonedListsAreTraversed) {
     Quads     storage(1024, 0);
     mgCMemory memory;

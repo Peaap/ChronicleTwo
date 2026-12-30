@@ -160,14 +160,6 @@ end
 
 --- Turns toward the target and then repeatedly steps toward it until within a stop distance or out of frames.
 function movement.chase_target(speed: f32, turn_speed_degrees: f32, stop_distance: f32, max_frames: s32)
-	local position_x: f32 = 0
-	local position_y: f32 = 0
-	local position_z: f32 = 0
-	local target_distance: f32 = 0
-	local target_angle: f32 = 0
-	local destination_x: f32 = 0
-	local destination_y: f32 = 0
-	local destination_z: f32 = 0
 	local frame: s32 = 0
 	movement.turn_toward_target_and_wait(turn_speed_degrees)
 	turn_speed_degrees = calc.degrees_to_radians(turn_speed_degrees)
@@ -179,54 +171,11 @@ function movement.chase_target(speed: f32, turn_speed_degrees: f32, stop_distanc
 	end
 	frame = 0
 	while frame < max_frames do
-		target_distance = monster.get_target_distance() or target_distance
-		if target_distance < stop_distance then
+		if not vmhost.monster_chase(speed, turn_speed_degrees, stop_distance) then
 			movement.stop_turning()
 			monster.stop_moving()
 			return
 		end
-		target_angle = monster.get_target_angle() or target_angle
-		monster.turn_toward_angle(target_angle, turn_speed_degrees)
-		monster.get_target_position()
-		do
-			local out1, out2, out3 = monster.get_position_3()
-			position_x = out1 or position_x
-			position_y = out2 or position_y
-			position_z = out3 or position_z
-		end
-		monster.get_rotation()
-		monster.get_target_position()
-		do
-			local out1, out2, out3 = monster.get_target_position()
-			destination_x = out1 or destination_x
-			destination_y = out2 or destination_y
-			destination_z = out3 or destination_z
-		end
-		do
-			local out1, out2, out3 = monster.subtract_vectors(destination_x, destination_y, destination_z, position_x, position_y, position_z)
-			destination_x = out1 or destination_x
-			destination_y = out2 or destination_y
-			destination_z = out3 or destination_z
-		end
-		do
-			local out1, out2, out3 = monster.normalize_vector(destination_x, destination_y, destination_z)
-			destination_x = out1 or destination_x
-			destination_y = out2 or destination_y
-			destination_z = out3 or destination_z
-		end
-		do
-			local out1, out2, out3 = monster.scale_vector(destination_x, destination_y, destination_z, speed + stop_distance)
-			destination_x = out1 or destination_x
-			destination_y = out2 or destination_y
-			destination_z = out3 or destination_z
-		end
-		do
-			local out1, out2, out3 = monster.add_vectors(destination_x, destination_y, destination_z, position_x, position_y, position_z)
-			destination_x = out1 or destination_x
-			destination_y = out2 or destination_y
-			destination_z = out3 or destination_z
-		end
-		monster.move_toward_position(destination_x, position_y - 20.0, destination_z, speed, speed)
 		vm.wait(nil, true)
 		frame += vm.step_fraction()
 		monster.stop_moving()

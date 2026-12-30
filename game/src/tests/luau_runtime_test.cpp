@@ -1200,6 +1200,28 @@ TEST_F(LuauRuntime, NativeOutputsAreNilWhileSkipping) {
     EXPECT_EQ(loaded.script.result, 11);
 }
 
+TEST_F(LuauRuntime, NativeMonsterDecisionsAreAvailableInTheScriptSandbox) {
+    std::ofstream(root / "facade/monster_native.luau") << R"(
+return {[200] = function()
+    assert(vmhost.delivery(301,301) == "accept" and vmhost.delivery(0,301) == "cancel")
+    assert(vmhost.delivery(376,301) == "wrong")
+    assert(vmhost.swing_window(0.5,0.125,0.25,0.75,4) == 4)
+    assert(vmhost.swing_window(0.5,0.125,0.25,0.75))
+    local x,z = vmhost.camera_behind(2,3,0)
+    assert(x == 2 and z == 103)
+    assert(vmhost.armor_intent(1, 224) == "engage")
+    assert(vmhost.armor_intent(0, 225) == "enraged")
+    assert(vmhost.flight_clearance(5, 10, 20, 21) == -1)
+    assert(not vmhost.monster_chase(2, 0.1, 30))
+    action.set_program_value(12)
+end}
+)";
+    Loaded loaded("facade/monster_native");
+    ASSERT_EQ(loaded.script.run(200), 0);
+    ASSERT_EQ(calls.size(), 1u);
+    EXPECT_EQ(calls[0].args[0].val.i, 12);
+}
+
 TEST_F(LuauRuntime, NestedHelpersLoadNativeCommandsAndResumeInTheInstanceSandbox) {
     std::ofstream(root / "lib/boss_command.luau") << R"(
 local set_program = action.set_program_value

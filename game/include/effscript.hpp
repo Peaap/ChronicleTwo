@@ -320,7 +320,7 @@ struct _EFF_SCRIPT {
     sceVu0FVECTOR work_vect2{};               /**< Second vector that the starter passes the script. */
     int           target_id{};                /**< Scene character that the effect aims at or follows, or -1. */
     EFF_SPT_VALUE value[EFF_SPT_VALUE_MAX]{}; /**< Values that the starter and the script share. */
-    CColPrim     *colprim{};                  /**< Collision primitive carrying the effect's attack, or NULL. */
+    AttackBinding colprim{};                  /**< Collision primitive carrying the effect's attack, or NULL. */
     int           light_flag{};               /**< Nonzero to colour the sprites with the scene lighting instead of their own colour. */
     int           state{};                    /**< EffSptState that the effect is paused in. */
     _EFF_SCRIPT  *prev{};                     /**< Previous effect in the manager's list, which is ordered by texture block. */

@@ -1,5 +1,6 @@
 #include "dungeon_lab_record.hpp"
 #include "common.h"
+#include "input/travel_heading.hpp"
 
 #include <cmath>
 #include <cstring>
@@ -521,7 +522,10 @@ struct FollowCenter {
             // Direction is camera-relative. Never continuously chase the model
             // while steering, or a held sideways input turns into a circle.
             turning = ForwardStability(stick) < 1;
-            if (!requested) settle = 0;
+            if (!requested && settle > 0) {
+                camera.CancelRotBack();
+                settle = 0;
+            }
         } else if (turning) {
             turning = false;
             settle = 36;
@@ -545,10 +549,22 @@ struct FollowCenter {
 float ForwardStability(InputMovementStick stick) {
     if (stick.y >= 0) return 0;
     constexpr float degrees = 180.0f / std::numbers::pi_v<float>;
-    constexpr float stable = 3.0f, free = 25.0f;
+    constexpr float stable = 6.0f, free = 25.0f;
     const float angle = std::atan2(std::abs(stick.x), -stick.y) * degrees;
     const float t = std::clamp((free - angle) / (free - stable), 0.0f, 1.0f);
     return t * t * (3.0f - 2.0f * t);
+}
+
+struct Travel {
+    mgCCameraFollow *camera = nullptr;
+    float yaw = 0;
+};
+thread_local Travel travel;
+
+// Use the active device, not merely a connected controller. Keyboard and
+// mouse retain their stabilized heading even with a DualSense plugged in.
+bool ClassicPadCamera() {
+    return InputActiveGlyphFamily() == InputGlyphFamily::Ps5;
 }
 
 void MeasureControlPose(CCameraControl &camera) {
@@ -561,6 +577,14 @@ void MeasureControlPose(CCameraControl &camera) {
     camera.angle = std::atan2(-offset[0], -offset[2]);
 }
 } // namespace
+
+float dc2::input::TravelHeading(mgCCameraFollow *camera) {
+    if (ClassicPadCamera() || travel.camera != camera) return camera->GetAngle();
+    const float current = camera->GetAngle();
+    return current + ForwardStability(PortMovementStick()) * mgAngleLimit(travel.yaw - current);
+}
+
+void dc2::input::ResetTravelHeading() { travel = {}; }
 
 CameraCtrlParam &CameraCtrlParam::operator=(const CameraCtrlParam &source) = default;
 
@@ -632,6 +656,7 @@ void CCameraControl::MoveCamera(CPadControl *pad, float *player_rot, CCPoly *pol
                   zoom_submap != scene->now_sub_map_no || zoom_param != active_param ||
                   zoom_floor != floor || zoom_visit != visit)) {
         center = {};
+        travel = {};
         zoom = {};
         zoom_camera = this;
         zoom_scene = scene;
@@ -660,21 +685,32 @@ void CCameraControl::MoveCamera(CPadControl *pad, float *player_rot, CCPoly *pol
             rot_cancel |= CAMERA_ROT_CANCEL_AUTO_MOVE;
         }
     }
-    const bool follow = owns && player_rot && !(rot_cancel & CAMERA_ROT_CANCEL_ROT_BACK) &&
+    const bool classic = ClassicPadCamera();
+    if (classic && zoom_camera == this && center.settle > 0) CancelRotBack();
+    const bool follow = !classic && owns && player_rot && !(rot_cancel & CAMERA_ROT_CANCEL_ROT_BACK) &&
                         (!dungeon || (!MainChara__2->lock_on && MainChara__2->CheckRunEvent()));
+    const bool manual = control.rot != 0 || stick_yaw != 0 || stick_pitch != 0 ||
+                        (fresh && (look.yaw != 0 || look.pitch != 0));
+    const auto movement = PortMovementStick();
     if (follow) {
-        const bool manual = control.rot != 0 || stick_yaw != 0 || stick_pitch != 0 ||
-                            (fresh && (look.yaw != 0 || look.pitch != 0));
-        center.Update(*this, PortMovementStick(), player_rot[1], control.rot_back != 0, manual);
+        center.Update(*this, movement, player_rot[1], control.rot_back != 0, manual);
     } else {
         center = {};
+    }
+    const float stability = classic ? 0.f : ForwardStability(movement);
+    if (!follow || reset || rot_back || manual || stability <= 0) {
+        travel = {};
+    } else if (stability == 1 && travel.camera != this) {
+        // Discard a pending orbit from the previous turn. Capture what the
+        // player actually sees, before obstacle avoidance changes the eye.
+        travel = {this, GetAngle()};
+        SetRotate(travel.yaw);
     }
     // Moving the target sideways while leaving the eye behind turns the
     // camera. That turn feeds back into the next tick's movement vector.
     // Track the lateral displacement, leaving distance, height and collision
     // to the normal follow step. Never interfere with automatic target framing.
     if (owns && !reset && !rot_back && (!dungeon || !MainChara__2->lock_on)) {
-        const float stability = ForwardStability(PortMovementStick());
         if (stability > 0) {
             sceVu0FVECTOR target;
             GetFollowNext(target);
@@ -846,7 +882,8 @@ void CCameraControl::MoveCamera(Control *control, float *player_rot, CCPoly *pol
     if (rot_back) {
         float angle = mgAngleInterpolate(GetAngle(), rot_back_angle, event_clock::camera_step, 0);
         if (mgAngleCmp(angle, rot_back_angle, 0.1f) == 0) {
-            angle = rot_back_angle;
+            // Original pad reset stops inside the tolerance without snapping.
+            if (!ClassicPadCamera()) angle = rot_back_angle;
             rot_back = false;
         }
         SetRotate(angle);

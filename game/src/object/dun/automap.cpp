@@ -25,6 +25,7 @@
 #include <vector>
 
 #include "automap.hpp"
+#include "navigation.hpp"
 #include "dng_effect.hpp"
 #include "dng_main.hpp"
 #include "mainloop.hpp"
@@ -378,20 +379,6 @@ static CAutoMapGen *auto_map;
 
 /**
  *
- * Horizontal grid coordinate of the last navigation target.
- *
- */
-static int cax;
-
-/**
- *
- * Vertical grid coordinate of the last navigation target.
- *
- */
-static int cay;
-
-/**
- *
  * Grid position of a linked dungeon room.
  *
  */
@@ -466,7 +453,11 @@ std::optional<std::array<int, 2>> GridPoint(const float *position, float cell_wi
 
 } // namespace
 
-void CAutoMapGen::SetGridStorage(dc2::memory::ArenaBuffer storage) { grid_storage = storage; }
+void CAutoMapGen::SetGridStorage(dc2::memory::ArenaBuffer storage) {
+    // A first binding may supply a precomputed grid. A replacement invalidates the old field.
+    if (!grid_storage.SameIdentity({})) navi_valid = false;
+    grid_storage = storage;
+}
 
 dc2::memory::ArenaBuffer CAutoMapGen::GridStorage() const { return grid_storage; }
 
@@ -2103,6 +2094,7 @@ void CAutoMapGen::RandomMapMainProc() {
 }
 
 void CAutoMapGen::Build() {
+    navi_valid = false;
     auto *grid = GridCells().data();
     if (grid == nullptr) {
         return;
@@ -2318,7 +2310,11 @@ void CAutoMapGen::MinimapDoorOpen(float *pos) {
             opened_wall = AUTOMAP_WALL_NEG_X;
         }
 
-        (grid + z * grid_w)[x].wall &= ~opened_wall;
+        auto &cell = grid[z * grid_w + x];
+        if (cell.wall & opened_wall) {
+            cell.wall &= ~opened_wall;
+            navi_valid = false;
+        }
     }
 }
 
@@ -2406,14 +2402,14 @@ float CAutoMapGen::GetNaviDistance(float *pos) {
     int   z = {};
     s8    step = {};
 
-    if (!navi_valid || !navi_enable) {
-        return 0.0f;
-    }
-
     const auto point = GridPoint(pos, cell_w, cell_d, grid_w, grid_h, true, true);
     if (!point) {
         return -1.0f;
     }
+    if (!navi_valid || !navi_enable) {
+        return 0.0f;
+    }
+
     x = (*point)[0];
     z = (*point)[1];
     size_x = cell_w;
@@ -2435,109 +2431,48 @@ float CAutoMapGen::GetNaviDistance(float *pos) {
 }
 
 void CAutoMapGen::UpdateNaviMap(float *pos, int depth) {
-    auto *grid = GridCells().data();
-    if (grid == nullptr) {
-        return;
-    }
-
-    int            steps = {};
-    int            x = {};
-    u32            wall = {};
-    int            changed = {};
-    int            z = {};
-    int            row = {};
-    CAutoMapParts *cell = {};
-    int            i = {};
-    int            col = {};
-
-    if (grid == nullptr || !navi_enable) {
-        return;
-    }
-
+    if (!navi_enable || depth < 0 || depth > std::numeric_limits<s8>::max()) return;
+    auto cells = GridCells();
+    if (cells.empty()) return;
     const auto point = GridPoint(pos, cell_w, cell_d, grid_w, grid_h, true, true);
-    if (!point) {
-        return;
-    }
-    x = (*point)[0];
-    z = (*point)[1];
-    if (depth < 0 || depth > std::numeric_limits<s8>::max()) {
-        return;
-    }
+    if (!point) return;
+    const int start = (*point)[1] * grid_w + (*point)[0];
+    if (navi_valid && depth == navi_depth && depth > 0 && cells[start].navi == depth) return;
+    dc2::navigation::Flood(cells, grid_w, start, depth);
     navi_depth = depth;
-    if (x != cax || z != cay) {
-        cax = x;
-        cay = z;
-    } else {
-        return;
-    }
-
-    cell = grid;
-
-    for (i = 0; i < grid_w * grid_h; i++) {
-        if (cell->parts_no != -1) {
-            cell->navi = 0;
-        } else {
-            cell->navi = -1;
-        }
-
-        cell++;
-    }
-
-    (grid + z * grid_w)[x].navi = depth;
-
-    do {
-        cell = grid;
-        changed = false;
-
-        for (row = 0; row < grid_h; row++) {
-            for (col = 0; col < grid_w; col++) {
-                steps = cell->navi;
-                wall = cell->wall;
-
-                if (steps > 0) {
-                    if (row > 0 && !(wall & AUTOMAP_WALL_NEG_Z)) {
-                        int next = steps - 1;
-
-                        if ((cell - grid_w)->navi < next && !((cell - grid_w)->wall & AUTOMAP_WALL_POS_Z)) {
-                            (cell - grid_w)->navi = next;
-                            changed = true;
-                        }
-                    }
-
-                    if (row < grid_h - 1 && !(wall & AUTOMAP_WALL_POS_Z)) {
-                        int next = steps - 1;
-
-                        if ((cell + grid_w)->navi < next && !((cell + grid_w)->wall & AUTOMAP_WALL_NEG_Z)) {
-                            (cell + grid_w)->navi = next;
-                            changed = true;
-                        }
-                    }
-
-                    if (col > 0 && !(wall & AUTOMAP_WALL_NEG_X)) {
-                        int next = steps - 1;
-
-                        if (cell[-1].navi < next && !(cell[-1].wall & AUTOMAP_WALL_POS_X)) {
-                            cell[-1].navi = next;
-                            changed = true;
-                        }
-                    }
-
-                    if (col < grid_w - 1 && !(wall & AUTOMAP_WALL_POS_X)) {
-                        int next = steps - 1;
-
-                        if (cell[1].navi < next && !(cell[1].wall & AUTOMAP_WALL_NEG_X)) {
-                            cell[1].navi = next;
-                            changed = true;
-                        }
-                    }
-                }
-
-                cell++;
-            }
-        }
-    } while (changed);
-
     navi_valid = true;
+}
+
+bool dc2::navigation::GroundWaypoint(CAutoMapGen &map, const float *from, float *goal) {
+    if (!map.navi_enable || !map.navi_valid || map.navi_depth < 2) return false;
+    const auto cells = map.GridCells();
+    const int w = map.grid_w;
+    const auto a = GridPoint(from, map.cell_w, map.cell_d, w, map.grid_h);
+    const auto b = GridPoint(goal, map.cell_w, map.cell_d, w, map.grid_h);
+    if (cells.empty() || !a || !b || *a == *b) return false;
+    const int at = (*a)[1] * w + (*a)[0];
+    const int end = (*b)[1] * w + (*b)[0];
+    if (cells[at].navi <= 0 || cells[end].navi != map.navi_depth) return false;
+    int best = -1;
+    int open_axes = 0;
+    float score = -1.0f;
+    Neighbors(at, w, int(cells.size()), [&](int n) { return Walls(cells[n]); }, [&](int n) {
+        if (cells[n].navi != cells[at].navi + 1) return;
+        const float x = (n % w) * map.cell_w - goal[0];
+        const float z = (n / w) * map.cell_d - goal[2];
+        const float d = x * x + z * z;
+        if (best < 0 || d < score) {
+            best = n;
+            score = d;
+        }
+        if ((n % w - at % w) * ((*b)[0] - (*a)[0]) > 0 ||
+            (n / w - at / w) * ((*b)[1] - (*a)[1]) > 0) ++open_axes;
+    });
+    const int axes = int((*a)[0] != (*b)[0]) + int((*a)[1] != (*b)[1]);
+    if (best < 0 || best == end || open_axes == axes) return false;
+    goal[0] = (best % w) * map.cell_w;
+    goal[2] = (best / w) * map.cell_d;
+    return true;
 }
 
 // nlohmann must precede the game headers, whose macros it would otherwise see.

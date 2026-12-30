@@ -34,6 +34,21 @@ local vmhost = {
     step_fraction = function() return dt end,
     authored_tick = authored,
     gun_timing = function() return interval, 3 end,
+    -- Standalone CLI reference for the native Swing bridge. The C++ tests
+    -- invoke the actual host binding in the gameplay VM.
+    swing_window = function(p, delta, first, last, speed)
+        if speed == nil then
+            local grace = if dt < 1 then 2 * delta / dt else 0
+            return p >= first and p <= math.min(1, last + grace)
+        end
+        if dt < 1 and delta > 0 then
+            local covered = math.min(p, last) - math.max(p - delta, first)
+            if covered > 0 then return speed * math.min(1, covered / delta) end
+        elseif p >= first and p <= last then
+            return speed
+        end
+        return nil
+    end,
     instant_spells = function() return instant end,
 }
 local function noop() end

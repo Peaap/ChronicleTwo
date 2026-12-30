@@ -1,4 +1,5 @@
 #include "campaign_save.hpp"
+#include "platform/mod_api.hpp"
 #include "object/dun/floor_snapshot.hpp"
 #include <algorithm>
 #include <cstring>
@@ -86,7 +87,7 @@ u64 NewestCounter() {
 // The game as it stands: the retail image and the layouts the towns keep beside their records.
 std::unique_ptr<SaveDocument> BuildDocument(int program_loop_no, unsigned long long newest) {
     auto document = std::make_unique<SaveDocument>();
-    document->progress = session.progress;
+    document->progress = dc2::mods::Snapshot(session.progress);
     BuildImage(document->image, program_loop_no, newest);
     const auto &save = *GetSaveData();
     for (std::size_t i = 0; i < document->towns.size(); ++i) {
@@ -163,6 +164,7 @@ bool SaveSlotHasFloorEntry() {
 void SetDngTreeFlag(int flag) { session.dungeon_tree_flag = flag; }
 void campaign::ResetProgress() {
     session = {};
+    dc2::mods::Restore(session.progress);
     SaveSlotSetPendingSpawn(std::nullopt);
     dc2::floor::ResetSession();
 }
@@ -376,6 +378,7 @@ bool campaign::Load(int row, Destination &destination) {
                               .currentManual = slot.autosave ? std::string{} : SourceKey(slot),
                               .dungeon_tree_flag = image.dng_tree_flag,
                               .floor_entry = {}};
+    dc2::mods::Restore(session.progress);
     destination = {image.program_loop_no, image.map_no, image.dungeon_no, image.floor_id, image.dng_tree_flag};
     if (SaveSlots.saves[row].autosave && image.program_loop_no == LOOP_EDIT && document->spawn &&
         document->spawn->map_no == image.map_no) {
@@ -427,6 +430,7 @@ bool campaign::RestoreTrial(std::string &checkpoint, const std::string &key, int
     for (std::size_t i = 0; i < doc->towns.size(); ++i)
         PortTownLayout(save->edit_data[i]) = std::move(doc->towns[i]);
     session.progress = std::move(doc->progress);
+    dc2::mods::Restore(session.progress);
     return true;
 }
 
@@ -495,5 +499,6 @@ bool campaign::RestoreDungeonCheckpoint(const std::string &text) {
     user.npc_refresh_day = saved.npc_refresh_day;
     user.npc_refresh_hour = saved.npc_refresh_hour;
     session.progress = std::move(document->progress);
+    dc2::mods::Restore(session.progress);
     return true;
 }

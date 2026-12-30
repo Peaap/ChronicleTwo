@@ -53,6 +53,23 @@ struct QuitDialog {
     }
 };
 
+// Count visible time only. Floor loads and dungeon play can span hours.
+struct UpdateNotice {
+    double elapsed = 0;
+    double previous = -1;
+
+    float Step(bool visible, double now) {
+        if (!visible) {
+            previous = -1;
+            return 0;
+        }
+        if (previous >= 0) elapsed += std::max(0.0, now - previous);
+        previous = now;
+        const auto t = std::clamp(std::min(elapsed / 0.25, (7.0 - elapsed) / 0.30), 0.0, 1.0);
+        return static_cast<float>(t * t * (3 - 2 * t));
+    }
+};
+
 enum class SaveResult { None, Saved, Failed };
 
 struct SaveNotice {

@@ -261,7 +261,7 @@ struct ACTION_DAMAGE {
     float                  start_frame{}; /**< Motion frame from which the damage is dealt. */
     float                  end_frame{};   /**< Motion frame before which the damage is dealt. */
     dc2::script::OwnedText damage{};      /**< Name of the damage settings given to the collision primitive. */
-    CColPrim              *prim{};        /**< Collision primitive that deals the damage; NULL until it is made. */
+    AttackBinding          prim{};        /**< Collision primitive that deals the damage; NULL until it is made. */
 };
 
 STATIC_ASSERT(sizeof(ACTION_DAMAGE) == 0x28);

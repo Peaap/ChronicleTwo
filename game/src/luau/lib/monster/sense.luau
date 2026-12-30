@@ -34,10 +34,7 @@ function sense.check_flight_destination(x: f32, y: f32, z: f32, distance: f32, a
 	end
 	clearance = state.get_flight_clearance(clearance)
 	clear_distance = monster.get_flying_clear_distance(distance + clearance, angle) or clear_distance
-	if clear_distance < vm.f32(distance + clearance) then
-		return -1
-	end
-	return 0
+	return vmhost.flight_clearance(height_above_ground, max_height, clear_distance, vm.f32(distance + clearance))
 end
 
 --- Returns the flat distance between two points on the ground plane.

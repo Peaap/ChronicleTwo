@@ -36,6 +36,8 @@
 #include "mg_texture.hpp"
 #include "mglib.hpp"
 #include "monster.hpp"
+#include "object/dun/monster_ai.hpp"
+#include "object/dun/navigation.hpp"
 #include "nd_meswin.hpp"
 #include "object.hpp"
 #include "runscript.hpp"
@@ -61,6 +63,38 @@ void PortSetMonsterScriptScene(CScene *scene) { nowScene = scene; }
  *
  */
 CActiveMonster *nowMonster;
+
+static CActionChara *MonsterTarget() {
+    if (!nowScene || !nowMonster || nowMonster->target_no < 0) return nullptr;
+    return dynamic_cast<CActionChara *>(nowScene->GetCharacter(nowMonster->target_no));
+}
+
+bool dc2::ai::Chase(float speed, float turn, float stop) {
+    auto *target = MonsterTarget();
+    if (!target) return false;
+    float position[4], goal[4], direction[4];
+    nowMonster->GetPosition(position);
+    target->GetPosition(goal);
+    if (Pursuit(true, mgDistVector(goal, position), stop) != Intent::Pursue) return false;
+
+    // Boss arenas and scripted movement through walls retain direct steering.
+    if (nowMonster->base_tbl && !nowMonster->base_tbl->boss &&
+        !(nowMonster->attrib & (MONSTER_ATTRIB_NO_MAP_HIT | MONSTER_ATTRIB_SKIP_GROUND))) {
+        navigation::GroundWaypoint(AutoMapGen, position, goal);
+    }
+    sceVu0SubVector(direction, goal, position);
+    nowMonster->next_rot = atan2f(direction[0], direction[2]);
+    nowMonster->rot_speed = turn;
+    sceVu0Normalize(direction, direction);
+    const float stride = speed + stop;
+    nowMonster->next_pos[0] = position[0] + direction[0] * stride;
+    nowMonster->next_pos[1] = position[1] - 20.0f;
+    nowMonster->next_pos[2] = position[2] + direction[2] * stride;
+    nowMonster->arrive_dist = speed;
+    nowMonster->move_speed = mgDistVector(nowMonster->next_pos, position) < speed ? 0.0f : speed;
+    return true;
+}
+
 
 /**
  *
@@ -764,7 +798,7 @@ int _ANGLE_LIMIT(dc2::script::RunArguments stack, int unused) {
  */
 int _GET_TARGET_OLD_POS(dc2::script::RunArguments stack, int argc) {
     float         old_pos[4];
-    CActionChara *target = static_cast<CActionChara *>(nowScene->GetCharacter(nowMonster->target_no));
+    CActionChara *target = MonsterTarget();
 
     if (target == nullptr) {
         return 0;
@@ -784,7 +818,7 @@ int _GET_TARGET_OLD_POS(dc2::script::RunArguments stack, int argc) {
 int _GET_TARGET_SPEED(dc2::script::RunArguments stack, int argc) {
     float         pos[4];
     float         old_pos[4];
-    CActionChara *target = static_cast<CActionChara *>(nowScene->GetCharacter(nowMonster->target_no));
+    CActionChara *target = MonsterTarget();
 
     if (target == nullptr) {
         return 0;
@@ -2317,7 +2351,7 @@ int _SET_NEXT_POS(dc2::script::RunArguments stack, int argc) {
     float target[4];
     float pos[4];
 
-    if (argc < 3 || argc > 5) {
+    if (argc < 4 || argc > 5) {
         return 0;
     }
 
@@ -2390,7 +2424,7 @@ int _GET_TARGET_POS(dc2::script::RunArguments stack, int argc) {
         return 0;
     }
 
-    CActionChara *target = static_cast<CActionChara *>(nowScene->GetCharacter(nowMonster->target_no));
+    CActionChara *target = MonsterTarget();
 
     if (target == nullptr) {
         return 0;
@@ -2421,7 +2455,7 @@ int _GET_TARGET_DIST(dc2::script::RunArguments stack, int argc) {
         return 0;
     }
 
-    CActionChara *target = static_cast<CActionChara *>(nowScene->GetCharacter(nowMonster->target_no));
+    CActionChara *target = MonsterTarget();
 
     if (target == nullptr) {
         return 0;
@@ -2446,7 +2480,7 @@ int _GET_TARGET_ANGLE(dc2::script::RunArguments stack, int argc) {
         return 0;
     }
 
-    CActionChara *target = static_cast<CActionChara *>(nowScene->GetCharacter(nowMonster->target_no));
+    CActionChara *target = MonsterTarget();
 
     if (target == nullptr) {
         return 0;
@@ -2476,7 +2510,7 @@ int _GET_TARGET_REF_POS(dc2::script::RunArguments stack, int argc) {
 
     float         angle = GetStackFloat(stack++);
     float         distance = GetStackFloat(stack++);
-    CActionChara *target = static_cast<CActionChara *>(nowScene->GetCharacter(nowMonster->target_no));
+    CActionChara *target = MonsterTarget();
 
     if (target == nullptr) {
         return 0;

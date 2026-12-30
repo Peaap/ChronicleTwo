@@ -1,3 +1,4 @@
+#include "input/travel_heading.hpp"
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -669,6 +670,43 @@ TEST(CameraMouse, NearForwardTravelStaysStraightAndDeliberateTurnsOrbit) {
         EXPECT_NEAR(swing(100, 0), diagonal, 0.0001f);
         EXPECT_NEAR(swing(45, 45), diagonal, 0.0001f);
     }
+    InputSetOverride(0, nullptr);
+}
+
+TEST(CameraStick, ForwardAfterBriefReleaseDoesNotInheritThePendingOrbit) {
+    CScene &scene = *GetMainScene();
+    GlobalCameraCleanup clear_camera{scene};
+    scene.active_camera = 0;
+    scene.event_run = 0;
+    PortLoopNo = LOOP_EDIT;
+    GamePad__2.key_lock = 0;
+    InputResetBindings();
+    InputSetScriptedDevices({});
+    auto camera = Camera();
+    scene.AssignCamera(0, &camera, const_cast<char *>("MainCam"));
+    CPadControl pad{};
+    pad.Initialize();
+    InputPadState input{.connected = true};
+    float rotation[4]{0, 1.2f, 0, 0};
+    for (int i = 0; i < 50; ++i) {
+        input.left_x = i < 10 ? 255 : 128;
+        input.left_y = i < 13 ? 128 : 0;
+        InputSetOverride(0, &input);
+        InputLatchPad(0);
+        const float before = camera.GetAngle();
+        camera.MoveCamera(&pad, rotation, nullptr, 0);
+        if (i == 13) {
+            const float heading = dc2::input::TravelHeading(&camera);
+            EXPECT_NEAR(heading, before, 0.001f);
+            // Simulate the eye sliding sideways along an obstacle.
+            camera.angle += 0.2f;
+            EXPECT_NEAR(dc2::input::TravelHeading(&camera), heading, 0.001f);
+            camera.angle = before;
+        }
+        camera.Step(1);
+        if (i >= 13) EXPECT_FALSE(camera.rot_back);
+    }
+    dc2::input::ResetTravelHeading();
     InputSetOverride(0, nullptr);
 }
 

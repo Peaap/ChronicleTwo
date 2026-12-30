@@ -17,6 +17,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <optional>
 #include <string>
 
 #include "actionchara.hpp"
@@ -103,8 +104,10 @@ namespace {
 /**
  * Owns the dungeon monster controller so its arena members are destroyed before the dungeon backing is reset.
  */
-std::unique_ptr<CMonsterMan> &DungeonMonsterOwner() {
-    static std::unique_ptr<CMonsterMan> owner;
+// ArenaBlock keys model storage by &memory[index]. Keep those addresses
+// stable across floors while still destroying every slot on exit.
+std::optional<CMonsterMan> &DungeonMonsterOwner() {
+    static std::optional<CMonsterMan> owner;
     return owner;
 }
 
@@ -125,7 +128,7 @@ T *RequireDungeonAllocation(T *value) {
  */
 void ResetDungeonMonsters() {
     auto &owner = DungeonMonsterOwner();
-    if (ActiveMonster == owner.get()) {
+    if (owner && ActiveMonster == &*owner) {
         ActiveMonster = nullptr;
     }
     owner.reset();
@@ -206,7 +209,7 @@ CCharacter2         *TreasureBoxModel;
 CTreasureBoxManager *TreasureBoxMan;
 CActionChara        *MainChara__2;
 CEffectScriptMan    *FxScriptMan;
-CColPrim            *BTsuboCol;
+AttackBinding        BTsuboCol;
 CPullItemManager     PullItemMan;
 mgCFrame            *TornadoModel;
 /**
@@ -507,7 +510,7 @@ bool dc2::sphida::BeginRevisit() {
     revisiting = true;
     BattleAreaScene->battle_clear = true;
     for (auto &box : TreasureBoxMan->box) box.Initialize();
-    TreasureBoxMan->near_box = -1;
+    TreasureBoxMan->RebindBoxes();
     dc2::events::Publish({.kind = dc2::events::Kind::SphedaRevisit});
     return true;
 }
@@ -849,8 +852,7 @@ void InitDungeonMain(INIT_LOOP_ARG arg) {
     LaserGun.Initialize(LaserGunModel.GetFrame(), 0x4A, mgTexManager.GetTexture("potbeam", -1));
     BattleAreaScene->free_texb = FxScriptMan->GetNotUsedTexb();
     auto &monster_owner = DungeonMonsterOwner();
-    monster_owner = std::make_unique<CMonsterMan>();
-    ActiveMonster = monster_owner.get();
+    ActiveMonster = &monster_owner.emplace();
     ActiveMonster->Initialize(DngMainScene);
     CommonClassInit();
     AutoMapGen.SetGridStorage({});
@@ -3224,11 +3226,8 @@ int dc2::dungeon::MainKeyCore() {
                 BTsubo.Hold(MainChara__2->hold_parts);
                 BTsubo2.SetObject2(DngStatus.dungeon_no, AutoMapGen.pot_parts);
                 BTsubo.Throw();
-                BTsuboCol = ColPrimMan.GetPrim();
-
-                if (BTsuboCol != nullptr) {
-                    BTsuboCol->SetDamage("\x92\xd9", 0);
-                }
+                auto *attack = ColPrimMan.GetPrim();
+                BTsuboCol = attack && attack->SetDamage("\x92\xd9", 0) ? attack : nullptr;
             }
 
             if (MainChara__2->CheckReleaseTimming(ACTION_HOLD_STONE) == ACTION_RELEASE_CATCH) {
@@ -3239,11 +3238,8 @@ int dc2::dungeon::MainKeyCore() {
             if (MainChara__2->CheckReleaseTimming(-1) == ACTION_RELEASE_THROW_STONE) {
                 MainChara__2->GetNowFrame(nullptr);
                 BTsubo.Throw();
-                BTsuboCol = ColPrimMan.GetPrim();
-
-                if (BTsuboCol != nullptr) {
-                    BTsuboCol->SetDamage("\x92\xd9", 0);
-                }
+                auto *attack = ColPrimMan.GetPrim();
+                BTsuboCol = attack && attack->SetDamage("\x92\xd9", 0) ? attack : nullptr;
             }
         }
 

@@ -11107,18 +11107,31 @@ void MenuItemInfoCursorDraw(int &tex_block) {
 }
 
 namespace inventory_browser {
+static bool BagOnRight(const CMenuItemInfo &menu);
 namespace {
 
-enum class Category { All, Weapons, Consumables, Synthesis, Materials, KeyItems, Gear, Other };
+enum class Category { All, Weapons, Consumables, Synthesis, Materials, KeyItems, Gear, Fishing, Other };
 enum class Sort { Manual, Category, Name, Recent };
 
-constexpr std::array category_labels{"All", "Weapons", "Consumables", "Synthesis", "Materials", "Key Items", "Gear", "Other"};
+constexpr std::array category_labels{"All", "Weapons", "Consumables", "Synthesis", "Materials", "Key Items", "Gear", "Fishing", "Other"};
 constexpr std::array sort_labels{"Manual", "Category", "Name", "Recent"};
 
 using dc2::ui::Rect;
 
-constexpr int visible_rows = 10;
+constexpr int columns = 3;
+constexpr int visible_rows = 6;
+constexpr int page_size = columns * visible_rows;
+
+int RowStart(int index) { return index / columns * columns; }
+int LastTop(int count) { return std::max(0, RowStart(count - 1) + columns - page_size); }
+int Reveal(int top, int selected, int count) {
+    const int row = RowStart(selected);
+    return std::clamp(top, std::max(0, row + columns - page_size), std::min(row, LastTop(count)));
+}
 constexpr int category_count = static_cast<int>(category_labels.size());
+constexpr int tab_columns = 3;
+constexpr int tab_rows = 2;
+constexpr int visible_tabs = tab_columns * tab_rows;
 
 struct Entry {
     int place;
@@ -11128,15 +11141,54 @@ struct Entry {
     std::uint64_t recent;
 };
 
+enum class Group { All, Tools, Guns, Swords, Brassards, Crystals, Gems, Coins, Spheres, Drops,
+                   Recovery, Powders, Throwing, Amulets, Clothes, Ridepod, Rods, Bait, Lures, Fish, Count };
+constexpr std::array group_names{"All", "Max Melee", "Guns", "Swords", "Brassards", "Crystals", "Gems", "Coins",
+                                 "Spectrum", "Drops", "Recovery", "Powders", "Throwing", "Amulets", "Outfits",
+                                 "Ridepod", "Rods", "Bait", "Lures", "Fish"};
+static_assert(group_names.size() == static_cast<int>(Group::Count));
+
+Group ItemGroup(const CGameDataUsed &item) {
+    if (item.item_no == ITEM_ID_FISHING_ROD || item.item_no == ITEM_ID_LURE_ROD) return Group::Rods;
+    if (item.item_no == ITEM_ID_SPECTOL) return Group::Spheres;
+    if (item.used_type == USED_ITEM_TYPE_COSTUME) return Group::Clothes;
+    if (item.used_type == USED_ITEM_TYPE_ROBO_PART) return Group::Ridepod;
+    const auto *info = GetCommonItemData(item.item_no);
+    if (!info) return Group::All;
+    switch (info->type) {
+        case ITEM_DATA_MAX_MELEE: return Group::Tools;
+        case ITEM_DATA_MAX_GUN: return Group::Guns;
+        case ITEM_DATA_MONICA_MELEE: return Group::Swords;
+        case ITEM_DATA_MONICA_MAGIC: return Group::Brassards;
+        case ITEM_DATA_CRYSTAL: return Group::Crystals;
+        case ITEM_DATA_GEM: return Group::Gems;
+        case ITEM_DATA_COIN: return Group::Coins;
+        case ITEM_DATA_SPECTOL: return Group::Spheres;
+        case ITEM_DATA_MONSTER_DROP: return Group::Drops;
+        case ITEM_DATA_RECOVERY: return Group::Recovery;
+        case ITEM_DATA_POWDER: return Group::Powders;
+        case ITEM_DATA_THROWING: return Group::Throwing;
+        case ITEM_DATA_AMULET: return Group::Amulets;
+        case ITEM_DATA_FISH: return Group::Fish;
+        case ITEM_DATA_LURE: return Group::Lures;
+        default: return Group::All;
+    }
+}
+
 struct Browser {
+    Group group = Group::All;
+    std::array<int, group_names.size()> counts{};
     bool valid = false;
     int command = 0;
     int ridepod_slot = 0;
     int held = 0;
     Category category = Category::All;
+    int first_tab = 0;
+    bool tabs_focused = false;
     Sort sort = Sort::Manual;
     int selected = 0;
     int top = 0;
+    float wheel_rows = 0;
     std::vector<Entry> entries;
 };
 
@@ -11155,7 +11207,7 @@ Acquisitions &RecentItems() {
 
 Category ItemCategory(const CGameDataUsed &item) {
     if (item.item_no == ITEM_ID_FISHING_ROD || item.item_no == ITEM_ID_LURE_ROD) {
-        return Category::Gear;
+        return Category::Fishing;
     }
     if (item.used_type == USED_ITEM_TYPE_WEAPON) {
         return Category::Weapons;
@@ -11168,6 +11220,8 @@ Category ItemCategory(const CGameDataUsed &item) {
     }
     const auto *common = GetCommonItemData(item.item_no);
     switch (common != nullptr ? common->type : ITEM_DATA_NONE) {
+        case ITEM_DATA_FISH:
+        case ITEM_DATA_LURE: return Category::Fishing;
         case ITEM_DATA_CRYSTAL:
         case ITEM_DATA_SPECTOL:
         case ITEM_DATA_GEM:
@@ -11196,11 +11250,14 @@ void Select(int index) {
         browser.selected = selected;
         MenuSePlay(SYSTEM_SE_CURSOR);
     }
-    browser.top = std::clamp(browser.top, std::max(0, selected - visible_rows + 1), selected);
+    browser.top = Reveal(browser.top, selected, int(browser.entries.size()));
 }
 
 void Build(int retain_place = -1) {
     const int previous = browser.selected;
+    const int previous_top = browser.top;
+    browser.wheel_rows = 0;
+    browser.counts.fill(0);
     browser.held = MenuCommonInfo->have_item.item_no;
     browser.entries.clear();
     browser.selected = browser.top = 0;
@@ -11216,8 +11273,13 @@ void Build(int retain_place = -1) {
             continue;
         }
         const auto category = ItemCategory(item);
-        if (browser.category != Category::All && category != browser.category) {
-            continue;
+        if (browser.category != Category::All) {
+            const auto *info = GetCommonItemData(item.item_no);
+            const bool bait = browser.category == Category::Fishing && info && (info->attribute & ITEM_ATTRIBUTE_BAIT);
+            if (category != browser.category && !bait) continue;
+            const auto group = bait && category != Category::Fishing ? Group::Bait : ItemGroup(item);
+            ++browser.counts[static_cast<int>(group)];
+            if (browser.group != Group::All && browser.group != group) continue;
         }
         const char *label = item.GetName(ITEM_NAME_TYPE_PLAIN);
         std::string folded = label != nullptr && *label != '\0' ? label : std::format("Item {}", item.item_no);
@@ -11232,6 +11294,11 @@ void Build(int retain_place = -1) {
         const auto acquisition = recent.items.find(item.item_no);
         browser.entries.push_back({i, category, std::move(name), std::move(folded),
                                    has_recent && acquisition != recent.items.end() ? acquisition->second : 0});
+    }
+    if (browser.entries.empty() && browser.group != Group::All) {
+        browser.group = Group::All;
+        Build(retain_place);
+        return;
     }
     std::ranges::stable_sort(browser.entries, [](const Entry &a, const Entry &b) {
         switch (browser.sort) {
@@ -11251,10 +11318,11 @@ void Build(int retain_place = -1) {
     if (selected != browser.entries.end()) {
         const int index = static_cast<int>(selected - browser.entries.begin());
         browser.selected = index;
-        browser.top = std::max(0, index - visible_rows + 1);
+        // Retain the viewport after inspecting or using an item on a later page.
+        browser.top = Reveal(previous_top, index, int(browser.entries.size()));
     } else if (retain_place >= 0 && !browser.entries.empty()) {
         browser.selected = std::min(previous, static_cast<int>(browser.entries.size()) - 1);
-        browser.top = std::max(0, browser.selected - visible_rows + 1);
+        browser.top = Reveal(previous_top, browser.selected, int(browser.entries.size()));
     }
 }
 
@@ -11263,9 +11331,26 @@ void SetCategory(int value) {
     const auto category = static_cast<Category>((value + count) % count);
     if (category != browser.category) {
         browser.category = category;
+        const int row = static_cast<int>(category) / tab_columns;
+        browser.first_tab = tab_columns * std::clamp(browser.first_tab / tab_columns,
+                                                     std::max(0, row - tab_rows + 1), row);
+        browser.group = Group::All;
         Build();
         MenuSePlay(SYSTEM_SE_CURSOR);
     }
+}
+
+bool HasGroups() {
+    return std::any_of(browser.counts.begin() + 1, browser.counts.end(), [](int n) { return n > 0; });
+}
+
+void CycleGroup() {
+    if (!HasGroups()) return;
+    int next = static_cast<int>(browser.group) + 1;
+    while (next < static_cast<int>(browser.counts.size()) && !browser.counts[next]) ++next;
+    browser.group = next == static_cast<int>(browser.counts.size()) ? Group::All : static_cast<Group>(next);
+    Build();
+    MenuSePlay(SYSTEM_SE_CURSOR);
 }
 
 void SetSort(int value) {
@@ -11281,6 +11366,10 @@ void SetSort(int value) {
 void OpenList() {
     browser.valid = false;
     browser.category = Category::All;
+    browser.first_tab = 0;
+    browser.tabs_focused = false;
+    browser.group = Group::All;
+    browser.top = 0;
 }
 
 bool UseList(const CMenuItemInfo &menu) {
@@ -11311,6 +11400,31 @@ bool Step(CMenuItemInfo &menu, int directions, int button) {
         menu.item_board_form->action_state == MENUFORM_ACTION_STATE_RUN) return false;
     EnsureList();
     PublishSlot();
+    // The menu input layer already maps stick deflection and D-pad repeat to
+    // these same directions. Handle one axis per step, including on diagonals.
+    if (browser.tabs_focused) {
+        const int current = static_cast<int>(browser.category);
+        if (button == MENU_PUSH_BUTTON_DECIDE || button == MENU_PUSH_BUTTON_CANCEL) {
+            browser.tabs_focused = false;
+            MenuSePlay(SYSTEM_SE_CURSOR);
+        } else if (directions & (MENU_SELECT_KEY_L1 | MENU_SELECT_KEY_R1)) {
+            SetCategory(current + ((directions & MENU_SELECT_KEY_R1) ? 1 : -1));
+        } else if (directions & MENU_SELECT_KEY_UP) {
+            if (current >= tab_columns) SetCategory(current - tab_columns);
+        } else if (directions & MENU_SELECT_KEY_DOWN) {
+            if (current + tab_columns < category_count) SetCategory(current + tab_columns);
+            else {
+                browser.tabs_focused = false;
+                MenuSePlay(SYSTEM_SE_CURSOR);
+            }
+        } else if (directions & (MENU_SELECT_KEY_LEFT | MENU_SELECT_KEY_RIGHT)) {
+            SetCategory(current + ((directions & MENU_SELECT_KEY_RIGHT) ? 1 : -1));
+        } else if (button == MENU_PUSH_BUTTON_SELECT) {
+            SetSort(static_cast<int>(browser.sort) + 1);
+        }
+        PublishSlot();
+        return true;
+    }
     if (!(directions & (MENU_SELECT_KEY_UP | MENU_SELECT_KEY_DOWN)) &&
         (directions & (MENU_SELECT_KEY_LEFT | MENU_SELECT_KEY_RIGHT))) {
         Navigate(menu, directions);
@@ -11337,11 +11451,18 @@ bool Step(CMenuItemInfo &menu, int directions, int button) {
     if (directions & (MENU_SELECT_KEY_L1 | MENU_SELECT_KEY_R1)) {
         SetCategory(static_cast<int>(browser.category) + ((directions & MENU_SELECT_KEY_R1) ? 1 : -1));
     } else if (directions & (MENU_SELECT_KEY_L2 | MENU_SELECT_KEY_R2)) {
-        SetSort(static_cast<int>(browser.sort) + ((directions & MENU_SELECT_KEY_R2) ? 1 : -1));
+        const int delta = (directions & MENU_SELECT_KEY_R2) ? page_size : -page_size;
+        const int last_top = LastTop(int(browser.entries.size()));
+        browser.top = std::clamp(browser.top + delta, 0, last_top);
+        Select(browser.selected + delta);
     } else if (directions & MENU_SELECT_KEY_UP) {
-        Select(browser.selected - 1);
+        if (browser.selected >= columns) Select(browser.selected - columns);
+        else {
+            browser.tabs_focused = true;
+            MenuSePlay(SYSTEM_SE_CURSOR);
+        }
     } else if (directions & MENU_SELECT_KEY_DOWN) {
-        Select(browser.selected + 1);
+        if (RowStart(browser.selected) + columns < int(browser.entries.size())) Select(browser.selected + columns);
     }
     PublishSlot();
     return true;
@@ -11351,13 +11472,17 @@ struct BrowserView {
     Rect panel, summary, sort, categories, entries, controls, back;
 
     Rect CategoryButton(int index) const {
-        auto row = Cell(categories, 0, index, 1, category_count);
-        row.h -= 3;
-        return row;
+        const int cell = index - browser.first_tab;
+        return Cell(categories, cell % tab_columns, cell / tab_columns, tab_columns, tab_rows);
+    }
+
+    Rect ItemIconBox(int index) const {
+        const auto row = ItemRow(index);
+        return {row.x + 9, row.y + (row.h - 17) / 2, 17, 17};
     }
 
     Rect ItemRow(int index) const {
-        auto row = Cell(entries, 0, index, 1, visible_rows);
+        auto row = Cell(entries, index % columns, index / columns, columns, visible_rows);
         --row.h;
         return row;
     }
@@ -11368,7 +11493,8 @@ BrowserView ListView(const CMenuItemInfo &menu) {
     // displacement to Yoga's page coordinates, once for both drawing and pointer input.
     const auto p = menumouse::FormPoint(menu.item_board_form);
     const auto bag = dc2::ui::MenuBounds("item", "bag");
-    const int x = std::lround(p.x + menuworld::ItemRegionShift(menuworld::ItemRegion::Bag));
+    const float shift = menuworld::ItemRegionShift(menuworld::ItemRegion::Bag);
+    const int x = std::lround(p.x + shift);
     const int y = std::lround(p.y);
     const auto placed = [&](const char *id) {
         auto r = dc2::ui::MenuBounds("item", id);
@@ -11379,13 +11505,28 @@ BrowserView ListView(const CMenuItemInfo &menu) {
     BrowserView view{placed("inventory"), placed("summary"), placed("sort"), placed("categories"),
                      placed("entries"), placed("controls"), placed("back")};
     if (view.panel.w >= 200 && view.summary.w >= 72 && view.sort.w >= 48 &&
-        view.categories.w >= 42 && view.categories.h >= category_count * 18 &&
-        view.entries.w >= 90 && view.entries.h >= visible_rows * 17 &&
-        view.controls.w >= 72 && view.back.w >= 36) return view;
+        view.categories.w >= tab_columns * 65 && view.categories.h >= tab_rows * 18 &&
+        view.entries.w >= 180 && view.entries.h >= visible_rows * 30 &&
+        view.controls.w >= 72 && view.back.w >= 36) {
+        // Borrow only the widescreen gutter. Keep the outer edge fixed, including
+        // when the player has swapped the bag and equipment in the Yoga layout.
+        constexpr int extra_per_column = 18;
+        const int extra = columns * std::min(extra_per_column, int(std::abs(shift)) / columns);
+        const int left = shift > 0 ? extra : 0;
+        for (auto *r : {&view.panel, &view.categories, &view.entries, &view.controls}) {
+            r->x -= left;
+            r->w += extra;
+        }
+        view.summary.x -= left;
+        view.summary.w += extra;
+        view.sort.x += extra - left;
+        view.back.x += extra - left;
+        return view;
+    }
 
-    // Older user layouts define only the bag. Keep those usable on upgrade.
-    return {{x,y+18,270,304}, {x+8,y+26,140,32}, {x+154,y+39,108,19},
-            {x+8,y+68,66,217}, {x+80,y+68,182,217}, {x+8,y+295,186,19}, {x+200,y+295,62,19}};
+    // Legacy layouts keep their bag anchor and get the labeled tab layout.
+    return {{x,y+18,270,304}, {x+8,y+26,140,23}, {x+154,y+27,108,19},
+            {x+8,y+54,254,42}, {x+8,y+100,254,190}, {x+8,y+295,186,19}, {x+200,y+295,62,19}};
 }
 
 void Fill(Rect box, int r, int g, int b) {
@@ -11492,45 +11633,66 @@ void Draw(const CMenuItemInfo &menu) {
     if (held_name || CheckTrushMenu())
         PlanText(held_name ? std::format("Moving {}", held_name) : "Bag full",
                  view.summary.x, view.summary.y, view.summary.w, 15, true);
-    else BagTitle(view.summary);
+    else {
+        auto title = view.summary;
+        title.w = view.summary.w * 3 / 5;
+        BagTitle(title);
+    }
     const auto occupied = std::ranges::count_if(browser.entries, [](const Entry &e){
         return MenuUserParam.used_data[e.place].item_no > 0;
     });
-    PlanText(std::format("{} item{}", occupied, occupied == 1 ? "" : "s"), view.summary.x + view.summary.w/2-20,
-             view.summary.y + 24, view.summary.w/2+18, 11);
+    const int total = static_cast<int>(browser.entries.size());
+    const auto summary = total > page_size
+        ? std::format("{}-{} of {}", browser.top + 1, std::min(browser.top + page_size, total), total)
+        : std::format("{} item{}", occupied, occupied == 1 ? "" : "s");
+    if (!held_name && !CheckTrushMenu())
+        PlanText(summary, view.summary.x + view.summary.w*3/5, view.summary.y+4, view.summary.w*2/5-2, 10, false, 128, true);
     Wood(view.sort, false);
-    PlanText("Sort   " + std::string(sort_labels[static_cast<int>(browser.sort)]),
+    PlanText(prompt("select") + "  Sort  " + sort_labels[static_cast<int>(browser.sort)],
              view.sort.x+9, view.sort.y+2, view.sort.w-16, 11, true);
+    const bool tabs = browser.tabs_focused && menu.key_arg_no == ITEM_MENU_PANEL_BAG;
     // Representative item icons, independent of the contents of the player's bag.
-    constexpr int badges[] = {0, 1, 268, 182, 227, 297, 259, ITEM_ID_FISHING_ROD};
+    constexpr int badges[] = {0, 1, 268, 182, 227, 297, 259, ITEM_ID_FISHING_ROD, ITEM_ID_GIFT_CAPSULE};
     static_assert(std::size(badges) == category_count);
-    for (int i = 0; i < category_count; ++i) {
-        const auto tab = view.CategoryButton(i);
+    for (int i = browser.first_tab; i < std::min(category_count, browser.first_tab + visible_tabs); ++i) {
+        const auto tab = Inset(view.CategoryButton(i), 1, 1);
         const bool current = i == static_cast<int>(browser.category);
         Wood(tab, current);
-        if (i) ItemIcon(badges[i], {tab.x+3, tab.y+3, 14, tab.h-6});
-        else Artwork(mgTexManager.GetTexture("item0", -1), {tab.x+4, tab.y+5, 12, 14}, {397, 177, 17, 19});
-        PlanText(category_labels[i], tab.x+19, tab.y+(tab.h-15)/2, tab.w-22, 11, current);
-        if (current && menu.key_arg_no == ITEM_MENU_PANEL_BAG) Pointer(tab.x+9, tab.y+tab.h/2);
+        const int size = std::min(15, tab.h - 3);
+        const Rect icon{tab.x+3, tab.y+(tab.h-size)/2, size, size};
+        std::string label = category_labels[i];
+        if (current && HasGroups()) {
+            if (browser.group != Group::All) label = group_names[static_cast<int>(browser.group)];
+            label += BagOnRight(menu) ? " >" : " <";
+        }
+        PlanText(label, icon.Right()+2, tab.y+(tab.h-15)/2, tab.w-size-9, 11, current);
+        if (i) ItemIcon(badges[i], icon);
+        else Artwork(mgTexManager.GetTexture("item0", -1), icon, {397, 177, 17, 19});
+        if (current) Fill({tab.x+2,tab.Bottom()-2,tab.w-4,2}, 250, 202, 92);
+        if (current && tabs) {
+            Fill({tab.x+2,tab.y,tab.w-4,2}, 250, 202, 92);
+            Fill({tab.x,tab.y+2,2,tab.h-4}, 250, 202, 92);
+            Fill({tab.Right()-2,tab.y+2,2,tab.h-4}, 250, 202, 92);
+        }
     }
     if (browser.entries.empty()) {
         PlanText("No items in this category", view.entries.x + 4, view.entries.y + 4, view.entries.w - 8);
     }
-    for (int i = 0; i < visible_rows; ++i) {
+    for (int i = 0; i < page_size; ++i) {
         const int index = browser.top + i;
         if (index >= static_cast<int>(browser.entries.size())) {
             break;
         }
         const auto &entry = browser.entries[index];
         auto &item = MenuUserParam.used_data[entry.place];
-        const bool selected = menu.key_arg_no == ITEM_MENU_PANEL_BAG && index == browser.selected;
+        const bool selected = !tabs && menu.key_arg_no == ITEM_MENU_PANEL_BAG && index == browser.selected;
         const Rect row = view.ItemRow(i);
         Band(row, selected);
         if (item.item_no <= 0) {
-            PlanText("Empty slot", row.x + 5, row.y + 3, row.w - 10, 11, selected);
+            PlanText("Empty slot", row.x + 10, row.y + row.h/2 - 7, row.w - 12, 10, selected);
             continue;
         }
-        const Rect icon{row.x + 10, row.y + 1, 15, row.h - 2};
+        const Rect icon = view.ItemIconBox(i);
         // Resolve the effect by storage slot, independent of scrolling and sorting.
         const mgRect<float> cell(icon.x, icon.y, icon.w, icon.h);
         if (entry.place == trans_spectol_pos && menu.step == 1 && MenuEffect[0] &&
@@ -11546,15 +11708,17 @@ void Draw(const CMenuItemInfo &menu) {
         } else {
             StoredIcon(item, cell);
         }
-        PlanText(entry.place >= GetNowBagMax(ITEM_BOARD_MAIN) ? "Overflow  " + entry.name : entry.name,
-                 icon.Right()+4, row.y+3, row.w-56, 12, selected);
+        PlanText(entry.place >= GetNowBagMax(ITEM_BOARD_MAIN) ? "Overflow " + entry.name : entry.name,
+                 icon.Right()+2, row.y + (row.h-14)/2, row.Right()-icon.Right()-5, 10, selected);
         const int count = item.GetNum();
         if (count > 1) {
-            PlanText(std::format("x{}", count), row.Right() - 26, row.y + 4, 24, 10);
+            PlanText(std::format("x{}", count), icon.x-3, row.Bottom()-13, icon.w+5, 9, true, 128, true);
         }
     }
-    PlanText(prompt("l1") + " / " + prompt("r1") + "  Category     " + prompt("l2") + " / " +
-                 prompt("r2") + "  Sort", view.controls.x, view.controls.y, view.controls.w, 10);
+    const auto controls = tabs
+        ? prompt(LanguageCode > 0 ? "cross" : "circle") + "  Items     " + prompt("l1") + " / " + prompt("r1") + "  Category"
+        : prompt("l1") + " / " + prompt("r1") + "  Category     " + prompt("l2") + " / " + prompt("r2") + "  Page";
+    PlanText(controls, view.controls.x, view.controls.y, view.controls.w, 10);
     auto back = Inset(view.back, 1, 2);
     Wood(back, false);
     PlanText("Back  " + prompt(LanguageCode > 0 ? "circle" : "cross"),
@@ -11702,7 +11866,9 @@ bool PointerOrigin(const CMenuItemInfo &menu, float &x, float &y) {
     }
     if (menu.mode != MENU_ASK_MODE_NONE || menu.key_arg_no != ITEM_MENU_PANEL_BAG || !UseList(menu)) return false;
     EnsureList();
-    const auto row = ListView(menu).ItemRow(browser.selected - browser.top);
+    const auto view = ListView(menu);
+    const auto row = browser.tabs_focused ? view.CategoryButton(static_cast<int>(browser.category))
+                                          : view.ItemRow(browser.selected - browser.top);
     x = row.x + row.w * 0.5f;
     y = row.y + row.h * 0.5f;
     return true;
@@ -11713,6 +11879,7 @@ bool Mouse(CMenuItemInfo &menu, float x, float y, int pressed, float wheel, int 
     const BrowserView view = ListView(menu);
     if (!view.panel.Contains(x, y)) return false;
     EnsureList();
+    if (pressed || wheel) browser.tabs_focused = false;
     if (wheel && menu.key_arg_no != ITEM_MENU_PANEL_BAG) {
         menu.key_arg_no = ITEM_MENU_PANEL_BAG;
         PublishSlot();
@@ -11725,13 +11892,33 @@ bool Mouse(CMenuItemInfo &menu, float x, float y, int pressed, float wheel, int 
         SetSort(static_cast<int>(browser.sort) + 1);
         PublishSlot();
         return true;
+    } else if (wheel != 0 && view.categories.Contains(x, y)) {
+        SetCategory(static_cast<int>(browser.category) + (wheel < 0 ? 1 : -1));
+        PublishSlot();
+        return true;
     } else if (wheel != 0 && view.entries.Contains(x, y)) {
-        Select(browser.selected - static_cast<int>(wheel));
+        // Scroll the view immediately, keeping the row under the pointer selected.
+        const int last_top = LastTop(int(browser.entries.size()));
+        browser.wheel_rows -= std::clamp(wheel, -1000.0f, 1000.0f) * 3;
+        const int delta = static_cast<int>(browser.wheel_rows);
+        browser.wheel_rows -= delta;
+        browser.top = std::clamp(browser.top + delta * columns, 0, last_top);
+        for (int i = 0; i < page_size; ++i) {
+            auto cell = view.ItemRow(i);
+            ++cell.h;
+            if (cell.Contains(x, y)) {
+                Select(browser.top + i);
+                break;
+            }
+        }
+        PublishSlot();
+        return true;
     } else if (clicked) {
-        for (int i = 0; i < category_count; ++i) {
+        for (int i = browser.first_tab; i < std::min(category_count, browser.first_tab + visible_tabs); ++i) {
             if (view.CategoryButton(i).Contains(x, y)) {
                 menu.key_arg_no = ITEM_MENU_PANEL_BAG;
-                SetCategory(i);
+                if (i == static_cast<int>(browser.category)) CycleGroup();
+                else SetCategory(i);
                 PublishSlot();
                 return true;
             }
@@ -11741,6 +11928,7 @@ bool Mouse(CMenuItemInfo &menu, float x, float y, int pressed, float wheel, int 
 }
 
 void FocusPlace(int place) {
+    browser.tabs_focused = false;
     EnsureList();
     auto it = std::ranges::find(browser.entries, place, &Entry::place);
     if (it == browser.entries.end()) return;
@@ -11752,7 +11940,7 @@ menumouse::Target HitRow(CMenuItemInfo &menu, float x, float y) {
     if (!UseList(menu)) return {};
     const auto view = ListView(menu);
     EnsureList();
-    for (int i = 0; i < visible_rows && browser.top + i < static_cast<int>(browser.entries.size()); ++i) {
+    for (int i = 0; i < page_size && browser.top + i < static_cast<int>(browser.entries.size()); ++i) {
         if (view.ItemRow(i).Contains(x, y)) return {ITEM_MENU_PANEL_BAG, browser.entries[browser.top + i].place};
     }
     return {};
@@ -11765,10 +11953,10 @@ bool RowPosition(int *pos, int place, bool center) {
     const auto view = ListView(menu);
     const auto it = std::ranges::find(browser.entries, place, &Entry::place);
     const int line = int(it - browser.entries.begin()) - browser.top;
-    const bool visible = it != browser.entries.end() && line >= 0 && line < visible_rows;
-    const auto row = visible ? view.ItemRow(line) : view.summary;
-    pos[0] = row.x + (center ? 10 : 2);
-    pos[1] = row.y + (center ? row.h / 2 : 1);
+    const bool visible = it != browser.entries.end() && line >= 0 && line < page_size;
+    const auto icon = visible ? view.ItemIconBox(line) : view.summary;
+    pos[0] = icon.x + (center ? icon.w/2 : 0);
+    pos[1] = icon.y + (center ? icon.h/2 : 0);
     return visible;
 }
 
@@ -11889,7 +12077,15 @@ void Navigate(CMenuItemInfo &menu, int directions) {
     };
     switch (panel) {
         case ITEM_MENU_PANEL_BAG:
-            if (dx && !towardBag) {
+            EnsureList();
+            if (dx && browser.selected + dx >= 0 && browser.selected + dx < int(browser.entries.size()) &&
+                RowStart(browser.selected) == RowStart(browser.selected + dx)) {
+                Select(browser.selected + dx);
+                PublishSlot();
+            } else if (towardBag) {
+                CycleGroup();
+                PublishSlot();
+            } else if (dx) {
                 const auto next = EquipmentTarget(menu);
                 if (next) focus(next.panel, next.cursor);
             }
@@ -12180,13 +12376,13 @@ void idea_book::Draw(State state, int missing) {
     inventory_browser::BagFrame({112, 144, 288, 150});
     PlanText("Fill Idea Book?", 124, 162, 264, 16, true, 128, true);
     if (state == State::NoSpace) {
-        PlanText("No room. No ideas added.", 124, 202, 264, 12, false, 128, true);
+        PlanText("No room. Nothing changed.", 124, 202, 264, 12, false, 128, true);
         button(cancel, "Back", true);
         return;
     }
-    PlanText(std::format("Learn {} missing {}?", missing, missing == 1 ? "idea" : "ideas"),
+    PlanText(missing > 0 ? "Fill book and credit all photos?" : "Book full. Credit all photos?",
              124, 194, 264, 13, false, 128, true);
-    PlanText("Includes scoops. No photos or rewards.", 124, 215, 264, 11, false, 128, true);
+    PlanText("Includes scoops. Claim at Donny's.", 124, 215, 264, 11, false, 128, true);
     button(accept, "Fill", state == State::Fill);
     button(cancel, "Cancel", state == State::Cancel);
 }

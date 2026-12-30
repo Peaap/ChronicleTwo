@@ -323,7 +323,7 @@ extern CEffectScriptMan *FxScriptMan;
  * Collision shape of the pot that the player carries, or NULL for none.
  *
  */
-extern CColPrim *BTsuboCol;
+extern AttackBinding BTsuboCol;
 
 /**
  *

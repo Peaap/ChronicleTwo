@@ -5,6 +5,7 @@
 #include "savedata.hpp"
 #include "gamedata.hpp"
 #include "platform/datapacks.hpp"
+#include "platform/asset_catalog.hpp"
 #include "campaign_save.hpp"
 #include "object/dun/spheda_attempt.hpp"
 #include "platform/gameplay_balance.hpp"
@@ -49,6 +50,8 @@
 #include "luau_bindings.hpp"
 #include "luau_bytecode.hpp"
 #include "luau_runtime.hpp"
+#include "object/dun/monster_ai.hpp"
+#include "platform/script_gameplay.hpp"
 #include "nd_meswin.hpp"
 #include "platform/config.hpp"
 #include "platform/event_clock.hpp"
@@ -1093,7 +1096,10 @@ void RegisterNamespaces(lua_State *lua) {
                     if (op == "capacity") {
                         result = party::CanDispatch(*user) ? "open" : "full";
                     } else if (op == "model") {
-                        result = datapacks::Asset("chara/expedition.gltf") ? "chara/expedition.gltf" : "chara/p00_07a.gltf";
+                        if (auto path = dc2::assets::Resolve(dc2::assets::Coordinator, "npc"))
+                            result = *path;
+                        else
+                            result = datapacks::Asset("chara/expedition.gltf") ? "chara/expedition.gltf" : "chara/p00_07a.gltf";
                     } else if (op == "greeting") {
                         result = std::to_string(party::CoordinatorState(*user).Next());
                     } else if (op == "heard") {
@@ -1260,7 +1266,55 @@ int VmHostUsedItem(lua_State *lua) {
  *
  */
 void RegisterVmHost(lua_State *lua) {
-    lua_createtable(lua, 0, 6);
+    lua_createtable(lua, 0, 20);
+    lua_pushcfunction(lua, [](lua_State *vm) {
+        const auto swing = (dc2::script::gameplay::Swing{luaL_checknumber(vm, 1), luaL_checknumber(vm, 2),
+            luaL_checknumber(vm, 3), luaL_checknumber(vm, 4), native60::StepFraction()});
+        if (lua_gettop(vm) == 4) {
+            lua_pushboolean(vm, swing.CanChain());
+        } else {
+            const auto impulse = swing.Impulse(luaL_checknumber(vm, 5));
+            if (!impulse) return 0;
+            lua_pushnumber(vm, *impulse);
+        }
+        return 1;
+    }, "swing_window");
+    lua_setfield(lua, -2, "swing_window");
+    lua_pushcfunction(lua, [](lua_State *vm) {
+        using namespace dc2::script::gameplay;
+        const auto status = CheckDelivery(luaL_checkinteger(vm, 1), luaL_checkinteger(vm, 2));
+        lua_pushstring(vm, status == Delivery::Cancelled ? "cancel" : status == Delivery::Accepted ? "accept" : "wrong");
+        return 1;
+    }, "delivery");
+    lua_setfield(lua, -2, "delivery");
+    lua_pushcfunction(lua, [](lua_State *vm) {
+        const auto point = dc2::script::gameplay::Behind(float(luaL_checknumber(vm, 1)),
+            float(luaL_checknumber(vm, 2)), float(luaL_checknumber(vm, 3)));
+        lua_pushnumber(vm, point.x);
+        lua_pushnumber(vm, point.z);
+        return 2;
+    }, "camera_behind");
+    lua_setfield(lua, -2, "camera_behind");
+    lua_pushcfunction(lua, [](lua_State *vm) {
+        lua_pushboolean(vm, dc2::ai::Chase(float(luaL_checknumber(vm, 1)), float(luaL_checknumber(vm, 2)),
+                                           float(luaL_checknumber(vm, 3))));
+        return 1;
+    }, "monster_chase");
+    lua_setfield(lua, -2, "monster_chase");
+    lua_pushcfunction(lua, [](lua_State *vm) {
+        const auto intent = dc2::ai::ArmorIntent(luaL_checkinteger(vm, 1), float(luaL_checknumber(vm, 2)));
+        lua_pushstring(vm, intent == dc2::ai::Intent::Enraged ? "enraged" :
+                           intent == dc2::ai::Intent::Engage ? "engage" :
+                           intent == dc2::ai::Intent::Roam ? "roam" : "hold");
+        return 1;
+    }, "armor_intent");
+    lua_setfield(lua, -2, "armor_intent");
+    lua_pushcfunction(lua, [](lua_State *vm) {
+        lua_pushinteger(vm, int(dc2::ai::CheckFlight(float(luaL_checknumber(vm, 1)), float(luaL_checknumber(vm, 2)),
+                                                     float(luaL_checknumber(vm, 3)), float(luaL_checknumber(vm, 4)))));
+        return 1;
+    }, "flight_clearance");
+    lua_setfield(lua, -2, "flight_clearance");
     lua_pushcfunction(lua, VmHostSkipping, "skipping");
     lua_setfield(lua, -2, "skipping");
     lua_pushcfunction(lua, VmHostSkipEnd, "skip_end");
@@ -1296,11 +1350,11 @@ void RegisterVmHost(lua_State *lua) {
     lua_setfield(lua, -2, "instant_spells");
     lua_pushcfunction(lua, [](lua_State *vm) {
         const int window = luaL_checkinteger(vm, 1);
-        if (!ConfigGet().dialogue_auto_advance || window < 0) {
+        if (window < 0 || !ConfigGet().dialogue_auto_advance) {
             return 0;
         }
         auto *message = GetEventMessage(window);
-        if (message == nullptr || message->select >= 0) {
+        if (message == nullptr) {
             return 0;
         }
         const int state = message->State();
@@ -1309,8 +1363,10 @@ void RegisterVmHost(lua_State *lua) {
         }
         const int characters = std::max(0, message->reveal_num - message->page_top);
         const bool finished_voice = lua_toboolean(vm, 2) != 0 && state == CLSMES_SHOWN;
-        const float seconds = finished_voice ? 0.35f : std::clamp(0.75f + characters * 0.045f, 1.5f, 7.0f);
-        lua_pushnumber(vm, seconds / native60::AuthoredStepSeconds());
+        const auto seconds = dc2::script::gameplay::DialogueSeconds(ConfigGet().dialogue_auto_advance,
+            message->select >= 0, characters, finished_voice);
+        if (!seconds) return 0;
+        lua_pushnumber(vm, *seconds / native60::AuthoredStepSeconds());
         return 1;
     }, "dialogue_auto_delay");
     lua_setfield(lua, -2, "dialogue_auto_delay");

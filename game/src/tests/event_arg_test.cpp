@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstring>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <limits>
@@ -55,7 +56,11 @@ protected:
         std::filesystem::remove_all(root, ec);
         std::filesystem::create_directories(root, ec);
         ASSERT_FALSE(ec);
-        std::filesystem::copy(std::filesystem::path(CT_TEST_LUAU_DIR) / "event_arg", root / "event_arg",
+        // WSL cross-builds embed a Linux source path. Match the runtime test fixture override.
+        const char *src = std::getenv("DC2_GAME_SRC");
+        const auto fixtures = src && *src ? std::filesystem::path(src) / "tests" / "luau"
+                                          : std::filesystem::path(CT_TEST_LUAU_DIR);
+        std::filesystem::copy(fixtures / "event_arg", root / "event_arg",
                               std::filesystem::copy_options::recursive, ec);
         ASSERT_FALSE(ec);
         luau_runtime::SetScriptsRoot(root);

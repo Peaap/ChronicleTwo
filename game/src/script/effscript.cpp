@@ -20,6 +20,7 @@
 #include "dataread.hpp"
 #include "dng_main.hpp"
 #include "effscript.hpp"
+#include "object/dun/combat.hpp"
 #include "event_func.hpp"
 #include "gfx/gfx.hpp"
 #include "log/game_output.hpp"
@@ -1168,9 +1169,22 @@ EFF_SPT_BASE_DEF *GetEffSptBaseDefPtr(int index) {
  * Draws visible effect sprites with their color, lighting, and alpha settings.
  *
  */
+static std::array<float, 3> EffectLighting() {
+    sceVu0FMATRIX direction, light;
+    sceVu0FVECTOR ambient;
+    mgGetLight(direction, light);
+    mgGetAmbient(ambient);
+    std::array<float, 3> result{};
+    for (int channel = 0; channel < 3; ++channel)
+        result[channel] = static_cast<float>(0.3 * light[0][channel] + ambient[channel]);
+    return result;
+}
+
 static void DrawEffSptSprite(_EFF_SCRIPT *script, mgCTexture *texture, sceVu0FVECTOR offset, mgC3DSprite *renderer, CMapLightingInfo *lighting) {
     _ES_SPRITE *sprites = script->sprite;
     int         count = script->sprite_num;
+    if (!sprites || count <= 0) return;
+    const auto lighting_rgb = script->light_flag ? EffectLighting() : std::array<float, 3>{};
     int         alpha = sprites->alpha;
     mgCDrawEnv  environment(*mgGetpDrawEnv(0));
     sceGsTest  *test = &environment.test;
@@ -1235,15 +1249,7 @@ static void DrawEffSptSprite(_EFF_SCRIPT *script, mgCTexture *texture, sceVu0FVE
                 }
             }
 
-            if (script->light_flag) {
-                sceVu0FMATRIX light_direction, light_color;
-                sceVu0FVECTOR ambient;
-                mgGetLight(light_direction, light_color);
-                mgGetAmbient(ambient);
-                color[0] = 0.3 * light_color[0][0] + ambient[0];
-                color[1] = light_color[0][1] * 0.3 + ambient[1];
-                color[2] = light_color[0][2] * 0.3 + ambient[2];
-            }
+            if (script->light_flag) std::copy_n(lighting_rgb.data(), 3, color);
 
             size[0] = sprite->put_size[0] * sprite->scale[0];
             size[1] = sprite->put_size[1] * sprite->scale[1];
@@ -4742,18 +4748,8 @@ int _COLPRIM_CREATE(dc2::script::RunArguments args) {
     }
     char *damage_name = dc2::script::RunCString(args++);
     int   owner = args.Remaining() > 0 ? dc2::script::RunInteger(args) : now_script->user_id;
-    if (now_script->colprim != nullptr) {
-        now_script->colprim->Delete(now_script->user_id);
-    }
-    CColPrim *colprim = ColPrimMan.GetPrim();
-    now_script->colprim = colprim;
-
-    if (colprim == nullptr) {
-        return 0;
-    }
-
-    now_script->colprim->SetDamage(damage_name, owner);
-    return 1;
+    dc2::combat::Release(now_script->colprim, now_script->user_id);
+    return dc2::combat::Begin(now_script->colprim, damage_name, owner) != nullptr;
 }
 
 /**
@@ -5472,9 +5468,7 @@ void CEffectScriptMan::UnlinkEffectScript(_EFF_SCRIPT *script) {
         slot[script->user_id][script->slot] = nullptr;
     }
 
-    if (script->colprim != nullptr) {
-        script->colprim->Delete(script->user_id);
-    }
+    dc2::combat::Release(script->colprim, script->user_id);
 
     DeleteSprite(script->sprite);
 
@@ -6247,7 +6241,10 @@ std::array<float, 3> RayGiSpellTint(const _EFF_SCRIPT &script) {
 void PortDrawEffectSprites(_EFF_SCRIPT *script, mgCTexture *texture, float *offset, mgC3DSprite *renderer) {
     _ES_SPRITE *sprites = script->sprite;
     const int   count = script->sprite_num;
+    if (!sprites || count <= 0) return;
+    const auto lighting_rgb = script->light_flag ? EffectLighting() : std::array<float, 3>{};
     int         alpha = sprites->alpha;
+    if (datapacks::Tracing()) datapacks::Trace(script->light_flag ? "effects.lit_batches" : "effects.unlit_batches");
     const auto light_tint = gfx::RayGiLightsEnabled() ? RayGiSpellTint(*script) : std::array<float, 3>{};
     const bool capture_light = light_tint[0] > 0.0f;
     float light_importance = 0.0f;
@@ -6309,16 +6306,7 @@ void PortDrawEffectSprites(_EFF_SCRIPT *script, mgCTexture *texture, float *offs
             }
         }
 
-        if (script->light_flag) {
-            sceVu0FMATRIX light_direction;
-            sceVu0FMATRIX light_color;
-            sceVu0FVECTOR ambient;
-            mgGetLight(light_direction, light_color);
-            mgGetAmbient(ambient);
-            color[0] = 0.3 * light_color[0][0] + ambient[0];
-            color[1] = light_color[0][1] * 0.3 + ambient[1];
-            color[2] = light_color[0][2] * 0.3 + ambient[2];
-        }
+        if (script->light_flag) std::copy_n(lighting_rgb.data(), 3, color);
 
         size[0] = sprite->put_size[0] * sprite->scale[0];
         size[1] = sprite->put_size[1] * sprite->scale[1];

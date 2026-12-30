@@ -16,6 +16,8 @@
 
 #include "actscript.hpp"
 #include "character.hpp"
+#include "character_motion.hpp"
+#include "player_pose.hpp"
 #include "character_metadata_bridge.hpp"
 #include "platform/first_floor_trial.hpp"
 #include "colprim.hpp"
@@ -563,6 +565,7 @@ int CCharacter2::Draw() {
         CObjectFrame::frame->GetWorldPosition0(world_position);
     }
 
+    dc2::pose::DrawPose display(*this);
     SetDeformMesh();
     count = 0;
 
@@ -659,6 +662,7 @@ int CCharacter2::DrawDirect() {
         CObjectFrame::frame->GetWorldPosition0(world_pos);
     }
 
+    dc2::pose::DrawPose display(*this);
     lod_no = 0;
 
     for (j = 0; j < lod_num - 1; j++) {
@@ -1309,6 +1313,7 @@ void CCharacter2::ResetFloor() {
 }
 
 void CCharacter2::NormalDrive() {
+    if (event_motion || seq_mode || (next_flags & CHARA_MOTION_PAUSE)) dc2::pose::Forget(CObjectFrame::frame);
     float frame_step = {};
     const float frame_fraction = PortFirstFloorHalfStep ? 0.5f : native60::StepFraction();
     const float motion_speed = PAL_TIMING(1.2f, 1.0f) * frame_fraction;
@@ -1320,6 +1325,14 @@ void CCharacter2::NormalDrive() {
     if (!paired || next_key != now_key || next_flags != now_flags) event_midpoint = false;
 
     if (next_key != now_key && next_key != nullptr) {
+        const bool freeMovement = now_key && posed_key == now_key && !event_motion && !seq_mode &&
+                                  now_flags == 0 && next_flags == 0 && now_set == next_set &&
+                                  dc2::pose::Live(CObjectFrame::frame);
+        const auto *outgoing = freeMovement ? character_motion::At(motion[now_set], now_key->start_frame) : nullptr;
+        const auto *incoming = outgoing ? character_motion::At(motion[next_set], next_key->start_frame) : nullptr;
+        const bool stride = incoming && dc2::pose::Gait(outgoing->name) && dc2::pose::Gait(incoming->name);
+        const float phase = stride ? dc2::pose::Ratio(frame, now_key->start_frame, now_key->end_frame) : 0.f;
+        const float gaitStep = step;
         posed_key = now_key;
         prev_flags = now_flags;
         prev_set = now_set;
@@ -1336,6 +1349,12 @@ void CCharacter2::NormalDrive() {
             frame = now_key->start_frame;
         }
 
+        if (stride) {
+            // Continue the same footfall across a walk/run threshold.
+            posed_key = now_key;
+            frame = now_key->start_frame + phase * (now_key->end_frame - now_key->start_frame);
+            step = gaitStep;
+        }
         ExecEntryEffect(now_key);
     } else if (now_flags != next_flags && next_key != nullptr) {
         now_flags = next_flags;
@@ -1351,6 +1370,7 @@ void CCharacter2::NormalDrive() {
         return;
     }
 
+    const float beforeAdvance = frame;
     if (posed_key == now_key) {
         frame_step = step * motion_speed;
 
@@ -1394,9 +1414,9 @@ void CCharacter2::NormalDrive() {
     }
 
     if (posed_key == now_key) {
-        frame_ratio = now_key->end_frame - now_key->start_frame;
-        frame_ratio = (frame - now_key->start_frame) / frame_ratio;
+        frame_ratio = dc2::pose::Ratio(frame, now_key->start_frame, now_key->end_frame);
         SetMotionTime(CObjectFrame::frame, &motion[now_set], frame, nullptr);
+        if (frame_step > 0) dc2::pose::Contacts(*this, beforeAdvance);
         return;
     }
 
@@ -1409,7 +1429,12 @@ void CCharacter2::NormalDrive() {
 
     frame_ratio = 0.0f;
     motion_status = CHARA_MOTION_STATUS_BLEND;
-    ChangeMotion(CObjectFrame::frame, &motion[now_set], static_cast<int>(0.9f + frame), now_key->start_frame, std::min(blend, 1.0f), nullptr);
+    if (CObjectFrame::frame) {
+        // Keep fractional source time. Sequence completion still uses the
+        // authored linear clock, independent of the visual easing curve.
+        const float weight = event_motion || seq_mode ? std::clamp(blend, 0.f, 1.f) : dc2::pose::Smooth(blend);
+        character_motion::Blend(*CObjectFrame::frame, motion[now_set], frame, now_key->start_frame, weight, nullptr);
+    }
     if (paired) {
         if (!event_midpoint) event_step_start = blend;
         event_midpoint = !event_midpoint;

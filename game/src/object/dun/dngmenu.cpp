@@ -3718,6 +3718,7 @@ void CMenuTreeMap::DrawMapCore() {
 #include <vector>
 
 #include "floor_monsters.hpp"
+#include "desktop_ui.hpp"
 #include "mainloop.hpp"
 #include "memcard.hpp"
 #include "menudraw.hpp"
@@ -4338,4 +4339,7 @@ int CMenuTreeMap::Step() {
 void CMenuTreeMap::Draw() {
     DrawMapCore();
     floor_monsters::Draw(*this);
+    if (mode == MENU_ASK_MODE_NONE && key_arg_no == DNG_TREE_MAP_SCREEN_MAP && !draw_hidden &&
+        !dngfloor_infoview && MenuCommonInfo && MenuCommonInfo->key_enable)
+        desktop_ui::FloorSelectionDrawn();
 }

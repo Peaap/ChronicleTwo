@@ -1,6 +1,7 @@
 #pragma once
 
 #include "common.h"
+#include "object/world/entity_handle.hpp"
 
 #include <span>
 #include <string_view>
@@ -613,13 +614,19 @@ public:
     s32          unk_A90{};
     CCharacter2 *model{};     /**< Box model. */
     CColFrame   *col_frame{}; /**< Collision model of a box ("tbox_a.mds"). */
-    s32          near_box{};  /**< Box that the player last stood at, or -1 for none. */
+    dc2::world::EntityHandle identities[TREASURE_BOX_MAX]{};
+    dc2::world::EntityHandle interaction{};
+    s32          near_box{-1};  /**< Box that the player last stood at, or -1 for none. */
 
+    void RebindBoxes();
+    CTreasureBox *Resolve(dc2::world::EntityHandle id);
     void Initialize() {
         for (int i = 0; i < TREASURE_BOX_MAX; i++) {
             box[i].Initialize();
+            identities[i] = {};
         }
 
+        interaction = {};
         unk_A90 = 0;
         model = nullptr;
         col_frame = nullptr;
@@ -729,7 +736,7 @@ public:
     int CheckEvent(float *pos, float dist);
 };
 
-STATIC_ASSERT(sizeof(CTreasureBoxManager) == 0xAA0);
+// Runtime interaction handles belong to the manager, never to serialized boxes.
 
 /**
  *

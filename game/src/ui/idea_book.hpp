@@ -12,6 +12,7 @@ constexpr dc2::ui::Rect action{36, 376, 185, 29};
 constexpr dc2::ui::Rect accept{136, 242, 112, 30};
 constexpr dc2::ui::Rect cancel{264, 242, 112, 30};
 void Draw(State state, int missing);
+bool FillAndCompleteScoops(std::span<const PIC_NAME_INFO> catalog);
 
 // Stage only the learnt IDs. Never grant photos, scoop rewards or invented items.
 inline int Fill(short (&known)[512], std::span<const PIC_NAME_INFO> catalog) {

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "common.h"
+#include "object/world/entity_handle.hpp"
 
 #include <libvu0.h>
 
@@ -498,6 +499,7 @@ public:
      * Issues a view tied to this initialized scene lifetime.
      */
     [[nodiscard]] dc2::scene::SceneView GetSceneView();
+    [[nodiscard]] dc2::world::Actors &Actors();
 
     /**
      * Issues a view for a live character assignment without changing the slot.

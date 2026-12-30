@@ -121,6 +121,8 @@ static void BindPosition(float *a, float *b, float length, float rate) {
 
     sceVu0SubVector(delta, a, b);
     distance = mgDistVector(delta);
+    // Coincident anchors have no stable separation axis this iteration.
+    if (!(distance > 1.e-6f)) return;
     excess = distance - length;
     sceVu0ScaleVector(pull_a, delta, (1.0f - rate) * excess / distance);
     sceVu0ScaleVector(pull_b, delta, rate * excess / distance);
@@ -241,8 +243,8 @@ void CDynamicAnime::Step() {
             for (i = 0; i < collision_num; i++) {
                 volume = collision[i];
 
-                if (volume != nullptr) {
-                    hit |= volume->CheckHit(now_vertex[j]);
+                if (volume != nullptr && volume->CheckHit(now_vertex[j])) {
+                    hit = true;
 
                     if (friction > volume->friction) {
                         friction = volume->friction;
@@ -1473,6 +1475,10 @@ int CDAColPipe::CheckHit(float *point) {
     float local[4];
     float saved = {};
 
+    if (axis < 0 || axis > 2) return false;
+    for (int i = 0; i < 3; ++i) {
+        if (!(radius[i] > 1.e-6f)) return false;
+    }
     point[3] = 1.0f;
     sceVu0ApplyMatrix(local, inverse_matrix, point);
     sceVu0SubVector(offset, local, center);
@@ -1494,6 +1500,8 @@ int CDAColPipe::CheckHit(float *point) {
         return false;
     }
 
+    // A vertex exactly on the axis has no radial direction.
+    if (sceVu0InnerProduct(offset, offset) < 1.e-12f) offset[(axis + 1) % 3] = 1.f;
     sceVu0Normalize(offset, offset);
     offset[0] *= radius[0];
     offset[1] *= radius[1];

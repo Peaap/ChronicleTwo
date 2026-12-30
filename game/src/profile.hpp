@@ -29,7 +29,10 @@ inline void RefreshEnabled() {
 }
 } // namespace ct::profile
 
-#define CT_PROFILE_ZONE(name) ZoneNamedN(ct_profile_zone, name, ::ct::profile::Enabled())
+// Offline replay profiling must also work in Tracy builds without a connected client.
+#define CT_PROFILE_ZONE(name) \
+    KZ_PROFILE_SITE_ZONE(ct_replay_zone, name); \
+    ZoneNamedN(ct_profile_zone, name, ::ct::profile::Enabled())
 #define CT_PROFILE_TEXT(text, size)                 \
     do {                                            \
         if (::ct::profile::Enabled()) {             \

@@ -17,6 +17,9 @@
 #include "mg_dataset.hpp"
 #include "mg_memory.hpp"
 #include "monster.hpp"
+#include "object/dun/monster_perception.hpp"
+#include "object/world/actors.hpp"
+#include "platform/native_60.hpp"
 #include "monster_memory.hpp"
 #include "platform/arena.hpp"
 #include "platform/config.hpp"
@@ -516,8 +519,10 @@ TEST_F(MonsterMapLink, MoveUnitPreservesBothSuccessfulRelationshipModesAndOrdina
     monster->move_speed = 1;
     ASSERT_TRUE(monster->map_link.BindPart(MapView(), "part"));
     manager->MoveUnit(monster.get(), nullptr, 0);
-    EXPECT_FLOAT_EQ(monster->position[0], 1);
-    EXPECT_FLOAT_EQ(part->position[0], 1);
+    // One simulation tick covers half an authored step at native 60 Hz.
+    const float distance = native60::Enabled() ? 0.5f : 1.0f;
+    EXPECT_FLOAT_EQ(monster->position[0], distance);
+    EXPECT_FLOAT_EQ(part->position[0], distance);
     EXPECT_FLOAT_EQ(part->rotation[1], 0.25f);
     part->SetPosition(10, 0, 0);
     part->SetRotation(0, 0, 0);
@@ -529,4 +534,240 @@ TEST_F(MonsterMapLink, MoveUnitPreservesBothSuccessfulRelationshipModesAndOrdina
     monster->move_speed = 0;
     manager->MoveUnit(monster.get(), nullptr, 0);
     EXPECT_FLOAT_EQ(monster->position[0], 12);
+}
+
+TEST(ActorRegistry, ReuseAndWorldResetInvalidateTargets) {
+    using namespace dc2::world;
+    auto scene = std::make_unique<CScene>();
+    scene->chara_num = 128;
+    auto player = std::make_shared<CActionChara>();
+    auto monster = std::make_shared<CActiveMonster>();
+    const int slot = DNG_CHARA_SLOT_MONSTER;
+    ASSERT_EQ(scene->AssignChara(0, dc2::scene::CharacterResource::FromOwned(player)), 0);
+    auto &actors = scene->Actors();
+    const auto self = actors.Capture(0);
+    ASSERT_TRUE(self);
+    EXPECT_FALSE(actors.Capture(-1));
+    EXPECT_FALSE(actors.Capture(128));
+    EntityHandle old;
+    for (int i = 0; i < 512; ++i) {
+        ASSERT_EQ(scene->AssignChara(slot, dc2::scene::CharacterResource::FromOwned(monster)), slot);
+        EXPECT_EQ(actors.Resolve(old), nullptr);
+        EXPECT_EQ(actors.Resolve(actors.Target(self)), nullptr);
+        const auto current = actors.Capture(slot);
+        ASSERT_TRUE(current);
+        EXPECT_NE(current, old);
+        actors.Target(self, current);
+        EXPECT_EQ(actors.Resolve(actors.Target(self)), monster.get());
+        actors.Suspend(current, true);
+        EXPECT_EQ(actors.State(current), ActorState::Suspended);
+        EXPECT_EQ(actors.Resolve(current), nullptr);
+        actors.Suspend(current, false);
+        EXPECT_EQ(actors.Resolve(current), monster.get());
+        old = current;
+    }
+    actors.Retire(old);
+    EXPECT_FALSE(actors.Capture(slot));
+    EXPECT_EQ(actors.Resolve(old), nullptr);
+    scene->Initialize();
+    ASSERT_EQ(scene->AssignChara(0, dc2::scene::CharacterResource::FromOwned(player)), 0);
+    EXPECT_NE(scene->Actors().Capture(0), self);
+    EXPECT_EQ(scene->Actors().Resolve(self), nullptr);
+}
+
+TEST(ActorRegistry, PublishOnceAtBoundaryAndSkipPoolStorage) {
+    using namespace dc2::events;
+    auto scene = std::make_unique<CScene>();
+    scene->chara_num = 128;
+    dc2::world::ActorChanges changes;
+    auto monster = std::make_shared<CActiveMonster>();
+    constexpr int slot = DNG_CHARA_SLOT_MONSTER;
+    auto bind = [&] {
+        EXPECT_EQ(scene->AssignChara(slot, dc2::scene::CharacterResource::FromOwned(monster)), slot);
+        scene->SetType(SCENE_DATA_CHARA, slot, SCENE_CHARA_TYPE_MONSTER);
+    };
+    std::vector<Event> events;
+    auto observe = [&](const Event &event) noexcept { events.push_back(event); };
+    Subscription sub(observe);
+    monster->state = ACTIVE_MONSTER_NONE;
+    bind();
+    changes.Sync(scene.get());
+    EXPECT_TRUE(events.empty());
+    monster->state = ACTIVE_MONSTER_LIVE;
+    bind();
+    changes.Sync(scene.get());
+    changes.Sync(scene.get());
+    bind();
+    changes.Sync(scene.get());
+    scene.reset();
+    changes.Sync(nullptr);
+    changes.Sync(nullptr);
+    ASSERT_EQ(events.size(), 4u);
+    for (int i : {0, 2}) {
+        EXPECT_EQ(events[i].kind, Kind::ActorSpawned);
+        EXPECT_EQ(events[i].slot, slot);
+        EXPECT_EQ(events[i+1].kind, Kind::ActorRetired);
+        EXPECT_EQ(events[i].generation, events[i+1].generation);
+    }
+    EXPECT_NE(events[0].generation, events[2].generation);
+}
+
+TEST(ActorRegistry, PopulationFlagsCoverEveryActiveSlot) {
+    CMonsterLocateInfo info{};
+    for (int i = 0; i < MONSTER_ACTIVE_MAX; ++i) {
+        info.SetPutFlag(i, true);
+        info.SetPutFlag(i, true);
+    }
+    info.SetPutFlag(-1, true);
+    info.SetPutFlag(MONSTER_ACTIVE_MAX, false);
+    EXPECT_EQ(info.Placed(), MONSTER_ACTIVE_MAX);
+    for (int i = 0; i < MONSTER_ACTIVE_MAX; i += 2) {
+        info.SetPutFlag(i, false);
+        info.SetPutFlag(i, false);
+    }
+    EXPECT_EQ(info.Placed(), MONSTER_ACTIVE_MAX / 2);
+    for (int i = 0; i < MONSTER_ACTIVE_MAX; ++i) EXPECT_EQ(info.occupied[i], i % 2 != 0);
+}
+
+TEST(ActorRegistry, ChestReuseAndRoomReturnRequireFreshSelection) {
+    CTreasureBoxManager boxes{};
+    boxes.Initialize();
+    float position[4]{0, 0, 0, 1};
+    boxes.PutTreasureBox(2, position, 0, 0, 1, 1, 0, 0);
+    ASSERT_EQ(boxes.CheckEvent(position, 10), 2);
+    auto old = boxes.interaction;
+    EXPECT_EQ(boxes.Resolve(old), &boxes.box[2]);
+    boxes.PutTreasureBox(2, position, 0, 0, 2, 1, 0, 0);
+    EXPECT_EQ(boxes.Resolve(old), nullptr);
+    EXPECT_EQ(boxes.near_box, -1);
+    EXPECT_EQ(boxes.Resolve(boxes.interaction), nullptr);
+    ASSERT_EQ(boxes.CheckEvent(position, 10), 2);
+    old = boxes.interaction;
+    boxes.RebindBoxes();
+    EXPECT_EQ(boxes.Resolve(old), nullptr);
+    EXPECT_EQ(boxes.Resolve({TREASURE_BOX_MAX, 1}), nullptr);
+    EXPECT_EQ(boxes.box[2].item[0], 2);
+}
+
+TEST(ActorRegistry, ReusedProjectileCannotBeDeletedByThePreviousEffect) {
+    struct ResetPool {
+        ~ResetPool() { ColPrimMan.Initialize(nullptr); }
+    } reset;
+    ColPrimMan.Initialize(nullptr);
+    auto *p = ColPrimMan.GetPrim();
+    ASSERT_NE(p, nullptr);
+    ASSERT_TRUE(p->SetDamage(Damage_Param_Table[0].name, 0));
+    AttackBinding first{};
+    first = p;
+    ASSERT_EQ(first.Get(), p);
+    p->Delete(-1);
+    auto *replacement = ColPrimMan.GetPrim();
+    ASSERT_EQ(replacement, p);
+    ASSERT_TRUE(replacement->SetDamage(Damage_Param_Table[0].name, 0));
+    EXPECT_TRUE(first.Expired());
+    if (first != nullptr) first->Delete(-1);
+    EXPECT_TRUE(replacement->active);
+    AttackBinding second{};
+    second = replacement;
+    ColPrimMan.Initialize(nullptr);
+    EXPECT_TRUE(second.Expired());
+}
+
+TEST(ActorRegistry, ReplacementDoesNotInheritTheNpcSchedule) {
+    auto scene = std::make_unique<CScene>();
+    scene->chara_num = 32;
+    auto &actors = scene->Actors();
+    auto model = std::make_shared<CCharacter2>();
+    const auto npc = actors.Spawn(8, dc2::scene::CharacterResource::FromOwned(model), "npc");
+    ASSERT_TRUE(actors.AttachVillager(npc, 14));
+    EXPECT_EQ(actors.Villager(8, 14), model.get());
+    EXPECT_EQ(actors.Villager(8, 15), nullptr);
+    EXPECT_FALSE(actors.Spawn(8, {}, "failed"));
+    EXPECT_EQ(actors.Villager(8, 14), model.get());
+    ASSERT_TRUE(actors.Spawn(8, dc2::scene::CharacterResource::FromOwned(model), "event"));
+    EXPECT_EQ(actors.Villager(8, 14), nullptr);
+    EXPECT_FALSE(actors.AttachVillager(npc, 14));
+}
+
+TEST(MonsterPerception, NavigationGatesButDoesNotReplaceDirectDistance) {
+    using monster_perception::TargetDistance;
+    EXPECT_EQ(TargetDistance(12.5f, 0.0f), 12.5f);
+    EXPECT_EQ(TargetDistance(12.5f, 400.0f), 12.5f);
+    EXPECT_EQ(TargetDistance(12.5f, -1.0f), 9999999.0f);
+}
+
+TEST(MonsterPerception, InitialPlacementAndAlwaysVisibleResetAlpha) {
+    auto monster = std::make_unique<CActiveMonster>();
+    monster->attrib = 0;
+    monster->clip_dist = 500;
+    monster->target_dist = 499;
+    monster->view_state = MONSTER_VIEW_INIT;
+    EXPECT_EQ(monster->CheckView(0), MONSTER_VIEW_IN);
+    EXPECT_EQ(monster->view_alpha, 1.0f);
+    monster->view_state = MONSTER_VIEW_INIT;
+    monster->target_dist = 500;
+    EXPECT_EQ(monster->CheckView(0), MONSTER_VIEW_OUT);
+    monster->view_alpha = 0.25f;
+    monster->attrib = MONSTER_ATTRIB_ALWAYS_VIEW;
+    EXPECT_EQ(monster->CheckView(0), MONSTER_VIEW_IN);
+    EXPECT_EQ(monster->view_alpha, 1.0f);
+}
+
+TEST(MonsterPerception, EntryExitAndPriorityBoundaries) {
+    using monster_perception::NextView;
+    EXPECT_EQ(NextView({MONSTER_VIEW_OUT, 500, 500, 0, 1, false}), MONSTER_VIEW_OUT);
+    EXPECT_EQ(NextView({MONSTER_VIEW_OUT, 499, 500, 0, 1, false}), MONSTER_VIEW_FADE_IN);
+    EXPECT_EQ(NextView({MONSTER_VIEW_IN, 530, 500, 0, 1, false}), MONSTER_VIEW_IN);
+    EXPECT_EQ(NextView({MONSTER_VIEW_IN, 531, 500, 0, 1, false}), MONSTER_VIEW_FADE_OUT);
+    EXPECT_EQ(NextView({MONSTER_VIEW_IN, 1, 500, 1, 1, false}), MONSTER_VIEW_FADE_OUT);
+    EXPECT_EQ(NextView({MONSTER_VIEW_OUT, 1, 500, -1, 99, false}), MONSTER_VIEW_OUT);
+    EXPECT_EQ(NextView({MONSTER_VIEW_OUT, 1, 500, -1, 100, false}), MONSTER_VIEW_FADE_IN);
+}
+
+TEST(MonsterPerception, MidFadeDoesNotRestartOrResetAlpha) {
+    auto monster = std::make_unique<CActiveMonster>();
+    monster->attrib = 0;
+    for (auto state : {MONSTER_VIEW_FADE_IN, MONSTER_VIEW_FADE_OUT}) {
+        monster->view_state = state;
+        monster->view_alpha = 0.4f;
+        EXPECT_EQ(monster->CheckView(0), state);
+        EXPECT_EQ(monster->view_alpha, 0.4f);
+    }
+}
+
+TEST(ActorRegistry, MonsterComponentsRespectCapacityReuseAndTeardown) {
+    using namespace dc2::world;
+    auto scene = std::make_unique<CScene>();
+    scene->chara_num = 128;
+    auto &actors = scene->Actors();
+    auto player = std::make_shared<CActionChara>();
+    auto hero = actors.Spawn(0, dc2::scene::CharacterResource::FromOwned(player), "hero");
+    ASSERT_TRUE(hero);
+    EXPECT_FALSE(actors.BindMonster(hero, {}));
+    EXPECT_FALSE(actors.BindMonster({128, 1}, {}));
+    auto monster = std::make_shared<CActiveMonster>();
+    const int slot = 127;
+    EntityHandle previous;
+    for (int i = 0; i < 256; ++i) {
+        const auto id = actors.Spawn(slot, dc2::scene::CharacterResource::FromOwned(monster), "guard");
+        ASSERT_TRUE(id);
+        EXPECT_FALSE(actors.Combat(previous));
+        EXPECT_FALSE(actors.Combat(id));
+        ASSERT_TRUE(actors.BindMonster(id, {"demo.guard", 40, 150, 600}));
+        ASSERT_NE(actors.Combat(id), nullptr);
+        EXPECT_EQ(actors.Combat(id)->Attack(0, true), 60);
+        EXPECT_EQ(actors.Combat(id)->Attack(1, false), 50);
+        actors.Suspend(id,true);
+        EXPECT_FALSE(actors.Combat(id));
+        actors.Suspend(id,false);
+        ASSERT_NE(actors.Combat(id), nullptr);
+        if (i % 2 == 0) {
+            actors.Retire(id);
+            EXPECT_FALSE(actors.Combat(id));
+            EXPECT_FALSE(actors.BindMonster(id, {}));
+        }
+        previous = id;
+    }
+    scene->Initialize();
+    EXPECT_FALSE(scene->Actors().Combat(previous));
 }

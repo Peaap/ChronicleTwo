@@ -1,4 +1,6 @@
 #include "platform/gameplay_events.hpp"
+#include "object/dun/chest_selection.hpp"
+#include "object/world/actors.hpp"
 #include "platform/gameplay_services.hpp"
 #include "object/dun/spheda_attempt.hpp"
 #include "dungeon_lab.hpp"
@@ -28,6 +30,7 @@
 #include "save_slots.hpp"
 #include <nlohmann/json.hpp>
 #include "automap.hpp"
+#include "navigation.hpp"
 #include "event_func.hpp"
 #include "effscript.hpp"
 #include "scene.hpp"
@@ -857,16 +860,11 @@ static std::vector<int> RouteDistances(int start, CMap *templates = nullptr) {
     distance[start] = 0;
     for (size_t i = 0; i < queue.size(); ++i) {
         int at = queue[i];
-        auto step = [&](int next, unsigned out, unsigned in) {
-            if (next < 0 || next >= int(cells.size()) || distance[next] >= 0 ||
-                (walls[at] & out) || (walls[next] & in)) return;
+        navigation::Neighbors(at, w, int(cells.size()), [&](int n) { return walls[n]; }, [&](int next) {
+            if (distance[next] >= 0) return;
             distance[next] = distance[at] + 1;
             queue.push_back(next);
-        };
-        if (at % w) step(at-1, AUTOMAP_WALL_NEG_X, AUTOMAP_WALL_POS_X);
-        if (at % w != w-1) step(at+1, AUTOMAP_WALL_POS_X, AUTOMAP_WALL_NEG_X);
-        step(at-w, AUTOMAP_WALL_NEG_Z, AUTOMAP_WALL_POS_Z);
-        step(at+w, AUTOMAP_WALL_POS_Z, AUTOMAP_WALL_NEG_Z);
+        });
     }
     return distance;
 }
@@ -1656,6 +1654,9 @@ static void BindArea(Area &area) {
     if (FxScriptMan) FxScriptMan->AllClearEffSpt();
     for (int i = 0; i < MONSTER_ACTIVE_MAX; ++i) {
         if (auto *m = ActiveMonster->GetActiveMonster(i)) {
+            ActiveMonster->locate.SetPutFlag(i, false);
+            auto &actors = DngMainScene->Actors();
+            actors.Retire(actors.Capture(DNG_CHARA_SLOT_MONSTER + i));
             m->state = ACTIVE_MONSTER_NONE;
             m->chara_kind = ACTION_KIND_NONE;
             m->Show(0, 1);
@@ -1671,10 +1672,10 @@ static void BindArea(Area &area) {
     }
     auto *slot = DngMainScene->GetSceneMap(DngMainScene->active_map);
     g.mini_map.SetMapInfo(slot->GetMapView(), g.GridStorage(), g.grid_w, g.grid_h, g.cell_w, g.cell_d);
-    TreasureBoxMan->near_box = -1;
     RandomCircle.hit = 0;
     if (area.initialized) {
         std::copy(area.boxes.begin(), area.boxes.end(), TreasureBoxMan->box);
+        TreasureBoxMan->RebindBoxes();
         std::copy(area.drops.begin(), area.drops.end(), PullItem);
         std::copy_n(area.circles, 3, RandomCircle.active);
         GeoStone.SetFlag(area.stone);
@@ -1696,6 +1697,7 @@ static void BindArea(Area &area) {
         BattleAreaScene->battle_clear = area.clear;
     } else {
         for (auto &box : TreasureBoxMan->box) box.Initialize();
+        TreasureBoxMan->RebindBoxes();
         PullItemMan.Clear();
         RandomCircle.Clear();
         GeoStone.SetFlag(0);
@@ -1941,7 +1943,7 @@ bool PartyReplay(int loop, INIT_LOOP_ARG &next) {
             for (int i = 0; i < TREASURE_BOX_MAX; ++i) {
                 const auto &box = TreasureBoxMan->box[i];
                 if (box.state != TREASURE_BOX_STATE_UNOPENED || !(box.flags & TREASURE_BOX_FLAG_MIMIC)) continue;
-                TreasureBoxMan->near_box = i;
+                dc2::dungeon::SelectChest(*TreasureBoxMan, i);
                 BattleAreaScene->script.event_no = DNG_EVENT_TREASURE_BOX;
                 EventScriptSetup(&BattleAreaScene->script);
                 std::fprintf(stderr, "party-loop opening mimic %d\n", i);
@@ -2073,7 +2075,7 @@ bool ReplayStep(INIT_LOOP_ARG &next) {
                 return;
             }
             TreasureBoxMan->PutTreasureBox(chest, position, rotation[1], 1, id, count, -1, 0);
-            TreasureBoxMan->near_box = chest;
+            dc2::dungeon::SelectChest(*TreasureBoxMan, chest);
             BattleAreaScene->script.event_no = DNG_EVENT_TREASURE_BOX;
             replay_timing::Ready();
             EventScriptSetup(&BattleAreaScene->script);

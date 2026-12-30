@@ -25,17 +25,75 @@
 #include "mglib.hpp"
 #include "options/rows.hpp"
 #include "platform/imagefile.hpp"
+#include "platform/game_loop_state.hpp"
 #include "platform/paths.hpp"
 #include "text/lettering.hpp"
 #include "object/world/upgrade_tracking.hpp"
+
+#define WIN32_LEAN_AND_MEAN
+#define RECT WindowsRect
+#include <windows.h>
+#undef RECT
 
 namespace desktop_ui {
 namespace {
 QuitDialog quit_dialog;
 SaveNotice save_notice;
 gfx::TextureHandle save_art = gfx::kNullTexture;
+gfx::TextureHandle update_art = gfx::kNullTexture;
+constexpr int update_size = 1254;
 bool quit_failed = false;
 bool restart_requested = false;
+
+// The packaged launcher owns this session and the signed update plan.
+// One 32-bit state (0 idle, 1 offered, 2 requested) and a 60-byte version.
+// No file reads, network calls or installer paths in the frame loop.
+class UpdateOffer {
+    struct Packet { LONG state; char version[60]; };
+    static_assert(sizeof(Packet) == 64);
+    Packet *packet = nullptr;
+public:
+    UpdateOffer() {
+        const char *name = std::getenv("DC2_UPDATE_SESSION");
+        if (!name || !std::string_view(name).starts_with("Local\\ChronicleTwo.Update.")) return;
+        HANDLE mapping = OpenFileMappingA(FILE_MAP_WRITE, FALSE, name);
+        if (!mapping) return;
+        packet = static_cast<Packet *>(MapViewOfFile(mapping, FILE_MAP_WRITE, 0, 0, sizeof(Packet)));
+        CloseHandle(mapping);
+    }
+    ~UpdateOffer() { if (packet) UnmapViewOfFile(packet); }
+    bool Available() const {
+        return packet && InterlockedCompareExchange(&packet->state, 1, 1) == 1;
+    }
+    std::string Version() const {
+        if (!Available()) return {};
+        std::string value(packet->version, strnlen(packet->version, sizeof(packet->version)));
+        if (value.find_first_not_of("0123456789.-abcdefghijklmnopqrstuvwxyz") != std::string::npos) return {};
+        return value;
+    }
+    bool Request() {
+        return packet && InterlockedCompareExchange(&packet->state, 2, 1) == 1;
+    }
+    void Undo() { InterlockedCompareExchange(&packet->state, 1, 2); }
+};
+
+UpdateOffer &Offer() {
+    static UpdateOffer offer;
+    return offer;
+}
+
+bool updating = false;
+bool floor_selection_drawn = false;
+
+bool CanOfferRestart() {
+    const auto loop = GetNowLoopNo();
+    return (loop == LOOP_TITLE || loop == LOOP_EDIT) && Offer().Available();
+}
+
+MenuMouseRect UpdateButton() {
+    if (GetNowLoopNo() == LOOP_TITLE) return {.x = 12, .y = 10, .w = 228, .h = 52};
+    return {.x = 266, .y = 384, .w = 228, .h = 52};
+}
 
 struct UpgradeRegion {
     std::string name;
@@ -87,6 +145,54 @@ void UpgradeText(std::string text, int x, int y, int width, int size = 13, bool 
     font.DrawDirect(text.data(), x, y);
 }
 
+// The trim and paper come from the same original plate as the autosave notice.
+void NotificationQuad(gfx::TextureHandle texture, float x, float y, float width, float height,
+                      float u0, float v0, float u1, float v1) {
+    gfx::Vertex2D v[4]{};
+    for (int i = 0; i < 4; ++i) {
+        v[i].x = x + ((i & 1) ? width : 0);
+        v[i].y = y + ((i & 2) ? height : 0);
+        v[i].u = (i & 1) ? u1 : u0;
+        v[i].v = (i & 2) ? v1 : v0;
+        std::fill_n(v[i].color, 4, 128);
+    }
+    gfx::Draw2D(gfx::Primitive::TriangleStrip, v, {.texture = texture}, {.blend = true});
+}
+
+void DrawUpdatePlate(float x, float y, const std::string &hint) {
+    const auto box = UpdateButton();
+    if (save_art != gfx::kNullTexture) {
+        NotificationQuad(save_art, x, y, 17, box.h, 274, 156, 410, 562);
+        NotificationQuad(save_art, x+17, y, box.w-32, box.h, 877, 156, 927, 562);
+        NotificationQuad(save_art, x+box.w-15, y, 15, box.h, 1780, 156, 1898, 562);
+    } else {
+        DrawMenuFillBox(x, y, box.w, box.h, 116, 38, 29, 17);
+    }
+    const bool art = update_art != gfx::kNullTexture;
+    if (art) NotificationQuad(update_art, x+9, y+2, 50, 50, 0, 0, update_size, update_size);
+    const float left = x + (art ? 62 : 13);
+    const float width = x + box.w - 13 - left;
+    static constexpr dc2::text::LetteringStyle style{
+        .typeface = dc2::font::Typeface::Message, .rim = 0.25f, .shadow_x = 0.8f, .shadow_y = 1.0f,
+        .shadow_floor = 0.85f, .fill = 250, .dark = {20, 14, 10}};
+    mgCDrawPrim ink;
+    ink.Initialize(nullptr, nullptr);
+    ink.AlphaBlendEnable(true);
+    ink.DepthTestEnable(false);
+    ink.ZMask(MG_Z_MASK_MASKED);
+    const auto line = [&](const std::string &text, float baseline, float size, bool gold) {
+        ink.Begin(MG_PRIM_SPRITE);
+        ink.Color(128, gold ? 108 : 120, gold ? 64 : 101, 128);
+        const float advance = dc2::text::LetteringAdvance(style.typeface, text);
+        const float em = advance > 0 ? std::min(size, width / advance) : size;
+        const bool drawn = dc2::text::DrawLettering(ink, style, text, left, y+baseline, em, size, 1, 1);
+        ink.End();
+        if (!drawn) UpgradeText(text, int(left), int(y+baseline-size), int(width), 11, gold);
+    };
+    line("Update available  v" + Offer().Version(), 22, 14, true);
+    line(hint, 38, 13, false);
+}
+
 MenuMouseRect UpgradeRow(int row) {
     return {.x = 55, .y = 143.0f + row * 29, .w = 402, .h = 26};
 }
@@ -113,6 +219,7 @@ bool RestartRequested() { return restart_requested; }
 bool CanQuit() { return !options::kAppPage; }
 
 void OpenQuit() {
+    updating = false;
     quit_failed = false;
     quit_dialog.Step(CanQuit(), false, true, false, false);
 }
@@ -124,6 +231,13 @@ bool RunQuit(bool enabled) {
     const auto down = GamePad__2.GetPadDown();
     const int confirm = LanguageCode > 0 ? PAD_CROSS : PAD_CIRCLE;
     const int cancel = LanguageCode > 0 ? PAD_CIRCLE : PAD_CROSS;
+    const int shortcut = GetNowLoopNo() == LOOP_TITLE ? PAD_SQUARE : PAD_SELECT;
+    const bool request = enabled && !quit_dialog.open && !quit_dialog.draining && CanOfferRestart() &&
+                         ((down & shortcut) || (left && UpdateButton().Contains(mouse.x, mouse.y)));
+    if (request) {
+        updating = true;
+        quit_failed = false;
+    }
     int choice = -1;
     if (quit_dialog.open && left) {
         if (Choice(false).Contains(mouse.x, mouse.y)) {
@@ -133,31 +247,43 @@ bool RunQuit(bool enabled) {
         }
     }
     const auto result = quit_dialog.Step(enabled, GamePad__2.GetPadOn() == 0 && mouse.held == 0,
-                                         false, (down & confirm) != 0, (down & cancel) != 0 || (mouse.clicked & 2) != 0,
+                                         request, (down & confirm) != 0, (down & cancel) != 0 || (mouse.clicked & 2) != 0,
                                          (down & PAD_RIGHT) != 0 ? 1 : (down & PAD_LEFT) != 0 ? -1 : 0, choice);
+    if (!quit_dialog.open) updating = false;
     if (result == QuitResult::Quit) {
+        if (updating && (!CanOfferRestart() || !Offer().Request())) {
+            quit_failed = true;
+            return true;
+        }
         SDL_Event event{};
         event.type = SDL_EVENT_QUIT;
         // The same path as closing the window: Present's pump runs registered shutdown handlers.
         quit_failed = !SDL_PushEvent(&event);
+        if (updating && quit_failed) Offer().Undo();
     }
     return result != QuitResult::Pass;
 }
 
 void DrawQuit() {
-    if (!quit_dialog.visible || !quit_dialog.open) {
+    if (!quit_dialog.visible || upgrades_open) return;
+    if (!quit_dialog.open) {
+        if (!CanOfferRestart()) return;
+        const auto box = UpdateButton();
+        const auto key = options::ButtonName(GetNowLoopNo() == LOOP_TITLE ? "square" : "select", ConfigGet());
+        DrawUpdatePlate(box.x, box.y, key + "   Update and restart");
         return;
     }
     const int cx = mgScreenWidth / 2;
     const int cy = mgScreenHeight / 2;
     DrawMenuFillBox(static_cast<float>(cx - 218), static_cast<float>(cy - 58), 436, 124, 124, 38, 29, 17);
-    Text("Quit to desktop?", cx - 104, cy - 46, 18, true);
+    if (updating) UpgradeText("Install v" + Offer().Version() + " and restart?", cx - 206, cy - 46, 412, 17, true);
+    else Text("Quit to desktop?", cx - 104, cy - 46, 18, true);
     Text(quit_failed ? "Could not close. Please try again." : "Progress since your last save will be lost.", cx - 206, cy - 12, 12);
     for (int i = 0; i < 2; ++i) {
         const bool selected = quit_dialog.quit_selected == (i == 1);
         const auto rect = Choice(i == 1);
         DrawMenuFillBox(rect.x, rect.y, rect.w, rect.h, 128, selected ? 108 : 56, selected ? 83 : 43, 28);
-        Text(i == 1 ? "Quit" : "Cancel", static_cast<int>(rect.x) + 22, static_cast<int>(rect.y) + 5, 14, selected);
+        Text(i == 1 ? (updating ? "Update" : "Quit") : "Cancel", static_cast<int>(rect.x) + 22, static_cast<int>(rect.y) + 5, 14, selected);
     }
 }
 
@@ -271,7 +397,23 @@ void DrawUpgrades() {
                   options::ButtonName(LanguageCode > 0 ? "cross" : "circle", ConfigGet()));
 }
 
+// The picker can be reached from a town or between dungeon floors. Only
+// trust a picker drawn this frame, never a leftover menu mode or pointer.
+void FloorSelectionDrawn() { floor_selection_drawn = true; }
+
 void StepUpgradeNotice(bool in_game) {
+    static UpdateNotice update;
+    const bool picker = std::exchange(floor_selection_drawn, false);
+    const bool visible = in_game && Offer().Available() &&
+                         (picker || (GetNowLoopNo() == LOOP_EDIT && PortTownFieldControl()));
+    if (const float progress = update.Step(visible, Now()); progress > 0) {
+        const auto corner = picker ? dc2::ui::Anchor::TopRight : dc2::ui::Anchor::TopLeft;
+        gfx::UiAnchorScope anchor(dc2::ui::HudAnchor(corner));
+        const float width = UpdateButton().w;
+        const float x = picker ? std::lerp(0.0f, -width-12, progress) : std::lerp(-width, 12.0f, progress);
+        DrawUpdatePlate(x, picker ? 12 : 92, picker ? "Update from the title menu" : "Pause to update and restart");
+    }
+
     if (!in_game) {
         if (upgrade_notice_initialized) {
             seen_upgrades.clear();
@@ -319,16 +461,21 @@ void StepUpgradeNotice(bool in_game) {
 void AutosaveCompleted(bool success) { save_notice.Complete(success, Now()); }
 
 void LoadAutosaveArt() {
-    if (save_art != gfx::kNullTexture) return;
-    std::vector<uint8_t> pixels;
-    int width = 0, height = 0;
-    if (!imagefile::LoadPng(PathsExecutable().parent_path() / "notifications/autosave.png", width, height, pixels) ||
-        width != 2172 || height != 724) return;
-    const gfx::InitialMip base{uint32_t(width), uint32_t(height), pixels.data()};
-    save_art = gfx::CreateInitializedTexture({base.width, base.height}, {&base, 1}, gfx::UploadTiming::Immediate);
+    const auto load = [](const char *file, int w, int h) {
+        std::vector<uint8_t> pixels;
+        int width = 0, height = 0;
+        if (!imagefile::LoadPng(PathsExecutable().parent_path() / "notifications" / file, width, height, pixels) ||
+            width != w || height != h) return gfx::kNullTexture;
+        const gfx::InitialMip base{uint32_t(width), uint32_t(height), pixels.data()};
+        return gfx::CreateInitializedTexture({base.width, base.height}, {&base, 1}, gfx::UploadTiming::Immediate);
+    };
+    if (save_art == gfx::kNullTexture) save_art = load("autosave.png", 2172, 724);
+    if (update_art == gfx::kNullTexture && std::getenv("DC2_UPDATE_SESSION"))
+        update_art = load("update.png", update_size, update_size);
 }
 
 void ReleaseAutosaveArt() {
+    if (update_art != gfx::kNullTexture) gfx::DestroyTexture(std::exchange(update_art, gfx::kNullTexture));
     if (save_art != gfx::kNullTexture) gfx::DestroyTexture(std::exchange(save_art, gfx::kNullTexture));
 }
 
@@ -345,15 +492,7 @@ void DrawAutosave(const SaveNotice &notice, double now) {
         // Preserve the book and both frame ends. Stretch the unlettered middle
         // of the supplied plate so status text can report either write outcome.
         const auto strip = [&](float left, float right, float u0, float u1) {
-            gfx::Vertex2D v[4]{};
-            for (int i = 0; i < 4; ++i) {
-                v[i].x = x + ((i & 1) ? right : left);
-                v[i].y = y + ((i & 2) ? height : 0);
-                v[i].u = (i & 1) ? u1 : u0;
-                v[i].v = (i & 2) ? 562 : 156;
-                std::fill_n(v[i].color, 4, 128);
-            }
-            gfx::Draw2D(gfx::Primitive::TriangleStrip, v, {.texture = save_art}, {.blend = true});
+            NotificationQuad(save_art, x+left, y, right-left, height, u0, 156, u1, 562);
         };
         strip(0, 55, 274, 877);
         strip(55, 135, 877, 927);

@@ -51,6 +51,7 @@
 #include "padcontrol.hpp"
 #include "savedata.hpp"
 #include "scene.hpp"
+#include "platform/mod_api.hpp"
 #include "scenesnd.hpp"
 #include "scriptinterpreter.hpp"
 #include "snd_mngr.hpp"
@@ -1381,10 +1382,12 @@ ClsMes PauseMes;
 #include "npccfg.hpp"
 #include "object/character/quick_change_presentation.hpp"
 #include "object/menu/loading_screen.hpp"
+#include "object/dun/chest_selection.hpp"
 #include "object/world/town_control.hpp"
 #include "padcontrol.hpp"
 #include "platform/arena.hpp"
 #include "platform/arena_usage.hpp"
+#include "memory/scene_memory.hpp"
 #include "platform/config.hpp"
 #include "platform/game_loop_state.hpp"
 #include "platform/first_floor_trial.hpp"
@@ -1397,6 +1400,7 @@ ClsMes PauseMes;
 #include "campaign_save.hpp"
 #include "object/dun/floor_snapshot.hpp"
 #include "object/world/world_session.hpp"
+#include "input/travel_heading.hpp"
 #include "platform/gameplay_events.hpp"
 #include "platform/discord_presence.hpp"
 #include "platform/legacy_encoding.hpp"
@@ -1651,6 +1655,8 @@ void MainLoop() {
             dc2::floor::MonsterDefeated();
     };
     dc2::events::Subscription floorTracking(trackDefeat);
+    auto observe_mod_event = [](const dc2::events::Event &event) noexcept { dc2::mods::Observe(event); };
+    dc2::events::Subscription mod_events(observe_mod_event);
     static u_long128 *vu_prog[16];
 
     const char *trial = std::getenv("DC2_FIRST_FLOOR_60");
@@ -1795,6 +1801,13 @@ void MainLoop() {
         SCElogoFade(1, memory);
     }
     GamePrepareJump(PortLoopNo, InitArg);
+    int memory_visit = 0, controlled_fields = 0;
+    int memory_rounds = 8;
+    if (dc2::memory::cycle_test) {
+        dc2::memory::BeginSceneTracking();
+        if (const char *value = std::getenv("DC2_MEMORY_ROUNDS"))
+            memory_rounds = std::clamp(std::atoi(value), 2, 100);
+    }
 
     while (true) {
         if (PortLoopNo == LOOP_TITLE || OmakeFlag != 0) {
@@ -1858,6 +1871,8 @@ void MainLoop() {
         PortQuickLoadoutReset();
         ItemIcons3DReset();
         RecordCrashContext(PortLoopNo, InitArg);
+        dc2::input::ResetTravelHeading();
+        dc2::world::Session().actors.Sync(nullptr);
         LoopInit[PortLoopNo](InitArg);
         GameGiveOnArrival(PortLoopNo);
         PortAutosaveResetArrival();
@@ -1939,6 +1954,8 @@ void MainLoop() {
                 DebugModeMenuKey(PortLoopNo);
             }
 
+            if (PortLoopNo == LOOP_EDIT || PortLoopNo == LOOP_DUNGEON)
+                dc2::world::Session().actors.Sync(GetMainScene());
             GameDebugFrame(PortLoopNo);
             const int tick_frame = mgPortFrameCount();
             const bool first_floor = (first_floor_trial || trace_first_floor) && PortLoopNo == LOOP_DUNGEON &&
@@ -1958,6 +1975,21 @@ void MainLoop() {
             if ((charge_replay || ridepod_replay) && PortDungeonFieldControl()) {
                 replay_timing::Ready();
             }
+            const bool mimic_replay = replay_timing::Scenario() == "mimic" && PortLoopNo == LOOP_DUNGEON;
+            if (mimic_replay && replay_timing::Elapsed() < 0 && PortDungeonFieldControl() && TreasureBoxMan) {
+                replay_timing::Ready();
+                for (int i = 0; i < TREASURE_BOX_MAX; ++i) {
+                    auto &box = TreasureBoxMan->box[i];
+                    if (box.state != TREASURE_BOX_STATE_UNOPENED || !(box.flags & TREASURE_BOX_FLAG_MIMIC)) continue;
+                    float p[4]{};
+                    box.GetPosition(p);
+                    std::fprintf(stderr, "timing mimic_box %d %.4f %.4f %.4f\n", int(box.item[0]), p[0], p[1], p[2]);
+                    dc2::dungeon::SelectChest(*TreasureBoxMan, i);
+                    BattleAreaScene->script.event_no = DNG_EVENT_TREASURE_BOX;
+                    EventScriptSetup(&BattleAreaScene->script);
+                    break;
+                }
+            }
             const bool chest_key_replay = replay_timing::Scenario() == "chest-key";
             const bool chest_replay = (chest_key_replay || replay_timing::Scenario() == "chest") && PortLoopNo == LOOP_DUNGEON;
             const bool town_replay = replay_timing::Scenario() == "georama" && PortLoopNo == LOOP_EDIT;
@@ -1972,7 +2004,7 @@ void MainLoop() {
                 position[2] += 22.0f * cosf(rotation[1]);
                 const int item = chest_key_replay ? GetKeyDoorIndex(0, 1) : ITEM_ID_POTATO_PIE;
                 TreasureBoxMan->PutTreasureBox(chest_replay_slot, position, rotation[1], 1, item, 1, -1, 0);
-                TreasureBoxMan->near_box = chest_replay_slot;
+                dc2::dungeon::SelectChest(*TreasureBoxMan, chest_replay_slot);
                 BattleAreaScene->script.event_no = DNG_EVENT_TREASURE_BOX;
                 replay_timing::Ready();
                 EventScriptSetup(&BattleAreaScene->script);
@@ -2068,6 +2100,22 @@ void MainLoop() {
                     }
                 }
             }
+            if (mimic_replay && replay_timing::Elapsed() >= 0 && ActiveMonster) {
+                if (auto *model = GetMainScene()->GetCharacter(12); model && model->CObjectFrame::frame && BattleAreaScene->script.running) {
+                    float p[4]{};
+                    model->GetPosition(p);
+                    std::fprintf(stderr, "timing mimic_reveal %d %.4f %.4f %.4f\n", replay_timing::Elapsed(), p[0], p[1], p[2]);
+                }
+                for (int i = 0; i < MONSTER_ACTIVE_MAX; ++i) {
+                    auto *m = ActiveMonster->GetActiveMonster(i);
+                    if (!m || m->monster_id < MONSTER_ID_MIMIC_FIRST || m->monster_id > MONSTER_ID_MIMIC_LAST) continue;
+                    float p[4]{};
+                    m->GetPosition(p);
+                    std::fprintf(stderr, "timing mimic_actor %d %d %.4f %.4f %.4f %.4f %.4f %.4f\n",
+                                 replay_timing::Elapsed(), int(m->monster_id), m->place_pos[0], m->place_pos[1],
+                                 m->place_pos[2], p[0], p[1], p[2]);
+                }
+            }
             if (chest_replay && replay_timing::Elapsed() >= 0) {
                 const auto &box = TreasureBoxMan->box[chest_replay_slot];
                 std::fprintf(stderr, "timing chest %d %d %.6f\n", replay_timing::Elapsed(), int(box.state), box.lid_open);
@@ -2077,7 +2125,8 @@ void MainLoop() {
                     std::fprintf(stderr, "timing chest_item %d %.6f\n", replay_timing::Elapsed(), position[1]);
                 }
             }
-            if (combat_replay && replay_timing::Elapsed() >= 0 && PortDungeonFieldControl()) {
+            static const bool quiet_benchmark = std::getenv("DC2_PERF_QUIET_REPLAY") != nullptr;
+            if (combat_replay && !quiet_benchmark && replay_timing::Elapsed() >= 0 && PortDungeonFieldControl()) {
                 if (auto *player = GetMainScene()->GetCharacter(GetMainScene()->player_chara)) {
                     const char *motion = player->GetNowMotionName();
                     unsigned motion_id = 2166136261u;
@@ -2173,6 +2222,29 @@ void MainLoop() {
             GamePerfStep(PortLoopNo);
             UpdatePresence(PortLoopNo);
 
+            if (dc2::memory::cycle_test) {
+                const bool dungeon = PortLoopNo == LOOP_DUNGEON;
+                const bool playable = dungeon ? PortDungeonFieldControl() :
+                                      PortLoopNo == LOOP_EDIT && PortTownFieldControl();
+                controlled_fields = playable ? controlled_fields + 1 : 0;
+                if (controlled_fields == 30) {
+                    dc2::memory::LogSceneMemory(++memory_visit, PortLoopNo, InitArg.map_no, InitArg.floor_no, "play");
+                    controlled_fields = 0;
+                    if (dungeon) {
+                        DngStatus.mode = DNG_STATUS_EXIT;
+                        mgBeginFrame(nullptr);
+                        LoopMain[PortLoopNo]();
+                        mgEndFrame(nullptr);
+                    }
+                    PauseCancel();
+                    INIT_LOOP_ARG destination{};
+                    destination.map_no = dungeon ? 0 : 1;
+                    destination.floor_no = dungeon ? -1 : 4;
+                    destination.event_no = dungeon ? -1 : 1010;
+                    NextLoop(memory_visit == memory_rounds * 2 ? -1 : (dungeon ? LOOP_EDIT : LOOP_DUNGEON), destination);
+                    break;
+                }
+            }
             if (replay_timing::Scenario() == "party-loop") {
                 INIT_LOOP_ARG town;
                 if (dc2::floor::PartyReplay(PortLoopNo, town)) {
@@ -2287,6 +2359,8 @@ void MainLoop() {
         LoopExit[PortLoopNo]();
         dc2::runtime::RetireModeResources();
         dc2::floor::FinishTrialExit();
+        if (dc2::memory::cycle_test)
+            dc2::memory::LogSceneMemory(memory_visit, PortLoopNo, InitArg.map_no, InitArg.floor_no, "exit");
         MemoryLogPeaks();
 
         if (PortLoopNo != LOOP_MENU) {

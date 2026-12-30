@@ -3,7 +3,6 @@
 
 local vm = require("@lib/vm")
 
-local clock = require("@lib/timing")
 local timing = {}
 
 -- Read once per trigger cycle. Multiple native fields can sample the same muzzle window.
@@ -38,22 +37,15 @@ end
 
 --- Integrates the portion of the current native field inside the lunge window.
 function timing.sword_impulse(progress: f32, first: f32, last: f32, speed: f32)
-	local fraction = vm.step_fraction()
-	if fraction < 1 and sword_delta > 0 then
-		local covered = clock.window_overlap(progress - sword_delta, progress, first, last)
-		if covered > 0 then
-			action.set_move_impulse(speed * math.min(1, covered / sword_delta), 0.0, 1)
-		end
-	elseif progress >= first and progress <= last then
-		action.set_move_impulse(speed, 0.0, 1)
+	local impulse = vmhost.swing_window(progress, sword_delta, first, last, speed)
+	if impulse ~= nil then
+		action.set_move_impulse(impulse, 0.0, 1)
 	end
 end
 
 --- Keeps the authored chain opening and accepts a slightly late buffered press at native cadence.
 function timing.sword_chain_window(progress: f32, first: f32, last: f32): boolean
-	local fraction = vm.step_fraction()
-	local grace = if fraction < 1 then 2 * sword_delta / fraction else 0
-	return progress >= first and progress <= math.min(1, last + grace)
+	return vmhost.swing_window(progress, sword_delta, first, last)
 end
 
 --- Waits a duration measured in authored frames.

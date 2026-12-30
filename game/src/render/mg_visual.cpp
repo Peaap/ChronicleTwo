@@ -31,6 +31,7 @@
 #include "mg_sprite.hpp"
 #include "mg_texture.hpp"
 #include "mg_visual.hpp"
+#include "platform/datapacks.hpp"
 #include "mglib.hpp"
 #include "platform/model_assets.hpp"
 #include "profile.hpp"
@@ -1157,6 +1158,11 @@ std::shared_ptr<const mgVisualGroupMesh> GroupMesh(const mgFACE_GROUP *first, co
 
 } // namespace
 
+std::shared_ptr<const mgVisualFaceMesh> mgVisualRetainFace(const mgCFace *face) {
+    const FaceEntry *entry = FindFace(face);
+    return entry ? entry->mesh : nullptr;
+}
+
 const mgVisualFaceMesh *mgVisualPortFaceMesh(const mgCFace *face) {
     const FaceEntry *entry = FindFace(face);
     return entry != nullptr ? entry->mesh.get() : nullptr;
@@ -1852,6 +1858,21 @@ struct GroupDraw {
     const void                      *source_group{};
 };
 
+// Snapshot the mutable material at submission. Deferred runs must not
+// dereference a texture or material pointer after a scene transition.
+gfx::TextureBinding ApplyMaterial(GroupDraw &draw, const mgMaterial &source) {
+    CT_PROFILE_ZONE("Resolve visual material");
+    std::memcpy(draw.prog0.diffuse, source.diffuse, sizeof draw.prog0.diffuse);
+    std::memcpy(draw.prog0.specular, source.unk_10, sizeof draw.prog0.specular);
+    draw.prog0.specular_power = kMaterialPower;
+    draw.state.cull = gfx::Prog0CullMode(draw.prog0);
+    if (datapacks::Tracing()) {
+        datapacks::Trace(draw.state.blend ? "materials.blended" :
+                         draw.state.alpha_test ? "materials.alpha_test" : "materials.opaque");
+    }
+    return VisualMaterialBinding(source.texture);
+}
+
 /**
  * Retains one immutable, indexed triangle from a particular submitted native run.
  */
@@ -2356,24 +2377,20 @@ int mgCVisualMDT::Draw(u_int *tag, float (*matrix)[4], mgCDrawManager *draw_mana
         while (end != nullptr && end->material == group->material && end->vu_program == group->vu_program) {
             end = end->next;
         }
-        mgMaterial         *mat = material + group->material;
-        gfx::TextureBinding binding = [&] {
-            CT_PROFILE_ZONE("Resolve visual texture binding");
-            return VisualMaterialBinding(mat->texture);
-        }();
-
+        const auto *mat = GetMaterial(group->material);
+        if (!mat) {
+            datapacks::Trace("materials.invalid");
+            continue;
+        }
         GroupDraw draw;
         draw.mesh = record.mesh;
         draw.prog0 = record.prog0;
         if ((record.prog0.flags & gfx::kProg0Skinned) != 0) {
             draw.palette = record.palette;
         }
-        std::memcpy(draw.prog0.diffuse, mat->diffuse, sizeof draw.prog0.diffuse);
-        std::memcpy(draw.prog0.specular, mat->unk_10, sizeof draw.prog0.specular);
-        draw.prog0.specular_power = kMaterialPower;
         draw.transform = record.transform;
         draw.state = record.state;
-        draw.state.cull = gfx::Prog0CullMode(draw.prog0);
+        const auto binding = ApplyMaterial(draw, *mat);
         draw.object = object;
         draw.caster = caster;
         draw.morph = morph;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <type_traits>
+#include <cstdint>
 
 namespace dc2::events {
 enum class Kind {
@@ -40,6 +41,8 @@ enum class Kind {
     SphedaStrokesConsumed,
     AutosaveSucceeded,
     AutosaveFailed,
+    ActorSpawned,
+    ActorRetired,
 };
 
 // A fact about a completed operation, never a request to perform one.
@@ -50,6 +53,7 @@ struct Event {
     int item = -1, companion = -1, monster = -1, level = -1, target = -1;
     int stage = -1, floor = -1, character = -1, slot = -1, job = -1;
     bool credited = false;
+    std::uint64_t generation = 0;
 };
 
 // Boot and language setup construct temporary loadouts through the same

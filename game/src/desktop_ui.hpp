@@ -11,6 +11,7 @@ void OpenUpgrades();
 bool UpgradesOpen();
 bool RunUpgrades(bool enabled);
 void DrawUpgrades();
+void FloorSelectionDrawn();
 void StepUpgradeNotice(bool in_game);
 // Requests an orderly shutdown followed by a new Windows game process.
 void RequestRestart();

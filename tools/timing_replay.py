@@ -21,6 +21,7 @@ CASES = {
     "ridepod": ("dungeon:0:5", 290, "18 128 0 128 128\n94\n"),
     "town-walk": ("town:10", 400, "30 128 58 128 128\n130\n"),
     "chest": ("dungeon:3:1", 460, "30 cross\n40\n290 cross\n300\n360 cross\n370\n"),
+    "mimic": ("dungeon:4:13", 330, ""),
     "chest-key": ("dungeon:0:5", 460, "30 cross\n40\n290 cross\n300\n360 cross\n370\n"),
     "fish-race": ("town:96", 5500, ""),
     "spheda": ("dungeon:0:1", 1180, (Path(__file__).parent / "input" / "spheda.input").read_text(encoding="ascii")
@@ -386,6 +387,28 @@ def compare_fishing_bite(trace, errors):
             "battle_moving_fields": moving, "result": {"6": "escaped", "7": "landed"}.get(outcome)}
 
 
+def compare_mimic(a, b, errors):
+    metrics = {}
+    for mode, trace in (("original", a), ("native60", b)):
+        boxes = trace.get("mimic_box", [])
+        reveal = trace.get("mimic_reveal", [])
+        actors = trace.get("mimic_actor", [])
+        if len(boxes) != 1 or not reveal or not actors:
+            errors.append(f"{mode} missing generated chest, reveal or live Mimic")
+            continue
+        species, *xyz = boxes[0]
+        origin = list(map(float, xyz))
+        tick, monster, *coords = actors[0]
+        if int(monster) != species or not math.dist(origin, [0, 0, 0]) > 1:
+            errors.append(f"{mode} wrong Mimic or unusable test chest")
+        # Compare world coordinates rather than comparing two potentially broken runs.
+        for stage, pos in (("reveal", reveal[-1][1:]), ("placement", coords[:3]), ("actor", coords[3:])):
+            if not math.dist(origin, list(map(float, pos))) < 0.1:
+                errors.append(f"{mode} Mimic {stage} at {pos} instead of {origin}")
+        metrics[mode] = {"monster": species, "chest": origin, "activation_field": tick}
+    return metrics
+
+
 def compare_chest(a, b, errors):
     def measure(trace):
         poses = [(field, float(angle)) for field, state, angle in trace.get("chest", []) if state == "2"]
@@ -614,6 +637,7 @@ def compare_spheda(original, native, errors, scored=False):
 
 
 COMPARISONS = {
+    "mimic": compare_mimic,
     "chest-key": compare_chest,
     "charge": compare_charge,
     "ridepod": compare_ridepod,
@@ -667,7 +691,9 @@ def run_case(case, args):
                 command.extend(("--give", "302" if automatic else "302,287"))
             else:
                 command.append("--input-fields")
-            if case in ("combat", "charge", "ridepod", "chest", "chest-key"):
+            if case == "mimic":
+                command.append("--headless")
+            if case in ("combat", "charge", "ridepod", "chest", "chest-key", "mimic"):
                 command.extend(("--skip-events", "--invincible"))
             if case == "weapon-combat":
                 env.update(DC2_AUDIO_WAV=str(args.output / "weapon-combat.wav"), DC2_AUDIO_TRACE="1")

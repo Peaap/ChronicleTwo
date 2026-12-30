@@ -1,4 +1,9 @@
 #include "platform/datapacks.hpp"
+#include "platform/asset_catalog.hpp"
+#include "platform/gameplay_definitions.hpp"
+#include <tuple>
+#include "platform/jobs.hpp"
+#include "platform/mod_api.hpp"
 #include "platform/texture_report.hpp"
 
 #include <nlohmann/json.hpp>
@@ -16,7 +21,6 @@
 #include <mutex>
 #include <ranges>
 #include <stdexcept>
-#include <thread>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -29,6 +33,284 @@
 #include "log/log.hpp"
 #include "platform/archive_mount.hpp"
 #include "platform/paths.hpp"
+
+namespace dc2::mods {
+namespace {
+using Json = nlohmann::json;
+
+bool ValidName(const std::string &id) {
+    return !id.empty() && id.size() <= 64 && id.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789._-") == std::string::npos;
+}
+
+Module Parse(const Json &j, const std::vector<Module> &loaded) {
+    if (!j.is_object() || !j.at("api").is_number_integer() || j.at("api") != ApiVersion)
+        throw std::runtime_error("unsupported native mod API");
+    const auto id = j.at("id").get<std::string>();
+    const auto &version = j.at("version");
+    if (!ValidName(id) || !version.is_number_integer() || version <= 0 || version > 2147483647 ||
+        std::ranges::any_of(loaded, [&](const Module &m) { return m.id == id; }))
+        throw std::runtime_error("invalid or duplicate module identity");
+    if (j.contains("requires")) {
+        const auto &deps = j.at("requires");
+        if (!deps.is_object()) throw std::runtime_error("requires must map module IDs to minimum versions");
+        for (const auto &[name, minimum] : deps.items()) {
+            if (!minimum.is_number_integer() || minimum <= 0 || minimum > 2147483647 ||
+                !std::ranges::any_of(loaded, [&](const Module &m) { return m.id == name && m.version >= minimum.get<int>(); }))
+                throw std::runtime_error("missing, outdated or out-of-order dependency " + name);
+        }
+    }
+    const auto name = j.at("counter").get<std::string>();
+    if (!ValidName(name) || j.at("capability") != "event_counter")
+        throw std::runtime_error("unsupported module capability or counter");
+    const auto &event = j.at("event");
+    using events::Kind;
+    for (const auto &[key, kind] : {std::pair{"floor_clear", Kind::FloorClear},
+             {"monster_defeated", Kind::MonsterDefeated}, {"expedition_collected", Kind::ExpeditionCollected},
+             {"spheda_win", Kind::SphedaWin}, {"weapon_level", Kind::WeaponLevel}}) {
+        if (event == key) return {id, version.get<int>(), kind, name};
+    }
+    throw std::runtime_error("unknown gameplay event");
+}
+} // namespace
+
+void Restore(const std::string &progress) {
+    if (modules.empty()) return;
+    const auto root = Json::parse(progress, nullptr, false);
+    for (auto &mod : modules) {
+        mod.count = 0;
+        mod.writable = root.is_object();
+        if (!root.contains("mods")) continue;
+        const auto &entries = root.at("mods");
+        mod.writable = entries.is_object();
+        if (!entries.contains(mod.id)) continue;
+        const auto &entry = entries.at(mod.id);
+        mod.writable = entry.is_object() && entry.contains("version") && entry.at("version") == mod.version &&
+                       entry.contains("data") && entry.at("data").is_object();
+        if (!mod.writable || !entry.at("data").contains(mod.counter)) continue;
+        const auto &value = entry.at("data").at(mod.counter);
+        mod.writable = value.is_number_unsigned();
+        if (mod.writable) mod.count = value.get<std::uint64_t>();
+    }
+}
+
+std::string Snapshot(const std::string &progress) {
+    if (modules.empty()) return progress;
+    auto root = Json::parse(progress);
+    if (!root.is_object() || (root.contains("mods") && !root.at("mods").is_object())) return progress;
+    for (const auto &mod : modules) {
+        if (!mod.writable) continue;
+        auto &entries = root["mods"];
+        if (!entries.contains(mod.id)) entries[mod.id] = {{"version", mod.version}, {"data", Json::object()}};
+        auto &entry = entries[mod.id];
+        if (entry.contains("version") && entry.at("version") == mod.version &&
+            entry.contains("data") && entry.at("data").is_object())
+            entry["data"][mod.counter] = mod.count;
+    }
+    return root.dump();
+}
+} // namespace dc2::mods
+
+namespace dc2::content {
+namespace {
+using Json = nlohmann::json;
+struct Placement {
+    std::string enemy;
+    int every;
+};
+struct Definitions {
+    std::map<std::string, EnemyDefinition> enemies;
+    std::map<std::tuple<int, int, int>, Placement> placements;
+};
+Definitions active;
+
+void Keys(const Json &obj, std::initializer_list<std::string_view> allowed) {
+    if (!obj.is_object()) throw std::runtime_error("expected gameplay object");
+    for (const auto &[key, value] : obj.items()) {
+        if (std::find(allowed.begin(), allowed.end(), key) == allowed.end())
+            throw std::runtime_error("unknown gameplay field " + key);
+    }
+}
+
+int Number(const Json &obj, const char *field, int low, int high) {
+    const auto &n = obj.at(field);
+    if (!n.is_number_integer() || (n.is_number_unsigned() && n.get<std::uint64_t>() > static_cast<std::uint64_t>(high)) ||
+        n < low || n > high)
+        throw std::runtime_error(std::string("invalid gameplay value for ") + field);
+    return n.get<int>();
+}
+
+std::string Id(const Json &value) {
+    const auto id = value.get<std::string>();
+    if (id.empty() || id.size() > 96 || id.front() < 'a' || id.front() > 'z' ||
+        id.find('.') == std::string::npos || id.back() == '.' || id.find("..") != std::string::npos ||
+        id.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789._-") != std::string::npos)
+        throw std::runtime_error("expected namespaced gameplay ID");
+    return id;
+}
+
+// Stage each pack as a transaction. Parents may be forward references or
+// earlier accepted definitions. Never let an invalid pack reserve a name.
+Definitions ParseGameplay(const Json &root, const Definitions &previous) {
+    Keys(root, {"schema_version", "enemies", "placements"});
+    Number(root, "schema_version", 1, 1);
+    const auto &rows = root.at("enemies");
+    if (!rows.is_array() || rows.empty()) throw std::runtime_error("expected enemy definitions");
+    Definitions result;
+    std::map<std::string, const Json *> pending;
+    for (const auto &row : rows) {
+        Keys(row, {"id", "base", "extends", "name", "stats"});
+        const auto id = Id(row.at("id"));
+        if (previous.enemies.contains(id) || !pending.emplace(id, &row).second)
+            throw std::runtime_error("duplicate enemy ID " + id);
+        if (row.contains("base") == row.contains("extends"))
+            throw std::runtime_error(id + " requires exactly one base or extends");
+    }
+    // Walk parent chains iteratively so deep input cannot exhaust the C++ stack.
+    while (!pending.empty()) {
+        std::string id = pending.begin()->first;
+        std::vector<std::pair<std::string, const Json *>> chain;
+        EnemyDefinition def;
+        for (;;) {
+            if (auto it = previous.enemies.find(id); it != previous.enemies.end()) {
+                def = it->second;
+                break;
+            }
+            if (auto it = result.enemies.find(id); it != result.enemies.end()) {
+                def = it->second;
+                break;
+            }
+            auto it = pending.find(id);
+            if (it == pending.end()) {
+                const bool cycle = std::ranges::any_of(chain, [&](const auto &link) { return link.first == id; });
+                throw std::runtime_error((cycle ? "enemy inheritance cycle at " : "unknown enemy parent ") + id);
+            }
+            const auto &row = *it->second;
+            chain.emplace_back(id, &row);
+            pending.erase(it);
+            if (row.contains("base")) {
+                def.base = Number(row, "base", 0, 32767);
+                if (!RegularEnemy(def.base)) throw std::runtime_error("unknown or protected enemy base for " + id);
+                break;
+            }
+            id = Id(row.at("extends"));
+        }
+        for (const auto &[key, ptr] : std::views::reverse(chain)) {
+            const auto &row = *ptr;
+            def.id = key;
+            if (row.contains("name")) {
+                const auto name = row.at("name").get<std::string>();
+                if (name.empty() || name.size() > 31 || name.find_first_not_of(
+                    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 .'-") != std::string::npos ||
+                    name.find_first_not_of(' ') == std::string::npos)
+                    throw std::runtime_error("invalid enemy display name for " + key);
+                def.name = name;
+            }
+            if (row.contains("stats")) {
+                const auto &s = row.at("stats");
+                Keys(s, {"hp", "attack", "defense", "abs", "gilda", "rage_hits", "rage_percent", "rage_duration"});
+                if (s.contains("hp")) def.hp = Number(s, "hp", 1, 100000);
+                if (s.contains("attack")) def.attack = Number(s, "attack", 0, 4095);
+                if (s.contains("defense")) def.defense = Number(s, "defense", 0, 255);
+                if (s.contains("abs")) def.abs_reward = Number(s, "abs", 0, 9999);
+                if (s.contains("gilda")) def.gilda = Number(s, "gilda", 0, 9999);
+                if (s.contains("rage_hits")) def.rage_hits = Number(s, "rage_hits", 1, 255);
+                if (s.contains("rage_percent")) def.rage_percent = Number(s, "rage_percent", 100, 300);
+                if (s.contains("rage_duration")) def.rage_duration = Number(s, "rage_duration", 1, 3600);
+            }
+            result.enemies.emplace(key, def);
+        }
+    }
+    if (root.contains("placements")) {
+        const auto &rules = root.at("placements");
+        if (!rules.is_array()) throw std::runtime_error("expected placements array");
+        for (const auto &rule : rules) {
+            Keys(rule, {"enemy", "dungeon", "floor", "every"});
+            const auto id = Id(rule.at("enemy"));
+            auto it = result.enemies.find(id);
+            if (it == result.enemies.end()) throw std::runtime_error("unknown local placement " + id);
+            const int dungeon = Number(rule, "dungeon", 0, 6);
+            const int floor = Number(rule, "floor", 0, 161);
+            const int every = rule.contains("every") ? Number(rule, "every", 1, 65535) : 1;
+            const auto key = std::tuple{dungeon, floor, it->second.base};
+            if (previous.placements.contains(key) || !result.placements.emplace(key, Placement{id, every}).second)
+                throw std::runtime_error("conflicting enemy placement " + id);
+        }
+    }
+    return result;
+}
+} // namespace
+
+std::optional<EnemyDefinition> FloorEnemy(int dungeon, int floor, int base, int occurrence) {
+    auto it = active.placements.find({dungeon, floor, base});
+    if (it == active.placements.end() || occurrence < 0 || occurrence % it->second.every != 0)
+        return std::nullopt;
+    return active.enemies.at(it->second.enemy);
+}
+} // namespace dc2::content
+
+namespace dc2::assets {
+namespace {
+struct Entry {
+    std::string kind;
+    std::string path;
+};
+using Catalog = std::unordered_map<std::string, Entry>;
+Catalog catalog;
+
+// The compiler emits dependencies first. This also rules out cycles without recursion.
+Catalog Parse(const std::shared_ptr<const vfs::Mount> &mount, const Catalog &previous) {
+    Catalog local;
+    auto manifest = vfs::Find(mount, "chronicle.assets.json");
+    if (!manifest) return local;
+    std::vector<uint8_t> bytes;
+    if (!datapacks::ReadFileBytes(manifest, bytes, 4 * 1024 * 1024))
+        throw std::runtime_error("unreadable or oversized asset catalog");
+    const auto root = nlohmann::json::parse(bytes);
+    const auto &rows = root.at("assets");
+    if (root.at("schema_version") != 1 || !rows.is_array() || rows.empty())
+        throw std::runtime_error("invalid asset catalog");
+    std::unordered_set<std::string> paths;
+    for (const auto &row : rows) {
+        const auto id = row.at("id").get<std::string>();
+        const auto kind = row.at("kind").get<std::string>();
+        const auto path = row.at("path").get<std::string>();
+        const auto &deps = row.at("dependencies");
+        if (id.empty() || id.size() > 128 || id.front() < 'a' || id.front() > 'z' ||
+            id.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789._-") != std::string::npos ||
+            previous.contains(id) || local.contains(id))
+            throw std::runtime_error("invalid or duplicate asset ID " + id);
+        if (!deps.is_array() || (kind != "npc" && kind != "data" && kind != "texture" && kind != "model") ||
+            (id == Coordinator && kind != "npc") || !vfs::SafeRelative(path) ||
+            !paths.insert(vfs::FoldKey(path)).second || !vfs::Find(mount, path))
+            throw std::runtime_error("invalid or missing asset " + id + " at " + path);
+        for (const auto &dep : deps) {
+            const auto name = dep.get<std::string>();
+            if (!local.contains(name))
+                throw std::runtime_error(id + " requires missing or out-of-order asset " + name);
+        }
+        if (kind == "npc") {
+            auto stem = path.substr(0, path.rfind('.'));
+            auto linked = [&](const std::string &file) {
+                return std::ranges::any_of(deps, [&](const auto &key) {
+                    return local.at(key.template get<std::string>()).path == file;
+                });
+            };
+            if (!path.ends_with(".gltf") || !linked(stem + ".game.json") ||
+                !linked("gameplay/" + stem + ".character.json"))
+                throw std::runtime_error("missing character metadata for " + id);
+        }
+        local.emplace(id, Entry{kind, path});
+    }
+    return local;
+}
+} // namespace
+
+std::optional<std::string> Resolve(const std::string &id, const std::string &kind) {
+    const auto it = catalog.find(id);
+    if (it == catalog.end() || it->second.kind != kind) return std::nullopt;
+    return it->second.path;
+}
+} // namespace dc2::assets
 
 namespace datapacks {
 namespace {
@@ -58,8 +340,6 @@ constexpr uint64_t kMaxFileBytes = 256ull * 1024 * 1024;
 /** RGBA storage the decode cache keeps, least recently used first out. */
 constexpr std::size_t kDecodeCacheBytes = 512ull * 1024 * 1024;
 
-/** Largest number of Prefetch worker threads. */
-constexpr unsigned kMaxPrefetchWorkers = 8;
 
 /**
  * One decoded catalog variant, kept so re-entering a texture copies it instead of re-decoding its PNGs,
@@ -448,6 +728,9 @@ std::vector<uint8_t> Downsample(const std::vector<uint8_t> &pixels, uint32_t wid
 } // namespace
 
 void Clear() {
+    dc2::content::active = {};
+    dc2::assets::catalog.clear();
+    dc2::mods::modules.clear();
     ClearDecodeCache();
     ClearMemos();
     packs.clear();
@@ -505,7 +788,10 @@ void Load(std::shared_ptr<const vfs::Mount> base_mount, const std::filesystem::p
             root["schema_version"] != 1 || !root.contains("load_order") || !root["load_order"].is_array()) {
             throw std::runtime_error("expected schema_version 1 and a load_order array");
         }
+        dc2::assets::Catalog catalog;
+        dc2::content::Definitions definitions;
         std::vector<Pack> configured;
+        std::vector<dc2::mods::Module> accepted;
         for (const auto &item : root["load_order"]) {
             if (!item.is_string()) {
                 throw std::runtime_error("load_order entries must be pack names");
@@ -520,6 +806,35 @@ void Load(std::shared_ptr<const vfs::Mount> base_mount, const std::filesystem::p
                 Diagnostic(directory / name, "pack is missing; skipped");
                 continue;
             }
+            dc2::content::Definitions additions;
+            dc2::assets::Catalog entries;
+            try {
+                entries = dc2::assets::Parse(pack->mount, catalog);
+                if (auto file = vfs::Find(pack->mount, "chronicle.gameplay.json")) {
+                    std::vector<uint8_t> bytes;
+                    if (!ReadFileBytes(file, bytes, 1024 * 1024))
+                        throw std::runtime_error("unreadable or oversized gameplay definitions");
+                    additions = dc2::content::ParseGameplay(nlohmann::json::parse(bytes), definitions);
+                }
+            } catch (const std::exception &e) {
+                Diagnostic(pack->location, std::string(e.what()) + "; pack skipped");
+                continue;
+            }
+            if (auto manifest = vfs::Find(pack->mount, "chronicle.mod.json")) {
+                try {
+                    std::vector<uint8_t> bytes;
+                    if (!ReadFileBytes(manifest, bytes, 65536))
+                        throw std::runtime_error("unreadable or oversized chronicle.mod.json");
+                    const auto spec = nlohmann::json::parse(bytes.begin(), bytes.end());
+                    accepted.push_back(dc2::mods::Parse(spec, accepted));
+                } catch (const std::exception &e) {
+                    Diagnostic(pack->location, std::string(e.what()) + "; module skipped");
+                    continue;
+                }
+            }
+            definitions.enemies.merge(additions.enemies);
+            definitions.placements.merge(additions.placements);
+            catalog.merge(entries);
             configured.push_back(std::move(*pack));
         }
         // One merged index resolves load_order once: each name maps to its replacements, highest priority first.
@@ -530,6 +845,9 @@ void Load(std::shared_ptr<const vfs::Mount> base_mount, const std::filesystem::p
                 merged[vfs::FoldKey(pack.mount->Name(index))].emplace_back(pack.mount, index);
             }
         }
+        dc2::content::active = std::move(definitions);
+        dc2::assets::catalog = std::move(catalog);
+        dc2::mods::modules = std::move(accepted);
         packs = std::move(configured);
         overrides = std::move(merged);
     } catch (const std::exception &exception) {
@@ -909,35 +1227,22 @@ void Prefetch(std::span<DecodeJob> jobs) {
     if (pending.empty()) {
         return;
     }
-    std::atomic<std::size_t> next = 0;
     std::atomic<std::size_t> decoded = 0;
-    const auto               work = [&] {
-        for (std::size_t index = next++; index < pending.size(); index = next++) {
-            const auto    &job = *pending[index];
-            DecodedTexture fresh;
-            std::string    error;
-            bool           succeeded = false;
-            try {
-                succeeded = job.decoder(fresh, error);
-            } catch (...) {
-                // Not cached; a later DecodeCached call reruns it and reports the error.
-            }
-            if (succeeded) {
-                CacheInsert(job.identity, std::make_shared<const DecodedTexture>(std::move(fresh)));
-                ++decoded;
-            }
+    dc2::jobs::Compute().ParallelFor(pending.size(), [&](std::size_t index) {
+        const auto    &job = *pending[index];
+        DecodedTexture fresh;
+        std::string    error;
+        bool           succeeded = false;
+        try {
+            succeeded = job.decoder(fresh, error);
+        } catch (...) {
+            // Not cached; a later DecodeCached call reruns it and reports the error.
         }
-    };
-    const auto workers = std::min<std::size_t>(std::clamp(std::thread::hardware_concurrency(), 1u, kMaxPrefetchWorkers),
-                                               pending.size());
-    {
-        std::vector<std::jthread> threads;
-        threads.reserve(workers - 1);
-        for (std::size_t worker = 1; worker < workers; ++worker) {
-            threads.emplace_back(work);
+        if (succeeded) {
+            CacheInsert(job.identity, std::make_shared<const DecodedTexture>(std::move(fresh)));
+            ++decoded;
         }
-        work();
-    }
+    });
     Trace("prefetch decoded", decoded);
 }
 

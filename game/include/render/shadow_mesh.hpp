@@ -12,6 +12,18 @@ struct mgVisualFaceMesh;
 
 namespace dc2::render {
 
+// Only for a contiguous pass of model shadows sharing one camera and render target.
+class MonsterShadowBatch {
+public:
+    MonsterShadowBatch();
+    ~MonsterShadowBatch();
+    MonsterShadowBatch(const MonsterShadowBatch &) = delete;
+    MonsterShadowBatch &operator=(const MonsterShadowBatch &) = delete;
+    void Flush();
+private:
+    bool active = false;
+};
+
 /**
  * Selects memoized shadow construction or independent ordered-map topology and corner evaluation.
  */

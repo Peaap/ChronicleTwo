@@ -1,4 +1,5 @@
 #include "common.h"
+#include "object/world/actors.hpp"
 #include "platform/event_clock.hpp"
 #include <format>
 
@@ -70,7 +71,7 @@ void CLevelupInfo::SetLevelUpInfo(int screen_x, int screen_y, int source, int va
 namespace {
 bool DrawLevelUpText(CPreSprite &sprite, int x, int y, int width, int height, int alpha) {
     constexpr std::string_view words[] = {"Level Up!", "Level Up!", "Niveau + !", "Level hoch!", "Aumento Livello!",
-                                          "¡Subes nivel!", "¡Subes nivel!"};
+                                          "Â¡Subes nivel!", "Â¡Subes nivel!"};
     if (!ConfigGet().font_sharp || LanguageCode < 0 || LanguageCode >= static_cast<int>(std::size(words))) {
         return false;
     }
@@ -633,7 +634,7 @@ void CWarningGage2::Draw(float board_visibility) {
         sprite.Color(0x80, 0x80, 0x80, 0x80);
         const bool broken = label.v == 216;
         constexpr std::string_view words[][2] = {
-            {"CAUTION", "BROKEN"}, {"CAUTION", "BROKEN"}, {"Attention !", "Cassé !"},
+            {"CAUTION", "BROKEN"}, {"CAUTION", "BROKEN"}, {"Attention !", "CassÃ© !"},
             {"Vorsicht", "Zerbrochen"}, {"ATTENZIONE", "FUORI USO"}, {"PELIGRO", "ROTO"}, {"PELIGRO", "ROTO"},
         };
         const std::string_view word = LanguageCode >= 0 && LanguageCode < static_cast<int>(std::size(words))
@@ -690,7 +691,10 @@ int CLockOnModel::Draw() {
         return 0;
     }
 
-    auto *target = static_cast<CActiveMonster *>(scene->GetCharacter(player->target_no));
+    auto &actors = scene->Actors();
+    const auto held = actors.Target(actors.Capture(scene->player_chara));
+    const auto id = held.slot == player->target_no ? held : actors.Capture(player->target_no);
+    auto *target = dynamic_cast<CActiveMonster *>(actors.Resolve(id));
 
     if (target == nullptr) {
         mgPortHideTarget(this);

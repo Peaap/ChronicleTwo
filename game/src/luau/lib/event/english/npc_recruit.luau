@@ -504,12 +504,13 @@ function npc_recruit.receive_chestnuts(npc_character: s32, player_character: s32
 	event.open_use_item_menu(301)
 	vm.wait(3)
 	used_item = vmhost.used_item() or used_item
-	if used_item <= 0 then
+	local delivery = vmhost.delivery(used_item, 301)
+	if delivery == "cancel" then
 		event.set_character_motion(npc_character, "立ち")
 		event.finish_event()
 		return
 	end
-	if used_item ~= 301 then
+	if delivery == "wrong" then
 		event.open_message_window_2(0, "So you can't help...<page>Oh well, better give up on making\nCastagnaccio.")
 		message.say_bubble(0, -1, npc_character, player_character, 0)
 		event.set_character_motion(npc_character, "立ち")
@@ -545,12 +546,13 @@ function npc_recruit.receive_golden_paint(npc_character: s32, player_character: 
 	event.open_use_item_menu(376)
 	vm.wait(3)
 	used_item = vmhost.used_item() or used_item
-	if used_item <= 0 then
+	local delivery = vmhost.delivery(used_item, 376)
+	if delivery == "cancel" then
 		event.set_character_motion(npc_character, "立ち")
 		event.finish_event()
 		return
 	end
-	if used_item ~= 376 then
+	if delivery == "wrong" then
 		event.open_message_window_2(0, "You must be joking!<page>What I need is Golden Paint.\nGet it right!")
 		message.say_bubble(0, -1, npc_character, player_character, 0)
 		event.set_character_motion(npc_character, "立ち")

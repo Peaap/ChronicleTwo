@@ -403,6 +403,44 @@ TEST_F(MgMemory, UsageTracksTheStackHighWaterMark) {
     MemoryForget(memory);
 }
 
+TEST_F(MgMemory, DestroyedOwnerDoesNotReviveAtSameAddress) {
+    std::optional<mgCMemory> slot;
+    mgCMemory child;
+    for (int round = 0; round < 32; ++round) {
+        auto &owner = slot.emplace();
+        EXPECT_EQ(MemoryUsage(owner).capacity, 0);
+        owner.stSetBuffer(buffer_, kQuadwords);
+        auto *allocation = owner.Alloc(100);
+        ASSERT_NE(allocation, nullptr);
+        child.stSetChildBuffer(owner, allocation, 100);
+        const auto lifetime = dc2::memory::ArenaLifetime::Capture(child);
+        const auto generation = dc2::memory::ArenaGeneration(owner);
+        ASSERT_TRUE(lifetime.IsLive());
+        slot.reset();
+        EXPECT_FALSE(lifetime.IsLive());
+        auto &replacement = slot.emplace();
+        replacement.stSetBuffer(buffer_, kQuadwords);
+        ASSERT_EQ(replacement.Alloc(100), allocation);
+        EXPECT_NE(dc2::memory::ArenaGeneration(replacement), generation);
+        EXPECT_FALSE(lifetime.IsLive());
+        EXPECT_FALSE(dc2::memory::ArenaStorageLive(child));
+        child.Init();
+    }
+}
+
+TEST_F(MgMemory, InitDiscardsPeakAndReleasesPreviousBinding) {
+    mgCMemory owner;
+    owner.stSetBuffer(buffer_, 100);
+    ASSERT_NE(owner.Alloc(60), nullptr);
+    const auto previous = dc2::memory::ArenaLifetime::Capture(owner);
+    owner.Init();
+    EXPECT_EQ(MemoryUsage(owner).capacity, 0);
+    EXPECT_EQ(MemoryUsage(owner).peak, 0);
+    owner.stSetBuffer(buffer_, 100);
+    EXPECT_FALSE(previous.IsLive());
+    EXPECT_EQ(MemoryUsage(owner).peak, 0);
+}
+
 TEST_F(MgMemory, UsageResetsWhenTheBufferIsSetAgain) {
     mgCMemory memory;
     memory.stSetBuffer(buffer_, 100);
@@ -1106,6 +1144,25 @@ TEST_F(MgMemory, ProducerLifetimesFollowTheExactActiveParentBlockOfSharedViews) 
     heap.Free(allocation);
     EXPECT_FALSE(producer.IsLive());
     EXPECT_TRUE(view.Bytes().empty());
+}
+
+TEST_F(MgMemory, CachedLivenessCannotSurviveRebindingTheSameAddress) {
+    mgCMemory memory;
+    memory.stSetBuffer(buffer_, 128);
+    const auto create = [&] {
+        auto *storage = memory.Alloc(1);
+        const auto anchor = dc2::memory::ArenaBuffer::Bind(memory, std::span(reinterpret_cast<u8 *>(storage), sizeof(u_long128)));
+        return dc2::memory::ArenaResource::Store(anchor, std::make_shared<int>(42));
+    };
+    const auto old = create();
+    ASSERT_TRUE(old.IsLive());
+    ASSERT_TRUE(old.IsLive());
+    memory.stReset();
+    EXPECT_FALSE(old.IsLive());
+    const auto fresh = create();
+    ASSERT_TRUE(fresh.IsLive());
+    EXPECT_FALSE(old.IsLive());
+    EXPECT_TRUE(fresh.IsLive());
 }
 
 TEST_F(MgMemory, ImmutableResourcesValidateTypesAndEveryProducerBeforeAcquisition) {

@@ -2826,7 +2826,7 @@ void EnterTextureSet(const std::shared_ptr<Document> &document, std::size_t inde
     resolved->document = document;
     {
         std::vector<std::shared_ptr<const ImageSource>> sources;
-        std::future<void> first_batch;
+        dc2::jobs::Job first_batch;
         bool started = false;
         for (const auto &entry : cached->entries) {
             // Resolve document references on the owner. Only immutable image
