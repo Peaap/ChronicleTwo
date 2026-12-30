@@ -100,6 +100,28 @@ Physical controller, hotplug and visual quality — NEEDS MANUAL CHECK.
 | Item | Done when | Evidence |
 | --- | --- | --- |
 | 1. Reusable selection | Two distinct requests reach the right campaign | DONE at campaign load. WSL2 build_windows_native.ps1 -Tests completed in 18.10 s after correcting the fixture writer's create-only setup. All 16 focused tests passed in 289 ms. See ../windows-native-build/R2-1b.log and R2-tests-1b.log. |
-| 2. Mode outcomes and host shutdown | Quitting from Home and closing during gameplay each shut down once | Pending, including end-to-end A and B verification. |
+| 2. Mode outcomes and host shutdown | Quitting from Home and closing during gameplay each shut down once | DONE at 98e4a948. Title Quit and SDL window close in both campaigns returned Quit and stopped each host service once. |
 
 SessionRequestsRescanAndConsumeOnlyTheSelectedSlot loads maps 10 and 11 with distinct play times in one process, rejects full paths, traversal, corrupt and missing slots, then retries. The game thread owns a single pending request since title callbacks take no arguments. Run snapshots the WPF filename and language once and clears them before a graphics relaunch. An invalid selection reports LoadFailed and stays at title. The existing title serves as Home until R3.
+
+### R2 acceptance
+
+Item 1 landed in c5f96c7e. Item 2 keeps startup and teardown in Run. PumpHost signals the first stop reason. MainLoop uses the existing cleanup ticks, LoopExit and mode retirement before returning. Only a returned Restart triggers relaunch. Registry failure returns StartupFailed. On an article model load failure the dungeon sets the completed count, recomputes the full bar target with NowLoadingBarStep, then deletes the loading worker before returning LoadFailed. These failure paths and actual graphics relaunch were not forced in the offscreen run.
+
+Windows denied access to the existing darkchronicle_tests.exe during staging after linking. Left that executable untouched. Temporarily directed only stage() to ../windows-native-build/R2-stage under the original build lock and restored the script afterward. The WSL2 incremental `./tools/pc-build/build_windows_native.ps1 -Tests` completed in 30.16 s including staging. See ../windows-native-build/R2-staged.log. Use the R2-stage binaries for this evidence.
+
+All 24 focused tests passed in 998 ms. R2-stage/R2-gtest-c5cdfb8f-e59e-4b20-ad25-a03a711a1ff2/gtest.log records the filter and results.
+
+```
+SaveSlotTest.SessionRequests*:SaveSlotTest.CampaignReplacement*:SaveSlotTest.InvalidDungeonExtension*:SaveSlotTest.PendingSpawn*:InputStartup.Shutdown*:DataRead.ModeRetirement*:NowLoadingMemory.*:TestHooks.FastLoadingOnlyChangesTheLoadingBarCompletionRate:PlatformPad.*:SessionControl.*:DesktopUi.*
+python tools/pc-build/test_cold_campaigns.py --sessions --build ../windows-native-build/R2-stage
+```
+
+The driver passed in R2-stage/cold-8h2t4zsx. It used separate offscreen processes and disposable profiles at native 60 Hz with interpolation off. The quit profile used scripted title navigation and explicit confirmation. Each cold load selected exactly one filename and matched its generated fixture with unchanged catalog bytes and zero over-budget arenas.
+
+| Slot | Live destination | Character | Melee / ranged | Repairs | Money | Frame |
+| --- | --- | --- | --- | --- | --- | --- |
+| A (0) | Dungeon map 1 floor 4 | 0 | 1 / 22 | 5 | 1234 | 55 |
+| B (1) | Town map 0 | 0 | 2 / 24 | 14 | 5678 | 33 |
+
+The quit, A and B run.log files each recorded one trigger, one Quit return, then one stop each for input, audio, renderer and window in order. Gameplay close used SDL_EVENT_WINDOW_CLOSE_REQUESTED after field control. The same-process playable switch belongs to R3. Physical controller, hotplug and visual assessment remain NEEDS MANUAL CHECK.
