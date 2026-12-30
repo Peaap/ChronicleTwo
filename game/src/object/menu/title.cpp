@@ -1469,7 +1469,10 @@ void RushMovieDraw() {
  *
  */
 void TitleModeInit() {
-    if (dc2::session::active.home) desktop_ui::ResetHome();
+    if (dc2::session::active.home) {
+        desktop_ui::ResetHome();
+        TitleInfo->config = GetSaveData()->config;
+    }
     TitleScene->PlayEnvBgm();
     mgFrameRate = native60::FieldsPerFrame(1);
     TitleInfo->select = 0;

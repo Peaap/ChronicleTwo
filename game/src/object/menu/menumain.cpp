@@ -14,6 +14,7 @@
 #include "charasetup.hpp"
 #include "dataread.hpp"
 #include "desktop_ui.hpp"
+#include "platform/session.hpp"
 #include "dngfloor.hpp"
 #include "dngmenu.hpp"
 #include "dynamicanime.hpp"
@@ -1749,6 +1750,7 @@ void DrawPauseDesktopRows(const CMenuInter &menu) {
     for (int i = menu.select_num; i < menu.RowCount(); ++i) {
         const auto bounds = menu.RowBounds(i);
         const char *label = kPauseDesktopLabels[language][i - menu.select_num];
+        if (dc2::session::active.home && i == menu.select_num + PauseQuit) label = "Return to Home";
         const int shade = i == menu.select_no ? 148 : 128;
         mgCDrawPrim prim;
         SetSpriteEnv(&prim, MENU_SPRITE_ENV_TEXTURE);
@@ -1954,13 +1956,16 @@ int MenuInternSelectKey() {
     if (desktop_ui::RunUpgrades(CMenuInterPt->step == MENU_INTER_STEP_SELECT && CMenuInterPt->next_mode < 0)) {
         return 0;
     }
-    if (desktop_ui::RunQuit(CMenuInterPt->step == MENU_INTER_STEP_SELECT && CMenuInterPt->next_mode < 0)) {
+    if (desktop_ui::RunQuit(CMenuInterPt->step == MENU_INTER_STEP_SELECT && CMenuInterPt->next_mode < 0) &&
+        !desktop_ui::HomeConfirmed()) {
         return 0;
     }
     const int old_select = CMenuInterPt->select_no;
     int  result = 0;
     int  select_key = MenuCommonInfo->CheckSelectKey();
-    int  push = MenuCommonInfo->CheckPushButton();
+    // Let the ordinary cancel animation and MenuMainExit retire this menu
+    // before the outer mode loop sees the return request.
+    int  push = desktop_ui::HomeConfirmed() ? MENU_PUSH_BUTTON_CANCEL : MenuCommonInfo->CheckPushButton();
     bool moved = old_select != CMenuInterPt->select_no;
 
     if (CMenuInterPt->step == MENU_INTER_STEP_MESSAGE) {
@@ -2897,7 +2902,9 @@ int MenuMainInit(MENU_INIT_ARG *arg) {
 
 int MenuMainExit() {
     menuworld::MenuClosed();
-    return MenuExitCore();
+    const int result = MenuExitCore();
+    if (desktop_ui::HomeConfirmed()) dc2::session::active.Stop(dc2::session::Outcome::ReturnHome);
+    return result;
 }
 
 void MenuWorldTrans() {

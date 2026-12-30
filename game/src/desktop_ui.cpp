@@ -15,6 +15,7 @@
 #include "desktop_ui.hpp"
 #include "platform/session.hpp"
 #include "save_slots.hpp"
+#include "render/renderer.hpp"
 #include "ui/hud_anchor.hpp"
 #include "desktop_ui_state.hpp"
 #include "font.hpp"
@@ -45,6 +46,7 @@ gfx::TextureHandle save_art = gfx::kNullTexture;
 gfx::TextureHandle update_art = gfx::kNullTexture;
 constexpr int update_size = 1254;
 bool quit_failed = false;
+bool home_confirmed = false;
 bool restart_requested = false;
 
 // The packaged launcher owns this session and the signed update plan.
@@ -225,6 +227,8 @@ MenuMouseRect HomeRow(int index) {
 }
 
 void HomePage(bool load) {
+    if (dc2::session::active.home)
+        std::fprintf(stderr, "home: page=%s frame=%d\n", load ? "load" : "main", int(mgPortFrameCount()));
     choosing = load;
     focus = {};
     labels.clear();
@@ -247,6 +251,13 @@ void HomePage(bool load) {
 } // namespace
 
 void ResetHome() {
+    home_confirmed = false;
+    save_notice = {};
+    upgrade_notice_initialized = false;
+    upgrade_notice_until = next_upgrade_poll = 0;
+    seen_upgrades.clear();
+    upgrade_regions.clear();
+    upgrades_open = false;
     quit_dialog = {};
     updating = false;
     HomePage(false);
@@ -254,6 +265,10 @@ void ResetHome() {
 
 HomeAction RunHome() {
     using namespace dc2::session;
+    // Home owns its rectangles. A generic mouse-to-Cross translation would
+    // otherwise confirm the focused row even when clicking outside the list.
+    MenuMouseTake();
+    MenuMouseClaimButtons(0);
     if (RunQuit(true)) return HomeAction::None;
     const auto &mouse = MenuMouseTake();
     if (!focus.Released(!GamePad__2.GetPadOn() && !mouse.held)) return HomeAction::None;
@@ -300,6 +315,11 @@ void DrawHome() {
     if (dc2::session::active.outcome == dc2::session::Outcome::LoadFailed)
         UpgradeText("Save missing or invalid. Choose Load Game to retry.", 56, 372, 400);
     DrawQuit();
+    const auto point = MenuMouseDisplaySample();
+    if (point.pointing) {
+        DrawMenuFillBox(point.x - 5, point.y - 1, 11, 3, 128, 128, 120, 80);
+        DrawMenuFillBox(point.x - 1, point.y - 5, 3, 11, 128, 128, 120, 80);
+    }
 }
 
 void RequestRestart() { restart_requested = true; }
@@ -307,6 +327,12 @@ void RequestRestart() { restart_requested = true; }
 bool RestartRequested() { return restart_requested; }
 
 bool CanQuit() { return !options::kAppPage; }
+
+bool HomeConfirmed() { return home_confirmed; }
+
+static bool ReturningToHome() {
+    return dc2::session::active.home && GetNowLoopNo() != LOOP_TITLE && !updating;
+}
 
 void OpenQuit() {
     updating = false;
@@ -345,6 +371,12 @@ bool RunQuit(bool enabled) {
             quit_failed = true;
             return true;
         }
+        if (ReturningToHome()) {
+            std::fprintf(stderr, "home: confirmed frame=%d\n", int(mgPortFrameCount()));
+            home_confirmed = true;
+            quit_dialog = {};
+            return true;
+        }
         SDL_Event event{};
         event.type = SDL_EVENT_QUIT;
         if (GetNowLoopNo() == LOOP_TITLE) std::fprintf(stderr, "session: title quit confirmed\n");
@@ -367,13 +399,14 @@ void DrawQuit() {
     const int cy = mgScreenHeight / 2;
     DrawMenuFillBox(static_cast<float>(cx - 218), static_cast<float>(cy - 58), 436, 124, 124, 38, 29, 17);
     if (updating) UpgradeText("Install v" + Offer().Version() + " and restart?", cx - 206, cy - 46, 412, 17, true);
+    else if (ReturningToHome()) Text("Return to Home?", cx - 104, cy - 46, 18, true);
     else Text("Quit to desktop?", cx - 104, cy - 46, 18, true);
     Text(quit_failed ? "Could not close. Please try again." : "Progress since your last save will be lost.", cx - 206, cy - 12, 12);
     for (int i = 0; i < 2; ++i) {
         const bool selected = quit_dialog.quit_selected == (i == 1);
         const auto rect = Choice(i == 1);
         DrawMenuFillBox(rect.x, rect.y, rect.w, rect.h, 128, selected ? 108 : 56, selected ? 83 : 43, 28);
-        Text(i == 1 ? (updating ? "Update" : "Quit") : "Cancel", static_cast<int>(rect.x) + 22, static_cast<int>(rect.y) + 5, 14, selected);
+        Text(i == 1 ? (updating ? "Update" : ReturningToHome() ? "Home" : "Quit") : "Cancel", static_cast<int>(rect.x) + 22, static_cast<int>(rect.y) + 5, 14, selected);
     }
 }
 

@@ -171,3 +171,7 @@ Use DC2_NATIVE_HOME=1 for the development shell inside the existing title loop. 
 NEEDS MANUAL CHECK — physical controller, hotplug, live mouse feel and visual quality.
 
 Item 1 — WSL2 build_windows_native.ps1 -Tests completed in 107.39 s (R3-home.log). DesktopUi.*, SessionControl.*, MenuMouseInput.* and SaveSlotTest.*Session* passed 44/44 in 272 ms (R3-stage/R3-home-tests.log). End-to-end retry is checked in item 3.
+
+Item 2 — 5911e474 introduced the shell. With Home enabled, the pause Quit row becomes Return to Home and reuses the unsaved-progress warning with Cancel selected. Confirm closes the menu normally, then runs town PreExitLoop or the dungeon exit tick, LoopExit and RetireModeResources before resetting campaign, voices, arrival tracking and input. Manual and arrival writes are synchronous on this same thread. The two MainLoop subscriptions persist once across visits.
+
+After adding the renderer header for the frame trace, WSL2 build_windows_native.ps1 -Tests completed in 44.06 s (R3-exit2.log). The item 1 filter plus SaveSlotTest.*Arrival* and SaveSlotTest.*Floor* passed 49/49 in 871 ms (R3-stage/R3-exit-tests.log). R3-stage/cold-ymbtjsks/controller/run.log shows load cancellation, retry, A/B/A control at frames 276/714/1196 and retirement at 533/992. Cold state and save bytes matched. Live arenas were 63/40/67, over budget 0 each. Growth analysis belongs to the R9 soak.

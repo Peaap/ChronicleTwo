@@ -1868,6 +1868,7 @@ dc2::session::Outcome MainLoop() {
     ColdBaseline baseline;
     const bool cold = (replay_timing::Scenario() == "cold-create" || replay_timing::Scenario() == "cold-load") &&
                       GameHasJump() && std::filesystem::is_regular_file(PathsSaveRoot() / "cold.fixture");
+    const bool home_replay = control.home && cold;
     const bool close_on_play = cold && std::filesystem::is_regular_file(PathsSaveRoot() / "close.fixture");
     if (cold) dc2::memory::BeginSceneTracking();
     int memory_rounds = 8;
@@ -2293,7 +2294,7 @@ dc2::session::Outcome MainLoop() {
                 break;
             }
             if (PortLoopNo == LOOP_DUNGEON) dc2::floor::ResumeStep();
-            PortAutosaveStep(PortLoopNo);
+            if (!control.stopping) PortAutosaveStep(PortLoopNo);
             GamePerfStep(PortLoopNo);
             UpdatePresence(PortLoopNo);
             if (cold && !baseline.done) {
@@ -2445,6 +2446,34 @@ dc2::session::Outcome MainLoop() {
         if (dc2::memory::cycle_test)
             dc2::memory::LogSceneMemory(memory_visit, PortLoopNo, InitArg.map_no, InitArg.floor_no, "exit");
         MemoryLogPeaks();
+
+        // Manual and arrival saves finish synchronously on this thread. Only
+        // transfer ownership after the menu, mode and background reads retire.
+        if (control.home && ((control.stopping && (control.outcome == Outcome::ReturnHome ||
+                                                   control.outcome == Outcome::LoadFailed)) ||
+                             (!control.stopping && PortLoopNo != LOOP_TITLE && PortNextLoopNo == LOOP_TITLE))) {
+            const bool failed = control.failed_init;
+            control = {};
+            control.home = true;
+            if (failed) control.outcome = Outcome::LoadFailed;
+            if (home_replay) baseline = ColdBaseline{};
+            DebugFlag = 0;
+            PlayTimeCount(0);
+            sndSeAllStop(-1);
+            sndStopVoice(0);
+            sndStopVoice(1);
+            dc2::world::Session().actors.Sync(nullptr);
+            PortAutosaveResetArrival();
+            const auto config = GetSaveData()->config;
+            InitSaveData();
+            GetSaveData()->config = config;
+            GamePad__2.MenuModeOff();
+            GamePad__2.KeyLock(0);
+            INIT_LOOP_ARG title{};
+            title.event_no = 0;
+            NextLoop(LOOP_TITLE, title);
+            std::fprintf(stderr, "home: retired loop=%d frame=%d\n", PortLoopNo, int(mgPortFrameCount()));
+        }
 
         if (PortLoopNo != LOOP_MENU) {
             if (PortCaptureMode != CAPTURE_OFF) {

@@ -8,6 +8,7 @@ HomeAction RunHome();
 void DrawHome();
 bool CanQuit();
 void OpenQuit();
+bool HomeConfirmed();
 bool RunQuit(bool enabled);
 void DrawQuit();
 // The pause menu opens the permanent-upgrade journal as a modal.
