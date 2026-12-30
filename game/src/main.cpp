@@ -725,8 +725,8 @@ int Run(int argc, const char **argv) {
         session.initial_language = language[0] - '0';
     if (const char *slot = std::getenv("DC2_LAUNCH_SAVE"); slot && *slot)
         session.Select({slot});
+    // A graphics restart inherits the launcher language but must reopen at the title.
     _putenv_s("DC2_LAUNCH_SAVE", "");
-    _putenv_s("DC2_LAUNCH_LANGUAGE", "");
     const auto result = MainLoop();
     using dc2::session::Outcome;
     const int status = result == Outcome::StartupFailed || result == Outcome::LoadFailed ? EXIT_FAILURE : kExitOk;
