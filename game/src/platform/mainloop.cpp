@@ -36,6 +36,7 @@
 #include "main.hpp"
 #include "mainloop.hpp"
 #include "platform/session.hpp"
+#include "platform/session_events.hpp"
 #include <SDL3/SDL_events.h>
 #include "mainloop3.hpp"
 #include "mapselect.hpp"
@@ -1869,6 +1870,7 @@ dc2::session::Outcome MainLoop() {
     const bool cold = (replay_timing::Scenario() == "cold-create" || replay_timing::Scenario() == "cold-load") &&
                       GameHasJump() && std::filesystem::is_regular_file(PathsSaveRoot() / "cold.fixture");
     const bool home_replay = control.home && cold;
+    const bool close_on_return = home_replay && std::filesystem::is_regular_file(PathsSaveRoot() / "close-return.fixture");
     const bool close_on_play = cold && std::filesystem::is_regular_file(PathsSaveRoot() / "close.fixture");
     if (cold) dc2::memory::BeginSceneTracking();
     int memory_rounds = 8;
@@ -1972,6 +1974,12 @@ dc2::session::Outcome MainLoop() {
                 request_developer_menu();
             }
             if (control.stopping || developer_menu_requested) {
+                if (close_on_return && control.ReturningHome()) {
+                    SDL_Event close{};
+                    close.type = SDL_EVENT_WINDOW_CLOSE_REQUESTED;
+                    if (SDL_PushEvent(&close)) std::fprintf(stderr, "session: close during return\n");
+                    dc2::session::PollWindowEvents();
+                }
                 DebugFlag = 1;
                 GamePad__2.KeyLock(0);
                 if (PortLoopNo == LOOP_EDIT) {
@@ -2449,9 +2457,8 @@ dc2::session::Outcome MainLoop() {
 
         // Manual and arrival saves finish synchronously on this thread. Only
         // transfer ownership after the menu, mode and background reads retire.
-        if (control.home && ((control.stopping && (control.outcome == Outcome::ReturnHome ||
-                                                   control.outcome == Outcome::LoadFailed)) ||
-                             (!control.stopping && PortLoopNo != LOOP_TITLE && PortNextLoopNo == LOOP_TITLE))) {
+        if (control.ReturningHome() ||
+            (control.home && !control.stopping && PortLoopNo != LOOP_TITLE && PortNextLoopNo == LOOP_TITLE)) {
             const bool failed = control.failed_init;
             control = {};
             control.home = true;

@@ -24,8 +24,13 @@ struct Control {
     bool stopping = false;
     bool failed_init = false;
 
+    bool ReturningHome() const {
+        return home && stopping && (outcome == Outcome::ReturnHome || outcome == Outcome::LoadFailed);
+    }
+
     void Stop(Outcome reason) {
-        if (stopping) return;
+        // A single close during mode cleanup must survive the Home reset.
+        if (stopping && !(ReturningHome() && (reason == Outcome::Quit || reason == Outcome::Restart))) return;
         stopping = true;
         pending.reset();
         outcome = reason;

@@ -61,6 +61,8 @@ def launch(root, data, name, jump, slots=None, selected=None, shutdown=None, hom
         (saves / "cold.fixture").touch()
     if shutdown == "close":
         (saves / "close.fixture").touch()
+    if shutdown == "close-return":
+        (saves / "close-return.fixture").touch()
     (profile / "config.json").write_text(json.dumps({
         "input": {"bindings": {"triangle": ["Mouse4"]}} if name == "mouse" else {},
         "game": {"autosave": False, "skip_intro": True},
@@ -110,11 +112,19 @@ def launch(root, data, name, jump, slots=None, selected=None, shutdown=None, hom
     log = path.read_text(errors="replace")
     if shutdown:
         trigger = {"quit": "title quit confirmed", "close": "close during gameplay",
+                   "close-return": "close during return",
                    "selector": "close at language selector"}[shutdown]
         events = [line for line in log.splitlines() if line.startswith(("session: ", "host: stopped "))]
         require(events == [f"session: {trigger}", "session: quit returned",
                            "host: stopped input", "host: stopped audio", "host: stopped renderer",
                            "host: stopped window"], f"{name} unexpected shutdown sequence {events}")
+        if shutdown == "close-return":
+            require(log.count("home: confirmed") == 1 and log.index("home: confirmed") < log.index(trigger)
+                    and "home: retired" not in log, "Close lost during Home transition")
+            require(record(log, "cold-play ")["loop"] == 2, "Expected close from dungeon")
+            require({p.name: p.read_bytes() for p in catalog.iterdir() if p.is_file()} == slots, "Save catalog changed")
+            print(f"PASS {trigger}", flush=True)
+            return
         if shutdown in ("quit", "selector"):
             require("launcher: loaded " not in log, f"Unexpected campaign on {shutdown}")
             print(f"PASS {trigger}", flush=True)
@@ -192,6 +202,7 @@ def main():
         if args.home:
             for device in ("controller", "mouse"):
                 launch(root, data, device, "title", slots, home=expected)
+            launch(root, data, "close-return", "title", slots, shutdown="close-return", home=expected)
         if args.sessions:
             print("PASS single shutdown on gameplay close in A and B")
 

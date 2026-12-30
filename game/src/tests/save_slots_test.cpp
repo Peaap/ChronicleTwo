@@ -2080,6 +2080,27 @@ TEST(SessionControl, FirstStopWinsAndCancelsPendingLoad) {
     }
 }
 
+TEST(SessionControl, FirstTerminalStopOverridesHomeDuringCleanup) {
+    using namespace dc2::session;
+    for (auto reason : {Outcome::ReturnHome, Outcome::LoadFailed}) {
+        for (auto terminal : {Outcome::Quit, Outcome::Restart}) {
+            Control control;
+            control.home = true;
+            control.Select({"pending.json"});
+            control.Stop(reason);
+            ASSERT_TRUE(control.ReturningHome());
+            EXPECT_FALSE(control.pending);
+            control.Stop(terminal);
+            control.Stop(terminal == Outcome::Quit ? Outcome::Restart : Outcome::Quit);
+            control.Select({"late.json"});
+            EXPECT_TRUE(control.stopping);
+            EXPECT_FALSE(control.ReturningHome());
+            EXPECT_FALSE(control.pending);
+            EXPECT_EQ(control.outcome, terminal);
+        }
+    }
+}
+
 TEST_F(SaveSlotTest, SessionRequestsRescanAndConsumeOnlyTheSelectedSlot) {
     dc2::session::Control control;
     campaign::Destination target{};
