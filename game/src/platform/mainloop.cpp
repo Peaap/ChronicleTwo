@@ -1870,6 +1870,10 @@ dc2::session::Outcome MainLoop() {
     const bool cold = (replay_timing::Scenario() == "cold-create" || replay_timing::Scenario() == "cold-load") &&
                       GameHasJump() && std::filesystem::is_regular_file(PathsSaveRoot() / "cold.fixture");
     const bool home_replay = control.home && cold;
+    bool scripted_exit = home_replay && std::filesystem::is_regular_file(PathsSaveRoot() / "exit-flag.fixture");
+    // --jump title enables the developer menu. Reproduce an ordinary campaign
+    // launch for the scripted exit without changing other debug jumps.
+    if (scripted_exit) DebugFlag = 0;
     const bool close_on_return = home_replay && std::filesystem::is_regular_file(PathsSaveRoot() / "close-return.fixture");
     const bool close_on_play = cold && std::filesystem::is_regular_file(PathsSaveRoot() / "close.fixture");
     if (cold) dc2::memory::BeginSceneTracking();
@@ -2307,6 +2311,11 @@ dc2::session::Outcome MainLoop() {
             UpdatePresence(PortLoopNo);
             if (cold && !baseline.done) {
                 baseline.Step(PortLoopNo);
+                if (baseline.done && scripted_exit && PortLoopNo == LOOP_DUNGEON) {
+                    scripted_exit = false;
+                    GetMainScene()->exit_flag = true;
+                    std::fprintf(stderr, "home: set dungeon exit_flag\n");
+                }
                 if (baseline.done && close_on_play) {
                     SDL_Event close{};
                     close.type = SDL_EVENT_WINDOW_CLOSE_REQUESTED;
@@ -2457,8 +2466,11 @@ dc2::session::Outcome MainLoop() {
 
         // Manual and arrival saves finish synchronously on this thread. Only
         // transfer ownership after the menu, mode and background reads retire.
+        // A script can leave the default menu destination, which redirects
+        // to title on the next iteration unless the developer menu is active.
+        const bool to_title = PortNextLoopNo == LOOP_TITLE || (PortNextLoopNo == LOOP_MENU && !DebugFlag);
         if (control.ReturningHome() ||
-            (control.home && !control.stopping && PortLoopNo != LOOP_TITLE && PortNextLoopNo == LOOP_TITLE)) {
+            (control.home && !control.stopping && PortLoopNo != LOOP_TITLE && to_title)) {
             const bool failed = control.failed_init;
             control = {};
             control.home = true;

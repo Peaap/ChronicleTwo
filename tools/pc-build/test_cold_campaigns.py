@@ -39,12 +39,16 @@ def mouse_input():
     return "".join(f"{tick} {key}\n{tick+1}\n" for tick, key in sorted(events.items()))
 
 
-def home_input():
+def home_input(scripted_exit=False):
     presses = {80: "down", 100: "cross", 120: "circle"}
     for start, slot in [(160, 0), (620, 1), (1080, 0)]:
         presses.update({start: "down", start+20: "cross", start+60: "cross"})
         if slot:
             presses[start+40] = "down"
+        if scripted_exit:
+            if slot:
+                break
+            continue
         if start < 1080:
             presses.update({start+180: "triangle", start+250: "up", start+270: "up",
                             start+285: "cross", start+300: "circle",
@@ -89,7 +93,9 @@ def launch(root, data, name, jump, slots=None, selected=None, shutdown=None, hom
         env["DC2_TIMING_REPLAY"] = "close-selector"
     if home:
         (saves / "home.fixture").touch()
-        schedule.write_text(mouse_input() if name == "mouse" else home_input())
+        if name == "exit-flag":
+            (saves / "exit-flag.fixture").touch()
+        schedule.write_text(mouse_input() if name == "mouse" else home_input(name == "exit-flag"))
         env.update(DC2_NATIVE_HOME="1", DC2_TIMING_REPLAY="cold-load")
     if selected or home:
         for filename, content in slots.items():
@@ -134,12 +140,20 @@ def launch(root, data, name, jump, slots=None, selected=None, shutdown=None, hom
             raise RuntimeError(f"{name} {line}")
     if home:
         visits = [record(line, "cold-play ") for line in log.splitlines() if line.startswith("cold-play ")]
-        order = list(slots) + [next(iter(slots))]
+        scripted = name == "exit-flag"
+        order = list(slots) if scripted else list(slots) + [next(iter(slots))]
         require(re.findall(r"launcher: loaded (\S+)", log) == order, "Wrong Home selection order")
-        require(len(visits) == 3, f"Missing field control: {visits}")
+        require(len(visits) == len(order), f"Missing field control: {visits}")
         for visit, filename in zip(visits, order):
             for key in ("loop", "map", "floor", "character", "melee", "ranged", "repairs", "money"):
                 require(visit[key] == home[filename][key], f"{filename} {key} differs from cold launch")
+        if scripted:
+            require(log.count("home: retired") == 1 and "home: confirmed" not in log
+                    and log.index("home: set dungeon exit_flag") < log.index("home: retired loop=2")
+                    < log.index(f"launcher: loaded {order[1]} "), "Dungeon exit skipped retirement")
+            require({p.name: p.read_bytes() for p in catalog.iterdir() if p.is_file()} == slots, "Save catalog changed")
+            print("PASS scripted exit and cold B match", flush=True)
+            return
         require(log.count("home: confirmed") == log.count("home: retired") == 2, "Wrong return count")
         require(log.count("home: page=load") == 4 and log.count("home: load cancelled") == 1
                 and log.index("home: load cancelled") < log.index("launcher: loaded "), "Missing cancel and retry")
@@ -203,6 +217,7 @@ def main():
             for device in ("controller", "mouse"):
                 launch(root, data, device, "title", slots, home=expected)
             launch(root, data, "close-return", "title", slots, shutdown="close-return", home=expected)
+            launch(root, data, "exit-flag", "title", slots, home=expected)
         if args.sessions:
             print("PASS single shutdown on gameplay close in A and B")
 
