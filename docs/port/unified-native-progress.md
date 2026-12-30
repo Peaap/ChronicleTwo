@@ -100,7 +100,7 @@ Physical controller, hotplug and visual quality — NEEDS MANUAL CHECK.
 | Item | Done when | Evidence |
 | --- | --- | --- |
 | 1. Reusable selection | Two distinct requests reach the right campaign | DONE at campaign load. WSL2 build_windows_native.ps1 -Tests completed in 18.10 s after correcting the fixture writer's create-only setup. All 16 focused tests passed in 289 ms. See ../windows-native-build/R2-1b.log and R2-tests-1b.log. |
-| 2. Mode outcomes and host shutdown | Quitting from Home and closing during gameplay each shut down once | DONE at 98e4a948. Title Quit and SDL window close in both campaigns returned Quit and stopped each host service once. |
+| 2. Mode outcomes and host shutdown | Quitting from Home and closing during gameplay each shut down once | DONE for scripted title Quit and injected SDL close at language selection and field control in both campaigns. Mouse polling passed a direct SDL test. Live mouse and event movie close remain NEEDS MANUAL CHECK. See R2 review 1. |
 
 SessionRequestsRescanAndConsumeOnlyTheSelectedSlot loads maps 10 and 11 with distinct play times in one process, rejects full paths, traversal, corrupt and missing slots, then retries. The game thread owns a single pending request since title callbacks take no arguments. Run snapshots the WPF filename and language once and clears them before a graphics relaunch. An invalid selection reports LoadFailed and stays at title. The existing title serves as Home until R3.
 
@@ -125,3 +125,20 @@ The driver passed in R2-stage/cold-8h2t4zsx. It used separate offscreen processe
 | B (1) | Town map 0 | 0 | 2 / 24 | 14 | 5678 | 33 |
 
 The quit, A and B run.log files each recorded one trigger, one Quit return, then one stop each for input, audio, renderer and window in order. Gameplay close used SDL_EVENT_WINDOW_CLOSE_REQUESTED after field control. The same-process playable switch belongs to R3. Physical controller, hotplug and visual assessment remain NEEDS MANUAL CHECK.
+
+### R2 review 1
+
+All four findings were valid. In 17a59a33 both presentation paths and PumpHost share the same close handler. SessionControl.MousePollSignalsQuitForWindowAndMenuClose sends SDL window close and Quit separately through the mouse poll and checks the stored outcome. In 1c48d702 the selector releases its loaded texture block and resets pad state on cancellation or confirmation. A stop skips remaining fades and returns before registry loading. Event movie shutdown follows the existing end-of-playback cleanup.
+
+Windows again denied reads of the existing darkchronicle_tests.exe after linking. I left it in place and temporarily redirected staging to ../windows-native-build/R2-review1-stage under the original lock. The WSL2 build completed in 24.23 s on retry. The build script is restored. See ../windows-native-build/R2-review1-build.log and R2-review1-staged.log.
+
+```
+./tools/pc-build/build_windows_native.ps1 -Tests
+python tools/pc-build/test_cold_campaigns.py --sessions --build ../windows-native-build/R2-review1-stage --data E:/ChronicleTwo-Data/data.zip
+```
+
+The filter above plus MovieGlue.* and MoviePlayer.* passed all 44 tests in 1880 ms. Four initially skipped until I extracted movie/l5logo.mp4 from the converted archive under the disposable test profile's data directory and pointed KZ_MOVIE_OUTPUT at that profile. See R2-review1-stage/gtest-44c4dc11-6fe3-4939-8636-bc26f006a72f/gtest.log.
+
+Offscreen acceptance passed in R2-review1-stage/cold-8d4bunvf. The selector run omitted both --jump and DC2_LAUNCH_LANGUAGE and injected close during its first frame. Selector, scripted title Quit and gameplay closes in A and B each returned Quit and stopped input, audio, renderer and window exactly once in order. Both slots matched the table above with unchanged save bytes and zero over-budget arenas.
+
+NEEDS MANUAL CHECK — close during an actual event movie (the movie tests cover playback, not this transition), live mouse Quit and window close with the pointer or fixed camera active, physical controller, hotplug and visual quality.
