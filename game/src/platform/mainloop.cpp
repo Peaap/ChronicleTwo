@@ -35,6 +35,7 @@
 #include "inventmn.hpp"
 #include "main.hpp"
 #include "mainloop.hpp"
+#include "platform/session.hpp"
 #include "mainloop3.hpp"
 #include "mapselect.hpp"
 #include "mapviewlp.hpp"
@@ -1746,11 +1747,10 @@ void MainLoop() {
     mgInitVSyncCallBack(PortPlayTimeVSyncCallback);
     LanguageCode = GameHasJump() ? LANG_ENGLISH : LANG_FRENCH;
     CrashContextSet(CrashKey::Loop, "boot");
-    const char *launcher_language = std::getenv("DC2_LAUNCH_LANGUAGE");
-    const bool preset_language = !GameHasJump() && launcher_language && launcher_language[0] >= '1' &&
-                                 launcher_language[0] <= '5' && launcher_language[1] == '\0';
+    const int language = std::exchange(dc2::session::active.initial_language, 0);
+    const bool preset_language = !GameHasJump() && language != 0;
     if (preset_language) {
-        LanguageCode = launcher_language[0] - '0';
+        LanguageCode = language;
     } else if (!GameHasJump()) {
         SCElogoFade(0, memory);
     }

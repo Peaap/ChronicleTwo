@@ -37,6 +37,7 @@
 #include "kazarov/data_version.hpp"
 #include "log/log.hpp"
 #include "mainloop.hpp"
+#include "platform/session.hpp"
 #include "platform/clock.hpp"
 #include "platform/config.hpp"
 #include "platform/display.hpp"
@@ -709,6 +710,14 @@ int Run(int argc, const char **argv) {
     }
     if (!options.headless && options.input.empty() && !options.frames)
         discord_presence::Start(PathsSaveRoot().parent_path());
+    auto &session = dc2::session::active;
+    if (const char *language = std::getenv("DC2_LAUNCH_LANGUAGE");
+        language && language[0] >= '1' && language[0] <= '5' && !language[1])
+        session.initial_language = language[0] - '0';
+    if (const char *slot = std::getenv("DC2_LAUNCH_SAVE"); slot && *slot)
+        session.Select({slot});
+    _putenv_s("DC2_LAUNCH_SAVE", "");
+    _putenv_s("DC2_LAUNCH_LANGUAGE", "");
     MainLoop();
     discord_presence::Stop();
     gameplay_stats::End();

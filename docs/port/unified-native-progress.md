@@ -94,3 +94,12 @@ The WSL2 incremental build with -Tests completed in 1.19 s. All 26 focused tests
 Cold acceptance passed in ../windows-native-build/cold-jmhyqkq9. The run directory includes gtest.log, R1-review2-build.log and R1-review2-cold.log. Manual comparison confirmed both slots matched the original table's gameplay fields, sample frames and listed resource counts with zero over-budget arenas. A recorded 1627 / 19624 ms loop / process and 3798 / 5529 µs median / p95. B recorded 914 / 20287 ms and 2539 / 3644 µs respectively.
 
 Physical controller, hotplug and visual quality — NEEDS MANUAL CHECK.
+
+## R2 separate lifetimes
+
+| Item | Done when | Evidence |
+| --- | --- | --- |
+| 1. Reusable selection | Two distinct requests reach the right campaign | DONE at campaign load. WSL2 build_windows_native.ps1 -Tests completed in 18.10 s after correcting the fixture writer's create-only setup. All 16 focused tests passed in 289 ms. See ../windows-native-build/R2-1b.log and R2-tests-1b.log. |
+| 2. Mode outcomes and host shutdown | Quitting from Home and closing during gameplay each shut down once | Pending, including end-to-end A and B verification. |
+
+SessionRequestsRescanAndConsumeOnlyTheSelectedSlot loads maps 10 and 11 with distinct play times in one process, rejects full paths, traversal, corrupt and missing slots, then retries. The game thread owns a single pending request since title callbacks take no arguments. Run snapshots the WPF filename and language once and clears them before a graphics relaunch. An invalid selection reports LoadFailed and stays at title. The existing title serves as Home until R3.

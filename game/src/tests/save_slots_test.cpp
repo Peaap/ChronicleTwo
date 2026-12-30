@@ -46,6 +46,7 @@
 #include "save_json.hpp"
 #include "save_slots.hpp"
 #include "campaign_save.hpp"
+#include "platform/session.hpp"
 #include "platform/party_affinity.hpp"
 #include "object/dun/floor_snapshot.hpp"
 #include "platform/gameplay_stats.hpp"
@@ -2063,6 +2064,37 @@ TEST_F(SaveSlotTest, FailedSaveAdoptionKeepsPlayTimeFraction) {
     PlayTimeReset();
     PortPlayTimeCountFlag = old_flag;
     ClockSetTickRate(old_rate);
+}
+
+TEST_F(SaveSlotTest, SessionRequestsRescanAndConsumeOnlyTheSelectedSlot) {
+    dc2::session::Control control;
+    campaign::Destination target{};
+    const auto a = SaveSlotPath(0), b = SaveSlotPath(1);
+    Write(a);
+    control.Select({a.filename().string()});
+    ASSERT_TRUE(control.Continue(target));
+    EXPECT_EQ(target.map, 10);
+    EXPECT_EQ(live->play_time, 123456);
+    EXPECT_FALSE(control.Continue(target));
+
+    WriteText(b, "{}");
+    for (const auto &bad : {a.string(), "../" + a.filename().string(), b.filename().string(), SaveSlotPath(2).filename().string()}) {
+        control.Select({bad});
+        EXPECT_FALSE(control.Continue(target));
+        EXPECT_EQ(control.outcome, dc2::session::Outcome::LoadFailed);
+        EXPECT_FALSE(control.pending);
+        EXPECT_EQ(live->play_time, 123456);
+    }
+    ASSERT_TRUE(fs::remove(b)); // The fixture writer only creates new files.
+    image->save_data.map_no = image->map_no = 11;
+    image->save_data.play_time = 456789;
+    Write(b);
+    control.Select({b.filename().string()});
+    ASSERT_TRUE(control.Continue(target));
+    EXPECT_FALSE(control.outcome);
+    EXPECT_EQ(target.map, 11);
+    EXPECT_EQ(live->play_time, 456789);
+    EXPECT_FALSE(control.Continue(target));
 }
 
 TEST_F(SaveSlotTest, CampaignReplacementRetiresSameFloorSnapshotOnlyOnSuccess) {

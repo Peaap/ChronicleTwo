@@ -1,4 +1,5 @@
 #include "campaign_save.hpp"
+#include "platform/session.hpp"
 #include "platform/mod_api.hpp"
 #include "object/dun/floor_snapshot.hpp"
 #include <algorithm>
@@ -346,6 +347,23 @@ bool campaign::Save(int &row, bool create, int loop, bool menu_list) {
         }
     }
     return true;
+}
+
+bool dc2::session::Control::Continue(campaign::Destination &target) {
+    auto request = std::exchange(pending, std::nullopt);
+    if (!request) return false;
+    SaveSlots = SaveSlotScan(true);
+    for (size_t row = 0; row < SaveSlots.saves.size(); ++row) {
+        const auto &slot = SaveSlots.saves[row];
+        if (slot.path.filename() != request->filename || slot.path.parent_path() != SaveSlotsRoot()) continue;
+        if (slot.state != SaveSlotState::Ready || !campaign::Load(static_cast<int>(row), target)) break;
+        std::fprintf(stderr, "launcher: loaded %s loop=%d map=%d dungeon=%d floor=%d\n",
+                     request->filename.c_str(), target.loop, target.map, target.dungeon, target.floor);
+        return true;
+    }
+    outcome = Outcome::LoadFailed;
+    std::fprintf(stderr, "launcher: selected save unavailable or invalid, staying at title\n");
+    return false;
 }
 
 bool campaign::Load(int row, Destination &destination) {

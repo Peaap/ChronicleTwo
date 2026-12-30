@@ -21,6 +21,7 @@
 #include "hddinstall.hpp"
 #include "log/game_output.hpp"
 #include "mainloop.hpp"
+#include "platform/session.hpp"
 #include "map.hpp"
 #include "mapjump.hpp"
 #include "mapload.hpp"
@@ -863,34 +864,15 @@ void TitleExit() {
 
 // Only consume a launcher selection once. Never interpret it as an arbitrary
 // path or rely on row order, which can change when autosaves are refreshed.
-static bool ContinueLauncherSave() {
-    static bool checked = false;
-    if (checked) return false;
-    checked = true;
-    const char *value = std::getenv("DC2_LAUNCH_SAVE");
-    if (!value || !*value) return false;
-    const std::string name(value);
-#ifdef _WIN32
-    _putenv_s("DC2_LAUNCH_SAVE", "");
-#endif
-    SaveSlots = SaveSlotScan(true);
-    for (size_t row = 0; row < SaveSlots.saves.size(); ++row) {
-        const auto &slot = SaveSlots.saves[row];
-        if (slot.path.filename() != name || slot.path.parent_path() != SaveSlotsRoot()) continue;
-        campaign::Destination target{};
-        if (slot.state != SaveSlotState::Ready || !campaign::Load(static_cast<int>(row), target)) break;
-        MenuArg.result[0] = target.loop;
-        MenuArg.result[1] = target.map;
-        MenuArg.result[2] = target.dungeon;
-        MenuArg.result[3] = target.floor;
-        MenuArg.result[4] = target.tree;
-        std::fprintf(stderr, "launcher: loaded %s loop=%d map=%d dungeon=%d floor=%d\n",
-                     name.c_str(), int(MenuArg.result[0]), int(MenuArg.result[1]),
-                     int(MenuArg.result[2]), int(MenuArg.result[3]));
-        return true;
-    }
-    std::fprintf(stderr, "launcher: selected save unavailable or invalid, staying at title\n");
-    return false;
+static bool ContinueSessionSave() {
+    campaign::Destination target{};
+    if (!dc2::session::active.Continue(target)) return false;
+    MenuArg.result[0] = target.loop;
+    MenuArg.result[1] = target.map;
+    MenuArg.result[2] = target.dungeon;
+    MenuArg.result[3] = target.floor;
+    MenuArg.result[4] = target.tree;
+    return true;
 }
 
 int TitleLoop() {
@@ -948,7 +930,7 @@ int TitleLoop() {
             break;
         }
         case TITLE_MODE_TITLE:
-            if (ContinueLauncherSave()) {
+            if (ContinueSessionSave()) {
                 TitleMCCheck->FinishForMC();
                 next_loop = 2;
                 break;

@@ -1,0 +1,31 @@
+#pragma once
+
+#include <optional>
+#include <string>
+#include <utility>
+
+#include "campaign_save.hpp"
+
+namespace dc2::session {
+enum class Outcome { ReturnHome, LoadFailed, Restart, Quit, StartupFailed };
+
+// The title mode has a parameterless callback. Only the game thread submits
+// and consumes requests, including when the host pumps during a load.
+struct Request {
+    std::string filename;
+};
+
+struct Control {
+    int initial_language = 0;
+    std::optional<Request> pending;
+    std::optional<Outcome> outcome;
+
+    void Select(Request request) {
+        pending = std::move(request);
+        outcome.reset();
+    }
+    bool Continue(campaign::Destination &target);
+};
+
+inline Control active;
+} // namespace dc2::session
