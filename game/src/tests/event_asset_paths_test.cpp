@@ -459,10 +459,10 @@ TEST_F(EventAssetPaths, BackgroundCharacterBatchExceedsSceneScratchWithoutWritin
 TEST_F(EventAssetPaths, OversizedGltfReplacementAndUnqueuedFallbackRegisterTheirNamesInOneZeroedSector) {
     const auto *const path = "event/ui/replacement.gltf";
     GltfFile(root / "data" / path, 128);
-    GltfFile(root / "datapacks/large" / path, 5 * 1024 * 1024 + 13);
+    GltfFile(root / "GeoraMod/large" / path, 5 * 1024 * 1024 + 13);
     GltfFile(root / "data/event/ui/fallback.gltf", 6 * 1024 * 1024 + 7);
     std::ofstream(root / "data/event/ui/next.txt", std::ios::binary).write("replacement.gltf", 17);
-    std::ofstream(root / "datapacks/datapacks.json") << R"({"schema_version":1,"load_order":["large"]})";
+    std::ofstream(root / "GeoraMod/mods.json") << R"({"schema_version":1,"load_order":["large"]})";
     DataReadIndex(root / "data");
     char directory[] = "event/ui/";
     SetCurrentDir(directory);

@@ -1,0 +1,5 @@
+[
+  {"key":"announce", "label":"Log clears", "type":"bool", "default":true},
+  {"key":"quantity", "label":"Powders per clear", "type":"int", "min":1, "max":9, "default":1},
+  {"key":"supply", "label":"Repair type", "type":"choice", "choices":["Melee","Gun"], "default":"Melee"}
+]

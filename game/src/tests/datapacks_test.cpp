@@ -125,12 +125,12 @@ protected:
     }
 
     std::filesystem::path Pack(const std::string &name, const std::string &file = "textures/base.png") {
-        return directory / "datapacks" / std::filesystem::path(std::u8string(name.begin(), name.end())) / file;
+        return directory / "GeoraMod" / std::filesystem::path(std::u8string(name.begin(), name.end())) / file;
     }
 
     void Config(const std::string &text) {
-        std::filesystem::create_directories(directory / "datapacks");
-        std::ofstream(directory / "datapacks/datapacks.json") << text;
+        std::filesystem::create_directories(directory / "GeoraMod");
+        std::ofstream(directory / "GeoraMod/mods.json") << text;
         datapacks::Load(retail);
     }
 
@@ -144,7 +144,7 @@ protected:
 
 TEST_F(DatapacksTest, NativeReviewRejectsBrokenPacksAndRecoversWithoutTouchingLiveMounts) {
     using namespace datapacks::manager;
-    const auto dir = directory / "datapacks";
+    const auto dir = directory / "GeoraMod";
     Png(Pack("good"), 3, 2, 89);
     Png(Pack("corrupt"), 3, 2, 99);
     std::ofstream(Pack("corrupt")) << "not PNG";
@@ -163,9 +163,31 @@ TEST_F(DatapacksTest, NativeReviewRejectsBrokenPacksAndRecoversWithoutTouchingLi
     Save(draft, Validate(draft, datapacks::Base(), cancel));
     EXPECT_EQ(Decode().levels[0][0], 89);
     EXPECT_TRUE(ReadOrder(dir).empty());
-    EXPECT_EQ(dc2::profile::ReadObject(dir / "datapacks.json")->at("future"), 5);
+    EXPECT_EQ(dc2::profile::ReadObject(dir / "mods.json")->at("future"), 5);
     datapacks::Load(retail);
     EXPECT_EQ(Decode().levels[0][0], 20);
+}
+
+TEST_F(DatapacksTest, LegacyImportRequiresConsentAndNeverReplacesGeoraMod) {
+    using namespace datapacks::manager;
+    const auto legacy = directory / "datapacks";
+    const auto target = directory / "GeoraMod";
+    Png(legacy / "sample/textures/base.png", 3, 2, 88);
+    std::ofstream(legacy / "datapacks.json") << R"({"schema_version":1,"load_order":["sample"]})";
+    std::ofstream(legacy / "native-plugins.json") << "{}";
+    datapacks::Load(retail);
+    EXPECT_FALSE(std::filesystem::exists(target));
+    std::atomic_bool cancel{true};
+    EXPECT_THROW(ImportLegacy(target, cancel), std::runtime_error);
+    EXPECT_FALSE(std::filesystem::exists(target));
+    cancel = false;
+    ImportLegacy(target, cancel);
+    EXPECT_FALSE(std::filesystem::exists(target / "native-plugins.json"));
+    EXPECT_TRUE(std::filesystem::exists(legacy / "sample/textures/base.png"));
+    Png(legacy / "sample/textures/base.png", 3, 2, 99);
+    EXPECT_THROW(ImportLegacy(target, cancel), std::runtime_error);
+    datapacks::Load(retail);
+    EXPECT_EQ(Decode().levels[0][0], 88);
 }
 
 TEST_F(DatapacksTest, NativeReviewChecksModDependenciesWithoutPublishing) {
@@ -177,18 +199,33 @@ TEST_F(DatapacksTest, NativeReviewChecksModDependenciesWithoutPublishing) {
     std::ofstream(Pack("b","chronicle.mod.json"))
         << R"({"api":1,"id":"b","version":1,"requires":{"a":1},"capability":"event_counter","event":"floor_clear","counter":"clears"})";
     Config(R"({"schema_version":1,"load_order":[]})");
-    auto draft = Discover(directory / "datapacks");
+    auto draft = Discover(directory / "GeoraMod");
     draft.Toggle(0);
     draft.Toggle(1);
     std::atomic_bool cancel{false};
     auto bad = Validate(draft, datapacks::Base(), cancel);
     ASSERT_EQ(bad.errors.size(), 1u);
     EXPECT_NE(bad.errors.front().find("dependency a"), std::string::npos);
+    ASSERT_EQ(bad.dependencies.size(), 1u);
+    EXPECT_EQ(bad.dependencies.front().summary, "Move provider below this mod");
     draft.Move(1, -1);
     auto good = Validate(draft, datapacks::Base(), cancel);
     EXPECT_TRUE(good.errors.empty());
     ASSERT_EQ(good.conflicts.size(), 1u);
     EXPECT_EQ(good.conflicts[0].winner, "b");
+    ASSERT_EQ(good.dependencies.size(), 1u);
+    EXPECT_EQ(good.dependencies.front().summary, "Ready");
+    ASSERT_EQ(good.assets.size(), 2u);
+    for (const auto &asset : good.assets) {
+        const auto preview = Preview(asset.file);
+        EXPECT_EQ(preview.width, 3u);
+        EXPECT_EQ(preview.height, 2u);
+        ASSERT_EQ(preview.rgba.size(), 24u);
+        EXPECT_EQ(preview.rgba.front(), asset.pack == "b" ? 100 : 55);
+        const auto original = Preview(asset.original);
+        ASSERT_EQ(original.rgba.size(), 24u);
+        EXPECT_EQ(original.rgba.front(), 20);
+    }
     EXPECT_TRUE(dc2::mods::modules.empty());
     draft.Toggle(0);
     EXPECT_THROW(Save(draft, good), std::runtime_error);
@@ -202,11 +239,11 @@ TEST_F(DatapacksTest, NativeReviewChecksModDependenciesWithoutPublishing) {
 
 TEST_F(DatapacksTest, NativeReviewProtectsMalformedAndExternallyChangedOrders) {
     using namespace datapacks::manager;
-    const auto dir = directory / "datapacks";
+    const auto dir = directory / "GeoraMod";
     Png(Pack("one"), 3, 2, 30);
     Config("{");
     EXPECT_THROW(Discover(dir), std::runtime_error);
-    EXPECT_EQ(std::filesystem::file_size(dir / "datapacks.json"), 1u);
+    EXPECT_EQ(std::filesystem::file_size(dir / "mods.json"), 1u);
     Config(R"({"schema_version":1,"load_order":[]})");
     auto draft = Discover(dir);
     draft.Toggle(0);
@@ -220,7 +257,7 @@ TEST_F(DatapacksTest, NativeReviewDetectsChangedFilesAndMalformedOverrides) {
     using namespace datapacks::manager;
     Png(Pack("one"), 3, 2, 30);
     Config(R"({"schema_version":1,"load_order":[]})");
-    auto draft = Discover(directory / "datapacks");
+    auto draft = Discover(directory / "GeoraMod");
     draft.Toggle(0);
     std::atomic_bool cancel{false};
     const auto old = Validate(draft, datapacks::Base(), cancel);
@@ -241,7 +278,7 @@ TEST_F(DatapacksTest, NativeReviewCanScanInstalledCopies) {
     const auto dir = PathsFromUtf8(copy);
     datapacks::Load(dir / "data.zip");
     ASSERT_TRUE(datapacks::Base());
-    auto draft = Discover(dir / "datapacks");
+    auto draft = Discover(dir / "GeoraMod");
     std::atomic_bool cancel{false};
     for (int pass = 0; pass < 2; ++pass) {
         if (pass) while (!draft.disabled.empty()) draft.Toggle(draft.priority.size());
@@ -253,7 +290,7 @@ TEST_F(DatapacksTest, NativeReviewCanScanInstalledCopies) {
         ASSERT_TRUE(review.complete);
         ASSERT_GT(review.files, 0u);
     }
-    EXPECT_EQ(ReadOrder(dir / "datapacks"), draft.original);
+    EXPECT_EQ(ReadOrder(dir / "GeoraMod"), draft.original);
 }
 
 TEST_F(DatapacksTest, CatalogRejectsBrokenPacksWithoutLeakingOverridesOrIds) {

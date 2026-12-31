@@ -1,4 +1,5 @@
 #include "platform/gameplay_events.hpp"
+#include "developer.hpp"
 #include <optional>
 #include "platform/gameplay_stats.hpp"
 #include "platform/gameplay_balance.hpp"
@@ -15,6 +16,7 @@ Clock::time_point start;
 int stage = -1, floor_id = -1;
 std::optional<dc2::events::Subscription> subscription;
 auto observe = [](const dc2::events::Event &event) noexcept {
+    if (dc2::dev::running) return;
     using dc2::events::Kind;
     const char *name = nullptr;
     switch (event.kind) {

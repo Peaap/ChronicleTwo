@@ -56,8 +56,8 @@ protected:
     }
 
     void EnablePack(const std::string &name) {
-        fs::create_directories(root / "datapacks" / name);
-        std::ofstream(root / "datapacks/datapacks.json") << nlohmann::json({
+        fs::create_directories(root / "GeoraMod" / name);
+        std::ofstream(root / "GeoraMod/mods.json") << nlohmann::json({
                                                                                {"schema_version", 1                            },
                                                                                {"load_order",     nlohmann::json::array({name})}
         })
@@ -291,9 +291,9 @@ TEST_F(AudioAssetsTest, DirectBundleLoadsExplicitDependenciesAndInvalidOverlayFa
     };
     Document("snd2/test.sound.json", bundle, 2);
     EnablePack("custom");
-    fs::create_directories(root / "datapacks/custom/snd2/test.sound");
-    std::ofstream(root / "datapacks/custom/snd2/test.sound.json") << "malformed bundle";
-    std::ofstream(root / "datapacks/custom/snd2/test.sound/config.json") << nlohmann::json({
+    fs::create_directories(root / "GeoraMod/custom/snd2/test.sound");
+    std::ofstream(root / "GeoraMod/custom/snd2/test.sound.json") << "malformed bundle";
+    std::ofstream(root / "GeoraMod/custom/snd2/test.sound/config.json") << nlohmann::json({
                                                                                                {"schema_version", 1             },
                                                                                                {"kind",           "sound_config"}
     })
@@ -352,7 +352,7 @@ TEST_F(AudioAssetsTest, CharacterCuesSurviveEquipmentArenaReset) {
 TEST_F(AudioAssetsTest, WaveOverrideWinsAndMalformedReplacementFallsBack) {
     const auto base = dc::test::SampleFile(48000);
     fs::copy_file(base, root / "data/sound/test.wav");
-    const auto replacement = root / "datapacks/custom/sound/test.wav";
+    const auto replacement = root / "GeoraMod/custom/sound/test.wav";
     fs::create_directories(replacement.parent_path());
     fs::copy_file(base, replacement);
     {
@@ -378,7 +378,7 @@ TEST_F(AudioAssetsTest, SelfContainedH264AacMp4OverrideAndInvalidFallback) {
     const auto     base = root / "data/movie/test.mp4";
     fs::create_directories(base.parent_path());
     fs::copy_file(fixtures / "movie.mp4", base);
-    const auto replacement = root / "datapacks/custom/movie/test.mp4";
+    const auto replacement = root / "GeoraMod/custom/movie/test.mp4";
     fs::create_directories(replacement.parent_path());
     fs::copy_file(fixtures / "movie_h264_aac.mp4", replacement);
     EnablePack("custom");

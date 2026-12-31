@@ -30,7 +30,7 @@ def encode(obj):
 
 def safe(path):
     check(isinstance(path, str) and path and path.lower() not in
-          {CATALOG, "chronicle.mod.json", "datapacks.json"}, f"reserved path {path}")
+          {CATALOG, "chronicle.mod.json", "mods.json", "datapacks.json"}, f"reserved path {path}")
     for part in path.split("/"):
         check(part and not part.endswith((" ", ".")) and not re.search(r'[\x00-\x1f\\:*?"<>|]', part)
               and not re.fullmatch(r"(?i)(con|prn|aux|nul|com\d|lpt\d)(\..*)?", part),

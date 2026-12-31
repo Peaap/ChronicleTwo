@@ -5,19 +5,22 @@
 #include <cstdlib>
 #include <stdexcept>
 #include <unordered_set>
+#include <chrono>
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
 
 namespace datapacks::manager {
 namespace fs = std::filesystem;
 namespace {
 using Json = nlohmann::json;
 
-Json Document(const fs::path &directory) {
-    const auto path = directory / "datapacks.json";
+Json Document(const fs::path &directory, const char *filename = "mods.json") {
+    const auto path = directory / filename;
     if (!fs::exists(path)) return Json{{"schema_version", 1}, {"load_order", Json::array()}};
     auto doc = dc2::profile::ReadObject(path);
     if (!doc || !doc->contains("schema_version") || !doc->at("schema_version").is_number_integer() ||
         doc->at("schema_version") != 1 || !doc->contains("load_order") || !doc->at("load_order").is_array())
-        throw std::runtime_error("Check datapacks.json. Expected schema 1 and a load_order array.");
+        throw std::runtime_error("Check mods.json. Expected schema 1 and a load_order array.");
     return std::move(*doc);
 }
 
@@ -27,7 +30,7 @@ Order Priority(const Json &doc) {
         if (!item.is_string()) throw std::runtime_error("Expected a pack name in load_order.");
         const auto &name = item.get_ref<const std::string &>();
         if (!vfs::SafeRelative(name) || name.find('/') != std::string::npos)
-            throw std::runtime_error("Unsafe pack name in datapacks.json.");
+            throw std::runtime_error("Unsafe pack name in mods.json.");
         result.push_back(name);
     }
     std::ranges::reverse(result);
@@ -44,6 +47,45 @@ std::string Key(const std::string &name) {
 bool SafeMode() {
     const auto *value = std::getenv("DC2_DISABLE_MODS");
     return value && std::string_view(value) == "1";
+}
+
+// Explicit migration only. Never mount the legacy tree or adopt a DLL trust file.
+void ImportLegacy(const fs::path &directory, const std::atomic_bool &cancel) {
+    const auto source = directory.parent_path() / "datapacks";
+    const auto check = [&](const fs::path &path) {
+        if (cancel) throw std::runtime_error("Import cancelled.");
+        if (GetFileAttributesW(path.c_str()) & FILE_ATTRIBUTE_REPARSE_POINT)
+            throw std::runtime_error("Cannot import linked files.");
+    };
+    if (directory.filename() != "GeoraMod" || fs::exists(directory))
+        throw std::runtime_error("GeoraMod folder already exists.");
+    if (!fs::is_directory(source)) throw std::runtime_error("No legacy folder found.");
+    check(source);
+    if (fs::exists(source / "datapacks.json")) check(source / "datapacks.json");
+    const auto config = Document(source, "datapacks.json");
+    (void)Priority(config);
+    const auto temp = directory.parent_path() /
+        (".georamod-import-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    if (!fs::create_directory(temp)) throw std::runtime_error("Cannot stage import.");
+    try {
+        for (fs::recursive_directory_iterator it(source), end; it != end; ++it) {
+            check(it->path());
+            const auto relative = it->path().lexically_relative(source);
+            const auto target = temp / relative;
+            if (it->is_directory()) fs::create_directory(target);
+            else if (relative.has_parent_path() || vfs::FoldKey(PathsDisplay(relative)).ends_with(".zip"))
+                fs::copy_file(it->path(), target);
+        }
+        if (!dc2::profile::WriteObject(temp / "mods.json", config))
+            throw std::runtime_error("Could not write GeoraMod order.");
+        check(source);
+        if (!MoveFileW(temp.c_str(), directory.c_str()))
+            throw std::runtime_error("Cannot finish import. Check destination.");
+    } catch (...) {
+        std::error_code ignored;
+        fs::remove_all(temp, ignored);
+        throw;
+    }
 }
 
 Order ReadOrder(const fs::path &directory) {
@@ -105,8 +147,8 @@ void Save(Draft &draft, const Review &review) {
     }
     doc["load_order"] = Order(draft.priority.rbegin(), draft.priority.rend());
     if (doc.dump(4).size() >= 1024 * 1024 ||
-        !dc2::profile::WriteObject(draft.directory / "datapacks.json", doc))
-        throw std::runtime_error("Could not save datapacks.json.");
+        !dc2::profile::WriteObject(draft.directory / "mods.json", doc))
+        throw std::runtime_error("Could not save mods.json.");
     draft.original = draft.priority;
 }
 } // namespace datapacks::manager

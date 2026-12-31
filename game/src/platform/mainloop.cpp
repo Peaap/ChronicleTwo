@@ -1,6 +1,7 @@
 #include "platform/content_registry.hpp"
 #include "platform/runtime_ownership.hpp"
 #include "dungeon_lab.hpp"
+#include "developer.hpp"
 #include "platform/native_60.hpp"
 #include "platform/replay_timing.hpp"
 #include "common.h"
@@ -58,6 +59,8 @@
 #include "savedata.hpp"
 #include "scene.hpp"
 #include "platform/mod_api.hpp"
+#include "platform/native_plugins.hpp"
+#include "platform/player_profile.hpp"
 #include "scenesnd.hpp"
 #include "scriptinterpreter.hpp"
 #include "snd_mngr.hpp"
@@ -1469,7 +1472,7 @@ void UpdatePresence(int loop) {
 }
 
 bool AutosaveEnabled() {
-    return PortAutosave && ConfigGet().autosave && PortCaptureMode == CAPTURE_OFF;
+    return !dc2::dev::running && PortAutosave && ConfigGet().autosave && PortCaptureMode == CAPTURE_OFF;
 }
 
 void ExitTrackedFloor() {
@@ -1729,7 +1732,11 @@ dc2::session::Outcome MainLoop() {
             dc2::floor::MonsterDefeated();
     };
     dc2::events::Subscription floorTracking(trackDefeat);
-    auto observe_mod_event = [](const dc2::events::Event &event) noexcept { dc2::mods::Observe(event); };
+    auto observe_mod_event = [](const dc2::events::Event &event) noexcept {
+        if (dc2::dev::trace) dc2::dev::Observe(event);
+        dc2::mods::Observe(event);
+        dc2::plugins::Observe(event);
+    };
     dc2::events::Subscription mod_events(observe_mod_event);
     static u_long128 *vu_prog[16];
 
@@ -1879,6 +1886,7 @@ dc2::session::Outcome MainLoop() {
         SCElogoFade(1, memory);
     }
     GamePrepareJump(PortLoopNo, InitArg);
+    dc2::plugins::Start(dc2::profile::Root());
     int memory_visit = 0, controlled_fields = 0;
     ColdBaseline baseline;
     const bool cold = (replay_timing::Scenario() == "cold-create" || replay_timing::Scenario() == "cold-load") &&
@@ -1915,6 +1923,7 @@ dc2::session::Outcome MainLoop() {
             memory_rounds = std::clamp(std::atoi(value), 2, 100);
     }
 
+    std::optional<decltype(GetSaveData()->config)> lab_config;
     while (!control.stopping) {
         if (PortLoopNo == LOOP_TITLE || OmakeFlag != 0) {
             if (PortSubGameSaveData == nullptr) {
@@ -1979,11 +1988,17 @@ dc2::session::Outcome MainLoop() {
         RecordCrashContext(PortLoopNo, InitArg);
         dc2::input::ResetTravelHeading();
         dc2::world::Session().actors.Sync(nullptr);
+        dc2::dev::BreakInterval();
         LoopInit[PortLoopNo](InitArg);
         // An incomplete initialization cannot run a gameplay tick.
         const bool failed_init = control.failed_init;
         if (!failed_init) GameGiveOnArrival(PortLoopNo);
         PortAutosaveResetArrival();
+        // The previous mode can retire actors and its tracked floor during
+        // the next initialization. Close that stream before exposing a new one.
+        dc2::plugins::Leave();
+        if (!failed_init && !control.stopping && (PortLoopNo == LOOP_EDIT || PortLoopNo == LOOP_DUNGEON))
+            dc2::plugins::Enter(PortLoopNo == LOOP_DUNGEON);
         // Presses made while the last mode ended and this one loaded belong to neither.
         DebugModeDiscardMenuKey();
         INIT_LOOP_ARG next_arg;
@@ -2002,6 +2017,7 @@ dc2::session::Outcome MainLoop() {
         };
 
         while (!failed_init) {
+            if (dc2::dev::running) dc2::dev::Poll();
             if (control.stopping) {
                 PauseEnd();
                 PauseCancel();
@@ -2168,6 +2184,8 @@ dc2::session::Outcome MainLoop() {
             if (combat_replay && replay_timing::Elapsed() >= 0 && GamePad__2.Down(PAD_CROSS)) {
                 std::fprintf(stderr, "timing attack %d\n", replay_timing::Elapsed());
             }
+            const bool measure = dc2::dev::enabled && (PortLoopNo == LOOP_DUNGEON || PortLoopNo == LOOP_EDIT);
+            if (measure) dc2::dev::StartFrame();
             mgBeginFrame(nullptr);
             mode_finished = LoopMain[PortLoopNo]();
             if (replay_timing::TracesCampaign() && PortLoopNo == LOOP_DUNGEON &&
@@ -2328,7 +2346,9 @@ dc2::session::Outcome MainLoop() {
                 arrival = std::max(0.0f, arrival - native60::SimulationStepSeconds());
             }
             desktop_ui::StepUpgradeNotice(PortLoopNo == LOOP_EDIT || PortLoopNo == LOOP_DUNGEON);
+            if (dc2::dev::running) desktop_ui::DrawLabStatus();
             mgEndFrame(nullptr);
+            if (measure) dc2::dev::EndFrame();
             if (PortFirstFloorHalfStep) {
                 // The native menu takes ownership of its own one-field cadence when opened.
                 if (DngStatus.mode != DNG_STATUS_MENU && DngStatus.mode != DNG_STATUS_EVENT_MENU) {
@@ -2343,6 +2363,10 @@ dc2::session::Outcome MainLoop() {
                 break;
             }
             if (PortLoopNo == LOOP_DUNGEON) dc2::floor::ResumeStep();
+            if (dc2::plugins::PendingRewards() && !control.stopping && !dc2::floor::InTrial() && GetSaveData() &&
+                ((PortLoopNo == LOOP_DUNGEON && PortDungeonFieldControl()) ||
+                 (PortLoopNo == LOOP_EDIT && PortTownFieldControl())))
+                dc2::plugins::Flush(GetSaveData()->user_data);
             if (!control.stopping) PortAutosaveStep(PortLoopNo);
             GamePerfStep(PortLoopNo);
             UpdatePresence(PortLoopNo);
@@ -2489,6 +2513,7 @@ dc2::session::Outcome MainLoop() {
             PauseCount();
         }
 
+        dc2::plugins::Retire();
         if (PortLoopNo == LOOP_DUNGEON) {
             if (PortNextLoopNo != LOOP_DUNGEON) dungeon_lab::active = false;
             INIT_LOOP_ARG rollback{};
@@ -2500,6 +2525,13 @@ dc2::session::Outcome MainLoop() {
         LoopExit[PortLoopNo]();
         dc2::runtime::RetireModeResources();
         dc2::floor::FinishTrialExit();
+        if (dc2::dev::running && (control.stopping || failed_init || PortNextLoopNo != LOOP_DUNGEON)) {
+            PortAutosaveResetArrival();
+            dc2::dev::Finish();
+            if (lab_config) GetSaveData()->config = *lab_config;
+            lab_config.reset();
+            if (!control.stopping) control.Stop(Outcome::ReturnHome);
+        }
         if (dc2::memory::cycle_test)
             dc2::memory::LogSceneMemory(memory_visit, PortLoopNo, InitArg.map_no, InitArg.floor_no, "exit");
         MemoryLogPeaks();
@@ -2524,6 +2556,7 @@ dc2::session::Outcome MainLoop() {
             sndStopVoice(1);
             dc2::world::Session().actors.Sync(nullptr);
             PortAutosaveResetArrival();
+            dc2::plugins::Leave();
             if (home_replay) {
                 std::fprintf(stderr,"campaign-retired actors=%zu errors=%u enters=%u exits=%u\n",
                              observed_actors.size(),actor_errors,enters,exits);
@@ -2534,9 +2567,19 @@ dc2::session::Outcome MainLoop() {
             GetSaveData()->config = config;
             GamePad__2.MenuModeOff();
             GamePad__2.KeyLock(0);
-            INIT_LOOP_ARG title{};
-            title.event_no = 0;
-            NextLoop(LOOP_TITLE, title);
+            if (dc2::dev::pending) {
+                lab_config = config;
+                INIT_LOOP_ARG lab{};
+                dc2::dev::Begin(lab);
+                char preset[] = "dbg/cap1.cfg.json";
+                LoadGameConfig(preset);
+                PrepareLabFloor(lab);
+                NextLoop(LOOP_DUNGEON, lab);
+            } else {
+                INIT_LOOP_ARG title{};
+                title.event_no = 0;
+                NextLoop(LOOP_TITLE, title);
+            }
             std::fprintf(stderr, "home: retired loop=%d frame=%d\n", PortLoopNo, int(mgPortFrameCount()));
         }
 
@@ -2562,6 +2605,7 @@ dc2::session::Outcome MainLoop() {
         }
     }
 
+    dc2::plugins::Shutdown();
     sndSeAllStop(-1);
     sndStopVoice(0);
     sndStopVoice(1);

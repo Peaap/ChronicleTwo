@@ -1492,10 +1492,10 @@ TEST(MgTexture, DirectDocumentRejectsLegacyNamesAndUnsafePaths) {
 TEST(MgTexture, DirectDocumentFallsBackFromMalformedDatapackJson) {
     CatalogFixture fixture;
     fixture.Load(R"({"name":"blank","pictures":[{"canvas":{"width":2,"height":3}}]})");
-    const auto pack = fixture.directory.parent_path() / "datapacks";
+    const auto pack = fixture.directory.parent_path() / "GeoraMod";
     std::filesystem::create_directories(pack / "detail");
     std::ofstream(pack / "detail" / "fixture.json") << R"({"schema_version":2,"groups":[0],"entries":[]})";
-    std::ofstream(pack / "datapacks.json") << R"({"schema_version":1,"load_order":["detail"]})";
+    std::ofstream(pack / "mods.json") << R"({"schema_version":1,"load_order":["detail"]})";
     datapacks::Load(fixture.directory);
     const auto *source = texture_catalog::Find("fixture.json");
     ASSERT_NE(source, nullptr);
@@ -1516,7 +1516,7 @@ TEST(MgTexture, DirectDocumentFallsBackFromMalformedDatapackJson) {
 
 TEST(MgTexture, DatapackDocumentCanReferencePackOnlyTexturePng) {
     CatalogFixture fixture;
-    const auto     pack = fixture.directory.parent_path() / "datapacks";
+    const auto     pack = fixture.directory.parent_path() / "GeoraMod";
     const auto     base_document = fixture.directory / "textures/menu/0/save.json";
     const auto     pack_document = pack / "detail/textures/menu/0/save.json";
     std::filesystem::create_directories(base_document.parent_path());
@@ -1530,7 +1530,7 @@ TEST(MgTexture, DatapackDocumentCanReferencePackOnlyTexturePng) {
     const auto invalid = pack / "invalid/textures/menu/0/save_0.png";
     std::filesystem::create_directories(invalid.parent_path());
     std::ofstream(invalid) << "corrupt";
-    std::ofstream(pack / "datapacks.json") << R"({"schema_version":1,"load_order":["detail","invalid"]})";
+    std::ofstream(pack / "mods.json") << R"({"schema_version":1,"load_order":["detail","invalid"]})";
     std::string error;
     ASSERT_TRUE(texture_catalog::Load(fixture.directory, error)) << error;
     datapacks::Load(fixture.directory);
@@ -2007,10 +2007,10 @@ TEST(MgTexture, TablesAboveFourGiB) {
 namespace {
 void HighResolutionOverlay(CatalogFixture &fixture, const std::string &name, uint32_t width, uint32_t height,
                            const std::vector<uint8_t> &pixels) {
-    const auto packs = fixture.directory.parent_path() / "datapacks";
+    const auto packs = fixture.directory.parent_path() / "GeoraMod";
     std::filesystem::create_directories(packs / "detail");
     WriteRgbaPng(packs / "detail" / name, width, height, pixels);
-    std::ofstream(packs / "datapacks.json") << R"({"schema_version":1,"load_order":["detail"]})";
+    std::ofstream(packs / "mods.json") << R"({"schema_version":1,"load_order":["detail"]})";
     datapacks::Load(fixture.directory);
 }
 

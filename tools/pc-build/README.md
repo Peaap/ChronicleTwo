@@ -1,5 +1,7 @@
 # Windows build and playtest guide
 
+For Dungeon Lab, replay controls, mounted files, event tracing and timing reports, see the [Developer Mode guide](../../docs/port/developer-mode.md).
+
 ## Optional Discord Rich Presence
 
 Before building, provision Discord Social SDK 1.11.25943 from your Discord developer download.
@@ -27,7 +29,7 @@ Double-click `../DarkChronicle.Launcher.exe` or run `run.bat`. The filename keep
 
 Build with `build.bat` and the .NET 10 SDK. Use `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/windows/start-launcher.ps1 -BuildOnly` to rebuild only the helper. After changing [release notes](../windows/Updater/releases.json), rebuild the game too. The client embeds the notes at build time.
 
-Development uses `../windows-native-profile`. Continue reads existing saves, Profile manages backups and optional title music, and [Mods and datapacks](../../docs/port/unified-native-r5.md) manages load order and validation. The [packaged client](../windows/PLAYTEST-RELEASES.md) uses its existing playtest profile and signed release manifest for updates and recovery. The development directory stays outside that update channel.
+Development uses `../windows-native-profile`. Continue reads existing saves, Profile manages backups and optional title music, and [GeoraMod](../../docs/port/unified-native-r5.md) manages content, load order, validation and [plugin settings](../../docs/port/native-plugins.md). The [packaged client](../windows/PLAYTEST-RELEASES.md) uses its existing playtest profile and signed release manifest for updates and recovery. The development directory stays outside that update channel.
 
 ### Gameplay balance
 

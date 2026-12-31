@@ -12,7 +12,7 @@ from backend_replay import digest
 
 SUITES = {
     "memory": "MgMemory.*:CtArena.*:SceneResourceLifetime.*",
-    "input": "ActionInput.*:CameraMouse.*:CameraStick.*:CameraZoom.*:InputStickSettings.*:FirstPersonWalk.*",
+    "input": "DeveloperMode.*:ActionInput.*:CameraMouse.*:CameraStick.*:CameraZoom.*:InputStickSettings.*:FirstPersonWalk.*",
     "assets": "AssetDirectory.*:AssetMemberNames.*:AudioTrackCache.*:DataArchive.*:DatapacksPng.*:EventAssetPaths.*:NativeConfigLoaders.*:NativeModel.*:NativeReservedTexture.*",
     "campaign": "NativeGame.*:CardsAndCollisions/SaveSlotImportTest.*:GeoramaParts.*:GeoramaTiming.*:AquariumTiming.*:DngStatus.*:MenuWorkspace.*",
     "effects": "DungeonEffectMemory.*:DungeonEffectsTiming.*:EffectListDraw.*:EffectListLoad.*:EffectScriptTags.*:EffectSprites.*:MenuEffectTiming.*:NativeEffectBase.*:NativeEffectTiming.*:MgTanime.*:MgTanimeGpu.*",
@@ -41,7 +41,7 @@ def main():
     p.add_argument("--data", required=True, type=Path)
     p.add_argument("--out", required=True, type=Path)
     p.add_argument("--fixtures", type=Path, help="directory of test saves to copy into a temporary profile")
-    p.add_argument("--pack-copy", type=Path, help="isolated data.zip and datapacks directory for native pack review")
+    p.add_argument("--pack-copy", type=Path, help="isolated data.zip and GeoraMod directory for native pack review")
     p.add_argument("--suites", nargs="+", choices=SUITES, default=list(SUITES))
     a = p.parse_args()
     exe = a.exe.resolve(strict=True)
@@ -60,8 +60,8 @@ def main():
         before = hashes(copy)
     if a.pack_copy:
         pack = a.pack_copy.resolve(strict=True)
-        if not (pack/"data.zip").is_file() or not (pack/"datapacks").is_dir():
-            p.error("--pack-copy needs both data.zip and datapacks")
+        if not (pack/"data.zip").is_file() or not (pack/"GeoraMod").is_dir():
+            p.error("--pack-copy needs both data.zip and GeoraMod")
         env["DC2_R5_PACK_COPY"] = str(pack)
     report = dict(executable=digest(exe.read_bytes()), suites={}, failed=[])
     for name in dict.fromkeys(a.suites):

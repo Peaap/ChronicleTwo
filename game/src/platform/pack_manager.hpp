@@ -19,11 +19,27 @@ struct Draft {
 struct Conflict {
     std::string path, winner, overridden;
 };
+struct ReportLine {
+    std::string title, summary, description;
+};
+struct Asset {
+    std::string pack, path;
+    vfs::Ref file, original;
+    std::string summary;
+};
+struct Thumbnail {
+    uint32_t width = 0, height = 0;
+    std::vector<uint8_t> rgba;
+    std::string caption;
+};
+Thumbnail Preview(const vfs::Ref &file);
 struct Review {
     Order priority;
     std::filesystem::path directory;
     std::vector<std::string> errors, warnings;
     std::vector<Conflict> conflicts;
+    std::vector<ReportLine> dependencies, items;
+    std::vector<Asset> assets;
     // Discard a review when a ZIP, loose file or containing directory changes.
     std::map<std::filesystem::path, std::filesystem::file_time_type> modified;
     std::size_t files = 0, textures = 0;
@@ -34,9 +50,12 @@ struct Review {
 Order ReadOrder(const std::filesystem::path &directory);
 Draft Discover(const std::filesystem::path &directory);
 bool SafeMode();
+void ImportLegacy(const std::filesystem::path &directory, const std::atomic_bool &cancel);
 std::vector<Replacement> Uploaded();
 // Worker uses private mounts. Only startup can publish assets, definitions or modules.
 Review Validate(const Draft &draft, std::shared_ptr<const vfs::Mount> originals,
                 const std::atomic_bool &cancel);
 void Save(Draft &draft, const Review &review);
+void CompareItems(Review &review, const std::shared_ptr<const vfs::Mount> &originals,
+                  const std::atomic_bool &cancel);
 } // namespace datapacks::manager

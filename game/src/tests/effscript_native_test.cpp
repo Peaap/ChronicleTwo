@@ -282,9 +282,9 @@ TEST_F(NativeEffectBase, DirectBufferBuildUsesItsActualGltfPathAndBoundedVmBytes
 }
 
 TEST_F(NativeEffectBase, DatapackScriptDoesNotReplaceTheModule) {
-    std::filesystem::create_directories(root / "datapacks/override/dungeon/articles/eff01.assets");
-    std::ofstream(root / "datapacks/override/dungeon/articles/eff01.assets/thrown_item.stb", std::ios::binary) << "invalid VM";
-    Write(root / "datapacks/datapacks.json", {
+    std::filesystem::create_directories(root / "GeoraMod/override/dungeon/articles/eff01.assets");
+    std::ofstream(root / "GeoraMod/override/dungeon/articles/eff01.assets/thrown_item.stb", std::ios::binary) << "invalid VM";
+    Write(root / "GeoraMod/mods.json", {
                                                  {"schema_version", 1           },
                                                  {"load_order",     {"override"}}
     });

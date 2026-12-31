@@ -53,12 +53,12 @@ TEST(NativeIcon, ActualTitleModelUsesValidDatapackThenRetailFallback) {
     } cleanup{.root = root, .previous = datapacks::Root()};
 
     WriteIcon(root / "data/title/dc2_ic.gltf", 1, 0);
-    WriteIcon(root / "datapacks/icon/title/dc2_ic.gltf", 0, 1);
+    WriteIcon(root / "GeoraMod/icon/title/dc2_ic.gltf", 0, 1);
     const nlohmann::json config = {
         {"schema_version", 1       },
         {"load_order",     {"icon"}}
     };
-    std::ofstream(root / "datapacks/datapacks.json") << config.dump(2) << '\n';
+    std::ofstream(root / "GeoraMod/mods.json") << config.dump(2) << '\n';
     datapacks::Load(root / "data");
     const auto source = GameDataIconSource();
     ASSERT_EQ(source.packs, std::vector<fs::path>{"title"});
@@ -73,7 +73,7 @@ TEST(NativeIcon, ActualTitleModelUsesValidDatapackThenRetailFallback) {
         return total;
     };
     EXPECT_GT(channel(pixels, 1), channel(pixels, 0));
-    std::ofstream(root / "datapacks/icon/title/dc2_ic.gltf") << "invalid model";
+    std::ofstream(root / "GeoraMod/icon/title/dc2_ic.gltf") << "invalid model";
     pixels = GameIconFromData(source, 32);
     ASSERT_EQ(pixels.size(), 32u * 32u * 4u);
     EXPECT_GT(channel(pixels, 0), channel(pixels, 1));

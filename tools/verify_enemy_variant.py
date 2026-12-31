@@ -25,9 +25,9 @@ def verify(exe, archive, out):
     (root / "data.json").write_bytes(archive.with_suffix(".json").read_bytes())
     os.link(archive, link)
     try:
-        packs = root / "datapacks"
+        packs = root / "GeoraMod"
         packs.mkdir()
-        config = packs / "datapacks.json"
+        config = packs / "mods.json"
         spec = Path(__file__).resolve().parents[1] / "docs/port/examples/dockyard/chronicle.gameplay.json"
         manifest = json.loads(spec.read_bytes())
         original = digest(exe.read_bytes())

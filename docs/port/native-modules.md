@@ -1,7 +1,7 @@
 # Windows datapack modules, API 1
 
 Use a separate test data directory and save profile. A module is a folder
-or ZIP in the existing datapacks directory beside the game data. Plain
+or ZIP in the GeoraMod directory beside the game data. Plain
 asset packs still work. Only registered native capabilities can run.
 This API does not load DLLs or execute pack scripts.
 
@@ -13,8 +13,8 @@ python tools/chronicle_mod.py new hunts example.hunts monster_defeated
 python tools/chronicle_mod.py check floors hunts
 ~~~
 
-Place both folders under `datapacks`. Merge their names into the existing
-`datapacks/datapacks.json`, preserving other packs.
+Place both folders under `GeoraMod`. Merge their names into the existing
+`GeoraMod/mods.json`, preserving other packs.
 
 ~~~json
 {"schema_version":1,"load_order":["floors","hunts"]}

@@ -2402,6 +2402,16 @@ void GameDebugFrame(int mode) {
     }
 }
 
+void PrepareLabFloor(INIT_LOOP_ARG &arg) {
+    arg.floor_no = dungeon_lab::floors[arg.map_no];
+    GameSetSeed(1234u);
+    GetSaveData()->SetBitFlag(102, 1);
+    auto &user = GetSaveData()->user_data;
+    user.JoinPartyMember(USER_CHARA_MONICA);
+    user.EnableCharaChange(USER_CHARA_MONICA);
+    arg.event_no = kDungeonFloorLoadEvent;
+}
+
 void GamePrepareJump(int &mode, INIT_LOOP_ARG &arg) {
     dc2::debug::ObserveHalloweenPreambleEvent(-1, nullptr, nullptr, 0);
     for (int item : gifts) {
@@ -2584,15 +2594,7 @@ void GamePrepareJump(int &mode, INIT_LOOP_ARG &arg) {
             dungeon_lab::Start(jump.map);
             arg.map_no = jump.map;
             arg.floor_no = jump.floor;
-            if (dungeon_lab::active) {
-                arg.floor_no = dungeon_lab::floors[jump.map];
-                GameSetSeed(1234u);
-                GetSaveData()->SetBitFlag(102, 1);
-                auto &user = GetSaveData()->user_data;
-                user.JoinPartyMember(USER_CHARA_MONICA);
-                user.EnableCharaChange(USER_CHARA_MONICA);
-                arg.event_no = kDungeonFloorLoadEvent;
-            }
+            if (dungeon_lab::active) PrepareLabFloor(arg);
             if (skip_events) {
                 arg.event_no = kDungeonFloorLoadEvent;
             }

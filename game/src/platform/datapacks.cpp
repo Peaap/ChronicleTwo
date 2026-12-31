@@ -15,9 +15,11 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <format>
 #include <iterator>
 #include <limits>
 #include <list>
+#include <map>
 #include <map>
 #include <mutex>
 #include <ranges>
@@ -259,7 +261,8 @@ using Catalog = std::unordered_map<std::string, Entry>;
 Catalog catalog;
 
 // The compiler emits dependencies first. This also rules out cycles without recursion.
-Catalog Parse(const std::shared_ptr<const vfs::Mount> &mount, const Catalog &previous) {
+Catalog Parse(const std::shared_ptr<const vfs::Mount> &mount, const Catalog &previous,
+              datapacks::manager::Review *review, const std::string &pack) {
     Catalog local;
     auto manifest = vfs::Find(mount, "chronicle.assets.json");
     if (!manifest) return local;
@@ -286,6 +289,9 @@ Catalog Parse(const std::shared_ptr<const vfs::Mount> &mount, const Catalog &pre
             throw std::runtime_error("invalid or missing asset " + id + " at " + path);
         for (const auto &dep : deps) {
             const auto name = dep.get<std::string>();
+            if (review) review->dependencies.push_back({id + "   /   " + name,
+                local.contains(name) ? "Ready" : "Missing or out of order",
+                pack + "\n" + id + " needs " + name + " earlier in this catalog"});
             if (!local.contains(name))
                 throw std::runtime_error(id + " requires missing or out-of-order asset " + name);
         }
@@ -785,13 +791,15 @@ struct Prepared {
 Prepared Prepare(const std::filesystem::path &directory, const manager::Order &priority,
                  manager::Review *review) {
     Prepared result;
+    struct Need { std::string pack, id, provider; int version; bool earlier; };
+    std::vector<Need> needs;
     for (const auto &folder : std::views::reverse(priority)) {
         try {
             if (!vfs::SafeRelative(folder) || folder.find('/') != std::string::npos)
                 throw std::runtime_error("unsafe pack name");
             auto pack = OpenPack(directory, PathsFromUtf8(folder));
             if (!pack) throw std::runtime_error("missing pack");
-            auto entries = dc2::assets::Parse(pack->mount, result.catalog);
+            auto entries = dc2::assets::Parse(pack->mount, result.catalog, review, folder);
             dc2::content::Definitions additions;
             if (auto file = vfs::Find(pack->mount, "chronicle.gameplay.json")) {
                 std::vector<uint8_t> bytes;
@@ -803,7 +811,15 @@ Prepared Prepare(const std::filesystem::path &directory, const manager::Order &p
                 std::vector<uint8_t> bytes;
                 if (!ReadFileBytes(manifest, bytes, 65536))
                     throw std::runtime_error("unreadable or oversized chronicle.mod.json");
-                result.accepted.push_back(dc2::mods::Parse(nlohmann::json::parse(bytes), result.accepted));
+                const auto doc = nlohmann::json::parse(bytes);
+                if (review && doc.contains("requires") && doc["requires"].is_object()) {
+                    for (const auto &[provider, min] : doc["requires"].items()) {
+                        if (!min.is_number_integer() || min < 1 || min > INT_MAX) continue;
+                        needs.push_back({folder, doc.at("id").get<std::string>(), provider, min.get<int>(),
+                            std::ranges::find(result.accepted, provider, &dc2::mods::Module::id) != result.accepted.end()});
+                    }
+                }
+                result.accepted.push_back(dc2::mods::Parse(doc, result.accepted));
             }
             result.definitions.enemies.merge(additions.enemies);
             result.definitions.placements.merge(additions.placements);
@@ -823,6 +839,15 @@ Prepared Prepare(const std::filesystem::path &directory, const manager::Order &p
             } else Diagnostic(directory / PathsFromUtf8(folder), std::string(e.what()) + "; pack skipped");
         }
     }
+    for (const auto &need : needs) {
+        auto provider = std::ranges::find(result.accepted, need.provider, &dc2::mods::Module::id);
+        const auto status = provider == result.accepted.end() ? "Missing, disabled or invalid" :
+            provider->version < need.version ? "Update provider" :
+            !need.earlier ? "Move provider below this mod" : "Ready";
+        review->dependencies.push_back({need.id + "   /   " + need.provider, status,
+            std::format("{}\nNeeds {} v{}+\n{}\n{}", need.pack, need.provider, need.version,
+                provider == result.accepted.end() ? "Unavailable" : std::format("Found v{}", provider->version), status)});
+    }
     return result;
 }
 
@@ -836,6 +861,7 @@ void CheckTexture(manager::Review &review, const vfs::Ref &file, const vfs::Ref 
         review.errors.push_back(label + " - " + error);
         return;
     }
+    review.assets.back().summary = std::format("PNG   {} x {}", w, h);
     // New models may supply their own images. Unmatched paths and nonstandard
     // scales are advisory, since model overlays and catalog textures differ.
     std::array<uint8_t, 24> header{};
@@ -893,8 +919,10 @@ manager::Review manager::Validate(const Draft &draft, std::shared_ptr<const vfs:
             if (key == "chronicle.assets.json" || key == "chronicle.gameplay.json" ||
                 key == "chronicle.mod.json") continue;
             const auto label = name + " / " + path;
+            const auto original = vfs::Find(originals, path);
+            review.assets.push_back({name, path, file, original, std::format("{} bytes", vfs::Size(file).value_or(0))});
             if (key.ends_with(".png")) {
-                CheckTexture(review, file, vfs::Find(originals, path), label);
+                CheckTexture(review, file, original, label);
             } else if (vfs::Size(file).value_or(0) > kMaxFileBytes) {
                 review.warnings.push_back(label + " - streaming asset exceeds scan limit");
             } else {
@@ -903,6 +931,12 @@ manager::Review manager::Validate(const Draft &draft, std::shared_ptr<const vfs:
                     review.errors.push_back(label + " - unreadable entry");
                 else if ((key.ends_with(".json") || key.ends_with(".gltf")) && !nlohmann::json::accept(bytes))
                     review.errors.push_back(label + " - invalid JSON");
+                else if (key.ends_with(".gltf") && bytes.size() <= 4*1024*1024) {
+                    const auto model = nlohmann::json::parse(bytes);
+                    const auto count = [&](const char *tag) { return model.contains(tag) ? model.at(tag).size() : 0u; };
+                    review.assets.back().summary = std::format("{} meshes, {} nodes, {} clips",
+                        count("meshes"), count("nodes"), count("animations"));
+                }
             }
             // GameplayCandidates accepts both gameplay/foo and legacy foo.
             if (key.starts_with("gameplay/")) key.erase(0, 9);
@@ -911,6 +945,7 @@ manager::Review manager::Validate(const Draft &draft, std::shared_ptr<const vfs:
                 review.conflicts.push_back({path, owner->second, name});
         }
     }
+    CompareItems(review, originals, cancel);
     review.complete = !cancel;
     return review;
 }
@@ -930,7 +965,7 @@ void Load(std::shared_ptr<const vfs::Mount> base_mount, const std::filesystem::p
         return;
     }
     if (manager::SafeMode()) return;
-    const auto directory = retail_root.parent_path() / "datapacks";
+    const auto directory = retail_root.parent_path() / "GeoraMod";
     try {
         auto prepared = Prepare(directory, manager::ReadOrder(directory), nullptr);
         std::unordered_map<std::string, std::vector<vfs::Ref>> merged;
@@ -944,7 +979,7 @@ void Load(std::shared_ptr<const vfs::Mount> base_mount, const std::filesystem::p
         packs = std::move(prepared.configured);
         overrides = std::move(merged);
     } catch (const std::exception &exception) {
-        Diagnostic(directory / "datapacks.json", std::string(exception.what()) + "; packs disabled");
+        Diagnostic(directory / "mods.json", std::string(exception.what()) + "; packs disabled");
     }
 }
 
@@ -1028,6 +1063,22 @@ std::optional<vfs::Ref> Asset(const std::filesystem::path &relative) {
 
 bool IsReplacement(const vfs::Ref &file) {
     return file && file.mount() != base;
+}
+
+std::vector<vfs::Member> Browse(std::string_view directory) {
+    std::map<std::string, vfs::Member> entries;
+    auto collect = [&](const auto &mount) {
+        if (!mount) return;
+        for (const auto &child : mount->List(directory)) {
+            entries.insert_or_assign(vfs::FoldKey(child.name), child);
+        }
+    };
+    collect(base);
+    for (const auto &pack : packs) collect(pack.mount);
+    std::vector<vfs::Member> result;
+    for (auto &[_, member] : entries) result.push_back(std::move(member));
+    std::ranges::stable_sort(result, std::greater{}, &vfs::Member::directory);
+    return result;
 }
 
 std::vector<std::filesystem::path> DirectoryMembers(const std::filesystem::path &relative) {

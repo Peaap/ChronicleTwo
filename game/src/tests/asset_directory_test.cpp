@@ -129,19 +129,19 @@ TEST_F(AssetDirectory, RejectsTraversalAndNonDirectoryBytes) {
 }
 
 TEST_F(AssetDirectory, MergesDatapackOnlyFilesAndFallsBackFromMalformedTypedDocuments) {
-    std::filesystem::create_directories(root / "datapacks/test/bundle");
-    std::ofstream(root / "datapacks/datapacks.json") << Json({
+    std::filesystem::create_directories(root / "GeoraMod/test/bundle");
+    std::ofstream(root / "GeoraMod/mods.json") << Json({
                                                                  {"schema_version", 1       },
                                                                  {"load_order",     {"test"}}
     })
                                                             .dump(2);
-    std::ofstream(root / "datapacks/test/bundle/extra.json") << Json({
+    std::ofstream(root / "GeoraMod/test/bundle/extra.json") << Json({
                                                                          {"schema_version", 2           },
                                                                          {"kind",           "shop_lists"}
     })
                                                                     .dump(2);
-    std::ofstream(root / "datapacks/test/bundle/config.json") << "{broken";
-    std::ofstream(root / "datapacks/test/bundle/pack.json") << "{broken";
+    std::ofstream(root / "GeoraMod/test/bundle/config.json") << "{broken";
+    std::ofstream(root / "GeoraMod/test/bundle/pack.json") << "{broken";
     datapacks::Load(root / "data");
     std::string invalid = "{broken";
     DataReadRegisterAsset(invalid.data(), "bundle/pack.json", invalid.size());
@@ -194,18 +194,18 @@ TEST_F(AssetDirectory, PreservesRelocatedTextureMembershipWithoutScanningSharedF
     EXPECT_STREQ(names[0], "texture.json");
     EXPECT_EQ(DataReadBufferPath(files[0]), std::optional<std::string>{"textures/shared/owned.json"});
     EXPECT_EQ(AssetDirectoryRead(metadata.data(), "unrelated.json", nullptr), nullptr);
-    std::filesystem::create_directories(root / "datapacks/test/textures/shared");
-    std::ofstream(root / "datapacks/datapacks.json") << Json({
+    std::filesystem::create_directories(root / "GeoraMod/test/textures/shared");
+    std::ofstream(root / "GeoraMod/mods.json") << Json({
         {"schema_version", 1       },
         {"load_order",     {"test"}}
     });
-    std::ofstream(root / "datapacks/test/textures/shared/owned.json") << "{broken";
+    std::ofstream(root / "GeoraMod/test/textures/shared/owned.json") << "{broken";
     datapacks::Load(root / "data");
     EXPECT_EQ(AssetDirectoryCount(metadata.data()), 6);
     EXPECT_EQ(AssetDirectoryReadExtension(metadata.data(), "texture", files, 8, nullptr, names), 1);
     EXPECT_STREQ(names[0], "texture.json");
     EXPECT_EQ(DataReadBufferPath(files[0]), std::optional<std::string>{"textures/shared/owned.json"});
-    std::ofstream(root / "datapacks/test/textures/shared/owned.json") << Json({
+    std::ofstream(root / "GeoraMod/test/textures/shared/owned.json") << Json({
         {"schema_version", 3            },
         {"groups",         {3}          },
         {"entries",        Json::array()}

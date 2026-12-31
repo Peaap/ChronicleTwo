@@ -15,7 +15,7 @@ def check(condition, message):
 
 
 def run(build, data, actions, name, *, safe_mode=False, phase="r4", tour_frames=0, idle_frames=0,
-        size="640x360", invalid=False, update_session=None):
+        size="640x360", invalid=False, update_session=None, plugin_fixture=None):
     root = Path(tempfile.mkdtemp(prefix=f"{phase}-{name}-", dir=build))
     print(root, flush=True)
     saves = root / "saves"
@@ -51,6 +51,8 @@ def run(build, data, actions, name, *, safe_mode=False, phase="r4", tour_frames=
            "--jump", "title", "--fast-load", "--run-dir", root, "--save", saves, "--data", data,
            "--input", schedule, "--frames", str(tour_frames or 100 + 20 * len(actions) + idle_frames), "--seed", "1234",
            "--screenshot", root / "screen.png"]
+    if plugin_fixture:
+        plugin_fixture(root)
     with (root / "run.log").open("wb") as log:
         subprocess.run(cmd, env=env, cwd=build, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=120)
     return root

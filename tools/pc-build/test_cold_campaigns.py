@@ -60,7 +60,8 @@ def home_input(scripted_exit=False, count=3):
     return "".join(f"{tick} {key}\n{tick+4}\n" for tick, key in sorted(presses.items()))
 
 
-def launch(root, data, name, jump, slots=None, selected=None, shutdown=None, home=None, count=3):
+def launch(root, data, name, jump, slots=None, selected=None, shutdown=None, home=None, count=3,
+           plugin_fixture=None):
     profile = root / name
     saves = profile / "saves"
     catalog = saves / "saves"
@@ -114,6 +115,8 @@ def launch(root, data, name, jump, slots=None, selected=None, shutdown=None, hom
                "--skip-events", "--invincible"]
     if jump:
         command.extend(["--jump", jump])
+    if plugin_fixture:
+        plugin_fixture(profile)
     path = profile / "run.log"
     print(path, flush=True)
     # Buffered retail stdout can land mid-record in stderr during a long soak.

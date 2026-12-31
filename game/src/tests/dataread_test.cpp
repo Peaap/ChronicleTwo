@@ -315,12 +315,12 @@ TEST_F(DataRead, PaddedLoadForgetsMotionSetBeyondTheReservation) {
 }
 
 TEST_F(DataRead, DatapacksOverrideIndexedFilesWithReplacementSizesAndSparseFallback) {
-    const auto first = base / "datapacks" / "First pack";
-    const auto last = base / "datapacks" / "Last pack";
+    const auto first = base / "GeoraMod" / "First pack";
+    const auto last = base / "GeoraMod" / "Last pack";
     WriteBytes(first / "dir" / "sub" / "file.bin", MakeBytes(83, 11));
     WriteBytes(last / "DIR" / "Sub" / "File.BIN", MakeBytes(177, 19));
     WriteBytes(first / "small.txt", MakeBytes(27, 31));
-    std::ofstream(base / "datapacks" / "datapacks.json")
+    std::ofstream(base / "GeoraMod" / "mods.json")
         << R"({"schema_version":1,"load_order":["First pack","Last pack"]})";
     DataReadIndex(root);
 
@@ -345,7 +345,7 @@ TEST_F(DataRead, DatapacksOverrideIndexedFilesWithReplacementSizesAndSparseFallb
     ASSERT_TRUE(fallback.has_value());
     EXPECT_TRUE(fs::equivalent(*vfs::HostPath(*fallback), base / "data/chara/pack.pac/pack.json"));
 
-    std::ofstream(base / "datapacks" / "datapacks.json")
+    std::ofstream(base / "GeoraMod" / "mods.json")
         << R"({"schema_version":1,"load_order":["Last pack","First pack"]})";
     DataReadIndex(root);
     ASSERT_EQ(Load(name, BufferBytes(), &size), 1);
@@ -355,8 +355,8 @@ TEST_F(DataRead, DatapacksOverrideIndexedFilesWithReplacementSizesAndSparseFallb
 }
 
 TEST_F(DataRead, DatapacksUseSelectedExtractionWithTrailingSeparator) {
-    WriteBytes(base / "datapacks" / "Selected" / "small.txt", MakeBytes(41, 15));
-    std::ofstream(base / "datapacks" / "datapacks.json")
+    WriteBytes(base / "GeoraMod" / "Selected" / "small.txt", MakeBytes(41, 15));
+    std::ofstream(base / "GeoraMod" / "mods.json")
         << R"({"schema_version":1,"load_order":["Selected"]})";
     DataReadIndex(root / "");
     int size = 0;

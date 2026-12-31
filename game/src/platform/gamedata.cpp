@@ -1758,6 +1758,11 @@ void AddAgaSwordToLegacyTable(CountedTable<WeaponRecord> &weapons) {
 
 } // namespace
 
+void native_config::ValidateItemTable(const Json &document) {
+    // Parse the same schema as startup, without publishing any catalog state.
+    (void)ParseItemTable(document);
+}
+
 namespace {
 // The owner thread builds a replacement using the existing config adapters.
 // Readers see only completed catalogs. Legacy scratch arrays remain available

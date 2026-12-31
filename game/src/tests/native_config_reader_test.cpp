@@ -68,11 +68,11 @@ protected:
     }
 
     void Overlay(const std::string &name, const std::string &text) {
-        Write(directory / "datapacks/datapacks.json", Json{
+        Write(directory / "GeoraMod/mods.json", Json{
                                                           {"schema_version", 1                  },
                                                           {"load_order",     Json::array({name})}
         });
-        Write(directory / "datapacks" / name / "configs/shop.cfg.json", text);
+        Write(directory / "GeoraMod" / name / "configs/shop.cfg.json", text);
         DataReadIndex(directory / "data");
     }
 

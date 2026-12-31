@@ -20,7 +20,7 @@ def main():
     data = scratch / "data.zip"
     os.link(args.data.resolve(), data)
     (scratch / "data.json").write_bytes(args.data.with_name("data.json").read_bytes())
-    packs = scratch / "datapacks"
+    packs = scratch / "GeoraMod"
     path = "textures/map/s/s19/s19_0.png"
     loose = packs / "Forest" / path
     loose.parent.mkdir(parents=True)
@@ -29,7 +29,7 @@ def main():
     loose.write_bytes(png)
     with zipfile.ZipFile(packs / "Ocean.zip", "w", zipfile.ZIP_STORED) as archive:
         archive.writestr(path, png)
-    config = packs / "datapacks.json"
+    config = packs / "mods.json"
     config.write_text(json.dumps({"schema_version": 1, "load_order": ["Forest", "Ocean.zip"], "future": 7}))
 
     def play(name, actions, safe=False):
@@ -53,9 +53,11 @@ def main():
     log, owners = play("uploads", mods + ["down", "down", "cross"])
     check(owners == ["Forest"], "Winner did not change on restart")
     print("PASS conflict, deferred save and real renderer upload after restart")
-    mouse = ["mouse:45,20", "mouse1", "mouse:-45,-37", "mouse1", "mouse:0,8", "mouse1", "mouse:0,12",
-             "mouse1", "mouse2", "mouse2", "mouse:0,-12", "mouse1"]
-    log, owners = play("mouse", mouse + [""] * 10 + ["mouse:0,12", "mouse1"])
+    # 640x360 row centers after opening GeoraMod: order 96, mod 144, lower 192, review 128, save 160.
+    # The replay reports positions in 480 logical lines, with 4 output pixels per step.
+    mouse = ["mouse:45,20", "mouse1", "mouse:-45,-41", "mouse1", "mouse:0,12", "mouse1", "mouse:0,12",
+             "mouse1", "mouse2", "mouse2", "mouse:0,-16", "mouse1"]
+    log, owners = play("mouse", mouse + [""] * 10 + ["mouse:0,8", "mouse1"])
     expected["load_order"].reverse()
     check("saved 2 packs" in log and owners == ["Forest"] and json.loads(config.read_text()) == expected,
           "Mouse priority edit failed")

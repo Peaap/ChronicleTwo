@@ -72,14 +72,15 @@ if($CoordinatorPack){
     } finally { $pack.Dispose() }
     New-Item -ItemType Directory "$game/Extras" | Out-Null
     Copy-Item -LiteralPath $CoordinatorPack -Destination "$game/Extras/Rose Scout.zip"
-    '{"schema_version":1,"load_order":["Rose Scout"]}' | Set-Content "$game/Extras/datapacks.json" -Encoding ascii
+    '{"schema_version":1,"load_order":["Rose Scout"]}' | Set-Content "$game/Extras/mods.json" -Encoding ascii
     $extraInstructions=@'
 Optional coordinator model
-Close the game and launcher. Open %LOCALAPPDATA%\chronicletwo\datapacks
+If you have legacy packs, first use Home > GeoraMod > Import legacy datapacks.
+Close the game. Open %LOCALAPPDATA%\chronicletwo\GeoraMod
 in Explorer, creating the folder if needed. Copy Rose Scout.zip from
 Game\Extras into that folder. Leave the inner ZIP compressed.
-For a fresh install, also copy Game\Extras\datapacks.json there.
-If you already have datapacks.json, keep it and add "Rose Scout" to
+For a fresh install, also copy Game\Extras\mods.json there.
+If you already have mods.json, keep it and add "Rose Scout" to
 its load_order array. Without the pack, the game uses a fallback model.
 '@
 }
@@ -102,7 +103,7 @@ or prepares a previous version. Download first, then confirm Install.
 If an update is interrupted, reopen DarkChronicle.Launcher.exe.
 You can also extract the new ZIP into a fresh folder.
 Back up saves before switching versions. Updates replace the Game folder.
-Keep custom texture packs in the datapacks folder, outside Game.
+Keep custom content in %LOCALAPPDATA%\chronicletwo\GeoraMod, outside Game.
 The previous installation stays in a .ct-previous-* folder for rollback.
 Release page: https://github.com/Peaap/ChronicleTwo-Releases/releases
 
@@ -113,7 +114,7 @@ to Enhanced. Choose Original in Gameplay for the earlier balance.
 
 Your files
 Paste %LOCALAPPDATA%\chronicletwo into File Explorer.
-Game data and datapacks are shared with other Chronicle Two installations.
+Game data and GeoraMod content are shared with other Chronicle Two installations.
 Saves are under playtest\saves\saves. Choose Profile to back up saves.
 Optional music: open Profile > Title music, download and extract the Title
 folder from MEGA, then choose Import local folder. Reopen Home for playback.

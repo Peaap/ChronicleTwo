@@ -1,4 +1,4 @@
-# Gameplay datapacks for Windows
+# GeoraMod gameplay definitions for Windows
 
 ## Modding decision
 
@@ -10,7 +10,7 @@ Use versioned JSON for content and compiled C++ for behavior. Share small packs 
 
 ## Try a variant
 
-Use a build containing Phases 21, 22 and 19. Copy [dockyard](examples/dockyard/chronicle.gameplay.json) as a directory under the `datapacks` folder beside the converted data, or put `chronicle.gameplay.json` at the root of a **Store** ZIP called `dockyard.zip`. Add `dockyard` to the existing load order in `datapacks/datapacks.json`. An empty test setup looks like this.
+Use the R11 build. Copy [dockyard](examples/dockyard/chronicle.gameplay.json) as a directory under the `GeoraMod` folder beside the converted data, or put `chronicle.gameplay.json` at the root of a **Store** ZIP called `dockyard.zip`. Add `dockyard` to the existing load order in `GeoraMod/mods.json`. An empty test setup looks like this.
 
 ~~~json
 {"schema_version":1,"load_order":["dockyard"]}

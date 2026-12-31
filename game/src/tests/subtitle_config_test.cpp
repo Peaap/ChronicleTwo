@@ -73,8 +73,8 @@ std::vector<subtitle_config::Cue> Original(std::vector<char> text, int chapter) 
 
 TEST_F(NativeSubtitles, UsesTypedTimesAndTextWithInvalidOverlayFallback) {
     Write(root / "data/configs/help.json", R"({"schema_version":2,"kind":"movie_subtitles","chapters":[{"id":901,"entries":[{"start_seconds":1.65,"clear_seconds":9.55,"text":"Line one\nLine two"}]}]})");
-    Write(root / "datapacks/datapacks.json", R"({"schema_version":1,"load_order":["broken"]})");
-    Write(root / "datapacks/broken/configs/help.json", R"({"schema_version":2,"kind":"movie_subtitles","chapters":"invalid"})");
+    Write(root / "GeoraMod/mods.json", R"({"schema_version":1,"load_order":["broken"]})");
+    Write(root / "GeoraMod/broken/configs/help.json", R"({"schema_version":2,"kind":"movie_subtitles","chapters":"invalid"})");
     datapacks::Load(root / "data");
     std::string                       error;
     std::vector<subtitle_config::Cue> cues;

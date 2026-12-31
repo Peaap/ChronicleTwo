@@ -467,7 +467,7 @@ void RelaunchIfRequested() {
 // Host pumping may run inside presentation or a loading fiber. Only signal here.
 void PumpHost() {
     dc2::updates::Pump();
-    if (dungeon_lab::tape::finished) {
+    if (dungeon_lab::tape::finished && !dungeon_lab::tape::managed) {
         if (dungeon_lab::tape::failed) std::exit(2);
         // A crash can lose up to 59 unflushed samples. For diagnostics only,
         // let play continue briefly past EOF with the last pad state.

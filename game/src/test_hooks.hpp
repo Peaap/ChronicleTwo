@@ -263,6 +263,7 @@ std::optional<bool> CombatDungeonFloor(std::string_view event_table, int dungeon
 bool GameParseJump(std::string_view text, GameJump &jump);
 bool GameParseGive(std::string_view text, std::vector<int> &items);
 bool GameSetJump(std::string_view text);
+void PrepareLabFloor(INIT_LOOP_ARG &arg);
 bool GameSetGive(std::string_view text);
 bool GameHasJump();
 bool GamePreparePickerReplay();

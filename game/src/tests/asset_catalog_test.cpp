@@ -33,18 +33,18 @@ protected:
 } // namespace
 
 TEST_F(NativeAssetsTest, DirectAssetCandidatesPreservePriorityAndBaseFallback) {
-    Write(root / "datapacks/datapacks.json", R"({"schema_version":1,"load_order":["low","high"]})");
+    Write(root / "GeoraMod/mods.json", R"({"schema_version":1,"load_order":["low","high"]})");
     for (const char *name : {"sound/sample.wav", "chara/character.gltf", "menu/options.json", "movie/opening.mp4"}) {
         Write(root / "data" / name, "base");
-        Write(root / "datapacks/low" / name, "low");
-        Write(root / "datapacks/high" / name, "high");
+        Write(root / "GeoraMod/low" / name, "low");
+        Write(root / "GeoraMod/high" / name, "high");
     }
     datapacks::Load(root / "data");
     for (const char *name : {"sound/sample.wav", "chara/character.gltf", "menu/options.json", "movie/opening.mp4"}) {
         const auto paths = datapacks::Candidates(name);
         ASSERT_EQ(paths.size(), 3);
-        EXPECT_EQ(vfs::HostPath(paths[0]), root / "datapacks/high" / name);
-        EXPECT_EQ(vfs::HostPath(paths[1]), root / "datapacks/low" / name);
+        EXPECT_EQ(vfs::HostPath(paths[0]), root / "GeoraMod/high" / name);
+        EXPECT_EQ(vfs::HostPath(paths[1]), root / "GeoraMod/low" / name);
         EXPECT_EQ(vfs::HostPath(paths[2]), root / "data" / name);
     }
     EXPECT_TRUE(datapacks::Candidates("../outside.wav").empty());

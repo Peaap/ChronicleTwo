@@ -13,7 +13,7 @@ Save this as `project.json` beside the `chara`, `textures` and `gameplay` direct
 }
 ```
 
-Run `python -B tools/asset_database.py work/project.json staging/Coordinator.zip`. Use a dedicated output path. Copy only the ZIP to the converted data's sibling `datapacks` folder and add `Coordinator` to its existing `datapacks.json` load order. Restart to remount. Keep content, ZIPs and local caches outside source control.
+Run `python -B tools/asset_database.py work/project.json staging/Coordinator.zip`. Use a dedicated output path. Copy only the ZIP to the converted data's sibling `GeoraMod` folder and add `Coordinator` to its existing `mods.json` load order. Restart to remount. Keep content, ZIPs and local caches outside source control.
 
 ## Identity and dependencies
 
@@ -29,6 +29,6 @@ The adjacent `.assets.sqlite3` is disposable. The assets table stores IDs, paths
 
 ## Verification
 
-Run `python -B tools/test_asset_database.py` and the `DatapacksTest.*` native suite. For the optional real character test set `DC2_TEST_ASSET_ROOT` to an empty disposable data directory with a sibling datapacks directory containing the compiled coordinator and load order. Run the test binary with `--gtest_filter=AssetPipeline.LoadCompiledCoordinator`. It requires a loaded frame and nonempty motion actions.
+Run `python -B tools/test_asset_database.py` and the `DatapacksTest.*` native suite. For the optional real character test set `DC2_TEST_ASSET_ROOT` to an empty disposable data directory with a sibling GeoraMod directory containing the compiled coordinator and load order. Run the test binary with `--gtest_filter=AssetPipeline.LoadCompiledCoordinator`. It requires a loaded frame and nonempty motion actions.
 
 The isolated Rosé import contained 13 entries. The second pass reused all 13. Editing her game metadata rebuilt two entries and reused 11. Removing one texture prevented publication and left the ZIP byte-identical. Native asset, NPC, campaign and save suites passed. Seven offscreen replay cases matched the Phase 23 reference including image hashes.

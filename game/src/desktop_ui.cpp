@@ -18,6 +18,9 @@
 #include "desktop_ui.hpp"
 #include "audio/track_cache.hpp"
 #include "mod_menu.hpp"
+#include "developer.hpp"
+#include "developer_menu.hpp"
+#include "platform/pack_manager.hpp"
 #include "platform/session.hpp"
 #include "platform/native_updates.hpp"
 #include "platform/home_music.hpp"
@@ -199,6 +202,37 @@ void NotificationQuad(gfx::TextureHandle texture, float x, float y, float width,
     gfx::Draw2D(gfx::Primitive::TriangleStrip, v, {.texture = texture}, {.blend = true});
 }
 
+std::array<gfx::TextureHandle,2> mod_preview{gfx::kNullTexture,gfx::kNullTexture};
+
+void ReleaseModPreview() {
+    for (auto &texture : mod_preview)
+        if (texture != gfx::kNullTexture) gfx::DestroyTexture(std::exchange(texture,gfx::kNullTexture));
+}
+
+void DrawModPreview(dc2::ui::Rect box, bool browse = false) {
+    DrawHomeTitlePlate(box.x,box.y,box.w,box.h,"");
+    const bool single = browse && developer::Image(0).caption.empty();
+    const int width = single ? box.w-36 : 176;
+    for (int i=single ? 1 : 0; i<2; ++i) {
+        const int x = box.x + 18 + (single ? 0 : i*188), y = box.y + 48;
+        const auto &image = browse ? developer::Image(i) : mods::Image(i);
+        UpgradeText(i ? (browse ? developer::Detail(0) : mods::Detail(0)) : "Original",x,box.y+19,width,15,true);
+        DrawMenuFillBox(x,y,width,182,96,15,11,9);
+        auto &texture = mod_preview[i];
+        if (texture == gfx::kNullTexture && !image.rgba.empty()) {
+            const gfx::InitialMip base{image.width,image.height,image.rgba.data()};
+            texture = gfx::CreateInitializedTexture({base.width,base.height},{&base,1},gfx::UploadTiming::Immediate);
+        }
+        if (texture != gfx::kNullTexture) {
+            // Menu units have a 5:4 pixel aspect at the native title viewport.
+            const float scale = std::min((width-6)*1.25f/image.width,176.0f/image.height);
+            const float w = image.width*scale/1.25f, h = image.height*scale;
+            NotificationQuad(texture,x+(width-w)/2,y+(182-h)/2,w,h,0,0,image.width,image.height);
+        }
+        UpgradeText(image.caption,x,box.y+240,width);
+    }
+}
+
 void DrawUpdatePlate(float x, float y, const std::string &hint) {
     const auto box = UpdateButton();
     if (save_art != gfx::kNullTexture) {
@@ -279,7 +313,7 @@ MenuMouseRect Choice(bool quit) {
 
 namespace {
 HomeFocus focus;
-enum class HomeView { Main, Load, Settings, Gameplay, Custom, Profile, Mods, Extras, Updates, Notes, Credits, Information, Music };
+enum class HomeView { Main, Load, Settings, Gameplay, Custom, Profile, Mods, Extras, Updates, Notes, Credits, Information, Music, Developer };
 HomeView page = HomeView::Main;
 enum MainRow { GameplayRow = 4, ProfileRow, ModsRow, QuitRow, InformationRow };
 int last_main_row = 0;
@@ -411,7 +445,9 @@ HomeSave DescribeSave(const SaveSlot &slot) {
 }
 
 const dc2::ui::HomeLayout &PageLayout() {
-    if (Document()) return Layout(HomePanel::Document, int(labels.size()));
+    if (Document() || (page == HomeView::Developer && (developer::ViewingPreview() || !developer::Panel().empty())) ||
+        (page == HomeView::Mods && (mods::ViewingPreview() || mods::ViewingReport())))
+        return Layout(HomePanel::Document, int(labels.size()));
     if (page == HomeView::Main) return Layout(HomePanel::Main, InformationRow);
     const auto panel = page == HomeView::Load ? HomePanel::Saves :
                        page == HomeView::Extras ? HomePanel::Extras : HomePanel::List;
@@ -458,19 +494,23 @@ void HomePage(HomeView view, int selected = 0) {
     home_saves.clear();
     if (dc2::session::active.home) {
         constexpr const char *names[] = {"main", "load", "settings", "gameplay", "custom", "profile", "mods", "extras",
-                                         "updates", "notes", "credits", "information", "music"};
+                                         "updates", "notes", "credits", "information", "music", "developer"};
         std::fprintf(stderr, "home: page=%s frame=%d ms=%llu\n", names[static_cast<int>(view)], int(mgPortFrameCount()), SDL_GetTicks());
     }
     if (view == HomeView::Main) {
         using namespace dc2::text;
         for (auto button : {TitleButton::NewGame, TitleButton::Continue, TitleButton::Extras, TitleButton::Options})
             labels.emplace_back(TitleButtonText(button));
-        labels.insert(labels.end(), {"Gameplay", "Profile", "Mods and datapacks", std::string(TitleQuitText()), "Information"});
+        labels.insert(labels.end(), {"Gameplay", "Profile", "GeoraMod", std::string(TitleQuitText()), "Information"});
         if (selected != InformationRow) last_main_row = selected;
         return;
     }
     if (view == HomeView::Information) {
-        labels = {"Updates", "Release Notes", "Credits", "Back"};
+        labels = {"Updates", "Release Notes", "Credits", "Developer Mode", "Back"};
+        return;
+    }
+    if (view == HomeView::Developer) {
+        developer::Open(focus,labels);
         return;
     }
     if (view == HomeView::Extras) {
@@ -544,6 +584,7 @@ void ParentPage() {
     case HomeView::Profile: HomePage(HomeView::Main, ProfileRow); break;
     case HomeView::Music: HomePage(HomeView::Profile, 2); break;
     case HomeView::Mods: HomePage(HomeView::Main, ModsRow); break;
+    case HomeView::Developer: HomePage(HomeView::Information, 3); break;
     case HomeView::Information: HomePage(HomeView::Main, InformationRow); break;
     case HomeView::Updates: HomePage(HomeView::Information); break;
     case HomeView::Notes: HomePage(HomeView::Information, 1); break;
@@ -603,9 +644,14 @@ void ResetHome(int unlocks, bool return_to_extras) {
     upgrades_open = false;
     quit_dialog = {};
     updating = false;
-    if (return_to_extras) HomePage(HomeView::Extras, focus.row);
+    if (dc2::dev::returning) HomePage(HomeView::Developer);
+    else if (return_to_extras) HomePage(HomeView::Extras, focus.row);
     else HomePage(HomeView::Main, dc2::session::active.outcome == dc2::session::Outcome::LoadFailed ?
                                   TITLE_MENU_CONTINUE : TITLE_MENU_NEW_GAME);
+}
+
+void DrawLabStatus() {
+    UpgradeText(dc2::dev::Banner(), 178, 14, 286, 12, true);
 }
 
 int HomeTitleSelection() { return page == HomeView::Main && !quit_dialog.open ? focus.row : -1; }
@@ -666,9 +712,16 @@ HomeAction RunHome() {
     if (back) MenuSePlay(SYSTEM_SE_CANCEL);
     else if (confirm) MenuSePlay(SYSTEM_SE_DECIDE);
     else if (previous != focus.row) MenuMouseCursorSound();
+    if (page == HomeView::Developer) {
+        if (!developer::Step(focus, labels, back, confirm, !!(down & PAD_RIGHT) - !!(down & PAD_LEFT)))
+            ParentPage();
+        if (!developer::ViewingPreview()) ReleaseModPreview();
+        return HomeAction::None;
+    }
     if (page == HomeView::Mods) {
         if (!mods::Step(focus, labels, back, confirm, !!(down & PAD_RIGHT) - !!(down & PAD_LEFT)))
             ParentPage();
+        if (!mods::ViewingPreview()) ReleaseModPreview();
         return HomeAction::None;
     }
     if (back) {
@@ -746,6 +799,7 @@ HomeAction RunHome() {
         if (focus.row == 0) HomePage(HomeView::Updates);
         else if (focus.row == 1) HomePage(HomeView::Notes);
         else if (focus.row == 2) HomePage(HomeView::Credits);
+        else if (focus.row == 3) HomePage(HomeView::Developer);
         else ParentPage();
     } else if (focus.row == TITLE_MENU_NEW_GAME) return HomeAction::NewGame;
     else if (focus.row == TITLE_MENU_CONTINUE) HomePage(HomeView::Load);
@@ -812,7 +866,8 @@ void DrawHome(int alpha, bool interactive) {
     }
     DrawMenuFillBox(0, 0, mgScreenWidth, mgScreenHeight, 48, 0, 0, 0);
     const auto first = PageLayout().heading;
-    const auto heading = page == HomeView::Mods ? mods::Heading() : std::string(headings[static_cast<int>(page)]);
+    const auto heading = page == HomeView::Developer ? developer::Heading() :
+        page == HomeView::Mods ? mods::Heading() : std::string(headings[static_cast<int>(page)]);
     UpgradeText(heading, first.x + 10, first.y, first.w - 78, 20, true);
     if (Document()) {
         const auto box = PageLayout().body;
@@ -825,7 +880,33 @@ void DrawHome(int alpha, bool interactive) {
         if (int(lines.size()) > lines_per_page)
             UpgradeText(std::format("{}-{} / {}", first_line + 1, end, lines.size()), first.Right() - 108, first.y + 7, 100, 13, false, true);
     }
-    if (page == HomeView::Mods) {
+    if (page == HomeView::Developer && developer::ViewingPreview()) {
+        DrawModPreview(PageLayout().body, true);
+    } else if (page == HomeView::Developer && !developer::Panel().empty()) {
+        const auto box = PageLayout().body;
+        DrawHomeTitlePlate(box.x, box.y, box.w, box.h, "");
+        int y = box.y + 21;
+        for (const auto &line : developer::Panel()) {
+            const bool accent = line.ends_with("(ms)") || line == "Source" || line.starts_with("Controller   /") || y == box.y + 21;
+            if (accent && y != box.y + 21) y += 10;
+            UpgradeText(line, box.x + 24, y, box.w - 48, 16, accent);
+            y += 24;
+        }
+    } else if (page == HomeView::Developer) {
+        const auto footer = PageLayout().footer;
+        UpgradeText(developer::Detail(focus.row), footer.x - 34, footer.y + 4, 400, 13, true);
+        UpgradeText(developer::Hint(), footer.x - 34, footer.y + 26, 400);
+    } else if (page == HomeView::Mods && mods::ViewingPreview()) {
+        DrawModPreview(PageLayout().body);
+    } else if (page == HomeView::Mods && mods::ViewingReport()) {
+        const auto box = PageLayout().body;
+        DrawHomeTitlePlate(box.x,box.y,box.w,box.h,"");
+        int y = box.y + 21;
+        for (const auto &line : mods::ReportLines()) {
+            UpgradeText(line,box.x+24,y,box.w-48,16,y == box.y+21 || line == "Base  >  Mod");
+            y += 24;
+        }
+    } else if (page == HomeView::Mods) {
         const auto footer = PageLayout().footer;
         UpgradeText(mods::Detail(focus.row), footer.x - 34, footer.y + 4, 400, 13, true);
         UpgradeText(mods::Hint(), footer.x - 34, footer.y + 26, 400);
@@ -1147,6 +1228,7 @@ void LoadAutosaveArt() {
 }
 
 void ReleaseAutosaveArt() {
+    ReleaseModPreview();
     if (update_art != gfx::kNullTexture) gfx::DestroyTexture(std::exchange(update_art, gfx::kNullTexture));
     if (save_art != gfx::kNullTexture) gfx::DestroyTexture(std::exchange(save_art, gfx::kNullTexture));
 }

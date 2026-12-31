@@ -34,12 +34,12 @@ void TrackReplacement(DecodedTexture &image, const vfs::Ref &file);
 void ReportUploads(std::span<const Replacement> replacements);
 
 /**
- * Mounts a converted-data directory or ZIP archive as the base and loads the sibling datapacks/datapacks.json.
+ * Mounts a converted-data directory or ZIP archive as the base and loads the sibling GeoraMod/mods.json.
  */
 void Load(const std::filesystem::path &native_root);
 
 /**
- * Uses an open base mount and loads datapacks/datapacks.json beside native_root; later load_order packs win.
+ * Uses an open base mount and loads GeoraMod/mods.json beside native_root; later load_order packs win.
  */
 void Load(std::shared_ptr<const vfs::Mount> base, const std::filesystem::path &native_root);
 
@@ -52,6 +52,9 @@ void Clear();
  * Returns the mount holding the converted original data, or null before Load.
  */
 const std::shared_ptr<const vfs::Mount> &Base();
+
+// Logical directory listing across the currently mounted content, including the root.
+std::vector<vfs::Member> Browse(std::string_view directory);
 
 /**
  * Finds the highest-priority pack replacement for a relative game-data path, ignoring ASCII case.

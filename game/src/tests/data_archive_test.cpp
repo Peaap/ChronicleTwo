@@ -250,11 +250,11 @@ TEST_F(DataArchive, NativePriorityRoundTripChecksWinnerAfterReload) {
     using namespace datapacks::manager;
     Pack(tree, root / "data.zip");
     Write(root / "staging/zipped/Chara/HERO.bin", Bytes(10, 1));
-    Pack(root / "staging/zipped", root / "datapacks/zipped.zip");
-    Write(root / "datapacks/loose/chara/hero.bin", Bytes(11, 2));
-    Write(root / "datapacks/datapacks.json", std::string(R"({"schema_version":1,"load_order":["loose","zipped.zip"]})"));
+    Pack(root / "staging/zipped", root / "GeoraMod/zipped.zip");
+    Write(root / "GeoraMod/loose/chara/hero.bin", Bytes(11, 2));
+    Write(root / "GeoraMod/mods.json", std::string(R"({"schema_version":1,"load_order":["loose","zipped.zip"]})"));
     datapacks::Load(root / "data.zip");
-    auto draft = Discover(root / "datapacks");
+    auto draft = Discover(root / "GeoraMod");
     EXPECT_TRUE(draft.disabled.empty());
     EXPECT_EQ(draft.priority, (Order{"zipped.zip", "loose"}));
     draft.Move(0, 1);
@@ -267,18 +267,18 @@ TEST_F(DataArchive, NativePriorityRoundTripChecksWinnerAfterReload) {
     EXPECT_EQ(Read(*datapacks::Asset("chara/hero.bin")), Bytes(10, 1));
     datapacks::Load(root / "data.zip");
     EXPECT_EQ(Read(*datapacks::Asset("chara/hero.bin")), Bytes(11, 2));
-    EXPECT_EQ(ReadOrder(root / "datapacks"), (Order{"loose","zipped.zip"}));
+    EXPECT_EQ(ReadOrder(root / "GeoraMod"), (Order{"loose","zipped.zip"}));
 }
 
 TEST_F(DataArchive, OverrideIndexMergesZipAndFolderPacksByLoadOrder) {
     Pack(tree, root / "data.zip");
     Write(root / "staging/low/chara/HERO.BIN", Bytes(10, 4));
     Write(root / "staging/low/chara/extra.bin", Bytes(11, 5));
-    Pack(root / "staging/low", root / "datapacks/low.zip");
-    Write(root / "datapacks/middle/Chara/hero.bin", Bytes(12, 6));
+    Pack(root / "staging/low", root / "GeoraMod/low.zip");
+    Write(root / "GeoraMod/middle/Chara/hero.bin", Bytes(12, 6));
     Write(root / "staging/high/chara/hero.bin", Bytes(13, 7));
-    Pack(root / "staging/high", root / "datapacks/high.zip");
-    Write(root / "datapacks/datapacks.json", std::string(R"({"schema_version":1,"load_order":["low","middle","high.zip"]})"));
+    Pack(root / "staging/high", root / "GeoraMod/high.zip");
+    Write(root / "GeoraMod/mods.json", std::string(R"({"schema_version":1,"load_order":["low","middle","high.zip"]})"));
     datapacks::Load(root / "data.zip");
     ASSERT_TRUE(datapacks::Base());
 
@@ -299,7 +299,7 @@ TEST_F(DataArchive, OverrideIndexMergesZipAndFolderPacksByLoadOrder) {
     const auto members = datapacks::DirectoryMembers("chara");
     EXPECT_EQ(members, (std::vector<fs::path>{"chara/extra.bin", "chara/hero.bin", "chara/pack.pac"}));
 
-    Write(root / "datapacks/datapacks.json", std::string(R"({"schema_version":1,"load_order":["high","low"]})"));
+    Write(root / "GeoraMod/mods.json", std::string(R"({"schema_version":1,"load_order":["high","low"]})"));
     datapacks::Load(root / "data.zip");
     EXPECT_EQ(datapacks::Resolve("chara/hero.bin")->Display(), "low.zip!chara/HERO.BIN");
 }
@@ -319,8 +319,8 @@ TEST_F(DataArchive, TextureOverrideZipUsesItsContentsWithoutPackManifest) {
     ASSERT_TRUE(gfx::WritePng(staging / png, pixels.data(), 2, 2));
     Write(staging / "textures/pack-only/image.png", Bytes(1, 7));
     Write(staging / "pack.json", R"({"schema_version":1,"texture_members":[]})");
-    Pack(staging, root / "datapacks/detail.zip");
-    Write(root / "datapacks/datapacks.json", R"({"schema_version":1,"load_order":["detail"]})");
+    Pack(staging, root / "GeoraMod/detail.zip");
+    Write(root / "GeoraMod/mods.json", R"({"schema_version":1,"load_order":["detail"]})");
 
     const auto base = ArchiveMountOpen(root / "data.zip");
     texture_catalog::Load(base);
@@ -415,9 +415,9 @@ TEST_F(DataArchive, GameplayDocumentsPreservePackPriorityAcrossNamespacedAndLega
     const std::string relative = "menu/cfg7/wepdat.cfg.json";
     Write(tree / "gameplay" / relative, "base");
     Pack(tree, root / "data.zip");
-    Write(root / "datapacks/low/gameplay" / relative, "low");
-    Write(root / "datapacks/high" / relative, "legacy high");
-    Write(root / "datapacks/datapacks.json", std::string(R"({"schema_version":1,"load_order":["low","high"]})"));
+    Write(root / "GeoraMod/low/gameplay" / relative, "low");
+    Write(root / "GeoraMod/high" / relative, "legacy high");
+    Write(root / "GeoraMod/mods.json", std::string(R"({"schema_version":1,"load_order":["low","high"]})"));
     DataReadIndex(root / "data");
 
     const auto candidates = config_catalog::Paths(relative);
@@ -431,7 +431,7 @@ TEST_F(DataArchive, GameplayDocumentsPreservePackPriorityAcrossNamespacedAndLega
     }
     EXPECT_EQ(legacy->Display(), candidates[0].Display());
 
-    Write(root / "datapacks/high/gameplay" / relative, "namespaced high");
+    Write(root / "GeoraMod/high/gameplay" / relative, "namespaced high");
     DataReadIndex(root / "data");
     const auto selected = DataReadFind(relative.c_str());
     if (!selected) {

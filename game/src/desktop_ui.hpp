@@ -8,6 +8,7 @@ int HomeTitleSelection();
 HomeAction RunHome();
 void DrawHome(int alpha, bool interactive);
 void DrawHomeMusic(float logo_visibility, int alpha);
+void DrawLabStatus();
 bool CanQuit();
 void OpenQuit();
 bool HomeConfirmed();

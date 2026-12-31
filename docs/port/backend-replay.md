@@ -4,7 +4,7 @@ Run from the project root in PowerShell. Set `$exe` and `$previous` to
 staged Windows game executables, `$tests` to the matching test executable,
 `$data` to the data prefix without .zip, and `$out` to an output directory
 outside the source tree and live profile. Use matching scripts, DLLs, data
-and pack order. Use a disposable directory of save fixtures for `$slotCopies` and an isolated directory containing data.zip and datapacks for `$disposablePacks`. These paths are local. Do not publish saves or game files.
+and pack order. Use a disposable directory of save fixtures for `$slotCopies` and an isolated directory containing data.zip and the GeoraMod folder for `$disposablePacks`. These paths are local. Do not publish saves or game files.
 
 ~~~powershell
 python -B tools/test_backend_replay.py

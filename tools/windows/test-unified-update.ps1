@@ -23,6 +23,9 @@ Copy-Item -LiteralPath $profile -Destination "$appDataRoot/playtest" -Recurse
 New-Item -ItemType File -Path "$appDataRoot/playtest/saves/home.fixture" -Force | Out-Null
 '{"schema_version":1,"load_order":["Local Mod"]}' | Set-Content "$appDataRoot/datapacks/datapacks.json"
 'Local mod fixture' | Set-Content "$appDataRoot/datapacks/Local Mod/untouched.txt"
+New-Item -ItemType Directory -Path "$appDataRoot/GeoraMod/Local Mod" -Force | Out-Null
+'{"schema_version":1,"load_order":["Local Mod"]}' | Set-Content "$appDataRoot/GeoraMod/mods.json"
+'Imported copy' | Set-Content "$appDataRoot/GeoraMod/Local Mod/untouched.txt"
 '{"schema_version":1,"load_order":["example"]}' | Set-Content "$appDataRoot/mods/mods.json"
 'custom' | Set-Content "$appDataRoot/mods/example/user.txt"
 New-Item -ItemType Directory -Path "$client/Game/mods/extra" -Force | Out-Null

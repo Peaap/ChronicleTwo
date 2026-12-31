@@ -1,4 +1,5 @@
 #include "platform/gameplay_events.hpp"
+#include "platform/native_plugins.hpp"
 #include <optional>
 #include <thread>
 #include <gtest/gtest.h>
@@ -577,6 +578,67 @@ TEST_F(NativeGame, GameplayEventsAllowNestedRemovalAndRegistration) {
     Publish({.kind = Kind::FloorExit});
     EXPECT_EQ(added, 2);
     replacement.reset();
+}
+
+// Only the isolated DLL runner supplies this profile. Never load a user's plugins in tests.
+class NativePluginIntegration : public NativeGame {};
+TEST_F(NativePluginIntegration, DeferredRewards) {
+    const auto *profile = std::getenv("DC2_TEST_NATIVE_PLUGINS");
+    const auto *src = std::getenv("DC2_GAME_SRC");
+    if (!profile || !src) GTEST_SKIP();
+    std::filesystem::copy(std::filesystem::path(src).parent_path() / "gameplay/menu/cfg7",
+                          directory / "data/menu/cfg7", std::filesystem::copy_options::recursive);
+    Index();
+    balance::Load(directory);
+    ASSERT_TRUE(dc2::catalog::LoadCampaign());
+    ASSERT_TRUE(GameItemDataManage.LoadItemSystemMes(1));
+    ScopedGameSave save;
+    auto &user = save.active->user_data;
+    namespace plugins = dc2::plugins;
+    using namespace dc2::events;
+    auto forward = [](const Event &event) noexcept { plugins::Observe(event); };
+    Subscription listener(forward);
+    struct Cleanup { ~Cleanup() { plugins::Shutdown(); } } cleanup;
+    const auto count = [&]() { return user.GetNumSameItem(ITEM_ID_GUN_REPAIR); };
+    const auto before = count();
+    for (auto variant : {"readonly", "writer"}) {
+        plugins::Start(std::filesystem::path(profile) / variant);
+        ASSERT_EQ(plugins::Report().size(), 1u);
+        ASSERT_TRUE(plugins::Report()[0].loaded) << plugins::Report()[0].detail;
+        plugins::Enter(true);
+        Publish({.kind=Kind::FloorEnter});
+        Publish({.kind=Kind::MonsterDefeated});
+        Publish({.kind=Kind::FloorClear, .level=1});
+        Publish({.kind=Kind::FloorClear, .level=2});
+        EXPECT_FALSE(plugins::PendingRewards());
+        Publish({.kind=Kind::FloorClear});
+        EXPECT_EQ(count(), before);
+        if (std::string_view(variant) == "readonly") {
+            EXPECT_FALSE(plugins::PendingRewards());
+            plugins::Flush(user);
+            EXPECT_EQ(count(), before);
+        }
+    }
+    ASSERT_TRUE(plugins::PendingRewards());
+    plugins::Flush(user);
+    EXPECT_FALSE(plugins::PendingRewards());
+    plugins::Flush(user);
+    EXPECT_EQ(count(), before + 1);
+    Publish({.kind=Kind::MonsterDefeated, .credited=true});
+    plugins::Flush(user);
+    EXPECT_EQ(count(), before + 2);
+    for (int i=0; i<65; ++i) Publish({.kind=Kind::FloorClear});
+    plugins::Retire();
+    Publish({.kind=Kind::FloorClear});
+    plugins::Enter(false);
+    plugins::Flush(user);
+    EXPECT_EQ(count(), before + 2);
+    for (int i=0; i<MainBagSlots; ++i) ASSERT_TRUE(user.CopyGameData(&user.used_data[i], 1));
+    const auto full = count();
+    Publish({.kind=Kind::FloorClear});
+    plugins::Flush(user);
+    EXPECT_EQ(count(), full);
+    EXPECT_FALSE(plugins::PendingRewards());
 }
 
 TEST_F(NativeGame, GameplayServicesBagEquipmentAndClaims) {

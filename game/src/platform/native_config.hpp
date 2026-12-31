@@ -49,6 +49,7 @@ std::optional<std::string> GamePath(const char *game_name);
  * Throws unless a document has the native envelope with the requested kind.
  */
 void CheckKind(const Json &document, std::string_view kind);
+void ValidateItemTable(const Json &document);
 
 /**
  * Prints one configuration diagnostic for a document that could not be used.

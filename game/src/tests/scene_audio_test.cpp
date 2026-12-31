@@ -129,10 +129,10 @@ TEST_F(SceneAudio, MalformedDatapackFallsThroughToValidBaseTable) {
     const auto previous = datapacks::Root();
     const auto root = std::filesystem::temp_directory_path() / ("scene_audio_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     std::filesystem::create_directories(root / "data/snd2");
-    std::filesystem::create_directories(root / "datapacks/test/snd2");
+    std::filesystem::create_directories(root / "GeoraMod/test/snd2");
     std::ofstream(root / "data/snd2/rev.json") << Reverbs().dump(2);
-    std::ofstream(root / "datapacks/test/snd2/rev.json") << "invalid JSON";
-    std::ofstream(root / "datapacks/datapacks.json") << Json({
+    std::ofstream(root / "GeoraMod/test/snd2/rev.json") << "invalid JSON";
+    std::ofstream(root / "GeoraMod/mods.json") << Json({
                                                                  {"schema_version", 1       },
                                                                  {"load_order",     {"test"}}
     })

@@ -1,5 +1,7 @@
 # Dungeon Lab
 
+To run the lab inside the game, open [Home → Information → Developer Mode](developer-mode.md). The instructions below cover standalone runs and automation.
+
 The Windows-native executable includes an opt-in dungeon tour for local testing. The normal launcher does not set DC2_DUNGEON_LAB. Each run has a new directory in Development\Dungeon Lab beside the checkout. The lab reads the input section of the Windows profile, uses a fresh debug loadout and separate save path, disables autosave and interpolation, and fixes generation to seed 1234.
 
 ## Playing and recording

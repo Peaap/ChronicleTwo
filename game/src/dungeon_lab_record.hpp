@@ -1,5 +1,6 @@
 #pragma once
 #include "platform/input.hpp"
+#include "platform/paths.hpp"
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -17,11 +18,27 @@ inline std::ifstream input;
 inline bool recording{}, playing{}, finished{}, failed{};
 inline unsigned long long tick{};
 inline InputMouseLook look{};
+inline unsigned fields{};
+// A Home session owns the stream and handles EOF without terminating the host.
+inline bool managed{};
+inline std::filesystem::path capture, playback;
+
+inline void Reset() {
+    input = std::ifstream{};
+    output = std::ofstream{};
+    if (playing) InputSetOverride(0, nullptr);
+    recording = playing = finished = failed = managed = false;
+    tick = fields = 0;
+    look = {};
+    capture.clear();
+    playback.clear();
+}
 
 inline void Stop(bool error) {
     if (finished) return;
     failed = error;
     finished = true;
+    if (managed && !error) return; // The host also verifies the recorded length.
     std::fprintf(stderr, "lab replay %s at input tick %llu\n", error ? "DIVERGED" : "complete", tick);
 }
 
@@ -41,16 +58,16 @@ template<class... T> inline void Sample(char kind, T&... fields) {
 
 inline void Begin(int stage) {
     if (recording || playing || finished) return;
-    const char *play = std::getenv("DC2_LAB_PLAY");
-    const char *record = std::getenv("DC2_LAB_RECORD");
-    if (play && *play) {
+    const char *play = managed ? nullptr : std::getenv("DC2_LAB_PLAY");
+    const char *record = managed ? nullptr : std::getenv("DC2_LAB_RECORD");
+    if (!playback.empty() || (play && *play)) {
         input.imbue(std::locale::classic());
-        input.open(std::filesystem::u8path(play));
+        input.open(managed ? playback : PathsFromUtf8(play));
         playing = input.is_open();
         if (!playing) return Stop(true);
-    } else if (record && *record) {
+    } else if (!capture.empty() || (record && *record)) {
         output.imbue(std::locale::classic());
-        output.open(std::filesystem::u8path(record));
+        output.open(managed ? capture : PathsFromUtf8(record));
         recording = output.is_open();
         if (!recording) return Stop(true);
         output << std::setprecision(9);
@@ -95,7 +112,6 @@ inline InputMenuMouse Menu() {
 }
 inline void Checkpoint(int stage, int wave, int live, const float *pos) {
     if ((!playing && !recording) || finished) return;
-    static unsigned fields{};
     if (fields++ % 60) return;
     int a=stage,b=wave,c=live;
     float x=pos[0],y=pos[1],z=pos[2];

@@ -1600,16 +1600,16 @@ TEST_F(NativeModel, ConvertsStandardRotationsToNativeMatricesAndMotionRecords) {
 }
 
 TEST_F(NativeModel, GltfOnlyOverlayChangesTopologyAndMalformedGameplayOverlayFallsBack) {
-    std::filesystem::create_directories(directory / "datapacks/test/models");
-    Write(directory / "datapacks/datapacks.json", {
+    std::filesystem::create_directories(directory / "GeoraMod/test/models");
+    Write(directory / "GeoraMod/mods.json", {
                                                       {"schema_version", 1       },
                                                       {"load_order",     {"test"}}
     });
     auto replacement = gltf;
     replacement["nodes"][0]["translation"] = {9, 0, 0};
     replacement["meshes"][0]["primitives"].push_back(replacement["meshes"][0]["primitives"][0]);
-    Write(directory / "datapacks/test/models/model.gltf", replacement);
-    std::ofstream(directory / "datapacks/test/models/model.game.json") << "{broken";
+    Write(directory / "GeoraMod/test/models/model.gltf", replacement);
+    std::ofstream(directory / "GeoraMod/test/models/model.game.json") << "{broken";
     datapacks::Load(directory / "data");
     auto *frame = Instantiate();
     ASSERT_NE(frame, nullptr);
@@ -1621,7 +1621,7 @@ TEST_F(NativeModel, GltfOnlyOverlayChangesTopologyAndMalformedGameplayOverlayFal
     Json changed = game;
     changed["frames"][0]["name"] = "changed";
     changed["meshes"][0]["materials"][0]["ambient"] = {1, 2, 3, 4};
-    Write(directory / "datapacks/test/models/model.game.json", changed);
+    Write(directory / "GeoraMod/test/models/model.game.json", changed);
     frame = Instantiate();
     ASSERT_NE(frame, nullptr);
     EXPECT_FLOAT_EQ(static_cast<mgCVisualMDT *>(frame->visual)->material[0].unk_10[1], 2);
@@ -1746,7 +1746,7 @@ TEST_F(NativeModel, CollapsesStandardScaleRotationHelpersWithoutChangingGameplay
 }
 
 TEST_F(NativeModel, StandardNonuniformScaleOverridesUseRotationBeforeScaleAndClearOnFrameReuse) {
-    std::filesystem::create_directories(directory / "datapacks/test/models");
+    std::filesystem::create_directories(directory / "GeoraMod/test/models");
     auto base = gltf;
     base["nodes"] = Json::array({
         {{"name", "root"}, {"children", {1}}},
@@ -1754,7 +1754,7 @@ TEST_F(NativeModel, StandardNonuniformScaleOverridesUseRotationBeforeScaleAndCle
     });
     game["frames"][0]["rotation_node"] = 1;
     Write(directory / "data/models/model.gltf", base);
-    Write(directory / "datapacks/datapacks.json", {
+    Write(directory / "GeoraMod/mods.json", {
                                                       {"schema_version", 1       },
                                                       {"load_order",     {"test"}}
     });
@@ -1762,7 +1762,7 @@ TEST_F(NativeModel, StandardNonuniformScaleOverridesUseRotationBeforeScaleAndCle
     gltf["asset"]["generator"] = "Kazarov";
     gltf["nodes"][0]["rotation"] = {0, 0, half, half};
     gltf["nodes"][0]["scale"] = {2, 3, 4};
-    Write(directory / "datapacks/test/models/model.gltf", gltf);
+    Write(directory / "GeoraMod/test/models/model.gltf", gltf);
     datapacks::Load(directory / "data");
     auto *root = Instantiate();
     ASSERT_NE(root, nullptr);
@@ -1894,12 +1894,12 @@ TEST_F(NativeModel, GeneratedBaseRotationsPreserveRetailNearOppositeSnapWhileOve
     EXPECT_NEAR(root->trans_matrix[0][0], -1, 1e-5f);
     ChangeMotion(root, &motion, 0, 30, .5f, nullptr);
     EXPECT_NEAR(root->trans_matrix[0][0], -1, 1e-5f);
-    std::filesystem::create_directories(directory / "datapacks/test/models");
-    Write(directory / "datapacks/datapacks.json", {
+    std::filesystem::create_directories(directory / "GeoraMod/test/models");
+    Write(directory / "GeoraMod/mods.json", {
                                                       {"schema_version", 1       },
                                                       {"load_order",     {"test"}}
     });
-    Write(directory / "datapacks/test/models/model.gltf", gltf);
+    Write(directory / "GeoraMod/test/models/model.gltf", gltf);
     datapacks::Load(directory / "data");
     root = Instantiate();
     motion = Motion();
@@ -1911,8 +1911,8 @@ TEST_F(NativeModel, GeneratedBaseRotationsPreserveRetailNearOppositeSnapWhileOve
 }
 
 TEST_F(NativeModel, InvalidGameplayIdentitiesFallBackBeforeNativeAllocation) {
-    std::filesystem::create_directories(directory / "datapacks/test/models");
-    Write(directory / "datapacks/datapacks.json", {
+    std::filesystem::create_directories(directory / "GeoraMod/test/models");
+    Write(directory / "GeoraMod/mods.json", {
                                                       {"schema_version", 1       },
                                                       {"load_order",     {"test"}}
     });
@@ -1924,7 +1924,7 @@ TEST_F(NativeModel, InvalidGameplayIdentitiesFallBackBeforeNativeAllocation) {
     invalid[3]["meshes"][0]["primitives"][0]["source_vertices"][0] = 3;
     invalid[4]["meshes"][0]["vertex_count"] = -1;
     for (const auto &candidate : invalid) {
-        Write(directory / "datapacks/test/models/model.game.json", candidate);
+        Write(directory / "GeoraMod/test/models/model.game.json", candidate);
         std::string error;
         const auto  selected = model_assets::ReadGameplay("models/model.gltf", error);
         ASSERT_NE(selected, nullptr) << error;
@@ -1936,13 +1936,13 @@ TEST_F(NativeModel, InvalidGameplayIdentitiesFallBackBeforeNativeAllocation) {
 }
 
 TEST_F(NativeModel, ModelListsIncludeModelsAddedOnlyByDatapacks) {
-    std::filesystem::create_directories(directory / "datapacks/test/models");
-    Write(directory / "datapacks/datapacks.json", {
+    std::filesystem::create_directories(directory / "GeoraMod/test/models");
+    Write(directory / "GeoraMod/mods.json", {
                                                       {"schema_version", 1       },
                                                       {"load_order",     {"test"}}
     });
-    Write(directory / "datapacks/test/models/added.gltf", gltf);
-    Write(directory / "datapacks/test/models/added.game.json", game);
+    Write(directory / "GeoraMod/test/models/added.gltf", gltf);
+    Write(directory / "GeoraMod/test/models/added.game.json", game);
     const Json marker = {
         {"schema_version", 1                },
         {"kind",           "asset_directory"}
@@ -1955,7 +1955,7 @@ TEST_F(NativeModel, ModelListsIncludeModelsAddedOnlyByDatapacks) {
             {"type",  0   }
         });
     }
-    Write(directory / "datapacks/test/models/info.cfg.json", {
+    Write(directory / "GeoraMod/test/models/info.cfg.json", {
                                                                  {"schema_version", 2           },
                                                                  {"kind",           "model_list"},
                                                                  {"models",         models      }
@@ -2078,16 +2078,16 @@ TEST_F(NativeModel, PngOverlayWinsBeforeImageRegistrationAndGltfOverlayOwnsItsEm
     metadata["meshes"][0]["materials"][0]["texture_path"] = "textures/model.png";
     game = metadata;
     Write(directory / "data/models/model.gltf", gltf);
-    std::filesystem::create_directories(directory / "datapacks/test/textures");
+    std::filesystem::create_directories(directory / "GeoraMod/test/textures");
     {
         std::vector<unsigned char> pixels(8 * 8 * 4);
         for (std::size_t index = 0; index < pixels.size(); index += 4) {
             pixels[index + 1] = 255;
             pixels[index + 3] = 255;
         }
-        ASSERT_TRUE(gfx::WritePng(directory / "datapacks/test/textures/model.png", pixels.data(), 8, 8));
+        ASSERT_TRUE(gfx::WritePng(directory / "GeoraMod/test/textures/model.png", pixels.data(), 8, 8));
     }
-    Write(directory / "datapacks/datapacks.json", {
+    Write(directory / "GeoraMod/mods.json", {
                                                       {"schema_version", 1       },
                                                       {"load_order",     {"test"}}
     });
@@ -2104,8 +2104,8 @@ TEST_F(NativeModel, PngOverlayWinsBeforeImageRegistrationAndGltfOverlayOwnsItsEm
     EXPECT_EQ(base_texture->height, 2);
     EXPECT_EQ(MgTexturePhysicalExtent(base_texture).width, 8u);
     EXPECT_EQ(MgTexturePhysicalExtent(base_texture).height, 8u);
-    std::filesystem::create_directories(directory / "datapacks/test/models");
-    Write(directory / "datapacks/test/models/model.gltf", gltf);
+    std::filesystem::create_directories(directory / "GeoraMod/test/models");
+    Write(directory / "GeoraMod/test/models/model.gltf", gltf);
     datapacks::Load(directory / "data");
     auto *overlaid = Instantiate();
     ASSERT_NE(overlaid, nullptr);
@@ -2131,9 +2131,9 @@ TEST_F(NativeModel, ContentKeyedImagesNeverShareDifferentEmbeddedFallbacksAndFol
     game["images"] = Json::array({
         {{"image", 0}, {"png", "textures/shared.png"}}
     });
-    std::filesystem::create_directories(directory / "datapacks/test/textures");
-    std::ofstream(directory / "datapacks/test/textures/shared.png", std::ios::binary) << "not a png";
-    Write(directory / "datapacks/datapacks.json", {
+    std::filesystem::create_directories(directory / "GeoraMod/test/textures");
+    std::ofstream(directory / "GeoraMod/test/textures/shared.png", std::ios::binary) << "not a png";
+    Write(directory / "GeoraMod/mods.json", {
                                                       {"schema_version", 1       },
                                                       {"load_order",     {"test"}}
     });
@@ -2173,8 +2173,8 @@ TEST_F(NativeModel, ContentKeyedImagesNeverShareDifferentEmbeddedFallbacksAndFol
         green[index + 1] = 255;
         green[index + 3] = 255;
     }
-    std::filesystem::remove(directory / "datapacks/test/textures/shared.png");
-    ASSERT_TRUE(gfx::WritePng(directory / "datapacks/test/textures/shared.png", green.data(), 8, 8));
+    std::filesystem::remove(directory / "GeoraMod/test/textures/shared.png");
+    ASSERT_TRUE(gfx::WritePng(directory / "GeoraMod/test/textures/shared.png", green.data(), 8, 8));
     datapacks::Load(directory / "data");
     auto *third = load("models/third", "third", 50);
     auto *fourth = load("models/fourth", "fourth", 60);
@@ -2243,9 +2243,9 @@ TEST_F(NativeModel, ExternalImageUrisShareOneDecodeAndFollowPackOverrides) {
         green[index + 1] = 255;
         green[index + 3] = 255;
     }
-    std::filesystem::create_directories(directory / "datapacks/test/textures");
-    ASSERT_TRUE(gfx::WritePng(directory / "datapacks/test/textures/shared.png", green.data(), 8, 8));
-    Write(directory / "datapacks/datapacks.json", {
+    std::filesystem::create_directories(directory / "GeoraMod/test/textures");
+    ASSERT_TRUE(gfx::WritePng(directory / "GeoraMod/test/textures/shared.png", green.data(), 8, 8));
+    Write(directory / "GeoraMod/mods.json", {
                                                       {"schema_version", 1       },
                                                       {"load_order",     {"test"}}
     });

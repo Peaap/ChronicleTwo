@@ -323,3 +323,35 @@ The offscreen tests use seed 1234. Process time includes 600 frames and shutdown
 - Scripted controller, keyboard and mouse navigation covered 16:9, 16:10, 21:9 and 32:9. Verified virtual controller replacement, rejected display mode rollback, malformed pack handling, profile backup, unknown preference preservation, Discord toggle persistence, controlled shutdown and scripted exits. The earlier R9 pass included two tours of all 22 views and a real renderer pack upload after restart.
 - Twenty migration checks passed with signed preview.4 and a local signed preview.5 feed, including interrupted replacement, repeated recovery, rollback, upgrade and preserved hashes for the copied profile, settings, saves, load order and loose mods. A real private Windows desktop opened two 1920×1080 Vulkan swapchains across a repair and automatic restart. The test uses a damaged copy of the guide and invalid initial display dimensions. The anonymous GitHub check reported current. The candidate has not been published or downloaded from GitHub.
 - Manual follow-up covers physical controller hotplug, live monitor changes, audible playback, browser and folder picker interactions. The automated restart uses the installer protocol and a clean SDL close. It does not click the final confirmation on the user's desktop.
+
+## R10 · Native plugins
+
+The [GeoraMod SDK v1 guide](native-plugins.md) covers the audit, installation and Windows x64 C interface. Hosts load only explicitly approved DLLs from the profile. The game publishes 38 event kinds plus mode begin and end. Only the optional supply command can change inventory through this interface. Existing datapack counters retain their save format.
+
+- Built the game and tests with WSL2 in a separate R10 stage. The 17 native groups passed 1,166 tests. The raster build skipped the ray scene case. Five replay harness tests passed.
+- Compiled the standalone sample as C11 and C++20. The mixed profile loaded the C++ version while ignoring both an unlisted DLL and a plugin manifest inside a counter pack. Home exposed the selected plugin's status. A scripted mouse replay now targets the six-row mod menu. Reordering, conflict checks, real texture uploads after restart, invalid ZIP fallback, disabling and re-enabling packs passed.
+- Tested mismatched hashes, invalid paths, missing files, duplicate IDs, invalid permissions, malformed configuration, disabled entries, incompatible declared and returned ABIs and safe mode. A separate inventory test verified read-only denial, credited kills, delayed insertion, invalid IDs and quantities, a full bag, nested reward denial, the 64-request bound and cancellation.
+- Two read-only DLLs ran through 77 alternating dungeon and town visits with disposable saves, two warmups and 75 measured visits. The save catalog remained byte-identical. All mode callbacks balanced and shutdown ran in reverse order. Return to the Home menu event took 73 ms median and 95 ms maximum. The R9 mid-run heap increase remained visible. In the second half the dungeon and town busy heap medians decreased by 270,321 and 528,160 bytes respectively, with 248 and 261 more blocks and unchanged median handle counts. This bounds growth over the measured window.
+- These were offscreen runs with scripted input. They do not establish safety for untrusted code. R10 introduces no automatic download or approval of DLLs.
+
+
+## R11 · GeoraMod
+
+[GeoraMod](unified-native-r5.md) is the sole content manager. The legacy directory is available only to the explicit importer. Content inside GeoraMod keeps its virtual paths and schema 1 priority order. Only [approved native plugins](native-plugins.md) can opt in to the ABI 1 settings callback. The approval file remains separate from editable preferences.
+
+- The Windows x64 WSL2 stage passed 1,167 native checks and five replay harness checks. The raster build skipped one ray scene test.
+- The R11 offscreen replay imported a folder and a ZIP, checked the legacy tree byte for byte, then deliberately broke its old order file. The GeoraMod copy continued to supply the rendered texture. Native checks covered cancellation, overwrite protection and preview pixels.
+- Controller input opened a pair of different 512 by 512 PNGs, a dependency report with good and reversed order, and a Battle Wrench comparison. The test override added four WHP and three attack. The base data stayed unchanged. Item comparisons show file changes before balance rules. Models currently have metadata only.
+- Editing, discarding, saving and reloading settings kept unknown fields and permissions intact. Invalid schemas and unmet plugin versions prevented initialization. The independently packaged Field Journal example started with its default values when enabled in an isolated profile.
+- Repeated the mouse load order, conflict, safe mode, upload and invalid ZIP checks plus native plugin validation and a three-visit dungeon, town and dungeon replay. These tests used scripted inputs. The active play build and profile were excluded.
+
+
+## R12 · Developer Mode
+
+[Developer Mode](developer-mode.md) is opt-in under Home → Information. Each lab run uses its own save root and returns to the same Home process. The tools browse the active GeoraMod mounts, trace gameplay and actor events, and export local JSON reports with game-thread timings.
+
+- The WSL2 Windows x64 raster stage passed 1,172 native tests across 17 suites and five replay harness tests. One ray scene test was skipped. The GeoraMod migration, settings, permissions, preview, dependency and comparison replay also passed.
+- The seven-floor roster sweep covered 53 waves. A native 60 Hz offscreen run with interpolation off recorded 300 input ticks in Underground Channel including analog movement, replayed the recording through the position checkpoints and returned to Developer Mode after each visit. A truncated copy reported divergence at tick 49.
+- With autosave enabled in the disposable campaign profile, no lab autosave event appeared, the setting remained enabled and the original save fixture stayed byte-identical. Native checks covered save root, seed and invincibility restoration, capture limits and SDL pause, step and stop events.
+- The exported report contained 286 events and 1,345 timing samples. A separate Mount Gundor run opened the actor history and paged through it. The browser displayed a PNG from a mounted GeoraMod ZIP. Other formats have metadata only.
+- Scripted input and fast loading verify behavior. Physical controller testing and GPU execution timings are outside these results. The active play build and profile were left alone.
