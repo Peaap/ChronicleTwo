@@ -4,7 +4,7 @@
 
 - **GeoraMod** manages content, dependencies, asset previews, item comparisons and settings. [Import legacy packs](docs/port/unified-native-r5.md) before creating the new mod folder. [Native plugins](docs/port/native-plugins.md) require separate approval.
 - **Developer Mode** adds Dungeon Lab, recording and replay controls, mounted asset browsing, gameplay event tracing and profiling under [Home → Information](docs/port/developer-mode.md).
-- **Windows CI** creates the shader compiler extraction directory on a clean runner and handles missing cache directories on early failure.
+- **Windows CI** creates the shader compiler extraction directory, frees space for the toolchain on hosted runners and handles missing cache directories on early failure.
 
 ## Published playtests
 

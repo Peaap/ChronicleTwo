@@ -23,6 +23,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
+      - name: Reserve disk space for the Windows toolchain and build
+        if: runner.environment == 'github-hosted'
+        run: |
+          # BuildKit and Docker both hold the toolchain during image import.
+          # The cross build uses only the SDKs in the image.
+          df -h /
+          sudo rm -rf -- /usr/local/lib/android /usr/share/dotnet /usr/local/.ghcup /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           submodules: true
@@ -75,7 +83,13 @@ jobs:
           tags: chronicletwo-ci:windows
           cache-from: type=gha,scope=ci-windows
           cache-to: type=gha,mode=max,scope=ci-windows,ignore-error=true
+      - name: Release local BuildKit layers after cache export
+        if: runner.environment == 'github-hosted'
+        run: |
+          docker buildx prune --all --force
+          df -h /
       - name: Build Windows executables
+        id: compile
         run: |
           docker run --rm -v "$GITHUB_WORKSPACE:/work" \
             chronicletwo-ci:windows bash tools/ci/windows.sh ${{ env.RUN_TESTS == 'true' && 'tests' || 'build' }}
@@ -110,7 +124,7 @@ jobs:
           compression-level: 0
           if-no-files-found: error
       - name: Save reusable compiler outputs
-        if: always() && steps.compile-cache.outputs.cache-primary-key != '' && steps.compile-cache.outputs.cache-hit != 'true'
+        if: always() && steps.compile.outcome != 'skipped' && steps.compile-cache.outputs.cache-primary-key != '' && steps.compile-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: |
