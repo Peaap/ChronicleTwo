@@ -83,7 +83,12 @@ jobs:
         run: docker run --rm -v "$GITHUB_WORKSPACE:/work" chronicletwo-ci:windows python3 tools/ci/windows-package.py ${{ env.RUN_TESTS == 'true' && 'tests' || 'build' }}
       - name: Restore cache ownership
         if: always()
-        run: sudo chown -R "$(id -u):$(id -g)" .kazarov game/build
+        run: |
+          for dir in .kazarov game/build; do
+            if [ -d "$dir" ]; then
+              sudo chown -R "$(id -u):$(id -g)" "$dir"
+            fi
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: chronicletwo-windows-x64

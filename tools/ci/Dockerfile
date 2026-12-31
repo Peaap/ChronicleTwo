@@ -256,6 +256,7 @@ RUN fetch https://static.rust-lang.org/dist/2026-10-01/rust-1.99.0-x86_64-pc-win
     && rm /tmp/rust.tar.xz
 
 FROM fetch AS windows-cross-glslang
+RUN mkdir -p /opt/deps
 RUN fetch https://github.com/KhronosGroup/glslang/releases/download/16.7.0/glslang-16.7.0-linux-x86_64-release.zip \
     ee144a7353953a92ab4f80847d352697fb5124b0b103a912ea6b005083f7d1ef /tmp/glslang-16.7.0-linux-x86_64-release.zip \
     && unzip -q /tmp/glslang-16.7.0-linux-x86_64-release.zip -d /opt/deps/glslang-16.7.0 && rm -f /tmp/*.zip
