@@ -2,7 +2,7 @@
 
 **Decision — Option B for windows-native.** Players open DarkChronicle.Launcher.exe and use one SDL3 window for setup, the frontend and gameplay. C++ owns the application. Kazarov renders through Vulkan, and Yoga lays out the frontend. Gameplay runs in the same process. An installer can run separately after the game exits. Setup runs in the client and can start the importer as a separate process.
 
-**R1–R12 implemented on `unified-native`.** The [progress log](unified-native-progress.md#r12--developer-mode) records test conditions, release boundaries and manual hardware checks. Native plugins are opt-in. R13 remains optional.
+**R1–R12 integrated into `windows-native`.** The [progress log](unified-native-progress.md#r12--developer-mode) records test conditions, release boundaries and manual hardware checks. Native plugins are opt-in. R13 remains optional.
 
 ## First playable milestone · Complete
 

@@ -1,5 +1,7 @@
 # Records
 
+> Historical record. Keep the original commands and branch names for reference. See the [Windows engineering guide](README.md) for current instructions.
+
 ## Handoff
 
 Done (stream `records`, branch `s/records`):

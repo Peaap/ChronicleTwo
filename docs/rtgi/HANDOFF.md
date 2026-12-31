@@ -1,5 +1,7 @@
 # RTGI handoff
 
+> Historical record. Keep the original commands and branch names for reference. See the [Windows engineering guide](../port/README.md) for current instructions.
+
 Handoff from a Claude chat (planning and review) to Claude Code. Written 2026-12-08. Codex implemented Phases 1 to 5; the chat wrote the phase prompts and reviewed each report.
 
 ## What exists

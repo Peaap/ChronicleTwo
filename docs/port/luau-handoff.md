@@ -1,5 +1,7 @@
 # Luau migration handoff
 
+> Historical record. Keep the original commands and branch names for reference. See the [Windows engineering guide](README.md) for current instructions.
+
 Status: M0-M6 are complete on branch `luau/work`, rebased onto the flattened port tree. Every one of the 1,399 published scripts runs on Luau; the interpreter fallback, `script_timing` and the NTSC startup validation are gone, and extraction no longer publishes `.stb` files. Read "Handoff (2026-10-30, M5/M6)" first; the older sections are history.
 
 ## Handoff (2026-10-30, M5/M6)

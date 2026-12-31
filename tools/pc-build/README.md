@@ -85,7 +85,7 @@ Use `-Fresh` to regenerate CMake configuration. The WSL build keeps compiler, Ca
 | Windows-native, WSL2 | Commands above | `../windows-native-build` | `../windows-native-profile` |
 | Windows-native, local toolchain | Add `-WindowsBuild` to both Windows-native scripts | `../windows-native-local-build` | `../windows-native-profile` |
 
-The interactive launcher expects the player's extracted PAL data at `%LOCALAPPDATA%\chronicletwo\data.zip` (or a loose `data` directory). For automated tests use an isolated run directory as described in [headless replays](../../docs/port/headless-replays.md). Keep saves, extracted archives, model exports, SDK binaries, profiles and captures local.
+Native Home can import the player's PAL data. By default the client looks for it at `%LOCALAPPDATA%\chronicletwo\data.zip` (or a loose `data` directory). For automated tests use an isolated run directory as described in [headless replays](../../docs/port/headless-replays.md). Keep saves, extracted archives, model exports, SDK binaries, profiles and captures local.
 
 ## Native Windows presets
 

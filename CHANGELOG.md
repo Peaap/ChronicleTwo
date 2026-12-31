@@ -1,0 +1,26 @@
+# Chronicle Two for Windows · Changes
+
+## Unreleased · windows-native
+
+- **GeoraMod** manages content, dependencies, asset previews, item comparisons and settings. [Import legacy packs](docs/port/unified-native-r5.md) before creating the new mod folder. [Native plugins](docs/port/native-plugins.md) require separate approval.
+- **Developer Mode** adds Dungeon Lab, recording and replay controls, mounted asset browsing, gameplay event tracing and profiling under [Home → Information](docs/port/developer-mode.md).
+- **Windows CI** creates the shader compiler extraction directory on a clean runner and handles missing cache directories on early failure.
+
+## Published playtests
+
+| Playtest | Highlights |
+| --- | --- |
+| [v0.2.5-preview.5](https://github.com/Peaap/ChronicleTwo-Releases/releases/tag/v0.2.5-preview.5) | Native Home, in-game setup, save details, mod load order and updates under Information |
+| [v0.2.5-preview.4](https://github.com/Peaap/ChronicleTwo-Releases/releases/tag/v0.2.5-preview.4) | Independent gameplay bindings, separate charged attack and a dedicated autosave slot |
+| [v0.2.5-preview.3](https://github.com/Peaap/ChronicleTwo-Releases/releases/tag/v0.2.5-preview.3) | Clear a gamepad binding with Escape during capture |
+| [v0.2.5-preview.2](https://github.com/Peaap/ChronicleTwo-Releases/releases/tag/v0.2.5-preview.2) | Rosé and companion expeditions in Enhanced |
+| [v0.1.0-preview.2](https://github.com/Peaap/ChronicleTwo-Releases/releases/tag/v0.1.0-preview.2) | Component updates, file repair and restore |
+
+## Versioning
+
+The first entry in [releases.json](tools/windows/Updater/releases.json) supplies the packaged client version and embedded notes. [GitHub Releases](https://github.com/Peaap/ChronicleTwo-Releases/releases) records which builds actually shipped. Some development entries never shipped.
+
+- Use `X.Y.Z` for Stable, `X.Y.Z-preview.N` for Playtest and `X.Y.Z-experimental.N` for Experimental. Add the lowercase `v` only to the Git tag.
+- Increase N across **both** prerelease channels for a given X.Y.Z. The [updater](tools/windows/Updater/Updates.cs) compares N irrespective of channel and ranks the stable build above both. Advance X.Y.Z after stable.
+- R numbers describe implementation milestones. GeoraMod's content API and native ABI have independent compatibility numbers. Kazarov is pinned by commit.
+- When cutting a build, follow the [release checklist](tools/windows/PLAYTEST-RELEASES.md). Move only shipped changes out of Unreleased and add the public notes link to both changelogs. Keep historical tags and published artifacts intact.

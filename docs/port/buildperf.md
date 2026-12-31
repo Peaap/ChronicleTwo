@@ -1,5 +1,7 @@
 # Build and replay measurement
 
+> Historical record. Keep the original commands and branch names for reference. See the [Windows engineering guide](README.md) for current instructions.
+
 `CT_DEBUG_OPT` is an opt-in CMake cache option, off by default. It compiles `ct_ps2`, `ct_port` and `ct_host` with `-Og` while retaining `-g` in Debug. Tests keep their ordinary Debug flags; other configurations are unaffected. Leaving it off preserves unoptimized stepping and local-variable inspection.
 
 After configuring a build, enable it with `cmake -S . -B game/build/windows-x64 -DCT_DEBUG_OPT=ON`; use the test build directory when measuring tests. Optimized builds also exercise naturally aligned native copies: `mgCDrawEnv::operator=` uses a complete `memcpy` through a native override rather than imposing a 16-byte alignment requirement on eight-byte-aligned host objects.

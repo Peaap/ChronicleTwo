@@ -166,7 +166,7 @@ Run 29 alongside each migration. Keep production staging separate.
 | 19 | Verified in isolation | [Monster combat component](gameplay-definitions.md#runtime-boundary) on scene handles. Tested capacity, 256 slot reuses, suspension, retirement and scene teardown. |
 | 20 | Installed locally | [Scene memory](scene-memory.md) tracks lifetime and high water marks. The 30-round, 120-checkpoint dungeon and town regression passed. |
 | 21 | Verified in isolation | [Asset database and content pipeline](asset-database.md) with stable IDs, dependency validation and incremental builds. Native coordinator import, missing references and seven replay comparisons passed. |
-| 22 | Verified in isolation | [Gameplay datapacks](gameplay-definitions.md) with inheritance and conflict checks. A data-only Corsair Captain changed from 300 to 387 HP on one binary. Invalid cycles fell back to regular enemies. |
+| 22 | Verified in isolation | [GeoraMod gameplay definitions](gameplay-definitions.md) with inheritance and conflict checks. A data-only Corsair Captain changed from 300 to 387 HP on one binary. Invalid cycles fell back to regular enemies. |
 | 23 | Installed locally | [Save migration and recovery](save-recovery.md) passed 22 campaign round trips, 10 interruption cases and missing-content checks. |
 | 24 | Proposed | Expand the native extension API in stages with version, trust and lifecycle checks. Keep data packs non-executable. |
 | 25 | Proposed | Event-driven quests, objective persistence and world conditions. Verify one-time rewards across reloads. |

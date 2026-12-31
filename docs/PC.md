@@ -16,7 +16,7 @@ main bag. It stops when that bait runs out, storage needs attention or the cast
 needs repositioning. It never switches bait types or replaces a lost lure.
 Each new fishing session starts in manual mode.
 
-In Launcher > Gameplay, Fast Fishing speeds up automatic fishing only. It
+In **Home → Gameplay**, Fast Fishing speeds up automatic fishing only. It
 accelerates bait waits and lure charging, runs two fight steps per tick and
 shortens the catch display. Manual fishing retains its normal timing. The
 Custom preset allows up to 10× fishing points for both modes. The separate
@@ -70,7 +70,7 @@ insufficient progress samples. The ZIP writer reports completed producer work as
 
 The source of `extract` is a Dark Chronicle disc image or a folder holding `DATA.HD4`, `DATA.DAT`, `SOUND.HD3`, `SOUND.DAT` and `MOVIE`. Give it `<game-root>/data` as the output. The C++ command-line program calls the Rust extractor through a `cxx` bridge; conversion runs in process. The archive holds every retained and converted asset plus compact gameplay documents under `gameplay/` in `<game-root>/data.zip` ([format](PORT_ARCHIVE_FORMAT.md)), with a version marker at `<game-root>/data.json`. Textures use compact JSON and PNG; sound uses compact semantic JSON and PCM WAV; models and complete characters use glTF, external buffers and compact asset sidecars. Configuration, map, character and audio gameplay settings remain pretty-printed native JSON in the tracked `game/gameplay/` corpus for review. Movies are self-contained MP4 with copied MPEG-2 video and embedded lossless ALAC audio. Ordinary PACK archives become directories marked by `pack.json`, which records physical paths for relocated texture members. Native game code references physical asset paths directly, without catalogs or manifests. See the [migration](PORT_ASSET_MIGRATION.md), [texture](PORT_TEXTURE_FORMAT.md), [audio](PORT_AUDIO_FORMAT.md), [model](PORT_MODEL_FORMAT.md), and [configuration](PORT_CONFIG_FORMAT.md) documents. `dc2data check <game-root>/data` validates native payloads and the whole-output SHA-256 digest. Normal extraction reads the ISO once into shared memory and converts all asset categories on one worker pool into a bounded ZIP stream. It creates no staged asset files; verification reads the complete ZIP before transactional publication. Exit status: 0 on success, 1 on an error or failed check, 2 on usage error.
 
-Each texture variant is a full-colour RGBA PNG. When retail animation scripts copy colours between textures, extraction bakes the finite source-colour variants into separate destination PNGs and records their selectors in the texture document. Source palettes are used only during extraction; runtime textures and generated render targets use RGBA pixels without palette files or palette uploads. `data.json` carries the current `data_version`, and the game rejects an older extraction so the launcher can rebuild it.
+Each texture variant is a full-colour RGBA PNG. When retail animation scripts copy colours between textures, extraction bakes the finite source-colour variants into separate destination PNGs and records their selectors in the texture document. Source palettes are used only during extraction; runtime textures and generated render targets use RGBA pixels without palette files or palette uploads. `data.json` carries the current `data_version`, and the game rejects an older extraction so setup can rebuild it.
 
 To upgrade an existing extraction after updating `tools/kazarov`:
 
@@ -81,107 +81,29 @@ Help movie extraction first appears in Kazarov `2e6ef96` (data version 14). The 
 
 Never edit `data.json` to claim the new version: the marker would pass, but the older `data.zip` still lacks the newly extracted assets.
 
-On iOS a launcher (`game/src/ios/Launcher.swift`; the iOS code is Swift under `game/src/ios`, calling the game through the C-compatible interface in `ios/bridge.hpp`) comes up on every start, before the game's window. It shows whether the data is current and offers **Play** only then. Without data it finds a disc image (`.iso`) in the app's Documents folder or its Inbox, where the Files app and Open In put it, or lets the player choose one in Files, opened in place rather than copied; it then extracts into the data root on a worker thread and draws the progress. **Extract Again…** re-extracts over current data, saves and settings untouched. **Settings** lists the APP SETTINGS rows, apart from the bindings, and **Help** explains where the disc image goes, LiveContainer included. The on-screen gamepad starts after the launcher.
-
-The default launcher reads %LOCALAPPDATA%/chronicletwo/data.zip and uses the sibling windows-native-profile directory for local playtests.
+The Windows starter opens native Home. The default import lives at `%LOCALAPPDATA%\chronicletwo\data.zip`. The packaged playtest uses the `playtest` profile under the same parent. The local build scripts use the sibling `windows-native-profile`. See the [profile guide](port/unified-native-r4.md) before switching builds.
 
 The game reads its data through a read-only file system of mounts (`platform/vfs.hpp`). The base asset mount is `<game-root>/data.zip` when it exists; otherwise the unified `data/` directory is mounted, so directory fixtures and hand-edited data keep working. Gameplay documents live under `gameplay/` in either mount; directory fixtures supply their own documents. All names match ignoring ASCII case. The archive's central directory is read once at startup and its entries are read in place: Zstandard entries are decompressed on demand, and stored PNG and MP4 entries are copied from, or for movies streamed from, their offsets in the archive through FFmpeg custom I/O. Reads are thread-safe. Explicit `--run-dir DIR` selects a different root.
 
-### Datapacks and replacement textures
+### GeoraMod and replacement textures
 
-Put datapacks in a `datapacks/` directory beside `data.zip`. The launch scripts
-therefore use `game/run/datapacks/`; `--data DIR` uses `DIR/../datapacks/`. A
-pack is a ZIP archive, `datapacks/<name>.zip`, holding files at their entry
-names in `data.zip`, such as `textures/menu/example_0.png` for a texture or
-`event/view_pal.txt` for a retained retail file. Build one from a folder with
-`dc2data pack <folder> <name>.zip`; PNG and MP4 entries are stored and other
-entries use Zstandard. A plain folder `datapacks/<name>/` with the same layout
-is accepted as well, which is convenient while authoring a pack. When both
-exist, the archive is used. Names may contain spaces or Unicode characters:
+Use this section for development builds with **Home → GeoraMod**. For an existing installation, use **Import legacy datapacks** before creating the GeoraMod folder. Startup ignores the old folder. See the [migration and validation guide](port/unified-native-r5.md) for the copy procedure, conflict report and recovery options.
 
-```text
-<game-root>/
-  data.zip
-    textures/menu/example.json
-    textures/menu/example_0.png
-  datapacks/
-    datapacks.json
-    My texture pack.zip
-      textures/menu/example_0.png
-    Menu tweaks/
-      textures/menu/example_0.png
-```
+For a new mod, put a folder or ZIP under `GeoraMod` beside `data.zip`. Match the paths inside the game archive from the root of the mod. Use Store or Zstandard for ZIP entries. For example, a replacement for `textures/chara/hero_0.png` goes in `GeoraMod/my-outfit/textures/chara/hero_0.png`.
 
-Activate packs and set their priority in `datapacks/datapacks.json`. Each
-`load_order` entry names a pack, with or without its `.zip` suffix:
+Open **Load order**, enable the mod, validate, save and restart. Home lists the highest priority first. On disk the last entry in the schema 1 `GeoraMod/mods.json` array wins. This example gives `my-outfit` priority over `base-colours`.
 
 ```json
-{
-  "schema_version": 1,
-  "load_order": ["My texture pack", "Menu tweaks"]
-}
+{"schema_version":1,"load_order":["base-colours","my-outfit"]}
 ```
 
-Later entries win when multiple packs replace the same file. Packs may contain
-just one file: missing files fall through to earlier packs, then to `data.zip`.
-Unlisted packs are inactive. Packs use the physical asset paths and do not need
-a catalog, bundle JSON or manifest. `load_order` entries are single names; paths
-and `..` are rejected. At startup the packs' file lists, from each archive's
-central directory or a walk of each folder, are merged into one override index
-keyed by lower-cased path, with each path's replacements resolved in
-`load_order` priority once. A lookup is then a single hash lookup: a hit names
-the winning pack file and any lower-priority replacements behind it, and a miss
-goes to `data.zip`. A pack's `pack.json` does not limit this inventory; files
-and child directories present in the pack are found even when it is absent or
-lists no members. A replacement texture JSON can reference a PNG present only
-in the same pack, using a path relative to the JSON under `textures/`. Pack
-files are trusted as found: symlinks in folder packs
-are followed and pack files are neither hashed nor checked against the pack. A
-pack holding paths that differ only by ASCII case disables the packs. Missing
-configuration leaves the retail assets active; invalid configuration disables
-the packs and prints a diagnostic. Restart the game after changing
-configuration or pack files.
-
-Texture packs made for the earlier `.img` bundle layout can be migrated with
-`tools/kazarov/scripts/migrate_texture_datapacks.py`. Pass the old v1
-`port_data/catalog.json`, the new unified `data/` root containing direct v3
-documents, and the `datapacks/` directory.
-The command previews all moves and reports conflicts without changing packs;
-add `--migrate` to apply the checked plan. Use `--save-map FILE` during the
-preview to preserve the path mapping before replacing the old extraction, then
-`--mapping-file FILE --datapacks DIR --migrate` after publication. The utility
-preserves PNG bytes, keeps unrelated files, and removes empty legacy `.img`
-directories. It rejects unmapped legacy PNGs, changed semantic identities,
-different bytes at a destination, and paths that escape a pack.
-
-```sh
-python tools/kazarov/scripts/migrate_texture_datapacks.py \
-  --old-catalog game/run/port_data/catalog.json \
-  --new-root PATH/TO/NEW/data \
-  --datapacks game/run/datapacks \
-  --save-map game/run/.datapack-v1-v3-map.json
-python tools/kazarov/scripts/migrate_texture_datapacks.py \
-  --mapping-file game/run/.datapack-v1-v3-map.json \
-  --datapacks game/run/datapacks --migrate
-```
-
-Replacement PNGs may use the original dimensions or enlarge both dimensions by
-the same power of two, such as 2×, 4× or 8×. The texture keeps its original size
-and UV layout in the game while the renderer uses the larger image. A corrupt
-PNG, unsupported scale or invalid mip level prints a diagnostic and falls back
-to the next available image. A pack can replace only the base PNG of a mipmapped
-texture: missing enlarged mip levels are generated from the replacement image.
-Explicit replacement mip levels must match the enlarged mip chain. Colour
-variants are separate PNGs, so copy each variant you want to replace.
-PNG inputs are limited to 256 MiB each, padded canvases to 16,384 pixels per
-dimension, and decoded mip chains to 256 MiB. GPU texture dimensions must also
-fit the active device's limits.
+Check **Uploaded textures** after visiting the scene. For gameplay changes see [content modules](port/native-modules.md) and [gameplay definitions](port/gameplay-definitions.md). [Native plugins](port/native-plugins.md) require separate approval.
 
 Data version 18 moves PNGs and standalone texture JSON below `textures/`,
 retaining ordinary directories and removing extension-bearing container
 directories. Character PNGs use the character basename and sequential suffixes,
 such as `textures/chara/hero_0.png`. Re-extract after upgrading, and update older
-datapack paths to match the new archive entries. The same pack folders
+mod paths to match the new archive entries. The same pack folders
 can replace PCM WAV files, bank or sequence JSON, converted
 configuration JSON, self-contained movie MP4 files, glTF models, and model
 metadata at their entry names in `data.zip`.
@@ -198,7 +120,7 @@ replacement constraints. A replacement movie is best 1, 2 or 4 times the retail
 Packs can also replace ordinary, unconverted files read by the game's file
 loader. Put each file at its entry name in `data.zip`, directly inside the
 same pack. These file paths follow the loader's case-insensitive
-matching, and replacement file sizes are used when loading. Direct native files can also be supplied by active datapacks. Game configuration
+matching, and replacement file sizes are used when loading. Direct native files can also be supplied by enabled mods. Game configuration
 commands, audio controls and movies use their actual JSON and MP4 paths. The
 user's `config.json` beside the save root remains the port's settings file.
 
@@ -207,19 +129,16 @@ The data root is the first of these that applies:
 1. `--data DIR`
 2. `--run-dir DIR` plus `/data`
 3. `DC2_DATA`
-4. the per-user data directory: `%LOCALAPPDATA%\chronicletwo\data` on Windows, `$XDG_DATA_HOME/chronicletwo/data` or `~/.local/share/chronicletwo/data` elsewhere
+4. `%LOCALAPPDATA%\chronicletwo\data`
 
 The save root is the first of these that applies. It is created when first resolved.
 
 1. `--save DIR`
 2. `--run-dir DIR` plus `/saves`
 3. `DC2_SAVE`
-4. the per-user save directory: `%LOCALAPPDATA%\chronicletwo\saves` on Windows, `$XDG_DATA_HOME/chronicletwo/saves` or `~/.local/share/chronicletwo/saves` elsewhere
+4. `%LOCALAPPDATA%\chronicletwo\saves`
 
-A data root is missing when its parent has no current `data.json` marker, or has neither `data.zip` nor the unified `data/` directory. A windowed run opens Kazarov's Rust setup window before creating the game window. The editable path accepts a disc image or a disc folder; **Choose image** and **Choose folder** open the operating system's file and folder pickers. A folder with no `DATA.DAT` and a single `.iso` file stands for that image. **Okay** starts extraction on a worker thread. The progress bar weights the ISO read, planning, concurrent asset categories, ZIP stream and final archive verification by planned work; model publication receives the largest share because it determines the conversion tail. The displayed ETA is withheld while critical model work makes no measurable progress, and 100% is reserved for successful publication. The setup window then closes automatically and normal game startup continues. Existing current data skips setup on subsequent launches. Extraction errors remain visible for correction and retry; closing setup before extraction exits with status 3. During extraction the window stays open until the worker finishes. Headless runs still print the `dc2data extract` command and exit with status 3.
-
-The setup uses an eframe desktop window and rfd native dialogs on Windows, Linux and macOS. Linux file and folder selection requires an XDG desktop portal and its desktop backend. Extraction uses the same bounded ZIP stream, final archive checks and transactional publication as `dc2data`; the output must be outside the selected source folder. A typed ISO path is supported without mounting the image.
-
+These defaults apply to a direct launch. In interactive native Home, setup handles missing imports in the game window. Choose your own PAL source and a destination outside the source directory. Allow the importer to publish and verify the archive and marker. A headless launch needs existing data.
 
 ### Saves
 
@@ -292,7 +211,7 @@ confirmation to name. `game.autosave` (PC Settings, Game page) turns it off;
 headless, `--jump`, input-script and replay runs never write it. Spot files
 `autosave.spawn.<counter>.json` from earlier builds are ignored and can be deleted.
 
-The window icon uses the native `title/dc2_ic.gltf` model. Datapack
+The window icon uses the native `title/dc2_ic.gltf` model. GeoraMod
 models take priority, with malformed replacements falling back to the next
 valid candidate. The bundled two-moons icon remains available before extraction
 or when no model is valid; headless runs skip icon rendering. On Windows the
@@ -579,8 +498,8 @@ Fixtures and extracted game data stay outside the repository.
 2a. `LogInit` starts the logger with stderr only, at the level of `--log-level` or `DC2_LOG`, and routes Kazarov's diagnostics into it. `LogShutdown` is registered with `atexit` before anything else that `main` registers, so it runs last. The session header goes to the log (see [LOGGING.md](LOGGING.md)).
 2b. `CrashInit` installs the crash handlers and starts the crash report writer; runs with `--headless`, `--frames` or `--input` never show a crash dialog (see [CRASH_REPORTS.md](CRASH_REPORTS.md)). `--crash-test` (or `DC2_CRASH_TEST`) is parsed here.
 3. `ConfigLoad` reads `config.json` from the save root's parent directory (see "config.json"). `LogAttachFile` then applies its `log` section and opens `<save root>/../logs/darkchronicle-<session>.log`, which starts with every line logged since `LogInit`. `CrashSetBundleRoot` then puts crash bundles under `<save root>/crashes/<session>/`, and an early `--crash-test` fires.
-4. `FirstRunRequireData` checks the data root and opens setup when extraction is needed, or exits with status 3 in headless mode; on iOS it shows the launcher every time (see "Game data and first run").
-4a. `InitCDFile` indexes the data root, printing `dataread: indexed N files under <dir>`.
+4. Native Home resolves the installation and sends missing imports to setup on interactive launches. Direct launches use `FirstRunRequireData`.
+4a. `mountData` starts the texture report and indexes a ready installation through `dc2::setup::Index` or `InitCDFile`.
 5. The window opens, or the offscreen surface with `--headless`. A windowed run then shows the notice of a crash in an earlier session, if there is one not yet shown. Input initialises, and the input script is installed.
 6. The renderer starts (`gfx::RendererInit`) with a logical size of 512x480 at a 4:3 display aspect. It builds every pipeline, uses `<save root>/pipeline_cache.bin` as its pipeline cache, and prints `compiling shaders n/total` as it goes.
 7. `AudioInit(options.headless)` selects device-driven or tick-driven mixer ownership (see "Audio"). `AudioShutdown` is registered with `atexit`.
@@ -627,7 +546,7 @@ Writes are atomic: the file is written as `config.json.tmp` and renamed over `co
 | `game.floor_info_monsters` | bool | false | | Triangle on a dungeon floor's information lists its monsters (spoilers); see "Floor monster list" |
 | `game.monster_density` | int | 0 | 0 to 2 | Normal, +50%, or Double the regular opening spawns. Applies from the next dungeon floor. |
 | `video.vsync` | bool | true | true, false | V-Sync: FIFO presentation when on, immediate when off. An older `video.present_mode` is read as on for `fifo` and off otherwise |
-| `video.interpolation` | bool | true (false on iOS) | | interpolate display frames between ticks |
+| `video.interpolation` | bool | true | | interpolate authored cadence between ticks. Native 60 Hz bypasses this setting |
 | `video.dlss` | string | off | off, quality, balanced, performance, dlaa | NVIDIA DLSS on supported Windows RTX systems. Changes apply after restarting. DLSS keeps presentation interpolation off. DLAA runs at full resolution. `DC2_DLSS=1` forces Quality and `DC2_DLSS=0` forces Off for the current launch. |
 | `video.ray_traced_shadows` | bool | false | | Adds ray-traced contact shadows to supported town and dungeon scenes. Requires Vulkan ray queries and a game restart. |
 | `video.render_thread` | string | async | off, lockstep, async | `async` (default) renders and presents display frames on a separate render thread while the game ticks, and follows the mouse between ticks so the menu pointer and the fixed-camera look move at the display rate; `off` runs everything on the game thread; `lockstep` runs device work on a worker while the caller waits; `DC2_RENDER_THREAD` overrides it; headless and screenshot runs always use `off`; applies at startup |
@@ -708,8 +627,6 @@ without a guessed migration factor.
 
 Open **Options**, then press **SELECT** (Backspace with the default keyboard bindings), or click **PC SETTINGS** above the list. The original Options page still edits the retail save's options. Its confirm, cancel, reset, and L1/R1 page scrolling are unchanged; returning from PC SETTINGS keeps its cursor and choices.
 
-On iOS the page is called **APP SETTINGS** and leaves out the rows that have nothing to act on there: window mode, resolution, V-Sync, the mouse rows and the DualSense speaker. The launcher's **Settings** shows the same rows, without the bindings, before the game starts.
-
 The PC page uses the game's font and Options artwork. L1/R1 changes tabs, Up/Down selects a row, Left/Right changes a value, and confirm advances a choice or opens binding capture. Cancel returns to Options; Japanese retains its reversed confirm/cancel layout. The mouse can click tabs and value arrows, scroll rows, restore a binding, and return to Options. Hit targets follow aspect ratio, UI scale and window DPI.
 
 The **PC SETTINGS** entry and the page are drawn at the UI scale, or smaller when that scale would push them past the window (`options::FitView`, about 113% for the page and 124% for the entry at 16:9 and 4:3), so every offered scale leaves them whole, readable and clickable. Their hit targets use the same view. The rest of the game keeps the chosen scale.
@@ -751,9 +668,7 @@ Monica's defence starts at 8 and rises by 4 with each Witch Parfait, up to 128. 
 
 ### Gameplay action bindings
 
-In PC Settings, open **Keyboard** or **Gamepad**. In the Windows launcher, open
-**Controls → Gameplay only**. Both editors use the same profile. Close the game
-before editing in the launcher.
+In PC Settings, open **Keyboard** or **Gamepad** to edit gameplay actions for the active profile.
 
 | When active | Actions |
 | --- | --- |
@@ -778,7 +693,6 @@ remain independent, so avoid assigning their keys to combat actions.
 
 In game, confirm a row to capture input or use Square to restore Auto. During
 gamepad capture Esc clears the binding. During keyboard capture Esc cancels.
-In the launcher use Default for gamepad or Delete during key capture to reset.
 The overrides live under input.bindings and input.gamepad_bindings with
 field_ names. An empty array disables an action and removing it restores Auto.
 Existing profiles need no migration.
@@ -804,8 +718,7 @@ controller follows the one set. The sticks stay the sticks.
 
 On the Gamepad page, confirm an action and press a controller button or trigger to bind it.
 Press Escape during capture to clear that action's gamepad buttons. Right-click, select **Cancel capture**
-or wait five seconds to cancel. In the launcher's Controls tab, open a gamepad dropdown and press
-Escape or choose **Unbound**. Choose **Default** to restore it. A pad button
+or wait five seconds to cancel. A pad button
 another pad button's action has moves over, and that action takes the buttons this one had, so the two swap. The
 port's own actions (quick loadout, FPS, debug menu, gyro hold) share buttons with the pad's: the button presses both.
 Square or **Restore binding** restores the action's default the same way. Button names follow the glyph style,
@@ -1961,7 +1874,7 @@ With `DC2_AUDIO_WAV`, the existing platform WAV capture owns tick-driven mixer r
 bundle through `SoundLoadBundlePath` or its bounded-byte equivalent. Its bank,
 sequence and control documents reference their actual native files.
 `audio::Bank::CreateFromJsonCandidates` loads bank JSON and PCM WAV samples
-through datapack priority; `audio::SqFile::CreateFromJson` loads normalized
+through mod priority; `audio::SqFile::CreateFromJson` loads normalized
 musical events. Other game configurations are native semantic documents that their loaders read directly into the game's tables ([native configurations](NATIVE_CONFIGS.md)).
 See [published audio resources](PORT_AUDIO_FORMAT.md) and
 [native configuration assets](PORT_CONFIG_FORMAT.md).
@@ -1999,7 +1912,7 @@ Retail `SE_Play` builds a pitch message and overwrites it before sending. The po
 ### Streams
 
 `ezBgm` drives 16 `audio::StreamChannel`s, attached to the mixer on first use.
-An open reads the explicitly named PCM WAV under `sound/` through datapack
+An open reads the explicitly named PCM WAV under `sound/` through mod
 priority. Voice packs (`StreamOpenFromFPLFast`) still fail because those files
 are not on the PAL disc. Opens are synchronous, so `StreamOpenState` is always
 0. [Published audio resources](PORT_AUDIO_FORMAT.md) describes the WAV paths.
@@ -2051,7 +1964,7 @@ converted banks, sequences, and stream WAVs through the driver.
 
 `MoviePortPath` normalizes the actual MP4 path by removing device prefixes,
 leading separators and ISO version suffixes, and folding case. For example,
-the native logo reference is `movie/l5logo.mp4`. Datapacks may replace that file.
+the native logo reference is `movie/l5logo.mp4`. Mods may replace that file.
 A missing or unplayable MP4 logs a diagnostic; `IsStarted` still returns 1 so
 callers' busy-waits end, and `EndCheck` returns 1 at once. The PAL disc holds
 the Help menu's 44 movies in `MOVIE/TUTO` and `MOVIE/TUTO2`, published as
@@ -2074,7 +1987,7 @@ publishes each as a directly named `help.json` document of kind `movie_subtitles
 chapters have an `id` and ordered entries with `start_seconds`,
 `clear_seconds` and readable `text`. `MovieCCAnalyze` decodes the actual JSON bytes, selects the chapter from its numeric argument,
 converts the times to the game's 30 Hz subtitle timeline, and fills the
-existing caption slots. A datapack can replace the actual JSON file;
+existing caption slots. A mod can replace the actual JSON file;
 an invalid replacement falls back to a valid lower-priority document. See
 [native configuration assets](PORT_CONFIG_FORMAT.md).
 
@@ -2095,7 +2008,7 @@ fields) is at most 0.83 of that between lines two apart (the same field) on
 only blur.
 
 See [published audio resources](PORT_AUDIO_FORMAT.md). `Load` opens the actual
-MP4 path through datapack priority. If requested, `Play` hands its decoded audio to the shared
+MP4 path through mod priority. If requested, `Play` hands its decoded audio to the shared
 mixer as an `audio::PcmTrack` with `Mixer::SetStream` on port 5 at full port
 volume (`kMoviePortAudioPort`: `GetCSndPortNo` never maps a game port there).
 `Term` stops and clears it. `init_sound` (which reset the PS2 sound driver)
@@ -2176,7 +2089,7 @@ Run scripts/port/truncations.py with --build pointing to a configured native bui
 
 ## Memory safety
 
-On PC, script strings have no length cap, and datapacks can replace any script. The fixed-size fields and tables that retail fills from script, save and player data are therefore replaced or guarded. [The memory safety audit](port/memory_safety.md) lists every site: replaced, guarded and still open.
+On PC, script strings have no length cap, and mods can replace any script. The fixed-size fields and tables that retail fills from script, save and player data are therefore replaced or guarded. [The memory safety audit](port/memory_safety.md) lists every site: replaced, guarded and still open.
 
 - `game/src/text/bounded.hpp` reads and writes the game's terminated text fields bounded by their size, without splitting a Shift-JIS character.
 - `RunArguments` and `TagArguments` carry checked slot extents, kinds, text provenance, and writable outputs. Script and configuration dispatch reject malformed invocation data. Retained text has an explicit owning copy or a checked allocation lease.

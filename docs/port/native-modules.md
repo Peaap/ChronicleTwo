@@ -1,4 +1,4 @@
-# Windows datapack modules, API 1
+# GeoraMod content modules, API 1
 
 Use a separate test data directory and save profile. A module is a folder
 or ZIP in the GeoraMod directory beside the game data. Plain

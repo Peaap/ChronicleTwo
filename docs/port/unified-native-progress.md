@@ -1,5 +1,7 @@
 # Unified native progress
 
+> Milestone log. Earlier entries describe the build at that milestone. See the [Windows engineering guide](README.md) for current instructions.
+
 ## R1 baseline
 
 Done when there is **a lifecycle inventory and repeatable isolated test with timings, resource counts and gameplay checks**.

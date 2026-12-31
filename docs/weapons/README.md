@@ -14,10 +14,10 @@ With Python, Pillow and NumPy installed, run these from the repository in PowerS
 
 ```powershell
 python tools/weapons/catalog.py "$env:LOCALAPPDATA/chronicletwo/data.zip" docs/weapons
-python tools/weapons/boiler_wrench.py "$env:LOCALAPPDATA/chronicletwo/data.zip" "C:/path/to/isolated-root/datapacks"
+python tools/weapons/boiler_wrench.py "$env:LOCALAPPDATA/chronicletwo/data.zip" "C:/path/to/isolated-root/GeoraMod"
 ```
 
-Activate the generated folder with a schema version 1 datapacks.json whose load_order includes "Boiler Wrench". Start the pre-RT game with --data pointing to isolated-root/data and a disposable --run-dir. The pack uses the local player's original glTF buffers. The normal game installation and save slots need no changes.
+Start the Windows development client with `--data` pointing to `isolated-root/data` and a disposable `--run-dir`. In [Home → GeoraMod](../port/unified-native-r5.md), enable **Boiler Wrench**, validate, save and restart with the same arguments. The schema 1 order lives in `isolated-root/GeoraMod/mods.json`. The pack uses the local player's original glTF buffers. The normal game installation and save slots need no changes.
 
 ## Tested in the PC port
 

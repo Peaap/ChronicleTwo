@@ -1,5 +1,7 @@
 # Plan: replace the bytecode script VM with Luau (PC port)
 
+> Historical record. Keep the original commands and branch names for reference. See the [Windows engineering guide](README.md) for current instructions.
+
 The milestone plan for the Luau migration. The binding user decisions in docs/port/luau-handoff.md override it where they differ (source location, NTSC-normalized input, export-scripts, no .stb publication, native numbers, type aliases, print).
 
 Produced by a Fable planning pass; key code references spot-checked. Nothing in the repository has been modified.

@@ -1,5 +1,7 @@
 # PC port plan
 
+> Historical record. Keep the original commands and branch names for reference. See the [Windows engineering guide](port/README.md) for current instructions.
+
 This is the working plan for the native PC port of Dark Chronicle (PAL,
 `SCES_511.90`). It follows the shape of Chronicle's `docs/PC_PORT_PLAN.md`
 and shares Chronicle's host code through the Kazarov submodule wherever the

@@ -1,17 +1,17 @@
 # Windows playtest updates
 
-The distribution target is [Peaap/ChronicleTwo-Releases](https://github.com/Peaap/ChronicleTwo-Releases/releases). The updater checks public releases anonymously. Distribute a complete ZIP directly for private tests. Keep the two source repositories private. Never include GitHub credentials, game imports, profiles or a private signing key in a release.
+The distribution target is [Peaap/ChronicleTwo-Releases](https://github.com/Peaap/ChronicleTwo-Releases/releases). The updater checks public releases anonymously. Distribute a complete ZIP directly for private tests. Keep the game, engine and SDK repositories private. Never include GitHub credentials, game imports, profiles or a private signing key in a release.
 
 ## Prepare a release
 
-1. Build and test the Windows-native game. The packager reads the staged runtime from the sibling windows-native-build folder and publishes the launcher self-contained.
-2. Add the new version at the beginning of Updater/releases.json. Use a higher version such as 0.1.0-preview.3, 0.1.0-experimental.4 or 0.1.0. Use unique numbers, including across preview and experimental channels.
+1. Follow the [version rules](../../CHANGELOG.md#versioning). Add the new version to the beginning of [releases.json](Updater/releases.json) before building so the client embeds the right notes. Check it against the published tags and update the game and playtest changelogs.
+2. Build and test the Windows-native game. The packager reads the staged runtime from the sibling windows-native-build folder and publishes the helper self-contained.
 3. From the source checkout run `pwsh -File tools/windows/package-playtest.ps1`. Run under the Windows account that owns the non-exportable CNG signing key `ChronicleTwo.Playtest.Release.v1`. The pinned public key in Updater/Updates.cs must match. This workstation script expects the local SDL, FFmpeg and .NET notices at the paths in the script. Review the dependency versions when upgrading them.
 4. Check the output ZIP in the project parent folder and the component archives under the printed staging directory. Run the launcher from the fresh unpacked copy. Verify first install, play and a disposable update. The manifest covers the runtime files, including the launcher. SHA256SUMS.txt covers the full ZIP.
 5. After authorization, publish those exact artifacts with the GitHub CLI in PowerShell 7. Set the version and staging directory to the values from step 3.
 
 ```powershell
-$version = '0.1.0-preview.3'
+$version = (Get-Content -Raw tools/windows/Updater/releases.json | ConvertFrom-Json)[0].version
 $stage = '../windows-native-build/launcher-check/release-REPLACE_WITH_RUN_ID'
 $zip = "../Chronicle-Two-Windows-$version-Playtest.zip"
 $files = @(Get-ChildItem "$stage/release" -File | ForEach-Object FullName) + @($zip)
@@ -28,9 +28,9 @@ A newer verified release shows a sealed-letter banner in the game. The notice ap
 
 The game owns the menus and runs checks and transfers through a self-contained Windows helper. Download starts staging. Install and a second confirmation request a restart after a clean exit. Closing normally discards uninstalled staging. Manage → Restore prepares the previous version offline. Back up saves first. Restoring program files leaves newer save data in place, which an older build may be unable to read.
 
-The launcher verifies the signed manifest and checks the installed files. It downloads affected components only, builds a complete staging copy alongside the installation, and verifies it before swapping files. Keep free space for the staged files and a previous installation. The Game directory is managed. Store custom packs in the per-user GeoraMod folder beside data.zip. Use Home → GeoraMod → Import legacy datapacks before creating that folder on a previous installation.
+The update helper verifies the signed manifest and checks the installed files. It downloads affected components only, builds a complete staging copy alongside the installation, and verifies it before swapping files. Keep free space for the staged files and a previous installation. The Game directory is managed. Store custom packs in the per-user GeoraMod folder beside data.zip. Use Home → GeoraMod → Import legacy datapacks before creating that folder on a previous installation.
 
-The helper backs up Game, START HERE.txt, release.json and the launcher into a .ct-previous-* folder. After an interrupted replacement, reopen DarkChronicle.Launcher.exe to recover. Keep the .ct-* directories until recovery finishes. Player saves and settings live under %LOCALAPPDATA%\chronicletwo\playtest. The native update copies loose Game files forward and stops on conflicts. The initial WPF migration leaves conflicting originals in its backup. Store mods and datapacks outside Game whenever possible.
+The helper backs up Game, START HERE.txt, release.json and the launcher into a .ct-previous-* folder. After an interrupted replacement, reopen DarkChronicle.Launcher.exe to recover. Keep the .ct-* directories until recovery finishes. Player saves and settings live under %LOCALAPPDATA%\chronicletwo\playtest. The native update copies loose Game files forward and stops on conflicts. The initial WPF migration leaves conflicting originals in its backup. Keep user mods outside Game.
 
 Profile → Title music opens the optional MEGA link in a browser. Extract the Title folder and use Import local folder. The game checks the three Duhemsounds recordings and adds missing tracks to playtest\soundtrack\home. Fading Consciousness in M4A requires Windows Media Foundation. Reopen Home to rescan the playlist. The ZIP excludes the music.
 
