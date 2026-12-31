@@ -221,3 +221,28 @@ The [native pack manager](unified-native-r5.md) preserves existing datapack loca
 The two enabled packs contained 159 files and 155 PNGs, with zero conflicts or errors. All five together contained 195 files and 182 PNGs, with 31 overridden paths and zero errors. Nine warnings in the active set and 31 in the full set came from model textures without base PNGs. The renderer confirmed HD World replacements in the title, dungeon and town. A separate disposable Ixion setup selected the first passenger car at scene entry for town 120. The capture showed Rosé and confirmed eight Rose Scout texture uploads. Only the fixture script set the car counter.
 
 Local results live under `R5-stage` in `r5-final.log`, `mod-home.log` and `home.log`. R6 covers final visual styling and the display and physical input matrix.
+
+## R6.1 · Native Home and original Extras
+
+The animated title and original prompt lead to one Home screen. New Game, Continue, Extras, Options, Gameplay, Profile, Mods and datapacks, and Quit occupy the right side. Press Left to reach Information at the lower left and Right to return to the previous row. The original menu plates, type and animated pointer follow the same cached [Yoga rectangles](../../game/src/ui/home_layout.cpp) used for mouse input. The layout uses a 1920×1080 reference, the visible Menu viewport, and the existing title button offset.
+
+Extras reads valid campaign unlock flags, costume bits and completed standalone Extras records from either card. Spheda Practice Area and Free Race keep the original slot picker and game loops. Cancelling the picker restores the selected extra. New Game keeps costume selection. The retail minigame and costume screens and PC Settings retain their own controls.
+
+## R6.2 · Information
+
+Updates shows the build version from the launcher release history and the current launcher offer, if connected. A standalone run explains why it cannot check for downloads. R8 still owns installation and migration. Release Notes uses the same history embedded at build time. Scroll with Up, Down or the wheel. Use Left and Right to choose Previous, Next or Back. Credits covers the original game, the upstream projects, the Windows fork and Home covers.
+
+## R6.3 · Checks
+
+The Windows x64 offscreen build ran with native 60 Hz and interpolation off. The [R6 replay](../../tools/pc-build/test_r6_home.py) exercises the Home pages using controller, keyboard and mouse scripts at 640×360, 576×360, 840×360 and 1280×360. It checks invalid-slot refusal, page navigation, release note paging, update cancellation with a simulated offer and confirmed shutdown. SDL virtual controller replacement is covered separately. Physical hardware and live window checks remain open.
+
+Disposable campaign copies reached the opening cinematic, Free Race arena and the first Spheda hole. The Spheda fixture enabled both minigame flags on a test copy. A damaged autosave with a readable header returned to Home and a manual slot loaded in the same process. The cold campaign replay checked dungeon → Home → town → Home → dungeon and verified the saved inventory, location and Gilda against separate launches. The profile, mod and title tour replays also passed.
+
+From a provisioned checkout with the converted archive in `DC2_DATA_ZIP`, run the R5 build and replay commands with `R6-stage` and add the following checks.
+
+~~~powershell
+python.exe -B tools/pc-build/test_r6_home.py --build $stage --data $env:DC2_DATA_ZIP
+python.exe -B tools/pc-build/test_profile_home.py --tour --build $stage --data $env:DC2_DATA_ZIP
+~~~
+
+Use the focused filter `TitleLettering.*:DesktopUi.*:PcOptionsAudio.*:PlayerProfile.*:*TitleMenu*:MenuInput.*:InputStickSettings.*:SaveSlotTest.*:GameMenuLayout.*:SessionControl.*` in the stage. Set `DC2_DATA` to the converted archive, `DC2_TEST_SAVE_COPIES` to a directory of copied campaign JSON files and `DC2_R4_PROFILE_COPY` to a test profile. All 131 enabled tests passed with those fixtures.

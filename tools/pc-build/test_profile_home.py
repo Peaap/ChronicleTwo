@@ -14,7 +14,8 @@ def check(condition, message):
         raise RuntimeError(message)
 
 
-def run(build, data, actions, name, *, safe_mode=False, phase="r4", tour_frames=0, idle_frames=0):
+def run(build, data, actions, name, *, safe_mode=False, phase="r4", tour_frames=0, idle_frames=0,
+        size="640x360", invalid=False, update_session=None):
     root = Path(tempfile.mkdtemp(prefix=f"{phase}-{name}-", dir=build))
     print(root, flush=True)
     saves = root / "saves"
@@ -23,6 +24,8 @@ def run(build, data, actions, name, *, safe_mode=False, phase="r4", tour_frames=
     (saves / "home.fixture").touch()
     (saves / "cold.fixture").touch()
     (slots / "test.bin").write_bytes(b"archive exactly as written")
+    if invalid:
+        (slots / "BESCES-51190dkcl0.json").write_bytes(b'{"interrupted":')
     config = {"video": {"interpolation": False, "vsync": False},
               "audio": {"master_volume": 1.0, "unknown": 81},
               "game": {"skip_intro": True, "autosave": False}}
@@ -30,7 +33,7 @@ def run(build, data, actions, name, *, safe_mode=False, phase="r4", tour_frames=
     (root / "launcher.json").write_text('{"language":1,"future":42}')
     (root / "balance.json").write_text('{"preset":"Enhanced","future":19}')
     schedule = root / "actions.input"
-    enter = "mouse1" if name == "mouse" else "start"
+    enter = {"mouse": "mouse1", "keyboard": "key:Return"}.get(name, "start")
     presses = [(80 + 20 * i + (idle_frames if i else 0), key) for i, key in enumerate(actions)]
     schedule.write_text(f"40 {enter}\n44\n" + "".join(f"{i} {key}\n{i+4}\n" for i, key in presses))
     env = {k: v for k, v in os.environ.items() if not k.startswith(("DC2_", "KZ_"))}
@@ -38,11 +41,13 @@ def run(build, data, actions, name, *, safe_mode=False, phase="r4", tour_frames=
         (root / key).mkdir()
         env[key] = str(root / key)
     env.update(DC2_NATIVE_HOME="1", DC2_NATIVE_60="1", SDL_AUDIO_DRIVER="dummy")
+    if update_session:
+        env["DC2_UPDATE_SESSION"] = update_session
     if safe_mode:
         env["DC2_DISABLE_MODS"] = "1"
     if tour_frames:
         env["DC2_TITLE_VIEW"] = "cycle"
-    cmd = [build / "darkchronicle-raster-build.exe", "--offscreen", "--window", "640x360",
+    cmd = [build / "darkchronicle-raster-build.exe", "--offscreen", "--window", size,
            "--jump", "title", "--fast-load", "--run-dir", root, "--save", saves, "--data", data,
            "--input", schedule, "--frames", str(tour_frames or 100 + 20 * len(actions) + idle_frames), "--seed", "1234",
            "--screenshot", root / "screen.png"]
@@ -145,11 +150,11 @@ def main():
     check(doc["video"]["vsync"] and not doc["video"]["interpolation"], "Unexpected graphics settings")
     print("PASS Home graphics and audio", flush=True)
     # Four ticks per delta. Click Settings, the Audio tab and the left side of the volume control.
-    mouse = run(build, data, ["mouse:0,11", "mouse1", "mouse:-36,-26", "mouse1",
+    mouse = run(build, data, ["mouse:45,-6", "mouse1", "mouse:-81,-9", "mouse1",
                               "mouse:47,-4", "mouse1"], "mouse")
     check(json.loads((mouse / "config.json").read_text())["audio"] == doc["audio"], "Audio settings differ")
     print("PASS mouse and controller saved identical audio settings", flush=True)
-    actions = (settings + ["circle", "up", "cross", "cross", "right", "down", "cross", "circle"]
+    actions = (settings + ["circle", "down", "cross", "right", "down", "cross", "circle"]
                + ["down", "cross", "right", "down", "cross"])
     root = run(build, data, actions, "profile")
     rules = json.loads((root / "balance.json").read_text())
@@ -160,7 +165,7 @@ def main():
     with zipfile.ZipFile(archive) as backup:
         check(backup.read("test.bin") == b"archive exactly as written", "Changed backup bytes")
     print("PASS gameplay, language and backup")
-    custom = run(build, data, ["down", "down", "cross", "cross", "left"] + ["down"] * 3 +
+    custom = run(build, data, ["down"] * 4 + ["cross", "left"] + ["down"] * 3 +
                  ["cross", "right", "down", "right", "down", "left", "down", "cross"], "custom")
     rules = json.loads((custom / "balance.json").read_text())
     check(rules["preset"] == "Custom" and rules["custom"] == {

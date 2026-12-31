@@ -320,6 +320,12 @@ endforeach()
 
 # Apply the native warning policy uniformly to game code, adapters and tests.
 add_library(ct_options INTERFACE)
+# Share the launcher and packager history with offline Home.
+set(ct_releases "${CMAKE_SOURCE_DIR}/tools/windows/Launcher/releases.json")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${ct_releases}")
+file(READ "${ct_releases}" CT_RELEASE_HISTORY)
+string(JSON CT_RELEASE_VERSION GET "${CT_RELEASE_HISTORY}" 0 version)
+configure_file(cmake/home_releases.hpp.in "${CMAKE_BINARY_DIR}/generated/include/home_releases.hpp" @ONLY)
 target_compile_definitions(ct_options INTERFACE ${PORT_DEFINITIONS})
 target_include_directories(ct_options INTERFACE
     ${CMAKE_BINARY_DIR}/generated/include ${CMAKE_SOURCE_DIR}/game/include

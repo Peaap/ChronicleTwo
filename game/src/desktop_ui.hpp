@@ -2,11 +2,11 @@
 
 namespace desktop_ui {
 // The title and pause menus open this dialog from their Quit to Desktop rows.
-enum class HomeAction { None, NewGame, Load, Title };
-void ResetHome();
+enum class HomeAction { None, NewGame, Load, Title, Spheda, FreeRace };
+void ResetHome(int unlocks, bool return_to_extras = false);
 int HomeTitleSelection();
 HomeAction RunHome();
-void DrawHome();
+void DrawHome(int alpha, bool interactive);
 void DrawHomeMusic(float logo_visibility, int alpha);
 bool CanQuit();
 void OpenQuit();

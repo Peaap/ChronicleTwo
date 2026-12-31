@@ -93,9 +93,7 @@ struct TitleMenuLayout {
     static dc2::ui::Rect ExtraRow(int screen_width, int count, int row);
 };
 
-// Native Home shares the title atlas, cursor and hit bounds with the original title.
-inline constexpr TitleMenuLayout HomeTitleLayout{.has_installer = false, .has_quit = true};
-void DrawHomeTitlePlate(int x, int y, int width, int height, const char *label);
+void DrawHomeTitlePlate(int x, int y, int width, int height, const char *label, int alpha = 128);
 void DrawTitleCursor(int x, float cursor_goal_y);
 
 /**

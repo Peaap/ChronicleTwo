@@ -11,6 +11,8 @@ class mgCDrawPrim;
 namespace dc2::text {
 
 enum class TitleButton { NewGame, Continue, Install, Options, Extras, FreeRace, SphedaPractice };
+std::string_view TitleButtonText(TitleButton button);
+std::string_view TitleQuitText();
 bool DrawTitleButton(mgCDrawPrim &prim, float x, float y, TitleButton button);
 bool DrawTitleLanguage(mgCDrawPrim &prim, float x, float y, int language_index);
 bool DrawTitleStartPrompt(mgCDrawPrim &prim, float x, float y);

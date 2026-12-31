@@ -1529,7 +1529,7 @@ int TitleLoop() {
                 continue_frame = 0;
                 TitleScene->SetEnvBGMVol(title_volume);
                 TitleScene->fade.FadeIn(20);
-                desktop_ui::ResetHome();
+                desktop_ui::ResetHome(OmakePlayEnableAttr);
                 break;
             }
             if (home && TitlePhase <= TITLE_PHASE_MENU) AdvanceTour();
@@ -1543,7 +1543,15 @@ int TitleLoop() {
                     TitlePhase = TITLE_PHASE_PUSH_START;
                     TitlePushStart_AlphaPlus = 1;
                     TitleInfo->idle_count = 0;
+                } else if (action == desktop_ui::HomeAction::Spheda || action == desktop_ui::HomeAction::FreeRace) {
+                    TitleInfo->omake_num = !!(OmakePlayEnableAttr & OMAKE_ENABLE_DUNGEON) +
+                                           !!(OmakePlayEnableAttr & OMAKE_ENABLE_GYORACE);
+                    TitleInfo->omake_select = TitleInfo->omake_num == 2 && action == desktop_ui::HomeAction::FreeRace;
+                    std::fprintf(stderr, "home: extra=%s\n", action == desktop_ui::HomeAction::FreeRace ? "race" : "spheda");
+                    TitlePhase = TITLE_PHASE_OMAKE;
+                    TitleScene->fade.FadeOut(0x1E, 0.0f, 0.0f, 0.0f);
                 } else if (action == desktop_ui::HomeAction::NewGame) {
+                    std::fprintf(stderr, "home: new game\n");
                     TitlePhase = TITLE_PHASE_NEW_GAME;
                     TitleScene->fade.FadeOut(0x28, 0.0f, 0.0f, 0.0f);
                 }
@@ -1824,6 +1832,8 @@ int TitleLoop() {
         INIT_LOOP_ARG arg;
         int           loop_no = {};
         InitOmakeEnv(omake_type, &arg, &loop_no);
+        if (dc2::session::active.home)
+            std::fprintf(stderr, "home: start extra loop=%d event=%d\n", loop_no, int(arg.event_no));
         GyoraceSubGameInitData();
 
         if (omake_type == OMAKE_TYPE_DUNGEON) {
@@ -2100,7 +2110,10 @@ void TitleModeInit() {
     home_credit = {};
     PresentHideOverlay(false);
     if (dc2::session::active.home) {
-        desktop_ui::ResetHome();
+        CostumeOptionEnv = 0;
+        OmakePlayEnableAttr = SaveSlotScan(true).TitleUnlocks(&CostumeOptionEnv) | SubGameUnlocks();
+        desktop_ui::ResetHome(OmakePlayEnableAttr, TitleInfo->mode == TITLE_MODE_SUBGAME_MENU);
+        std::fprintf(stderr, "home: unlocks=%d\n", OmakePlayEnableAttr);
         TitleInfo->config = GetSaveData()->config;
     }
     TitleScene->PlayEnvBgm();
@@ -2607,18 +2620,13 @@ void TitleModeDraw() {
         prim.End();
     }
 
-    const bool home = dc2::session::active.home;
-    if (home) {
-        const int selection = desktop_ui::HomeTitleSelection();
-        if (selection < 0) {
-            desktop_ui::DrawHome();
-            return;
-        }
-        TitleInfo->select = selection;
-    }
-    const auto layout = home ? HomeTitleLayout : TitleMenuLayout{.has_installer = TitleHDDCheckFlag != 0, .has_quit = desktop_ui::CanQuit()};
-    const int x = layout.Row(mgScreenWidth, 0).x;
     const int menu_alpha = fptosi(TitleInfo->menu_alpha * visibility);
+    if (dc2::session::active.home) {
+        desktop_ui::DrawHome(menu_alpha, TitlePhase == TITLE_PHASE_MENU);
+        return;
+    }
+    const TitleMenuLayout layout{.has_installer = TitleHDDCheckFlag != 0, .has_quit = desktop_ui::CanQuit()};
+    const int x = layout.Row(mgScreenWidth, 0).x;
     mgRect<int> button_rect(0x12E, 0x28, TitleMenuLayout::Width, TitleMenuLayout::Height);
     float       cursor_goal_y = 0.0f;
     int         fallback_quit_y = -1;
@@ -2651,7 +2659,7 @@ void TitleModeDraw() {
             PrimQuad(&prim, static_cast<float>(x + 4), static_cast<float>(y + 4), button_rect);
         }
 
-        if (!home && ((i == TITLE_MENU_HDD_INSTALL && HDDINFO.connect == 0) || (i == TITLE_MENU_OMAKE && OmakePlayEnableAttr == 0))) {
+        if ((i == TITLE_MENU_HDD_INSTALL && HDDINFO.connect == 0) || (i == TITLE_MENU_OMAKE && OmakePlayEnableAttr == 0)) {
             prim.Color(0x48, 0x48, 0x48, menu_alpha);
         } else {
             prim.Color(0x80, 0x80, 0x80, menu_alpha);
@@ -2706,19 +2714,18 @@ void TitleModeDraw() {
 
     DrawTitleCursor(x, cursor_goal_y);
     if (TitleMCCheckNow != 0 || TitlePhase == TITLE_PHASE_MC_MESSAGE) TitleMCCheckDraw();
-    if (home && TitlePhase == TITLE_PHASE_MENU) desktop_ui::DrawHome();
-    else desktop_ui::DrawQuit();
+    desktop_ui::DrawQuit();
 }
 
-void DrawHomeTitlePlate(int x, int y, int width, int height, const char *label) {
+void DrawHomeTitlePlate(int x, int y, int width, int height, const char *label, int alpha) {
     mgCDrawPrim prim;
     SetSpriteEnv(&prim, MENU_SPRITE_ENV_TEXTURE);
     prim.Bilinear(1);
     prim.Begin(MG_PRIM_SPRITE);
     prim.Texture(Tex_Logo);
-    prim.Color(0, 0, 0, 42);
+    prim.Color(0, 0, 0, alpha / 3);
     dc2::text::DrawTitlePlate(prim, x + 4, y + 4, width, height, {});
-    prim.Color(128, 128, 128, 128);
+    prim.Color(128, 128, 128, alpha);
     const bool drawn = dc2::text::DrawTitlePlate(prim, x, y, width, height, label);
     prim.End();
     if (!drawn) {
@@ -2728,13 +2735,16 @@ void DrawHomeTitlePlate(int x, int y, int width, int height, const char *label) 
         font.SetDrawSize(15, 20);
         font.SetClearance(15, 20);
         font.SetFuchi(FUCHI_SHADOW_BLACK);
-        font.SetColor(108, 108, 108, 128);
+        font.SetColor(108, 108, 108, alpha);
         font.CalcDrawWH(text.data(), &w, &h);
         font.DrawDirect(text.data(), x + (width - w) / 2, y + (height - h) / 2);
     }
 }
 
 void DrawTitleCursor(int x, float cursor_goal_y) {
+    // Do not sweep the cursor through empty space when jumping to Information.
+    if (dc2::session::active.home && std::abs(TitleInfo->cursor_x - (x - 0x20)) > 100.f)
+        TitleInfo->cursor_y = cursor_goal_y;
     TitleInfo->cursor_x = static_cast<float>(x - 0x20);
     CalcMenu1(cursor_goal_y, &TitleInfo->cursor_y, 4.0f, 0.0f, 0);
 

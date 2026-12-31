@@ -1,0 +1,5 @@
+#pragma once
+namespace desktop_ui {
+inline constexpr char release_version[] = "@CT_RELEASE_VERSION@";
+inline constexpr char release_history[] = R"ct_releases(@CT_RELEASE_HISTORY@)ct_releases";
+}

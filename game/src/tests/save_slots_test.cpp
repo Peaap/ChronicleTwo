@@ -45,6 +45,7 @@
 #include "play_time.hpp"
 #include "save_json.hpp"
 #include "save_slots.hpp"
+#include "title.hpp"
 #include "campaign_save.hpp"
 #include "platform/session.hpp"
 #include "platform/party_affinity.hpp"
@@ -1548,6 +1549,35 @@ TEST_F(SaveSlotTest, PublishedSaveInvalidatesHeaderEvenWithUnchangedTimestamp) {
     EXPECT_EQ(manager.error.code, MC_ERROR_NONE);
     EXPECT_EQ(SaveSlots.saves[0].info.unique_counter, 100);
     EXPECT_EQ(SaveSlots.saves[0].info.play_time, 1000);
+}
+
+TEST_F(SaveSlotTest, HomeCombinesOnlyReadyCampaignsAndCompleteExtras) {
+    SaveSlotList list;
+    for (int i = 0; i < 4; ++i) {
+        auto &slot = list.saves.emplace_back();
+        slot.state = i == 3 ? SaveSlotState::Invalid : SaveSlotState::Ready;
+        slot.info.state = i != 2;
+        slot.info.omake_flag = i == 0 ? OMAKE_ENABLE_GYORACE : i == 1 ? OMAKE_ENABLE_COSTUME : 0xff;
+        slot.info.costume_bit = 1 << i;
+    }
+    u_long costumes = 0;
+    EXPECT_EQ(list.TitleUnlocks(&costumes), OMAKE_ENABLE_GYORACE | OMAKE_ENABLE_COSTUME);
+    EXPECT_EQ(costumes, 3);
+    auto write_extra = [&](int port, int bits, bool incomplete, size_t bytes = sizeof(CSubGameData)) {
+        const auto folder = root / ("mc" + std::to_string(port)) / "BESCES-51190dc2omake";
+        fs::create_directories(folder);
+        CSubGameData data;
+        data.play_enable = bits;
+        data.incomplete = incomplete;
+        std::ofstream(folder / "BESCES-51190dc2omake", std::ios::binary).write(reinterpret_cast<const char *>(&data), bytes);
+    };
+    write_extra(0, 1, true);
+    write_extra(1, 2, false, 256);
+    EXPECT_EQ(SubGameUnlocks(), 0);
+    write_extra(0, 1, false);
+    EXPECT_EQ(SubGameUnlocks(), OMAKE_ENABLE_DUNGEON);
+    write_extra(1, 2, false);
+    EXPECT_EQ(SubGameUnlocks(), OMAKE_ENABLE_DUNGEON | OMAKE_ENABLE_GYORACE);
 }
 
 TEST_F(SaveSlotTest, VersionTwoMetadataDoesNotUnlockOrSelectNewestBeforeConversion) {

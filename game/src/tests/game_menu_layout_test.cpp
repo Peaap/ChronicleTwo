@@ -6,6 +6,7 @@
 #include "platform_fixture.hpp"
 #include "title.hpp"
 #include "ui/menu_layout.hpp"
+#include "ui/home_layout.hpp"
 
 #ifdef KZ_PORT_RASTER_ONLY
 #include <SDL3/SDL_filesystem.h>
@@ -25,6 +26,31 @@ protected:
         std::filesystem::remove(file);
     }
 };
+
+TEST_F(GameMenuLayout, HomeAnchorsAndHitBoundsFollowTheVisibleViewport) {
+    using namespace dc2::ui;
+    for (int width : {614, 683, 896, 1365}) {
+        const Rect viewport{256 - width / 2, 0, width, 480};
+        const auto main = LayoutHome(viewport, HomePanel::Main, 8);
+        const auto info = LayoutHome(viewport, HomePanel::Information, 1).rows[0];
+        EXPECT_LT(info.Right(), 256);
+        EXPECT_GT(info.x - viewport.x, 38);
+        EXPECT_EQ(info.Bottom(), 450);
+        int previous = 0;
+        for (auto row : main.rows) {
+            EXPECT_GT(row.x, 256);
+            EXPECT_EQ(row.Right(), viewport.Right() - width / 18);
+            EXPECT_GT(row.y, previous);
+            EXPECT_TRUE(row.Contains(row.x, row.y));
+            EXPECT_FALSE(row.Contains(row.Right(), row.Bottom() - 1));
+            previous = row.Bottom();
+        }
+        EXPECT_LT(previous, viewport.Bottom() - 48);
+        const auto dialog = LayoutHome(viewport, HomePanel::Dialog, 2);
+        EXPECT_LT(dialog.rows[0].Right(), dialog.rows[1].x);
+        EXPECT_LT(dialog.heading.Bottom(), dialog.rows[0].y);
+    }
+}
 
 TEST_F(GameMenuLayout, FlexRowCanSwapEquipmentAndBagUsingOnlyJson) {
     ASSERT_TRUE(Load(R"({"version":1,"screens":{"item":{"direction":"row","gap":8,"children":[

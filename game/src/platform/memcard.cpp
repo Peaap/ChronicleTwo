@@ -33,6 +33,7 @@
 #include "platform/files.hpp"
 #include "platform/paths.hpp"
 #include "storage/album.hpp"
+#include <fstream>
 #include "text/bounded.hpp"
 #include "title.hpp"
 
@@ -2211,9 +2212,30 @@ int CMemoryCardManager::CheckDataFileNum() {
                                           [](const SaveSlot &slot) { return slot.state == SaveSlotState::Ready; }));
 }
 
+// The retail Extras file has its own unlocks even without a campaign save.
+// Its bit order is the reverse of the campaign header. Ignore partial writes.
+int SubGameUnlocks() {
+    int flags = 0;
+    for (int port : {0, 1}) {
+        const auto path = PathsSaveRoot() / ("mc" + std::to_string(port)) / std::filesystem::path(at_1954).relative_path();
+        std::ifstream file(path, std::ios::binary | std::ios::ate);
+        if (!file || file.tellg() != std::streamoff(sizeof(CSubGameData))) continue;
+        u32 enabled = 0;
+        if (file.seekg(offsetof(CSubGameData, incomplete)).get() != 0) continue;
+        if (!file.seekg(offsetof(CSubGameData, play_enable)).read(reinterpret_cast<char *>(&enabled), sizeof(enabled))) continue;
+        if (enabled & 1) flags |= OMAKE_ENABLE_DUNGEON;
+        if (enabled & 2) flags |= OMAKE_ENABLE_GYORACE;
+    }
+    return flags;
+}
+
 u32 CMemoryCardManager::CheckOmake(u_long *out_mask) {
+    return SaveSlots.TitleUnlocks(out_mask);
+}
+
+unsigned int SaveSlotList::TitleUnlocks(u_long *out_mask) const {
     unsigned int flags = 0;
-    for (const auto &slot : SaveSlots.saves) {
+    for (const auto &slot : saves) {
         if (slot.state != SaveSlotState::Ready || !slot.info.state) {
             continue;
         }

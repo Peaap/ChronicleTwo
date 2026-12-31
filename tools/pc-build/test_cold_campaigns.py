@@ -24,13 +24,12 @@ def record(log, prefix):
 def mouse_input():
     # At 640x360 a logical unit spans 0.9375 horizontal and 0.75 vertical
     # counts. Each new menu captures the pointer at (256, 240).
-    events = {40: "mouse1", 90: "mouse:0,-56", 100: "mouse1", 120: "mouse2"}
+    events = {40: "mouse1", 90: "mouse:185,-92", 100: "mouse1", 120: "mouse2"}
     for start, slot in [(160, 0), (620, 1), (1080, 0)]:
         if start != 160:
-            events[start] = "mouse:0,-56"
+            events[start] = "mouse:185,-92"
         events[start+20] = "mouse1"
-        if not slot:
-            events[start+50] = "mouse:0,-31"
+        events[start+50] = "mouse:-185,96" if slot else "mouse:-185,56"
         events[start+60] = "mouse1"
         if start < 1080:
             events.update({start+180: "mouse4", start+270: "mouse:-120,107",

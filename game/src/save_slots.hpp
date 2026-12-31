@@ -37,9 +37,11 @@ struct SaveSlotList {
     std::set<int> occupied;
     int           first_free = 0;
     bool          read_failed = false;
+    unsigned int TitleUnlocks(u_long *costumes) const;
 };
 
 extern SaveSlotList SaveSlots;
+int SubGameUnlocks();
 extern bool         SaveSlotNew;
 
 /**

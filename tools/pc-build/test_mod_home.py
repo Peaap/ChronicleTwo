@@ -40,7 +40,7 @@ def main():
         print([s for s in log.splitlines() if s.startswith(("mods:", "home: mouse="))], owners, flush=True)
         return log, owners
 
-    mods = ["down", "down", "cross"] * 2
+    mods = ["down"] * 6 + ["cross"]
     review = ["down", "cross"] + [""] * 10
     reorder = mods + ["cross", "right", "circle"] + review
     save = ["down", "down", "cross"]
@@ -53,9 +53,9 @@ def main():
     log, owners = play("uploads", mods + ["down", "down", "cross"])
     check(owners == ["Forest"], "Winner did not change on restart")
     print("PASS conflict, deferred save and real renderer upload after restart")
-    mouse = ["mouse1", "mouse:0,6", "mouse1", "mouse:0,-28", "mouse1", "mouse1", "mouse:0,16",
-             "mouse1", "mouse2", "mouse2", "mouse:0,-8", "mouse1"]
-    log, owners = play("mouse", mouse + [""] * 10 + ["mouse:0,8", "mouse1"])
+    mouse = ["mouse:45,20", "mouse1", "mouse:-45,-37", "mouse1", "mouse:0,8", "mouse1", "mouse:0,12",
+             "mouse1", "mouse2", "mouse2", "mouse:0,-12", "mouse1"]
+    log, owners = play("mouse", mouse + [""] * 10 + ["mouse:0,12", "mouse1"])
     expected["load_order"].reverse()
     check("saved 2 packs" in log and owners == ["Forest"] and json.loads(config.read_text()) == expected,
           "Mouse priority edit failed")

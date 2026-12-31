@@ -175,27 +175,27 @@ bool DrawTitlePlate(mgCDrawPrim &prim, float x, float y, float w, float h, std::
                          Fitted(label, em, w - 34), em, 1.0f, 1.0f, LetteringAlign::InkCentre);
 }
 
-bool DrawTitleQuitButton(mgCDrawPrim &prim, float x, float y) {
+std::string_view TitleQuitText() {
     constexpr std::string_view quit[] = {
         "Quit to Desktop", "Quitter le jeu", "Spiel beenden", "Esci dal gioco", "Salir del juego",
     };
     const int language = LanguageCode >= LANG_ENGLISH && LanguageCode <= LANG_SPANISH ? LanguageCode - LANG_ENGLISH : 0;
+    return quit[language];
+}
+
+bool DrawTitleQuitButton(mgCDrawPrim &prim, float x, float y) {
     const auto &blank = kMenu[4];
-    if (DrawButton(prim, x, y, blank, quit[language], blank.x, blank.y, kEm)) {
+    if (DrawButton(prim, x, y, blank, TitleQuitText(), blank.x, blank.y, kEm)) {
         return true;
     }
     DrawPlate(prim, x, y, blank.x, blank.y);
     return false;
 }
 
-bool DrawTitleButton(mgCDrawPrim &prim, float x, float y, TitleButton button) {
-    if (!ConfigGet().font_sharp) {
-        return false;
-    }
+std::string_view TitleButtonText(TitleButton button) {
     const int index = static_cast<int>(button);
     const auto &label = kMenu[index];
-    const auto &blank = kMenu[static_cast<int>(TitleButton::Extras)];
-    std::string_view text;
+    std::string_view text = label.text[0];
     if (LanguageCode == LANG_JAPANESE) {
         text = kJapaneseButtons[index];
     } else if (LanguageCode == LANG_CHINESE) {
@@ -203,7 +203,14 @@ bool DrawTitleButton(mgCDrawPrim &prim, float x, float y, TitleButton button) {
     } else if (LanguageCode >= LANG_ENGLISH && LanguageCode <= LANG_SPANISH) {
         text = label.text[LanguageCode - LANG_ENGLISH];
     }
-    if (!HasLetteringGlyphs(kButton.typeface, text)) {
+    return text;
+}
+
+bool DrawTitleButton(mgCDrawPrim &prim, float x, float y, TitleButton button) {
+    const auto &label = kMenu[static_cast<int>(button)];
+    const auto &blank = kMenu[static_cast<int>(TitleButton::Extras)];
+    const auto text = TitleButtonText(button);
+    if (!ConfigGet().font_sharp || !HasLetteringGlyphs(kButton.typeface, text)) {
         return false;
     }
     return DrawButton(prim, x, y, label, text,

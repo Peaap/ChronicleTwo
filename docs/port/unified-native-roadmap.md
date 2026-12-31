@@ -2,13 +2,13 @@
 
 **Decision — Option B for windows-native.** Players open DarkChronicle.exe and use one SDL3 window for setup, the frontend and gameplay. C++ owns the application. Kazarov renders through Vulkan, and Yoga lays out the frontend. Gameplay runs in the same process. An installer can run separately after the game exits. The existing importer can remain a helper while setup moves into the client.
 
-**R1–R5 complete on `unified-native`. R6 is next.** The [progress log](unified-native-progress.md) records the lifecycle audit, implementation and automated acceptance results. The release milestone remains launcher parity and a tested update from a previous playtest.
+**R1–R6 implemented on `unified-native`. R7 is next.** The [progress log](unified-native-progress.md) records the lifecycle audit, implementation and automated acceptance results. The release milestone remains launcher parity and a tested update from a previous playtest.
 
 ## First playable milestone · Complete
 
 Controller and mouse replays each passed A (dungeon) → Home → B (town) → Home → A in one process using disposable saves. Both cancelled and retried Load Game, matched the recorded cold-start gameplay fields and preserved the save catalog. The final review also passed 50 focused tests, close during return and scripted exit to Home.
 
-Native Home is opt-in with `DC2_NATIVE_HOME=1` in the existing title loop. The WPF launcher and packaging remain in place. Carry physical controller and hotplug, live mouse, audio and on-screen checks into frontend verification. The R3 replay did not cover New Game, Home Quit, an invalid slot or dungeon initialization failure. Keep those cases in the release checklist along with the R9 soak.
+Native Home is opt-in with `DC2_NATIVE_HOME=1` in the existing title loop. The WPF launcher and packaging remain in place. R6 covered New Game, Home Quit, an invalid slot and virtual controller replacement. Keep physical controller hotplug, live mouse, audio, on-screen checks, dungeon initialization failure injection and the R9 soak on the release checklist.
 
 ## Lifetime boundaries
 
