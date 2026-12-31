@@ -30,6 +30,7 @@
 #include "menudraw.hpp"
 #include "menumain.hpp"
 #include "menumap.hpp"
+#include "object/world/train_stations.hpp"
 #include "menusys.hpp"
 #include "mg_drawprim.hpp"
 #include "mg_math.hpp"
@@ -309,19 +310,15 @@ TrainTrip PlanTrainTrip() {
     const int current = MenuMainScene->GetNowMapNo();
     const char *currentName = GetMapName(current, nullptr);
     if (car < 0 || current == car) return {};
-    struct Stop { const char *map; int flag; int area; };
-    constexpr Stop stops[] = {
-        {"i02h01",207,1}, {"s02",207,2}, {"s04",300,3}, {"s09",400,4}, {"s10",500,5},
-        {"s11",616,6}, {"s12",648,7}, {"s31",600,8}, {"s34",700,7}
-    };
+    const int currentStation = dc2::world::TrainStationId(currentName);
     int station = 1;
     int best = 0;
-    for (int i = 0; i < (ixion ? 9 : 5); ++i) {
-        const auto &stop = stops[i];
+    for (int i = 0; i < (ixion ? dc2::world::trainStationCount : 5); ++i) {
+        const auto &stop = dc2::world::trainStations[i];
         if (!save->GetBitFlag(stop.flag)) continue;
         if (i == 6 && save->GetBitFlag(SAVE_FLAG_WORLD_MAP_S12_REDIRECT)) continue;
         if (i == 7 && save->GetBitFlag(SAVE_FLAG_WORLD_MAP_4)) continue;
-        const int score = currentName && std::strcmp(currentName, stop.map) == 0 ? 3 :
+        const int score = currentStation == i + 1 ? 3 :
                           save->GetShortFlag(1) == i + 1 ? 2 : save->area_no == stop.area ? 1 : 0;
         if (score > best) {
             station = i + 1;

@@ -10,6 +10,7 @@
 #include "cameracontrol.hpp"
 #include "character.hpp"
 #include "object/world/world_session.hpp"
+#include "object/world/train_stations.hpp"
 #include "dataread.hpp"
 #include "dbg_font.hpp"
 #include "font.hpp"
@@ -973,6 +974,25 @@ static void StepSubmap(bool wait) {
     }
 }
 
+// Resolve boarding after the station transform and its animation have been
+// discarded. The passenger car default event only starts the idle and camera.
+static void PlaceTrainPassenger(int destination, int station) {
+    if (destination < 0 || station < 1 || station > dc2::world::trainStationCount) return;
+    const bool blackstone = destination == SearchMapNo("s07");
+    if (!blackstone && destination != SearchMapNo("s38")) return;
+
+    auto *player = MainScene->GetCharacter(MainScene->player_chara);
+    if (!player) return;
+
+    // Local poses from train.board_train_primary and train.board_via_gangway_main.
+    const float side = dc2::world::trainStations[station - 1].frontDoor ? 1.0f : -1.0f;
+    player->SetPosition(side * (blackstone ? 65.0f : 50.0f), blackstone ? 36.0f : -14.0f, 0.0f);
+    player->SetRotation(0.0f, -side * 1.57f, 0.0f);
+    player->ResetDAPosition();
+    player->GetPosition(CharaOldPos);
+    GetSaveData()->SetShortFlag(1, station);
+}
+
 int EditLoop() {
     static int       old_cm;
     CMap            *map = {};
@@ -1341,15 +1361,11 @@ int EditLoop() {
                     } else {
                         BurnEditParts();
                         const int destination = MenuInfo->result[1];
-                        EditMapJump(destination);
-                        // Boarding normally moves the player in the station script.
-                        // The world map bypasses it, so discard the old town coordinates.
-                        if (destination == SearchMapNo("s07") || destination == SearchMapNo("s38")) {
-                            auto *car = MainScene->GetMap(0);
-                            auto *player = MainScene->GetCharacter(MainScene->player_chara);
-                            if (car && player) player->SetPosition(car->map_info.chara_pos);
+                        const int station = GetSaveData()->GetShortFlag(1);
+                        if (EditMapJump(destination)) {
+                            PlaceTrainPassenger(destination, station);
+                            MainScene->RunEvent(100, nullptr);
                         }
-                        MainScene->RunEvent(100, nullptr);
                     }
                 }
             } else if (LoopMode == EDIT_LOOP_EDIT_MENU) {
@@ -1524,9 +1540,16 @@ int EditLoop() {
                     case EVENT_REQUEST_GOTO:
                         finish = 1;
                         break;
-                    case EVENT_REQUEST_MAP_JUMP:
+                    case EVENT_REQUEST_MAP_JUMP: {
+                        // Only platform-to-car jumps need a boarding pose. Preserve
+                        // the script's end-of-car positions when changing cars.
+                        const int origin = MainScene->GetNowMapNo();
+                        const int station = origin >= 0 ? dc2::world::TrainStationId(GetMapName(origin, nullptr)) : 0;
+                        const int destination = SearchMapNo(EdEventInfo.jump_map_name);
                         BurnEditParts();
-                        EditMapJump(SearchMapNo(EdEventInfo.jump_map_name));
+                        if (EditMapJump(destination) && station != 0) {
+                            PlaceTrainPassenger(destination, station);
+                        }
                         start_event = EdEventInfo.event_no;
 
                         if (start_event < 0) {
@@ -1536,6 +1559,7 @@ int EditLoop() {
                         dc2::log::PrintGame("start_event = %d\n", start_event);
                         EdEventInfo.event_no = -1;
                         break;
+                    }
                     case EVENT_REQUEST_INTERIOR:
                         EditGotoInterior(SearchMapNo(EdEventInfo.jump_map_name), EdEventInfo.interior_entrance);
                         start_event = EdEventInfo.event_no;
