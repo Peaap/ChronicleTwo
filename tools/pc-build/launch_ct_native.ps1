@@ -27,6 +27,7 @@ try {
     [IO.File]::Copy($compiled, $playtest, $true)
     $env:DC2_NATIVE_60 = '1'
     $env:DC2_FIRST_FLOOR_60 = '0'
+    if ($RasterOnly) { $env:DC2_NATIVE_HOME = '1' }
     $playtestArgs = @(
         '--run-dir', ('"{0}"' -f $profile), '--data', ('"{0}"' -f $data)
     )

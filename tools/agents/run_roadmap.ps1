@@ -98,7 +98,7 @@ Rules:
 - Use disposable profiles. Never touch real saves or ../windows-native-profile.
 - Commit locally in small steps, including tools/kazarov if you change it. Never push, publish, switch branches or rewrite history.
 - Never weaken or delete a test to make it pass. Never claim a check passed unless you ran it.
-- Keep the WPF launcher working and in the packages.
+- Keep the native starter and the migration path from earlier WPF packages working.
 - If a choice is unclear, pick the simplest reversible option and log it in $progress.
 - Mark checks that need a person (physical controller, hotplug, judging visuals) NEEDS MANUAL CHECK in $progress. They do not block the phase.
 "@
@@ -112,7 +112,7 @@ foreach ($phase in $phases) {
         $task = @"
 Run the R9 release gate in $roadmap. Phases R1-R8 are built and reviewed.
 Run every native suite and replay, the 25-load soak test and the recovery tests. Fix failures, commit the fixes and rerun what they affect.
-Do not remove the WPF launcher. Leave that decision to the user.
+Keep WPF retired. Test upgrades with an isolated copy of a legacy release.
 Record results in $progress and commit it. Your final message must list what passed, what failed and what needs a manual check.
 "@
     } else {

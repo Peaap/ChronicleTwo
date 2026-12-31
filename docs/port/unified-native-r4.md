@@ -4,7 +4,7 @@
 
 The profile is the parent of PathsSaveRoot(). Keep the paths used by Windows builds and by --run-dir. A title visit must never create a replacement profile or rewrite a save to select it.
 
-| Data | WPF path | Native authority | Apply point |
+| Data | Former WPF path | Native authority | Apply point |
 | --- | --- | --- | --- |
 | config.json · video and audio | Pages.cs edits individual video fields | ConfigLoad, ConfigChange, DisplayApply and ApplyConfigChange | Live display, presentation and audio hooks. Stage renderer backend, DLSS and RT fields for restart |
 | config.json · input | Pages.cs writes bindings | options/rows.cpp and options/screen.cpp, including capture and collision handling | Live via InputApplyGameConfig. An empty binding is an explicit unbind |
@@ -13,11 +13,11 @@ The profile is the parent of PathsSaveRoot(). Keep the paths used by Windows bui
 | saves/saves | Profile.Slots parses headers independently | SaveSlotScan, SaveSlotRead, Control::Continue and campaign::Load | Recheck by filename on each request. Preserve manual, second card, autosave and NG+ |
 | backups | Profile.Backup writes a ZIP of SaveDir | Kazarov stored ZIP writer, same directory layout | Explicit Home action |
 
-The native menus share the existing config merge and binding editor. WPF remains a compatibility client until retirement. Content packs and updater state belong to R5 and R8. No save format migration is required.
+The native menus share the existing config merge and binding editor. The native client retains the prior profile layout. Content packs and updater state belong to R5 and R8. No save format migration is required.
 
 ## R4.2–R4.4 · Native Home
 
-Enable `DC2_NATIVE_HOME=1` for development. The existing WPF executable and its startup arguments remain supported.
+The workstation starter sets `DC2_NATIVE_HOME=1` for development.
 
 Press Start, confirm or click to open the original title menu. Cancel returns to the logo. Returning from a campaign goes directly to the buttons. The camera and water stay live behind the menu, including Options.
 
@@ -78,4 +78,4 @@ The isolated R4 build passed 229 focused tests across 14 suites in 25.897 second
 
 Four offscreen runs exercised graphics, audio, gameplay, language persistence, ZIP creation and all four Custom rules. Scripted controller and mouse edits produced identical audio settings. The campaign replay passed dungeon A → Home → town B → Home → A, cancel and retry, close during return and scripted exit. See `R4-stage/r4-final.log` and `R4-stage/home.log` in the local build folder.
 
-Physical controller reconnect, audible output and visual language selection after a real restart remain manual release checks. The regular client and WPF launcher remain available while native Home is opt-in.
+Physical controller reconnect, audible output and visual language selection after a real restart remain manual release checks. See the R9 verification report for the current startup path.

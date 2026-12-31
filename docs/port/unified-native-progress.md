@@ -246,3 +246,80 @@ python.exe -B tools/pc-build/test_profile_home.py --tour --build $stage --data $
 ~~~
 
 Use the focused filter `TitleLettering.*:DesktopUi.*:PcOptionsAudio.*:PlayerProfile.*:*TitleMenu*:MenuInput.*:InputStickSettings.*:SaveSlotTest.*:GameMenuLayout.*:SessionControl.*` in the stage. Set `DC2_DATA` to the converted archive, `DC2_TEST_SAVE_COPIES` to a directory of copied campaign JSON files and `DC2_R4_PROFILE_COPY` to a test profile. All 131 enabled tests passed with those fixtures.
+
+## R7 · First run and launcher parity
+
+With `DC2_NATIVE_HOME=1`, [startup](../../game/src/main.cpp) checks the requested data first. A healthy installation skips setup. If that path fails, the profile's `game-data.json` can point to a validated installation for the same request. Explicitly changing the requested path does not reuse an unrelated profile selection. The [probe](../../game/src/platform/native_setup.cpp) checks the version marker, archive size and entry count when supplied, opens the mount and parses representative character, texture and gameplay documents. The game reuses the mount for indexing. This is a quick startup check. Use `dc2data check` for full archive verification.
+
+The [setup screen](../../game/src/platform/setup_window.cpp) draws on the same SDL window using Win32 and the bundled message font before the Vulkan renderer starts. Select a PAL ISO, DATA.HD4 in a disc folder, or an existing data.zip or data.json. The Windows file picker handles source selection. Keyboard, mouse and D-pad controls work on the setup menu. Check again probes the original path after external repairs. Headless or scripted runs with missing or damaged data exit with code 3.
+
+Each import runs the matching dc2data.exe in a new profile imports directory. The game target builds that helper because its embedded gameplay document digests must match assets/data.zip. The client reads the worker's overall weighted estimate from import.log once per second, displays elapsed time and archive bytes, and uses an activity indicator until the first estimate. The estimate stops at 99% until the helper exits. The client verifies the result before persisting the location. Cancellation stops the owned worker and cleans up the current attempt. A process or power interruption can leave an unreferenced imports folder. Keep the selected directory when cleaning up.
+
+Home continues to use Options for display, audio and bindings, Gameplay for balance, Profile for language and backups, Continue for saves, Mods and datapacks for pack order and validation, and Information for release notes. Independent installation of updates belongs to R8.
+
+### R7 verification
+
+Build with `python.exe -u tools/pc-build/build_ct_wsl.py --stage-name R7-stage --jobs 8 --target darkchronicle --target darkchronicle_tests`. Run the R6 checks in that stage and add the tests below.
+
+- Set `DC2_SETUP_TEST_DATA` to a valid converted archive. Add `PlatformFirstRun.*:PlatformConfig.RejectedDisplayModeRestoresSavedGeometryButKeepsOtherEdits:PcOptions.*` to the R6 filter. 173 tests passed, including hidden SDL menu retry and exit, simulated display refusal with persisted rollback, rebinding and three virtual pad replacements.
+- Set `DC2_SETUP_TEST_ISO` to a local PAL ISO and run `PlatformFirstRun.NativeImportRetryAndReopen` separately. This optional integration test writes several GiB to temporary storage. It exercises a bad source, cancellation, retry, import and reopening while preserving a pre-existing damaged archive.
+- Offscreen runs checked empty and truncated installations, remembered data through Home, profile settings, backups, pack validation and renderer uploads, title tours, the four aspect ratios, and dungeon → Home → town → Home → dungeon with copied saves.
+- Outstanding hardware checks include the real Windows file picker, physical controller replacement, live monitor changes and inducing a Vulkan startup failure. The reset settings are tested without causing a GPU failure.
+
+## R8 · Native updates, migration and optional music
+
+Signed packages carry Game/unified.json. The client enters Home directly and resolves the original per-user playtest profile. Explicit test paths still take priority. The existing executable name remains a bootstrap for shortcuts. Home owns update state, prompts, channel selection and progress. A small self-contained .NET helper handles the original signature format and Windows file replacement without opening the WPF interface.
+
+Information → Updates starts a manual check or download. Manage includes channel selection and offline restore. Confirmation defaults to Cancel. The helper checks the running game path and clean exit, takes an exclusive lock, validates staging, saves the managed program files and journals the swap. Restart the root executable after interruption to restore the previous files. Keep backups until the replacement is working. The user profile remains outside the transaction. Original WPF builds cannot acquire the new retry logic until they upgrade.
+
+Profile → Title music links to MEGA only on request and imports the extracted folder locally. The importer validates playable files, converts the supplied AAC recording to PCM on a worker, skips existing recordings and publishes complete files under soundtrack/home. The playlist reloads on entering Home. No remote folder access is required at startup.
+
+### Local verification
+
+- Built with WSL2 into R8-stage. 174 targeted tests passed. The separate ISO extraction case was skipped in this run. The optional DC2_TEST_TITLE_MUSIC fixture exercised all three local originals, repeat import and rejection of an invalid WAV.
+- The profile suite passed including matching mouse and controller settings, language and save backup. The Home suite passed controller, keyboard and mouse at 16:9, 16:10, 21:9 and 32:9, cancellation of an offline offer and confirmed exit.
+- [Migration runner](../../tools/windows/test-unified-update.ps1) passed 20 checks against signed local preview.4 and preview.5 builds. The test used the legacy staging and swap routines with local components. It rejected a tampered manifest, checked the active-game lock, stopped a child between Game and metadata replacement, recovered twice, restored preview.4, upgraded again and checked handoff to a real offscreen game process. The copied saves, settings, mods, datapacks and loose Game file matched their original hashes. One earlier legacy swap encountered a transient folder lock and restored the old installation. The native helper retries short sharing violations.
+- Offscreen captures verified the packaged entry point, song credit, Title music controls and Updates reaching current on the signed local feed. Public GitHub delivery, interactive browser and folder selection, and a visible update and automatic relaunch from the installed shortcut remain on the R9 checklist. No release was published.
+
+## R9 · Release verification
+
+The Windows starter keeps the DarkChronicle.Launcher.exe filename so old shortcuts and signed updates keep working. It stages the workstation build or starts the packaged game and handles update operations. Native Home owns the UI. The WPF project, its fonts and the old PowerShell launcher have left the source tree. Only the migration tests compile the retired swap code. Profile now controls Discord Rich Presence through the existing launcher.json field. Enabling requires a restart. Disabling stops the worker immediately.
+
+### Reproduce
+
+Use [backend checks](backend-replay.md) with a disposable copy of the save and pack fixtures, then [signed migration and restart checks](../../tools/windows/PLAYTEST-RELEASES.md). Run the following commands from the checkout. Set $data to a converted game archive outside the build. Use a copied optional soundtrack directory for DC2_TEST_HOME_MUSIC or leave it unset.
+
+~~~powershell
+python -u tools/pc-build/build_ct_wsl.py --stage-name R9-stage --jobs 8 --target dc2data --target darkchronicle --target darkchronicle_tests
+$stage = (Resolve-Path ../windows-native-build/R9-stage).Path
+python -B tools/pc-build/test_cold_campaigns.py --build $stage --data $data --sessions --home
+python -B tools/pc-build/test_cold_campaigns.py --build $stage --data $data --soak --loads 75
+python -B tools/pc-build/test_profile_home.py --build $stage --data $data --tour
+python -B tools/pc-build/test_mod_home.py --build $stage --data $data
+python -B tools/pc-build/test_r6_home.py --build $stage --data $data
+~~~
+
+### Campaign and memory results
+
+Each run warms both saves and alternates A and B in one process. The fixture compares the gameplay fields with separate cold launches. It cancels and retries loading, cancels each return before confirming it, checks the destination and retained actors, and compares the save catalog byte for byte. Cold and repeated loads matched R1 for character, weapons, repairs, money, map and floor. The final candidate completed 77 visits and 76 returns. The earlier R9 build also completed 77 visits with optional music and 127 without. All measured 30-tick gameplay windows had 30 presents, native 60 Hz selected, interpolation off and no title music active. Three listeners remained registered. No tracked actors survived retirement.
+
+| Cold launch | Sample frame | Loop ms | Process ms | Median / p95 µs | Active arenas | Textures / images |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| R1 dungeon | 55 | 1653 | 20798 | 3573 / 4511 | 63 | 139 / 139 |
+| R9 dungeon | 55 | 1568 | 6009 | 4093 / 5075 | 63 | 139 / 139 |
+| R1 town | 33 | 997 | 20960 | 2981 / 4742 | 35 | 129 / 129 |
+| R9 town | 33 | 945 | 4722 | 2917 / 4285 | 35 | 129 / 129 |
+
+The offscreen tests use seed 1234. Process time includes 600 frames and shutdown. Other tests ran concurrently on the R9 host. Treat these as individual measurements. The dungeon p95 rose by 564 µs and the town p95 fell by 457 µs. Neither run measures paced display latency. R1 did not collect process memory, GPU residency or return latency.
+
+- Confirmation to the Home menu event took 92 ms median, 116 ms maximum in the final run. This ends before the fade is fully visible. The 127-visit run measured 86 and 108 ms.
+- After warm-up, dungeon and town held 66 and 39 active arenas, 24 and 10 tracked actors and 139 and 129 textures respectively. No arena exceeded budget. DXGI process-local residency stayed at 294.7 MiB across both adapters. Shared usage ranged from 139.75 to 143.75 MiB on the final run. Process handles ended at 423.
+- Final private commit ranged from 1.51 to 2.26 GiB. The 25-measured-load test tripped the strict increasing heap-block check. Around visit 25 the Windows process heap gained about 512,000 busy blocks and 50 MiB. The same change occurred once in the 127-visit run with music disabled. Its allocation site remains unknown.
+- Keep the short-run failure visible. The default now measures 75 visits so the test covers the period after that jump. The monotonic check remains. With at least 60 measured loads, compare the first and last four samples of the second half for each destination using medians. Fail on increases over 4 MiB busy heap, 5,000 busy blocks, 8 MiB per GPU memory segment or four handles. The final run showed −1.84 MiB and +0.91 MiB busy and +288 and +289 blocks. The longer run showed less than 1 MiB busy growth for each destination. Windows heap counters cover only the default heap. These results bound observed growth over the test window and cannot exclude small leaks.
+
+### Release checks
+
+- 1,166 native tests passed across 17 groups. The raster build skipped one ray scene case. Seven R8 comparisons matched for combat, weapon timing, held input, dense encounters, boss, later encounters and town. The overlapping focused check passed 174 tests. Optional retail ISO reimport required a separate disc fixture and was skipped.
+- Scripted controller, keyboard and mouse navigation covered 16:9, 16:10, 21:9 and 32:9. Verified virtual controller replacement, rejected display mode rollback, malformed pack handling, profile backup, unknown preference preservation, Discord toggle persistence, controlled shutdown and scripted exits. The earlier R9 pass included two tours of all 22 views and a real renderer pack upload after restart.
+- Twenty migration checks passed with signed preview.4 and a local signed preview.5 feed, including interrupted replacement, repeated recovery, rollback, upgrade and preserved hashes for the copied profile, settings, saves, load order and loose mods. A real private Windows desktop opened two 1920×1080 Vulkan swapchains across a repair and automatic restart. The test uses a damaged copy of the guide and invalid initial display dimensions. The anonymous GitHub check reported current. The candidate has not been published or downloaded from GitHub.
+- Manual follow-up covers physical controller hotplug, live monitor changes, audible playback, browser and folder picker interactions. The automated restart uses the installer protocol and a clean SDL close. It does not click the final confirmation on the user's desktop.

@@ -165,6 +165,14 @@ def main():
     with zipfile.ZipFile(archive) as backup:
         check(backup.read("test.bin") == b"archive exactly as written", "Changed backup bytes")
     print("PASS gameplay, language and backup")
+    presence = ["down"] * 5 + ["cross"] + ["down"] * 3 + ["cross"]
+    for enabled in (True, False):
+        # Re-enter Profile to read the persisted selection before switching it off.
+        path = run(build, data, presence, "discord-" + str(enabled))
+        saved = json.loads((path / "launcher.json").read_text())
+        check(saved == {"language": 1, "future": 42, "discord_enabled": enabled}, "Discord profile merge")
+        presence += ["circle", "cross"] + ["down"] * 3 + ["cross"]
+    print("PASS Discord preference on, reopen, off and preserve unknown fields")
     custom = run(build, data, ["down"] * 4 + ["cross", "left"] + ["down"] * 3 +
                  ["cross", "right", "down", "right", "down", "left", "down", "cross"], "custom")
     rules = json.loads((custom / "balance.json").read_text())

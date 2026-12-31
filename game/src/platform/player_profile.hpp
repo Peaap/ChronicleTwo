@@ -12,7 +12,8 @@ constexpr Apply Timing(std::string_view key) {
     if (key.starts_with("balance.")) return Apply::NextSession;
     if (key == "audio.soundtrack") return Apply::NextTrack;
     if (key == "game.monster_density") return Apply::NextFloor;
-    if (key == "launcher.language" || key == "game.debug_mode" || key == "video.render_thread" || key == "video.dlss" ||
+    if (key == "launcher.discord_enabled" || key == "launcher.language" || key == "game.debug_mode" ||
+        key == "video.render_thread" || key == "video.dlss" ||
         key == "video.ray_traced_shadows" || key == "video.ray_traced_gi" || key.starts_with("video.ray_gi_"))
         return Apply::Restart;
     return Apply::Live;
@@ -20,6 +21,8 @@ constexpr Apply Timing(std::string_view key) {
 
 int Language();
 bool SetLanguage(int language);
+bool DiscordEnabled();
+bool SetDiscordEnabled(bool enabled);
 enum class BalanceField { Preset, FishingPoints, Lure, AbsGrowth, Overflow, FastFishing, GuaranteedSpheda };
 // Home only. Publish the next campaign's rules after the profile edit succeeds.
 bool StepBalance(BalanceField field, int direction);

@@ -154,6 +154,7 @@ DataReadPathNameExt DivPathNameExt(std::string_view path) {
 #include "log/log.hpp"
 #include "luau_runtime.hpp"
 #include "platform/archive_mount.hpp"
+#include "platform/native_setup.hpp"
 #include "platform/owned_read_worker.hpp"
 #include "platform/load_pipeline.hpp"
 #include "platform/config_catalog.hpp"
@@ -696,7 +697,7 @@ void BuildIndex(const std::shared_ptr<const vfs::Mount> &base, const fs::path &r
 
 } // namespace
 
-void DataReadIndex(const fs::path &root) {
+static void IndexAssets(const fs::path &root, std::shared_ptr<const vfs::Mount> base) {
     CT_PROFILE_ZONE("Index game assets");
     const auto start = std::chrono::steady_clock::now();
     InitReadBG(); // Retire pending tickets before replacing mounts and registrations.
@@ -706,18 +707,17 @@ void DataReadIndex(const fs::path &root) {
     const fs::path archive = data_root.parent_path() / "data.zip";
 
     // Archive and directory mounts expose the same unified asset namespace.
-    std::shared_ptr<const vfs::Mount> base;
     fs::path                          location = data_root;
     std::error_code                   error;
     if (fs::is_regular_file(archive, error)) {
         location = archive;
         try {
-            base = ArchiveMountOpen(archive);
+            if (!base) base = ArchiveMountOpen(archive);
         } catch (const std::exception &exception) {
             CT_LOG_ERROR(Data, "dataread: {}: {}", PathsDisplay(archive), exception.what());
         }
     } else {
-        base = vfs::OpenDirectory(data_root);
+        if (!base) base = vfs::OpenDirectory(data_root);
     }
     if (base) {
         texture_catalog::Load(base);
@@ -729,6 +729,15 @@ void DataReadIndex(const fs::path &root) {
     BuildIndex(base, location);
     CT_LOG_INFO(Data, "dataread: index ready in {:.3f} seconds",
                 std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count());
+}
+
+void DataReadIndex(const fs::path &root) {
+    IndexAssets(root, {});
+}
+
+void dc2::setup::Index(Installation data) {
+    PathsSetDataRoot(data.root);
+    IndexAssets(data.root, std::move(data.mount));
 }
 
 std::size_t DataReadBufferSize(const void *buffer) {

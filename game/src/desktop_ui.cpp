@@ -19,6 +19,9 @@
 #include "audio/track_cache.hpp"
 #include "mod_menu.hpp"
 #include "platform/session.hpp"
+#include "platform/native_updates.hpp"
+#include "platform/home_music.hpp"
+#include "platform/window.hpp"
 #include "save_slots.hpp"
 #include "mapselect.hpp"
 #include "platform/legacy_encoding.hpp"
@@ -41,6 +44,7 @@
 #include "options/rows.hpp"
 #include "options/screen.hpp"
 #include "platform/player_profile.hpp"
+#include "platform/discord_presence.hpp"
 #include "platform/gameplay_balance.hpp"
 #include "platform/imagefile.hpp"
 #include "platform/game_loop_state.hpp"
@@ -65,7 +69,7 @@ bool quit_failed = false;
 bool home_confirmed = false;
 bool restart_requested = false;
 
-// The packaged launcher owns this session and the signed update plan.
+// Keep the original launcher's IPC for older and fallback packages.
 // One 32-bit state (0 idle, 1 offered, 2 requested) and a 60-byte version.
 // No file reads, network calls or installer paths in the frame loop.
 class UpdateOffer {
@@ -84,18 +88,24 @@ public:
     ~UpdateOffer() { if (packet) UnmapViewOfFile(packet); }
     bool Connected() const { return packet != nullptr; }
     bool Available() const {
+        if (!packet) return dc2::updates::Get().Available();
         return packet && InterlockedCompareExchange(&packet->state, 1, 1) == 1;
     }
     std::string Version() const {
         if (!Available()) return {};
+        if (!packet) return dc2::updates::Get().version;
         std::string value(packet->version, strnlen(packet->version, sizeof(packet->version)));
         if (value.find_first_not_of("0123456789.-abcdefghijklmnopqrstuvwxyz") != std::string::npos) return {};
         return value;
     }
     bool Request() {
+        if (!packet) return dc2::updates::Request();
         return packet && InterlockedCompareExchange(&packet->state, 2, 1) == 1;
     }
-    void Undo() { InterlockedCompareExchange(&packet->state, 1, 2); }
+    void Undo() {
+        if (packet) InterlockedCompareExchange(&packet->state, 1, 2);
+        else dc2::updates::Undo();
+    }
 };
 
 UpdateOffer &Offer() {
@@ -104,6 +114,12 @@ UpdateOffer &Offer() {
 }
 
 bool updating = false;
+
+std::string UpdateQuestion() {
+    const auto &v = dc2::updates::Get();
+    if (v.phase=="offer") return "Download v" + v.version + "?";
+    return (v.phase=="rollback" ? "Restore v" : "Install v") + Offer().Version() + " and restart?";
+}
 bool floor_selection_drawn = false;
 
 bool CanOfferRestart() {
@@ -213,7 +229,9 @@ void DrawUpdatePlate(float x, float y, const std::string &hint) {
         ink.End();
         if (!drawn) UpgradeText(text, int(left), int(y+baseline-size), int(width), 11, gold);
     };
-    line("Update available  v" + Offer().Version(), 22, 14, true);
+    const auto &v = dc2::updates::Get();
+    line((v.phase=="rollback" ? "Restore ready  v" : v.Ready() ? "Update ready  v" : "Update available  v")
+         + Offer().Version(), 22, 14, true);
     line(hint, 38, 13, false);
 }
 
@@ -261,7 +279,7 @@ MenuMouseRect Choice(bool quit) {
 
 namespace {
 HomeFocus focus;
-enum class HomeView { Main, Load, Settings, Gameplay, Custom, Profile, Mods, Extras, Updates, Notes, Credits, Information };
+enum class HomeView { Main, Load, Settings, Gameplay, Custom, Profile, Mods, Extras, Updates, Notes, Credits, Information, Music };
 HomeView page = HomeView::Main;
 enum MainRow { GameplayRow = 4, ProfileRow, ModsRow, QuitRow, InformationRow };
 int last_main_row = 0;
@@ -272,6 +290,8 @@ std::vector<Line> lines;
 constexpr int lines_per_page = 12;
 int first_line = 0;
 std::string displayed_offer;
+std::string displayed_phase, displayed_status;
+bool manage_updates = false;
 
 bool Document() { return page == HomeView::Notes || page == HomeView::Credits || page == HomeView::Updates; }
 
@@ -298,10 +318,30 @@ void ReadDocument() {
     first_line = 0;
     if (page == HomeView::Updates) {
         displayed_offer = Offer().Version();
+        const auto &v = dc2::updates::Get();
+        displayed_phase = v.phase;
+        displayed_status = v.message;
         Paragraph("Chronicle Two for Windows", true);
-        Paragraph(std::string("Unified Home   /   R6   /   v") + release_version);
+        Paragraph("Installed   v" + (v.current.empty() ? std::string(release_version) : v.current));
         Paragraph("");
-        if (!displayed_offer.empty()) {
+        if (!v.phase.empty()) {
+            Paragraph("Channel   " + v.channel, true);
+            if (manage_updates) {
+                Paragraph("Select Channel to cycle Stable, Playtest and Experimental.");
+                Paragraph("");
+                if (v.previous.empty()) Paragraph("No previous release is available.");
+                else {
+                    Paragraph("Restore v" + v.previous, true);
+                    Paragraph("Prepare the previous build offline. Back up your saves before playing an older version.");
+                }
+            } else {
+                Paragraph(v.message);
+                if (v.phase=="offer" || v.Ready()) {
+                    Paragraph(std::format("Version {}    {:.1f} MiB",v.version,v.mib), true);
+                    for (const auto &note : v.notes) Paragraph(note);
+                }
+            }
+        } else if (!displayed_offer.empty()) {
             Paragraph("Version " + displayed_offer + " is ready", true);
             Paragraph("Choose Update below to review and confirm the restart.");
         } else if (Offer().Connected()) {
@@ -309,7 +349,7 @@ void ReadDocument() {
             Paragraph("The launcher will notify you when an update is ready.");
         } else {
             Paragraph("Standalone session", true);
-            Paragraph("Update checks require the playtest launcher. You can read the release notes here while offline.");
+            Paragraph("Install a signed playtest package to enable updates. Development builds stay separate.");
         }
     } else if (page == HomeView::Credits) {
         Paragraph("Dark Chronicle   /   Dark Cloud 2", true);
@@ -337,6 +377,7 @@ void ReadDocument() {
 }
 std::string feedback;
 int preferred_language = 1;
+bool discord_enabled = false;
 std::vector<std::string> labels;
 struct HomeSave {
     std::string filename, chapter, location, clock;
@@ -401,7 +442,11 @@ void RefreshChoices() {
                   rules.abs_overflow ? "Carry excess ABS     On" : "Carry excess ABS     Off", "Back"};
     } else if (page == HomeView::Profile) {
         constexpr const char *languages[] = {"Ask in game", "English", "French", "German", "Italian", "Spanish"};
-        labels = {std::format("Language     {}", languages[preferred_language]), "Back up saves", "Back"};
+        labels = {std::format("Language     {}", languages[preferred_language]), "Back up saves", "Title music",
+                  discord_enabled ? "Discord Rich Presence     On" : "Discord Rich Presence     Off", "Back"};
+    } else if (page == HomeView::Music) {
+        labels = {"Download from MEGA", "Import local folder", "Back"};
+        feedback = dc2::home_music::Status();
     }
 }
 
@@ -413,8 +458,8 @@ void HomePage(HomeView view, int selected = 0) {
     home_saves.clear();
     if (dc2::session::active.home) {
         constexpr const char *names[] = {"main", "load", "settings", "gameplay", "custom", "profile", "mods", "extras",
-                                         "updates", "notes", "credits", "information"};
-        std::fprintf(stderr, "home: page=%s frame=%d\n", names[static_cast<int>(view)], int(mgPortFrameCount()));
+                                         "updates", "notes", "credits", "information", "music"};
+        std::fprintf(stderr, "home: page=%s frame=%d ms=%llu\n", names[static_cast<int>(view)], int(mgPortFrameCount()), SDL_GetTicks());
     }
     if (view == HomeView::Main) {
         using namespace dc2::text;
@@ -445,6 +490,18 @@ void HomePage(HomeView view, int selected = 0) {
     }
     if (Document()) {
         ReadDocument();
+        const auto &v = dc2::updates::Get();
+        if (view==HomeView::Updates && !v.phase.empty()) {
+            if (v.Busy()) labels.emplace_back("Cancel");
+            else if (manage_updates) {
+                labels.emplace_back("Channel");
+                if (!v.previous.empty()) labels.emplace_back("Restore");
+            } else if (v.Ready()) labels = {v.phase=="rollback" ? "Restore" : "Install", "Discard"};
+            else labels = {v.phase=="offer" ? "Download" : "Check", "Manage"};
+            labels.emplace_back("Back");
+            focus.row = int(labels.size())-1;
+            return;
+        }
         if (page == HomeView::Updates && !displayed_offer.empty()) labels.emplace_back("Update");
         if (int(lines.size()) > lines_per_page) labels = {"Previous", "Next"};
         labels.emplace_back("Back");
@@ -460,7 +517,10 @@ void HomePage(HomeView view, int selected = 0) {
         return;
     }
     if (view != HomeView::Load) {
-        if (view == HomeView::Profile) preferred_language = dc2::profile::Language();
+        if (view == HomeView::Profile) {
+            preferred_language = dc2::profile::Language();
+            discord_enabled = dc2::profile::DiscordEnabled();
+        }
         RefreshChoices();
         return;
     }
@@ -482,6 +542,7 @@ void ParentPage() {
     case HomeView::Extras: HomePage(HomeView::Main, TITLE_MENU_OMAKE); break;
     case HomeView::Gameplay: HomePage(HomeView::Main, GameplayRow); break;
     case HomeView::Profile: HomePage(HomeView::Main, ProfileRow); break;
+    case HomeView::Music: HomePage(HomeView::Profile, 2); break;
     case HomeView::Mods: HomePage(HomeView::Main, ModsRow); break;
     case HomeView::Information: HomePage(HomeView::Main, InformationRow); break;
     case HomeView::Updates: HomePage(HomeView::Information); break;
@@ -505,7 +566,16 @@ void EditChoice(int direction, bool confirm) {
                 preferred_language = next;
                 feedback = "Language saved. Restart to apply.";
             } else feedback = "Could not save language.";
-        } else if (confirm) {
+        } else if (confirm && focus.row == 2) {
+            HomePage(HomeView::Music);
+            return;
+        } else if (focus.row == 3) {
+            if (SetDiscordEnabled(!discord_enabled)) {
+                discord_enabled = !discord_enabled;
+                if (!discord_enabled) discord_presence::Stop();
+                feedback = discord_enabled ? "Restart to share activity with Discord." : "Discord sharing is off.";
+            } else feedback = "Could not save Discord preference.";
+        } else if (confirm && focus.row == 1) {
             feedback = BackupSaves() ? "Saved ZIP in profile backups." : "No saves or backup failed.";
         }
     } else {
@@ -542,6 +612,7 @@ int HomeTitleSelection() { return page == HomeView::Main && !quit_dialog.open ? 
 
 HomeAction RunHome() {
     using namespace dc2::session;
+    if (page == HomeView::Music) feedback = dc2::home_music::Status();
     // Home owns its rectangles. A generic mouse-to-Cross translation would
     // otherwise confirm the focused row even when clicking outside the list.
     MenuMouseTake();
@@ -567,9 +638,13 @@ HomeAction RunHome() {
             focus.row = std::clamp(MenuMouseWheelStep(focus.row, mouse.wheel, InformationRow) + direction, 0, int(QuitRow));
         }
     } else if (Document()) {
-        if (page == HomeView::Updates && displayed_offer != Offer().Version()) {
-            HomePage(HomeView::Updates);
-            return HomeAction::None;
+        if (page == HomeView::Updates) {
+            const auto &v = dc2::updates::Get();
+            if (displayed_offer != Offer().Version() || displayed_phase != v.phase) {
+                HomePage(HomeView::Updates);
+                return HomeAction::None;
+            }
+            if (displayed_status != v.message) ReadDocument();
         }
         const int last = std::max(0, int(lines.size()) - lines_per_page);
         const int old = first_line;
@@ -597,9 +672,22 @@ HomeAction RunHome() {
         return HomeAction::None;
     }
     if (back) {
+        if (page==HomeView::Updates && manage_updates) {
+            manage_updates=false;
+            HomePage(HomeView::Updates);
+            return HomeAction::None;
+        }
         if (page == HomeView::Main) return HomeAction::Title;
         if (page == HomeView::Load) std::fprintf(stderr, "home: load cancelled\n");
         ParentPage();
+        return HomeAction::None;
+    }
+    if (page == HomeView::Music) {
+        if (confirm && focus.row == 2) ParentPage();
+        else if (confirm && WindowHandle() && !(SDL_GetWindowFlags(WindowHandle()) & SDL_WINDOW_HIDDEN)) {
+            if (focus.row == 0) SDL_OpenURL("https://mega.nz/folder/Xax1nSaT#brhjNAdBY9nKETIDlY0_tQ");
+            else dc2::home_music::Choose();
+        }
         return HomeAction::None;
     }
     if (page == HomeView::Gameplay || page == HomeView::Custom || page == HomeView::Profile) {
@@ -608,7 +696,25 @@ HomeAction RunHome() {
     }
     if (!confirm) return HomeAction::None;
     if (Document()) {
-        if (focus.row == count - 1) ParentPage();
+        if (page==HomeView::Updates && !dc2::updates::Get().phase.empty()) {
+            const auto &v = dc2::updates::Get();
+            if (focus.row==count-1) {
+                if (!manage_updates) { ParentPage(); return HomeAction::None; }
+                manage_updates=false;
+            } else if (v.Busy()) dc2::updates::Cancel();
+            else if (manage_updates) {
+                manage_updates=false;
+                if (!focus.row) dc2::updates::NextChannel();
+                else dc2::updates::Restore();
+            } else if (v.Ready() && !focus.row) {
+                OpenQuit();
+                updating=true;
+                return HomeAction::None;
+            } else if (focus.row && !v.Ready()) manage_updates=true;
+            else if (v.phase=="offer") dc2::updates::Download();
+            else dc2::updates::Check();
+            HomePage(HomeView::Updates);
+        } else if (focus.row == count - 1) ParentPage();
         else if (page == HomeView::Updates) {
             if (CanOfferRestart() && !displayed_offer.empty()) {
                 OpenQuit();
@@ -670,10 +776,10 @@ void DrawHomeMusic(float logo_visibility, int alpha) {
 
 void DrawHome(int alpha, bool interactive) {
     constexpr const char *headings[] = {"", "Continue", "Options", "Gameplay", "Custom rules", "Profile", "", "Extras",
-                                        "Updates", "Release Notes", "Credits", "Information"};
+                                        "Updates", "Release Notes", "Credits", "Information", "Title music"};
     if (quit_dialog.open) {
         DrawMenuFillBox(0, 0, mgScreenWidth, mgScreenHeight, 54, 0, 0, 0);
-        const auto question = updating ? "Install v" + Offer().Version() + " and restart?" : "Quit to desktop?";
+        const auto question = updating ? UpdateQuestion() : "Quit to desktop?";
         const auto prompt = Layout(HomePanel::Dialog, 2).heading;
         DrawHomeTitlePlate(prompt.x, prompt.y, prompt.w, prompt.h, question.c_str());
         for (bool yes : {false, true}) {
@@ -797,12 +903,19 @@ bool RunQuit(bool enabled) {
     if (returning && !quit_dialog.open) std::fprintf(stderr, "home: return cancelled\n");
     if (!quit_dialog.open) updating = false;
     if (result == QuitResult::Quit) {
+        if (updating && dc2::updates::Get().phase=="offer") {
+            dc2::updates::Download();
+            updating=false;
+            quit_dialog = {};
+            if (GetNowLoopNo()==LOOP_TITLE) HomePage(HomeView::Updates);
+            return true;
+        }
         if (updating && (!CanOfferRestart() || !Offer().Request())) {
             quit_failed = true;
             return true;
         }
         if (ReturningToHome()) {
-            std::fprintf(stderr, "home: confirmed frame=%d\n", int(mgPortFrameCount()));
+            std::fprintf(stderr, "home: confirmed frame=%d ms=%llu\n", int(mgPortFrameCount()), SDL_GetTicks());
             home_confirmed = true;
             quit_dialog = {};
             return true;
@@ -822,13 +935,13 @@ void DrawQuit() {
         if (!CanOfferRestart()) return;
         const auto box = UpdateButton();
         const auto key = options::ButtonName(GetNowLoopNo() == LOOP_TITLE ? "square" : "select", ConfigGet());
-        DrawUpdatePlate(box.x, box.y, key + "   Update and restart");
+        DrawUpdatePlate(box.x, box.y, key + (dc2::updates::Get().phase=="offer" ? "   Download update" : "   Update and restart"));
         return;
     }
     const int cx = mgScreenWidth / 2;
     const int cy = mgScreenHeight / 2;
     DrawMenuFillBox(static_cast<float>(cx - 218), static_cast<float>(cy - 58), 436, 124, 124, 38, 29, 17);
-    if (updating) UpgradeText("Install v" + Offer().Version() + " and restart?", cx - 206, cy - 46, 412, 17, true);
+    if (updating) UpgradeText(UpdateQuestion(), cx - 206, cy - 46, 412, 17, true);
     else if (ReturningToHome()) Text("Return to Home?", cx - 104, cy - 46, 18, true);
     else Text("Quit to desktop?", cx - 104, cy - 46, 18, true);
     Text(quit_failed ? "Could not close. Please try again." : "Progress since your last save will be lost.", cx - 206, cy - 12, 12);
@@ -956,6 +1069,11 @@ void FloorSelectionDrawn() { floor_selection_drawn = true; }
 
 void StepUpgradeNotice(bool in_game) {
     static UpdateNotice update;
+    static std::string last_phase;
+    if (last_phase != dc2::updates::Get().phase) {
+        last_phase = dc2::updates::Get().phase;
+        update = {};
+    }
     const bool picker = std::exchange(floor_selection_drawn, false);
     const bool visible = in_game && Offer().Available() &&
                          (picker || (GetNowLoopNo() == LOOP_EDIT && PortTownFieldControl()));
@@ -964,7 +1082,8 @@ void StepUpgradeNotice(bool in_game) {
         gfx::UiAnchorScope anchor(dc2::ui::HudAnchor(corner));
         const float width = UpdateButton().w;
         const float x = picker ? std::lerp(0.0f, -width-12, progress) : std::lerp(-width, 12.0f, progress);
-        DrawUpdatePlate(x, picker ? 12 : 92, picker ? "Update from the title menu" : "Pause to update and restart");
+        DrawUpdatePlate(x, picker ? 12 : 92, picker ? "Update from the title menu" :
+                        last_phase=="offer" ? "Pause to download" : "Pause to update and restart");
     }
 
     if (!in_game) {
@@ -1023,7 +1142,7 @@ void LoadAutosaveArt() {
         return gfx::CreateInitializedTexture({base.width, base.height}, {&base, 1}, gfx::UploadTiming::Immediate);
     };
     if (save_art == gfx::kNullTexture) save_art = load("autosave.png", 2172, 724);
-    if (update_art == gfx::kNullTexture && std::getenv("DC2_UPDATE_SESSION"))
+    if (update_art == gfx::kNullTexture && (std::getenv("DC2_NATIVE_HOME") || std::getenv("DC2_UPDATE_SESSION")))
         update_art = load("update.png", update_size, update_size);
 }
 

@@ -2,7 +2,7 @@
 
 ## Managing installed content
 
-In a development build with `DC2_NATIVE_HOME=1`, choose **Home → Extras → Mods and datapacks**. The normal WPF launcher can still read and edit the same configuration. Place a folder or a Store or Zstandard ZIP under `datapacks` beside the converted game data. Files belong at the root of the pack. Deflate archives need repacking. The game never extracts a pack into the profile.
+Choose **Home → Mods and datapacks**. Native Home reads the previous launcher configuration. Place a folder or a Store or Zstandard ZIP under `datapacks` beside the converted game data. Files belong at the root of the pack. Deflate archives need repacking. The game never extracts a pack into the profile.
 
 1. Open **Load order**. The first enabled pack has highest priority. Select a row to enable, disable, raise or lower it. Left and right move an enabled row directly. New selections start at the lowest priority. To satisfy an API 1 dependency, put the required provider below the dependent pack so it loads first.
 2. Return to **Validate and review**. Scanning runs on a worker using separate mounts, leaving gameplay and the active content registries alone. Cancel to abandon the scan. **Issues** lists errors and warnings. **File conflicts** shows the path, preferred source and displaced source. Select a row for longer details.

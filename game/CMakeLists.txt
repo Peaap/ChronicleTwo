@@ -321,7 +321,7 @@ endforeach()
 # Apply the native warning policy uniformly to game code, adapters and tests.
 add_library(ct_options INTERFACE)
 # Share the launcher and packager history with offline Home.
-set(ct_releases "${CMAKE_SOURCE_DIR}/tools/windows/Launcher/releases.json")
+set(ct_releases "${CMAKE_SOURCE_DIR}/tools/windows/Updater/releases.json")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${ct_releases}")
 file(READ "${ct_releases}" CT_RELEASE_HISTORY)
 string(JSON CT_RELEASE_VERSION GET "${CT_RELEASE_HISTORY}" 0 version)
@@ -429,10 +429,12 @@ function(ct_link_game target)
     target_include_directories(${target} PRIVATE ${PORT_DIR})
     target_link_options(${target} PRIVATE ${CT_LINK_OPTIONS})
         # The Rust host UI uses Windows input, theme, OpenGL and desktop-composition APIs.
-        target_link_libraries(${target} PRIVATE imm32 uxtheme opengl32 dwmapi)
+        target_link_libraries(${target} PRIVATE imm32 uxtheme opengl32 dwmapi gdi32 comdlg32 mfuuid ole32 dxgi psapi)
 endfunction()
 
 add_executable(darkchronicle ${PORT_DIR}/main.cpp)
+# The importer embeds digests of the generated gameplay documents shipped with this build.
+add_dependencies(darkchronicle dc2data)
 set_target_properties(darkchronicle PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 ct_link_game(darkchronicle)
     set(CT_WINDOWS_EXECUTABLE_NAME "darkchronicle" CACHE STRING "Output name for the Windows game executable")

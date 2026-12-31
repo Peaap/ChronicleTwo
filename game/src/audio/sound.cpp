@@ -732,6 +732,10 @@ void StopHomeMusic(int port) {
 }
 } // namespace
 
+bool SoundHomeActive() {
+    return home_playlist.port >= 0 || home_playlist.current || home_playlist.pending;
+}
+
 void SoundSetHomeCaveGain(float gain) {
     if (home_playlist.port < 0 || home_playlist.cave_gain == gain) return;
     home_playlist.cave_gain = std::clamp(gain, 0.f, 1.f);

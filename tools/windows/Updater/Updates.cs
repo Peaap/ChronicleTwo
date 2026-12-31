@@ -22,7 +22,7 @@ internal static class Updates
     internal const string PublicKey="MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEhHvHjtQRUagLGPrnQTVDlQFo2TJDVl/e6X3bjO+KME2Jgmz6L+f8r9vQ+QIfo0+6Wn+TfppJNz464HQ5/4V43g==";
     internal const string Manifest="release.json";
     internal const string LauncherExe="DarkChronicle.Launcher.exe";
-    static readonly string[] Managed=["Game","START HERE.txt",Manifest,LauncherExe];
+
     static readonly HttpClient client=new(){Timeout=TimeSpan.FromMinutes(15)};
     static readonly JsonSerializerOptions json=JsonSerializerOptions.Web;
     static readonly Regex versionPattern=new(@"^(\d+)\.(\d+)\.(\d+)(?:-(preview|experimental)\.(\d+))?\z");
@@ -36,7 +36,7 @@ internal static class Updates
         int Part(int i)=>int.Parse(g[i].Value);
         return new(Part(1),Part(2),Part(3),g[5].Success ? Part(5) : int.MaxValue);
     }
-    static bool Visible(string version,string channel) =>
+    internal static bool Visible(string version,string channel) =>
         version.Contains("-experimental.") ? channel=="Experimental" :
         version.Contains("-preview.") ? channel!="Stable" : true;
 
@@ -92,7 +92,7 @@ internal static class Updates
         return await Task.Run(()=>Plan(root,bytes,build),token);
     }
 
-    static bool Matches(string path,PayloadFile file) {
+    internal static bool Matches(string path,PayloadFile file) {
         if(!File.Exists(path) || new FileInfo(path).Length!=file.Size) return false;
         using var stream=File.OpenRead(path);
         return Convert.ToHexString(SHA256.HashData(stream))==file.Hash;
@@ -107,7 +107,8 @@ internal static class Updates
         if(Directory.EnumerateFiles(Path.Combine(dir,"Game"),"*",SearchOption.AllDirectories).Count()!=files.Length-2)
             throw new InvalidDataException("Unexpected files in staged game.");
     }
-    internal static async Task Stage(string root,string work,UpdatePlan plan,IProgress<string> status,CancellationToken token) {
+    internal static async Task Stage(string root,string work,UpdatePlan plan,IProgress<string> status,CancellationToken token,
+                                     string? localSource=null) {
         var dir=Path.Combine(work,"payload");
         Directory.CreateDirectory(dir);
         long total=0;
@@ -123,9 +124,8 @@ internal static class Updates
                 continue;
             }
             string archive=Path.Combine(work,p.Name);
-            using var response=await client.GetAsync(Url(plan.Build.Version,p.Name),HttpCompletionOption.ResponseHeadersRead,token);
-            response.EnsureSuccessStatusCode();
-            using(var source=await response.Content.ReadAsStreamAsync(token))
+            using(Stream source=localSource==null ? await client.GetStreamAsync(Url(plan.Build.Version,p.Name),token)
+                                                  : File.OpenRead(Path.Combine(localSource,p.Name)))
             using(var output=File.Create(archive)) {
                 var block=new byte[131072];
                 int n;
@@ -140,6 +140,7 @@ internal static class Updates
             using(var zip=ZipFile.OpenRead(archive)) {
                 if(zip.Entries.Count!=p.Files.Length) throw new InvalidDataException("Unexpected package contents.");
                 foreach(var f in p.Files) {
+                    token.ThrowIfCancellationRequested();
                     var entry=zip.GetEntry(f.Path);
                     if(entry==null || entry.Length!=f.Size) throw new InvalidDataException("Missing update file.");
                     var dest=PathIn(dir,f.Path);
@@ -154,46 +155,4 @@ internal static class Updates
         Validate(dir,plan.Build);
     }
 
-    internal static void Swap(string root,string payload,string backup) {
-        var release=Verify(File.ReadAllBytes(Path.Combine(payload,Manifest)));
-        Validate(payload,release);
-        if(Directory.Exists(backup)) throw new IOException("Backup already exists.");
-        Directory.CreateDirectory(backup);
-        var undo=new Stack<Action>();
-        void Move(string from,string to,string name) {
-            var src=Path.Combine(from,name);
-            var dst=Path.Combine(to,name);
-            if(name=="Game") Directory.Move(src,dst); else File.Move(src,dst);
-        }
-        try {
-            foreach(var name in Managed) {
-                if(!File.Exists(Path.Combine(root,name)) && !Directory.Exists(Path.Combine(root,name))) continue;
-                Move(root,backup,name);
-                undo.Push(()=>Move(backup,root,name));
-            }
-            foreach(var name in Managed) {
-                Move(payload,root,name);
-                undo.Push(()=>Move(root,payload,name));
-            }
-        } catch {
-            while(undo.TryPop(out var restore)) restore();
-            throw;
-        }
-    }
-    internal static void Apply(int pid,bool play) {
-        var work=new DirectoryInfo(AppContext.BaseDirectory);
-        if(!Regex.IsMatch(work.Name,@"^\.ct-update-[0-9a-f]{32}$")) throw new InvalidOperationException("Invalid installer directory.");
-        var root=work.Parent!.FullName;
-        try {
-            using var old=Process.GetProcessById(pid);
-            if(!old.WaitForExit(30000)) throw new IOException("Close the launcher and retry.");
-        } catch(ArgumentException) { }
-        using(var gate=File.Open(Path.Combine(root,".ct-install.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None)) {
-            if(Process.GetProcessesByName("darkchronicle-raster").Length>0) throw new IOException("Close the game and retry.");
-            var backup=Path.Combine(root,".ct-previous-"+Guid.NewGuid().ToString("N"));
-            Swap(root,Path.Combine(work.FullName,"payload"),backup);
-        }
-        Process.Start(new ProcessStartInfo(Path.Combine(root,LauncherExe)){WorkingDirectory=root,
-            Arguments=play ? "--updated-play" : "",UseShellExecute=false});
-    }
 }

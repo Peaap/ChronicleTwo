@@ -1,28 +1,36 @@
 #requires -Version 7.3
 [CmdletBinding()]
-param([switch]$Publish, [string]$CoordinatorPack)
+param([switch]$Publish, [string]$CoordinatorPack, [string]$StageName, [switch]$Candidate)
 $ErrorActionPreference="Stop"
 Set-StrictMode -Version Latest
 $repo='Peaap/ChronicleTwo-Releases'
-$release=(Get-Content "$PSScriptRoot/Launcher/releases.json" -Raw | ConvertFrom-Json)[0]
+$release=(Get-Content "$PSScriptRoot/Updater/releases.json" -Raw | ConvertFrom-Json)[0]
 $version=$release.version
 if($version -notmatch '^\d+\.\d+\.\d+(-(preview|experimental)\.\d+)?$'){throw 'Unexpected version'}
 Push-Location (Resolve-Path "$PSScriptRoot/../..")
 try {
 $b=(Resolve-Path ../windows-native-build).Path
 $tmp=Join-Path $b ("launcher-check/release-"+[Guid]::NewGuid().ToString('N'))
+if ($StageName) {
+    if ($StageName -notmatch '^[a-zA-Z0-9-]+-stage$') {throw 'Invalid stage'}
+    $b=(Resolve-Path "$b/$StageName").Path
+}
 $out="$tmp/Chronicle Two"
 $game="$out/Game"
 $zip=Join-Path (Resolve-Path ..).Path "Chronicle-Two-Windows-$version-Playtest.zip"
 $dist="$tmp/release"
+if ($Candidate) {
+    if ($Publish) {throw 'Local candidates cannot publish'}
+    $zip=Join-Path $tmp ([IO.Path]::GetFileName($zip))
+}
 New-Item -ItemType Directory -Path $dist -Force | Out-Null
 Write-Host "Packaging in $tmp"
 $keyName="ChronicleTwo.Playtest.Release.v1"
 $key=[Security.Cryptography.CngKey]::Open($keyName)
 $signer=[Security.Cryptography.ECDsaCng]::new($key)
 $public=[Convert]::ToBase64String($signer.ExportSubjectPublicKeyInfo())
-if(!(Select-String -Path tools/windows/Launcher/Updates.cs -SimpleMatch $public -Quiet)){throw 'Signing key does not match the launcher'}
-dotnet publish tools/windows/Launcher/DarkChronicle.Launcher.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:Version=$version -p:IncludeSourceRevisionInInformationalVersion=false -p:DebugType=None --nologo --artifacts-path "$tmp/obj" -o "$tmp/published"
+if(!(Select-String -Path tools/windows/Updater/Updates.cs -SimpleMatch $public -Quiet)){throw 'Signing key does not match the launcher'}
+dotnet publish tools/windows/Updater/Updater.csproj -c Release -p:Version=$version -p:IncludeSourceRevisionInInformationalVersion=false -p:DebugType=None --nologo --artifacts-path "$tmp/obj" -o "$tmp/published"
 if($LASTEXITCODE){throw 'Cannot publish launcher'}
 $lock=[IO.File]::Open("$b/.kazarov-build.lock",'OpenOrCreate','ReadWrite','None')
 try {
@@ -30,15 +38,19 @@ if(Test-Path $zip){throw "Destination already exists"}
 $licenses="$game/Notices"
 New-Item -ItemType Directory -Path $licenses -Force | Out-Null
 Copy-Item "$tmp/published/DarkChronicle.Launcher.exe" $out
-Copy-Item "$tmp/published/Fonts/*.txt" $licenses
+@{version=$version;schema=1}|ConvertTo-Json|Set-Content "$game/unified.json" -Encoding utf8NoBOM
 Copy-Item tools/kazarov/data_version.json $game
 Copy-Item tools/kazarov/LICENSE "$licenses/Kazarov.txt"
 Copy-Item ../ct-build-deps/sdl/SDL3-3.4.22/LICENSE.txt "$licenses/SDL3.txt"
 Copy-Item ../ct-build-deps/ffmpeg-source/ffmpeg-9.0.2/COPYING.LGPLv2.1 "$licenses/FFmpeg-LGPL.txt"
 Copy-Item ../ct-build-deps/ffmpeg-source/ffmpeg-9.0.2/LICENSE.md "$licenses/FFmpeg.md"
-Copy-Item "$HOME/.nuget/packages/microsoft.netcore.app.runtime.win-x64/10.0.14/THIRD-PARTY-NOTICES.TXT" $licenses
-Copy-Item "$HOME/.nuget/packages/microsoft.netcore.app.runtime.win-x64/10.0.14/LICENSE.TXT" "$licenses/DotNet.txt"
-Copy-Item "$HOME/.nuget/packages/microsoft.windowsdesktop.app.runtime.win-x64/10.0.14/LICENSE" "$licenses/WindowsDesktop.txt"
+$assets=Get-ChildItem "$tmp/obj" -Recurse -Filter project.assets.json | Select-Object -First 1
+$runtimeInfo=(Get-Content $assets.FullName -Raw | ConvertFrom-Json -AsHashtable).project.frameworks.Values.downloadDependencies |
+    Where-Object {$_.name -eq 'Microsoft.NETCore.App.Runtime.win-x64'} | Select-Object -First 1
+if (!$runtimeInfo -or $runtimeInfo.version -notmatch '^\[(\d+\.\d+\.\d+),') {throw 'Missing .NET runtime notices'}
+$runtime="microsoft.netcore.app.runtime.win-x64/$($Matches[1])"
+Copy-Item "$HOME/.nuget/packages/$runtime/THIRD-PARTY-NOTICES.TXT" $licenses
+Copy-Item "$HOME/.nuget/packages/$runtime/LICENSE.TXT" "$licenses/DotNet.txt"
 $z=[IO.Compression.ZipFile]::OpenRead("$b/assets/data.zip")
 try {if(!$z.Entries.Count -or @($z.Entries | Where-Object {$_.FullName -notmatch '^gameplay/.+\.json$' -or $_.FullName.Contains('..')}).Count){throw 'unexpected gameplay seed'}}finally{$z.Dispose()}
 $keys=(Get-Content "$b/staged.json" -Raw|ConvertFrom-Json -AsHashtable).Keys
@@ -79,13 +91,15 @@ Windows playtest
 Getting started
 1. Extract the whole ZIP to a folder such as Documents\Chronicle Two.
 2. Open DarkChronicle.Launcher.exe. Keep the Game folder alongside it.
-3. Select Set up and choose your own European PAL Dark Chronicle ISO
+3. Choose Import PAL disc image and select your European Dark Chronicle ISO
    (SCES-51190). Wait for the import to finish. A US Dark Cloud 2 ISO
    is not supported. If matching data is already installed, skip this step.
-4. Select Play. Choose Title screen on the Saves tab to start fresh.
+4. Select Continue on Home for your saves or New Game to start fresh.
 
 Updates
-Open Updates in the launcher and choose the Playtest channel.
+Open Information on Home, then Updates. Manage changes the channel
+or prepares a previous version. Download first, then confirm Install.
+If an update is interrupted, reopen DarkChronicle.Launcher.exe.
 You can also extract the new ZIP into a fresh folder.
 Back up saves before switching versions. Updates replace the Game folder.
 Keep custom texture packs in the datapacks folder, outside Game.
@@ -95,13 +109,15 @@ Release page: https://github.com/Peaap/ChronicleTwo-Releases/releases
 Use Windows x64 with a Vulkan 1.4 graphics driver. No build tools or
 separate .NET installation are needed. This preview is unsigned.
 Native 60 Hz is on by default with interpolation off. Gameplay defaults
-to Enhanced. Try Original on the Gameplay tab for the earlier balance.
+to Enhanced. Choose Original in Gameplay for the earlier balance.
 
 Your files
 Paste %LOCALAPPDATA%\chronicletwo into File Explorer.
 Game data and datapacks are shared with other Chronicle Two installations.
-Saves are under playtest\saves\saves. Use Back up saves before updates.
-Settings and logs live under playtest. A failed import writes launcher-setup.log.
+Saves are under playtest\saves\saves. Choose Profile to back up saves.
+Optional music: open Profile > Title music, download and extract the Title
+folder from MEGA, then choose Import local folder. Reopen Home for playback.
+Keep the whole playtest folder, including imports and game-data.json.
 Keep the original ZIP for sharing. Never send your ISO or extracted data.
 
 EXTRA_INSTRUCTIONS
@@ -159,7 +175,7 @@ $notes=@(
     ""
     "**New installation** — Download the [full playtest ZIP](https://github.com/$repo/releases/download/v$version/$([IO.Path]::GetFileName($zip))). Extract it and run DarkChronicle.Launcher.exe. Supply your own European PAL Dark Chronicle ISO (SCES-51190)."
     ""
-    "**Existing installation** — Back up saves, close the game, and select Updates in the launcher. Choose the Playtest channel and install the update."
+    "**Existing installation** — Back up saves and use Updates in the old launcher or Information and Updates on Home. Choose the Playtest channel."
     ""
     "The smaller archives and release.json are for automatic updates. GitHub's source downloads contain no game."
     ""

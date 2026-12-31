@@ -1,5 +1,24 @@
 [
   {
+    "version": "0.2.5-preview.5",
+    "highlights": [
+      "Launch straight into Home with your existing profile.",
+      "Manage updates and restore a previous build from Information.",
+      "Import your PAL disc with progress and retry in the game window."
+    ],
+    "sections": {
+      "Home": [
+        "Your current shortcut now opens the title screen. Continue, Profile and Mods use the same saves, settings and pack order.",
+        "New installations can import a PAL disc or select existing data.",
+        "Profile now offers optional title music. Download the tracks from MEGA and import the extracted Title folder."
+      ],
+      "Updates": [
+        "Open Information, then Updates. Download while playing and confirm the restart when you are ready.",
+        "Use Manage to change channels or prepare a previous installation. Back up your saves before playing an older build."
+      ]
+    }
+  },
+  {
     "version": "0.2.5-preview.4",
     "highlights": [
       "Rebind gameplay actions separately from menus.",

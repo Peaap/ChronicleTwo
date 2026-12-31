@@ -39,6 +39,7 @@
 #include "menudraw.hpp"
 #include "platform/session_events.hpp"
 #include <SDL3/SDL_events.h>
+#include <map>
 #include "mainloop3.hpp"
 #include "mapselect.hpp"
 #include "mapviewlp.hpp"
@@ -1405,6 +1406,8 @@ ClsMes PauseMes;
 #include "object/world/world_session.hpp"
 #include "input/travel_heading.hpp"
 #include "platform/gameplay_events.hpp"
+#include "present.hpp"
+#include "sound.hpp"
 #include "platform/discord_presence.hpp"
 #include "platform/legacy_encoding.hpp"
 #include "savedata.hpp"
@@ -1659,6 +1662,7 @@ struct ColdBaseline {
     using Clock = std::chrono::steady_clock;
     Clock::time_point start = Clock::now();
     Clock::time_point previous{};
+    PresentStats initial{};
     std::vector<long long> frames;
     bool done = false;
 
@@ -1671,6 +1675,7 @@ struct ColdBaseline {
             return;
         }
         const auto now = Clock::now();
+        if (previous == Clock::time_point{}) initial = PresentGetStats();
         if (previous != Clock::time_point{})
             frames.push_back(std::chrono::duration_cast<std::chrono::microseconds>(now - previous).count());
         previous = now;
@@ -1704,6 +1709,14 @@ struct ColdBaseline {
                      static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(now - start).count()),
                      (frames[14] + frames[15]) / 2, frames[28]);
         dc2::memory::LogSceneMemory(1, loop, InitArg.map_no, InitArg.floor_no, "cold");
+        const auto stats = PresentGetStats();
+        const auto &actors = dc2::world::Session().actors.previous;
+        const auto live = std::count_if(actors.begin(),actors.end(),[](auto id){return bool(id);});
+        std::fprintf(stderr,"campaign-state actors=%d listeners=%u title_audio=%d ticks=%llu presents=%llu "
+                     "display=%llu native=%d interpolation=%d\n",int(live),dc2::events::Subscription::ListenerCount(),
+                     int(SoundHomeActive()),stats.ticks-initial.ticks,stats.presented-initial.presented,
+                     stats.display_frames-initial.display_frames,int(native60::Enabled()),int(PresentGetSettings().interpolation));
+        dc2::session::LogProcessMemory();
     }
 };
 } // namespace
@@ -1878,6 +1891,23 @@ dc2::session::Outcome MainLoop() {
     const bool close_on_return = home_replay && std::filesystem::is_regular_file(PathsSaveRoot() / "close-return.fixture");
     const bool close_on_play = cold && std::filesystem::is_regular_file(PathsSaveRoot() / "close.fixture");
     if (cold) dc2::memory::BeginSceneTracking();
+    // Observe lifecycle events only in the isolated campaign replay. Track
+    // generations as well as counts so a leaked actor cannot cancel a missing one.
+    std::map<int, std::uint64_t> observed_actors;
+    unsigned actor_errors=0, enters=0, exits=0;
+    auto observe_campaign = [&](const dc2::events::Event &event) noexcept {
+        using enum dc2::events::Kind;
+        if (event.kind==ActorSpawned) {
+            if (!observed_actors.emplace(event.slot,event.generation).second) ++actor_errors;
+        } else if (event.kind==ActorRetired) {
+            auto it=observed_actors.find(event.slot);
+            if (it==observed_actors.end() || it->second!=event.generation) ++actor_errors;
+            else observed_actors.erase(it);
+        } else if (event.kind==FloorEnter) ++enters;
+        else if (event.kind==FloorExit) ++exits;
+    };
+    std::optional<dc2::events::Subscription> probe;
+    if (cold) probe.emplace(observe_campaign);
     int memory_rounds = 8;
     if (dc2::memory::cycle_test) {
         dc2::memory::BeginSceneTracking();
@@ -2318,6 +2348,9 @@ dc2::session::Outcome MainLoop() {
             UpdatePresence(PortLoopNo);
             if (cold && !baseline.done) {
                 baseline.Step(PortLoopNo);
+                if (baseline.done)
+                    std::fprintf(stderr,"campaign-events actors=%zu errors=%u enters=%u exits=%u\n",
+                                 observed_actors.size(),actor_errors,enters,exits);
                 if (baseline.done && scripted_exit && PortLoopNo == LOOP_DUNGEON) {
                     scripted_exit = false;
                     GetMainScene()->exit_flag = true;
@@ -2491,6 +2524,11 @@ dc2::session::Outcome MainLoop() {
             sndStopVoice(1);
             dc2::world::Session().actors.Sync(nullptr);
             PortAutosaveResetArrival();
+            if (home_replay) {
+                std::fprintf(stderr,"campaign-retired actors=%zu errors=%u enters=%u exits=%u\n",
+                             observed_actors.size(),actor_errors,enters,exits);
+                enters=exits=0;
+            }
             const auto config = GetSaveData()->config;
             InitSaveData();
             GetSaveData()->config = config;

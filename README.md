@@ -6,7 +6,7 @@ Start with the [Windows build and playtest guide](tools/pc-build/README.md). Run
 
 ## Discord Rich Presence
 
-In the Windows launcher, open **Gameplay → Discord → Rich Presence** and select **On** before starting the game. This optional feature shares activity, current map or dungeon and floor, character and elapsed session time with the local Discord desktop client. Visibility follows your Discord activity settings. It defaults to Off. Restart the game after changing it. No bot token or separate account setup is required.
+Open **Home → Profile → Discord Rich Presence** and switch it on. Restart to share activity, current map or dungeon and floor, character and elapsed session time with the local Discord desktop client. Visibility follows your Discord activity settings. Sharing defaults to Off. Switching it off stops the worker immediately. No bot token or separate account setup is required.
 
 ## Credits and special thanks
 

@@ -10,6 +10,7 @@
 
 #include "platform/config.hpp"
 #include "platform/config_io.hpp"
+#include "platform/display.hpp"
 #include "platform/paths.hpp"
 #include "platform/ray_gi_areas.hpp"
 #include "platform/settings.hpp"
@@ -77,6 +78,26 @@ TEST_F(PlatformConfig, TrailingSaveSeparatorKeepsConfigInParentDirectory) {
     ASSERT_FALSE(ConfigLoad());
     EXPECT_TRUE(fs::exists(Path()));
     EXPECT_FALSE(fs::exists(PathsSaveRoot() / "config.json"));
+}
+
+TEST_F(PlatformConfig, RejectedDisplayModeRestoresSavedGeometryButKeepsOtherEdits) {
+    ConfigLoad();
+    const auto before = ConfigGet();
+    DisplayUseWindow({.set_mode = [](const WindowConfig &requested) {
+        const WindowMode kept{false, 1280, 720};
+        return WindowModeResult{kept, {requested.fullscreen, requested.width, requested.height}, kept, {}};
+    }});
+    auto next = before;
+    next.window_width = 1600;
+    next.window_height = 900;
+    next.master_volume = .5f;
+    EXPECT_TRUE(DisplayApply([&] { return ConfigChange(next); }));
+    EXPECT_EQ(DisplayGetWarning(), DisplayWarning::Kept);
+    DisplayUseWindow({});
+    ASSERT_TRUE(ConfigLoad());
+    EXPECT_EQ(ConfigGet().window_width, before.window_width);
+    EXPECT_EQ(ConfigGet().window_height, before.window_height);
+    EXPECT_EQ(ConfigGet().master_volume, .5f);
 }
 
 TEST_F(PlatformConfig, RayGiAutoQualityIsOptInAndPersists) {

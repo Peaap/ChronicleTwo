@@ -36,6 +36,19 @@ bool WriteObject(const fs::path &path, const Json &document) {
     return FilesWrite(path, text.data(), text.size(), true) == FilesResult::kWritten;
 }
 
+bool DiscordEnabled() {
+    const auto doc = ReadObject(Root() / "launcher.json");
+    return doc && doc->contains("discord_enabled") && doc->at("discord_enabled") == true;
+}
+
+bool SetDiscordEnabled(bool enabled) {
+    const auto path = Root() / "launcher.json";
+    auto doc = ReadObject(path);
+    if (!doc) return false;
+    (*doc)["discord_enabled"] = enabled;
+    return WriteObject(path, *doc);
+}
+
 int Language() {
     const auto doc = ReadObject(Root() / "launcher.json");
     if (doc && doc->contains("language")) {

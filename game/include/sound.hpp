@@ -560,3 +560,4 @@ extern CSound CSnd;
 
 // Fade the title cave sequence independently of user-supplied Home music.
 void SoundSetHomeCaveGain(float gain);
+bool SoundHomeActive();

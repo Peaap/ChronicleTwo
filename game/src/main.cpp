@@ -41,6 +41,8 @@
 #include "platform/session_events.hpp"
 #include "platform/clock.hpp"
 #include "platform/config.hpp"
+#include "platform/native_setup.hpp"
+#include "platform/native_updates.hpp"
 #include "platform/display.hpp"
 #include "platform/firstrun.hpp"
 #include "platform/frame_timing.hpp"
@@ -464,6 +466,7 @@ void RelaunchIfRequested() {
 
 // Host pumping may run inside presentation or a loading fiber. Only signal here.
 void PumpHost() {
+    dc2::updates::Pump();
     if (dungeon_lab::tape::finished) {
         if (dungeon_lab::tape::failed) std::exit(2);
         // A crash can lose up to 59 unflushed samples. For diagnostics only,
@@ -550,6 +553,7 @@ void LogSessionHeader() {
 
 int Run(int argc, const char **argv) {
     GameSetIdentity();
+    if (!dc2::updates::Configure(argc,argv)) return EXIT_FAILURE;
     argc = PathsConsumeArgs(argc, argv);
     g_options = ParseOptions(argc, argv);
     const Options &options = g_options;
@@ -614,23 +618,46 @@ int Run(int argc, const char **argv) {
     if (crash_test) {
         CrashTestArm(*crash_test, CrashTestWhen::Early);
     }
-    FirstRunRequireData(PathsDataRoot(), options.headless);
-    datapacks::BeginTextureReport(PathsSaveRoot());
-    InitCDFile();
-#ifndef CT_KEEP_WINDOW_ICON
-    if (!options.headless) {
-        GameSetDataIcon();
+    const char *native = std::getenv("DC2_NATIVE_HOME");
+    const bool unified = native && std::string_view(native) == "1";
+    const bool interactive = unified && !options.headless && options.input.empty() && !options.frames;
+    const auto requested = PathsDataRoot();
+    dc2::setup::Installation installation;
+    if (unified) {
+        installation = dc2::setup::Resolve(requested, dc2::profile::Root());
+        if (!installation && !interactive) {
+            CT_LOG_ERROR(Main, "{}\n{}", installation.error, FirstRunDataMessage(requested));
+            LogFlush();
+            return kExitNoData;
+        }
+    } else {
+        FirstRunRequireData(requested, options.headless);
     }
+    auto mountData = [&] {
+        datapacks::BeginTextureReport(PathsSaveRoot());
+        if (unified) dc2::setup::Index(std::move(installation));
+        else InitCDFile();
+#ifndef CT_KEEP_WINDOW_ICON
+        if (!options.headless) GameSetDataIcon();
 #endif
+    };
+    const bool needsSetup = unified && !installation;
+    if (!needsSetup) mountData();
     const HostSettings &settings = SettingsGet();
     const bool          offscreen = options.offscreen || (options.headless && !gfx::HeadlessSurfaceAvailable());
 
     DisplaySetOverrides(options.window_width, options.window_height, options.headless);
     WindowConfig window = DisplayWindowConfig(settings);
     window.vulkan = !offscreen;
+    if (interactive) dc2::setup::WatchGraphicsStartup(true);
     WindowInit(window);
     host_window_initialized = true;
     std::atexit(ShutdownWindow);
+    if (needsSetup) {
+        installation = dc2::setup::Run(WindowHandle(), requested, dc2::profile::Root(), installation.error);
+        if (!installation) return kExitNoData;
+        mountData();
+    }
     if (!options.headless) {
         CrashShowLastReportNotice();
     }
@@ -681,6 +708,7 @@ int Run(int argc, const char **argv) {
         gfx::SetFrameTimingEnabled(std::string_view(timing) == "1");
     }
     gfx::RendererInit(WindowHandle(), renderer);
+    if (interactive) dc2::setup::WatchGraphicsStartup(false);
     applied_raster = renderer.raster;
     applied_anisotropy = ConfigGet().anisotropy;
     gfx::SetAnisotropy(applied_anisotropy);
@@ -721,7 +749,7 @@ int Run(int argc, const char **argv) {
     if (!options.headless && options.input.empty() && !options.frames)
         discord_presence::Start(dc2::profile::Root());
     auto &session = dc2::session::active;
-    if (const char *home = std::getenv("DC2_NATIVE_HOME"); home && std::string_view(home) == "1")
+    if (unified)
         session.home = (!options.headless && options.input.empty() && !GameHasJump()) ||
                        (jump && std::string_view(jump) == "title" && !options.input.empty() &&
                         std::filesystem::is_regular_file(PathsSaveRoot() / "home.fixture"));
@@ -734,6 +762,7 @@ int Run(int argc, const char **argv) {
         session.Select({slot});
     // A graphics restart inherits the launcher language but must reopen at the title.
     _putenv_s("DC2_LAUNCH_SAVE", "");
+    if (interactive || (session.home && std::getenv("DC2_UPDATE_SOURCE"))) dc2::updates::Start();
     const auto result = MainLoop();
     using dc2::session::Outcome;
     const int status = result == Outcome::StartupFailed || result == Outcome::LoadFailed ? EXIT_FAILURE : kExitOk;
@@ -750,6 +779,7 @@ int Run(int argc, const char **argv) {
     ShutdownRenderer();
     ShutdownWindow();
     CT_LOG_FILE_INFO("main: exit {}", status);
+    dc2::updates::Finish(result == Outcome::Quit && status == kExitOk);
     LogShutdown();
     return status;
 }

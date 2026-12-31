@@ -9,6 +9,7 @@
 
 namespace audio { struct PendingTrack; }
 namespace dc2::session {
+void LogProcessMemory();
 inline constexpr float arrival_duration = 0.85f;
 enum class Outcome { ReturnHome, LoadFailed, Restart, Quit, StartupFailed };
 

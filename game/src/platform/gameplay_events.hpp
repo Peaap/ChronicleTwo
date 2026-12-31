@@ -83,6 +83,11 @@ class Subscription {
     void (*invoke)(void *, const Event &) noexcept;
 
 public:
+    static unsigned ListenerCount() noexcept {
+        unsigned count=0;
+        for (auto *it=head; it; it=it->next) ++count;
+        return count;
+    }
     template<class F>
     explicit Subscription(F &callback) noexcept
         : context(&callback), invoke([](void *p, const Event &event) noexcept {

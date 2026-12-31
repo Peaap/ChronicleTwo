@@ -1,14 +1,14 @@
 # Unified native application roadmap
 
-**Decision — Option B for windows-native.** Players open DarkChronicle.exe and use one SDL3 window for setup, the frontend and gameplay. C++ owns the application. Kazarov renders through Vulkan, and Yoga lays out the frontend. Gameplay runs in the same process. An installer can run separately after the game exits. The existing importer can remain a helper while setup moves into the client.
+**Decision — Option B for windows-native.** Players open DarkChronicle.Launcher.exe and use one SDL3 window for setup, the frontend and gameplay. C++ owns the application. Kazarov renders through Vulkan, and Yoga lays out the frontend. Gameplay runs in the same process. An installer can run separately after the game exits. Setup runs in the client and can start the importer as a separate process.
 
-**R1–R6 implemented on `unified-native`. R7 is next.** The [progress log](unified-native-progress.md) records the lifecycle audit, implementation and automated acceptance results. The release milestone remains launcher parity and a tested update from a previous playtest.
+**R1–R9 implemented on `unified-native`.** The [progress log](unified-native-progress.md#r9--release-verification) records test conditions, release boundaries and manual hardware checks. R10–R13 are optional.
 
 ## First playable milestone · Complete
 
 Controller and mouse replays each passed A (dungeon) → Home → B (town) → Home → A in one process using disposable saves. Both cancelled and retried Load Game, matched the recorded cold-start gameplay fields and preserved the save catalog. The final review also passed 50 focused tests, close during return and scripted exit to Home.
 
-Native Home is opt-in with `DC2_NATIVE_HOME=1` in the existing title loop. The WPF launcher and packaging remain in place. R6 covered New Game, Home Quit, an invalid slot and virtual controller replacement. Keep physical controller hotplug, live mouse, audio, on-screen checks, dungeon initialization failure injection and the R9 soak on the release checklist.
+The workstation starter and packaged client enter Home automatically. Set `DC2_NATIVE_HOME=1` when running the development game executable directly.
 
 ## Lifetime boundaries
 
@@ -45,18 +45,18 @@ The [R4 profile audit and acceptance checks](unified-native-r4.md) cover setting
 | R7 · Setup and parity | Boot a small frontend using bundled assets before requiring game data. Offer import, progress, error recovery and retry. Finish graphics, gameplay, controls, language, save selection, backups and release notes. | Clean install without data, cancelled import, invalid data, successful import and existing install all reach the expected screen. Verify rebinding, hotplug and display rollback |
 | R8 · Updates and migration | Move update status into application state. Preserve the in-game graphic, suppress it on active dungeon floors and allow floor selection. Apply after confirmed clean exit through a separate helper. Add a bridge release for old installers. | Update an old playtest to the native package, relaunch and verify saves, settings and packs. Interrupt installation and verify rollback. Offline launch still works |
 
-Use [launcher navigation](../../tools/windows/Launcher/Launcher.xaml.cs), [pages](../../tools/windows/Launcher/Pages.cs), [profile](../../tools/windows/Launcher/Profile.cs), [pack audit](../../tools/windows/Launcher/PackAudit.cs) and [launcher checks](../../tools/windows/Launcher/Checks.cs) as the parity checklist.
+Check [native Home](../../game/src/desktop_ui.cpp), [profiles](unified-native-r4.md), [pack management](unified-native-r5.md) and the [navigation replay](../../tools/pc-build/test_r6_home.py) when changing the frontend.
 
-[FirstRunRequireData](../../game/src/platform/firstrun.cpp) currently runs before normal window and renderer startup. Split data probing from the interactive setup flow. Keep the headless missing-data exit deterministic. A Vulkan startup failure needs a basic Windows error and reset option that works without a renderer.
+Unified startup [checks the data mount](../../game/src/platform/native_setup.cpp) and opens [setup](../../game/src/platform/setup_window.cpp) on the SDL window before Vulkan starts if needed. Headless missing-data runs exit with code 3. The legacy entry path still uses [FirstRunRequireData](../../game/src/platform/firstrun.cpp). The Windows graphics error dialog can reset the display for the next launch.
 
-The [existing updater](../../tools/windows/Launcher/Updates.cs) requires DarkChronicle.Launcher.exe and Game/darkchronicle-raster.exe. Ship an intermediate package the old updater accepts before changing the layout. Test shortcuts, process detection, managed file lists, rollback and relaunch against [playtest packaging](../../tools/windows/package-playtest.ps1). Preserve a migration path for users who skip the bridge release.
+The [updater](../../tools/windows/Updater/Updates.cs) requires DarkChronicle.Launcher.exe and Game/darkchronicle-raster.exe. Keep both paths and the original signing key in future packages for players who skip the bridge. See [test instructions](../../tools/windows/PLAYTEST-RELEASES.md).
 
 ## R9 · Release gate and WPF retirement
 
-Keep WPF available as a fallback during testing. Remove it from new packages once parity, migration and recovery pass. Keep the legacy upgrade path separately available.
+WPF is retired. Keep the existing executable names, pinned signature checks and test-only legacy swap so an older playtest can still migrate. Repeat these gates for new candidates.
 
 - Run the [native suites and replays](backend-replay.md) in isolated profiles. Test identical saves against the same build launched cold. Compare gameplay events, timing and destination, including scripted transitions.
-- Proposed soak target — 25 alternating campaign loads in one process after warm-up. No stale actors, duplicate listeners, stray audio, unexpected save writes or steadily growing live allocations. Report startup, return time, CPU and GPU memory, frame-time median and p95 against R1.
+- Minimum soak target — 25 alternating campaign loads in one process after warm-up. No stale actors, duplicate listeners, stray audio, unexpected save writes or steadily growing live allocations. Report startup, return time, CPU and GPU memory, frame-time median and p95 against R1.
 - Verify normal on-screen rendering and controller reconnects separately. Check no extra presentation or idle frontend simulation during gameplay. Confirm the Windows-native default of 60 Hz with interpolation off.
 - Test safe startup after a bad pack, invalid display setting and interrupted update. Back up disposable fixtures and verify unrelated save files byte-for-byte. Never run destructive recovery tests against a live profile.
 
