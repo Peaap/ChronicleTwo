@@ -2,6 +2,10 @@
 
 For Dungeon Lab, replay controls, mounted files, event tracing and timing reports, see the [Developer Mode guide](../../docs/port/developer-mode.md).
 
+## GeoraMod Wasm
+
+Windows builds include [WebAssembly support](../../docs/port/wasm-evaluation.md). Each plugin needs explicit approval. For older offline dependency bundles, provision `sources/ct_wamr` from the SHA-256-pinned [source archive](../../game/wasm/CMakeLists.txt) in both the Windows and WSL2 dependency roots. Use `--no-wamr` with `build_ct_wsl.py` or `-DCT_GEORAMOD_WASM=OFF` with CMake for an interpreter-free build. Use `DC2_DISABLE_WASM=1` to bypass only Wasm for a session.
+
 ## Optional Discord Rich Presence
 
 Before building, provision Discord Social SDK 1.11.25943 from your Discord developer download.

@@ -50,11 +50,19 @@ def stage():
             'assets fonts glyphs notifications scripts ui -type f -printf "%C@ %s %p\\0"')
     entries = subprocess.check_output(wsl + ['bash','-c',scan]).decode().split('\0')
     current = {}
+    # The shared Ninja tree also contains test binaries from isolated runs.
+    # A game-only build must neither publish nor prune a separate test build.
+    stage_tests = validation or "darkchronicle_tests" in sys.argv or "all" in sys.argv
+    test_exe = "darkchronicle_tests.exe"
+    if not stage_tests and test_exe in old:
+        current[test_exe] = old[test_exe]
     pending = {}
     for entry in entries:
         if not entry:
             continue
         stamp, size, name = entry.split(' ', 2)
+        if name == test_exe and not stage_tests:
+            continue
         if name == "dc2data_bridge_test.exe" and not validation:
             continue
         path = out / name
@@ -192,8 +200,8 @@ if __name__ == "__main__":
         del sys.argv[index:index + 2]
     if validation and stage_dir.name != "validation-stage":
         sys.exit("Validation requires its own stage")
-    if "--wamr" in sys.argv and stage_dir.name != "R13-stage":
-        sys.exit("--wamr requires --stage-name R13-stage")
+    if "--wamr" in sys.argv and "--no-wamr" in sys.argv:
+        sys.exit("Choose one Wasm configuration")
     with (out / ".kazarov-build.lock").open("a+b") as lock:
         lock.seek(0)
         msvcrt.locking(lock.fileno(),msvcrt.LK_NBLCK,1)

@@ -365,3 +365,9 @@ The [GeoraMod SDK v1 guide](native-plugins.md) covers the audit, installation an
 - All 38 event kinds passed synthetic dispatch. Five counter trials measured 104.42 ns per Wasm event and 31.83 ns per DLL event at the median. Three Dungeon Lab runs measured 18.1 µs and 2.0 µs respectively across 16 callbacks per run.
 - The 300-tick Home replay exported timings for both runtimes. Faults, approval pins, safe mode, settings, state reload, malformed state preservation and deferred grant tests passed.
 - Both isolated builds passed 84 checks across eight suites using five archived save copies and two test mods. The default build refused the Wasm entry and continued dispatching native events. The WSL2 cache was returned to its default configuration.
+
+## R13 follow-up · Regular Windows development build
+
+The [internal review and load tests](wasm-evaluation.md#regular-build-review-and-verification) support enabling the interpreter for explicitly approved modules. The development build now includes Wasm. Use `DC2_DISABLE_WASM=1` for a session without Wasm or `DC2_DISABLE_MODS=1` for full safe mode.
+
+Seven seeds exercised 112 generated profiles. Tests covered shared tick budgets, state-write retries, preservation of an external edit, and a Dungeon Lab run with 32 observers. All 85 focused tests passed in the regular configuration. Executable plugins remain opt-in. No campaign save changes or automatic mod installs are required.

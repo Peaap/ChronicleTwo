@@ -1,6 +1,8 @@
 #include "platform/gameplay_events.hpp"
 #include "platform/native_plugins.hpp"
 #include <optional>
+#include <algorithm>
+#include <random>
 #include <thread>
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
@@ -659,9 +661,11 @@ TEST_F(NativeGame, GeoraModEvaluation) {
     }
     p::Enter(true);
     static_assert(int(Kind::ActorRetired) + 1 == 38);
-    for (int n=0; n<1000; ++n)
+    for (int n=0; n<1000; ++n) {
+        p::BeginTick();
         for (int k=0; k<=int(Kind::ActorRetired); ++k)
             p::Observe({.kind=Kind(k), .generation=UINT64_C(0x1234567812345678)});
+    }
     p::Leave();
     EXPECT_TRUE(rows.front().loaded) << rows.front().detail;
     EXPECT_EQ(rows.front().events, 38002u);
@@ -669,6 +673,111 @@ TEST_F(NativeGame, GeoraModEvaluation) {
         std::printf("R13 %s %s active=%d count=%llu ns=%llu peak=%llu\n",
             row.id.c_str(),row.detail.c_str(),int(row.loaded),(unsigned long long)row.events,
             (unsigned long long)row.total_ns,(unsigned long long)row.peak_ns);
+}
+
+// Drive only the test harness's approved heatmap observers. Compare every
+// persisted word against the copied events after each mode, including reloads.
+TEST_F(NativeGame, WasmCampaign) {
+    const char *path = std::getenv("DC2_WASM_CAMPAIGN");
+    if (!path) GTEST_SKIP();
+    namespace p = dc2::plugins;
+    using namespace dc2::events;
+    using Clock = std::chrono::steady_clock;
+    const std::filesystem::path root(path);
+    auto read = [&](const char *name) { return nlohmann::json::parse(std::ifstream(root / name)); };
+    const auto spec = read("workload.json");
+    const unsigned modes = spec.at("modes"), width = spec.at("width"), limit = spec.at("limit");
+    std::mt19937 rng(spec.at("seed").get<unsigned>());
+    ASSERT_TRUE(modes && modes <= 100 && width && width <= 64 && limit <= 1);
+    const auto count = spec.at("count").get<unsigned>();
+    ASSERT_TRUE(count && count <= 32);
+    auto expected = read("georamod-wasm-state.json");
+    std::vector<int64_t> times;
+    unsigned events = 0;
+    struct Cleanup { ~Cleanup() { p::Shutdown(); } } cleanup;
+    for (unsigned mode = 0; mode < modes; ++mode) {
+        if (mode % 5 == 0) p::Start(root);
+        const auto &rows = p::Report();
+        ASSERT_EQ(rows.size(), count);
+        for (const auto &r : rows) {
+            ASSERT_TRUE(r.loaded && r.wasm) << r.id << " " << r.detail;
+            ASSERT_EQ(r.settings.size(), 3u);
+            const auto &prefs = spec.at("expected").at(r.id);
+            for (unsigned k = 0; k < 3; ++k) ASSERT_EQ(r.settings[k].value, prefs.at(k).get<int>());
+        }
+        p::Enter(mode % 2 == 0);
+        std::array<uint32_t, 8> delta{};
+        std::array<unsigned, 3> thresholds{};
+        for (unsigned tick = 0; tick < 60; ++tick) {
+            std::array<Event, 64> batch{};
+            unsigned size = 1 + rng() % width;
+            if (!tick) size = width;
+            for (unsigned i = 0; i < size; ++i) {
+                auto &e = batch[i];
+                e.kind = Kind(rng() % 38);
+                e.amount = rng() % 4096;
+                e.generation = (uint64_t(mode) << 32) | rng();
+                e.credited = rng() % 2;
+                e.level = int(rng() % 100);
+                e.stage = int(rng() % 8);
+                e.item = int(rng() % 512);
+                const unsigned kind = unsigned(e.kind) + 1;
+                ++delta[0];
+                delta[1] += uint32_t(e.generation);
+                delta[2] += kind + unsigned(e.amount);
+                delta[3] += e.stage;
+                delta[5] += e.credited;
+                delta[7] += e.level;
+                for (unsigned k=0; k<3; ++k) thresholds[k] += kind > k*10;
+            }
+            const auto start = Clock::now();
+            p::BeginTick();
+            for (unsigned i=0; i<size; ++i) p::Observe(batch[i]);
+            times.push_back(std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now()-start).count());
+            events += size;
+            ASSERT_FALSE(p::PendingRewards());
+        }
+        if (mode == 1 && count == 1) {
+            // Simulate a Windows reader that temporarily denies file replacement.
+            std::ifstream reader(root / "georamod-wasm-state.json", std::ios::binary);
+            ASSERT_TRUE(reader);
+            std::jthread release([file=std::move(reader)]() mutable {
+                std::this_thread::sleep_for(std::chrono::milliseconds(15));
+                file.close();
+            });
+            p::Leave();
+        } else p::Leave();
+        delta[4] = 1;
+        for (unsigned i=0; i<count; ++i) {
+            const auto &r = rows[i];
+            if (limit && i == 0) {
+                ASSERT_FALSE(r.loaded);
+                ASSERT_EQ(r.detail, "Wasm tick limit");
+                continue;
+            }
+            ASSERT_TRUE(r.loaded) << r.id << " " << r.detail;
+            auto change = delta;
+            change[2] *= r.settings[0].value;
+            change[5] *= r.settings[1].value;
+            change[6] = thresholds.at(r.settings[2].value);
+            auto &words = expected.at(r.id);
+            for (unsigned k=0; k<8; ++k) words[k] = words.at(k).get<uint32_t>() + change[k];
+        }
+        ASSERT_TRUE(read("georamod-wasm-state.json") == expected) << "mode " << mode;
+    }
+    if (count == 1 && !limit) {
+        p::Enter(true);
+        auto edited = expected;
+        edited["external"] = {1,2,3,4,5,6,7,8};
+        std::ofstream(root / "georamod-wasm-state.json") << edited;
+        p::Leave();
+        ASSERT_TRUE(read("georamod-wasm-state.json") == edited);
+    }
+    std::sort(times.begin(), times.end());
+    std::ofstream(root / "timing.json") << nlohmann::json{
+        {"ticks", times.size()}, {"events", events}, {"median_ns", times[times.size()/2]},
+        {"p95_ns", times[times.size()*95/100]}, {"p99_ns", times[times.size()*99/100]},
+        {"max_ns", times.back()}};
 }
 
 TEST_F(NativeGame, GameplayServicesBagEquipmentAndClaims) {

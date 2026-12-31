@@ -9,7 +9,7 @@ export CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_LINKER=x86_64-w64-mingw32-clang
 jobs=12
 configure=0
 rust_tests=0
-wamr=OFF
+wamr=ON
 fresh=()
 targets=()
 while (($#)); do
@@ -18,6 +18,7 @@ while (($#)); do
         --configure) configure=1; shift ;;
         --rust-tests) rust_tests=1; shift ;;
         --wamr) wamr=ON; shift ;;
+        --no-wamr) wamr=OFF; shift ;;
         --fresh) configure=1; fresh=(--fresh); shift ;;
         --target) targets+=("${2:?missing target}"); shift 2 ;;
         *) echo "Unknown option $1" >&2; exit 2 ;;
@@ -54,14 +55,14 @@ if [[ ! -e build/assets/data.zip && -f cache/gameplay-seed.zip ]]; then
     cp -p cache/gameplay-seed.zip build/assets/data.zip
 fi
 if [[ ! -f build/build.ninja || $configure == 1 ]] ||
-   ! grep -q "^CT_WAMR_EVALUATION:BOOL=$wamr$" build/CMakeCache.txt ||
+   ! grep -q "^CT_GEORAMOD_WASM:BOOL=$wamr$" build/CMakeCache.txt ||
    ! grep -q '^CMAKE_CXX_COMPILER_LAUNCHER:.*=/usr/bin/ccache$' build/CMakeCache.txt ||
    ! grep -q '^CT_TEST_TIMEOUT:.*=60$' build/CMakeCache.txt; then
     cp "$runtime" ct-build-deps/libunwind.dll
     sed "s|/opt/llvm|$PWD/llvm|g;s|/opt/deps|$CT_DEPS_ROOT|g" src/tools/ci/windows-toolchain.cmake > toolchain.cmake
     cmake "${fresh[@]}" -S src -B build -G Ninja -C src/tools/ci/dependencies.cmake \
         -DCMAKE_TOOLCHAIN_FILE="$PWD/toolchain.cmake" -DPLATFORM=PC -DCMAKE_BUILD_TYPE=Release \
-        -DCT_WAMR_EVALUATION:BOOL="$wamr" \
+        -DCT_GEORAMOD_WASM:BOOL="$wamr" \
         -DCMAKE_C_COMPILER_LAUNCHER:FILEPATH=/usr/bin/ccache -DCMAKE_CXX_COMPILER_LAUNCHER:FILEPATH=/usr/bin/ccache \
         -DCT_BUILD_TESTS=ON -DCT_TEST_TIMEOUT=60 -DCT_SYMBOLS=embedded -DCT_LUAU_PRECOMPILE=OFF \
         -DKZ_UNWIND_DLL="$CT_DEPS_ROOT/libunwind.dll" \

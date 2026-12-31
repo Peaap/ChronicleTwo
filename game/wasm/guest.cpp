@@ -1,11 +1,14 @@
 #include "platform/wasm_guest.hpp"
 #include <wasm_export.h>
+#include <algorithm>
 #include <array>
 #include <cstring>
 #include <span>
 #include <stdexcept>
 #include <string_view>
 #include <utility>
+
+extern "C" int ct_remaining_fuel(wasm_exec_env_t);
 
 namespace dc2::plugins {
 namespace {
@@ -101,14 +104,19 @@ struct Interpreter final : Guest {
         if (module) wasm_runtime_unload(module);
     }
 
-    uint32_t Call(wasm_function_inst_t fn) {
+    uint32_t Call(wasm_function_inst_t fn, unsigned &fuel) {
+        if (!fuel) throw std::runtime_error("Wasm tick limit");
         uint32_t value = 0;
-        wasm_runtime_set_instruction_count_limit(env, 10000);
+        const int limit = int(std::min(fuel, 10000u));
+        wasm_runtime_set_instruction_count_limit(env, limit);
         if (!wasm_runtime_call_wasm(env, fn, 0, &value)) {
             auto error = wasm_runtime_get_exception(instance);
             throw std::runtime_error(error && std::strstr(error, "instruction limit")
-                ? "Wasm instruction limit" : "Wasm trap");
+                ? (limit < 10000 ? "Wasm tick limit" : "Wasm instruction limit") : "Wasm trap");
         }
+        const int left = ct_remaining_fuel(env);
+        if (left < 0 || left >= limit) throw std::runtime_error("Wasm metering error");
+        fuel -= unsigned(limit - left);
         return value;
     }
 
@@ -135,17 +143,18 @@ struct Interpreter final : Guest {
         env = wasm_runtime_create_exec_env(instance, 16384);
         if (!env) throw std::runtime_error("Wasm stack allocation failed");
         dispatch = Lookup("ct_dispatch");
-        offset = Call(Lookup("ct_exchange"));
+        unsigned startup = 10000;
+        offset = Call(Lookup("ct_exchange"), startup);
         if (offset % 8 || offset > 65536 - sizeof(gm_exchange) ||
             !wasm_runtime_validate_app_addr(instance, offset, sizeof(gm_exchange)))
             throw std::runtime_error("Invalid Wasm exchange range");
     }
 
-    void Invoke(gm_exchange &box) override {
+    void Invoke(gm_exchange &box, unsigned &fuel) override {
         auto *ptr = wasm_runtime_addr_app_to_native(instance, offset);
         if (!ptr) throw std::runtime_error("Invalid Wasm memory");
         std::memcpy(ptr, &box, sizeof(box));
-        if (Call(dispatch) != 1) throw std::runtime_error("Wasm callback declined");
+        if (Call(dispatch, fuel) != 1) throw std::runtime_error("Wasm callback declined");
         gm_exchange output;
         std::memcpy(&output, ptr, sizeof(output));
         std::memcpy(box.state, output.state, sizeof(box.state));

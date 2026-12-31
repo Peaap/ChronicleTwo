@@ -35,6 +35,7 @@ constexpr size_t max_pending = 64;
 struct Entry {
     std::unique_ptr<Guest> guest;
     gm_exchange exchange{};
+    unsigned fuel = 10000; // initialization only, independent of gameplay
     HMODULE dll = nullptr;
     ct_plugin api{};
     ct_host host{};
@@ -68,6 +69,7 @@ struct Runtime {
     bool retiring = false;
     bool applying = false;
     bool measure = false;
+    unsigned guest_share = 0;
     ~Runtime() {
         Leave();
         while (!entries.empty()) entries.pop_back();
@@ -221,6 +223,13 @@ void ReadSettings(Status &row, const json &spec) {
 
 // One small document per profile. Guests never supply paths or JSON, and a
 // malformed or concurrently edited document must survive an attempted save.
+std::optional<json> ReadGuestState(const fs::path &path) {
+    const auto attrs = GetFileAttributesW(path.c_str());
+    if (attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_REPARSE_POINT))
+        return std::nullopt;
+    return profile::ReadObject(path);
+}
+
 void SaveGuestState() {
     auto &s = State();
     if (!s.state) return;
@@ -229,16 +238,27 @@ void SaveGuestState() {
         if (e->guest && !e->failed) next[s.rows[e->row].id] = e->exchange.state;
     }
     if (next == *s.state) return;
-    if (next.dump(4).size() >= 1024*1024 || profile::ReadObject(s.state_path) != s.state ||
-        !profile::WriteObject(s.state_path, next))
-        throw std::runtime_error("Cannot save Wasm state");
-    s.state = std::move(next);
+    if (next.dump(4).size() >= 1024*1024) throw std::runtime_error("Wasm state too large");
+    // A short-lived reader can prevent a Windows replace. Retry only at
+    // mode exit and compare again every time. Never roll back an editor.
+    for (DWORD delay : {0u, 2u, 8u, 24u, 50u}) {
+        if (delay) Sleep(delay);
+        auto current = ReadGuestState(s.state_path);
+        if (!current) continue;
+        if (current != s.state) throw std::runtime_error("Wasm state changed externally");
+        if (profile::WriteObject(s.state_path, next)) {
+            s.state = std::move(next);
+            if (delay) std::fputs("plugins: Wasm state saved after retry\n", stderr);
+            return;
+        }
+    }
+    throw std::runtime_error("Wasm state write failed");
 }
 
-#ifdef CT_WAMR_EVALUATION
+#ifdef CT_GEORAMOD_WASM
 void StartGuest(Entry &entry, const Status &row, std::vector<unsigned char> bytes) {
     auto &s = State();
-    if (!s.state) s.state = profile::ReadObject(s.state_path);
+    if (!s.state) s.state = ReadGuestState(s.state_path);
     if (!s.state) throw std::runtime_error("Check georamod-wasm-state.json");
     auto &box = entry.exchange;
     if (s.state->contains(row.id)) {
@@ -255,7 +275,7 @@ void StartGuest(Entry &entry, const Status &row, std::vector<unsigned char> byte
     box.phase = GM_INIT;
     box.permissions = entry.host.permissions;
     for (const auto &setting : row.settings) box.settings[box.setting_count++] = setting.value;
-    entry.guest->Invoke(box);
+    entry.guest->Invoke(box, entry.fuel);
 }
 #endif
 
@@ -297,14 +317,17 @@ void Load(const fs::path &dir, const json &spec, std::set<std::string> &seen) {
     entry->row = s.rows.size()-1;
     entry->host = {sizeof(ct_host), CT_PLUGIN_ABI, reward ? uint32_t(CT_ALLOW_REWARD) : 0u, Log};
     if (row.wasm) {
-#ifdef CT_WAMR_EVALUATION
+#ifdef CT_GEORAMOD_WASM
+        const char *disabled = std::getenv("DC2_DISABLE_WASM");
+        if (disabled && std::string_view(disabled) == "1")
+            throw std::runtime_error("Wasm disabled by environment");
         StartGuest(*entry, row, std::move(bytes));
         row.detail = reward ? "Wasm / Supply rewards" : "Wasm / Read only";
         s.entries.push_back(std::move(entry));
         row.loaded = true;
         return;
 #else
-        throw std::runtime_error("Requires R13 evaluation build");
+        throw std::runtime_error("Wasm support not built");
 #endif
     }
     entry->dll = LoadLibraryExW(path.c_str(), nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
@@ -348,7 +371,7 @@ void Result(Entry &entry, uint32_t request, uint32_t status) noexcept {
         box.result = status;
         box.event = {};
         box.command = {};
-        try { entry.guest->Invoke(box); }
+        try { entry.guest->Invoke(box, entry.fuel); }
         catch (const std::runtime_error &e) { Fault(entry, e.what()); }
         catch (...) { Fault(entry); }
         return;
@@ -387,7 +410,7 @@ void Send(const ct_event &event) noexcept {
                 box.request_id = box.result = 0;
                 box.event = copy;
                 box.command = cmd;
-                entry->guest->Invoke(box);
+                entry->guest->Invoke(box, entry->fuel);
                 cmd = box.command;
             } else entry->api.on_event(&copy, &cmd);
         }
@@ -515,14 +538,15 @@ void Start(const fs::path &root) {
     try {
         const auto file = fs::absolute(root / "native-plugins.json");
         if (!fs::exists(file)) return;
+        if (GetFileAttributesW(file.c_str()) & FILE_ATTRIBUTE_REPARSE_POINT)
+            throw std::runtime_error("Linked plugin configuration");
         s.preferences = file.parent_path() / "georamod.json";
         s.state_path = file.parent_path() / "georamod-wasm-state.json";
         s.saved = profile::ReadObject(s.preferences);
         const auto config = profile::ReadObject(file);
         if (!config || !config->contains("schema_version") || !config->at("schema_version").is_number_integer() ||
             config->at("schema_version") != 1 || !config->contains("plugins") ||
-            !config->at("plugins").is_array() || config->at("plugins").size() > max_plugins ||
-            (GetFileAttributesW(file.c_str()) & FILE_ATTRIBUTE_REPARSE_POINT))
+            !config->at("plugins").is_array() || config->at("plugins").size() > max_plugins)
             throw std::runtime_error("Invalid plugin configuration");
         s.entries.reserve(max_plugins);
         std::set<std::string> seen;
@@ -534,10 +558,21 @@ void Start(const fs::path &root) {
             catch (...) { row.detail = "Startup failed"; }
             Log((row.id + "   " + row.detail).c_str());
         }
+        // Fixed shares keep replay deterministic. One slow module cannot
+        // consume another guest's budget or disable a later module.
+        const auto guests = std::ranges::count_if(s.entries, [](const auto &e) { return bool(e->guest); });
+        if (guests) s.guest_share = 512000u / unsigned(guests);
     } catch (...) {
         s.rows.push_back({"Configuration error", "Check native-plugins.json"});
         Log("Check native-plugins.json");
     }
+}
+
+void BeginTick() noexcept {
+    auto &s = State();
+    if (!s.guest_share || !s.mode) return;
+    for (const auto &e : s.entries)
+        if (e->guest) e->fuel = s.guest_share;
 }
 
 void Enter(bool dungeon) noexcept {
@@ -547,6 +582,7 @@ void Enter(bool dungeon) noexcept {
     ++s.serial;
     s.mode = dungeon ? CT_DUNGEON : CT_TOWN;
     s.retiring = false;
+    BeginTick();
     Send(Copy({}, CT_MODE_BEGIN));
 }
 
@@ -591,6 +627,9 @@ void Leave() noexcept {
     Send(Copy({}, CT_MODE_END));
     s.mode = 0;
     try { SaveGuestState(); }
+    catch (const std::exception &error) {
+        std::fprintf(stderr, "plugins: %s. Check georamod-wasm-state.json\n", error.what());
+    }
     catch (...) { std::fputs("plugins: Wasm state was not saved. Check georamod-wasm-state.json\n", stderr); }
     // A frame-capped Dungeon Lab run leaves via the runtime destructor.
     if (!s.measure) return;
@@ -605,6 +644,7 @@ void Shutdown() noexcept {
     auto &s = State();
     while (!s.entries.empty()) s.entries.pop_back();
     s.state.reset();
+    s.guest_share = 0;
     s.rows.clear();
     s.saved.reset();
     s.preferences.clear();

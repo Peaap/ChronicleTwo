@@ -1,6 +1,6 @@
 #ifndef GEORAMOD_WASM_H
 #define GEORAMOD_WASM_H
-/* Experimental GeoraMod wasm32 ABI 1. Little endian, default packing.
+/* GeoraMod wasm32 ABI 1. Little endian, default packing.
  * No pointer, handle or executable address crosses the exchange boundary. */
 #ifndef CHRONICLE_PLUGIN_H
 #define CT_HOST_BUILD

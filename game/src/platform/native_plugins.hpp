@@ -31,6 +31,7 @@ void SaveSettings(size_t row, const std::vector<Setting> &settings);
 void Start(const std::filesystem::path &profile);
 void Shutdown() noexcept;
 void Enter(bool dungeon) noexcept;
+void BeginTick() noexcept;
 void Observe(const events::Event &event) noexcept;
 bool PendingRewards() noexcept;
 void Flush(CUserDataManager &user) noexcept;

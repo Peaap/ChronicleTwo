@@ -2017,6 +2017,7 @@ dc2::session::Outcome MainLoop() {
         };
 
         while (!failed_init) {
+            dc2::plugins::BeginTick();
             if (dc2::dev::running) dc2::dev::Poll();
             if (control.stopping) {
                 PauseEnd();

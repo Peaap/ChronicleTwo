@@ -53,7 +53,7 @@ Add the [sample array](../../examples/native-plugins/field_journal.settings.json
 
 Select **Home → GeoraMod → Mod settings**, choose the loaded plugin, use left and right to edit, then select **Save for next launch**. Values live in the profile's `georamod.json`. Settings cannot change the approved hash or permissions. The optional export `ct_plugin_configure` receives the values before initialization and must return 1 to accept them. Copy any data you need during the call. Choices arrive as zero-based indices and booleans as 0 or 1. Omit the schema for existing ABI 1 plugins without this export.
 
-An optional integer `version` on a plugin entry identifies its revision. For example, `"requires":{"probe":2}` requires an earlier, successfully loaded plugin named `probe` at revision 2 or later. Check **Validate and review → Dependencies** for the report. Review DLL load failures under **Plugins**. The [R13 evaluation build](wasm-evaluation.md) also accepts explicitly approved Wasm modules.
+An optional integer `version` on a plugin entry identifies its revision. For example, `"requires":{"probe":2}` requires an earlier, successfully loaded plugin named `probe` at revision 2 or later. Check **Validate and review → Dependencies** for the report. Review DLL load failures under **Plugins**. The [R13 Windows build](wasm-evaluation.md) also accepts explicitly approved Wasm modules.
 
 ## Calling contract
 

@@ -21,7 +21,7 @@ def guest(args, output, source, *defines):
     subprocess.run(["wsl.exe", "-d", args.distro, "--exec", args.clang,
                     "--target=wasm32", "-ffreestanding", "-Oz", "-nostdlib",
                     "-Wl,--no-entry,--strip-all,--initial-memory=65536,--max-memory=65536,-z,stack-size=8192",
-                    "-I", linux(REPO / "game/include"), linux(source), *defines, "-o", linux(output)],
+                    "-I", linux(REPO / "game/include"), *defines, linux(source), "-o", linux(output)],
                    check=True, timeout=45)
     return output.read_bytes()
 
@@ -58,9 +58,9 @@ def main():
     env.update(DC2_GAME_SRC=str(REPO / "game/src"), SDL_AUDIO_DRIVER="dummy", DC2_PLUGIN_PROFILE="1")
     test = build / "darkchronicle_tests.exe"
 
-    def run(path, name):
+    def run(path, name, **overrides):
         log = invoke(root, [test, "--gtest_filter=NativeGame.GeoraModEvaluation"],
-                     dict(env, DC2_TEST_WASM=str(path)), name + ".log")
+                     dict(env, DC2_TEST_WASM=str(path), **overrides), name + ".log")
         check("[  PASSED  ] 1 test" in log, log[-600:])
         return log
 
@@ -106,6 +106,12 @@ def main():
     check("counter Check georamod-wasm-state.json" in run(damaged, "corrupt")
           and (damaged / STATE).read_bytes() == b'{"counter":[', "Malformed state overwritten")
     print("PASS 38 events, settings, dependencies, state reload, traps and budgets", flush=True)
+    recovery = root / "recovery"
+    manifest(recovery, install(recovery, dll), wasm(recovery, "counter", bench))
+    log = run(recovery, "recovery", DC2_DISABLE_WASM="1")
+    check("R13 counter Wasm disabled by environment active=0" in log and
+          not (recovery / STATE).exists(), "Wasm-only recovery did not bypass guests")
+    print("PASS Wasm-only recovery keeps the DLL running", flush=True)
     # Exercise the shared pool at the manifest limit. Leave a healthy counter
     # running after every other guest hits its budget on the mode-begin event.
     spin = (root / "spin.wasm").read_bytes()
@@ -146,9 +152,7 @@ def main():
     report = {"synthetic_ns_per_event": timings, "medians": {k: statistics.median(v) for k,v in timings.items()}}
     if args.data:
         timings = {"baseline": [], "counter": []}
-        for i in range(3):
-            lab = root / ("lab"+str(i))
-            manifest(lab, wasm(lab, "counter", bench), install(lab, dll), wasm(lab, "observer", good))
+        def run_lab(lab):
             (lab / "config.json").write_text(json.dumps({"game":{"autosave":False}, "video":{"interpolation":False}}))
             (lab / "idle.input").write_text("0\n")
             log = invoke(lab, [build / "darkchronicle-raster-build.exe", "--headless", "--frames", "600",
@@ -159,12 +163,33 @@ def main():
                               DC2_LAB_RECORD=str(lab/"actions.dcl"), DC2_NATIVE_60="1"), "lab.log", 240)
             check("lab ready stage=0" in log and (lab / "actions.dcl").stat().st_size > 64,
                   "Dungeon Lab did not reach field control")
+            return log
+
+        for i in range(3):
+            lab = root / ("lab"+str(i))
+            manifest(lab, wasm(lab, "counter", bench), install(lab, dll), wasm(lab, "observer", good))
+            log = run_lab(lab)
             measure(log, True)
             state = json.loads((lab / STATE).read_text())
             check(state["observer"][6] and state["observer"][7], str(state))
             print("Lab", i, state["observer"], flush=True)
         report["lab_ns_per_event"] = timings
         print("Dungeon Lab ns/event", timings)
+        heatmap = guest(args, root / "campaign.wasm", FIX / "wasm_campaign.c")
+        lab = root / "full-lab"
+        settings = [dict(setting, key="rounds", default=12), dict(key="hits", label="Hits", type="bool",
+                    default=True), dict(key="filter", label="Filter", type="int", min=0, max=2, default=0)]
+        manifest(lab, *(wasm(lab, f"map{i}", heatmap, settings=settings) for i in range(32)))
+        log = run_lab(lab)
+        rows = re.findall(r"plugins: map\d+ events=(\d+) total_ns=(\d+)", log)
+        state = json.loads((lab / STATE).read_text())
+        check(len(rows) == len(state) == 32 and len({n for n, _ in rows}) == 1 and
+              all(words[0] == int(rows[0][0])-2 > 0 and words[4] == 1 for words in state.values()),
+              "Full Lab lost callbacks or persisted state")
+        report["full_lab"] = dict(plugins=len(rows), events_each=int(rows[0][0]),
+                                  total_ns=sum(int(t) for _, t in rows))
+        print("PASS full Lab", report["full_lab"], flush=True)
+
         def setup(profile):
             manifest(profile, wasm(profile, "trail", example, settings=[setting]), install(profile, dll))
 
