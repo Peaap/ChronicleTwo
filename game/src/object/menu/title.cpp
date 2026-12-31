@@ -10,10 +10,13 @@
 #include <cstdlib>
 #include <cstring>
 #include <span>
+#include <string>
 
 #include "actionchara.hpp"
 #include "dataread.hpp"
 #include "desktop_ui.hpp"
+#include "desktop_ui_state.hpp"
+#include "present.hpp"
 #include "font.hpp"
 #include "gaiji.hpp"
 #include "gamepad.hpp"
@@ -22,6 +25,11 @@
 #include "log/game_output.hpp"
 #include "mainloop.hpp"
 #include "platform/session.hpp"
+#include "platform/paths.hpp"
+#include "vlgr_info.hpp"
+#include "scenevillager.hpp"
+#include "gameutil.hpp"
+#include "collision.hpp"
 #include "map.hpp"
 #include "mapjump.hpp"
 #include "mapload.hpp"
@@ -33,6 +41,7 @@
 #include "menuaqua.hpp"
 #include "menucls1.hpp"
 #include "menucommon.hpp"
+#include "menu_mouse.hpp"
 #include "menudraw.hpp"
 #include "menumain.hpp"
 #include "menuop.hpp"
@@ -523,6 +532,548 @@ u_long CostumeOptionEnv;
  */
 static int TitleRushWaitCount = 750;
 
+namespace {
+// The title owns one map and its decorative actors. Do not enter a town,
+// run its scripts, register villagers, or change the campaign's current map.
+enum class Visit { Chat, Meet, Leave, Watch };
+struct TitleView {
+    char map[8];
+    float x = 0, y = 0, z = 0, yaw = 0;
+    int visitors[2]{};
+    float camera_side = 0; // Offset along local right, independent of playlist order.
+    float camera_scale = 1;
+    float hour = 20;
+    Visit visit = Visit::Chat;
+    int passerby = 0;
+};
+constexpr TitleView views[] = {
+    {"s19"}, // Cave of Ancient Murals, original title camera
+    {"m01", -420, 0, 95, 1.57f, {51, 54}, 110, 0.5f, 20.35f, Visit::Meet, 56}, // Palm Brinks, inside the festival arch
+    {"g01", 320, 0, 180, -1.57f, {52, 55}, -226, 1, 21, Visit::Leave, 53}, // Sindain
+    {"f01", -80, 0, 930, 0.0f, {53, 56}, 226, 1, 19, Visit::Chat, 52}, // Jurak Mall
+    {"g02", 0, 0, -1510, 0, {54, 52}, 870, 1, 20.6f, Visit::Meet}, // Balance Valley
+    {"f02", 930, 214, 910, 3.9f, {55, 51}, 226, 1, 0, Visit::Leave, 54}, // Starlight Temple
+    {"g03", 1300, 0, 420, -1.15f, {56, 53}, -226, 1, 19.5f, Visit::Meet, 51}, // Veniccio
+    {"f03", -1080, 190, -120, 2.5f, {51, 52}, 226, 1, 0, Visit::Chat, 55}, // Luna Lab
+    {"g04", 0, 0, 0, 1.7f, {53, 55}, -226, 1, 20.2f, Visit::Leave, 51}, // Heim Rada
+    {"f04", 0, 0, 0, 0.5f, {52, 54}, 226, 1, 22, Visit::Meet, 56}, // Gundorada Workshop
+    {"s12", 0, 190, 1300, 0.13f, {55, 56}, -226, 1, 0, Visit::Watch}, // Moon Flower Palace
+    {"s52", 0, 0, 0, 0.0f, {51, 53}, 226, 1, 21, Visit::Leave}, // Zelmite Mine
+    {"m05", -6640, 360, 3250, 1.57f, {54, 56}, -226, 1, 22, Visit::Chat, 51}, // Palm Brinks Park
+    {"s04", -100, 36, 0, -1.57f, {52, 54}, 226, 1, 19, Visit::Meet, 53}, // Balance Valley Station
+    {"s02", -450, 0, -320, 3.1f, {53, 55}, -226, 1, 21.5f, Visit::Leave, 52}, // Sindain Station
+    {"s10", 2450, 105, 920, -1.57f, {51, 56}, 226, 1, 20.2f, Visit::Chat, 54}, // Heim Rada Stop
+    {"g05", 0, 0, 320, 0.0f, {54, 52}, -226, 1, 21, Visit::Meet, 56}, // Palace grounds
+    {"s11", 120, 0, 160, 0.0f, {51, 56}, -226, 1, 20.7f, Visit::Watch}, // Kazarov Stonehenge
+    {"s21", -34, 8, 80, 0.0f, {54, 53}, 172, 1, 21, Visit::Chat}, // Garden
+    {"s56", 500, 155, -860, 0.0f, {55, 52}, -226, 1, 20.4f, Visit::Watch}, // Destroyed Lighthouse
+    {"s20", -3020, 105, 10, 1.57f, {53, 54}, -226, 1, 21, Visit::Watch}, // Mount Gundor Peak
+    {"s03", -150, 0, 180, 0.0f, {56, 51}, 226, 1, 22, Visit::Chat, 54}, // Forest Tunnel
+};
+constexpr int visitor_block = 0x6C;
+// Coordinates are relative to the featured pair, mirrored across the camera
+// axis for shots with the pair on the right. Keep both wings of the menu busy.
+struct Gathering {
+    int a, b;
+    float side, depth;
+};
+struct Walk {
+    int model;
+    float from_side, from_depth, to_side, to_depth;
+    float start, speed;
+};
+struct Crowd {
+    const char *map;
+    Gathering groups[3];
+    Walk walks[4];
+};
+constexpr Crowd crowds[] = {
+    // Palm Brinks market street. Keep the stalls clear and follow the street
+    // towards the bridge, with a crossing between the two groups.
+    {"m01", {{59, 70, 196, 30}, {63, 75, -49, -94}, {57, 40, 254, -150}},
+            {{12, 148, 76, 148, -220, 0, 32}, {17, 14, -230, 14, -44, 2, 34},
+             {41, 191, -61, -56, -61, 1, 36}, {65, 110, -184, 202, -174, 6, 29}}},
+    {"g01", {{63, 59, 446, 81}, {70, 40, -75, -110}},
+            {{75, 506, -120, 355, -112, 2, 34}, {42, 384, 151, 43, 142, 0, 41}}},
+    {"f01", {{70, 59, 442, 67}, {72, 41, 32, 108}, {63, 57, 526, -118}},
+            {{65, 546, 17, 228, 17, 0, 35}, {75, 79, 138, 431, 138, 1, 39}}},
+    {"g02", {{75, 59, 1610, 12}, {63, 40, 245, -1430}, {41, 70, 1700, -1540}},
+            {{72, -230, 102, 144, 102, 1, 32}, {57, 1970, 78, 1635, 78, 2, 39}}},
+    {"f02", {{63, 75, -51, 78}, {59, 57, 44, -62}}, {{70, 96, -30, 95, 114, 2, 29}}},
+    {"g03", {{70, 42, 435, 54}, {75, 57, -42, -145}},
+            {{41, 456, 129, 65, 120, 0, 39}, {59, 258, -174, 548, -174, 2, 35}}},
+    {"f03", {{57, 75, -62, -98}, {65, 42, 19, 116}}, {{63, -81, 80, -81, -41, 4, 30}}},
+    {"g04", {{75, 59, 440, 95}, {70, 41, -68, -104}, {57, 40, 486, -151}},
+            {{72, 425, 24, 78, 24, 0, 40}, {63, 16, 134, 348, 151, 2, 39}}},
+    {"f04", {{70, 63, 440, 102}, {59, 75, -47, -117}},
+            {{41, 480, 159, 106, 153, 1, 40}, {40, 64, 113, -94, 91, 5, 34}}},
+    {"s12", {{63, 40, 457, 70}, {57, 75, -70, -138}, {59, 70, 515, -172}}, {}},
+    {"s52", {{63, 57, -70, -56}, {59, 40, 433, 120}}, {{41, 378, 156, 79, 156, 0, 33}}},
+    {"m05", {{42, 75, 441, 42}, {70, 63, -65, -137}},
+            {{40, 535, 97, 302, 75, 1, 32}, {59, 98, -134, 343, -108, 3, 38}}},
+    {"s04", {{63, 75, 459, 39}, {41, 57, 21, 71}, {59, 40, 369, 105}},
+            {{70, 510, 78, 169, 78, 0, 37}, {72, 493, 4, 156, 4, 3, 40}}},
+    {"s02", {{75, 59, -86, -96}, {70, 41, 16, 88}, {57, 40, 280, -116}},
+            {{72, 294, 138, 7, 134, 0, 36}, {63, -39, -156, 231, -158, 2, 40}}},
+    {"s10", {{40, 57, 21, -132}, {59, 70, -37, 56}}, {{75, 26, -93, 18, -28, 2, 26}}},
+    {"g05", {{70, 59, 430, 84}, {75, 63, -78, -116}, {40, 41, 478, -154}},
+            {{65, 483, 16, 168, 13, 2, 36}, {72, 88, 155, 468, 154, 0, 40}}},
+    {"s11", {{63, 75, -40, -145}, {70, 59, 370, 97}}, {{41, 266, -161, -18, -96, 1, 33}}},
+    {"s21", {{57, 63, 34, -156}, {70, 41, -12, 110}}, {{59, 48, 174, 48, -72, 1, 30}}},
+    {"s56", {{59, 75, 54, 79}}, {{63, 224, 145, 69, 112, 2, 28}}},
+    {"s20", {{57, 40, -47, -79}}, {{75, 102, -29, -69, -26, 3, 30}}},
+    {"s03", {{63, 59, 423, 88}, {75, 41, -87, -105}},
+            {{70, -42, 112, 68, 127, 0, 34}, {72, 488, 11, 321, 12, 5, 36}}},
+};
+constexpr int visitor_count = 3 + 2 * std::size(crowds[0].groups) + std::size(crowds[0].walks);
+constexpr int visitor_space = 0x60000;
+constexpr int view_frames = 12 * 60;
+constexpr int fade_frames = 45;
+mgCMemory visitor_memory;
+struct TitleTour {
+    int index = 0;
+    int frame = 0;
+    int duration = view_frames;
+    int preview = 0;
+    int light_sets = 0;
+    bool failed = false;
+} tour;
+desktop_ui::HomeIdle home_idle;
+desktop_ui::HomeMusicCredit home_credit;
+
+float Ease(float t) {
+    t = std::clamp(t, 0.0f, 1.0f);
+    return t * t * (3 - 2 * t);
+}
+
+float HomeVisibility() {
+    return Ease(home_idle.Visibility());
+}
+
+float TourVisibility() {
+    if (tour.failed) return 1.f;
+    return Ease(float(std::min(tour.frame, tour.duration - tour.frame)) / fade_frames);
+}
+
+bool StepHomeIdle() {
+    const bool eligible = (TitlePhase == TITLE_PHASE_PUSH_START || TitlePhase == TITLE_PHASE_MENU) &&
+                          desktop_ui::HomeTitleSelection() >= 0 && !dc2::session::active.pending &&
+                          dc2::session::active.outcome != dc2::session::Outcome::LoadFailed;
+    if (!eligible) {
+        home_idle = {};
+        PresentHideOverlay(false);
+        return false;
+    }
+    const auto &mouse = MenuMouseTake();
+    const bool held = GamePad__2.GetPadOn() || GamePad__2.GetPadDown() || mouse.held || mouse.clicked ||
+                      GamePad__2.GetLX() || GamePad__2.GetLY() || GamePad__2.GetRX() || GamePad__2.GetRY();
+    const bool motion = mouse.moved || mouse.wheel != 0;
+    const bool consumed = home_idle.Step(eligible, held, motion);
+    if (held || motion) {
+        if (TitleInfo->idle_count >= TitleRushWaitCount) TitleScene->fade.FadeIn(12);
+        TitleInfo->idle_count = 0;
+    }
+    if (consumed) MenuMouseClaimButtons(0);
+    PresentHideOverlay(home_idle.Visibility() == 0);
+    return consumed;
+}
+
+// Bake short routes once at the cut. Unsupported terrain keeps the pair
+// stationary and rules out the optional pedestrian, without per-tick raycasts.
+struct Spot { float x, y, z; };
+struct Visitor {
+    Spot start{}, end{};
+    static constexpr int steps = 32;
+    float height[steps + 1]{};
+    float begin = 0, duration = 0, heading = 0;
+    int model = 0;
+    float phase = 0;
+    int motion = VILLAGER_MOTION_NONE;
+};
+Visitor visitors[visitor_count];
+
+Spot Offset(const TitleView &shot, float side, float depth) {
+    const float c = std::cos(shot.yaw), s = std::sin(shot.yaw);
+    return {shot.x + side * c + depth * s, shot.y, shot.z - side * s + depth * c};
+}
+
+bool Ground(Spot &p) {
+    float from[4]{p.x, p.y + 100, p.z, 1}, hit[4]{};
+    mgVu0FBOX box{{p.x + 1, from[1], p.z + 1, 1}, {p.x - 1, p.y - 150, p.z - 1, 1}};
+    CCPoly polys[128];
+    int count = TitleScene->GetColPoly(polys, box, 128);
+    if (count <= 0 || CheckHitVertical(polys, count, from, -250, hit, 0) < 0) return false;
+    p.y = hit[1];
+    return true;
+}
+
+bool Route(Visitor &v, Spot a, Spot b, float begin, float speed) {
+    constexpr int steps = Visitor::steps;
+    const float length = std::hypot(b.x - a.x, b.z - a.z);
+    for (int i = 0; i <= steps; ++i) {
+        float u = float(i) / steps;
+        Spot sample{a.x + u * (b.x - a.x), a.y, a.z + u * (b.z - a.z)};
+        if (!Ground(sample) || std::abs(sample.y - a.y) > 28 ||
+            (i && std::abs(sample.y - v.height[i - 1]) > 3)) return false;
+        v.height[i] = sample.y;
+    }
+    // Reject paths that pass through a railing or a wall above continuous floor.
+    mgVu0FBOX box{{std::max(a.x, b.x) + 1, a.y + 60, std::max(a.z, b.z) + 1, 1},
+                  {std::min(a.x, b.x) - 1, a.y - 30, std::min(a.z, b.z) - 1, 1}};
+    CCPoly polys[256];
+    int count = TitleScene->GetColPoly(polys, box, 256);
+    float from[4]{a.x, v.height[0] + 20, a.z, 1}, to[4]{b.x, v.height[steps] + 20, b.z, 1}, hit[4]{};
+    if (count >= 256 || (count > 0 && (CheckHit(polys, count, from, to, hit, 0, 0) >= 0 ||
+                                       CheckHit(polys, count, to, from, hit, 0, 0) >= 0))) return false;
+    v.start = a;
+    v.end = b;
+    v.heading = std::atan2(b.x - a.x, b.z - a.z);
+    v.begin = begin;
+    v.duration = length / speed;
+    return true;
+}
+
+void ClearVisitors() {
+    for (int i = 0; i < visitor_count; ++i) {
+        TitleScene->DeleteChara(i + 1);
+        mgTexManager.DeleteBlock(visitor_block + i);
+        visitors[i] = {};
+    }
+    visitor_memory.stReset();
+}
+
+void PlaceCrowd(const TitleView &shot, float sign) {
+    int next = 3;
+    for (const auto &cast : crowds) {
+        if (std::string_view(shot.map) != cast.map) continue;
+        for (const auto &group : cast.groups) {
+            if (!group.a) break;
+            const float stagger = next == 5 ? -10.f : 9.f;
+            Spot left = Offset(shot, sign * (group.side - 22), group.depth - stagger);
+            Spot right = Offset(shot, sign * (group.side + 22), group.depth + stagger);
+            // The palace courtyard is a cinematic set with no floor collision.
+            if (std::string_view(shot.map) != "s12" &&
+                (!Ground(left) || !Ground(right) || std::abs(left.y - right.y) > 10 ||
+                 std::abs(left.y - shot.y) > 32)) continue;
+            auto &a = visitors[next++];
+            auto &b = visitors[next++];
+            a.start = left;
+            b.start = right;
+            a.model = group.a;
+            b.model = group.b;
+            a.heading = std::atan2(right.x - left.x, right.z - left.z);
+            b.heading = a.heading + 3.14159265f;
+            a.phase = 0.63f * next;
+            b.phase = a.phase + 3.7f;
+        }
+        for (const auto &walk : cast.walks) {
+            if (!walk.model) break;
+            auto &v = visitors[next];
+            if (Route(v, Offset(shot, sign * walk.from_side, walk.from_depth),
+                      Offset(shot, sign * walk.to_side, walk.to_depth), walk.start, walk.speed)) {
+                v.model = walk.model;
+                ++next;
+            }
+        }
+        break;
+    }
+}
+
+void PlaceVisitors(const TitleView &shot) {
+    auto bytes = TitleScene->GetReadBufferBytes();
+    const float sign = shot.camera_side > 0 ? 1.f : -1.f;
+    PlaceCrowd(shot, sign);
+    for (int i = 0; i < 3; ++i) {
+        auto &v = visitors[i];
+        if (i == 2) {
+            if (!shot.passerby) continue;
+            // Cross behind the conversation, on the opposite side of the menu.
+            Spot a = Offset(shot, 98 * sign, -68);
+            Spot b = Offset(shot, shot.camera_side * 2.25f, -48);
+            if (shot.visit == Visit::Leave) std::swap(a, b);
+            // Narrow streets often have no clear crosswalk. Follow the street instead.
+            const float lane = shot.camera_side * 1.7f;
+            // Keep the station walk on the grass beside the train. In close
+            // shots, walk away from the lens to leave the footer clear.
+            const bool station = std::string_view(shot.map) == "s02";
+            const float start = shot.visit == Visit::Meet ? 3.5f : 1.f;
+            if (!Route(v, a, b, 1.3f, 48) &&
+                (station || !Route(v, Offset(shot, lane, -160), Offset(shot, lane, 100), 2, 36)) &&
+                !Route(v, Offset(shot, 68 * sign, 40), Offset(shot, 68 * sign, -110), start, 32)) continue;
+        } else {
+            const float side = i ? 29.f : -29.f;
+            v.start = Offset(shot, side, 0);
+            // Some cinematic sets have no walk mesh and use the shot's authored elevation.
+            if (Ground(v.start) && side * sign > 0) {
+                const Spot away = Offset(shot, side + sign * 126, 0);
+                if (shot.visit == Visit::Meet) Route(v, away, v.start, 0.35f, 42);
+                if (shot.visit == Visit::Leave) Route(v, v.start, away, 8.4f, 42);
+            }
+        }
+        v.model = i == 2 ? shot.passerby : shot.visitors[i];
+    }
+    for (int i = 0; i < visitor_count; ++i) {
+        if (!visitors[i].model) continue;
+        auto path = GetVillagerModelName(visitors[i].model);
+        if (!path || !LoadFile2(path->data(), bytes, nullptr, LOAD_FILE_READ)) continue;
+        int slot = TitleScene->LoadChara(i + 1, reinterpret_cast<u32 *>(bytes.data()), "info",
+            &visitor_memory, &visitor_memory, &visitor_memory, visitor_block + i, 0);
+        if (slot >= 0) TitleScene->SetActive(SCENE_DATA_CHARA, slot);
+    }
+}
+
+// Ease only the first and last fraction of a stride. Feet travel at a
+// constant speed during the walk loop.
+float Stride(float t) {
+    constexpr float ramp = 0.07f;
+    if (t < ramp) return t * t / (2 * ramp * (1 - ramp));
+    if (t > 1 - ramp) return 1 - (1 - t) * (1 - t) / (2 * ramp * (1 - ramp));
+    return (t - ramp / 2) / (1 - ramp);
+}
+
+void StepVisitor(const TitleView &shot, int i, float seconds) {
+    auto *actor = TitleScene->GetCharacter(i + 1);
+    if (!actor) return;
+    auto &v = visitors[i];
+    Spot p = v.start;
+    const float facing = i ? -1.f : 1.f;
+    const float turn = Ease((seconds - 3.2f - i * 0.6f) / 0.9f) - Ease((seconds - 8.f - i * 0.45f) / 1.1f);
+    float angle = shot.yaw + facing * (shot.visit == Visit::Watch ? 2.8f - 1.5f * turn : 1.3f);
+    const float beat = seconds - (shot.visit == Visit::Meet ? 3.4f : 0.f);
+    const bool speaking = i == 0 ? (beat >= 0 && beat < 2.7f) || (beat > 6.3f && beat < 8.2f)
+                                 : (beat > 3.1f && beat < 5.9f);
+    int motion = (i != 2 && speaking && (shot.visit != Visit::Watch || turn > 0.7f))
+        ? VILLAGER_MOTION_TALK : VILLAGER_MOTION_STAND;
+    if (i >= 3) {
+        const float local = std::fmod(seconds + v.phase, 7.4f);
+        const float glance = Ease((local - 3.2f) / 0.7f) - Ease((local - 5.8f) / 0.9f);
+        angle = v.heading + 0.44f * glance;
+        motion = local < 2.9f ? VILLAGER_MOTION_TALK : VILLAGER_MOTION_STAND;
+    }
+    if (v.duration > 0) {
+        const float t = (seconds - v.begin) / v.duration;
+        const float u = Stride(std::clamp(t, 0.f, 1.f));
+        constexpr int steps = Visitor::steps;
+        const int k = std::min(int(u * steps), steps - 1);
+        p.x += (v.end.x - p.x) * u;
+        p.z += (v.end.z - p.z) * u;
+        p.y = v.height[k] + (v.height[k + 1] - v.height[k]) * (u * steps - k);
+        const float weight = i >= 2 ? 1.f : shot.visit == Visit::Meet
+            ? 1 - Ease((seconds - v.begin - v.duration) / 0.55f)
+            : Ease((seconds - v.begin + 0.65f) / 0.65f);
+        angle += weight * std::remainder(v.heading - angle, 6.2831853f);
+        if (t >= 0 && t < 1) motion = VILLAGER_MOTION_WALK;
+        else if (weight > 0) motion = VILLAGER_MOTION_STAND;
+    }
+    actor->SetPosition(p.x, p.y, p.z);
+    actor->SetRotation(0, angle, 0);
+    if (motion != v.motion) {
+        SetCharaMotion(actor, motion, v.motion == VILLAGER_MOTION_NONE ? CHARA_MOTION_RESTART : 0);
+        v.motion = motion;
+    }
+    TitleScene->StepChara(i + 1);
+    if (tour.duration != view_frames && (tour.frame == 10 || tour.frame == 30 || tour.frame == 42 || tour.frame == 70)) {
+        std::fprintf(stderr, "home: motion=%d frame=%.2f clip=%d pos=%.1f,%.1f,%.1f model=%d\n",
+            i + 1, actor->GetNowFrame(), GetMotionID(actor->GetNowMotionName()), p.x, p.y, p.z, v.model);
+    }
+}
+
+bool PlaceScenery(char *model, Spot p, float yaw, mgCMemory *stack) {
+    float pos[4]{p.x, p.y, p.z, 1}, rot[4]{0, yaw, 0, 0}, scale[4]{1, 1, 1, 1};
+    auto *part = TitleMap->PlaceParts(model, pos, rot, scale, stack);
+    if (!part) return false;
+    // PlacePartsEnd already attached the map water. Extend only the
+    // live range here so existing water surfaces are never rebound.
+    const int end = int(part - TitleMap->PlacedParts().data()) + 1;
+    TitleMap->place_parts_num = std::max<int>(TitleMap->place_parts_num, end);
+    return true;
+}
+
+// Decorative placements only. Copy from the map's own Georama packs after
+// baking the walks, without entering edit mode or loading any town save.
+int DressTown(const TitleView &shot, mgCMemory *stack) {
+    struct Prop {
+        char model[20];
+        float side, depth, turn = 0;
+    };
+    struct Town { const char *map; Prop props[14]; };
+    // Side is relative to the camera centre, depth to the featured pair.
+    // The back street leaves the foreground open for the walking routes.
+    static constexpr Town towns[] = {
+        {"g01", { // Sindain cottages, orchard and village well
+            {"p01_a0101", -418, -390, .3f}, {"p01_a0201", 400, -420, -.26f},
+            {"p01_g010701", -140, -520}, {"p02_a0201", 130, -530},
+            {"p06_a0101", -555, -254}, {"p06_a0101", 558, -233},
+            {"p06_a0401", 265, -239}, {"p09_a0201", -309, -224},
+            {"p04_a0101", -408, -235}, {"p04_a0101", 425, -248}}},
+        {"g03", { // Veniccio beach front
+            {"p01_a0201", -398, -412, .37f}, {"p01_a0101", 379, -390, -.32f},
+            {"p03_a0201", 90, -522}, {"p02_a0101", -148, -515},
+            {"p01_g0304", -350, -204}, {"p01_g0304", 313, -230},
+            {"p09_a0401", 456, -235}, {"p09_a0401", 488, -251}}},
+        {"g04", { // Heim Rada workshop district
+            {"p01_a0501", -424, -435, .22f}, {"p01_a0401", 383, -414, -.25f},
+            {"p01_g0405", -636, -700}, {"p03_a0501", 144, -507},
+            {"p03_a0201", 699, -707, -.52f}, {"p01_a0501", -385, -805},
+            {"p01_g0407", -545, -286}, {"p09_a0201", 495, -263},
+            {"p07_a0401", -361, -211}, {"p07_a0401", 312, -210}}},
+        {"g05", { // Preserve the palace vista between the two gardens
+            {"p15_g0503", -485, -358}, {"p15_g0503", 478, -362},
+            {"p01_g0503", -300, -420}, {"p01_g0503", 300, -420},
+            {"p08_g0503", -430, -215, .4f}, {"p08_g0503", 430, -215, -.4f},
+            {"p05_g0503", -580, -272}, {"p05_g0503", 580, -272}}},
+    };
+    int placed = 0;
+    if (std::string_view(shot.map) == "g02") {
+        // The two pairs are level in this title tableau. Use the four
+        // anchors from GroundBalance without invoking campaign balancing.
+        struct Pillar { const char *anchor; Prop props[6]; };
+        static constexpr Pillar pillars[] = {
+            {"p09_g0201", {{"p01_a070101", -257, 204, 1.35f}, {"p02_a0201", 108, -135},
+                           {"p01_g0205", 212, 216}, {"p08_a0201", -180, -178}}},
+            {"p09_g0201-1", {{"p01_a0401", -130, -98, -.34f}, {"p01_a0201", 159, -91, -.43f},
+                             {"p01_g0205", -291, 208}, {"p06_a0101", 286, 106}, {"p09_a0201", 120, 113}}},
+            {"p08_g0201", {{"p01_a2001", 165, -135, -.4f}, {"p01_a1201", -175, -125},
+                           {"p01_g0205", -302, 240}, {"p06_a0401", 145, 200}}},
+            {"p08_g0201-1", {{"p01_a0201", -195, -130, .42f}, {"p01_a0101", 155, -137, .2f},
+                             {"p01_g0205", 254, 125}, {"p06_a0101", -415, 40}, {"p06_a0401", -140, 66}}},
+        };
+        for (const auto &pillar : pillars) {
+            auto *anchor = TitleMap->GetPlaceParts(pillar.anchor);
+            if (!anchor) continue;
+            float centre[4];
+            anchor->GetPosition(centre);
+            for (auto prop : pillar.props) {
+                if (!prop.model[0]) break;
+                Spot p{centre[0] + prop.side, centre[1], centre[2] + prop.depth};
+                if (PlaceScenery(prop.model, p, prop.turn, stack)) ++placed;
+            }
+        }
+        return placed;
+    }
+    for (const auto &town : towns) {
+        if (std::string_view(shot.map) != town.map) continue;
+        for (auto prop : town.props) {
+            if (!prop.model[0]) break;
+            auto p = Offset(shot, shot.camera_side + prop.side, prop.depth);
+            if (!Ground(p)) continue;
+            if (PlaceScenery(prop.model, p, shot.yaw + prop.turn, stack)) ++placed;
+        }
+        break;
+    }
+    return placed;
+}
+
+bool OpenView(int index) {
+    auto shot = views[index];
+    const int map = SearchMapNo(shot.map);
+    SCN_LOADMAP_INFO2 info{};
+    if (map < 0 || !GetLoadMapInfo(&info, map)) return false;
+    info.sky_tex_block = 0x6B;
+    info.load_sky = 1;
+    info.place_parts_max = 0x400;
+    ClearVisitors();
+    TitleScene->DeleteSky(0);
+    mgTexManager.DeleteBlock(info.sky_tex_block);
+    TitleScene->DeleteMap(0, 1);
+    TitleMap = nullptr;
+    if (TitleScene->LoadMap(0, &info, 0) < 0) return false;
+    TitleMap = TitleScene->GetMap(0);
+    if (!TitleMap) return false;
+    // The loader reserves sixteen slots even for maps with only one light.
+    // ApplyLightSet writes the ambient W component on populated sets.
+    tour.light_sets = 0;
+    while (auto *light = TitleMap->GetLightingInfo(tour.light_sets)) {
+        if (light->ambient[3] == 0.f) break;
+        ++tour.light_sets;
+    }
+    if (index) {
+        // Only the title's copy of the map changes. Some sets have an
+        // authored fixed hour even though they ship a full day of lighting.
+        TitleMap->now_time = shot.hour;
+        auto &lighting = TitleMap->map_info;
+        if (!TitleMap->GetTimeEnable()) {
+            // Stations and caves can declare four bands but ship just one set.
+            // Jurak Mall has evening and night but no morning set to blend.
+            if (tour.light_sets >= lighting.time_light_num && lighting.time_light_num > 1) {
+                lighting.fixed_time_enable = 1;
+                lighting.fixed_time = shot.hour;
+            } else {
+                lighting.fixed_time_enable = 0;
+                const int band = GetTimeBand(shot.hour);
+                if (band < tour.light_sets) lighting.active_light_no = band;
+            }
+        }
+    }
+    TitleScene->SetActive(SCENE_DATA_MAP, 0);
+    TitleScene->active_camera = index ? 1 : 0;
+    if (std::string_view(shot.map) == "g02") {
+        // Fixed Georama ground 51 and 50, including the rotated near cap.
+        char small[] = "p16_g0201", large[] = "p15_g0201";
+        PlaceScenery(small, {243, 0, -3140}, 0, info.stack);
+        PlaceScenery(small, {1728, 0, -1680}, 0, info.stack);
+        PlaceScenery(large, {1738, 0, -3300}, 0, info.stack);
+        PlaceScenery(large, {-10, 0, -1666}, -1.5707963f, info.stack);
+    }
+    if (std::string_view(shot.map) == "g01") {
+        // Sindain's central lawn is fixed Georama part 48, omitted from
+        // the base map. Restore it before sampling paths and foundations.
+        char lawn[] = "p07_g010107";
+        PlaceScenery(lawn, {0, 0, 0}, 0, info.stack);
+    }
+    if (index) PlaceVisitors(shot);
+    const int props = DressTown(shot, info.stack);
+    tour.index = index;
+    if (tour.duration != view_frames) {
+        int count = 0;
+        for (int i = 1; i <= visitor_count; ++i) count += TitleScene->GetCharacter(i) != nullptr;
+        std::fprintf(stderr, "home: view=%s visitors=%d used=%d hour=%.2f bands=%d props=%d\n", shot.map, count,
+            visitor_memory.stGetUsed(), TitleMap->GetNowTime(), tour.light_sets, props);
+    }
+    return true;
+}
+
+void AdvanceTour() {
+    if (tour.failed) return;
+    if (++tour.frame >= tour.duration || tour.preview) {
+        const int next = tour.preview ? tour.preview : (tour.index + 1) % std::size(views);
+        tour.preview = tour.frame = 0;
+        if (!OpenView(next)) {
+            std::fprintf(stderr, "home: unavailable view %s\n", views[next].map);
+            tour.failed = true;
+            OpenView(0);
+            return;
+        }
+    }
+    if (!tour.index) return;
+    const auto &shot = views[tour.index];
+    TitleMap->Step();
+    const float progress = float(tour.frame) / tour.duration;
+    const float pan = Ease(progress) - 0.5f;
+    const float drift = shot.visit == Visit::Leave || shot.visit == Visit::Watch ? -pan : pan;
+    const float side = shot.camera_side + drift * 64 * shot.camera_scale;
+    const float c = std::cos(shot.yaw), s = std::sin(shot.yaw);
+    const float x = shot.x + side * c, z = shot.z - side * s;
+    const float distance = (540 - drift * 44) * shot.camera_scale;
+    const float focus_y = shot.y + 20 + 80 * shot.camera_scale;
+    TitleCamera2->SetPos(x + distance * s, focus_y + (45 + drift * 40) * shot.camera_scale, z + distance * c);
+    TitleCamera2->SetRef(x, focus_y, z);
+    if (std::string_view(shot.map) == "g02") {
+        TitleCamera2->SetPos(910 + pan * 245, 1210 - pan * 130, -217);
+        TitleCamera2->SetRef(910, 118, -2310);
+    }
+    // Home is authored at one field per update, town actors at two.
+    // Sample their poses every field without doubling the clip rate. Routes
+    // already use seconds, independent of the character animation clock.
+    const native60::ScopedSimulationScale visitor_clock(native60::authored_fields / 2.f);
+    for (int i = 0; i < visitor_count; ++i) StepVisitor(shot, i, progress * (view_frames / 60.f));
+}
+
+int continue_frame = 0;
+constexpr int depart_frames = 36;
+float title_volume = 1;
+} // namespace
+
 /**
  *
  * Holds the number of save files found on each memory card.
@@ -676,11 +1227,13 @@ void TitleInit(INIT_LOOP_ARG arg) {
     packet1.stSetBuffer(main_stack->stAlloc64(30000), 30000);
     data0.stSetBorrowedBuffer(*main_stack, std::span(main_stack->stAlloc64(60000), 60000));
     data1.stSetBorrowedBuffer(*main_stack, std::span(main_stack->stAlloc64(60000), 60000));
-    DataBuffer.stSetBuffer(main_stack->stAlloc64(1300000), 1300000);
+    const int title_size = dc2::session::active.home ? 3100000 : 1300000;
+    DataBuffer.stSetBuffer(main_stack->stAlloc64(title_size), title_size);
     mgSetPacketBuffer(&packet0, &packet1);
     mgSetDataBuffer(&data0, &data1, 1);
     mgSetBackGround(0.0f, 0.0f, 0.0f, 128.0f);
-    SetTextureTable(0x73, 0x60, &DataBuffer);
+    if (dc2::session::active.home) SetTextureTable(visitor_block + visitor_count, 512, &DataBuffer);
+    else SetTextureTable(0x73, 0x60, &DataBuffer);
     DataBuffer.Align64();
     TitleInfo = new (DataBuffer.Alloc(0x1C)) TITLE_INFO;
     GamePad__2.SetAutoRepeat(PAD_UP | PAD_DOWN, 0xF, 4);
@@ -717,8 +1270,20 @@ static void TitleBootInit() {
     WaveTable__3 = new (DataBuffer.Alloc(0x123)) CWaveTable;
     mgCTextureManager *textures = &mgTexManager;
     DataBuffer.Align64();
-    u_long128 *map_top = DataBuffer.Alloc(0x60000);
-    TitleMapBuffer.stSetChildBuffer(DataBuffer, map_top, 0x40000);
+    const bool home = dc2::session::active.home;
+    const int map_size = home ? 0x180000 : 0x40000;
+    u_long128 *map_top = DataBuffer.Alloc(home ? map_size : 0x60000);
+    TitleMapBuffer.stSetChildBuffer(DataBuffer, map_top, map_size);
+    if (home) visitor_memory.stSetChildBuffer(DataBuffer, DataBuffer.Alloc(visitor_space), visitor_space);
+    tour = {};
+    continue_frame = 0;
+    if (home && std::filesystem::is_regular_file(PathsSaveRoot() / "home.fixture")) {
+        if (const char *view = std::getenv("DC2_TITLE_VIEW")) {
+            for (int i = 1; i < int(std::size(views)); ++i)
+                if (std::string_view(view) == views[i].map) tour.preview = i;
+            if (std::string_view(view) == "cycle") tour.duration = 2 * fade_frames;
+        }
+    }
     TitleWorkBuffer.stSetChildBuffer(DataBuffer, DataBuffer.Alloc(0x2800), 0x2800);
     TitleProjection = 800.0f;
     TitleScene->read_buffer_storage = dc2::memory::ArenaBuffer::Bind(TitleMapBuffer, dc2::memory::RemainingBytes(TitleMapBuffer), &DataBuffer);
@@ -850,6 +1415,10 @@ static void TitleBootInit() {
 }
 
 void TitleExit() {
+    home_idle = {};
+    home_credit = {};
+    PresentHideOverlay(false);
+    if (dc2::session::active.home && tour.index) ClearVisitors();
     if (CheckOmakeFlag() != 0) {
         OmakeFlag = 1;
     }
@@ -931,13 +1500,56 @@ int TitleLoop() {
         }
         case TITLE_MODE_TITLE: {
             const bool home = dc2::session::active.home;
-            const auto action = home && !dc2::session::active.pending ? desktop_ui::RunHome() : desktop_ui::HomeAction::None;
+            const bool in_home = home && TitlePhase == TITLE_PHASE_MENU;
+            if (home && StepHomeIdle()) {
+                AdvanceTour();
+                break;
+            }
+            const auto action = in_home && !dc2::session::active.pending ? desktop_ui::RunHome() : desktop_ui::HomeAction::None;
+            if (action == desktop_ui::HomeAction::Load) {
+                continue_frame = 1;
+                title_volume = TitleScene->GetEnvBGMVol();
+            }
+            if (continue_frame && continue_frame <= depart_frames) {
+                // Keep the selected tile and the moving world until the last black frame.
+                // Never start another map load while departing.
+                if (tour.frame + 1 < tour.duration) AdvanceTour();
+                TitleScene->SetEnvBGMVol(title_volume * (1 - Ease(float(continue_frame) / depart_frames)));
+                ++continue_frame;
+                break;
+            }
             if (ContinueSessionSave()) {
+                if (continue_frame) dc2::session::active.arrival_seconds = dc2::session::arrival_duration;
+                continue_frame = 0;
                 TitleMCCheck->FinishForMC();
                 next_loop = 2;
                 break;
             }
-            result = home ? (action == desktop_ui::HomeAction::NewGame ? TITLE_KEY_NEW_GAME : 0) : TitleModeKey();
+            if (continue_frame) {
+                continue_frame = 0;
+                TitleScene->SetEnvBGMVol(title_volume);
+                TitleScene->fade.FadeIn(20);
+                desktop_ui::ResetHome();
+                break;
+            }
+            if (home && TitlePhase <= TITLE_PHASE_MENU) AdvanceTour();
+            if (in_home) {
+                TitlePushStart_AlphaPlus = 0;
+                CalcMenuAdd(&TitleInfo->title_alpha, -8.0f, 0.0f);
+                CalcMenuAdd(&TitleInfo->menu_alpha, 12.0f, 128.0f);
+                CalcMenuAdd(&TitleInfo->cursor_alpha, 12.0f, 128.0f);
+                CalcPushAlpha(0, &TitleInfo->push_alpha);
+                if (action == desktop_ui::HomeAction::Title) {
+                    TitlePhase = TITLE_PHASE_PUSH_START;
+                    TitlePushStart_AlphaPlus = 1;
+                    TitleInfo->idle_count = 0;
+                } else if (action == desktop_ui::HomeAction::NewGame) {
+                    TitlePhase = TITLE_PHASE_NEW_GAME;
+                    TitleScene->fade.FadeOut(0x28, 0.0f, 0.0f, 0.0f);
+                }
+            } else {
+                result = TitleModeKey();
+            }
 
             if (result != 0) {
                 TitleMCCheck->FinishForMC();
@@ -1047,9 +1659,20 @@ int TitleLoop() {
             break;
     }
 
+    if (dc2::session::active.home && TitleInfo->mode == TITLE_MODE_TITLE) {
+        const auto &session = dc2::session::active;
+        if (!session.home_track.expired()) home_credit.Step(session.home_recording);
+        else home_credit = {};
+        // Let the reverb tail decay during the last half second of s19.
+        constexpr int tail = 30;
+        const float exit_gain = tour.failed ? 1.f : Ease(float(tour.duration - tour.frame - tail) / fade_frames);
+        SoundSetHomeCaveGain(tour.index == 0 ? std::min(TourVisibility(), exit_gain) : 0.f);
+    }
     TitleScene->fade.FadeStep();
     TitleDraw();
     TitleScene->fade.Draw();
+    if (continue_frame || dc2::session::active.arrival_seconds > 0)
+        DrawMenuFillBox(continue_frame ? int(128 * Ease(float(continue_frame - 1) / depart_frames)) : 128, 0, 0, 0);
 
     if (0 < next_loop) {
         title_init_rand();
@@ -1313,8 +1936,12 @@ void TitleDraw() {
             RushMovieDraw();
             break;
         case TITLE_MODE_TITLE:
-            if (dc2::session::active.home) desktop_ui::DrawHome();
-            else TitleModeDraw();
+            TitleModeDraw();
+            if (dc2::session::active.home) {
+                const float hud = HomeVisibility();
+                const float credit = std::max(hud, Ease(home_credit.Visibility()));
+                desktop_ui::DrawHomeMusic(hud * Ease(TitleInfo->title_alpha / 128.0f), int(128 * credit));
+            }
             break;
         case TITLE_MODE_MENU:
         case TITLE_MODE_SUBGAME_MENU:
@@ -1469,6 +2096,9 @@ void RushMovieDraw() {
  *
  */
 void TitleModeInit() {
+    home_idle = {};
+    home_credit = {};
+    PresentHideOverlay(false);
     if (dc2::session::active.home) {
         desktop_ui::ResetHome();
         TitleInfo->config = GetSaveData()->config;
@@ -1487,6 +2117,11 @@ void TitleModeInit() {
     TitleInfo->title_alpha = 0.0f;
     TitleInfo->omake_alpha = 0.0f;
     TitleInfo->push_alpha = 0.0f;
+    if (dc2::session::active.resume_menu) {
+        dc2::session::active.resume_menu = false;
+        TitlePhase = TITLE_PHASE_MENU;
+        TitleScene->fade.FadeIn(12);
+    }
     Stack_ReadBuff.stClearUsed();
     TitlePushStart_AlphaPlus = 0;
     Stack_ReadBuff.stSetLocked(false);
@@ -1510,6 +2145,7 @@ void TitleModeInit() {
         TitleRushWaitCountBoot = 1;
     }
 
+    if (dc2::session::active.home) TitleRushWaitCount = view_frames * int(std::size(views));
     TitleCameraPhase = TITLE_CAMERA_APPROACH;
     TitleProjection = 480.0f;
 
@@ -1560,8 +2196,9 @@ static int TitleModeKey() {
         return TITLE_KEY_NONE;
     }
 
-    if (TitlePhase <= TITLE_PHASE_MENU || TitlePhase == TITLE_PHASE_PUSH_START || TitlePhase == TITLE_PHASE_OMAKE_MENU ||
-        TitlePhase == TITLE_PHASE_MC_MESSAGE) {
+    const bool home = dc2::session::active.home;
+    if (!home && (TitlePhase <= TITLE_PHASE_MENU || TitlePhase == TITLE_PHASE_PUSH_START ||
+                  TitlePhase == TITLE_PHASE_OMAKE_MENU || TitlePhase == TITLE_PHASE_MC_MESSAGE)) {
         CMemoryCardManager *card_manager = TitleMCCheck;
         MC_CARD_INFO       *cards[2];
         u8                  inport[2];
@@ -1647,6 +2284,18 @@ static int TitleModeKey() {
     }
 
     int fade_done = TitleScene->fade.FadeCheck();
+
+    // The same camera, logo, pulsing prompt and idle movie run until the user enters Home.
+    if (home && TitlePhase <= TITLE_PHASE_PUSH_START &&
+        (start_pushed || (GamePad__2.GetPadDown() & (LanguageCode ? PAD_CROSS : PAD_CIRCLE)) ||
+         (MenuMouseTake().clicked & 1))) {
+        sndSePlay(TitleEventSound, 0, 0);
+        TitlePhase = TITLE_PHASE_MENU;
+        TitleInfo->idle_count = 0;
+        TitlePushStart_AlphaPlus = 0;
+        if (!fade_done) TitleScene->fade.FadeIn(12);
+        return TITLE_KEY_NONE;
+    }
 
     switch (TitlePhase) {
         case TITLE_PHASE_WAIT:
@@ -1912,14 +2561,19 @@ void TitleModeDraw() {
     };
 
     TitleMapDraw();
+    if (dc2::session::active.home && TourVisibility() < 1.f)
+        DrawMenuFillBox(int(128 * (1 - TourVisibility())), 0, 0, 0);
+    const float visibility = HomeVisibility();
+    if (visibility == 0) return;
     const gfx::UiAnchorScope page({.layer = gfx::UiLayer::Menu});
     mgTexManager.ReloadTexture(0x40, (sceVif1Packet *) nullptr);
     mgCDrawPrim prim;
     SetSpriteEnv(&prim, MENU_SPRITE_ENV_TEXTURE);
     float left = 0.0f;
     float top = 24.0f;
-    float title_alpha = TitleInfo->title_alpha;
-    PrimQuad(Tex_Chronicle, 0.0f, top, mgRect<int>(0, 0, 0x200, 0x1A0), fptosi(TitleInfo->title_alpha), 0x80, 0x80, 0x80);
+    const int title_alpha = fptosi(TitleInfo->title_alpha * visibility);
+    const int prompt_alpha = fptosi(TitleInfo->push_alpha * visibility);
+    PrimQuad(Tex_Chronicle, 0.0f, top, mgRect<int>(0, 0, 0x200, 0x1A0), title_alpha, 0x80, 0x80, 0x80);
     mgRect<int> start_rect(start_button_tbl[LanguageCode].left, start_button_tbl[LanguageCode].top,
                            start_button_tbl[LanguageCode].right, start_button_tbl[LanguageCode].bottom);
 
@@ -1927,11 +2581,11 @@ void TitleModeDraw() {
         prim.Bilinear(1);
         prim.Begin(6);
         prim.Texture(Tex_Logo);
-        prim.Color(0x80, 0x80, 0x80, fptosi(TitleInfo->push_alpha));
+        prim.Color(0x80, 0x80, 0x80, prompt_alpha);
         if (!dc2::text::DrawTitleStartPrompt(prim, 162.0f, 338.0f)) {
             PrimQuad(&prim, 162.0f, 338.0f, start_rect);
         }
-        prim.Color(0x80, 0x80, 0x80, fptosi(TitleInfo->title_alpha));
+        prim.Color(0x80, 0x80, 0x80, title_alpha);
         if (!dc2::text::DrawTitleLegalNotice(prim, 84.0f, 384.0f)) {
             PrimQuad(&prim, 84.0f, 384.0f, mgRect<int>(0, 0, 0x166, 0x16));
         }
@@ -1940,12 +2594,12 @@ void TitleModeDraw() {
         prim.Bilinear(0);
         prim.Begin(6);
         prim.Texture(Tex_Logo);
-        prim.Color(0x80, 0x80, 0x80, fptosi(TitleInfo->push_alpha));
+        prim.Color(0x80, 0x80, 0x80, prompt_alpha);
         const float prompt_y = static_cast<float>(mgScreenHeight - 0x6C);
         if (!dc2::text::DrawTitleStartPrompt(prim, 162.0f, prompt_y)) {
             PrimQuad(&prim, 162.0f, prompt_y, start_rect);
         }
-        prim.Color(0x80, 0x80, 0x80, fptosi(TitleInfo->title_alpha));
+        prim.Color(0x80, 0x80, 0x80, title_alpha);
         const float notice_y = static_cast<float>(mgScreenHeight - 0x38);
         if (!dc2::text::DrawTitleLegalNotice(prim, left, notice_y)) {
             PrimQuad(&prim, left, notice_y, mgRect<int>(0, 0x180, 0x200, 0x30));
@@ -1953,9 +2607,18 @@ void TitleModeDraw() {
         prim.End();
     }
 
-    const TitleMenuLayout layout{.has_installer = TitleHDDCheckFlag != 0, .has_quit = desktop_ui::CanQuit()};
+    const bool home = dc2::session::active.home;
+    if (home) {
+        const int selection = desktop_ui::HomeTitleSelection();
+        if (selection < 0) {
+            desktop_ui::DrawHome();
+            return;
+        }
+        TitleInfo->select = selection;
+    }
+    const auto layout = home ? HomeTitleLayout : TitleMenuLayout{.has_installer = TitleHDDCheckFlag != 0, .has_quit = desktop_ui::CanQuit()};
     const int x = layout.Row(mgScreenWidth, 0).x;
-    const int menu_alpha = fptosi(TitleInfo->menu_alpha);
+    const int menu_alpha = fptosi(TitleInfo->menu_alpha * visibility);
     mgRect<int> button_rect(0x12E, 0x28, TitleMenuLayout::Width, TitleMenuLayout::Height);
     float       cursor_goal_y = 0.0f;
     int         fallback_quit_y = -1;
@@ -1973,7 +2636,7 @@ void TitleModeDraw() {
             cursor_goal_y = static_cast<float>(y);
         }
 
-        prim.Color(0, 0, 0, fptosi(TitleInfo->menu_alpha / 3.0f));
+        prim.Color(0, 0, 0, menu_alpha / 3);
         if (layout.IsQuit(i)) {
             dc2::text::DrawTitleQuitButton(prim, static_cast<float>(x + 4), static_cast<float>(y + 4));
             prim.Color(0x80, 0x80, 0x80, menu_alpha);
@@ -1988,7 +2651,7 @@ void TitleModeDraw() {
             PrimQuad(&prim, static_cast<float>(x + 4), static_cast<float>(y + 4), button_rect);
         }
 
-        if ((i == TITLE_MENU_HDD_INSTALL && HDDINFO.connect == 0) || (i == TITLE_MENU_OMAKE && OmakePlayEnableAttr == 0)) {
+        if (!home && ((i == TITLE_MENU_HDD_INSTALL && HDDINFO.connect == 0) || (i == TITLE_MENU_OMAKE && OmakePlayEnableAttr == 0))) {
             prim.Color(0x48, 0x48, 0x48, menu_alpha);
         } else {
             prim.Color(0x80, 0x80, 0x80, menu_alpha);
@@ -2041,6 +2704,37 @@ void TitleModeDraw() {
         prim.End();
     }
 
+    DrawTitleCursor(x, cursor_goal_y);
+    if (TitleMCCheckNow != 0 || TitlePhase == TITLE_PHASE_MC_MESSAGE) TitleMCCheckDraw();
+    if (home && TitlePhase == TITLE_PHASE_MENU) desktop_ui::DrawHome();
+    else desktop_ui::DrawQuit();
+}
+
+void DrawHomeTitlePlate(int x, int y, int width, int height, const char *label) {
+    mgCDrawPrim prim;
+    SetSpriteEnv(&prim, MENU_SPRITE_ENV_TEXTURE);
+    prim.Bilinear(1);
+    prim.Begin(MG_PRIM_SPRITE);
+    prim.Texture(Tex_Logo);
+    prim.Color(0, 0, 0, 42);
+    dc2::text::DrawTitlePlate(prim, x + 4, y + 4, width, height, {});
+    prim.Color(128, 128, 128, 128);
+    const bool drawn = dc2::text::DrawTitlePlate(prim, x, y, width, height, label);
+    prim.End();
+    if (!drawn) {
+        CFont font;
+        std::string text(label);
+        int w = 0, h = 0;
+        font.SetDrawSize(15, 20);
+        font.SetClearance(15, 20);
+        font.SetFuchi(FUCHI_SHADOW_BLACK);
+        font.SetColor(108, 108, 108, 128);
+        font.CalcDrawWH(text.data(), &w, &h);
+        font.DrawDirect(text.data(), x + (width - w) / 2, y + (height - h) / 2);
+    }
+}
+
+void DrawTitleCursor(int x, float cursor_goal_y) {
     TitleInfo->cursor_x = static_cast<float>(x - 0x20);
     CalcMenu1(cursor_goal_y, &TitleInfo->cursor_y, 4.0f, 0.0f, 0);
 
@@ -2054,11 +2748,8 @@ void TitleModeDraw() {
     float cursor_y = 11.0f + TitleInfo->cursor_y + 4.0f * sinf(sway_y);
 
     if (TitleMCCheckNow == 0) {
-        PrimQuad(Tex_Logo, cursor_x, cursor_y, mgRect<int>(0, 0x28, 0x28, 0x18), fptosi(TitleInfo->cursor_alpha), 0x80, 0x80, 0x80);
-    }
-
-    if (TitleMCCheckNow != 0 || TitlePhase == 0x14) {
-        TitleMCCheckDraw();
+        PrimQuad(Tex_Logo, cursor_x, cursor_y, mgRect<int>(0, 0x28, 0x28, 0x18),
+                 fptosi(TitleInfo->cursor_alpha * HomeVisibility()), 0x80, 0x80, 0x80);
     }
 
     TitleInfo->cursor_count++;
@@ -2066,8 +2757,6 @@ void TitleModeDraw() {
     if (TitleInfo->cursor_count > 10000000) {
         TitleInfo->cursor_count = 0;
     }
-
-    desktop_ui::DrawQuit();
 }
 
 void TitleMapDraw() {
@@ -2077,8 +2766,9 @@ void TitleMapDraw() {
     mgCTextureManager *textures = &mgTexManager;
 
     mgFogEnable(1);
+    if (dc2::session::active.home) mgPlightEnable(0);
     mgCCamera *camera = TitleScene->GetCamera(TitleScene->active_camera);
-    camera->Step(1);
+    if (!tour.index) camera->Step(1);
     camera->GetCameraMatrix(view);
     camera->GetPos(pos);
     camera->GetRef(ref);
@@ -2089,7 +2779,22 @@ void TitleMapDraw() {
     if (TitleMap != nullptr) {
         TitleMap->GetLightInfo(lighting);
 
-        if (lighting != nullptr) {
+        // The park clears directly to solid daylight blue even in its night
+        // preset. Cool its lights and the enclosed mall's daytime foliage
+        // locally so the emissive windows and the menu stay bright.
+        const std::string_view location = views[tour.index].map;
+        if (location == "m05" || location == "f01") {
+            const bool park = location == "m05";
+            const float tint[3] = {park ? 0.42f : 0.70f, park ? 0.53f : 0.72f, 0.88f};
+            constexpr float night_sky[3] = {19.f, 29.f, 62.f};
+            for (int channel = 0; channel < 3; ++channel) {
+                if (park) lighting->bg_color[channel] = night_sky[channel];
+                lighting->ambient[channel] *= tint[channel];
+                for (auto &light : lighting->light_color) light[channel] *= tint[channel];
+            }
+        }
+
+        if (!tour.index || tour.light_sets == 1) {
             lighting->ambient[0] *= 1.5f;
             lighting->ambient[1] *= 1.5f;
             lighting->ambient[2] *= 1.5f;
@@ -2129,6 +2834,7 @@ void TitleMapDraw() {
         }
     }
 
+    if (tour.index) TitleScene->DrawSky(-1);
     int texture_group = {};
 
     if (TitleMap != nullptr) {
@@ -2144,7 +2850,7 @@ void TitleMapDraw() {
         mgBeginDraw(&TitleWorkBuffer, texture_order, nullptr);
         float view_pos[4] = {0.0f, 0.0f, 0.0f, 1.0f};
         int   texture_blocks[128];
-        TitleMap->PreDraw(view_pos);
+        TitleMap->PreDraw(tour.index ? pos : view_pos);
         TitleMap->Draw();
         mgCTexture *water = textures->GetTexture("water", -1);
         int         water_block = -1;
@@ -2177,6 +2883,11 @@ void TitleMapDraw() {
         mgSetPkTextureRepeat(0);
     }
 
+    if (tour.index) {
+        for (int slot = 1; slot <= visitor_count; ++slot) {
+            if (TitleScene->GetCharacter(slot)) TitleScene->DrawChara(slot, 1);
+        }
+    }
     for (texture_group = 6; texture_group < 16; texture_group++) {
         int later_blocks[128];
         int i = {};
@@ -2194,13 +2905,14 @@ void TitleMapDraw() {
     mgSetPkTextureRepeat(0);
     mgCTexture      *screen = textures->GetTexture("water_work", 0x6A);
     mgCTexture      *overlay = textures->GetTexture("ref", 0x6A);
-    mgCCameraFollow *follow = static_cast<mgCCameraFollow *>(camera);
     mgCCamera       *water_camera = TitleScene->GetCamera(TitleScene->active_camera);
 
     if (TitleMap != nullptr) {
         TitleMap->DrawWater(water_camera, screen, overlay);
     }
 
+    if (tour.index) return;
+    mgCCameraFollow *follow = TitleCamera;
     switch (TitleCameraPhase) {
         case TITLE_CAMERA_APPROACH: {
             follow->AddDistance(-0.25f);

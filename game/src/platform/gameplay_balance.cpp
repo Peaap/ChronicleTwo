@@ -1,11 +1,12 @@
 #include <unordered_map>
 #include "platform/gameplay_balance.hpp"
+#include "platform/player_profile.hpp"
+#include "platform/profile_document.hpp"
 #include "balance_presets.hpp"
 #include "gamedata.hpp"
 #include <algorithm>
 #include <array>
 #include <cstdio>
-#include <fstream>
 #include <nlohmann/json.hpp>
 
 namespace balance {
@@ -116,9 +117,9 @@ int BuildUpMinimum(int target, int stat, int base) {
 }
 
 void Load(const std::filesystem::path &profile) {
-    std::ifstream file(profile / "balance.json");
+    const auto settings = dc2::profile::ReadObject(profile / "balance.json");
     try {
-        Active() = Resolve(file ? Json::parse(file) : Json::object());
+        Active() = Resolve(settings.value_or(Json::object()));
     } catch (const Json::exception &) {
         std::fprintf(stderr, "balance: invalid balance.json, using defaults\n");
         Active() = Resolve(Json::object());
@@ -142,3 +143,52 @@ bool KnownGauge(int base, int level, float maximum) {
     return false;
 }
 } // namespace balance
+
+bool dc2::profile::StepBalance(BalanceField field, int direction) {
+    if (!direction) return false;
+    const auto path = Root() / "balance.json";
+    auto document = ReadObject(path);
+    if (!document) return false;
+    auto &doc = *document;
+    const auto &catalog = balance::Catalog();
+    const auto step = [direction](const auto &list, const auto &current) {
+        auto it = std::find(list.begin(), list.end(), current);
+        if (it == list.end()) return list.front();
+        if (direction > 0) return ++it == list.end() ? list.front() : *it;
+        return it == list.begin() ? list.back() : *--it;
+    };
+    try {
+        const auto rules = balance::Resolve(doc);
+        if (field == BalanceField::Preset) {
+            static const std::array<std::string, 4> presets{"Enhanced", "Original", "Hardcore", "Custom"};
+            const auto next = step(presets, rules.preset);
+            if (next == "Custom" && !doc.contains("custom")) doc["custom"] = catalog.at("presets").at(rules.preset);
+            doc["preset"] = next;
+        } else if (field == BalanceField::FastFishing) {
+            doc["fast_fishing"] = !rules.fast_fishing;
+        } else if (field == BalanceField::GuaranteedSpheda) {
+            doc["guaranteed_spheda"] = !rules.guaranteed_spheda;
+        } else {
+            if (rules.preset != "Custom") return false;
+            auto &custom = doc["custom"];
+            if (field == BalanceField::Overflow) custom["abs_overflow"] = !rules.abs_overflow;
+            else {
+                const auto set = [&](const char *key, int value) {
+                    custom[key] = step(catalog.at("choices").at(key), value);
+                };
+                switch (field) {
+                    case BalanceField::FishingPoints: set("fp_percent", rules.fp_percent); break;
+                    case BalanceField::Lure: set("lure_multiplier", rules.lure_multiplier); break;
+                    case BalanceField::AbsGrowth: set("abs_growth_percent", rules.abs_growth_percent); break;
+                    default: return false;
+                }
+            }
+        }
+        auto next = balance::Resolve(doc);
+        if (!WriteObject(path, doc)) return false;
+        balance::Active() = std::move(next);
+        return true;
+    } catch (const nlohmann::json::exception &) {
+        return false;
+    }
+}

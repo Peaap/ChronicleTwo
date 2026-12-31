@@ -13,8 +13,12 @@
 #include <vector>
 
 #include "desktop_ui.hpp"
+#include "audio/track_cache.hpp"
+#include "mod_menu.hpp"
 #include "platform/session.hpp"
 #include "save_slots.hpp"
+#include "mapselect.hpp"
+#include "platform/legacy_encoding.hpp"
 #include "render/renderer.hpp"
 #include "ui/hud_anchor.hpp"
 #include "desktop_ui_state.hpp"
@@ -24,9 +28,15 @@
 #include "gfx/gfx.hpp"
 #include "mainloop.hpp"
 #include "menu_mouse.hpp"
+#include "menucommon.hpp"
+#include "snd_mngr.hpp"
+#include "title.hpp"
 #include "menudraw.hpp"
 #include "mglib.hpp"
 #include "options/rows.hpp"
+#include "options/screen.hpp"
+#include "platform/player_profile.hpp"
+#include "platform/gameplay_balance.hpp"
 #include "platform/imagefile.hpp"
 #include "platform/game_loop_state.hpp"
 #include "platform/paths.hpp"
@@ -132,10 +142,11 @@ void Text(const char *text, int x, int y, int size = 14, bool gold = false) {
     font.DrawDirect(const_cast<char *>(text), x, y);
 }
 
-void UpgradeText(std::string text, int x, int y, int width, int size = 13, bool gold = false) {
+void UpgradeText(std::string text, int x, int y, int width, int size = 13, bool gold = false, bool right = false,
+                 int alpha = 128) {
     CFont font;
-    font.SetFuchi(FUCHI_SHADOW_BLACK);
-    font.SetColor(128, gold ? 108 : 128, gold ? 64 : 128, 128);
+    font.SetFuchi(right ? FUCHI_OUTLINE : FUCHI_SHADOW_BLACK);
+    font.SetColor(128, gold ? 108 : 128, gold ? 64 : 128, alpha);
     font.SetDrawSize(size, size + 4);
     font.SetClearance(size, size + 4);
     int measured = 0;
@@ -145,7 +156,9 @@ void UpgradeText(std::string text, int x, int y, int width, int size = 13, bool 
         const int fitted = std::max(1, size * width / measured);
         font.SetDrawSize(fitted, size + 4);
         font.SetClearance(fitted, size + 4);
+        if (right) font.CalcDrawWH(text.data(), &measured, &height);
     }
+    if (right) x += width - measured;
     font.DrawDirect(text.data(), x, y);
 }
 
@@ -218,35 +231,160 @@ MenuMouseRect Choice(bool quit) {
 
 namespace {
 HomeFocus focus;
-bool choosing = false;
+enum class HomeView { Main, Load, Settings, Gameplay, Custom, Profile, Mods, Extras };
+HomeView page = HomeView::Main;
+std::string feedback;
+int preferred_language = 1;
 std::vector<std::string> labels;
-std::vector<std::string> filenames;
+struct HomeSave {
+    std::string filename, chapter, location, clock;
+    bool ready;
+};
+std::vector<HomeSave> home_saves;
 
-MenuMouseRect HomeRow(int index) {
-    return {.x = 90, .y = 106.0f + index * 42, .w = 332, .h = 36};
+HomeSave DescribeSave(const SaveSlot &slot) {
+    HomeSave row{slot.path.filename().string(), {}, {}, {}, slot.state == SaveSlotState::Ready};
+    if (!row.ready) {
+        row.location = SaveSlotStatus(slot.state);
+        return row;
+    }
+    const auto &info = slot.info;
+    // Match the retail save picker, including its persisted 50 Hz clock.
+    const auto minutes = info.play_time / (50 * 60);
+    row.clock = std::format("{}:{:02}", minutes / 60, minutes % 60);
+    const int chapter = info.progress >= 4 ? info.progress - 2 : info.progress >= 2 ? 1 : 0;
+    row.chapter = info.progress == 100 ? "Game Clear" : chapter == 0 ? "Prologue" :
+                  std::format("Chapter {}", chapter);
+    constexpr int dungeon_maps[] = {55, 57, 58, 64, 79, 97, 160};
+    const bool dungeon = info.program_loop_no == LOOP_DUNGEON && info.dungeon_no >= 0 &&
+                         info.dungeon_no < int(std::size(dungeon_maps));
+    const int map = dungeon ? dungeon_maps[info.dungeon_no] : info.map_no == 41 ? 11 : info.map_no;
+    if (const auto *name = map >= 0 && map < 256 ? GetMapTitle(map) : nullptr)
+        row.location = legacy_encoding::ReadableText(name).value_or("");
+    if (row.location.empty()) row.location = "Unknown location";
+    if (dungeon && info.floor_id > 0) row.location += std::format("   /   Floor {}", info.floor_id);
+    if (slot.new_game_plus && info.play_time == 0) row.location = "Prologue";
+    return row;
 }
 
-void HomePage(bool load) {
-    if (dc2::session::active.home)
-        std::fprintf(stderr, "home: page=%s frame=%d\n", load ? "load" : "main", int(mgPortFrameCount()));
-    choosing = load;
-    focus = {};
+MenuMouseRect HomeRow(int index) {
+    if (page == HomeView::Main) {
+        const auto r = HomeTitleLayout.Row(mgScreenWidth, index);
+        return {float(r.x), float(r.y), float(r.w), float(r.h)};
+    }
+    if (page == HomeView::Extras)
+        return {mgScreenWidth / 2.0f - 123, 126.0f + index * 58, 246, 54};
+    if (page == HomeView::Load)
+        return {mgScreenWidth / 2.0f - 200, 74.0f + index * 54, 400, 52};
+    return {mgScreenWidth / 2.0f - 166, 104.0f + index * 42, 332, 40};
+}
+
+int VisibleRows() {
+    return page == HomeView::Main ? HomeTitleLayout.Rows() : HomeFocus::visible;
+}
+
+void RefreshChoices() {
+    const auto &rules = balance::Get();
+    if (page == HomeView::Gameplay) {
+        labels = {"Balance     " + rules.preset,
+                  rules.fast_fishing ? "Fast Fishing     On" : "Fast Fishing     Off",
+                  rules.guaranteed_spheda ? "Guaranteed Spheda     On" : "Guaranteed Spheda     Off"};
+        if (rules.preset == "Custom") labels.emplace_back("Custom rules");
+        labels.emplace_back("Back");
+    } else if (page == HomeView::Custom) {
+        labels = {std::format("Fishing points     {}%", rules.fp_percent),
+                  std::format("Lure multiplier     {}x", rules.lure_multiplier),
+                  std::format("ABS growth     {}%", rules.abs_growth_percent),
+                  rules.abs_overflow ? "Carry excess ABS     On" : "Carry excess ABS     Off", "Back"};
+    } else if (page == HomeView::Profile) {
+        constexpr const char *languages[] = {"Ask in game", "English", "French", "German", "Italian", "Spanish"};
+        labels = {std::format("Language     {}", languages[preferred_language]), "Back up saves", "Back"};
+    }
+}
+
+void HomePage(HomeView view, int selected = 0) {
+    page = view;
+    feedback.clear();
+    focus = {.row = selected};
     labels.clear();
-    filenames.clear();
-    if (!load) {
-        labels = {"New Game", "Load Game", "Quit"};
+    home_saves.clear();
+    if (dc2::session::active.home) {
+        constexpr const char *names[] = {"main", "load", "settings", "gameplay", "custom", "profile", "mods", "extras"};
+        std::fprintf(stderr, "home: page=%s frame=%d\n", names[static_cast<int>(view)], int(mgPortFrameCount()));
+    }
+    if (view == HomeView::Main) {
+        // The title atlas supplies the localized labels.
+        labels.resize(HomeTitleLayout.Rows());
+        return;
+    }
+    if (view == HomeView::Extras) {
+        labels = {"Gameplay", "Profile", "Mods and datapacks", "Back"};
+        return;
+    }
+    if (view == HomeView::Mods) {
+        mods::Open(focus, labels);
+        return;
+    }
+    if (view == HomeView::Settings) {
+        options::OpenFromHome();
+        return;
+    }
+    if (view != HomeView::Load) {
+        if (view == HomeView::Profile) preferred_language = dc2::profile::Language();
+        RefreshChoices();
         return;
     }
     const auto catalog = SaveSlotScan(true);
     for (const auto &slot : catalog.saves) {
-        filenames.push_back(slot.path.filename().string());
+        home_saves.push_back(DescribeSave(slot));
         std::string label = slot.autosave ? "Autosave" :
             std::format("Card {}   Slot {}", slot.second_card ? 2 : 1, slot.number + 1);
         if (slot.new_game_plus) label += "   NG+";
-        if (slot.state != SaveSlotState::Ready) label += "   Unavailable";
         labels.push_back(label);
     }
-    labels.push_back(catalog.read_failed ? "Read failed - Back" : filenames.empty() ? "No saves - Back" : "Back");
+    labels.push_back(catalog.read_failed ? "Read failed - Back" : home_saves.empty() ? "No saves - Back" : "Back");
+}
+
+void ParentPage() {
+    switch (page) {
+    case HomeView::Load: HomePage(HomeView::Main, TITLE_MENU_CONTINUE); break;
+    case HomeView::Settings: HomePage(HomeView::Main, TITLE_MENU_OPTION); break;
+    case HomeView::Extras: HomePage(HomeView::Main, TITLE_MENU_OMAKE); break;
+    case HomeView::Gameplay: HomePage(HomeView::Extras); break;
+    case HomeView::Profile: HomePage(HomeView::Extras, 1); break;
+    case HomeView::Mods: HomePage(HomeView::Extras, 2); break;
+    case HomeView::Custom: HomePage(HomeView::Gameplay, 3); break;
+    case HomeView::Main: break;
+    }
+}
+
+void EditChoice(int direction, bool confirm) {
+    using namespace dc2::profile;
+    if (focus.row == int(labels.size()) - 1) {
+        if (confirm) ParentPage();
+        return;
+    }
+    if (page == HomeView::Profile) {
+        if (focus.row == 0) {
+            const int next = (preferred_language + direction + 6) % 6;
+            if (SetLanguage(next)) {
+                preferred_language = next;
+                feedback = "Language saved. Restart to apply.";
+            } else feedback = "Could not save language.";
+        } else if (confirm) {
+            feedback = BackupSaves() ? "Saved ZIP in profile backups." : "No saves or backup failed.";
+        }
+    } else {
+        if (page == HomeView::Gameplay && focus.row == 3) {
+            if (confirm) HomePage(HomeView::Custom);
+            return;
+        }
+        constexpr BalanceField basic[] = {BalanceField::Preset, BalanceField::FastFishing, BalanceField::GuaranteedSpheda};
+        constexpr BalanceField custom[] = {BalanceField::FishingPoints, BalanceField::Lure, BalanceField::AbsGrowth, BalanceField::Overflow};
+        const auto field = page == HomeView::Custom ? custom[focus.row] : basic[focus.row];
+        feedback = StepBalance(field, direction) ? "Saved for the next game." : "Could not save balance settings.";
+    }
+    RefreshChoices();
 }
 } // namespace
 
@@ -260,8 +398,10 @@ void ResetHome() {
     upgrades_open = false;
     quit_dialog = {};
     updating = false;
-    HomePage(false);
+    HomePage(HomeView::Main);
 }
+
+int HomeTitleSelection() { return page == HomeView::Main && !quit_dialog.open ? focus.row : -1; }
 
 HomeAction RunHome() {
     using namespace dc2::session;
@@ -269,60 +409,135 @@ HomeAction RunHome() {
     // otherwise confirm the focused row even when clicking outside the list.
     MenuMouseTake();
     MenuMouseClaimButtons(0);
+    if (page == HomeView::Settings) {
+        if (!options::RunFromHome()) ParentPage();
+        return HomeAction::None;
+    }
     if (RunQuit(true)) return HomeAction::None;
     const auto &mouse = MenuMouseTake();
     if (!focus.Released(!GamePad__2.GetPadOn() && !mouse.held)) return HomeAction::None;
     const int down = GamePad__2.GetPadDown();
     const int count = static_cast<int>(labels.size());
     const int direction = !!(down & PAD_DOWN) - !!(down & PAD_UP);
+    const int previous = focus.row;
     focus.Move(MenuMouseWheelStep(focus.row, mouse.wheel, count) + direction, count);
     bool click = false;
     if (mouse.pointing && (mouse.moved || (mouse.clicked & 1))) {
-        for (int i = 0; i < HomeFocus::visible && focus.first + i < count; ++i) {
+        for (int i = 0; i < VisibleRows() && focus.first + i < count; ++i) {
             if (!HomeRow(i).Contains(mouse.x, mouse.y)) continue;
             focus.row = focus.first + i;
             click = mouse.clicked & 1;
         }
     }
-    if ((down & (LanguageCode ? PAD_CIRCLE : PAD_CROSS)) || (mouse.clicked & 2)) {
-        if (choosing) {
-            std::fprintf(stderr, "home: load cancelled\n");
-            HomePage(false);
-        }
+    const bool back = (down & (LanguageCode ? PAD_CIRCLE : PAD_CROSS)) || (mouse.clicked & 2);
+    const bool confirm = click || (down & (LanguageCode ? PAD_CROSS : PAD_CIRCLE)) ||
+                         (page == HomeView::Main && (down & PAD_START));
+    if (back) MenuSePlay(SYSTEM_SE_CANCEL);
+    else if (confirm) MenuSePlay(SYSTEM_SE_DECIDE);
+    else if (previous != focus.row) MenuMouseCursorSound();
+    if (page == HomeView::Mods) {
+        if (!mods::Step(focus, labels, back, confirm, !!(down & PAD_RIGHT) - !!(down & PAD_LEFT)))
+            ParentPage();
         return HomeAction::None;
     }
-    if (!click && !(down & (LanguageCode ? PAD_CROSS : PAD_CIRCLE))) return HomeAction::None;
+    if (back) {
+        if (page == HomeView::Main) return HomeAction::Title;
+        if (page == HomeView::Load) std::fprintf(stderr, "home: load cancelled\n");
+        ParentPage();
+        return HomeAction::None;
+    }
+    if (page == HomeView::Gameplay || page == HomeView::Custom || page == HomeView::Profile) {
+        if (confirm || (down & (PAD_LEFT | PAD_RIGHT))) EditChoice((down & PAD_LEFT) ? -1 : 1, confirm);
+        return HomeAction::None;
+    }
+    if (!confirm) return HomeAction::None;
     active.outcome.reset();
-    if (choosing) {
-        if (focus.row == count - 1) HomePage(false);
+    if (page == HomeView::Load) {
+        if (focus.row == count - 1) ParentPage();
         else {
-            active.Select({filenames[focus.row]});
-            HomePage(false);
+            if (!home_saves[focus.row].ready) return HomeAction::None;
+            active.Select({home_saves[focus.row].filename});
             return HomeAction::Load;
         }
-    } else if (focus.row == 0) return HomeAction::NewGame;
-    else if (focus.row == 1) HomePage(true);
+    } else if (page == HomeView::Extras) {
+        if (focus.row == 0) HomePage(HomeView::Gameplay);
+        else if (focus.row == 1) HomePage(HomeView::Profile);
+        else if (focus.row == 2) HomePage(HomeView::Mods);
+        else ParentPage();
+    } else if (focus.row == TITLE_MENU_NEW_GAME) return HomeAction::NewGame;
+    else if (focus.row == TITLE_MENU_CONTINUE) HomePage(HomeView::Load);
+    else if (focus.row == TITLE_MENU_OMAKE) HomePage(HomeView::Extras);
+    else if (focus.row == TITLE_MENU_OPTION) HomePage(HomeView::Settings);
     else OpenQuit();
     return HomeAction::None;
 }
 
+void DrawHomeMusic(float logo_visibility, int alpha) {
+    if (!alpha) return;
+    const auto &session = dc2::session::active;
+    const auto request = session.home_track.lock();
+    if (!request || !request->Get() || session.home_song.empty()) return;
+    const gfx::UiAnchorScope anchor(dc2::ui::HudAnchor(dc2::ui::Anchor::BottomRight));
+    // Follow the legal notice as it fades away under the title menu.
+    const int offset = int(48 * logo_visibility);
+    UpgradeText(session.home_song, -208, (session.home_artist.empty() ? -29 : -45) - offset, 194, 14, true, true, alpha);
+    if (!session.home_artist.empty()) UpgradeText(session.home_artist, -208, -27 - offset, 194, 12, false, true, alpha);
+}
+
 void DrawHome() {
-    DrawMenuFillBox(0, 0, mgScreenWidth, mgScreenHeight, 128, 23, 32, 43);
-    Text(choosing ? "Load Game" : "Home", 99, 68, 20, true);
-    for (int i = 0; i < HomeFocus::visible && focus.first + i < int(labels.size()); ++i) {
+    constexpr const char *headings[] = {"", "Continue", "Options", "Gameplay", "Custom rules", "Profile", "", "Extras"};
+    if (quit_dialog.open) {
+        DrawMenuFillBox(0, 0, mgScreenWidth, mgScreenHeight, 54, 0, 0, 0);
+        const auto question = updating ? "Install v" + Offer().Version() + " and restart?" : "Quit to desktop?";
+        DrawHomeTitlePlate(mgScreenWidth / 2 - 160, mgScreenHeight / 2 - 52, 320, 54, question.c_str());
+        for (bool yes : {false, true}) {
+            const auto box = Choice(yes);
+            DrawHomeTitlePlate(box.x, box.y, box.w, box.h, yes ? (updating ? "Update" : "Quit") : "Cancel");
+        }
+        const auto selected = Choice(quit_dialog.quit_selected);
+        DrawTitleCursor(selected.x, selected.y + (selected.h - TitleMenuLayout::Height) / 2);
+        if (quit_failed) Text("Could not close. Please try again.", mgScreenWidth / 2 - 106, mgScreenHeight / 2 + 72);
+        return;
+    }
+    if (page == HomeView::Main) {
+        if (dc2::session::active.outcome == dc2::session::Outcome::LoadFailed)
+            UpgradeText("Save missing or invalid. Choose Continue to retry.", 56, 401, 400);
+        DrawQuit();
+        return;
+    }
+    if (page == HomeView::Settings) {
+        if (options::g_screen.open) options::Draw();
+        return;
+    }
+    DrawMenuFillBox(0, 0, mgScreenWidth, mgScreenHeight, 48, 0, 0, 0);
+    const auto first = HomeRow(0);
+    const auto heading = page == HomeView::Mods ? mods::Heading() : std::string(headings[static_cast<int>(page)]);
+    UpgradeText(heading, int(first.x) + 10, int(first.y) - 34, int(first.w) - 78, 20, true);
+    if (page == HomeView::Mods) {
+        UpgradeText(mods::Detail(focus.row), 56, 360, 400, 13, true);
+        UpgradeText(mods::Hint(), 56, 382, 400);
+    }
+    if (int(labels.size()) > VisibleRows())
+        UpgradeText(std::format("{} / {}", focus.row + 1, labels.size()), int(first.x + first.w) - 65, int(first.y) - 27, 60);
+    for (int i = 0; i < VisibleRows() && focus.first + i < int(labels.size()); ++i) {
         const auto box = HomeRow(i);
-        const bool selected = focus.first + i == focus.row;
-        DrawMenuFillBox(box.x, box.y, box.w, box.h, 128, selected ? 100 : 48, selected ? 76 : 46, 32);
-        UpgradeText(labels[focus.first + i], 103, int(box.y) + 8, 300, 15, selected);
+        const int index = focus.first + i;
+        if (page == HomeView::Load && index < int(home_saves.size())) {
+            const auto &save = home_saves[index];
+            DrawHomeTitlePlate(box.x, box.y, box.w, box.h, "");
+            const int x = int(box.x) + 18, y = int(box.y) + 8;
+            UpgradeText(labels[index], x, y, 172, 14, true);
+            UpgradeText(save.chapter, x + 180, y, 118, 14, true);
+            UpgradeText(save.clock, x + 308, y, 56, 14);
+            UpgradeText(save.location, x, y + 18, 364, 14);
+        } else {
+            DrawHomeTitlePlate(box.x, box.y, box.w, box.h, labels[index].c_str());
+        }
     }
-    if (dc2::session::active.outcome == dc2::session::Outcome::LoadFailed)
-        UpgradeText("Save missing or invalid. Choose Load Game to retry.", 56, 372, 400);
+    const auto selected = HomeRow(focus.row - focus.first);
+    DrawTitleCursor(selected.x, selected.y + (selected.h - TitleMenuLayout::Height) / 2);
+    if (!feedback.empty()) UpgradeText(feedback, 99, 365, 320);
     DrawQuit();
-    const auto point = MenuMouseDisplaySample();
-    if (point.pointing) {
-        DrawMenuFillBox(point.x - 5, point.y - 1, 11, 3, 128, 128, 120, 80);
-        DrawMenuFillBox(point.x - 1, point.y - 5, 3, 11, 128, 128, 120, 80);
-    }
 }
 
 void RequestRestart() { restart_requested = true; }

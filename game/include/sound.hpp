@@ -557,3 +557,6 @@ int TransHdBd(int hd, int hd_size, int bd, int bd_size);
 extern void *iop_bd_addr;
 
 extern CSound CSnd;
+
+// Fade the title cave sequence independently of user-supplied Home music.
+void SoundSetHomeCaveGain(float gain);

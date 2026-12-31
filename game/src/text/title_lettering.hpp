@@ -21,6 +21,7 @@ bool DrawTitleTrialWarning(mgCDrawPrim &prim);
 // Draws a title plate using the existing menu atlas, with PC quit lettering.
 // Returns whether the lettering was drawn so the caller can provide a font fallback.
 bool DrawTitleQuitButton(mgCDrawPrim &prim, float x, float y);
+bool DrawTitlePlate(mgCDrawPrim &prim, float x, float y, float w, float h, std::string_view label);
 
 /**
  *

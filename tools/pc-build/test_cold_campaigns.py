@@ -24,7 +24,7 @@ def record(log, prefix):
 def mouse_input():
     # At 640x360 a logical unit spans 0.9375 horizontal and 0.75 vertical
     # counts. Each new menu captures the pointer at (256, 240).
-    events = {90: "mouse:0,-56", 100: "mouse1", 120: "mouse2"}
+    events = {40: "mouse1", 90: "mouse:0,-56", 100: "mouse1", 120: "mouse2"}
     for start, slot in [(160, 0), (620, 1), (1080, 0)]:
         if start != 160:
             events[start] = "mouse:0,-56"
@@ -40,9 +40,11 @@ def mouse_input():
 
 
 def home_input(scripted_exit=False):
-    presses = {80: "down", 100: "cross", 120: "circle"}
+    presses = {40: "start", 80: "down", 100: "cross", 120: "circle"}
     for start, slot in [(160, 0), (620, 1), (1080, 0)]:
-        presses.update({start: "down", start+20: "cross", start+60: "cross"})
+        if start != 160:  # Cancel restores focus to Continue.
+            presses[start] = "down"
+        presses.update({start+20: "cross", start+60: "cross"})
         if slot:
             presses[start+40] = "down"
         if scripted_exit:

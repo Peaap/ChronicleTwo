@@ -1,4 +1,5 @@
 #include "platform/discord_presence.hpp"
+#include "platform/profile_document.hpp"
 #include "log/log.hpp"
 #include <atomic>
 #include <chrono>
@@ -7,17 +8,14 @@
 #include "platform/discord_sdk.hpp"
 #endif
 #include <cstdlib>
-#include <fstream>
 #include <mutex>
 #include <thread>
-#include <nlohmann/json.hpp>
 #include <windows.h>
 
 namespace discord_presence {
 namespace {
 using namespace std::chrono_literals;
 using Clock = std::chrono::steady_clock;
-using Json = nlohmann::json;
 #ifdef CT_DISCORD_SDK
 std::mutex guard;
 Status current;
@@ -96,10 +94,8 @@ void Run() {
 
 bool Start(const std::filesystem::path &profile) {
     if (worker.joinable()) return false;
-    std::ifstream file(profile / "launcher.json");
-    if (!file) return false;
-    auto config = Json::parse(file, nullptr, false);
-    if (!config.is_object() || config["discord_enabled"] != true) return false;
+    const auto config = dc2::profile::ReadObject(profile / "launcher.json");
+    if (!config || !config->contains("discord_enabled") || config->at("discord_enabled") != true) return false;
     static const bool loaded = sdk.Load();
     if (!loaded) {
         CT_LOG_FILE_INFO("discord: Social SDK missing or incompatible, presence disabled");

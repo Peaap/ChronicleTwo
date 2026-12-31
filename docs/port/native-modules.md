@@ -24,8 +24,10 @@ A ZIP must have `chronicle.mod.json` at its root. Choose Store for maximum
 compatibility. Kazarov accepts Store and Zstandard (93). Python needs
 Zstandard ZIP support to read compressed manifests. Deflate is unsupported.
 The checker validates the manifest and dependency order. The runtime
-also checks the archive and asset paths. A rejected pack can disable the
-pack set for that launch. Inspect the startup log before testing saves.
+also checks the archive and asset paths. A rejected pack is skipped along
+with dependents whose requirements are no longer met. An invalid order
+document disables the pack set for that launch. See the [native pack
+manager](unified-native-r5.md) for priority, validation and safe mode.
 
 Example `hunts/chronicle.mod.json` with an optional dependency declaration
 that makes the floors module mandatory for this configuration.

@@ -1,0 +1,42 @@
+#pragma once
+
+#include "platform/datapacks.hpp"
+#include <atomic>
+#include <map>
+
+namespace datapacks::manager {
+using Order = std::vector<std::string>; // Highest priority first, including original ZIP suffixes.
+struct Draft {
+    std::filesystem::path directory;
+    Order original;
+    Order priority;
+    Order disabled;
+    void Toggle(size_t row);
+    void Move(size_t row, int delta);
+    void DisableAll();
+};
+
+struct Conflict {
+    std::string path, winner, overridden;
+};
+struct Review {
+    Order priority;
+    std::filesystem::path directory;
+    std::vector<std::string> errors, warnings;
+    std::vector<Conflict> conflicts;
+    // Discard a review when a ZIP, loose file or containing directory changes.
+    std::map<std::filesystem::path, std::filesystem::file_time_type> modified;
+    std::size_t files = 0, textures = 0;
+    bool complete = false;
+};
+
+// Reading never rewrites a profile. Preserve missing configured packs for repair.
+Order ReadOrder(const std::filesystem::path &directory);
+Draft Discover(const std::filesystem::path &directory);
+bool SafeMode();
+std::vector<Replacement> Uploaded();
+// Worker uses private mounts. Only startup can publish assets, definitions or modules.
+Review Validate(const Draft &draft, std::shared_ptr<const vfs::Mount> originals,
+                const std::atomic_bool &cancel);
+void Save(Draft &draft, const Review &review);
+} // namespace datapacks::manager

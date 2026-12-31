@@ -8,6 +8,7 @@
 #include "font.hpp"
 #include "object/menu/menu_panel.hpp"
 #include "text/menu_label.hpp"
+#include "title.hpp"
 #include "mainloop.hpp"
 #include "menudraw.hpp"
 #include "menumain.hpp"
@@ -86,8 +87,8 @@ void DrawPageSurface() {
     const float y = -mapping.offset_y / mapping.scale_y;
     const float w = mapping.pixel_width / mapping.scale_x;
     const float h = mapping.pixel_height / mapping.scale_y;
-    DrawMenuFillBox(x, y, w, h, 128, 34, 25, 19);
-    if (auto *texture = mgTexManager.GetTexture("bg16", -1)) {
+    if (!FromHome()) DrawMenuFillBox(x, y, w, h, 128, 34, 25, 19);
+    if (auto *texture = mgTexManager.GetTexture("bg16", -1); !FromHome() && texture) {
         auto *prim = GetMenuPrim();
         SetSpriteEnv(prim, MENU_SPRITE_ENV_TEXTURE);
         prim->Bilinear(1);
@@ -182,7 +183,8 @@ void Draw() {
                 Fill(kListLeft, y, kRight - kListLeft, row_step - 1, 42, 33, 23);
                 const auto tip = g_view.ToUi({float(kListLeft - 6), float(y + 1)});
                 float pos[] = {tip.x, tip.y};
-                MenuCursorDraw(mgTexManager.GetTexture("mnmain", -1), pos, 0, 0, 128, 0.43f * g_view.scale);
+                if (FromHome()) DrawTitleCursor(int(tip.x), tip.y + row_step * g_view.scale / 2 - 24);
+                else MenuCursorDraw(mgTexManager.GetTexture("mnmain", -1), pos, 0, 0, 128, 0.43f * g_view.scale);
             }
             Text(item.label, kListLeft + 12, y + 1, kValueX - kListLeft - 17, false, row_font);
             if (selected) {
@@ -203,7 +205,8 @@ void Draw() {
         Text(std::format("{}-{} of {}", first + 1, std::min(first + shown, count), count),
              332, 314, 103, false, 12);
         Plate(kBackButton, hit.kind == HitKind::Back);
-        Text(g_screen.binding >= 0 ? "Cancel capture" : FromPauseMenu() ? "Back to Pause" : "Back to Options",
+        Text(g_screen.binding >= 0 ? "Cancel capture" : FromHome() ? "Back to Home" :
+             FromPauseMenu() ? "Back to Pause" : "Back to Options",
              kLeft + 5, 348, 96, false, 12);
         if (graphics) {
             Plate(kApplyButton, hit.kind == HitKind::ApplyGraphics);

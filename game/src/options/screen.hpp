@@ -143,6 +143,9 @@ private:
 extern State g_screen;
 void         Draw();
 void         OpenFromPause();
+void         OpenFromHome();
+bool         FromHome();
+bool         RunFromHome();
 bool         FromPauseMenu();
 
 } // namespace options

@@ -34,6 +34,7 @@ struct PresentStats {
 };
 
 bool                   PresentMouseActive();
+void                   PresentHideOverlay(bool hidden);
 void                   PresentSetSettings(const PresentSettings &settings);
 const PresentSettings &PresentGetSettings();
 PresentStats           PresentGetStats();

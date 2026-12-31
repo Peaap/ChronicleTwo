@@ -12,6 +12,45 @@
 
 using namespace desktop_ui;
 
+TEST(DesktopUi, HomeIdleHidesOnlyAtRestAndConsumesWakeUntilRelease) {
+    HomeIdle idle;
+    for (int i = 0; i < HomeIdle::wait; ++i) idle.Step(true, false, false);
+    EXPECT_EQ(idle.Visibility(), 1.f);
+    idle.Step(true, false, false);
+    EXPECT_TRUE(idle.Visibility() < 1.f && idle.Visibility() > 0.f);
+    for (int i = 0; i < 600; ++i) idle.Step(true, false, false);
+    EXPECT_EQ(idle.Visibility(), 0.f);
+    EXPECT_TRUE(idle.Step(true, true, false));
+    EXPECT_EQ(idle.Visibility(), 1.f);
+    EXPECT_TRUE(idle.Step(true, true, false));
+    EXPECT_FALSE(idle.Step(true, false, false));
+    EXPECT_FALSE(idle.Step(true, true, false));
+    for (int i = 0; i < 600; ++i) idle.Step(true, false, false);
+    EXPECT_TRUE(idle.Step(true, false, true));
+    EXPECT_FALSE(idle.Step(true, true, false));
+    for (int i = 0; i < 600; ++i) idle.Step(false, false, false);
+    EXPECT_EQ(idle.Visibility(), 1.f);
+}
+
+TEST(DesktopUi, HomeCreditFadesOncePerTrackWhileTheMenuStaysAsleep) {
+    HomeIdle idle;
+    HomeMusicCredit credit;
+    for (int i = 0; i < 600; ++i) {
+        idle.Step(true, false, false);
+        credit.Step("first");
+    }
+    EXPECT_EQ(credit.Visibility(), 0.f);
+    for (int frame = 0; frame <= 360; ++frame) {
+        idle.Step(true, false, false);
+        credit.Step("second");
+        EXPECT_EQ(idle.Visibility(), 0.f);
+        if (frame == 0 || frame >= 270) EXPECT_EQ(credit.Visibility(), 0.f);
+        if (frame == 15 || frame == 240) EXPECT_EQ(credit.Visibility(), .5f);
+        if (frame >= 30 && frame <= 210) EXPECT_EQ(credit.Visibility(), 1.f);
+    }
+    EXPECT_TRUE(idle.Step(true, true, false));
+}
+
 TEST(DesktopUi, HomeWaitsForNeutralAndScrollsThroughBackRow) {
     HomeFocus focus;
     EXPECT_FALSE(focus.Released(false));
@@ -98,6 +137,8 @@ TEST(DesktopUi, AutosaveNoticeReportsActualOutcomeAndExpiresByTime) {
 
 #ifdef CT_DESKTOP_UI_STANDALONE
 int main() {
+    HomeCreditFadesOncePerTrackWhileTheMenuStaysAsleep();
+    HomeIdleHidesOnlyAtRestAndConsumesWakeUntilRelease();
     OpeningAndConfirmingDefaultsToCancel();
     QuitRequiresAnExplicitChoiceAndConfirmation();
     CancelCannotCloseTheUnderlyingMenuWhileItsButtonIsHeld();

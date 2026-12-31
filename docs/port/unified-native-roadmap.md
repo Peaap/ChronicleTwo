@@ -2,13 +2,13 @@
 
 **Decision — Option B for windows-native.** Players open DarkChronicle.exe and use one SDL3 window for setup, the frontend and gameplay. C++ owns the application. Kazarov renders through Vulkan, and Yoga lays out the frontend. Gameplay runs in the same process. An installer can run separately after the game exits. The existing importer can remain a helper while setup moves into the client.
 
-**Status — planned.** The first deliverable is a playable session switch. The release milestone is a native client with launcher parity and a tested update from a previous playtest. Advanced mod tools have their own milestones.
+**R1–R5 complete on `unified-native`. R6 is next.** The [progress log](unified-native-progress.md) records the lifecycle audit, implementation and automated acceptance results. The release milestone remains launcher parity and a tested update from a previous playtest.
 
-## First playable milestone
+## First playable milestone · Complete
 
-With converted game data and two disposable test saves, launch once, choose A, visit a dungeon, return to Home, choose B in town, return to Home, then choose A again. Keep the process, window, renderer and input devices alive. Confirm each slot's character, equipment, inventory and destination against a fresh launch. A missing or invalid selection must return to Home with an explanation. Never silently load a different slot.
+Controller and mouse replays each passed A (dungeon) → Home → B (town) → Home → A in one process using disposable saves. Both cancelled and retried Load Game, matched the recorded cold-start gameplay fields and preserved the save catalog. The final review also passed 50 focused tests, close during return and scripted exit to Home.
 
-Start with a small native Home screen behind a development switch. Offer New Game, Load Game and Quit. Use the existing campaign and title transitions, including their cleanup, before replacing any title presentation. Direct headless, replay and Dungeon Lab launches keep their current paths.
+Native Home is opt-in with `DC2_NATIVE_HOME=1` in the existing title loop. The WPF launcher and packaging remain in place. Carry physical controller and hotplug, live mouse, audio and on-screen checks into frontend verification. The R3 replay did not cover New Game, Home Quit, an invalid slot or dungeon initialization failure. Keep those cases in the release checklist along with the R9 soak.
 
 ## Lifetime boundaries
 
@@ -29,16 +29,18 @@ Keep one owner of frame presentation. Start by letting the existing mode loop ru
 | R2 · Separate lifetimes | Keep process startup in the application. Introduce session requests and outcomes for return home, load failure, restart and quit. Replace the one-shot save handoff with a reusable slot selection. Treat legacy environment variables as initial launch inputs. | Two distinct requests reach the right campaign. Quitting from Home and closing during gameplay each shut down once |
 | R3 · Playable Home | Add the native Home shell. Route return through normal mode exit, retire session work and clear stale input before showing Home. Wait for active save writes. Preserve unsaved-progress confirmation. | Pass A → Home → B → Home → A in one process with controller and mouse. Cancel or fail a load and successfully retry |
 
-Start in [Run](../../game/src/main.cpp), [MainLoop](../../game/src/platform/mainloop.cpp), [ContinueLauncherSave](../../game/src/object/menu/title.cpp), [save slots](../../game/src/save_slots.cpp) and [campaign loading](../../game/src/campaign_save.cpp). The current title helper has a process-wide static check. Preserve its filename, root and readiness validation when replacing that guard.
+The implemented path spans [Run](../../game/src/main.cpp), [MainLoop](../../game/src/platform/mainloop.cpp), [title and Home selection](../../game/src/object/menu/title.cpp), [save slots](../../game/src/save_slots.cpp) and [campaign loading](../../game/src/campaign_save.cpp). Home and gameplay share the save catalog and validate filenames, roots and readiness when loading.
 
 Keep the dungeon and title cleanup ticks, LoopExit and [RetireModeResources](../../game/src/event_background.cpp) in their existing order. Make shutdown explicit for normal session changes. Reserve process exit for application shutdown and deliberate terminal paths. Verify pending reads, arena references, display lists, voices, stale input, event listeners and autosave tracking before starting another campaign.
 
 ## R4–R8 · Replace the launcher experience
 
+The [R4 profile audit and acceptance checks](unified-native-r4.md) cover settings, bindings, language, gameplay presets and save backups. The [R5 mod manager](unified-native-r5.md) reuses the VFS and publishes reviewed orders on restart.
+
 | Phase | Implementation | Acceptance |
 | --- | --- | --- |
-| R4 · Shared services | Give frontend and in-game menus one source of truth for settings, balance presets, bindings, language, saves and backups. Classify changes as live, next session or restart. | Existing profiles load in place. Unknown settings survive round trips. Manual saves, autosave and NG+ remain distinct |
-| R5 · Content management | Reuse the VFS and datapack resolver for priority, validation, conflicts and texture source reports. Keep current pack paths and order. Apply only at Home after draining users of the old mounts, or require restart until remounting is proven safe. | Reorder overlapping packs, check actual winner after load, reject a broken pack and recover with mods disabled |
+| R4 · Shared services · Complete | Share the PC editor, profile storage, balance resolver and save catalog. Expose language and ZIP backup in Home. Document when changes take effect. | Existing profiles load in place. Unknown settings survive round trips. Manual saves, autosave and NG+ remain distinct |
+| R5 · Content management · Complete | Native Home manages folders, ZIPs and module priority. Background validation checks manifests and assets. Conflicts and renderer uploads have separate views. Restart to apply. | Reordered overlapping packs, verified the actual winner on restart, rejected a broken pack and recovered with mods disabled |
 | R6 · Native frontend | Build Home, Continue, New Game, Load, Settings, Mods, Updates, Release Notes, Credits and Quit. Keep original game styling, 1920×1080 logical layout, viewport anchoring, shared hit testing and controller focus. Preserve original title extras and campaign unlock rules. | No duplicate title prompt. Test all pages with controller only, then mouse and keyboard, at 16:9, 16:10, 21:9 and 32:9 |
 | R7 · Setup and parity | Boot a small frontend using bundled assets before requiring game data. Offer import, progress, error recovery and retry. Finish graphics, gameplay, controls, language, save selection, backups and release notes. | Clean install without data, cancelled import, invalid data, successful import and existing install all reach the expected screen. Verify rebinding, hotplug and display rollback |
 | R8 · Updates and migration | Move update status into application state. Preserve the in-game graphic, suppress it on active dungeon floors and allow floor selection. Apply after confirmed clean exit through a separate helper. Add a bridge release for old installers. | Update an old playtest to the native package, relaunch and verify saves, settings and packs. Interrupt installation and verify rollback. Offline launch still works |

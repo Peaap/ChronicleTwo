@@ -107,8 +107,8 @@ float Fitted(std::string_view text, float em_x, float widest) {
 }
 
 // The blank plate's cell at (x, y), from the cell at (cell_x, cell_y) in the prim's texture.
-void DrawPlate(mgCDrawPrim &prim, float x, float y, int cell_x, int cell_y) {
-    for (const TitlePlatePiece &piece : TitlePlatePieces(cell_x, cell_y, kCellW, kCellH)) {
+void DrawPlate(mgCDrawPrim &prim, float x, float y, int cell_x, int cell_y, float w = kCellW, float h = kCellH) {
+    for (const TitlePlatePiece &piece : TitlePlatePieces(cell_x, cell_y, w, h)) {
         prim.TextureCrd(static_cast<int>(piece.src_x), static_cast<int>(piece.src_y));
         prim.Vertex(x + piece.dst_x, y + piece.dst_y, 0.0f);
         prim.TextureCrd(static_cast<int>(piece.src_x + piece.src_w), static_cast<int>(piece.src_y + piece.src_h));
@@ -164,6 +164,16 @@ std::span<const TitleLabel> TitleLanguageLabels() { return kLanguage; }
 std::span<const TitleLabel> TitleMenuLabels() { return kMenu; }
 
 std::span<const TitleLabel> TitlePushStartLabels() { return kPushStart; }
+
+bool DrawTitlePlate(mgCDrawPrim &prim, float x, float y, float w, float h, std::string_view label) {
+    const auto &blank = kMenu[static_cast<int>(TitleButton::Extras)];
+    DrawPlate(prim, x, y, blank.x, blank.y, w, h);
+    if (label.empty()) return true;
+    const float scale = std::min(1.0f, h / kCellH);
+    const float em = kEm * scale;
+    return DrawLettering(prim, kButton, label, x + w / 2 - 0.5f, y + h / 2 + (1 + kBaseline - kCellH / 2) * scale,
+                         Fitted(label, em, w - 34), em, 1.0f, 1.0f, LetteringAlign::InkCentre);
+}
 
 bool DrawTitleQuitButton(mgCDrawPrim &prim, float x, float y) {
     constexpr std::string_view quit[] = {

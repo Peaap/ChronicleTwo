@@ -22,6 +22,7 @@
 #include "platform/display.hpp"
 #include "platform/files.hpp"
 #include "platform/paths.hpp"
+#include "platform/player_profile.hpp"
 
 namespace {
 
@@ -761,7 +762,7 @@ bool ConfigSave() {
     if (g_keep_file) {
         return false;
     }
-    const std::filesystem::path path = (PathsSaveRoot() / ".." / "config.json").lexically_normal();
+    const auto path = dc2::profile::Root() / "config.json";
     std::error_code             error;
     std::filesystem::create_directories(path.parent_path(), error);
     Json root = Json::object();
@@ -815,7 +816,7 @@ bool ConfigSave() {
 }
 
 bool ConfigLoad() {
-    const std::filesystem::path        path = (PathsSaveRoot() / ".." / "config.json").lexically_normal();
+    const auto path = dc2::profile::Root() / "config.json";
     std::error_code                    error;
     const std::filesystem::file_status status = std::filesystem::status(path, error);
     g_keep_file = false;

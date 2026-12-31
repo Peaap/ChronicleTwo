@@ -36,6 +36,7 @@
 #include "main.hpp"
 #include "mainloop.hpp"
 #include "platform/session.hpp"
+#include "menudraw.hpp"
 #include "platform/session_events.hpp"
 #include <SDL3/SDL_events.h>
 #include "mainloop3.hpp"
@@ -2290,6 +2291,12 @@ dc2::session::Outcome MainLoop() {
             PortDrawQuickChangeBanner();
             PortDrawFrameBorder();
             desktop_ui::DrawAutosave();
+            auto &arrival = dc2::session::active.arrival_seconds;
+            if (arrival > 0 && PortLoopNo != LOOP_TITLE) {
+                const float t = arrival / dc2::session::arrival_duration;
+                DrawMenuFillBox(int(128 * t * t * (3 - 2 * t)), 0, 0, 0);
+                arrival = std::max(0.0f, arrival - native60::SimulationStepSeconds());
+            }
             desktop_ui::StepUpgradeNotice(PortLoopNo == LOOP_EDIT || PortLoopNo == LOOP_DUNGEON);
             mgEndFrame(nullptr);
             if (PortFirstFloorHalfStep) {
@@ -2474,6 +2481,7 @@ dc2::session::Outcome MainLoop() {
             const bool failed = control.failed_init;
             control = {};
             control.home = true;
+            control.resume_menu = true;
             if (failed) control.outcome = Outcome::LoadFailed;
             if (home_replay) baseline = ColdBaseline{};
             DebugFlag = 0;

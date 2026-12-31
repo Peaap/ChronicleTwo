@@ -318,7 +318,8 @@ void CreateNowLoading(NowLoadingInfo *info) {
     int        language = {};
     LoopStep = -1;
 
-    if (cancel_now_loading != 0) {
+    // Continue already faded to black. Keep that frame until the destination is ready.
+    if (cancel_now_loading != 0 || dc2::session::active.arrival_seconds > 0) {
         cancel_now_loading = 0;
         return;
     }

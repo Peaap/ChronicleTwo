@@ -1,4 +1,5 @@
 #include "platform/datapacks.hpp"
+#include "platform/pack_manager.hpp"
 #include "platform/asset_catalog.hpp"
 #include "platform/gameplay_definitions.hpp"
 #include <tuple>
@@ -582,6 +583,19 @@ std::ofstream report;
 std::unordered_set<std::string> reported;
 }
 
+std::vector<Replacement> manager::Uploaded() {
+    const std::scoped_lock lock(report_mutex);
+    std::vector<Replacement> result;
+    for (const auto &key : reported) {
+        const auto split = key.find('\0');
+        result.push_back({key.substr(0, split), key.substr(split + 1)});
+    }
+    std::ranges::sort(result, [](const auto &a, const auto &b) {
+        return std::tie(a.pack, a.path) < std::tie(b.pack, b.path);
+    });
+    return result;
+}
+
 void BeginTextureReport(const std::filesystem::path &root) {
     const std::scoped_lock lock(report_mutex);
     reported.clear();
@@ -604,9 +618,9 @@ void TrackReplacement(DecodedTexture &image, const vfs::Ref &file) {
 void ReportUploads(std::span<const Replacement> replacements) {
     if (replacements.empty()) return;
     const std::scoped_lock lock(report_mutex);
-    if (!report.is_open()) return;
     for (const auto &entry : replacements) {
         if (!reported.insert(entry.pack + '\0' + entry.path).second) continue;
+        if (!report.is_open()) continue;
         report << nlohmann::json{{"pack", entry.pack}, {"path", entry.path}}
                       .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace) << std::endl;
     }
@@ -759,6 +773,148 @@ void Load(const std::filesystem::path &native_root) {
     Load(std::move(mount), native_root);
 }
 
+namespace {
+struct Prepared {
+    dc2::assets::Catalog catalog;
+    dc2::content::Definitions definitions;
+    std::vector<Pack> configured;
+    std::vector<dc2::mods::Module> accepted;
+};
+
+// Only merge a pack after all three manifests pass. Dependencies see lower priority packs first.
+Prepared Prepare(const std::filesystem::path &directory, const manager::Order &priority,
+                 manager::Review *review) {
+    Prepared result;
+    for (const auto &folder : std::views::reverse(priority)) {
+        try {
+            if (!vfs::SafeRelative(folder) || folder.find('/') != std::string::npos)
+                throw std::runtime_error("unsafe pack name");
+            auto pack = OpenPack(directory, PathsFromUtf8(folder));
+            if (!pack) throw std::runtime_error("missing pack");
+            auto entries = dc2::assets::Parse(pack->mount, result.catalog);
+            dc2::content::Definitions additions;
+            if (auto file = vfs::Find(pack->mount, "chronicle.gameplay.json")) {
+                std::vector<uint8_t> bytes;
+                if (!ReadFileBytes(file, bytes, 1024 * 1024))
+                    throw std::runtime_error("unreadable or oversized gameplay definitions");
+                additions = dc2::content::ParseGameplay(nlohmann::json::parse(bytes), result.definitions);
+            }
+            if (auto manifest = vfs::Find(pack->mount, "chronicle.mod.json")) {
+                std::vector<uint8_t> bytes;
+                if (!ReadFileBytes(manifest, bytes, 65536))
+                    throw std::runtime_error("unreadable or oversized chronicle.mod.json");
+                result.accepted.push_back(dc2::mods::Parse(nlohmann::json::parse(bytes), result.accepted));
+            }
+            result.definitions.enemies.merge(additions.enemies);
+            result.definitions.placements.merge(additions.placements);
+            result.catalog.merge(entries);
+            result.configured.push_back(std::move(*pack));
+        } catch (const std::exception &e) {
+            if (review) {
+                std::string reason = e.what();
+                // Archive errors include the absolute filename. Home already names the pack.
+                if (reason.starts_with(Display(directory) + "/")) {
+                    const auto separator = reason.find(": ", Display(directory).size());
+                    if (separator != std::string::npos) reason.erase(0, separator + 2);
+                }
+                if (reason.starts_with("unsupported compression method"))
+                    reason = "Repack the ZIP using Store or Zstandard.";
+                review->errors.push_back(folder + " - " + reason);
+            } else Diagnostic(directory / PathsFromUtf8(folder), std::string(e.what()) + "; pack skipped");
+        }
+    }
+    return result;
+}
+
+void CheckTexture(manager::Review &review, const vfs::Ref &file, const vfs::Ref &original,
+                  const std::string &label) {
+    ++review.textures;
+    uint32_t w = 0, h = 0;
+    std::string error;
+    std::vector<uint8_t> pixels;
+    if (!ReadPng(file, w, h, pixels, error)) {
+        review.errors.push_back(label + " - " + error);
+        return;
+    }
+    // New models may supply their own images. Unmatched paths and nonstandard
+    // scales are advisory, since model overlays and catalog textures differ.
+    std::array<uint8_t, 24> header{};
+    if (!original || !vfs::ReadPrefix(original, header)) {
+        review.warnings.push_back(label + " - no base PNG");
+        return;
+    }
+    const auto word = [&](int i) {
+        return uint32_t(header[i]) << 24 | uint32_t(header[i+1]) << 16 |
+               uint32_t(header[i+2]) << 8 | header[i+3];
+    };
+    const auto x = word(16), y = word(20);
+    const auto scale = x ? w / x : 0u;
+    if (!scale || (scale & (scale - 1)) || x * scale != w || uint64_t(y) * scale != h)
+        review.warnings.push_back(label + " - unusual scale, may fall back");
+}
+} // namespace
+
+manager::Review manager::Validate(const Draft &draft, std::shared_ptr<const vfs::Mount> originals,
+                                  const std::atomic_bool &cancel) {
+    Review review;
+    review.priority = draft.priority;
+    review.directory = draft.directory;
+    const auto remember = [&](const std::filesystem::path &path) {
+        if (!review.modified.contains(path))
+            review.modified.emplace(path, std::filesystem::last_write_time(path));
+    };
+    if (!draft.priority.empty() && std::filesystem::exists(draft.directory)) remember(draft.directory);
+    const auto prepared = Prepare(draft.directory, draft.priority, &review);
+    std::unordered_map<std::string, std::string> owners;
+    std::unordered_set<std::string> locations;
+    // Build provenance without touching the active override index or any decode cache.
+    for (const auto &pack : std::views::reverse(prepared.configured)) {
+        const auto name = Display(pack.location.filename());
+        if (!locations.insert(vfs::FoldKey(name)).second) {
+            review.errors.push_back(name + " - enabled twice");
+            continue;
+        }
+        if (!pack.mount->Count()) review.errors.push_back(name + " - empty pack");
+        remember(pack.location);
+        for (size_t i = 0; i < pack.mount->Count(); ++i) {
+            if (cancel) return review;
+            ++review.files;
+            const auto path = pack.mount->Name(i);
+            auto key = vfs::FoldKey(path);
+            if (!vfs::SafeRelative(path)) {
+                review.errors.push_back(name + " - unsafe file path");
+                continue;
+            }
+            const vfs::Ref file(pack.mount, i);
+            if (auto loose = vfs::HostPath(file)) {
+                remember(*loose);
+                remember(loose->parent_path());
+            }
+            if (key == "chronicle.assets.json" || key == "chronicle.gameplay.json" ||
+                key == "chronicle.mod.json") continue;
+            const auto label = name + " / " + path;
+            if (key.ends_with(".png")) {
+                CheckTexture(review, file, vfs::Find(originals, path), label);
+            } else if (vfs::Size(file).value_or(0) > kMaxFileBytes) {
+                review.warnings.push_back(label + " - streaming asset exceeds scan limit");
+            } else {
+                std::vector<uint8_t> bytes;
+                if (!ReadFileBytes(file, bytes, kMaxFileBytes))
+                    review.errors.push_back(label + " - unreadable entry");
+                else if ((key.ends_with(".json") || key.ends_with(".gltf")) && !nlohmann::json::accept(bytes))
+                    review.errors.push_back(label + " - invalid JSON");
+            }
+            // GameplayCandidates accepts both gameplay/foo and legacy foo.
+            if (key.starts_with("gameplay/")) key.erase(0, 9);
+            auto [owner, added] = owners.try_emplace(key, name);
+            if (!added && owner->second != name)
+                review.conflicts.push_back({path, owner->second, name});
+        }
+    }
+    review.complete = !cancel;
+    return review;
+}
+
 /**
  * Loads and validates ordered packs beside the converted-data location and builds the merged override index.
  */
@@ -773,87 +929,22 @@ void Load(std::shared_ptr<const vfs::Mount> base_mount, const std::filesystem::p
         Diagnostic(native_root, "cannot establish the converted-data location; packs disabled");
         return;
     }
+    if (manager::SafeMode()) return;
     const auto directory = retail_root.parent_path() / "datapacks";
-    const auto config = directory / "datapacks.json";
-    if (!std::filesystem::exists(config, error) && !error) {
-        return;
-    }
     try {
-        std::vector<uint8_t> text;
-        if (error || !std::filesystem::is_regular_file(config) || !ReadFileBytes(config, text, 1024 * 1024)) {
-            throw std::runtime_error("configuration is unreadable or exceeds 1 MiB");
-        }
-        const auto root = nlohmann::json::parse(text);
-        if (!root.is_object() || !root.contains("schema_version") || !root["schema_version"].is_number_integer() ||
-            root["schema_version"] != 1 || !root.contains("load_order") || !root["load_order"].is_array()) {
-            throw std::runtime_error("expected schema_version 1 and a load_order array");
-        }
-        dc2::assets::Catalog catalog;
-        dc2::content::Definitions definitions;
-        std::vector<Pack> configured;
-        std::vector<dc2::mods::Module> accepted;
-        for (const auto &item : root["load_order"]) {
-            if (!item.is_string()) {
-                throw std::runtime_error("load_order entries must be pack names");
-            }
-            const auto                  folder = item.get<std::string>();
-            const std::filesystem::path name(std::u8string(folder.begin(), folder.end()));
-            if (!vfs::SafeRelative(folder) || std::distance(name.begin(), name.end()) != 1) {
-                throw std::runtime_error("load_order contains an unsafe pack name");
-            }
-            auto pack = OpenPack(directory, name);
-            if (!pack) {
-                Diagnostic(directory / name, "pack is missing; skipped");
-                continue;
-            }
-            dc2::content::Definitions additions;
-            dc2::assets::Catalog entries;
-            try {
-                entries = dc2::assets::Parse(pack->mount, catalog);
-                if (auto file = vfs::Find(pack->mount, "chronicle.gameplay.json")) {
-                    std::vector<uint8_t> bytes;
-                    if (!ReadFileBytes(file, bytes, 1024 * 1024))
-                        throw std::runtime_error("unreadable or oversized gameplay definitions");
-                    additions = dc2::content::ParseGameplay(nlohmann::json::parse(bytes), definitions);
-                }
-            } catch (const std::exception &e) {
-                Diagnostic(pack->location, std::string(e.what()) + "; pack skipped");
-                continue;
-            }
-            if (auto manifest = vfs::Find(pack->mount, "chronicle.mod.json")) {
-                try {
-                    std::vector<uint8_t> bytes;
-                    if (!ReadFileBytes(manifest, bytes, 65536))
-                        throw std::runtime_error("unreadable or oversized chronicle.mod.json");
-                    const auto spec = nlohmann::json::parse(bytes.begin(), bytes.end());
-                    accepted.push_back(dc2::mods::Parse(spec, accepted));
-                } catch (const std::exception &e) {
-                    Diagnostic(pack->location, std::string(e.what()) + "; module skipped");
-                    continue;
-                }
-            }
-            definitions.enemies.merge(additions.enemies);
-            definitions.placements.merge(additions.placements);
-            catalog.merge(entries);
-            configured.push_back(std::move(*pack));
-        }
-        // One merged index resolves load_order once: each name maps to its replacements, highest priority first.
+        auto prepared = Prepare(directory, manager::ReadOrder(directory), nullptr);
         std::unordered_map<std::string, std::vector<vfs::Ref>> merged;
-        for (auto &pack : std::views::reverse(configured)) {
-            const auto count = pack.mount->Count();
-            for (std::size_t index = 0; index < count; ++index) {
-                merged[vfs::FoldKey(pack.mount->Name(index))].emplace_back(pack.mount, index);
-            }
+        for (const auto &pack : std::views::reverse(prepared.configured)) {
+            for (std::size_t i = 0; i < pack.mount->Count(); ++i)
+                merged[vfs::FoldKey(pack.mount->Name(i))].emplace_back(pack.mount, i);
         }
-        dc2::content::active = std::move(definitions);
-        dc2::assets::catalog = std::move(catalog);
-        dc2::mods::modules = std::move(accepted);
-        packs = std::move(configured);
+        dc2::content::active = std::move(prepared.definitions);
+        dc2::assets::catalog = std::move(prepared.catalog);
+        dc2::mods::modules = std::move(prepared.accepted);
+        packs = std::move(prepared.configured);
         overrides = std::move(merged);
     } catch (const std::exception &exception) {
-        packs.clear();
-        overrides.clear();
-        Diagnostic(config, std::string(exception.what()) + "; packs disabled");
+        Diagnostic(directory / "datapacks.json", std::string(exception.what()) + "; packs disabled");
     }
 }
 

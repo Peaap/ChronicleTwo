@@ -15,6 +15,8 @@
 
 #include "button_glyphs.hpp"
 #include "platform/datapacks.hpp"
+#include "platform/pack_manager.hpp"
+#include "platform/profile_document.hpp"
 #include "platform/gameplay_definitions.hpp"
 #include "platform/asset_catalog.hpp"
 #include "platform/mod_api.hpp"
@@ -139,6 +141,120 @@ protected:
         return result;
     }
 };
+
+TEST_F(DatapacksTest, NativeReviewRejectsBrokenPacksAndRecoversWithoutTouchingLiveMounts) {
+    using namespace datapacks::manager;
+    const auto dir = directory / "datapacks";
+    Png(Pack("good"), 3, 2, 89);
+    Png(Pack("corrupt"), 3, 2, 99);
+    std::ofstream(Pack("corrupt")) << "not PNG";
+    std::ofstream(dir / "bad.zip") << "not ZIP";
+    Config(R"({"schema_version":1,"load_order":["good","bad","missing","corrupt"],"future":5})");
+    auto draft = Discover(dir);
+    std::atomic_bool cancel{false};
+    auto review = Validate(draft, datapacks::Base(), cancel);
+    EXPECT_EQ(review.errors.size(), 3u);
+    EXPECT_THROW(Save(draft, review), std::runtime_error);
+    EXPECT_EQ(Decode().levels[0][0], 89);
+    draft.DisableAll();
+    cancel = true;
+    EXPECT_THROW(Save(draft, Validate(draft, datapacks::Base(), cancel)), std::runtime_error);
+    cancel = false;
+    Save(draft, Validate(draft, datapacks::Base(), cancel));
+    EXPECT_EQ(Decode().levels[0][0], 89);
+    EXPECT_TRUE(ReadOrder(dir).empty());
+    EXPECT_EQ(dc2::profile::ReadObject(dir / "datapacks.json")->at("future"), 5);
+    datapacks::Load(retail);
+    EXPECT_EQ(Decode().levels[0][0], 20);
+}
+
+TEST_F(DatapacksTest, NativeReviewChecksModDependenciesWithoutPublishing) {
+    using namespace datapacks::manager;
+    Png(Pack("a"), 3, 2, 55);
+    Png(Pack("b"), 3, 2, 100);
+    std::ofstream(Pack("a","chronicle.mod.json"))
+        << R"({"api":1,"id":"a","version":1,"capability":"event_counter","event":"floor_clear","counter":"clears"})";
+    std::ofstream(Pack("b","chronicle.mod.json"))
+        << R"({"api":1,"id":"b","version":1,"requires":{"a":1},"capability":"event_counter","event":"floor_clear","counter":"clears"})";
+    Config(R"({"schema_version":1,"load_order":[]})");
+    auto draft = Discover(directory / "datapacks");
+    draft.Toggle(0);
+    draft.Toggle(1);
+    std::atomic_bool cancel{false};
+    auto bad = Validate(draft, datapacks::Base(), cancel);
+    ASSERT_EQ(bad.errors.size(), 1u);
+    EXPECT_NE(bad.errors.front().find("dependency a"), std::string::npos);
+    draft.Move(1, -1);
+    auto good = Validate(draft, datapacks::Base(), cancel);
+    EXPECT_TRUE(good.errors.empty());
+    ASSERT_EQ(good.conflicts.size(), 1u);
+    EXPECT_EQ(good.conflicts[0].winner, "b");
+    EXPECT_TRUE(dc2::mods::modules.empty());
+    draft.Toggle(0);
+    EXPECT_THROW(Save(draft, good), std::runtime_error);
+    draft.Toggle(1);
+    draft.Move(1, -1);
+    Save(draft, good);
+    datapacks::Load(retail);
+    EXPECT_EQ(dc2::mods::modules.size(), 2u);
+    EXPECT_EQ(Decode().levels[0][0], 100);
+}
+
+TEST_F(DatapacksTest, NativeReviewProtectsMalformedAndExternallyChangedOrders) {
+    using namespace datapacks::manager;
+    const auto dir = directory / "datapacks";
+    Png(Pack("one"), 3, 2, 30);
+    Config("{");
+    EXPECT_THROW(Discover(dir), std::runtime_error);
+    EXPECT_EQ(std::filesystem::file_size(dir / "datapacks.json"), 1u);
+    Config(R"({"schema_version":1,"load_order":[]})");
+    auto draft = Discover(dir);
+    draft.Toggle(0);
+    Config(R"({"schema_version":1,"load_order":["other"]})");
+    std::atomic_bool cancel{false};
+    EXPECT_THROW(Save(draft, Validate(draft, datapacks::Base(), cancel)), std::runtime_error);
+    EXPECT_EQ(ReadOrder(dir), Order{"other"});
+}
+
+TEST_F(DatapacksTest, NativeReviewDetectsChangedFilesAndMalformedOverrides) {
+    using namespace datapacks::manager;
+    Png(Pack("one"), 3, 2, 30);
+    Config(R"({"schema_version":1,"load_order":[]})");
+    auto draft = Discover(directory / "datapacks");
+    draft.Toggle(0);
+    std::atomic_bool cancel{false};
+    const auto old = Validate(draft, datapacks::Base(), cancel);
+    ASSERT_TRUE(old.complete && old.errors.empty());
+    std::filesystem::remove(Pack("one"));
+    std::ofstream(Pack("one", "model.gltf")) << "{";
+    EXPECT_THROW(Save(draft, old), std::runtime_error);
+    const auto invalid = Validate(draft, datapacks::Base(), cancel);
+    EXPECT_EQ(invalid.errors.size(), 1u);
+    EXPECT_THROW(Save(draft, invalid), std::runtime_error);
+    EXPECT_TRUE(ReadOrder(draft.directory).empty());
+}
+
+TEST_F(DatapacksTest, NativeReviewCanScanInstalledCopies) {
+    using namespace datapacks::manager;
+    const auto *copy = std::getenv("DC2_R5_PACK_COPY");
+    if (!copy) GTEST_SKIP();
+    const auto dir = PathsFromUtf8(copy);
+    datapacks::Load(dir / "data.zip");
+    ASSERT_TRUE(datapacks::Base());
+    auto draft = Discover(dir / "datapacks");
+    std::atomic_bool cancel{false};
+    for (int pass = 0; pass < 2; ++pass) {
+        if (pass) while (!draft.disabled.empty()) draft.Toggle(draft.priority.size());
+        const auto review = Validate(draft, datapacks::Base(), cancel);
+        std::fprintf(stderr, "pack scan: enabled=%zu files=%zu textures=%zu conflicts=%zu warnings=%zu errors=%zu\n",
+                     draft.priority.size(), review.files, review.textures, review.conflicts.size(),
+                     review.warnings.size(), review.errors.size());
+        for (const auto &error : review.errors) ADD_FAILURE() << error;
+        ASSERT_TRUE(review.complete);
+        ASSERT_GT(review.files, 0u);
+    }
+    EXPECT_EQ(ReadOrder(dir / "datapacks"), draft.original);
+}
 
 TEST_F(DatapacksTest, CatalogRejectsBrokenPacksWithoutLeakingOverridesOrIds) {
     auto add = [&](const char *folder, const char *id, const char *deps) {

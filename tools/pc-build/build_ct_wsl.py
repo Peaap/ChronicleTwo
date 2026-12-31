@@ -38,6 +38,8 @@ def digest(path):
 
 def stage():
     # One metadata scan on ext4, one on NTFS. Only changed bytes cross the VM boundary.
+    # Keep the normal source mirror, sync manifest and build lock for isolated test builds.
+    out = stage_dir
     start = time.perf_counter()
     manifest = out / 'staged.json'
     old = json.loads(manifest.read_text()) if manifest.exists() else {}
@@ -171,6 +173,17 @@ def sync():
 
 if __name__ == "__main__":
     start = time.perf_counter()
+    stage_dir = out
+    if "--stage-name" in sys.argv:
+        index = sys.argv.index("--stage-name")
+        name = sys.argv[index + 1]
+        if not name.endswith("-stage") or not name.replace("-", "").isalnum():
+            sys.exit("Use a staging name such as R4-stage")
+        stage_dir = out / name
+        if stage_dir.resolve().parent != out.resolve():
+            sys.exit("Staging must stay inside the build directory")
+        stage_dir.mkdir(exist_ok=True)
+        del sys.argv[index:index + 2]
     with (out / ".kazarov-build.lock").open("a+b") as lock:
         lock.seek(0)
         msvcrt.locking(lock.fileno(),msvcrt.LK_NBLCK,1)

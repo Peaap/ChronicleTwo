@@ -19,6 +19,7 @@
 #include "options/rows.hpp"
 #include "options/screen.hpp"
 #include "platform/display.hpp"
+#include "platform/player_profile.hpp"
 #include "platform/input.hpp"
 #include "platform/input_script.hpp"
 #include "platform/mouse.hpp"
@@ -40,6 +41,7 @@ constexpr std::uint32_t kMouseRight = 2;
 Repeat        g_repeat;
 bool          g_tracking = false;
 bool          g_from_pause = false;
+bool          g_from_home = false;
 bool          g_pointing = false;
 float         g_pointer_x = 0;
 float         g_pointer_y = 0;
@@ -98,9 +100,8 @@ bool ApplyGraphics() {
 
 void Change(int direction) {
     const auto &row = CurrentRow();
-    const bool stage = !kAppPage && (row.key == "video.render_thread" || row.key == "video.dlss" ||
-                                    row.key == "video.ray_traced_shadows" || row.key == "video.ray_traced_gi" ||
-                                    row.key.starts_with("video.ray_gi_"));
+    const bool stage = !kAppPage && row.key.starts_with("video.") &&
+                       dc2::profile::Timing(row.key) == dc2::profile::Apply::Restart;
     Config config = stage ? GraphicsConfig() : ConfigGet();
     if (!StepRow(row, config, direction)) {
         return;
@@ -554,6 +555,22 @@ void Repeat::Reset(std::uint16_t held) {
 }
 
 void OpenFromPause() { g_from_pause = true; }
+
+void OpenFromHome() {
+    g_from_home = true;
+    Track(true);
+    Open();
+}
+
+bool FromHome() { return g_from_home; }
+
+bool RunFromHome() {
+    Run();
+    if (g_screen.open) return true;
+    g_from_home = false;
+    Track(false);
+    return false;
+}
 
 bool FromPauseMenu() { return g_from_pause; }
 

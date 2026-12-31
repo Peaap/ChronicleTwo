@@ -39,6 +39,7 @@ constexpr auto kPresentGpuPoll = std::chrono::microseconds(500);
 
 struct FpsOverlay {
     bool                on = false;
+    bool                hidden = false;
     OverlayRate         frames;
     OverlayRate         ticks;
     int                 fields_per_tick = 1;
@@ -386,6 +387,7 @@ void PollFpsToggle() {
 
 // Records the host overlay of a presented frame: the FPS counter when asked, then the menu pointer.
 gfx::DisplayListRef RecordHostOverlay(bool fps) {
+    if (overlay.hidden) return nullptr;
     gfx::BeginRecording(gfx::RecordingKind::Overlay);
     if (!gfx::Recording()) {
         return nullptr;
@@ -401,7 +403,7 @@ const gfx::DisplayList *DisplayOverlayList() {
     if (PresentMouseActive() && !ClockUnbounded()) {
         dc2::presentation::PollMouseInput();
     }
-    MouseSetPointerCursor(MenuMousePointerVisible());
+    MouseSetPointerCursor(!overlay.hidden && MenuMousePointerVisible());
     if (!overlay.on && !MenuMousePointerVisible()) {
         return nullptr;
     }
@@ -508,7 +510,7 @@ void RepublishMouse() {
     CT_PROFILE_ZONE("Republish mouse");
     dc2::presentation::PollMouseInput();
     const bool pointer = MenuMousePointerVisible();
-    MouseSetPointerCursor(pointer);
+    MouseSetPointerCursor(!overlay.hidden && pointer);
     gfx::DisplayListRef overlay_list;
     if (overlay.on || pointer) {
         // Recording shares the renderer's state with the worker's display frames.
@@ -1121,6 +1123,10 @@ bool PresentMouseActive() {
     return MenuMousePointerVisible() || MouseFixedActive(0);
 }
 
+void PresentHideOverlay(bool hidden) {
+    overlay.hidden = hidden;
+}
+
 void PresentSetSettings(const PresentSettings &value) {
     settings = value;
     const auto resolve = [](const char *name, bool fallback) {
@@ -1375,7 +1381,7 @@ bool PresentScreenshotFps(std::vector<uint8_t> &rgba, uint32_t &width, uint32_t 
     // composite is presented at alpha 1 and read back from the window-sized display image.
     // Like a presented frame, it carries the menu pointer in place of the retail hand it stands for.
     const gfx::DisplayListRef fps = RecordHostOverlay(true);
-    if (!fps) {
+    if (!fps && !overlay.hidden) {
         return false;
     }
     gfx::RenderOptions options;

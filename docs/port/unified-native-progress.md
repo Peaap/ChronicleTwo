@@ -207,3 +207,17 @@ The first scripted replay in `cold-vp8ln73j` failed to reach B. The test hook fo
 Rebuilt with `./tools/pc-build/build_windows_native.ps1 -Tests` through WSL2 in 56.48 s, then 41.15 s after correcting the fixture. Reused the R3-stage workaround with the original build lock and restored the staging script. The sandbox denied executable access on the first attempt. Both builds passed 50/50 focused tests with the item 2 filter, in 903 ms and 927 ms respectively. See `../windows-native-build/R3-review-build2.log` and `R3-stage/R3-review-tests2.log` for the final build. WPF and packaging are unchanged.
 
 The R3 acceptance command above passed with disposable profiles under `R3-stage/cold-_mycvzoh` (see `../windows-native-build/R3-review-replay2.log`). Controller and mouse each cancelled and retried Load Game, matched cold A/B/A at the same control frames as the table above and stayed within arena budgets. The close-return run confirmed Home, received the SDL close and shut down input, audio, renderer and window once in order with no Home retirement. The exit-flag run retired dungeon A exactly once before loading town B and matching its cold gameplay fields. All four Home runs preserved the catalog byte for byte.
+
+## R4 · Shared services
+
+Native Home now shares the PC settings editor, binding capture, gameplay rules and save catalog with the running game. The Profile page sets the next launch language and writes save backups. See the [profile audit, reproduction steps and results](unified-native-r4.md).
+
+The isolated WSL2 build passed 229 focused tests, four offscreen Home settings runs and the R3 campaign replays. All five copied slots loaded and matched the ZIP contents byte for byte. The live profile and regular executables were left in place.
+
+## R5 · Native content management
+
+The [native pack manager](unified-native-r5.md) preserves existing datapack locations and priority. The isolated WSL2 build passed 231 tests from 15 suites in 8.29 s. The existing opt-in background read latency benchmark stayed disabled. Nine offscreen mod replays covered priority changes using controller and mouse, upload provenance after restart, broken ZIP isolation, safe mode, disabling everything and enabling one healthy pack. All four R4 Home runs and the R3 campaign replay suite passed with copies of the existing packs.
+
+The two enabled packs contained 159 files and 155 PNGs, with zero conflicts or errors. All five together contained 195 files and 182 PNGs, with 31 overridden paths and zero errors. Nine warnings in the active set and 31 in the full set came from model textures without base PNGs. The renderer confirmed HD World replacements in the title, dungeon and town. A separate disposable Ixion setup selected the first passenger car at scene entry for town 120. The capture showed Rosé and confirmed eight Rose Scout texture uploads. Only the fixture script set the car counter.
+
+Local results live under `R5-stage` in `r5-final.log`, `mod-home.log` and `home.log`. R6 covers final visual styling and the display and physical input matrix.

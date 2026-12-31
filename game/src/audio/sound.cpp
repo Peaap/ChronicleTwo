@@ -3,10 +3,16 @@
 #include <algorithm>
 #include <array>
 #include <bitset>
+#include <cctype>
+#include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
 #include <memory>
+#include <numbers>
+#include <random>
 #include <span>
 #include <utility>
 #include <vector>
@@ -16,6 +22,7 @@
 #include "audio/sound_runtime.hpp"
 #include "audio/soundtrack.hpp"
 #include "audio/sq.hpp"
+#include "audio/stream.hpp"
 #include "audio/trace.hpp"
 #include "audio_assets.hpp"
 #include "controller_speaker.hpp"
@@ -24,8 +31,12 @@
 #include "ezmidi.hpp"
 #include "log/game_output.hpp"
 #include "log/log.hpp"
+#include "mainloop.hpp"
 #include "platform/config.hpp"
 #include "platform/datapacks.hpp"
+#include "platform/paths.hpp"
+#include "platform/player_profile.hpp"
+#include "platform/session.hpp"
 #include "platform/settings.hpp"
 #include "snd_mngr.hpp"
 #include "sound.hpp"
@@ -87,6 +98,8 @@ constexpr PortLayout kLayout[] = {
 std::array<PortState, MIDI_PORT_COUNT> ports;
 std::vector<QueuedMessage>             queued;
 bool                                   initialised = false;
+
+void StopHomeMusic(int port);
 
 // Sound effect ids, per driver port.
 using SpeakerIds = std::array<std::bitset<128>, MIDI_PORT_COUNT>;
@@ -154,6 +167,7 @@ void LoadFirstBank(audio::Mixer &mixer, int port, const std::shared_ptr<const au
     PortState &state = ports[port];
 
     DropQueued(port);
+    StopHomeMusic(port);
     mixer.Stop(port);
     DropBankSlots(mixer, port);
     mixer.BindBank(port, bank);
@@ -175,6 +189,7 @@ void ReleaseSequences(audio::Mixer &mixer, int port) {
 
 // Silences a port everywhere it plays and drops its queued messages and sequences.
 void DeletePort(audio::Mixer &mixer, int port) {
+    StopHomeMusic(port);
     DropQueued(port);
     mixer.Stop(port);
     HapticsMixer().Stop(port);
@@ -484,6 +499,7 @@ int CSound::Exit() {
     audio::Mixer &mixer = audio::DefaultMixer();
 
     for (int port = 0; port < MIDI_PORT_COUNT; port++) {
+        StopHomeMusic(port);
         mixer.Stop(port);
     }
 
@@ -510,6 +526,218 @@ void CSound::DEL_PORT(int port) {
     }
 }
 
+namespace {
+std::vector<std::filesystem::path> HomeRecordings() {
+    namespace fs = std::filesystem;
+    const auto folder = dc2::profile::Root() / "soundtrack";
+    std::vector<fs::path> choices;
+    std::error_code error;
+    // Treat alternate encodings of the original override as one choice.
+    for (const auto *name : {"home.flac", "home.ogg", "home.wav"}) {
+        if (fs::is_regular_file(folder / name, error)) {
+            choices.push_back(folder / name);
+            break;
+        }
+    }
+    for (fs::directory_iterator it(folder / "home", error), end; !error && it != end; it.increment(error)) {
+        const auto &path = it->path();
+        auto ext = PathsDisplay(path.extension());
+        std::ranges::transform(ext, ext.begin(), [](unsigned char c) { return std::tolower(c); });
+        if (ext != ".flac" && ext != ".ogg" && ext != ".wav") continue;
+        std::error_code status;
+        if (it->is_regular_file(status)) choices.push_back(path);
+    }
+    std::ranges::sort(choices);
+    return choices;
+}
+
+std::shared_ptr<const audio::PendingTrack> RequestHomeTrack(const std::filesystem::path &path) {
+    static audio::TrackCache cache([](const std::string &key) -> std::shared_ptr<const audio::PcmTrack> {
+        const auto file = PathsFromUtf8(key.substr(0, key.find('|')));
+        std::vector<uint8_t> bytes;
+        std::string reason;
+        if (!datapacks::ReadFileBytes(file, bytes)) {
+            std::fprintf(stderr, "Home music: unreadable or oversized recording\n");
+            return {};
+        }
+        auto track = audio::LoadPcmTrack(bytes, file.extension().string(), reason);
+        if (!track || !track->Frames()) {
+            std::fprintf(stderr, "Home music: %s, keeping original sequence\n", reason.c_str());
+            return {};
+        }
+        std::fprintf(stderr, "Home music: decoded %s at %d Hz\n",
+                     PathsDisplay(file.filename()).c_str(), track->rate);
+        return track;
+    }, 2);
+    return cache.Request(PathsDisplay(path) + "|" + vfs::Stamp(vfs::HostFile(path)));
+}
+
+// Keep the cave sequence independent. During a crossfade, both recordings
+// play at their own sample rates and share the title port's volume.
+struct HomePlaylist {
+    static constexpr int crossfade_seconds = 10;
+    audio::StreamChannel music[2];
+    int active = 0;
+    std::int64_t overlap = 0; // In outgoing source frames.
+    float mix = 0.f;
+    int port = -1;
+    int volume = 0;
+    float cave_gain = 1.f;
+    std::vector<std::filesystem::path> songs;
+    size_t next = 0;
+    std::shared_ptr<const audio::PendingTrack> current, pending;
+
+    void Stop(int owner) {
+        if (port < 0 || owner != port) return;
+        for (auto &channel : music) {
+            audio::DefaultMixer().RemoveStreamChannel(&channel);
+            channel.Close();
+        }
+        active = 0;
+        overlap = 0;
+        mix = 0.f;
+        current.reset();
+        pending.reset();
+        songs.clear();
+        dc2::session::active.home_track.reset();
+        port = -1;
+    }
+
+    void MixCave() {
+        audio::DefaultMixer().SetVolume(port, int(volume * cave_gain * (current ? 0.55f : 1.f)));
+    }
+
+    void MixMusic() {
+        const float level = std::clamp(volume / float(audio::kFullPortVolume), 0.f, 1.f);
+        const float angle = mix * std::numbers::pi_v<float> / 2;
+        const float outgoing = level * std::cos(angle);
+        const float incoming = level * std::sin(angle);
+        music[active].SetVolume(outgoing, outgoing);
+        music[1 - active].SetVolume(incoming, incoming);
+    }
+
+    void SetVolume(int value) {
+        volume = value;
+        MixMusic();
+        MixCave();
+    }
+
+    bool Start(int owner) {
+        Stop(port);
+        // Keep ownership even without recordings, so the stock cave
+        // sequence also fades away on outdoor shots.
+        port = owner;
+        cave_gain = 1.f;
+        songs = HomeRecordings();
+        if (songs.empty()) return false;
+        auto &selected = dc2::session::active.home_recording;
+        const auto found = std::ranges::find(songs, PathsFromUtf8(selected));
+        // Keep the random starting point independent of gameplay and replay seeds.
+        static std::mt19937 rng(static_cast<unsigned>(std::chrono::steady_clock::now().time_since_epoch().count()));
+        next = found == songs.end() ? std::uniform_int_distribution<size_t>(0, songs.size() - 1)(rng)
+                                    : size_t(found - songs.begin());
+        selected = PathsDisplay(songs[next]);
+        for (auto &channel : music) {
+            channel.SetSourceChannels(2);
+            audio::DefaultMixer().AddStreamChannel(&channel);
+        }
+        pending = RequestHomeTrack(songs[next]);
+        return true;
+    }
+
+    void CreditNext() {
+        auto &session = dc2::session::active;
+        session.home_track = pending;
+        session.home_recording = PathsDisplay(songs[next]);
+        auto stem = PathsDisplay(songs[next].stem());
+        auto split = stem.find(" - ");
+        session.home_artist = split == std::string::npos ? "" : stem.substr(0, split);
+        session.home_song = split == std::string::npos ? stem : stem.substr(split + 3);
+        if (session.home_song == "home") session.home_song.clear();
+        std::fprintf(stderr, "Home music: playing %s (%zu/%zu)\n", stem.c_str(), next + 1, songs.size());
+    }
+
+    void Step() {
+        if (port < 0) return;
+        if (!dc2::session::active.home || GetNowLoopNo() != LOOP_TITLE) {
+            Stop(port);
+            return;
+        }
+        if (!pending || !pending->ready.load(std::memory_order_acquire)) return;
+        auto track = pending->Get();
+        if (!track) {
+            // Drop a bad entry for this visit, even during prefetch. Never spin
+            // on a directory of unreadable files.
+            songs.erase(songs.begin() + next);
+            if (songs.empty() || (songs.size() == 1 && current)) {
+                if (current) {
+                    music[active].SetLoop(true);
+                    music[active].Play();
+                }
+                pending.reset();
+                return;
+            }
+            next %= songs.size();
+            pending = RequestHomeTrack(songs[next]);
+            return;
+        }
+        auto &out = music[active];
+        if (current) {
+            const auto source = current->Get();
+            const auto remaining = source->Frames() - out.Position();
+            if (remaining > 0) {
+                if (!overlap) {
+                    // Leave a solo section even on short clips. If decoding
+                    // finishes late, ramp over the actual remaining audio.
+                    const auto limit = std::min<std::int64_t>({crossfade_seconds * source->rate,
+                        source->Frames() / 3, track->Frames() * source->rate / track->rate / 3});
+                    if (remaining > limit) return;
+                    overlap = remaining;
+                    auto &in = music[1 - active];
+                    in.Open(track);
+                    in.SetLoop(false);
+                    in.Play();
+                    std::fprintf(stderr, "Home music: crossfade %.3f s\n", double(overlap) / source->rate);
+                }
+                const float progress = 1.f - float(remaining) / overlap;
+                if (mix < .5f && progress >= .5f) CreditNext();
+                mix = progress;
+                MixMusic();
+                return;
+            }
+        }
+        if (mix < .5f) CreditNext();
+        if (overlap) {
+            // Keep the incoming playhead running when it becomes the lead.
+            out.Close();
+            active = 1 - active;
+            overlap = 0;
+            mix = 0.f;
+        } else {
+            out.Open(track);
+            out.SetLoop(songs.size() == 1);
+            out.Play();
+        }
+        current = std::move(pending);
+        SetVolume(volume);
+        next = (next + 1) % songs.size();
+        if (songs.size() > 1) pending = RequestHomeTrack(songs[next]);
+    }
+};
+
+HomePlaylist home_playlist;
+
+void StopHomeMusic(int port) {
+    home_playlist.Stop(port);
+}
+} // namespace
+
+void SoundSetHomeCaveGain(float gain) {
+    if (home_playlist.port < 0 || home_playlist.cave_gain == gain) return;
+    home_playlist.cave_gain = std::clamp(gain, 0.f, 1.f);
+    home_playlist.MixCave();
+}
+
 void CSound::SQ_Play(int port, int seq_no, int volume) {
     PortState &state = ports[port];
 
@@ -520,22 +748,30 @@ void CSound::SQ_Play(int port, int seq_no, int volume) {
     }
 
     audio::Mixer &mixer = audio::DefaultMixer();
+    StopHomeMusic(port);
     mixer.Stop(port);
     mixer.SetSequence(port, state.sequence[seq_no]);
     // Resolve at playback, so choosing another soundtrack in Options applies to the next song,
     // including songs whose sequence data was already loaded. Missing recordings keep the PS2 song.
     if (std::cmp_less(seq_no, state.sequence_name.size()) && !state.sequence_name[seq_no].empty()) {
         audio::Trace("SQ_Play PORT=%d SEQ_NO=%d path=%s", port, seq_no, state.sequence_name[seq_no].c_str());
-        mixer.SetPendingStream(port, audio::SoundtrackRequestFor(state.sequence_name[seq_no]));
+        const auto &name = state.sequence_name[seq_no];
+        const bool title_ambience = dc2::session::active.home && GetNowLoopNo() == LOOP_TITLE &&
+                                    name == "snd2/env/sr_600.sound/sequences/sr_600_000.json";
+        if (!title_ambience || !home_playlist.Start(port)) {
+            mixer.SetPendingStream(port, audio::SoundtrackRequestFor(name));
+        }
     }
 
     if (volume != audio::kFullPortVolume) {
         volume = static_cast<int>(2.015748f * volume);
     }
 
-    mixer.SetVolume(port, volume);
+    if (home_playlist.port == port) home_playlist.SetVolume(volume);
+    else mixer.SetVolume(port, volume);
     mixer.Rewind(port, 0);
     mixer.Play(port);
+    if (home_playlist.port == port) home_playlist.Step();
 }
 
 void CSound::SQ_RePlay(int port) {
@@ -593,6 +829,7 @@ void CSound::SE_SetPitch(int port, int bank, int program, int key, int pitch, in
 }
 
 void CSound::Step() {
+    home_playlist.Step();
     for (int port = 0; port < MIDI_PORT_COUNT; port++) {
         MIDI_FADE &fade = ports[port].fade[0];
 
@@ -709,6 +946,7 @@ int SoundLoadSequenceJson(int port, std::string_view document, const char *name)
         return -1;
     }
     auto &mixer = audio::DefaultMixer();
+    StopHomeMusic(port);
     mixer.Stop(port);
     const auto file = audio::SqFile::CreateFromJson(document);
     if (!file) {
@@ -747,6 +985,7 @@ int CSound::TransBdState(int /*unused*/) {
 void *iop_bd_addr = nullptr;
 
 void CSound::Stop(int port) {
+    StopHomeMusic(port);
     ezMidi(port + 0x20, 0);
     dc2::log::PrintGame("MIDI stop! %d\n", port);
 }
@@ -756,7 +995,8 @@ void CSound::SetVol(int port, int volume) {
         volume = static_cast<int>(volume * 2.015748f);
     }
 
-    ezMidi(port + 0xB0, volume);
+    if (home_playlist.port == port) home_playlist.SetVolume(volume);
+    else ezMidi(port + 0xB0, volume);
 }
 
 void CSound::SetStereoMode(int mode) {

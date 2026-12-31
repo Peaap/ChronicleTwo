@@ -1,7 +1,54 @@
 #pragma once
 #include <algorithm>
+#include <string>
 
 namespace desktop_ui {
+
+// The native title runs at 60 fields/s. The tour and its music never count
+// as user activity. A wake press must be released before it can select a row.
+struct HomeIdle {
+    static constexpr int wait = 6 * 60;
+    static constexpr int fade = 45;
+    int ticks = 0;
+    bool draining = false;
+
+    bool Step(bool eligible, bool held, bool motion) {
+        if (!eligible) {
+            *this = {};
+            return false;
+        }
+        const bool waking = ticks > wait && (held || motion);
+        ticks = held || motion ? 0 : std::min(ticks + 1, wait + fade);
+        draining = held && (draining || waking);
+        return waking || draining;
+    }
+
+    float Visibility() const {
+        return std::min(1.f, float(wait + fade - ticks) / fade);
+    }
+};
+
+// Follow the playlist's credit handoff, independently of player inactivity.
+struct HomeMusicCredit {
+    static constexpr int fade_in = 30, hold = 3 * 60, fade_out = 60;
+    static constexpr int duration = fade_in + hold + fade_out;
+    std::string recording;
+    int age = duration;
+
+    void Step(const std::string &playing) {
+        if (recording != playing) {
+            recording = playing;
+            age = playing.empty() ? duration : 0;
+        } else if (age < duration) {
+            ++age;
+        }
+    }
+
+    float Visibility() const {
+        if (age < fade_in) return float(age) / fade_in;
+        return std::min(1.f, float(duration - age) / fade_out);
+    }
+};
 
 struct HomeFocus {
     bool ready = false;

@@ -24,6 +24,7 @@
 #include "platform/archive_mount.hpp"
 #include "platform/config_catalog.hpp"
 #include "platform/datapacks.hpp"
+#include "platform/pack_manager.hpp"
 #include "platform/firstrun.hpp"
 #include "platform/vfs.hpp"
 #include "video/player.hpp"
@@ -243,6 +244,30 @@ TEST_F(DataArchive, ConcurrentReadsReturnEveryEntryIntact) {
         thread.join();
     }
     EXPECT_EQ(failures, 0);
+}
+
+TEST_F(DataArchive, NativePriorityRoundTripChecksWinnerAfterReload) {
+    using namespace datapacks::manager;
+    Pack(tree, root / "data.zip");
+    Write(root / "staging/zipped/Chara/HERO.bin", Bytes(10, 1));
+    Pack(root / "staging/zipped", root / "datapacks/zipped.zip");
+    Write(root / "datapacks/loose/chara/hero.bin", Bytes(11, 2));
+    Write(root / "datapacks/datapacks.json", std::string(R"({"schema_version":1,"load_order":["loose","zipped.zip"]})"));
+    datapacks::Load(root / "data.zip");
+    auto draft = Discover(root / "datapacks");
+    EXPECT_TRUE(draft.disabled.empty());
+    EXPECT_EQ(draft.priority, (Order{"zipped.zip", "loose"}));
+    draft.Move(0, 1);
+    std::atomic_bool cancel{false};
+    auto report = Validate(draft, datapacks::Base(), cancel);
+    ASSERT_EQ(report.conflicts.size(), 1u);
+    EXPECT_EQ(report.conflicts.front().winner, "loose");
+    EXPECT_EQ(report.conflicts.front().overridden, "zipped.zip");
+    Save(draft, report);
+    EXPECT_EQ(Read(*datapacks::Asset("chara/hero.bin")), Bytes(10, 1));
+    datapacks::Load(root / "data.zip");
+    EXPECT_EQ(Read(*datapacks::Asset("chara/hero.bin")), Bytes(11, 2));
+    EXPECT_EQ(ReadOrder(root / "datapacks"), (Order{"loose","zipped.zip"}));
 }
 
 TEST_F(DataArchive, OverrideIndexMergesZipAndFolderPacksByLoadOrder) {
