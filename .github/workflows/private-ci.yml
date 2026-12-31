@@ -1,14 +1,10 @@
-# CI for the private repos: Windows builds with their tests on windows-native.
-# The other workflows are disabled in the private repo's Actions settings.
+# Ordinary pushes use validate.bat. The public release packager dispatches
+# this workflow on the private source commit before uploading artifacts.
 # Checkouts need the KAZAROV_TOKEN secret to fetch the private Kazarov submodule.
 name: Private CI
 on:
-  push:
-    branches: [windows-native]
-    paths-ignore:
-      - 'README.md'
-      - 'CHANGELOG.md'
-      - '.github/ISSUE_TEMPLATE/*.md'
+  release:
+    types: [published]
   workflow_dispatch:
 permissions:
   contents: read

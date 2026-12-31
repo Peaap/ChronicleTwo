@@ -44,7 +44,7 @@ def stage():
     manifest = out / 'staged.json'
     old = json.loads(manifest.read_text()) if manifest.exists() else {}
     scan = ('set -e; cd ~/ct-pre/build; '
-            'for exe in darkchronicle_tests.exe dc2data.exe; do if test -f "$exe"; then find "$exe" -printf "%C@ %s %p\\0"; fi; done; '
+            'for exe in darkchronicle_tests.exe dc2data.exe dc2data_bridge_test.exe; do if test -f "$exe"; then find "$exe" -printf "%C@ %s %p\\0"; fi; done; '
             'if test -d fixtures; then find fixtures -type f -name "*.mp4" -printf "%C@ %s %p\\0"; fi; '
             'find darkchronicle-raster-build.exe ffmpeg.exe *.dll *LICENSE*.txt *.license.txt '
             'assets fonts glyphs notifications scripts ui -type f -printf "%C@ %s %p\\0"')
@@ -55,6 +55,8 @@ def stage():
         if not entry:
             continue
         stamp, size, name = entry.split(' ', 2)
+        if name == "dc2data_bridge_test.exe" and not validation:
+            continue
         path = out / name
         if Path(name).anchor or '..' in Path(name).parts:
             raise ValueError(name)
@@ -174,6 +176,10 @@ def sync():
 if __name__ == "__main__":
     start = time.perf_counter()
     stage_dir = out
+    validation = "--validation" in sys.argv
+    if validation:
+        sys.argv.remove("--validation")
+        sys.argv.extend(["--stage-name", "validation-stage"])
     if "--stage-name" in sys.argv:
         index = sys.argv.index("--stage-name")
         name = sys.argv[index + 1]
@@ -184,6 +190,8 @@ if __name__ == "__main__":
             sys.exit("Staging must stay inside the build directory")
         stage_dir.mkdir(exist_ok=True)
         del sys.argv[index:index + 2]
+    if validation and stage_dir.name != "validation-stage":
+        sys.exit("Validation requires its own stage")
     with (out / ".kazarov-build.lock").open("a+b") as lock:
         lock.seek(0)
         msvcrt.locking(lock.fileno(),msvcrt.LK_NBLCK,1)
@@ -197,4 +205,7 @@ if __name__ == "__main__":
                 log_status(f"Build failed with exit code {result.returncode}")
                 sys.exit(result.returncode)
             stage()
+            if validation:
+                from validate import export_tests
+                export_tests(wsl, linux_home, "--rust-tests" in sys.argv)
             log_status(f"Windows-native build complete in {time.perf_counter()-start:.2f}s")

@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -56,6 +57,14 @@ std::vector<std::uint8_t> RetailAsciiTable() {
 
 std::filesystem::path ShippedFont() {
     return PathsExecutable().parent_path() / "fonts" / "ChronicleTwoMessage-Regular.ttf";
+}
+
+// A WSL cross-build embeds Linux paths. Use the same host override as the script fixtures.
+std::filesystem::path FontParameters(const std::filesystem::path &configured) {
+    if (const char *src = std::getenv("DC2_GAME_SRC"); src && *src) {
+        return std::filesystem::path(src).parent_path().parent_path() / "scripts/font" / configured.filename();
+    }
+    return configured;
 }
 
 using Entry = std::tuple<int, int, int, unsigned, int>;
@@ -181,7 +190,7 @@ TEST(FontPort, LookupTerminatesForEmptySingleEntryAndInvalidTables) {
 }
 
 TEST(FontPort, PageGeometryIsTheFittedOne) {
-    std::ifstream file(CT_MESSAGE_FONT_PARAMETERS);
+    std::ifstream file(FontParameters(CT_MESSAGE_FONT_PARAMETERS));
     ASSERT_TRUE(file);
     const auto english = nlohmann::json::parse(file)["english_page"];
     const auto affine = english["affine"];
@@ -263,7 +272,7 @@ TEST(MenuLabel, GeometryIsTheFittedOne) {
              std::pair{dc2::text::MenuLettering::Words, CT_MENU_FONT_PARAMETERS },
              std::pair{dc2::text::MenuLettering::Board, CT_BOARD_FONT_PARAMETERS}
     }) {
-        std::ifstream file(path);
+        std::ifstream file(FontParameters(path));
         ASSERT_TRUE(file) << path;
         const auto parameters = nlohmann::json::parse(file);
         const auto fitted = parameters["global"];

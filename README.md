@@ -20,7 +20,7 @@ This is the Windows x64 development fork of [Chronicle Two](https://github.com/T
 | World and gameplay | [Session lifetime](docs/port/world-session.md) · [events](docs/port/gameplay-events.md) · [gameplay definitions](docs/port/gameplay-definitions.md) · [save recovery](docs/port/save-recovery.md) |
 | Graphics and audio | [Kazarov](tools/kazarov/) provides Vulkan, audio and platform services. See [resource lifetimes](docs/port/raster-resource-lifetimes.md) and [GPU diagnostics](tools/gpu_stress/README.md). |
 | Data and mods | [Retail importer](tools/dc2data/) · [Home → GeoraMod](docs/port/unified-native-r5.md) · [content modules](docs/port/native-modules.md) · [opt-in native plugins](docs/port/native-plugins.md) |
-| Verification | [Developer Mode](docs/port/developer-mode.md) · [headless replays](docs/port/headless-replays.md) · [Windows CI](.github/workflows/windows.yml) · [release procedure](tools/windows/PLAYTEST-RELEASES.md) |
+| Verification | [Local WSL validation](tools/pc-build/README.md#local-validation) · [Developer Mode](docs/port/developer-mode.md) · [headless replays](docs/port/headless-replays.md) · [Windows CI](.github/workflows/windows.yml) · [release procedure](tools/windows/PLAYTEST-RELEASES.md) |
 
 The [engineering guide](docs/port/README.md) groups the current documentation, milestone reports and archived work.
 

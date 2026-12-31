@@ -8,12 +8,14 @@ export CT_DEPS_ROOT="$PWD/ct-build-deps"
 export CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_LINKER=x86_64-w64-mingw32-clang
 jobs=12
 configure=0
+rust_tests=0
 fresh=()
 targets=()
 while (($#)); do
     case "$1" in
         --jobs) jobs=${2:?missing job count}; shift 2 ;;
         --configure) configure=1; shift ;;
+        --rust-tests) rust_tests=1; shift ;;
         --fresh) configure=1; fresh=(--fresh); shift ;;
         --target) targets+=("${2:?missing target}"); shift 2 ;;
         *) echo "Unknown option $1" >&2; exit 2 ;;
@@ -49,13 +51,15 @@ if [[ ! -e build/assets/data.zip && -f cache/gameplay-seed.zip ]]; then
     mkdir -p build/assets
     cp -p cache/gameplay-seed.zip build/assets/data.zip
 fi
-if [[ ! -f build/build.ninja || $configure == 1 ]] || ! grep -q '^CMAKE_CXX_COMPILER_LAUNCHER:.*=/usr/bin/ccache$' build/CMakeCache.txt; then
+if [[ ! -f build/build.ninja || $configure == 1 ]] ||
+   ! grep -q '^CMAKE_CXX_COMPILER_LAUNCHER:.*=/usr/bin/ccache$' build/CMakeCache.txt ||
+   ! grep -q '^CT_TEST_TIMEOUT:.*=60$' build/CMakeCache.txt; then
     cp "$runtime" ct-build-deps/libunwind.dll
     sed "s|/opt/llvm|$PWD/llvm|g;s|/opt/deps|$CT_DEPS_ROOT|g" src/tools/ci/windows-toolchain.cmake > toolchain.cmake
     cmake "${fresh[@]}" -S src -B build -G Ninja -C src/tools/ci/dependencies.cmake \
         -DCMAKE_TOOLCHAIN_FILE="$PWD/toolchain.cmake" -DPLATFORM=PC -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_C_COMPILER_LAUNCHER:FILEPATH=/usr/bin/ccache -DCMAKE_CXX_COMPILER_LAUNCHER:FILEPATH=/usr/bin/ccache \
-        -DCT_BUILD_TESTS=ON -DCT_SYMBOLS=embedded -DCT_LUAU_PRECOMPILE=OFF \
+        -DCT_BUILD_TESTS=ON -DCT_TEST_TIMEOUT=60 -DCT_SYMBOLS=embedded -DCT_LUAU_PRECOMPILE=OFF \
         -DKZ_UNWIND_DLL="$CT_DEPS_ROOT/libunwind.dll" \
         -DCT_WINDOWS_EXECUTABLE_NAME=darkchronicle-raster-build -DKZ_PORT_RAY_TRACING=OFF -DKZ_PORT_NRD=OFF \
         -DSDL3_DIR="$CT_DEPS_ROOT/sdl/SDL3-3.4.22/x86_64-w64-mingw32/lib/cmake/SDL3" \
@@ -67,6 +71,19 @@ if [[ ! -f build/build.ninja || $configure == 1 ]] || ! grep -q '^CMAKE_CXX_COMP
 fi
 if (( ! ${#targets[@]} )); then targets=(darkchronicle); fi
 time cmake --build build --target "${targets[@]}" -j "$jobs"
+if ((rust_tests)); then
+    export KAZAROV_FFMPEG_INCLUDE="$CT_DEPS_ROOT/ffmpeg/include"
+    export KAZAROV_FFMPEG_LIB="$CT_DEPS_ROOT/ffmpeg/lib"
+    export KAZAROV_GAMEPLAY_ARCHIVE="$PWD/build/assets/data.zip"
+    export KAZAROV_GAMEPLAY_ROOT="$PWD/src/game/gameplay"
+    export KAZAROV_FFMPEG="$CT_DEPS_ROOT/ffmpeg/bin/ffmpeg.exe"
+    export CC_x86_64_pc_windows_gnullvm=x86_64-w64-mingw32-clang
+    export CXX_x86_64_pc_windows_gnullvm=x86_64-w64-mingw32-clang++
+    export AR_x86_64_pc_windows_gnullvm=llvm-ar
+    cargo test --locked --no-run --target x86_64-pc-windows-gnullvm \
+        --target-dir "$PWD/cache/validation-rust" --manifest-path src/tools/kazarov/Cargo.toml \
+        --message-format=json-render-diagnostics >build/validation-rust.json
+fi
 cp -p build/assets/data.zip cache/gameplay-seed.zip.tmp
 mv cache/gameplay-seed.zip.tmp cache/gameplay-seed.zip
 echo "Staging changed files on Windows"

@@ -1,10 +1,6 @@
 name: Windows
 on:
   workflow_dispatch:
-    inputs:
-      tests:
-        type: boolean
-        default: true
   workflow_call:
     inputs:
       tests:
@@ -13,7 +9,7 @@ on:
 permissions:
   contents: read
 env:
-  RUN_TESTS: ${{ inputs.tests || github.event_name == 'push' || github.event_name == 'pull_request' }}
+  RUN_TESTS: ${{ inputs.tests || github.event_name == 'workflow_dispatch' || github.event_name == 'release' }}
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ inputs.tests || false }}-windows
   cancel-in-progress: true
@@ -136,7 +132,7 @@ jobs:
 
   test:
     name: Tests (Windows)
-    if: inputs.tests || github.event_name == 'push' || github.event_name == 'pull_request'
+    if: inputs.tests || github.event_name == 'workflow_dispatch' || github.event_name == 'release'
     needs: build
     runs-on: windows-2025
     # CTest alone took 18 minutes on a cold runner, before the Rust suite.

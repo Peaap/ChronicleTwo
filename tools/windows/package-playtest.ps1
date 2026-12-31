@@ -23,6 +23,10 @@ if ($Candidate) {
     if ($Publish) {throw 'Local candidates cannot publish'}
     $zip=Join-Path $tmp ([IO.Path]::GetFileName($zip))
 }
+if ($Publish) {
+    if (Test-Path -LiteralPath $zip) {throw 'Destination already exists'}
+    & "$PSScriptRoot/check-release-ci.ps1"
+}
 New-Item -ItemType Directory -Path $dist -Force | Out-Null
 Write-Host "Packaging in $tmp"
 $keyName="ChronicleTwo.Playtest.Release.v1"

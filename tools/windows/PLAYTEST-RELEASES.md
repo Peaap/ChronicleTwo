@@ -2,15 +2,23 @@
 
 The distribution target is [Peaap/ChronicleTwo-Releases](https://github.com/Peaap/ChronicleTwo-Releases/releases). The updater checks public releases anonymously. Distribute a complete ZIP directly for private tests. Keep the game, engine and SDK repositories private. Never include GitHub credentials, game imports, profiles or a private signing key in a release.
 
+## Release verification
+
+Normal development pushes use [local WSL validation](../pc-build/README.md#local-validation). To run the full hosted build manually, select **Actions → Private CI → Run workflow** on `windows-native`. Publishing a release in the private source repository also runs the full workflow.
+
+Public playtests live in a different repository. The `-Publish` path uses [check-release-ci.ps1](check-release-ci.ps1) before packaging. It checks that the clean checkout matches the private branch tip, reuses a successful run for that commit or waits for an active one, and otherwise dispatches Private CI. A failure, cancellation or commit mismatch blocks publication. Local candidate builds stay offline. Keep the existing GitHub CLI login with access to both repos on the workstation. The public repo needs no private source credentials.
+
 ## Prepare a release
 
 1. Follow the [version rules](../../CHANGELOG.md#versioning). Add the new version to the beginning of [releases.json](Updater/releases.json) before building so the client embeds the right notes. Check it against the published tags and update the game and playtest changelogs.
 2. Build and test the Windows-native game. The packager reads the staged runtime from the sibling windows-native-build folder and publishes the helper self-contained.
 3. From the source checkout run `pwsh -File tools/windows/package-playtest.ps1`. Run under the Windows account that owns the non-exportable CNG signing key `ChronicleTwo.Playtest.Release.v1`. The pinned public key in Updater/Updates.cs must match. This workstation script expects the local SDL, FFmpeg and .NET notices at the paths in the script. Review the dependency versions when upgrading them.
 4. Check the output ZIP in the project parent folder and the component archives under the printed staging directory. Run the launcher from the fresh unpacked copy. Verify first install, play and a disposable update. The manifest covers the runtime files, including the launcher. SHA256SUMS.txt covers the full ZIP.
-5. After authorization, publish those exact artifacts with the GitHub CLI in PowerShell 7. Set the version and staging directory to the values from step 3.
+5. For a manual upload, keep the same checkout and verify Private CI before publishing those exact artifacts. After authorization, run the check and upload in PowerShell 7. Set the staging directory to the value from step 3.
 
 ```powershell
+$ErrorActionPreference = 'Stop'
+& ./tools/windows/check-release-ci.ps1
 $version = (Get-Content -Raw tools/windows/Updater/releases.json | ConvertFrom-Json)[0].version
 $stage = '../windows-native-build/launcher-check/release-REPLACE_WITH_RUN_ID'
 $zip = "../Chronicle-Two-Windows-$version-Playtest.zip"

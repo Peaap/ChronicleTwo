@@ -91,6 +91,26 @@ Native Home can import the player's PAL data. By default the client looks for it
 
 With the sibling Windows dependency bundle installed, use CMake 4.4.5 from that bundle. Configure with `cmake --preset windows-tests` and build with `cmake --build --preset windows-tests`. The other presets are `windows-release` and `windows-debug`. Each has its own output under `../ct-presets/`. Run the resulting executable there. The launcher scripts use their own build directories.
 
+## Local validation
+
+From PowerShell at the checkout root, use the same provisioned WSL2 setup as the game build. Install CMake and CTest 3.29 or newer on Windows for test selection. Keep the regular live build terminal open if you want to watch Ninja.
+
+```powershell
+.\validate.bat                         # current edits, or the latest commit on a clean tree
+.\validate.bat --base private/windows-native
+.\validate.bat --plan                  # preview using the last validation build
+.\validate.bat --full --jobs 8 --parallel 4
+.\validate.bat --install-hook          # once per checkout, optional
+```
+
+The local pre-push hook checks pushes to `private` targeting `windows-native`. It compares the exact outgoing commit with the previous remote tip and requires the outgoing HEAD and a clean checkout. It leaves other refs alone. The installer refuses to overwrite an existing hook or configured hooks directory. To uninstall, remove only the hook marked **ChronicleTwo local WSL validation** from the path printed at installation.
+
+The [selector](validate.py) considers staged, unstaged and untracked files, deletions, renames and the pinned Kazarov checkout. Markdown documentation under docs, the root README and changelog, and Markdown issue templates skip the native build when changed alone. For an implementation change it combines related feature tests with Ninja's recorded test consumers of the matching header. A test-only edit runs that translation unit. Save, engine, shared infrastructure and unfamiliar changes fall back to all local non-GPU CTest cases. An edit which selects only GPU cases also falls back. Use a separate interactive GPU check for renderer changes.
+
+The build shares the WSL mirror, caches and build lock. Windows runs CTest in `../windows-native-build/validation-stage` with isolated settings and saves. Reports include `reports/selected.txt`, `reports/ctest.log` and `reports/tests.xml`. An empty run, failed build or failing test returns nonzero. The plan is advisory until you build. `--full` also cross-compiles and runs the Rust publisher tests, as do Kazarov and game data changes. Tests needing retail imports or user save copies can skip. Run `python -B tools/pc-build/test_validate.py` for selector checks.
+
+The private Windows workflow runs on demand and for releases. See the [release gate](../windows/PLAYTEST-RELEASES.md#release-verification).
+
 ## Changes in this branch
 
 * The raster build uses JSON layouts for game menus, matching pointer positions, independent HUD scaling and widescreen anchors. See [menu layout examples](../../docs/PC.md). The original menu backdrop and autosave notification PNGs ship with the source.

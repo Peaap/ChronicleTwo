@@ -5,7 +5,7 @@
 - **GeoraMod** manages content, dependencies, asset previews, item comparisons and settings. [Import legacy packs](docs/port/unified-native-r5.md) before creating the new mod folder. [Native plugins](docs/port/native-plugins.md) require separate approval.
 - **Developer Mode** adds Dungeon Lab, recording and replay controls, mounted asset browsing, gameplay event tracing and profiling under [Home → Information](docs/port/developer-mode.md).
 - **Windows CI** creates the shader compiler extraction directory, frees space for the toolchain on hosted runners and handles missing cache directories on early failure.
-- **Test coverage** gives the native and Rust suites a shared 40-minute budget. Pushes limited to the root README, this changelog and Markdown issue templates skip compilation. Manual runs still exercise the full suite.
+- **Local validation** uses [WSL2 and Windows](tools/pc-build/README.md#local-validation) to test affected code on development pushes. Full GitHub Windows checks run for releases and manual requests. The hosted tests have a shared 40-minute budget.
 
 ## Published playtests
 
