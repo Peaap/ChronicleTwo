@@ -23,5 +23,5 @@ The first entry in [releases.json](tools/windows/Updater/releases.json) supplies
 
 - Use `X.Y.Z` for Stable, `X.Y.Z-preview.N` for Playtest and `X.Y.Z-experimental.N` for Experimental. Add the lowercase `v` only to the Git tag.
 - Increase N across **both** prerelease channels for a given X.Y.Z. The [updater](tools/windows/Updater/Updates.cs) compares N irrespective of channel and ranks the stable build above both. Advance X.Y.Z after stable.
-- R numbers describe implementation milestones. GeoraMod's content API and native ABI have independent compatibility numbers. Kazarov is pinned by commit.
-- When cutting a build, follow the [release checklist](tools/windows/PLAYTEST-RELEASES.md). Move only shipped changes out of Unreleased and add the public notes link to both changelogs. Keep historical tags and published artifacts intact.
+- R numbers describe implementation milestones. GeoraMod's content API and native ABI have independent compatibility numbers. See the [SDK compatibility log](https://github.com/Peaap/GeoraMod/blob/main/CHANGELOG.md). The game pins [Kazarov by commit](tools/kazarov/). Record player-visible engine changes here when updating that pin.
+- When cutting a build, follow the [release checklist](tools/windows/PLAYTEST-RELEASES.md). Move only shipped changes out of Unreleased and add the public notes link to this log and the [public playtest history](https://github.com/Peaap/ChronicleTwo-Releases/blob/main/CHANGELOG.md). Keep historical tags and published artifacts intact.

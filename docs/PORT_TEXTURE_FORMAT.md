@@ -25,7 +25,7 @@ has `levels`, an array of PNG filenames relative to its document directory,
 starting with the base image and followed by mip levels. A picture without
 image data has `canvas: {"width": ..., "height": ...}` in place of `levels`;
 it creates no placeholder PNG. Normal image dimensions come from the base
-PNG's IHDR. The port retains that logical size when a datapack supplies a
+PNG's IHDR. The port retains that logical size when a GeoraMod pack supplies a
 larger replacement image.
 
 Optional `variants` on a picture list additional baked colour images as
@@ -81,14 +81,14 @@ not a runtime lookup path.
 
 The sidecar's top-level `images` array provides replacement paths as
 `{"image": N, "png": "root/relative/name.png"}`. `image` indexes the glTF
-`images` array, and `png` is relative to `data/` or a datapack root. This
+`images` array, and `png` is relative to `data/` or a mod root. This
 mapping covers model material images and embedded texture-set levels. The base
-PNG exists once at its archive path and can be overridden by a datapack. The
+PNG exists once at its archive path and can be overridden by a mod. The
 reader takes logical dimensions from the base PNG and can use a larger valid
-datapack replacement for physical pixels. Published glTF uses standard image
+mod replacement for physical pixels. Published glTF uses standard image
 fields and has no custom `extras` metadata for these paths.
 
 The versioned `data.json` marker remains, while published trees contain no
 global texture catalog or data/asset manifests. `dc2data check` validates the
 published documents and their image references. See
-[PC port](PC.md#datapacks-and-replacement-textures) for datapack placement.
+[GeoraMod and replacement textures](PC.md#georamod-and-replacement-textures) for folder layout, priority and upload verification.

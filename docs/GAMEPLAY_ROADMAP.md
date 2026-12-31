@@ -1,5 +1,7 @@
 # Windows-native gameplay roadmap
 
+> This planning record includes earlier implementations and proposed features. Check the [changelog](../CHANGELOG.md) for shipped versions and the [Home guide](PC.md) for current controls.
+
 Proposed release order. Version numbers mark milestones, with no dates promised. Each milestone should be playable on its own. Targets marked (proposed) are starting points to adjust after the first measurements.
 
 ## Where we are
@@ -237,7 +239,7 @@ After the Chapter 8 Dark Genie fight, the final credits image offers New Game+. 
 ## RELEASE RULES FOR EVERY MILESTONE
 
 ### Settings
-- Use the shared balance catalog and launcher Gameplay tab.
+- Use the shared balance catalog and **Home → Gameplay**.
 - Enhanced stays the default, Original rules are preserved for existing content, and Custom exposes individual options.
 - Mark which changes affect existing saves, before the player applies them.
 

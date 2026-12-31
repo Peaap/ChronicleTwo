@@ -39,7 +39,7 @@ Controller and keyboard). Replace any atlas with your own art and keep the recta
   `steamdeck`, `steamcontroller`, `keyboard`. `atlas` is a PNG beside `glyphs.json`; `glyphs`
   gives each symbol's rectangle `[x, y, width, height]` in atlas pixels. Draw at any resolution: a
   symbol is box-filtered into the cell it replaces, its aspect kept and centred, at the texture's
-  resolution (an upscaled datapack texture gets a sharper symbol).
+  resolution (an upscaled GeoraMod texture gets a sharper symbol).
 - Symbol names: `cross`, `circle`, `square`, `triangle` (by position: cross is the bottom face
   button, so `A` on Xbox and `B` on Switch), `l1`, `r1`, `l2`, `r2`, `start`, `select`, `dpad`,
   `dpad_ud`, `dpad_lr`, `lstick`, `rstick`, and `start_label`, `select_label` for the words

@@ -6,7 +6,7 @@ Use versioned JSON for content and compiled C++ for behavior. Share small packs 
 
 * The [asset catalog](asset-database.md) identifies files and their dependencies.
 * `chronicle.gameplay.json` defines content and selects where to use it. This file works alone. It can also sit beside an asset catalog or an API 1 [module manifest](native-modules.md) in the same pack. The module checker only checks the module manifest.
-* New mechanics should expose narrow, versioned native capabilities. Future trusted extensions need a separate lifecycle and compatibility contract in Phase 24. Keep ordinary packs data-only.
+* New mechanics should expose narrow, versioned native capabilities. Use the [native plugin API](native-plugins.md) for trusted extensions that need compiled behavior. Keep ordinary packs data-only.
 
 ## Try a variant
 

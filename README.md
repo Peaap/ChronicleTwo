@@ -34,6 +34,12 @@ The [engineering guide](docs/port/README.md) groups the current documentation, m
 | [ChronicleTwo-Releases](https://github.com/Peaap/ChronicleTwo-Releases) | Public · `main` | Signed playtest distribution, release notes and player reports |
 | [ChronicleTwo-Policies](https://github.com/Peaap/ChronicleTwo-Policies) | Public · `main` | [Project landing page, terms and privacy policy](https://peaap.github.io/ChronicleTwo-Policies/) |
 
+### Where to report a problem
+
+- **Playing a published build** — [Report a bug or suggest a feature](https://github.com/Peaap/ChronicleTwo-Releases/issues/new/choose) with the version shown in Home. Leave saves, game files and personal paths out of public reports.
+- **Working on the client** — [Open a private game issue](https://github.com/Peaap/ChronicleTwo/issues/new/choose). For engine regressions, include the recorded Kazarov revision from `git submodule status tools/kazarov` and link any [engine issue](https://github.com/Peaap/Kazarov/issues).
+- **Building a mod** — Use the [SDK tracker](https://github.com/Peaap/GeoraMod/issues/new/choose) for header, example or tooling changes. Use the game's GeoraMod template for a new host capability. Include the [interface versions](https://github.com/Peaap/GeoraMod/blob/main/CHANGELOG.md) and the game revision.
+
 ## Discord Rich Presence
 
 Open **Home → Profile → Discord Rich Presence** and switch it on. Restart to share activity, current map or dungeon and floor, character and elapsed session time with the local Discord desktop client. Visibility follows your Discord activity settings. Sharing defaults to Off. Switching it off stops the worker immediately. No bot token or separate account setup is required.

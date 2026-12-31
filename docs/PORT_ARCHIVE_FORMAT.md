@@ -1,7 +1,7 @@
 # Asset archive format
 
 The extractor publishes all converted assets and gameplay configuration in `<game-root>/data.zip`, with the
-marker `<game-root>/data.json` beside it. Datapacks use the same container. Kazarov's
+marker `<game-root>/data.json` beside it. GeoraMod ZIPs use the same container. Kazarov's
 `zip_archive` module (`tools/kazarov/src/rust/zip_archive.rs`) writes and reads it, and the C++
 bridge (`kazarov_bridge/rust/lib.h`, namespace `kazarov`) exposes the reader and the directory
 packer to the game and `dc2data`.
@@ -37,7 +37,7 @@ The completed archive is a standard ZIP file (APPNOTE 6.3.10), always written in
 
 | Field | Value |
 | --- | --- |
-| Entry order | Final assets in producer-completion order; names sorted in the central directory. Standalone datapacks use globally sorted names. |
+| Entry order | Final assets in producer-completion order; names sorted in the central directory. Standalone mods use globally sorted names. |
 | Compression | Method 0 (stored) for names ending `.png` or `.mp4` (ASCII case-insensitive); method 93 (Zstandard, level 1, one frame with its content size) for everything else |
 | Flags | Bit 11 (UTF-8 names) only; no encryption and no data descriptors |
 | Timestamps | MS-DOS 1980-01-01 00:00:00 (`time = 0x0000`, `date = 0x0021`); no extended time fields |
@@ -149,11 +149,13 @@ with their retail sources. The script audit checks targets of migrated resource 
 actor-load literals that name no source asset remain unchanged and do not require archive targets.
 The content digest ties the archive to the audited bytes.
 
-## Datapacks
+## Packing a GeoraMod folder
 
-`dc2data pack <directory> <archive.zip>` (bridge: `pack_directory`) writes a datapack archive by
+`dc2data pack <directory> <archive.zip>` (bridge: `pack_directory`) writes a mod archive by
 the same rules, naming each file by its path relative to `<directory>`. It writes nothing into the
 packed directory itself.
+
+Place the ZIP beside other mods in `GeoraMod` next to `data.zip`. Enable it in **Home → GeoraMod → Load order**, validate, save and restart. See the [migration guide](port/unified-native-r5.md) before creating this directory on an older installation.
 
 ## Bridge API
 

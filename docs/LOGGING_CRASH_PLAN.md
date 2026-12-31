@@ -1,4 +1,6 @@
-# Logging and crash reporting for the PC port: assessment and plan
+# Logging and crash reporting for the PC port
+
+> Historical design notes. See [Windows crash reports](CRASH_REPORTS.md) for current paths, privacy guidance and symbol lookup.
 
 **Decisions:** release builds default to `Info`; the crash dialog offers Open folder and Copy path; release binaries ship line tables; Kazarov gets a log sink and fatal hook (so no stderr pipe capture); Crashpad (phase 5) is out of scope.
 

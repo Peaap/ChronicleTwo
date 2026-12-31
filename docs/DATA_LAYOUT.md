@@ -1,5 +1,7 @@
 # Verified native data layout
 
+> Historical reference for the retired PS2 matching tools. For the Windows client, start with [converted assets](PORT_ASSET_MIGRATION.md) and the [archive format](PORT_ARCHIVE_FORMAT.md).
+
 The splitter uses retail relocation metadata for initialized data references.
 A `D_<address>` expression in assembly data owns a boundary only when its word
 has a real R_MIPS_32 relocation and its complete emitted byte comment agrees
@@ -102,7 +104,7 @@ gap. A reference cut may divide it only through contiguous canonical
 `D_<address>` fragments without declarations. Only storage through the original
 cut is reserved; fragments remain separate. Terminal detection uses the retail
 section kind, so a compiler section name cannot bypass the declared terminal
-extent. See [BSS reservation evidence](BSS_RESERVATIONS.md) for classification,
+extent. See [BSS reservation evidence](https://github.com/Peaap/ChronicleTwo/blob/92dc0a90c430ff1e2f460b434684d8caa97a8e33/docs/BSS_RESERVATIONS.md) for classification,
 measured compiler/linker behavior and the remaining unresolved causes.
 Current section storage cannot exceed its original object or canonical piece
 extent. A live object at a canonical gap cut rejects traversal; only a uniquely

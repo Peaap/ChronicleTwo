@@ -1,6 +1,6 @@
 # Native model and character assets
 
-The PC runtime reads root-relative glTF paths, such as `chara/c01_base.gltf`, through datapack priority. Each glTF has an archived, compact `c01_base.game.json` asset companion; character settings are tracked in pretty-printed `game/gameplay/<stem>.character.json` and published compact at the same path in `data.zip`. There is no runtime model catalog, source-alias registry, CHR archive, or extension translation in this loader. Assets originally nested in archives use explicit `.assets` directories.
+The PC runtime reads root-relative glTF paths, such as `chara/c01_base.gltf`, in GeoraMod priority order. Each glTF has an archived, compact `c01_base.game.json` asset companion; character settings are tracked in pretty-printed `game/gameplay/<stem>.character.json` and published compact at the same path in `data.zip`. There is no runtime model catalog, source-alias registry, CHR archive, or extension translation in this loader. Assets originally nested in archives use explicit `.assets` directories.
 
 glTF contains standard nodes, meshes, materials, images, binary buffers, skins, and animations. External buffers use adjacent `.gltf.bin` files. Character bundles expose their component models as named scenes. Asset semantics live in the adjacent `.game.json` rather than glTF extras. It uses `schema_version: 1` and `kind: "character"`, `"model"`, or `"animation"`.
 
@@ -129,11 +129,11 @@ glTF images are external PNG files, never `data:` URIs. Each image `uri` is a re
 
 The referenced PNG is the standalone converted texture level, such as `map/d01/tex/stone_0.png` referenced from `map/d01/room.gltf` as `tex/stone_0.png` or from `map/d01/floor/room.gltf` as `../tex/stone_0.png`. Texture levels consumed by models remain published when a glTF references them, even after their texture document is folded into archived asset JSON. Memory-card icons have no texture document; the extractor publishes the icon's PNG beside its glTF with the same stem (`icon.gltf` references `icon.png`).
 
-Image rows contain `image`, the standard image index, and `png`, the archive path that image's URI resolves to. Datapack replacements of that PNG path take precedence. The PNG dimensions define the game's logical texture size. Datapack PNG replacements can have larger physical canvases while logical dimensions stay fixed. A replaced glTF supplies its own images. Texture sets use `#/images/N` references and retain picture, mip, animation and variant behavior without separate texture documents.
+Image rows contain `image`, the standard image index, and `png`, the archive path that image's URI resolves to. Mod overrides at that PNG path take precedence. The PNG dimensions define the game's logical texture size. Replacement PNGs can have larger physical canvases while logical dimensions stay fixed. A replaced glTF supplies its own images. Texture sets use `#/images/N` references and retain picture, mip, animation and variant behavior without separate texture documents.
 
 A model glTF's binary data is one buffer stored beside it as `<file>.gltf.bin`
 (`chara/c01_base.gltf` uses `c01_base.gltf.bin`), referenced by the same kind of
-relative URI as images. Datapack replacements of either file take precedence; a
+relative URI as images. Mod overrides of either file take precedence. A
 replacement glTF can also embed its buffers as `data:` URIs, and memory-card icon
 glTFs, which the desktop-icon renderer reads on its own, keep theirs embedded. The extractor's model
 audit rejects a buffer file without its glTF, a buffer URI other than the glTF's own

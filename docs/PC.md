@@ -2037,7 +2037,7 @@ retail `L5LOGO` cases use the converted MP4 when available.
 
 ## Layout
 
-See the [source map](../README.md#source-layout). The Windows build uses the Kazarov submodule revision recorded in the parent repository.
+See the [source map](../README.md#where-to-start). The Windows build uses the Kazarov submodule revision recorded in the parent repository.
 
 ## Native game code
 

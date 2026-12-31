@@ -8,19 +8,20 @@ Start with the [Windows checkout and build guide](../../tools/pc-build/README.md
 | --- | --- | --- |
 | Work on Home | [Unified roadmap](unified-native-roadmap.md) | [Profiles and settings](unified-native-r4.md) · [PC controls](../PC.md) · [Save recovery](save-recovery.md) |
 | Change gameplay | [Backend roadmap](backend-roadmap.md) | [World and scene lifetime](world-session.md) · [Actors](actor-management.md) · [Animation](animation-system.md) · [Collision](physics-collision.md) · [Events](gameplay-events.md) |
-| Manage content | [GeoraMod in Home](unified-native-r5.md) | [Asset database](asset-database.md) · [Definitions](gameplay-definitions.md) · [Weapon registry](weapon-registry.md) · [Content API](native-modules.md) · [Native ABI](native-plugins.md) |
+| Manage content | [GeoraMod in Home](unified-native-r5.md) | [Asset conversion](../PORT_ASSET_MIGRATION.md) · [ZIP format](../PORT_ARCHIVE_FORMAT.md) · [Asset database](asset-database.md) · [Definitions](gameplay-definitions.md) · [Weapon registry](weapon-registry.md) · [Content API](native-modules.md) · [Native ABI](native-plugins.md) |
 | Debug a frame | [Developer Mode](developer-mode.md) | [Jobs](job-system.md) · [Scene memory](scene-memory.md) · [Vulkan resource lifetimes](raster-resource-lifetimes.md) |
 | Reproduce a bug | [Dungeon Lab](dungeon-lab.md) | [Headless replays](headless-replays.md) · [Backend replay](backend-replay.md) · [Crash reports](../CRASH_REPORTS.md) |
-| Verify a build | [Private CI](../../.github/workflows/private-ci.yml) | [Windows workflow](../../.github/workflows/windows.yml) · [Release procedure](../../tools/windows/PLAYTEST-RELEASES.md) · [Changelog](../../CHANGELOG.md) |
+| Verify a build | [Local validation](../../tools/pc-build/README.md#local-validation) | [Release and manual CI](../../.github/workflows/private-ci.yml) · [Windows workflow](../../.github/workflows/windows.yml) · [Release procedure](../../tools/windows/PLAYTEST-RELEASES.md) · [Changelog](../../CHANGELOG.md) |
 
-The Windows workflow cross-compiles x64 executables on Ubuntu, audits and packages the runtime, then runs non-GPU CTest cases and Rust tests on Windows. A successful run does not cover the GPU, retail data or physical controllers. Use [native 60 Hz verification](native60-verification.md) and the relevant replay for those changes.
+Use `validate.bat --plan` to preview affected tests locally. Reserve hosted CI for releases and manual runs. The Windows workflow cross-compiles x64 executables on Ubuntu, audits and packages the runtime, then runs non-GPU CTest cases and Rust tests on Windows. A successful run does not cover the GPU, retail data or physical controllers. Use [native 60 Hz verification](native60-verification.md) and the relevant replay for those changes.
 
 ## Historical records
 
 These documents preserve decisions and measurements at the time they were made. Their branch names, setup commands and menu labels can differ from the current guides above.
 
+- [Gameplay milestones](../GAMEPLAY_ROADMAP.md) and the [crash reporting plan](../LOGGING_CRASH_PLAN.md) describe earlier designs. Check [published playtests](../../CHANGELOG.md#published-playtests) for availability.
 - [Unified milestone evidence](unified-native-progress.md) records the transition from WPF to native Home and the later GeoraMod work.
-- [Initial port plan](../PC_PORT_PLAN.md), [port handoff](HANDOFF.md), [wave reports and schedules](process/), [record layout](records.md) and [build measurements](buildperf.md) cover the original port.
+- [Original data layout](../DATA_LAYOUT.md), [initial port plan](../PC_PORT_PLAN.md), [port handoff](HANDOFF.md), [wave reports and schedules](process/), [record layout](records.md) and [build measurements](buildperf.md) cover the original port.
 - [Luau plan](luau-plan.md) and [migration handoff](luau-handoff.md) explain how the game's own scripts were converted. GeoraMod uses the interfaces above.
 - [Ray tracing handoff](../rtgi/HANDOFF.md) records the experimental renderer work.
 

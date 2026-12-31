@@ -45,9 +45,9 @@ glTF through fastgltf. Typed JSON commands invoke native gameplay callbacks
 directly. Directory APIs enumerate actual members. They do not reconstruct
 proprietary files or decode binary PACK structures.
 
-Datapacks replace assets by their entry names in `data.zip`.
+[GeoraMod packs](port/unified-native-r5.md) replace assets by their entry names in `data.zip`.
 WAV-only and glTF-only replacements are supported. External references in
-replacement glTF files follow the same datapack priority. Loaders validate
+replacement glTF files follow the same load order. Loaders validate
 candidates and fall back to lower-priority assets when supported replacements
 are malformed.
 
@@ -69,14 +69,14 @@ reuse of a completed stage.
 Configuration loaders parse each native semantic document into typed
 structures and fill the game's tables directly, with the effects of the retail
 tag callbacks; no configuration command list is replayed. They read documents by
-path through datapack priority rather than from the original fixed script
-buffers, so pretty printing and larger datapack documents cannot overflow those
+path in GeoraMod priority order. They bypass the original fixed script
+buffers, so pretty printing and larger JSON documents cannot overflow those
 buffers. The extractor proves each document gives back every value the original
 script's callbacks read ([native configurations](NATIVE_CONFIGS.md)).
 
 Validation covers deterministic extraction, sample and movie-frame parity,
 configuration callback parity, glTF geometry and animation validity, native
-memory allocation, direct directory reads, datapack overrides and gameplay
+memory allocation, direct directory reads, GeoraMod overrides and gameplay
 checkpoints. Production model loading is tested with actual converted character
 files as well as synthetic fixtures. Formatting and static analysis accompany
 the native and Rust test suites.

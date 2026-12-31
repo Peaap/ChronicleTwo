@@ -21,7 +21,7 @@ BIN (`"BIN"`-prefixed) configuration scripts have no named commands; none surviv
 
 ## How the port reads a document
 
-`game/src/platform/native_config.hpp` reads documents through datapack priority: `Read<T>(relative, kind, parse)`, `ReadGame<T>(game_path, ...)` (current-directory rules and `host:` save-directory files) and `ReadBuffer<T>(buffer, ...)` (the file a retail `LoadFile2`/`GetPackFile` buffer was read from). Each candidate, highest priority first, must have `schema_version` 2 and the requested `kind`, and its typed parse must succeed; otherwise one `config: <path>: <reason>` diagnostic is printed and the next candidate is tried. A command-list document from an older converter is refused this way. Parsed JSON is cached per datapack entry. Paths cannot leave the converted-data root.
+`game/src/platform/native_config.hpp` reads documents in GeoraMod priority order: `Read<T>(relative, kind, parse)`, `ReadGame<T>(game_path, ...)` (current-directory rules and `host:` save-directory files) and `ReadBuffer<T>(buffer, ...)` (the file a retail `LoadFile2`/`GetPackFile` buffer was read from). Each candidate, highest priority first, must have `schema_version` 2 and the requested `kind`, and its typed parse must succeed; otherwise one `config: <path>: <reason>` diagnostic is printed and the next candidate is tried. A command-list document from an older converter is refused this way. Parsed JSON is cached per mod entry. Paths cannot leave the converted-data root.
 
 Each family's loader replaces the retail loader with `PORT_OVERRIDE` in the `game/src` file mirroring its unit, or, where the retail loader does other work around its script run, `scripts/port/unit_copy.py`'s `CONFIG_SEAMS` replaces only the interpreter run in the unit's native copy with a call to the port (`CMapSky`'s `LoadSkyPack`, `CEditMap::LoadEditInfo`, `CDynamicAnime::Load`). File statics the loaders need are given link names by `game/include/stubs/<unit>.hpp`; record types local to a unit are reached from `game/src/<unit>_config_bridge.inc`, which `unit_copy.py` appends to the unit's copy. The loaders reproduce retail's allocations (same memory, same block counts), cursors, "current entry" state and quirks, and skip entries where retail would write out of range.
 
@@ -533,7 +533,7 @@ and several blocks may share a name. MenuCommandAnalyze copies the requested nam
 block has the name, nothing runs. `SpiMenuExeCommandFlag` ends equal to the last block's comparison.
 Statements before the first EXE_NAME would run only if the previous call ended on a matching block; the converter
 refuses them (none occur). Typed documents are cached by source path and are parsed again only when that path's
-datapack candidates change.
+mod candidates change.
 Commands (`op`):
 - Form commands: `form_draw_flag{draw, forms[]}` (prints "<name> not found"); `form_rgba{form, rgba?[4]}` (with no
   rgba, all channels become 0x80; calc params are reset); `form_calc_rgba{form, channel, step, target}`;
