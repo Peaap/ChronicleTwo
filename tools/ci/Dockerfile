@@ -46,6 +46,7 @@ FROM fetch AS declarations
 COPY game/CMakeLists.txt /declarations/game/CMakeLists.txt
 COPY game/cmake/ /declarations/game/cmake/
 COPY game/src/tests/CMakeLists.txt /declarations/game/tests/CMakeLists.txt
+COPY game/wasm/CMakeLists.txt /declarations/game/wasm/CMakeLists.txt
 COPY tools/kazarov/cmake/ /declarations/kazarov/
 RUN <<'SCRIPT'
 python3 - <<'PY'

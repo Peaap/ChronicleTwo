@@ -4,6 +4,7 @@
 #include "platform/paths.hpp"
 #include "platform/player_profile.hpp"
 #include "platform/profile_document.hpp"
+#include "platform/native_plugins.hpp"
 #include "platform/session_events.hpp"
 #include "test_hooks.hpp"
 #include <SDL3/SDL.h>
@@ -194,7 +195,10 @@ void Observe(const events::Event &event) noexcept {
 
 void ClearTrace() { total = 0; }
 void BreakInterval() { last = 0; }
-void ResetTiming() { frames = last = start = 0; }
+void ResetTiming() {
+    frames = last = start = 0;
+    plugins::ResetTiming();
+}
 void StartFrame() {
     ++sequence;
     if (profile_ticks) start = SDL_GetTicksNS();
@@ -209,6 +213,10 @@ void EndFrame() {
 std::vector<std::string> Stats() {
     const auto count = std::min<uint64_t>(frames,samples.size());
     std::vector<std::string> rows{std::format("{} gameplay ticks",count)};
+    for (const auto &plugin : plugins::Report()) {
+        if (plugin.events) rows.push_back(std::format("{}  {} events  {:.2f} us avg",
+            plugin.id, plugin.events, plugin.total_ns / (1000.0 * plugin.events)));
+    }
     if (!count) return rows;
     for (int i=0;i<2;++i) {
         std::vector<double> values;
@@ -254,8 +262,13 @@ void Export() {
             {"character",e.character},{"job",e.job},{"slot",e.slot},{"generation",e.generation},
             {"amount",e.amount},{"credited",e.credited}});
     }
+    Json plugins_report = Json::array();
+    for (const auto &plugin : plugins::Report()) {
+        plugins_report.push_back({{"id",plugin.id},{"runtime",plugin.wasm ? "wasm" : "native"},
+            {"status",plugin.detail},{"events",plugin.events},{"total_ns",plugin.total_ns},{"peak_ns",plugin.peak_ns}});
+    }
     if (!profile::WriteObject(Root() / "Reports" / (Stamp()+".json"),
-        {{"events",history},{"work_and_interval_ms",timings},{"summary",Stats()}}))
+        {{"events",history},{"work_and_interval_ms",timings},{"summary",Stats()},{"plugins",plugins_report}}))
         throw std::runtime_error("Could not write the report");
     std::fprintf(stderr,"developer: exported events=%zu samples=%zu\n",history.size(),timings.size());
 }

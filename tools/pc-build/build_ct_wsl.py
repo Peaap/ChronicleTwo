@@ -192,6 +192,8 @@ if __name__ == "__main__":
         del sys.argv[index:index + 2]
     if validation and stage_dir.name != "validation-stage":
         sys.exit("Validation requires its own stage")
+    if "--wamr" in sys.argv and stage_dir.name != "R13-stage":
+        sys.exit("--wamr requires --stage-name R13-stage")
     with (out / ".kazarov-build.lock").open("a+b") as lock:
         lock.seek(0)
         msvcrt.locking(lock.fileno(),msvcrt.LK_NBLCK,1)

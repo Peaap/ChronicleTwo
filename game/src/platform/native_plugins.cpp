@@ -5,6 +5,10 @@
 #include "log/log.hpp"
 #define CT_HOST_BUILD
 #include "chronicle_plugin.h"
+#include "platform/wasm_guest.hpp"
+#include "developer.hpp"
+#include <chrono>
+#include <cstdlib>
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -29,6 +33,8 @@ constexpr size_t max_plugins = 32;
 constexpr size_t max_pending = 64;
 
 struct Entry {
+    std::unique_ptr<Guest> guest;
+    gm_exchange exchange{};
     HMODULE dll = nullptr;
     ct_plugin api{};
     ct_host host{};
@@ -49,6 +55,8 @@ struct Pending {
 };
 
 struct Runtime {
+    fs::path state_path;
+    std::optional<json> state;
     fs::path preferences;
     std::optional<json> saved;
     std::vector<Status> rows;
@@ -59,6 +67,7 @@ struct Runtime {
     uint32_t mode = 0;
     bool retiring = false;
     bool applying = false;
+    bool measure = false;
     ~Runtime() {
         Leave();
         while (!entries.empty()) entries.pop_back();
@@ -86,13 +95,13 @@ struct File {
 };
 
 // Hold a non-write/non-delete-shared handle from verification through LoadLibraryEx.
-std::string Digest(HANDLE file) {
+std::string Digest(HANDLE file, std::vector<unsigned char> *bytes) {
     LARGE_INTEGER size{};
     BY_HANDLE_FILE_INFORMATION info{};
     if (file == INVALID_HANDLE_VALUE || !GetFileInformationByHandle(file, &info) ||
         (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) ||
-        !GetFileSizeEx(file, &size) || size.QuadPart <= 0 || size.QuadPart > 64*1024*1024)
-        throw std::runtime_error("Missing, linked or oversized DLL");
+        !GetFileSizeEx(file, &size) || size.QuadPart <= 0 || size.QuadPart > (bytes ? 65536 : 64*1024*1024))
+        throw std::runtime_error("Missing, linked or oversized plugin");
     struct Hash {
         BCRYPT_ALG_HANDLE alg = nullptr;
         BCRYPT_HASH_HANDLE hash = nullptr;
@@ -109,7 +118,8 @@ std::string Digest(HANDLE file) {
     do {
         if (!ReadFile(file, buf.data(), DWORD(buf.size()), &n, nullptr) ||
             (n && BCryptHashData(h.hash, buf.data(), n, 0) != 0))
-            throw std::runtime_error("DLL read error");
+            throw std::runtime_error("Plugin read error");
+        if (bytes) bytes->insert(bytes->end(), buf.begin(), buf.begin()+n);
     } while (n);
     unsigned char digest[32];
     if (BCryptFinishHash(h.hash, digest, sizeof(digest), 0) != 0)
@@ -209,6 +219,46 @@ void ReadSettings(Status &row, const json &spec) {
     }
 }
 
+// One small document per profile. Guests never supply paths or JSON, and a
+// malformed or concurrently edited document must survive an attempted save.
+void SaveGuestState() {
+    auto &s = State();
+    if (!s.state) return;
+    auto next = *s.state;
+    for (const auto &e : s.entries) {
+        if (e->guest && !e->failed) next[s.rows[e->row].id] = e->exchange.state;
+    }
+    if (next == *s.state) return;
+    if (next.dump(4).size() >= 1024*1024 || profile::ReadObject(s.state_path) != s.state ||
+        !profile::WriteObject(s.state_path, next))
+        throw std::runtime_error("Cannot save Wasm state");
+    s.state = std::move(next);
+}
+
+#ifdef CT_WAMR_EVALUATION
+void StartGuest(Entry &entry, const Status &row, std::vector<unsigned char> bytes) {
+    auto &s = State();
+    if (!s.state) s.state = profile::ReadObject(s.state_path);
+    if (!s.state) throw std::runtime_error("Check georamod-wasm-state.json");
+    auto &box = entry.exchange;
+    if (s.state->contains(row.id)) {
+        const auto &words = s.state->at(row.id);
+        if (!words.is_array() || words.size()!=8) throw std::runtime_error("Invalid Wasm state");
+        for (size_t i=0; i<8; ++i) {
+            if (!words[i].is_number_unsigned() || words[i].get<uint64_t>() > UINT32_MAX)
+                throw std::runtime_error("Invalid Wasm state word");
+            box.state[i] = words[i].get<uint32_t>();
+        }
+    }
+    entry.guest = OpenGuest(std::move(bytes));
+    box.abi = GM_ABI;
+    box.phase = GM_INIT;
+    box.permissions = entry.host.permissions;
+    for (const auto &setting : row.settings) box.settings[box.setting_count++] = setting.value;
+    entry.guest->Invoke(box);
+}
+#endif
+
 void Load(const fs::path &dir, const json &spec, std::set<std::string> &seen) {
     auto &s = State();
     auto &row = s.rows.back();
@@ -216,6 +266,9 @@ void Load(const fs::path &dir, const json &spec, std::set<std::string> &seen) {
     if (!Identifier(id))
         throw std::runtime_error("Invalid plugin ID");
     row.id = id;
+    const auto runtime = spec.value("runtime", std::string("native"));
+    if (runtime != "native" && runtime != "wasm") throw std::runtime_error("Unknown plugin runtime");
+    row.wasm = runtime == "wasm";
     if (!seen.insert(id).second) throw std::runtime_error("Duplicate ID");
     if (!spec.at("enabled").is_boolean()) throw std::runtime_error("Invalid enabled flag");
     if (spec.at("enabled") == false) {
@@ -233,14 +286,27 @@ void Load(const fs::path &dir, const json &spec, std::set<std::string> &seen) {
     for (auto &c : pin) if (c >= 'A' && c <= 'F') c += 'a' - 'A';
     if (GetFileAttributesW(dir.c_str()) & FILE_ATTRIBUTE_REPARSE_POINT)
         throw std::runtime_error("Missing or linked plugin folder");
-    const auto path = dir / (id + ".dll");
+    const auto path = dir / (id + (row.wasm ? ".wasm" : ".dll"));
     File locked{CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
                             FILE_FLAG_OPEN_REPARSE_POINT, nullptr)};
-    if (Digest(locked.value) != pin) throw std::runtime_error("DLL changed. Check SHA-256");
+    std::vector<unsigned char> bytes;
+    if (Digest(locked.value, row.wasm ? &bytes : nullptr) != pin)
+        throw std::runtime_error(row.wasm ? "Wasm changed. Check SHA-256" : "DLL changed. Check SHA-256");
     ReadSettings(row, spec);
     auto entry = std::make_unique<Entry>();
     entry->row = s.rows.size()-1;
     entry->host = {sizeof(ct_host), CT_PLUGIN_ABI, reward ? uint32_t(CT_ALLOW_REWARD) : 0u, Log};
+    if (row.wasm) {
+#ifdef CT_WAMR_EVALUATION
+        StartGuest(*entry, row, std::move(bytes));
+        row.detail = reward ? "Wasm / Supply rewards" : "Wasm / Read only";
+        s.entries.push_back(std::move(entry));
+        row.loaded = true;
+        return;
+#else
+        throw std::runtime_error("Requires R13 evaluation build");
+#endif
+    }
     entry->dll = LoadLibraryExW(path.c_str(), nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
     if (!entry->dll) throw std::runtime_error("Cannot load x64 DLL or dependencies");
     using Init = int32_t (CT_CALL *)(const ct_host *, ct_plugin *);
@@ -266,15 +332,27 @@ void Load(const fs::path &dir, const json &spec, std::set<std::string> &seen) {
     s.entries.push_back(std::move(entry));
 }
 
-void Fault(Entry &entry) noexcept {
+void Fault(Entry &entry, const char *reason = "Callback failed") noexcept {
     entry.failed = true;
     auto &row = State().rows[entry.row];
     row.loaded = false;
-    row.detail = "Callback failed";
-    std::fprintf(stderr, "plugins: disabled %s after callback failure\n", row.id.c_str());
+    row.detail = reason;
+    std::fprintf(stderr, "plugins: disabled %s (%s)\n", row.id.c_str(), reason);
 }
 
 void Result(Entry &entry, uint32_t request, uint32_t status) noexcept {
+    if (entry.guest && !entry.failed) {
+        auto &box = entry.exchange;
+        box.phase = GM_RESULT;
+        box.request_id = request;
+        box.result = status;
+        box.event = {};
+        box.command = {};
+        try { entry.guest->Invoke(box); }
+        catch (const std::runtime_error &e) { Fault(entry, e.what()); }
+        catch (...) { Fault(entry); }
+        return;
+    }
     if (entry.failed || !entry.api.on_result) return;
     try { entry.api.on_result(request, status); } catch (...) { Fault(entry); }
 }
@@ -298,8 +376,32 @@ void Send(const ct_event &event) noexcept {
         if (entry->failed) continue;
         ct_command cmd{sizeof(ct_command)};
         const auto copy = event;
-        try { entry->api.on_event(&copy, &cmd); }
+        auto &row = s.rows[entry->row];
+        const bool timed = s.measure || dev::profile_ticks;
+        using Clock = std::chrono::steady_clock;
+        const auto start = timed ? Clock::now() : Clock::time_point{};
+        try {
+            if (entry->guest) {
+                auto &box = entry->exchange;
+                box.phase = GM_EVENT;
+                box.request_id = box.result = 0;
+                box.event = copy;
+                box.command = cmd;
+                entry->guest->Invoke(box);
+                cmd = box.command;
+            } else entry->api.on_event(&copy, &cmd);
+        }
+        catch (const std::runtime_error &e) {
+            Fault(*entry, entry->guest ? e.what() : "Callback failed");
+            continue;
+        }
         catch (...) { Fault(*entry); continue; }
+        if (timed) {
+            const uint64_t ns = std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - start).count();
+            ++row.events;
+            row.total_ns += ns;
+            row.peak_ns = std::max(row.peak_ns, ns);
+        }
         if (cmd.kind == CT_NONE) continue;
         if (const auto reason = Validate(*entry, event, cmd))
             Result(*entry, cmd.request_id, reason);
@@ -397,17 +499,24 @@ void SaveSettings(size_t index, const std::vector<Setting> &settings) {
 
 const std::vector<Status> &Report() { return State().rows; }
 
+void ResetTiming() {
+    for (auto &row : State().rows) row.events = row.total_ns = row.peak_ns = 0;
+}
+
 void Start(const fs::path &root) {
     Shutdown();
     auto &s = State();
+    const char *measure = std::getenv("DC2_PLUGIN_PROFILE");
+    s.measure = measure && std::string_view(measure) == "1";
     if (datapacks::manager::SafeMode()) {
-        s.rows.push_back({"Safe mode", "Native plugins disabled"});
+        s.rows.push_back({"Safe mode", "Plugins disabled"});
         return;
     }
     try {
         const auto file = fs::absolute(root / "native-plugins.json");
         if (!fs::exists(file)) return;
         s.preferences = file.parent_path() / "georamod.json";
+        s.state_path = file.parent_path() / "georamod-wasm-state.json";
         s.saved = profile::ReadObject(s.preferences);
         const auto config = profile::ReadObject(file);
         if (!config || !config->contains("schema_version") || !config->at("schema_version").is_number_integer() ||
@@ -481,12 +590,21 @@ void Leave() noexcept {
     Retire();
     Send(Copy({}, CT_MODE_END));
     s.mode = 0;
+    try { SaveGuestState(); }
+    catch (...) { std::fputs("plugins: Wasm state was not saved. Check georamod-wasm-state.json\n", stderr); }
+    // A frame-capped Dungeon Lab run leaves via the runtime destructor.
+    if (!s.measure) return;
+    for (const auto &row : s.rows)
+        if (row.events)
+            std::fprintf(stderr, "plugins: %s events=%llu total_ns=%llu peak_ns=%llu\n", row.id.c_str(),
+                         (unsigned long long)row.events, (unsigned long long)row.total_ns, (unsigned long long)row.peak_ns);
 }
 
 void Shutdown() noexcept {
     Leave();
     auto &s = State();
     while (!s.entries.empty()) s.entries.pop_back();
+    s.state.reset();
     s.rows.clear();
     s.saved.reset();
     s.preferences.clear();

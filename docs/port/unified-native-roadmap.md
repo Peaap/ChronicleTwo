@@ -2,7 +2,7 @@
 
 **Decision — Option B for windows-native.** Players open DarkChronicle.Launcher.exe and use one SDL3 window for setup, the frontend and gameplay. C++ owns the application. Kazarov renders through Vulkan, and Yoga lays out the frontend. Gameplay runs in the same process. An installer can run separately after the game exits. Setup runs in the client and can start the importer as a separate process.
 
-**R1–R12 integrated into `windows-native`.** The [progress log](unified-native-progress.md#r12--developer-mode) records test conditions, release boundaries and manual hardware checks. Native plugins are opt-in. R13 remains optional.
+**R1–R12 integrated into `windows-native`.** The [progress log](unified-native-progress.md#r12--developer-mode) records test conditions, release boundaries and manual hardware checks. Native plugins are opt-in. R13 is complete as an opt-in evaluation. The standard client omits the interpreter.
 
 ## First playable milestone · Complete
 
@@ -65,6 +65,6 @@ WPF is retired. Keep the existing executable names, pinned signature checks and 
 1. **R10 · Complete** — The [GeoraMod SDK v1](native-plugins.md) exposes read-only events, limited deferred supply requests, safe mode and Home diagnostics for trusted native plugins.
 2. **R11 · Complete** — [GeoraMod](unified-native-r5.md) handles all mods, including the one-time legacy import, schema-based plugin settings, dependency reports, PNG previews and item comparisons.
 3. **R12 · Complete** — [Developer Mode](developer-mode.md) brings Dungeon Lab, recording and replay, mounted assets, event tracing and game-thread profiling into Home.
-4. **R13** — Evaluate WAMR with the actual Windows cross-toolchain, bounded execution and restricted imports. Decide from measured results.
+4. **R13 · Evaluation complete** — [Measured WAMR on Windows x64](wasm-evaluation.md) with restricted C/C++ modules, metered execution and no imports. Keep it opt-in for further testing.
 
 These extensions share the application services. No new scripting runtime is required to launch or play.

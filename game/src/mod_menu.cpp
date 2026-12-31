@@ -79,7 +79,7 @@ void Show(Page page, HomeFocus &focus, Order &labels, int row = 0) {
     switch (page) {
     case Page::Main:
         labels = {std::format("Load order     {} on, {} off", draft.priority.size(), draft.disabled.size()),
-                  "Validate and review", "Uploaded textures", "Disable content mods", "Native plugins", "Mod settings"};
+                  "Validate and review", "Uploaded textures", "Disable content mods", "Plugins", "Mod settings"};
         if (m.importable) labels.push_back("Import legacy datapacks");
         labels.push_back("Back");
         break;
@@ -116,6 +116,8 @@ void Show(Page page, HomeFocus &focus, Order &labels, int row = 0) {
             labels.push_back(Short(plugin.id));
             m.details.push_back(plugin.detail);
             m.full.push_back(std::format("{} v{}\n{}",plugin.id,plugin.version,plugin.detail));
+            if (plugin.events) m.full.back() += std::format("\n{} events   /   {:.2f} us average",
+                plugin.events, plugin.total_ns / (1000.0 * plugin.events));
             for (const auto &dep : plugin.dependencies) m.full.back() += "\n" + dep;
         }
         if (labels.empty()) labels.push_back("No plugins configured");
@@ -468,7 +470,7 @@ std::string Heading() {
     case Page::Conflicts: return "File conflicts";
     case Page::Issues: return "Validation issues";
     case Page::Uploads: return "Uploaded this session";
-    case Page::Plugins: return "Native plugins";
+    case Page::Plugins: return "GeoraMod plugins";
     case Page::Discard: return "Discard unsaved changes?";
     default: return "Cannot read GeoraMod";
     }
@@ -493,7 +495,7 @@ std::string Hint() {
     case Page::Scanning: return m.cancel ? "Cancelling..." : "Checking dependencies and decoding textures.";
     case Page::Conflicts: return m.details.empty() ? "No overlapping files." : "Priority preview. Texture decode can fall back.";
     case Page::Uploads: return m.details.empty() ? "No replacements uploaded yet." : "Source confirmed by the renderer.";
-    case Page::Plugins: return "Trusted DLLs only. Edit native-plugins.json and restart.";
+    case Page::Plugins: return "Review native-plugins.json before enabling code. Restart to apply.";
     case Page::Issues: return m.review.errors.empty() && m.review.warnings.empty() ? "All checks passed." : "Select an issue for details. Errors block saving.";
     default: return {};
     }

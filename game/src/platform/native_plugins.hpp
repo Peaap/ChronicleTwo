@@ -1,6 +1,7 @@
 #pragma once
 #include "platform/gameplay_events.hpp"
 #include <filesystem>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -21,8 +22,11 @@ struct Status {
     int version = 1;
     std::vector<std::string> dependencies;
     std::vector<Setting> settings;
+    bool wasm = false;
+    std::uint64_t events = 0, total_ns = 0, peak_ns = 0;
 };
 const std::vector<Status> &Report();
+void ResetTiming();
 void SaveSettings(size_t row, const std::vector<Setting> &settings);
 void Start(const std::filesystem::path &profile);
 void Shutdown() noexcept;

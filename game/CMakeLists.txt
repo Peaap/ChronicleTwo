@@ -412,7 +412,16 @@ endif()
 # a position-independent executable; pointer-width conversions are handled in port code.
     set(CT_LINK_OPTIONS -fuse-ld=lld -Wl,--gc-sections -Wl,--error-limit=0)
 
+option(CT_WAMR_EVALUATION "Build the experimental GeoraMod interpreter for local validation" OFF)
+if(CT_WAMR_EVALUATION)
+    add_subdirectory(wasm)
+    set_property(SOURCE ${PORT_DIR}/platform/native_plugins.cpp APPEND PROPERTY COMPILE_DEFINITIONS CT_WAMR_EVALUATION)
+endif()
+
 function(ct_link_game target)
+    if(CT_WAMR_EVALUATION)
+        target_link_libraries(${target} PRIVATE ct_geora_wasm)
+    endif()
     if(TARGET yogacore)
         target_link_libraries(${target} PRIVATE yogacore)
     endif()

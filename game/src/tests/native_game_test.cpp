@@ -641,6 +641,36 @@ TEST_F(NativePluginIntegration, DeferredRewards) {
     EXPECT_FALSE(plugins::PendingRewards());
 }
 
+// Explicit fixtures only. Never look for executable mods in a player's profile.
+TEST_F(NativeGame, GeoraModEvaluation) {
+    const char *path = std::getenv("DC2_TEST_WASM");
+    if (!path) GTEST_SKIP();
+    namespace p = dc2::plugins;
+    using namespace dc2::events;
+    struct Cleanup { ~Cleanup() { p::Shutdown(); } } cleanup;
+    p::Start(path);
+    const auto &rows = p::Report();
+    ASSERT_FALSE(rows.empty());
+    ASSERT_TRUE(rows.front().loaded) << rows.front().detail;
+    if (!rows.front().settings.empty()) {
+        auto edits = rows.front().settings;
+        edits.front().Change(1);
+        p::SaveSettings(0, edits);
+    }
+    p::Enter(true);
+    static_assert(int(Kind::ActorRetired) + 1 == 38);
+    for (int n=0; n<1000; ++n)
+        for (int k=0; k<=int(Kind::ActorRetired); ++k)
+            p::Observe({.kind=Kind(k), .generation=UINT64_C(0x1234567812345678)});
+    p::Leave();
+    EXPECT_TRUE(rows.front().loaded) << rows.front().detail;
+    EXPECT_EQ(rows.front().events, 38002u);
+    for (const auto &row : rows)
+        std::printf("R13 %s %s active=%d count=%llu ns=%llu peak=%llu\n",
+            row.id.c_str(),row.detail.c_str(),int(row.loaded),(unsigned long long)row.events,
+            (unsigned long long)row.total_ns,(unsigned long long)row.peak_ns);
+}
+
 TEST_F(NativeGame, GameplayServicesBagEquipmentAndClaims) {
     const char *src = std::getenv("DC2_GAME_SRC");
     if (!src) GTEST_SKIP();

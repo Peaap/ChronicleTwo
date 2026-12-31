@@ -357,3 +357,11 @@ The [GeoraMod SDK v1 guide](native-plugins.md) covers the audit, installation an
 - With autosave enabled in the disposable campaign profile, no lab autosave event appeared, the setting remained enabled and the original save fixture stayed byte-identical. Native checks covered save root, seed and invincibility restoration, capture limits and SDL pause, step and stop events.
 - The exported report contained 286 events and 1,345 timing samples. A separate Mount Gundor run opened the actor history and paged through it. The browser displayed a PNG from a mounted GeoraMod ZIP. Other formats have metadata only.
 - Scripted input and fast loading verify behavior. Physical controller testing and GPU execution timings are outside these results. The active play build and profile were left alone.
+
+## R13 · GeoraMod WebAssembly evaluation
+
+[Evaluation and reproduction steps](wasm-evaluation.md) cover the optional Windows x64 interpreter, limits, permissions and [Trail starter](../../examples/wasm/trail.c). Keep the interpreter disabled in standard builds pending independent review and multi-plugin stress testing.
+
+- All 38 event kinds passed synthetic dispatch. Five counter trials measured 104.42 ns per Wasm event and 31.83 ns per DLL event at the median. Three Dungeon Lab runs measured 18.1 µs and 2.0 µs respectively across 16 callbacks per run.
+- The 300-tick Home replay exported timings for both runtimes. Faults, approval pins, safe mode, settings, state reload, malformed state preservation and deferred grant tests passed.
+- Both isolated builds passed 84 checks across eight suites using five archived save copies and two test mods. The default build refused the Wasm entry and continued dispatching native events. The WSL2 cache was returned to its default configuration.

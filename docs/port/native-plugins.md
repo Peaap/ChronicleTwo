@@ -42,7 +42,7 @@ Use [GeoraMod content](unified-native-r5.md) for textures, assets, gameplay defi
    }
    ```
 
-4. Restart and open **Home → GeoraMod → Native plugins**. Select a row for its status. Enter a dungeon and look for `plugins: journal:` in the log. With `allow_reward` set to true the sample requests one Repair Powder by default on the first floor clear in each mode. Granted items are normal inventory and can be saved.
+4. Restart and open **Home → GeoraMod → Plugins**. Select a row for its status. Enter a dungeon and look for `plugins: journal:` in the log. With `allow_reward` set to true the sample requests one Repair Powder by default on the first floor clear in each mode. Granted items are normal inventory and can be saved.
 5. To disable a plugin set `enabled` to false and restart. For recovery set `$env:DC2_DISABLE_MODS = '1'` in PowerShell before launching from that shell. This skips all native plugins and content mods. Close the shell to clear the temporary override. **Disable content mods** affects content only.
 
 The default is no DLLs. There is no hot reload. Startup reads up to 32 entries in array order. The first occurrence reserves its ID, even when disabled. IDs use 1–48 lowercase ASCII letters, digits, underscores, hyphens or dots with no leading or trailing dot. Each ID resolves to one matching filename. The config is limited to 1 MiB and each DLL to 64 MiB. The loader checks the declared ABI and hash before loading, rejects links at the config, plugin folder and DLL, and holds the DLL open against writes and deletion through loading. A replacement binary requires a fresh hash. The host checks the returned table after initialization, so even an incompatible DLL can execute startup code. Only approve trusted builds.
@@ -53,7 +53,7 @@ Add the [sample array](../../examples/native-plugins/field_journal.settings.json
 
 Select **Home → GeoraMod → Mod settings**, choose the loaded plugin, use left and right to edit, then select **Save for next launch**. Values live in the profile's `georamod.json`. Settings cannot change the approved hash or permissions. The optional export `ct_plugin_configure` receives the values before initialization and must return 1 to accept them. Copy any data you need during the call. Choices arrive as zero-based indices and booleans as 0 or 1. Omit the schema for existing ABI 1 plugins without this export.
 
-An optional integer `version` on a plugin entry identifies its revision. For example, `"requires":{"probe":2}` requires an earlier, successfully loaded plugin named `probe` at revision 2 or later. Check **Validate and review → Dependencies** for the report. Review DLL load failures under **Native plugins**.
+An optional integer `version` on a plugin entry identifies its revision. For example, `"requires":{"probe":2}` requires an earlier, successfully loaded plugin named `probe` at revision 2 or later. Check **Validate and review → Dependencies** for the report. Review DLL load failures under **Plugins**. The [R13 evaluation build](wasm-evaluation.md) also accepts explicitly approved Wasm modules.
 
 ## Calling contract
 

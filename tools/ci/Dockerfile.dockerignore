@@ -1,6 +1,8 @@
 **
 !game/
 !game/CMakeLists.txt
+!game/wasm/
+!game/wasm/CMakeLists.txt
 !game/cmake/
 !game/cmake/**
 !game/src/
