@@ -16,6 +16,8 @@ bool ControllerSpeakerRoute(audio::StreamChannel *channel);
 // Hands a routed channel back to the default mixer. Does nothing for a channel that was not routed.
 void ControllerSpeakerRelease(audio::StreamChannel *channel);
 
+// Permit lazy device opens only during a live audio session.
+void ControllerSpeakerStartSession();
 // Opens the controller speaker if it is not open yet. False when there is none.
 bool ControllerSpeakerOpen();
 // Stop the SDL callback before the mixers, settings or audio subsystem retire.

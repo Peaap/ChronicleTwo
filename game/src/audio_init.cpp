@@ -6,6 +6,7 @@
 #include <cstring>
 
 #include "audio/mixer.hpp"
+#include "controller_speaker.hpp"
 #include "log/log.hpp"
 #include "platform/audio.hpp"
 #include "platform/clock.hpp"
@@ -94,10 +95,14 @@ bool AudioInit(bool headless) {
         return true;
     }
     audio::Mixer &mixer = audio::DefaultMixer();
-    return AudioOutputStart(mixer.Rate(), RenderMixer, &mixer);
+    const bool started = AudioOutputStart(mixer.Rate(), RenderMixer, &mixer);
+    const char *capture = SettingsEnv("AUDIO_WAV");
+    if (started && !headless && (!capture || !*capture)) ControllerSpeakerStartSession();
+    return started;
 }
 
 void AudioShutdown() {
+    ControllerSpeakerShutdown();
     ClockRemovePumpHook(RenderTicks);
     g_tick_audio = false;
     g_fraction = 0.0;

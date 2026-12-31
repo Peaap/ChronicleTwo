@@ -1,4 +1,3 @@
-#include "controller_speaker.hpp"
 #include "dungeon_lab_record.hpp"
 #include "platform/native_60.hpp"
 #include "platform/gameplay_balance.hpp"
@@ -420,7 +419,6 @@ void ShutdownWindow() {
 }
 
 void ShutdownAudio() {
-    ControllerSpeakerShutdown();
     if (std::exchange(host_audio_initialized, false)) {
         AudioShutdown();
         std::fprintf(stderr, "host: stopped audio\n");

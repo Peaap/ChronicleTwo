@@ -28,6 +28,7 @@ constexpr const char *kDeviceNames[] = {"dualsense", "wireless controller"};
 std::mutex                          g_mutex;
 std::vector<audio::StreamChannel *> g_channels;
 SDL_AudioStream                    *g_stream = nullptr;
+bool                                g_session_active = false;
 bool                                g_tried = false;
 Uint64                              g_last_try = 0;
 std::vector<float>                  g_chunk;
@@ -107,6 +108,9 @@ SDL_AudioDeviceID FindDevice(int &channels) {
 // Opens the device the first time a voice or effect asks for it. The menus ask every step, so after
 // a failed attempt the next one waits a while; a pad plugged in later is found then.
 bool EnsureOpen() {
+    // MIDI resets also run during static construction and teardown. They
+    // must never start an SDL callback outside the host audio lifetime.
+    if (!g_session_active) return false;
     if (g_stream != nullptr) {
         return true;
     }
@@ -142,7 +146,9 @@ bool EnsureOpen() {
         return false;
     }
     if (!SDL_ResumeAudioStreamDevice(g_stream)) {
-        ControllerSpeakerShutdown();
+        SDL_DestroyAudioStream(g_stream);
+        g_stream = nullptr;
+        SDL_QuitSubSystem(SDL_INIT_AUDIO);
         return false;
     }
     return true;
@@ -150,17 +156,25 @@ bool EnsureOpen() {
 
 } // namespace
 
+void ControllerSpeakerStartSession() {
+    // Construct both callback mixers before the host registers its exit handler.
+    (void)ControllerSpeakerMixer();
+    (void)HapticsMixer();
+    g_session_active = true;
+}
+
 bool ControllerSpeakerOpen() {
     return EnsureOpen();
 }
 
 void ControllerSpeakerShutdown() {
+    g_session_active = false;
+    g_tried = false;
     if (!g_stream) return;
     // Destroy waits for Feed. Holding its mutex here would deadlock.
     SDL_DestroyAudioStream(g_stream);
     g_stream = nullptr;
     g_channels.clear();
-    g_tried = false;
     g_channels_out = 2;
     SDL_QuitSubSystem(SDL_INIT_AUDIO);
 }
