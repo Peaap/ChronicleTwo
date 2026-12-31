@@ -1,3 +1,4 @@
+#include "platform/georamod_rules.hpp"
 #include "save_recovery.hpp"
 #include "platform/gameplay_events.hpp"
 #include "platform/runtime_ownership.hpp"
@@ -2395,6 +2396,28 @@ TEST_F(SaveSlotTest, CopiedCampaignsSurvivePublicationAndTornWrite) {
         EXPECT_TRUE(original == Bytes(entry.path()));
     }
     EXPECT_GT(count, 0);
+}
+
+TEST_F(SaveSlotTest, PhotographyModsCanOperateIndependently) {
+    struct Reset { ~Reset() { balance::PublishRules({},false); } } reset;
+    auto &user = live->user_data;
+    auto &book = user.invent_data;
+    const auto scoop = GetScoopDataTableIndex(0)->scoop_id;
+    char name[] = "Photo";
+    PIC_NAME_INFO catalog[]{{42, 0, name}, {static_cast<u16>(scoop), 0, name}};
+    balance::PublishRules({{"complete_scoops",{false,"off"}}},false);
+    ASSERT_TRUE(idea_book::FillAndCompleteScoops(catalog));
+    EXPECT_EQ(book.neta_id[0],42);
+    EXPECT_EQ(book.neta_id[1],0);
+    EXPECT_EQ(book.scoop.GetScoopTotal(nullptr),0);
+    catalog[0].neta_id = 43;
+    balance::PublishRules({{"fill_ideas",{false,"off"}}},false);
+    ASSERT_TRUE(idea_book::FillAndCompleteScoops(catalog));
+    EXPECT_EQ(book.scoop.GetScoopTotal(nullptr),INVENT_SCOOP_TABLE_NUM);
+    EXPECT_EQ(std::ranges::count(book.neta_id,43),0);
+    EXPECT_EQ(std::ranges::count(user.photo_subject,43),0);
+    balance::PublishRules({},true);
+    EXPECT_FALSE(idea_book::FillAndCompleteScoops(catalog));
 }
 
 TEST_F(SaveSlotTest, FullIdeaBookRepairsHiddenScoopsAndPreservesDonnyClaims) {

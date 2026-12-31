@@ -35,7 +35,11 @@ def run(build, data, actions, name, *, safe_mode=False, phase="r4", tour_frames=
     schedule = root / "actions.input"
     enter = {"mouse": "mouse1", "keyboard": "key:Return"}.get(name, "start")
     presses = [(80 + 20 * i + (idle_frames if i else 0), key) for i, key in enumerate(actions)]
-    schedule.write_text(f"40 {enter}\n44\n" + "".join(f"{i} {key}\n{i+4}\n" for i, key in presses))
+    def event(i, key):
+        if key.startswith("drag:"):
+            return f"{i} mouse1\n{i+2} mouse1 mouse:{key[5:]}\n{i+6} mouse1\n{i+8}\n"
+        return f"{i} {key}\n{i+4}\n"
+    schedule.write_text(f"40 {enter}\n44\n" + "".join(event(i, key) for i, key in presses))
     env = {k: v for k, v in os.environ.items() if not k.startswith(("DC2_", "KZ_"))}
     for key in ("LOCALAPPDATA", "APPDATA", "TEMP", "TMP"):
         (root / key).mkdir()

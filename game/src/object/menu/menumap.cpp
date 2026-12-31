@@ -1,3 +1,4 @@
+#include "platform/gameplay_balance.hpp"
 // clang-format off
 // Load JSON before legacy game headers define conflicting macros.
 #include "platform/native_config.hpp"
@@ -298,6 +299,7 @@ struct TrainTrip {
 TrainTrip trainTrip;
 
 TrainTrip PlanTrainTrip() {
+    if (!balance::Get().train_shortcut) return {};
     auto *save = GetSaveData();
     const int chapter = GetNowChapter(save);
     if (chapter < 2 || chapter > 8 || !save->GetBitFlag(207) ||

@@ -5,6 +5,15 @@ local expedition = {}
 
 local mineSlot = 36
 
+-- The host exposes data and policy results, never executable pack scripts.
+local function field(key: string): string
+	return event.expedition("text." .. key, 0, 0)
+end
+
+local function coordinate(index: number): number
+	return tonumber(event.expedition("coordinate", index, 0)) or 0
+end
+
 local function place(slot: s32, x: f32, height: f32, z: f32)
 	local model = event.expedition("model", 0, 0)
 	if model == "" then return end
@@ -20,16 +29,16 @@ end
 function expedition.spawn(slot: s32, height: f32)
 	local chapter = event.get_chapter() or 0
 	-- Both trains number passenger cars from the engine, starting at one.
-	if chapter >= 2 and chapter < 8 and event.get_save_counter(0) == 1 then
-		place(slot, 0.0, height, 95.0)
+	if event.expedition("train", chapter, event.get_save_counter(0) or 0) == "yes" then
+		place(slot, coordinate(0), height + coordinate(1), coordinate(2))
 	end
 end
 
 function expedition.spawnAtMine()
-	if event.get_chapter() == 8 and event.get_save_flag(800) == 1 then
+	if event.expedition("mine", event.get_chapter() or 0, event.get_save_flag(800) or 0) == "yes" then
 		-- Keep the approach to Palm Brinks event 290 clear.
 		event.assign_memory_stack(5)
-		place(mineSlot, -4260.0, 362.0, 2960.0)
+		place(mineSlot, coordinate(3), coordinate(4), coordinate(5))
 	end
 end
 
@@ -55,7 +64,12 @@ local function relax(slot: s32)
 	event.set_character_motion(slot, "立ち", 0)
 end
 
-local function say(slot: s32, pose: string, text: string)
+local function say(slot: s32, key: string, ...: string)
+	local pose = event.expedition("pose." .. key, 0, 0)
+	local args = {...}
+	local text = string.gsub(field(key), "{(%d)}", function(n: string): string
+		return args[tonumber(n) or 0] or ""
+	end)
 	event.set_character_texture_animation(slot, 0)
 	event.set_character_texture_animation(slot, 1, eyes[pose])
 	event.set_character_texture_animation(slot, 1, "speak")
@@ -78,14 +92,14 @@ local function pick(slot: s32, op: string): number
 		end
 	end
 	if #ids == 0 then
-		say(slot, "doubt", if op == "idle" then "Who exactly did you want me\nto send? The luggage?" else "Nothing to collect. I can draw you\na picture of nothing, if it helps.")
+		say(slot, if op == "idle" then "nobody" else "empty")
 		return 0
 	end
 	local first = 1
 	while true do
 		local lines = {}
 		for i = first, math.min(first + 3, #ids) do table.insert(lines, labels[i]) end
-		if #ids > 4 then table.insert(lines, "Next page") end
+		if #ids > 4 then table.insert(lines, field("next")) end
 		local index = choose(lines)
 		if index < 0 then return 0 end
 		if #ids <= 4 or index < #lines - 1 then return ids[first + index] end
@@ -113,22 +127,22 @@ end
 local function greet(slot: s32)
 	local special = tonumber(event.expedition("greeting", 0, 0)) or 0
 	if special == 1 then
-		say(slot, "dry", "So you're in charge. Wonderful.\nI'm Ros[UNI00e9]. I keep track of\neveryone you forget about.")
-		say(slot, "ledger", "Anyone you're not using, hand them\nover. I'll find them something better\nto do than stand around.")
+		say(slot, "intro")
+		say(slot, "welcome")
 	elseif special == 2 then
-		say(slot, "warm", "You're back. Not that I was\ncounting. It was two hours.")
+		say(slot, "five")
 	elseif special == 3 then
-		say(slot, "shy", "I saved you a seat.\nDon't make it weird.")
+		say(slot, "fifteen")
 	else
 		local standby, away, pending, name = report()
 		if pending > 0 then
-			say(slot, "dry", name .. "'s back with presents.\nTry to act like you earned them.")
+			say(slot, "returned", name)
 		elseif standby == 0 then
-			say(slot, "doubt", "That's everyone. I suppose you'll\nhave to do your own dirty work.")
+			say(slot, "busy")
 		elseif away > 0 then
-			say(slot, "ledger", tostring(away) .. " still out. Unlike some people,\nthey're working.")
+			say(slot, "away", tostring(away))
 		else
-			say(slot, "dry", "Look at all these people doing\nnothing. You've inspired them.")
+			say(slot, "idle")
 		end
 	end
 	if special > 0 then event.expedition("heard", special, 0) end
@@ -145,15 +159,15 @@ end
 
 local function dispatch(slot: s32)
 	if event.expedition("capacity", 0, 0) == "full" then
-		say(slot, "dry", "Two expeditions at a time.\nI've only got the one clipboard.")
+		say(slot, "capacity")
 		return
 	end
 	local standby = report()
 	if standby == 0 then
-		say(slot, "doubt", "Who exactly did you want me\nto send? The luggage?")
+		say(slot, "nobody")
 		return
 	end
-	say(slot, "doubt", "Who are we getting rid of?")
+	say(slot, "pick")
 	local id = pick(slot, "idle")
 	if id == 0 then return end
 	local jobs = {}
@@ -165,16 +179,16 @@ local function dispatch(slot: s32)
 			table.insert(jobs, event.expedition("job", 0, job))
 		end
 	end
-	local index = choose(jobs, "Offers change every 6 game hours")
+	local index = choose(jobs, field("board"))
 	if index < 0 or index >= #jobs then return end
 	local job = offers[index + 1]
 	local name = event.expedition("idle", id, 0)
 	local floors = event.expedition("duration", 0, job)
-	say(slot, "dry", name .. ", gone for " .. floors .. " floors of your\nstumbling around. Sure you'll cope?")
-	local preview = if job == 7 then "Random crystal x2" else jobs[index + 1]
-	if choose({"Send", "Cancel"}, preview) ~= 0 then return end
+	say(slot, "confirm", name, floors)
+	local preview = if job == 7 then field("random") else jobs[index + 1]
+	if choose({field("send"), field("cancel")}, preview) ~= 0 then return end
 	if event.expedition("send", id, job) ~= "sent" then
-		say(slot, "stern", "That trip is unavailable.\nCheck the board again.")
+		say(slot, "unavailable")
 		return
 	end
 	if slot ~= mineSlot then
@@ -184,7 +198,7 @@ local function dispatch(slot: s32)
 			end
 		end
 	end
-	say(slot, "nod", "Off they go.\nThey looked relieved.")
+	say(slot, "sent")
 end
 
 local function collect(slot: s32)
@@ -192,21 +206,21 @@ local function collect(slot: s32)
 	if id == 0 then return end
 	local left = event.expedition("away", id, 0)
 	if left == "1" then
-		say(slot, "warm", "One floor left.\nEven you can manage that.")
+		say(slot, "one")
 	elseif left ~= "0" then
-		say(slot, "dry", left .. " floors to go. Asking me\ndoesn't count as a floor.")
+		say(slot, "remaining", left)
 	else
 		local name = event.expedition("name", id, 0)
 		local job = tonumber(event.expedition("route", id, 0))
 		if not job then return end
 		local options = rewards(job)
-		local choice = if #options > 1 then choose(options, "Choose one reward") else 0
+		local choice = if #options > 1 then choose(options, field("choose")) else 0
 		if choice < 0 or choice >= #options then return end
 		local reward = event.expedition("collect", id, choice)
 		if reward == "full" then
-			say(slot, "stern", "Your bags are stuffed. What is all\nthat? Fine, I'll hold this until\nyou've tidied up.")
+			say(slot, "full")
 		elseif reward ~= "" then
-			say(slot, "warm", "Received: " .. reward .. "\nHere's " .. name .. "'s haul. No, you can't\nhave their story too. They're tired.")
+			say(slot, "reward", reward, name)
 		end
 	end
 end
@@ -214,12 +228,11 @@ end
 local function partyReport(slot: s32)
 	local standby, away, pending = report()
 	local bonus = event.expedition("bonus", 0, 0)
-	say(slot, "ledger", "ABS bonus: +" .. bonus .. "%. " .. tostring(standby) .. " on standby,\n" .. tostring(away) ..
-		" in the field, " .. tostring(pending) .. " rewards unclaimed.\nI'll wait while you pretend\nyou followed that.")
+	say(slot, "report", bonus, tostring(standby), tostring(away), tostring(pending))
 	if pending > 0 then
-		say(slot, "stern", "Collect your things.\nI'm a coordinator, not a cupboard.")
+		say(slot, "pending")
 	elseif bonus == "0" then
-		say(slot, "dry", "Zero bonus. Bold strategy.")
+		say(slot, "zero")
 	end
 end
 
@@ -233,7 +246,7 @@ function expedition.talk(slot: s32)
 	event.step_camera(1)
 	greet(slot)
 	while true do
-		local action = choose({"Send on expedition", "Check and collect", "Party report", "Goodbye"})
+		local action = choose({field("dispatch"), field("collect"), field("status"), field("goodbye")})
 		if action == 0 then
 			dispatch(slot)
 		elseif action == 1 then
@@ -243,7 +256,7 @@ function expedition.talk(slot: s32)
 		else
 			if action == 3 then
 				local _, away = report()
-				say(slot, if away > 0 then "nod" else "warm", if away > 0 then "Go on. Somebody has to fill\nthose floor counts." else "Try not to die.\nThe paperwork's dreadful.")
+				say(slot, if away > 0 then "out" else "bye")
 			end
 			break
 		end
@@ -255,7 +268,7 @@ function expedition.talk(slot: s32)
 end
 
 function expedition.talkAtMine(): boolean
-	if event.get_triggered_event_data_2(13) ~= mineSlot or event.get_chapter() ~= 8 then return false end
+	if event.get_triggered_event_data_2(13) ~= mineSlot or event.expedition("mine", event.get_chapter() or 0, event.get_save_flag(800) or 0) ~= "yes" then return false end
 	if event.get_local_event_counter(mineSlot) ~= 35 then return false end
 	expedition.talk(mineSlot)
 	return true

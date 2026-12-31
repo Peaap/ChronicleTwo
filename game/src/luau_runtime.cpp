@@ -1088,12 +1088,19 @@ void RegisterNamespaces(lua_State *lua) {
                 const int job = luaL_checkinteger(vm, 3);
                 auto *user = GetUserDataMan();
                 std::string result;
-                if (user && party::Enabled()) {
+                if (user && party::Expeditions()) {
                     if (op == "offer" || op == "send") {
                         if (const auto *save = GetSaveData())
                             party::RefreshBoard(*user, save->day, save->now_time);
                     }
-                    if (op == "capacity") {
+                    if (op.starts_with("text.") || op.starts_with("pose.")) {
+                        result = party::Dialogue(op.substr(5),op.starts_with("pose."));
+                    } else if (op == "coordinate") {
+                        result = std::to_string(party::Coordinate(id));
+                    } else if (op == "train" || op == "mine") {
+                        const bool mine = op == "mine";
+                        if (party::Query(GM_SPAWN,{id,mine?0:job,mine?job:0,mine})[0] == 1) result = "yes";
+                    } else if (op == "capacity") {
                         result = party::CanDispatch(*user) ? "open" : "full";
                     } else if (op == "model") {
                         if (auto path = dc2::assets::Resolve(dc2::assets::Coordinator, "npc"))
@@ -1344,7 +1351,7 @@ void RegisterVmHost(lua_State *lua) {
     }, "gun_timing");
     lua_setfield(lua, -2, "gun_timing");
     lua_pushcfunction(lua, [](lua_State *vm) {
-        lua_pushboolean(vm, balance::Get().preset == "Enhanced");
+        lua_pushboolean(vm, balance::Get().instant_cast);
         return 1;
     }, "instant_spells");
     lua_setfield(lua, -2, "instant_spells");

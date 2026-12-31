@@ -23,6 +23,7 @@
 #include "gfx/tim2.hpp"
 #include "gfx_fixture.hpp"
 #include "menu_mouse.hpp"
+#include "platform/mouse.hpp"
 #include "mg_drawprim.hpp"
 #include "mg_memory.hpp"
 #include "mg_tanime.hpp"
@@ -2276,7 +2277,7 @@ TEST_F(MgTextureGpu, HighResolutionAnimationCopiesOffsetsRestoresAndReleasesTarg
     EXPECT_EQ(Read(MgTextureLookup(reused).texture).width, 8u);
 }
 
-TEST_F(MgTextureGpu, MenuPointerUsesPhysicalTexelsFromDoubleResolutionPack) {
+TEST_F(MgTextureGpu, DoubleResolutionHandStillYieldsToSystemCursor) {
     CatalogFixture fixture;
     fixture.Rgba("gaiji.png", 2, 2, DetailPixels(2, 2));
     fixture.Load(JsonTexture("gaiji", 32, 2, 2, "[\"gaiji.png\"]"));
@@ -2300,20 +2301,8 @@ TEST_F(MgTextureGpu, MenuPointerUsesPhysicalTexelsFromDoubleResolutionPack) {
     const auto point = MenuMouseDisplaySample();
     ASSERT_TRUE(point.pointing);
     MenuMouseNoteHand({.texture = binding.texture}, {.x = 1, .y = 0, .w = 1, .h = 2});
-    // Host overlays record outside mgBeginFrame/mgEndFrame and still need scaled texels.
-    gfx::BeginRecording();
-    MenuMouseDraw();
-    const auto list = gfx::EndRecording();
-    ASSERT_EQ(list->entries.size(), 1u);
-    const auto *draw = std::get_if<gfx::detail::Draw2DEntry>(&list->entries.front());
-    ASSERT_NE(draw, nullptr);
-    ASSERT_EQ(draw->vertices.size(), 4u);
-    for (int i = 0; i < 4; ++i) {
-        EXPECT_FLOAT_EQ(draw->vertices[i].u, (i & 1) ? 4.0f : 2.0f);
-        EXPECT_FLOAT_EQ(draw->vertices[i].v, (i & 2) ? 4.0f : 0.0f);
-    }
-    EXPECT_FLOAT_EQ((draw->vertices[1].x + draw->vertices[3].x) / 2, point.x);
-    EXPECT_FLOAT_EQ((draw->vertices[1].y + draw->vertices[3].y) / 2, point.y);
+    EXPECT_NE(MenuMouseReplacedHandKey(), 0u);
+    EXPECT_FALSE(MouseOwnsCursor());
     MenuMouseEnable(false);
     InputSetMenuMouse(false);
     InputSetMouseSettings(settings);

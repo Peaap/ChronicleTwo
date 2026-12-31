@@ -2,6 +2,12 @@
 
 ## Unreleased · windows-native
 
+- **[GeoraMod Loader](docs/port/georamod-loader.md)** brings load order, search, plugin settings and texture reports into Home. Menus use the system cursor.
+- **[Gameplay packages](docs/port/official-mods.md)** let you adjust town sprint, fishing, Spheda, photography and other assists through the same manifest format available to mod authors.
+- **[Expeditions and Party](docs/port/official-mods.md#expeditions-and-party)** combines Rosé and companion rules in one provider. Disabling a registered provider pauses trips and preserves pending rewards.
+- **Train travel** now uses the passenger door for the selected station when boarding the Blackstone One or Ixion. Travel between cars keeps its original entry points.
+- **Menu sounds** play on the main output even when a controller speaker is connected. Moving to a different Options row plays a single click.
+
 - **GeoraMod** manages content, dependencies, asset previews, item comparisons and settings. [Import legacy packs](docs/port/unified-native-r5.md) before creating the new mod folder. [Native plugins](docs/port/native-plugins.md) require separate approval.
 - **[GeoraMod Wasm](docs/port/wasm-evaluation.md)** includes a metered WebAssembly interpreter, the Trail example and per-plugin timing reports. Each module requires explicit approval. Existing content and native plugins keep their interfaces.
 - **Developer Mode** adds Dungeon Lab, recording and replay controls, mounted asset browsing, gameplay event tracing and profiling under [Home → Information](docs/port/developer-mode.md).

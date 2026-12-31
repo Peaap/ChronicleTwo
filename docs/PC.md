@@ -6,6 +6,10 @@ The port runs the retail main loop on the shared renderer and mixer, reading ext
 
 The PC controls include keyboard menu navigation, mouse menus and item drag/drop, town, dungeon and Georama mouse camera control, optional wheel zoom, a PC settings page, JSON save files and Georama towns without a part limit. The message font draws the game's own letters as outlines at any resolution. Presentation can interpolate between logic frames independently of the display rate. Ordinary boots leave debug controls disabled; `game.debug_mode=true` or `--jump` enables them explicitly.
 
+## Gameplay mods
+
+Use **Home → GeoraMod → Mod Settings** for individual settings in the current Gameplay preset. See [the gameplay guide](port/official-mods.md) for defaults, save behavior and installing a rules pack.
+
 ## Auto-fishing
 
 Equip a rod and bait or a lure, stand facing fishable water and click the left
@@ -16,7 +20,7 @@ main bag. It stops when that bait runs out, storage needs attention or the cast
 needs repositioning. It never switches bait types or replaces a lost lure.
 Each new fishing session starts in manual mode.
 
-In **Home → Gameplay**, Fast Fishing speeds up automatic fishing only. It
+Enable **Easy Fishing** in Mod Settings for help hooking and reeling after a manual cast. Fast Fishing in Gameplay or Mod Settings speeds up automatic fishing only. It
 accelerates bait waits and lure charging, runs two fight steps per tick and
 shortens the catch display. Manual fishing retains its normal timing. The
 Custom preset allows up to 10× fishing points for both modes. The separate
@@ -87,11 +91,11 @@ The game reads its data through a read-only file system of mounts (`platform/vfs
 
 ### GeoraMod and replacement textures
 
-Use this section for development builds with **Home → GeoraMod**. For an existing installation, use **Import legacy datapacks** before creating the GeoraMod folder. Startup ignores the old folder. See the [migration and validation guide](port/unified-native-r5.md) for the copy procedure, conflict report and recovery options.
+Use this section for development builds with **Home → GeoraMod**. For an existing installation, use **Import legacy → Copy to GeoraMod** before creating the GeoraMod folder. Startup ignores the old folder. See the [migration and validation guide](port/unified-native-r5.md) for the copy procedure, conflict report and recovery options.
 
 For a new mod, put a folder or ZIP under `GeoraMod` beside `data.zip`. Match the paths inside the game archive from the root of the mod. Use Store or Zstandard for ZIP entries. For example, a replacement for `textures/chara/hero_0.png` goes in `GeoraMod/my-outfit/textures/chara/hero_0.png`.
 
-Open **Load order**, enable the mod, validate, save and restart. Home lists the highest priority first. On disk the last entry in the schema 1 `GeoraMod/mods.json` array wins. This example gives `my-outfit` priority over `base-colours`.
+Open [GeoraMod Loader](port/georamod-loader.md) and choose **Mods**, enable the mod, validate, save and restart. Home lists the highest priority first. On disk the last entry in the schema 1 `GeoraMod/mods.json` array wins. This example gives `my-outfit` priority over `base-colours`.
 
 ```json
 {"schema_version":1,"load_order":["base-colours","my-outfit"]}
@@ -389,7 +393,7 @@ darkchronicle [options]
 | `--frames N` | exit with status 0 after frame N of the main loop. N is a positive integer |
 | `--screenshot PATH` | with `--frames`: write the last frame to PATH as a PNG on exit. A failed write exits with status 1 |
 | `--screenshot-display N` | with `--screenshot`: also write N interpolated display frames of that frame, as `<stem>-display-<k>.png` for k = 0 to N-1 |
-| `--screenshot-fps` | with `--screenshot`: draw the FPS counter and any menu pointer into the image, from a presented frame at window size. With `--offscreen`, nothing is presented: the image is read back from the display image instead |
+| `--screenshot-fps` | with `--screenshot`: draw the FPS counter into the image, from a presented frame at window size. With `--offscreen`, nothing is presented: the image is read back from the display image instead |
 | `--input SCRIPT` | drive the pads from an input script at start-up. A bad script exits with status 2. Live input is ignored for the whole run: no gamepads open, the window's keyboard and mouse events are not read and the mouse is not captured |
 | `--display-per-tick N` | also render N interpolated display frames per clock tick, discarded. N is a positive integer |
 | `--show-fps` | draw the FPS counter on presented frames, headless too |
@@ -549,7 +553,7 @@ Writes are atomic: the file is written as `config.json.tmp` and renamed over `co
 | `video.interpolation` | bool | true | | interpolate authored cadence between ticks. Native 60 Hz bypasses this setting |
 | `video.dlss` | string | off | off, quality, balanced, performance, dlaa | NVIDIA DLSS on supported Windows RTX systems. Changes apply after restarting. DLSS keeps presentation interpolation off. DLAA runs at full resolution. `DC2_DLSS=1` forces Quality and `DC2_DLSS=0` forces Off for the current launch. |
 | `video.ray_traced_shadows` | bool | false | | Adds ray-traced contact shadows to supported town and dungeon scenes. Requires Vulkan ray queries and a game restart. |
-| `video.render_thread` | string | async | off, lockstep, async | `async` (default) renders and presents display frames on a separate render thread while the game ticks, and follows the mouse between ticks so the menu pointer and the fixed-camera look move at the display rate; `off` runs everything on the game thread; `lockstep` runs device work on a worker while the caller waits; `DC2_RENDER_THREAD` overrides it; headless and screenshot runs always use `off`; applies at startup |
+| `video.render_thread` | string | async | off, lockstep, async | `async` (default) renders and presents display frames on a separate render thread while the game ticks, and follows the mouse between ticks so the fixed-camera look moves at the display rate; `off` runs everything on the game thread; `lockstep` runs device work on a worker while the caller waits; `DC2_RENDER_THREAD` overrides it; headless and screenshot runs always use `off`; applies at startup |
 | `video.max_fps` | number | 0 | 0 or more | display frame cap; 0 is unlimited |
 | `video.width` | int | 0 | 0 or more | window width; 0 is the monitor's |
 | `video.height` | int | 0 | 0 or more | window height; 0 is the monitor's |
@@ -576,8 +580,6 @@ Writes are atomic: the file is written as `config.json.tmp` and renamed over `co
 | `input.mouse_zoom` | bool | false | | mouse wheel zoom |
 | `input.keyboard_walk` | bool | false | | keyboard movement walks and the `walk` binding (Left Shift) runs; off, it runs and `walk` walks |
 | `input.mouse_fixed_look` | bool | true | | gentle mouse look in fixed-camera town rooms |
-| `input.menu_pointer_speed` | number | 1.5 | 0.25 to 4 | captured menu hand travel per mouse count; 1 is one window pixel |
-| `input.menu_pointer_acceleration` | bool | true | | fast captured motion moves the menu hand up to twice as far per count |
 | `input.touchpad` | bool | true | | a DualSense touchpad as the menus' mouse |
 | `input.touchpad_sensitivity` | number | 1.0 | above 0 | touchpad speed |
 | `input.lightbar` | bool | true | | lets the game colour the lightbar; read and saved, nothing sets a colour yet |
@@ -635,7 +637,7 @@ The **PC SETTINGS** entry and the page are drawn at the UI scale, or smaller whe
 |---|---|
 | Display | Windowed/fullscreen, resolution, FIFO/mailbox/immediate, frame cap, interpolation, auto/4:3 aspect, UI scale, original/sharp text font, FPS counter |
 | Audio | Master volume and PS2/custom soundtrack |
-| Controls | Mouse sensitivity, Y inversion and capture; menu pointer speed and acceleration; stick sensitivity and X/Y inversion; button symbols and glyph style |
+| Controls | Mouse sensitivity, Y inversion and capture; stick sensitivity and X/Y inversion; button symbols and glyph style |
 | Game | Autosave, quick loadout title, skip intro, auto-use event items, floor monster list, monster density, transformation stats, transformation EXP, shared badge EXP and debug mode |
 | Keyboard | Keyboard and mouse bindings for pad buttons, movement, look, walking, FPS, developer and mode debug menus, and quick loadout |
 | Gamepad | Controller bindings for pad buttons, FPS, developer and mode debug menus, gyro hold and quick loadout |
@@ -765,24 +767,15 @@ The Controls page includes **Mouse wheel zoom** (off by default); menu scrolling
 never queues camera zoom. Save/load pointer selection uses the complete flat list,
 with one unused file row for a new save only when saving.
 
-Move the mouse to show the pointer and hover an option. Left click presses Cross,
-right click presses Circle, and the wheel moves through a list. A controller or
-keyboard movement hides the pointer; a stationary pointer does not undo that
-selection. Clicks held while opening or closing a menu do not confirm the next
-screen.
+Menus use the pointer selected in Windows. The game reads its absolute position
+in the window and converts it through the active UI transform. Left click selects,
+right click goes back and the wheel scrolls. Keyboard and controller navigation
+keep the game's selection indicator. A stationary pointer leaves that selection in place.
 
-The pointer uses the game's gold hand artwork and follows mouse motion at the
-display rate. The hand is a display overlay and stays out of canonical screenshots
-and game captures. The menu hand shares cursor ownership with the operating-system cursor.
-`input.mouse_capture` configures capture, and `input.mouse_release` selects the
-keys that release it.
-
-Captured motion arrives as raw counts with the OS pointer acceleration off, so the
-hand has its own **Menu pointer speed** (default 150%) and **Menu pointer
-acceleration** (default On) in PC SETTINGS > Controls. Acceleration leaves up to
-four counts per tick linear and smoothly doubles the gain by 28 counts. Camera
-look keeps `input.mouse_sensitivity`. With capture off the hand follows the
-desktop cursor 1:1.
+Menu input temporarily releases camera capture. Closing a menu waits for held
+buttons to be released before restoring the configured gameplay capture.
+Adjust pointer speed and acceleration in Windows. Camera look keeps its own
+`input.mouse_sensitivity` setting. Game screenshots omit the Windows cursor.
 
 Mouse selection covers the town and dungeon root menus, title menu, world map,
 dungeon floor maps and their help actions, the flat save/load file lists,
@@ -851,9 +844,8 @@ secondary destination screens still retain only their existing controls.
 Visible hit regions confirm on click; retail Options buttons select their row
 and choice before confirming, and background clicks do not confirm.
 Informational popups without selectable regions accept a click on the current
-choice. Fractional wheel input accumulates across ticks. The displayed gold hand
-replaces only its own retail cursor, and releasing capture restores the native
-pointer immediately. Ordinary dialogue choices share the message adapter;
+choice. Fractional wheel input accumulates across ticks. The Windows pointer
+uses the same hit regions as the controller selection. Ordinary dialogue choices share the message adapter;
 the rendered confirmation replays and drawn-message unit tests cover that input
 path, but campaign dialogue choices still need a dedicated replay.
 
@@ -912,7 +904,7 @@ be clicked, and a visible row above the new scroll still can.
 `tools/input/character-mouse.input`, `character-mouse-cedric.input`, `options-mouse.input` (`--jump town:10`)
 and `help-mouse.input` (`--jump dungeon:0:1`) replay these at `--window 1920x1080`
 with `--fast-load`; their comments give capture frames. `--screenshot-fps`
-captures include the menu pointer.
+captures include the FPS counter.
 
 ### Stick and mouse follow camera
 
@@ -1484,7 +1476,7 @@ The native `render/mglib.cpp` contains the renderer-facing implementation and re
 - The FPS counter: `video.show_fps` turns it on (F3 and the `fps_toggle` host action flip it; headless only with `--show-fps`). It is drawn through `RecordHostOverlay`, as a display render's overlay, in the overlay's own font (the Dark Cloud Compendium Community Font baked into `overlay_font.inc`), so no canonical image holds it. The game's message font is not used: its texture lives only in the current mode's texture block (`ReLoadFontTexture` per mode) and `FontTex[0]` dangles across mode changes, so a badge in it would come and go with the modes. Its text is set by `video.fps_detail`; with all fields it reads `FPS 143.9  TICK 60.0/60  DRAWS 412`. TICK counts clock ticks per second, so it reads the tick rate whatever `mgFrameRate` is. DRAWS is the newest list's mesh plus 2D draws. `--log-fps` prints the same text on stderr once a second.
 - Interpolation diagnostic: set `KZ_INTERPOLATION_TINT=1` to tint draws on the main presentation image (default off). Green is a matched transformed mesh; cyan is an unmatched or pose-excluded mesh carried by the display camera; red is newest-only geometry; blue is flat 2D or a screen effect; yellow is a depth-tested sprite with reprojected corners. Unchanged matched meshes remain green. This classifies geometry, not all its inputs: texture contents, lighting, fog parameters and sprite motion can still be tick-exact. Alpha tests, coverage, depth and blending are retained, so translucent passes can mix tints. Reusable intermediate render targets keep their original colours; their final composites are tinted on the main image. Canonical renders and ordinary screenshots never receive the tint. Use `--screenshot-display 8` to inspect the diagnostic at eight interpolation phases. Optional `KZ_INTERPOLATION_TRACE=<file>` appends per-draw CSV sections at alpha zero, including matching/cut reasons, texture IDs, camera IDs, target IDs, whether a draw is tinted on the main image, and changed fog/material/projection/local inputs. It writes only while tint is enabled; remove both environment variables after diagnosis.
 - Outlined models render into a shared transparent image. Canonical clears and copies retain the retail draw rectangle; presentation scratch clears and replacement vertices cover the full visible extent so the interpolated model/bone pose remains complete under the display camera, including fixed-camera mouse look. Each copy preserves its texture-to-screen offset. Fixed-look current and previous lists preserve presentation vertices and clear rectangles while leaving resource retirement ownership with their source lists. Transparent texels in a depth-writing presentation composite do not write depth. GPU regressions compare a rotating thin part at alpha 0.5 against an independently recorded horizontal pose and complete fixed-look outline pixels at alpha 1 and 0.5 against a direct full-extent reference render; translation, scratch-target reuse and transparent-depth regressions remain covered. `tools/input/area-dungeon-chest-turn.input` with `--jump dungeon:0:1 --fast-load --frames 2518 --screenshot chest.png --screenshot-display 8` exercises the unopened chest during a camera turn. For multi-part NPCs, use `--input tools/input/repro-town-npc-outline.input --jump town:10 --fast-load --frames 278 --window 1280x720 --screenshot woman.png --screenshot-display 8`; the woman's face must remain visible throughout the turn. `--input tools/input/repro-clown-outline.input --frames 27230 --window 1280x720 --screenshot clown.png --screenshot-display 8` checks the clown's face during the prologue camera move.
-- `--screenshot-display N` writes N display frames of the screenshot's frame, at alpha k/N from the previous list to the last, as `<stem>-display-<k>.png`. `--screenshot-fps` writes the screenshot with the FPS counter and any visible menu pointer drawn into it, at window size, from a presented frame (`RecordHostOverlay`, shared with presentation). With `--offscreen`, nothing is presented, and the image is read back from the display image instead. Neither reaches any other written image.
+- `--screenshot-display N` writes N display frames of the screenshot's frame, at alpha k/N from the previous list to the last, as `<stem>-display-<k>.png`. `--screenshot-fps` writes the screenshot with the FPS counter drawn into it, at window size, from a presented frame (`RecordHostOverlay`, shared with presentation). With `--offscreen`, nothing is presented, and the image is read back from the display image instead. Neither reaches any other written image.
 - `video.max_fps=0` leaves presentation uncapped; a positive cap paces display starts without catching up in bursts. A due logic tick takes priority. With V-Sync on, FIFO follows the display's synchronization; off, immediate presentation depends on device support. Interpolation off presents canonical frames at their game cadence; a high display cap does not increase the logic tick rate.
 
 ### Packets
@@ -1547,7 +1539,7 @@ The shadow draw reads retail's `mgCShadowMDT::CreateFace` layout: triangles of t
 
 ### Controller speaker
 
-`audio.dualsense_speaker` sends the Ridepod's voice lines (the `8520xx.wav` streams the dungeon robot opens) the treasure chests' opening (sound effects 110 to 112 of the base bank, the wood, iron and stone chests' sequences) and the menus' sound effects (the system bank `SY_000`: cursor, decide, windows, items, equipment, inventions, Georama, message advance; its trap, level-up and lock-on effects stay on the TV) to a second playback device: the first one whose name contains "DualSense" or "Wireless Controller". Windows exposes that endpoint for a DualSense on USB, and for a Bluetooth pad through a DualSense emulation driver that creates one. The sounds are summed to mono and leave the main mix while they play; the effects play there without reverb. Without such a device they stay on the main output and stderr reports it once. Turning it off keeps every sound on the main output, as on the PS2. The choice applies from the next line or effect; `audio.controller_volume` applies live. The older `audio.robot_voice` key still loads and is no longer written.
+`audio.dualsense_speaker` sends the Ridepod's voice lines (the `8520xx.wav` streams the dungeon robot opens) the treasure chests' opening (sound effects 110 to 112 of the base bank, the wood, iron and stone chests' sequences) and the menus' sound effects (the system bank `SY_000`: cursor, decide, windows, items, equipment, inventions, Georama, message advance; its trap, level-up and lock-on effects stay on the TV) to a second playback device: the first one whose name contains "DualSense" or "Wireless Controller". Windows exposes that endpoint for a DualSense on USB, and for a Bluetooth pad through a DualSense emulation driver that creates one. Menu sounds remain in the main mix even when the controller is muted. Ridepod voices and routed chest sounds leave the main mix while they play. Controller sounds are summed to mono and the effects play there without reverb. Without such a device they stay on the main output and stderr reports it once. Turning it off keeps every sound on the main output, as on the PS2. The choice applies from the next line or effect; `audio.controller_volume` applies live. The older `audio.robot_voice` key still loads and is no longer written.
 
 ### Rumble and DualSense haptics
 

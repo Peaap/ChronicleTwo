@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "metadata": {
+    "id": "peaap.original",
+    "name": "Classic Rewards",
+    "author": "Peaap",
+    "version": "1.0",
+    "description": "Adjust the original fishing and weapon progression rates.",
+    "tags": [
+      "Progression",
+      "Gameplay"
+    ]
+  },
+  "rules": {
+    "fp_percent": 100,
+    "lure_multiplier": 2,
+    "abs_growth_percent": 50,
+    "abs_overflow": false
+  }
+}

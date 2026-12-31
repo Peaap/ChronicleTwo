@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "metadata": {
+    "id": "peaap.aquarium",
+    "name": "Aquarium & Races",
+    "author": "Peaap",
+    "version": "1.0",
+    "description": "Adjust aquarium training and Finny Frenzy rewards.",
+    "tags": [
+      "Fishing",
+      "Gameplay"
+    ]
+  },
+  "rules": {
+    "aquarium": true
+  }
+}

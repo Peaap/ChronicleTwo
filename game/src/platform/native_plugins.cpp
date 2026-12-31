@@ -520,6 +520,20 @@ void SaveSettings(size_t index, const std::vector<Setting> &settings) {
     Log("Settings saved for next launch");
 }
 
+// Use only an explicitly enabled, digest-checked Wasm instance. Policy calls
+// share the tick budget but cannot submit commands or change persisted state.
+bool PartyPolicy(std::string_view id, gm_exchange *query) {
+    auto &s = State();
+    for (auto &owner : s.entries) {
+        auto &e = *owner;
+        if (!e.guest || e.failed || s.rows[e.row].id != id) continue;
+        if (!query) return true;
+        try { e.guest->Invoke(*query,e.fuel); return true; }
+        catch (const std::exception &err) { Fault(e,err.what()); return false; }
+    }
+    return false;
+}
+
 const std::vector<Status> &Report() { return State().rows; }
 
 void ResetTiming() {

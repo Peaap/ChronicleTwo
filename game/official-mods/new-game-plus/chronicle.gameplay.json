@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "metadata": {
+    "id": "peaap.new-game-plus",
+    "name": "New Game Plus",
+    "author": "Peaap",
+    "version": "1.0",
+    "description": "Offer a new journey after the Chapter 8 credits. Keep the original save.",
+    "tags": [
+      "Adventure",
+      "Gameplay"
+    ]
+  },
+  "rules": {
+    "new_game_plus": true
+  }
+}

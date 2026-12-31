@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "metadata": {
+    "id": "peaap.macho-sword",
+    "name": "Macho Sword",
+    "author": "Peaap",
+    "version": "1.0",
+    "description": "Unlock the restored sword through Build Up. Existing weapons stay in your inventory.",
+    "tags": [
+      "Weapons",
+      "Gameplay"
+    ]
+  },
+  "rules": {
+    "macho_sword": true
+  },
+  "build-up": {
+    "target": 53,
+    "sources": [
+      67,
+      69
+    ]
+  }
+}

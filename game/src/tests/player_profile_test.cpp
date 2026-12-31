@@ -1,3 +1,4 @@
+#include "platform/georamod_rules.hpp"
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 #include <cstdlib>
@@ -35,6 +36,43 @@ protected:
         balance::Load(root);
     }
 };
+
+TEST_F(PlayerProfile, OfficialOverridesFollowPlaysetWithoutRewritingLegacySettings) {
+    const auto path = root / "balance.json";
+    const std::string legacy = R"({"preset":"Custom","future":99,"custom":{"fp_percent":1000,"abs_growth_percent":35},"fast_fishing":true,"guaranteed_spheda":true})";
+    std::ofstream(path) << legacy;
+    balance::Load(root);
+    std::string original;
+    std::getline(std::ifstream(path), original);
+    EXPECT_EQ(original,legacy);
+    EXPECT_EQ(balance::Get().fp_percent,1000);
+    EXPECT_EQ(balance::Get().abs_growth_percent,35);
+    EXPECT_TRUE(balance::Get().fast_fishing);
+    EXPECT_TRUE(balance::Get().guaranteed_spheda);
+    EXPECT_FALSE(balance::Get().guns);
+    ASSERT_TRUE(balance::StepOption(0,1));
+    ASSERT_TRUE(balance::StepOption(3,1));
+    balance::Load(root);
+    EXPECT_EQ(balance::Get().town_run_percent,50);
+    EXPECT_FALSE(balance::Get().fast_fishing);
+    ASSERT_TRUE(StepBalance(BalanceField::Preset,1));
+    EXPECT_EQ(balance::Get().town_run_percent,45);
+    EXPECT_TRUE(balance::Get().fast_fishing);
+    ASSERT_TRUE(StepBalance(BalanceField::Preset,-1));
+    EXPECT_EQ(balance::Get().town_run_percent,50);
+    ASSERT_TRUE(StepBalance(BalanceField::FastFishing,1));
+    EXPECT_TRUE(balance::Get().fast_fishing);
+    ASSERT_TRUE(balance::StepOption(balance::Options().size(),1));
+    EXPECT_EQ(balance::Get().town_run_percent,45);
+    EXPECT_EQ(Json::parse(std::ifstream(path)).at("future"),99);
+    balance::PublishRules({},true);
+    EXPECT_EQ(balance::Get().town_run_percent,0);
+    EXPECT_FALSE(balance::Get().auto_fishing);
+    EXPECT_FALSE(balance::Get().guaranteed_spheda);
+    EXPECT_FALSE(balance::StepOption(0,1));
+    balance::PublishRules({},false);
+    EXPECT_EQ(balance::Get().fp_percent,1000);
+}
 
 TEST_F(PlayerProfile, SharedConfigRoundTrip) {
     EXPECT_EQ(Timing("video.dlss"), Apply::Restart);

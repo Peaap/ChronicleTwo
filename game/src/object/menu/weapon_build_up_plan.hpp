@@ -34,7 +34,7 @@ std::vector<Route> FindRoutes(int current_weapon_id, WeaponLookup get_weapon) {
     for (std::size_t index = 0; index < routes.size(); ++index) {
         const auto *source = get_weapon(routes[index].goal);
         for (int next : source->buildup_weapon) {
-            if (next <= 0 || seen.contains(next) || get_weapon(next) == nullptr) {
+            if (next <= 0 || !balance::AcquisitionAllowed(routes[index].goal, next) || seen.contains(next) || get_weapon(next) == nullptr) {
                 continue;
             }
             seen.insert(next);
@@ -63,7 +63,7 @@ std::vector<Route> Alternatives(int source, int goal, Lookup lookup) {
         }
         std::unordered_set<int> siblings;
         for (int next : data->buildup_weapon) {
-            if (next <= 0 || !siblings.insert(next).second || !ancestors.insert(next).second) continue;
+            if (next <= 0 || !balance::AcquisitionAllowed(id, next) || !siblings.insert(next).second || !ancestors.insert(next).second) continue;
             steps.push_back(next);
             self(self, next);
             steps.pop_back();
@@ -129,6 +129,7 @@ TreeLayout BuildTree(int source, const std::vector<Route> &routes, WeaponLookup 
     std::vector<std::vector<std::size_t>> outgoing(result.nodes.size());
     for (std::size_t i = 0; i < result.nodes.size(); ++i) {
         for (int target : definitions[i]->buildup_weapon) {
+            if (!balance::AcquisitionAllowed(result.nodes[i].item_id, target)) continue;
             const auto entry = indices.find(target);
             if (entry == indices.end() || std::ranges::find(outgoing[i], entry->second) != outgoing[i].end()) {
                 continue;

@@ -163,9 +163,7 @@ void CPullItem::SetItem(float *position, float *new_velocity, int kind) {
             get_range = 4.5f;
             get_delay = 30;
             // Ground time in authored 30 Hz steps. Step() handles the final one-second fade.
-            const auto &preset = balance::Get().preset;
-            const int groundSeconds = (preset == "Enhanced" || preset == "Custom") ? 30 : 6;
-            wait_time = groundSeconds * 30;
+            wait_time = balance::Get().abs_ground_seconds * 30;
             pull_speed = 1.8f;
             pull_accel = 0.1f;
             glow = true;

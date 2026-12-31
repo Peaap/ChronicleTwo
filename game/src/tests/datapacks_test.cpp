@@ -1,3 +1,5 @@
+#include "platform/georamod_rules.hpp"
+#include "platform/gameplay_balance.hpp"
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -868,6 +870,77 @@ TEST_F(DatapacksTest, GameplayRejectsBadGraphBeforePublishingPack) {
         EXPECT_FALSE(datapacks::Resolve("textures/base.png"));
         EXPECT_FALSE(dc2::content::FloorEnemy(3,1,188,0));
     }
+}
+
+TEST_F(DatapacksTest, GeoraModOverridesAreAtomicAndReviewIsReadOnly) {
+    using namespace datapacks::manager;
+    balance::Load(directory);
+    const auto put = [&](const char *id, const char *json) {
+        auto path = Pack(id, "chronicle.gameplay.json");
+        std::filesystem::create_directories(path.parent_path());
+        std::ofstream(path) << json;
+    };
+    put("speed", R"({"schema_version":1,"rules":{"town_run_percent":20,"easy_fishing":true}})");
+    put("duplicate", R"({"schema_version":1,"rules":{"town_run_percent":0,"complete_scoops":false}})");
+    put("invalid", R"({"schema_version":1,"rules":{"guns":false,"fish_fight_rate":5},"enemies":[{"id":"bad.a","base":188}]})");
+    put("badtype", R"({"schema_version":1,"rules":{"auto_fishing":1}})");
+    put("unknown", R"({"schema_version":1,"rules":{"town_run_prcnt":45}})");
+    put("badabs", R"({"schema_version":1,"rules":{"abs_growth_percent":23}})");
+    Config(R"({"schema_version":1,"load_order":["speed","duplicate","invalid","badtype","unknown","badabs"]})");
+    EXPECT_EQ(balance::Get().town_run_percent,20);
+    EXPECT_TRUE(balance::Get().easy_fishing);
+    EXPECT_TRUE(balance::Get().complete_scoops);
+    EXPECT_TRUE(balance::Get().guns);
+    EXPECT_EQ(balance::Options().front().source, "speed");
+    EXPECT_TRUE(balance::Options().front().locked);
+    auto draft = Discover(directory / "GeoraMod");
+    std::atomic_bool cancel{false};
+    auto review = Validate(draft, datapacks::Base(), cancel);
+    EXPECT_EQ(review.errors.size(), 5u);
+    draft.DisableAll();
+    EXPECT_TRUE(Validate(draft, datapacks::Base(), cancel).errors.empty());
+    EXPECT_EQ(balance::Get().town_run_percent,20);
+    Config(R"({"schema_version":1,"load_order":["duplicate","speed"]})");
+    EXPECT_EQ(balance::Get().town_run_percent,0);
+    EXPECT_FALSE(balance::Get().complete_scoops);
+    EXPECT_FALSE(balance::Get().easy_fishing);
+    datapacks::Clear();
+    EXPECT_EQ(balance::Get().town_run_percent,45);
+    EXPECT_FALSE(std::filesystem::exists(directory / "balance.json"));
+}
+
+TEST_F(DatapacksTest, CommunityTablesAndMetadataUseTheSameMountAndReloadPath) {
+    using namespace datapacks::manager;
+    balance::Load(directory);
+    const auto file = Pack("demo","chronicle.gameplay.json");
+    std::filesystem::create_directories(file.parent_path());
+    const auto doc = nlohmann::json::parse(R"({
+       "schema_version":1,
+       "metadata":{"id":"demo.gear","name":"Test gear","author":"Tester","version":"1","description":"Test settings","tags":["Combat"]},
+       "rules":{"guns":true,"aga_sword":true},
+       "balance":{"enhanced_guns":[{"item":33,"attack_percent":153,"wear_percent":65,"recovery":4}]},
+       "build-up":{"target":430,"sources":[67]}
+    })");
+    auto reload=[&](const auto &data) {
+        std::ofstream(file)<<data;
+        Config(R"({"schema_version":1,"load_order":["demo"]})");
+    };
+    const auto original=balance::GunFor(33).attack_percent;
+    reload(doc);
+    EXPECT_EQ(balance::GunFor(33).attack_percent,153);
+    EXPECT_TRUE(balance::AcquisitionAllowed(67,430));
+    EXPECT_FALSE(balance::AcquisitionAllowed(75,430));
+    std::atomic_bool cancel=false;
+    auto rows=Browse(Discover(directory/"GeoraMod"),cancel);
+    ASSERT_EQ(rows.size(),1u);
+    EXPECT_EQ(rows.front().package.title,"Test gear");
+    EXPECT_EQ(rows.front().package.author,"Tester");
+    auto bad=doc;
+    bad["balance"]["enhanced_guns"][0]["excess_divisor"]=0;
+    reload(bad);
+    EXPECT_EQ(balance::GunFor(33).attack_percent,original);
+    EXPECT_TRUE(balance::AcquisitionAllowed(75,430));
+    EXPECT_FALSE(Validate(Discover(directory/"GeoraMod"),datapacks::Base(),cancel).errors.empty());
 }
 
 TEST_F(DatapacksTest, GameplayLoadOrderAndConflictAreExplicit) {

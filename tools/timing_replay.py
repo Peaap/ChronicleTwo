@@ -64,9 +64,9 @@ CASES = {
 301
 420 cross
 421
-540 down
+540 right
 545
-570 down
+570 right
 575
 600 cross
 605
@@ -87,9 +87,9 @@ CASES = {
 301
 420 cross
 421
-540 down
+540 right
 545
-570 down
+570 right
 575
 600 cross
 605
@@ -123,6 +123,8 @@ CASES["fishing-auto"] = ("town:10", 11000, CASES["fishing-bite"][2].split("1100 
 1200 l3
 1205
 """)
+# Cast by hand, then supply no hook, reel, or recast inputs.
+CASES["fishing-easy"] = ("town:10", 6000, CASES["fishing-bite"][2].split("# Rod ready")[0])
 CASES["fishing-fast"] = ("town:10", 7500, CASES["fishing-auto"][2])
 CASES["spheda-repeat"] = CASES["spheda-best"]
 # Use the losing retry tee with the normal win acknowledgement inputs.
@@ -644,7 +646,7 @@ COMPARISONS = {
     "town-walk": compare_town_walk,
     "opening": compare_opening, "combat": compare_combat, "georama": compare_georama,
     "fishing": compare_fishing, "fishing-bite": compare_fishing_bite, "fishing-auto": compare_auto_fishing,
-    "fishing-fast": compare_auto_fishing,
+    "fishing-fast": compare_auto_fishing, "fishing-easy": compare_fishing_bite,
     "chest": compare_chest, "fish-race": compare_fish_race,
     "spheda": compare_spheda, "spheda-score": lambda a, b, e: compare_spheda(a, b, e, scored=True),
     "aquarium-feed": lambda a, b, e: compare_aquarium(a, b, e, lambda row: 0 <= int(row[8]) < 30, "Feeding"),
@@ -661,7 +663,7 @@ def run_case(case, args):
     guided = case == "spheda-guided"
     dungeon_golf = guided or case in ("spheda-retry", "spheda-best", "spheda-repeat")
     automatic = case in ("fishing-auto", "fishing-fast")
-    modes = (1,) if dungeon_golf or automatic or case in ("fishing-bite", "weapon-combat") else (0, 1)
+    modes = (1,) if dungeon_golf or automatic or case in ("fishing-bite", "fishing-easy", "weapon-combat") else (0, 1)
     for mode in modes:
         log = args.output / f"{case}-{mode}.log"
         with tempfile.TemporaryDirectory(prefix=f"dc2-{case}-{mode}-") as directory:
@@ -670,6 +672,10 @@ def run_case(case, args):
                                                               "game": {"autosave": False}}), encoding="utf-8")
             if guided:
                 (profile / "balance.json").write_text('{"guaranteed_spheda":true}', encoding="utf-8")
+            if case == "fishing-easy":
+                (profile / "balance.json").write_text(json.dumps({
+                    "georamod": {"Enhanced": {"auto_fishing": False, "easy_fishing": True}}
+                }), encoding="utf-8")
             if case == "fishing-fast":
                 (profile / "balance.json").write_text(json.dumps({
                     "preset": "Custom", "fast_fishing": True, "custom": {"fp_percent": 1000}
@@ -677,7 +683,7 @@ def run_case(case, args):
             script = profile / "schedule.input"
             script.write_text(schedule or "0\n", encoding="ascii")
             env = {key: value for key, value in os.environ.items() if not key.upper().startswith("DC2_")}
-            env.update(DC2_NATIVE_60=str(mode), DC2_FIRST_FLOOR_60="0", DC2_TIMING_REPLAY="spheda-retry" if guided else "fishing-auto" if automatic else case)
+            env.update(DC2_NATIVE_60=str(mode), DC2_FIRST_FLOOR_60="0", DC2_TIMING_REPLAY="spheda-retry" if guided else "fishing-auto" if automatic else "fishing-bite" if case == "fishing-easy" else case)
             if args.script_trace:
                 env["DC2_SCRIPT_TRACE"] = "1"
             if args.stats or dungeon_golf:
@@ -686,7 +692,7 @@ def run_case(case, args):
                        "--fast-load", "--run-dir", directory, "--save", str(profile / "saves"),
                        "--data", str(args.data), "--input", str(script),
                        "--seed", "1234", "--frames", str(fields if mode or case == "fishing" else fields // 2)]
-            if automatic or case in ("fishing", "fishing-bite"):
+            if automatic or case in ("fishing", "fishing-bite", "fishing-easy"):
                 # Equipping the rod uses the menu before the fishing clock starts.
                 command.extend(("--give", "302" if automatic else "302,287"))
             else:
@@ -768,6 +774,8 @@ def run_case(case, args):
             errors.append("Expected the same one-shot allowance and tee on every attempt")
         return {"errors": errors, "native60": {"shots": shots, "prize_indices": prizes}}
     metrics = check_weapon_combat(traces[0], errors) if case == "weapon-combat" else COMPARISONS[case](*traces, errors)
+    if case == "fishing-easy" and metrics["result"] != "landed":
+        errors.append("Easy Fishing failed to land the manual cast")
     if case == "opening" and args.strict_camera:
         if metrics["camera_mismatches"]:
             errors.append(f'{metrics["camera_mismatches"]} shared camera samples exceed 0.1 world units')

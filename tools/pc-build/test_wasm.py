@@ -193,14 +193,14 @@ def main():
         def setup(profile):
             manifest(profile, wasm(profile, "trail", example, settings=[setting]), install(profile, dll))
 
-        menu = ["down"] * 6 + ["cross"] + ["down"] * 4 + ["cross"]
+        menu = ["down"] * 6 + ["cross", "r1"]
         for safe in (False, True):
             folder = home(build, args.data.resolve(), menu, "safe" if safe else "plugins",
                           safe_mode=safe, phase="r13", size="1280x720", plugin_fixture=setup)
             log = (folder / "run.log").read_text(errors="replace")
             check(("plugins: trail   Wasm" in log) == (not safe) and
                   ("plugins: baseline   Active" in log) == (not safe), "Unexpected safe mode activation")
-        edit = ["down"] * 6 + ["cross"] + ["down"] * 5 + ["cross", "cross", "right", "down", "down", "cross"]
+        edit = menu + ["triangle", "right", "down", "down", "cross"]
         settings = home(build, args.data.resolve(), edit, "settings", phase="r13", plugin_fixture=setup)
         prefs = json.loads((settings / "georamod.json").read_text())
         check(prefs["plugins"]["trail"]["interval"] == 4, "Home did not save the Wasm setting")

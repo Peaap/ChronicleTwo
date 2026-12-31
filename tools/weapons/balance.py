@@ -13,8 +13,9 @@ def load(root):
     def table(name):
         return json.loads((root / "gameplay/menu/cfg7" / (name + ".cfg.json")).read_bytes())
 
-    catalog = json.loads((root / "src/platform/balance-presets.json").read_bytes())
-    rules = catalog["presets"]
+    catalog = json.loads((root / "official-mods/weapons/chronicle.gameplay.json").read_bytes())["balance"]
+    rules = {key: json.loads((root / "official-mods" / key.lower() / "chronicle.gameplay.json").read_bytes())["rules"]
+             for key in ("Enhanced", "Original", "Hardcore")}
     names = {r["item_no"]: r["name"] for r in table("comdatmes1")["messages"]}
     weapons = table("wepdat")["weapons"]
     attachments = table("atdat")["attachments"]

@@ -1,3 +1,4 @@
+#include "platform/gameplay_balance.hpp"
 #include "campaign_save.hpp"
 #include "platform/session.hpp"
 #include "platform/mod_api.hpp"
@@ -228,7 +229,7 @@ void campaign::OnDungeonEvent(int event) {
 }
 
 bool campaign::CanOfferPlus() {
-    return session.finalVictory && GetSaveData() && !dc2::floor::InTrial();
+    return balance::Get().new_game_plus && session.finalVictory && GetSaveData() && !dc2::floor::InTrial();
 }
 
 bool campaign::SourceProtected(int row) {

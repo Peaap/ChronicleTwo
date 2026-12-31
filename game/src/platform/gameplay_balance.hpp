@@ -1,6 +1,7 @@
 #pragma once
 #include <filesystem>
 #include <string>
+#include <vector>
 
 namespace balance {
 struct Rules {
@@ -11,9 +12,25 @@ struct Rules {
     bool abs_overflow;
     bool fast_fishing = false;
     bool guaranteed_spheda = false;
+    int town_run_percent = 0;
+    int abs_ground_seconds = 6;
+    bool auto_fishing = false, easy_fishing = false;
+    int fish_wait_rate = 1, fish_fight_rate = 1, fish_result_rate = 1;
+    bool spheda_revisit = false, fill_ideas = false, complete_scoops = false;
+    bool melee = false, guns = false, monica = false, instant_cast = false;
+    bool macho_sword = false, aga_sword = false;
+    bool aquarium = false, back_rooms = false, companions = false, expeditions = false;
+    bool new_game_plus = false;
+    bool train_shortcut = false, perfect_dodge = false, charge_armor = false;
 };
 
-// Loaded once before the first save and held constant for the whole session.
+// Published at mount or in Home. Campaign code only reads the snapshot.
+struct Option { std::string label, source; bool locked; };
+std::vector<Option> Options();
+bool StepOption(size_t index, int direction);
+// The identity and base stats survive when an acquisition route is disabled.
+const std::vector<int> &RouteSources(int target);
+bool AcquisitionAllowed(int source, int target);
 const Rules &Get();
 struct WeaponModifiers {
     int attack_percent = 100;

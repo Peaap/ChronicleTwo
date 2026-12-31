@@ -31,11 +31,8 @@ MenuMouseView MenuMouseScroll(float wheel, MenuMouseView view, int count, int vi
 
 // Relative window pixels map through the same logical extent as the menu art.
 float MenuMouseUnits(float scale, float pixels, float window);
-/**
- * The menu hand's gain for a tick's motion of (dx, dy) counts: speed, raised smoothly to twice
- * speed between 4 and 28 counts when accelerating.
- */
-float MenuMouseGain(float dx, float dy, float speed, bool accelerate);
+// SDL window coordinates use logical pixels, even when rendering at high DPI.
+std::array<float, 2> MenuMousePosition(const gfx::LogicalMapping &mapping, float x, float y, int width, int height);
 int   MenuMouseHit(std::span<const MenuMouseRect> rows, float x, float y);
 int   MenuMouseChoose(const MenuMouseSample &mouse, std::span<const MenuMouseRect> rows, int selected, int wheel_step = 1);
 // Whole wheel notches move selected by wheel_step per notch, clamped to [0, count).
@@ -112,11 +109,10 @@ void MenuMouseNoteChoices(const void *owner, int message, std::span<const MenuMo
 int MenuMouseRows(std::span<const MenuMouseRect> rows, int selected, int wheel_step = 1);
 // Keep a click through a retail list's cursor-settling delay.
 void                            MenuMouseDelayConfirm(const void *owner, int selected, int target, int ticks);
-void                            MenuMouseDraw();
 inline constexpr gfx::InterpKey kMenuMouseHandKey = 0x4d454e5548414e44;
 bool                            MenuMousePointerVisible();
 MenuMouseSample                 MenuMouseDisplaySample();
-// The pointer keeps one facing, so a mirrored retail hand (Max on the Character page) passes no facing.
+// Tag the controller selection hand so the presenter can omit it while pointing.
 gfx::InterpKey MenuMouseNoteHand(const gfx::TextureBinding &texture, gfx::LogicalRect uv,
                                  float rotation = 0, int alpha = 128, float scale = 1);
 

@@ -19,6 +19,7 @@
 #include "platform/input.hpp"
 #include "platform/mouse.hpp"
 #include "platform/settings.hpp"
+#include "platform/window.hpp"
 #include "render/renderer.hpp"
 #include "save_slots.hpp"
 #include "stubs/menuop.hpp"
@@ -91,16 +92,15 @@ TEST(MenuMouse, WindowPixelsFollowUiScalingAndHighDpiMapping) {
     EXPECT_FLOAT_EQ(MenuMouseUnits(0, 0, 0), 1);
 }
 
-TEST(MenuMouse, PointerGainKeepsFineMotionLinearAndDoublesFastMotion) {
-    EXPECT_FLOAT_EQ(MenuMouseGain(30, 0, 1.5f, false), 1.5f);
-    EXPECT_FLOAT_EQ(MenuMouseGain(3, 0, 1.5f, true), 1.5f);
-    EXPECT_FLOAT_EQ(MenuMouseGain(0, 4, 1.5f, true), 1.5f);
-    EXPECT_FLOAT_EQ(MenuMouseGain(16, 0, 1.5f, true), 2.25f);
-    EXPECT_FLOAT_EQ(MenuMouseGain(-28, 0, 1.5f, true), 3.0f);
-    EXPECT_FLOAT_EQ(MenuMouseGain(300, 300, 1.5f, true), 3.0f);
-    // Bad input keeps a finite gain.
-    EXPECT_FLOAT_EQ(MenuMouseGain(std::numeric_limits<float>::quiet_NaN(), 0, 1, true), 1);
-    EXPECT_FLOAT_EQ(MenuMouseGain(0, 0, 0, false), 1);
+TEST(MenuMouse, AbsoluteCursorAccountsForWindowDpiAndViewportOffset) {
+    const gfx::LogicalMapping map{3.f, 2.f, 240.f, 60.f, 2400, 1200};
+    const auto center = MenuMousePosition(map, 600, 300, 1200, 600);
+    EXPECT_FLOAT_EQ(center[0], 320);
+    EXPECT_FLOAT_EQ(center[1], 270);
+    const auto left = MenuMousePosition(map, 0, 30, 1200, 600);
+    EXPECT_FLOAT_EQ(left[0], -80);
+    EXPECT_FLOAT_EQ(left[1], 0);
+    EXPECT_EQ(center, MenuMousePosition(map, 1200, 600, 2400, 1200));
 }
 
 TEST(MenuMouse, HoverUsesTheRetailMoveResultAndScrollUpdate) {
@@ -160,6 +160,49 @@ protected:
 
     static void Tick() { mgEndFrame(nullptr); }
 };
+
+TEST_F(MenuMouseInput, DesktopMenuReleasesCaptureAndKeepsTheFirstClick) {
+    // Exercise the windowed code path without opening a window on the player's desktop.
+    if (SDL_WasInit(SDL_INIT_VIDEO) || WindowHandle()) GTEST_SKIP();
+    SDL_SetHintWithPriority(SDL_HINT_VIDEO_DRIVER, "dummy", SDL_HINT_OVERRIDE);
+    if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) {
+        SDL_ResetHint(SDL_HINT_VIDEO_DRIVER);
+        GTEST_SKIP() << SDL_GetError();
+    }
+    if (SDL_strcmp(SDL_GetCurrentVideoDriver(), "dummy") != 0) {
+        SDL_QuitSubSystem(SDL_INIT_VIDEO);
+        SDL_ResetHint(SDL_HINT_VIDEO_DRIVER);
+        GTEST_SKIP();
+    }
+    WindowInit({.width=800, .height=600, .vulkan=false});
+    const auto settings = InputGetMouseSettings();
+    InputSetMouseSettings({.capture=true});
+    const auto *cursor = SDL_GetCursor();
+    MenuMouseEnable(true);
+    EXPECT_FALSE(MouseCaptured());
+    EXPECT_TRUE(MouseInputLive());
+    EXPECT_FALSE(MouseOwnsCursor());
+    EXPECT_TRUE(SDL_CursorVisible());
+    EXPECT_EQ(SDL_GetCursor(), cursor);
+    SDL_Event event{};
+    event.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+    event.button.button = SDL_BUTTON_LEFT;
+    EXPECT_FALSE(MouseHandleEvent(event));
+    EXPECT_EQ(MouseButtons() & 1, 1u);
+    MenuMouseEnable(false);
+    MenuMouseTake();
+    EXPECT_FALSE(MouseCaptured());
+    event.type = SDL_EVENT_MOUSE_BUTTON_UP;
+    MouseHandleEvent(event);
+    Tick();
+    MenuMouseTake();
+    EXPECT_EQ(MouseInputLive(), MouseCaptured());
+    EXPECT_TRUE(InputGetMouseSettings().capture);
+    MouseStop();
+    InputSetMouseSettings(settings);
+    WindowShutdown();
+    SDL_ResetHint(SDL_HINT_VIDEO_DRIVER);
+}
 
 TEST_F(MenuMouseInput, ClicksUseRetailDownWithoutChangingStoredPadButtons) {
     MenuMouseEnable(true);

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "platform/gameplay_balance.hpp"
+#include "platform/party_policy.hpp"
 #include "savedatadungeon.hpp"
 #include "userdata.hpp"
 #include "npccfg.hpp"
@@ -11,8 +12,10 @@
 namespace party {
 constexpr int count = 26;
 inline bool Enabled() {
-    const auto &preset = balance::Get().preset;
-    return preset == "Enhanced" || preset == "Custom";
+    return balance::Get().companions && Ready();
+}
+inline bool Expeditions() {
+    return balance::Get().expeditions && Ready();
 }
 
 // Each new reward has its own stable job number in the save. Never reorder.
@@ -25,54 +28,6 @@ enum Job {
     BullsEye, Experience, FlamePair, ChillPair, LightningPair, HunterPair, HolyPair,
     DestructionPair, WindPair, SeaDragonPair, ProtectorPair, End
 };
-struct Reward { const char *label; int item; int quantity; };
-struct Assignment { const char *name; int floors; Reward choices[3]; };
-constexpr Assignment jobs[End] = {
-    {"Standby",0,{}}, {"Support",0,{}}, {"Reserve",0,{}},
-    {"Building supplies",2,{{"Rolling Log x10",210,10},{"Sturdy Rock x10",211,10},{"Sturdy Cloth x8",214,8}}},
-    {"Dungeon supplies",2,{{"Premium Chicken x3",270,3},{"Repair Powder x3",294,3},{"Resurrection Powder",273,1}}},
-    {"Fishing bait",3,{{"Mimi x15",313,15},{"Carrot x10",315,10},{"Petite Fish x10",319,10}}},
-    {"Metal salvage",3,{{"Scrap of Metal x8",224,8},{"Hunk of Copper x5",227,5},{"Silver Ball x3",226,3}}},
-    {"Crystal hunt",4,{{"Hunter Crystal x2",178,2},{"Holy Crystal x2",179,2},{"Sea Dragon Crystal x2",182,2}}},
-    {"Power Crystal",5,{{"Power Crystal",183,1}}},
-    {"Stamina Drink x3",2,{{"Stamina Drink x3",274,3}}},
-    {"Resurrection Powder",3,{{"Resurrection Powder",273,1}}},
-    {"Level Up Powder",5,{{"Level Up Powder",295,1}}},
-    {"Garnet",4,{{"Garnet",186,1}}},
-    {"Amethyst",4,{{"Amethyst",187,1}}},
-    {"Aquamarine",4,{{"Aquamarine",188,1}}},
-    {"Diamond",4,{{"Diamond",189,1}}},
-    {"Emerald",4,{{"Emerald",190,1}}},
-    {"Pearl",4,{{"Pearl",191,1}}},
-    {"Ruby",4,{{"Ruby",192,1}}},
-    {"Peridot",4,{{"Peridot",193,1}}},
-    {"Sapphire",4,{{"Sapphire",194,1}}},
-    {"Opal",4,{{"Opal",195,1}}},
-    {"Topaz",4,{{"Topaz",196,1}}},
-    {"Turquoise",4,{{"Turquoise",197,1}}},
-    {"Sun Stone",4,{{"Sun Stone",198,1}}},
-    {"Moon Stone",4,{{"Moon Stone",199,1}}},
-    {"Wealth Coin",4,{{"Wealth Coin",200,1}}},
-    {"Dark Coin",4,{{"Dark Coin",201,1}}},
-    {"Indestructible Coin",4,{{"Indestructible Coin",202,1}}},
-    {"Poison Coin",4,{{"Poison Coin",203,1}}},
-    {"Time Coin",4,{{"Time Coin",204,1}}},
-    {"Bandit Coin",4,{{"Bandit Coin",205,1}}},
-    {"Absorption Coin",4,{{"Absorption Coin",206,1}}},
-    {"Healing Coin",4,{{"Healing Coin",207,1}}},
-    {"Bull's-Eye Coin",4,{{"Bull's-Eye Coin",208,1}}},
-    {"Experience Coin",4,{{"Experience Coin",209,1}}},
-    {"Crystal hunt",4,{{"Flame Crystal x2",175,2}}},
-    {"Crystal hunt",4,{{"Chill Crystal x2",176,2}}},
-    {"Crystal hunt",4,{{"Lightning Crystal x2",177,2}}},
-    {"Crystal hunt",4,{{"Hunter Crystal x2",178,2}}},
-    {"Crystal hunt",4,{{"Holy Crystal x2",179,2}}},
-    {"Crystal hunt",4,{{"Destruction Crystal x2",180,2}}},
-    {"Crystal hunt",4,{{"Wind Crystal x2",181,2}}},
-    {"Crystal hunt",4,{{"Sea Dragon Crystal x2",182,2}}},
-    {"Crystal hunt",4,{{"Protector Crystal x2",184,2}}},
-};
-
 inline const Reward *RewardAt(int job, int choice) {
     if (job < Gather || job >= End || choice < 0 || choice >= 3) return nullptr;
     const auto &reward = jobs[job].choices[choice];
@@ -84,7 +39,7 @@ inline const Reward *RewardAt(int job, int choice) {
 // remaining clears (zero means ready), and fractional AP in hundredths.
 inline bool Current(const PARTY_CHARA_INFO &m) {
     const auto &d = m.unk_6;
-    return d[0] == 0xA4 && d[1] == 2 && d[3] < End && d[4] <= jobs[d[3]].floors && d[5] < 100;
+    return d[0] == 0xA4 && d[1] == 2 && d[3] < End && (d[3] >= Gather || !d[4]) && d[5] < 100;
 }
 inline int Clears(const PARTY_CHARA_INFO &m) {
     const auto &d = m.unk_6;
@@ -114,7 +69,7 @@ inline Job Role(const PARTY_CHARA_INFO &m) {
 }
 inline bool Active(const PARTY_CHARA_INFO &m) { return m.status & PARTY_CHARA_STATUS_IN_PARTY; }
 inline bool Travels(const PARTY_CHARA_INFO &m) {
-    return Active(m) || (m.status && (Role(m) == Support || Role(m) == Reserve));
+    return m.status && Query(GM_TRAVELS,{Role(m),Active(m),bool(m.status)})[0] == 1;
 }
 inline int Slot(const CUserDataManager &user, Job job) {
     for (int i = 0; i < count; ++i)
@@ -122,12 +77,12 @@ inline int Slot(const CUserDataManager &user, Job job) {
     return 0;
 }
 inline bool Passive(CUserDataManager &user, int id) {
-    return user.NowPartyCharaID() == id || (Enabled() && Slot(user, Support) == id);
+    return user.NowPartyCharaID() == id || (Enabled() && Slot(user, Support) == id && Query(GM_SUPPORT,{Support})[0] == 1);
 }
 inline bool HasPassive(int active, int id) {
     if (active == id) return true;
     auto *user = GetUserDataMan();
-    return user && Enabled() && Slot(*user, Support) == id;
+    return user && Enabled() && Slot(*user, Support) == id && Query(GM_SUPPORT,{Support})[0] == 1;
 }
 inline int AbsPercent(const CUserDataManager *user) {
     if (!user || !Enabled()) return 0;
@@ -136,22 +91,24 @@ inline int AbsPercent(const CUserDataManager *user) {
         const auto &m = user->party_chara[i];
         if (Travels(m)) best = std::max(best, Clears(m));
     }
-    return 2 * best;
+    return Bonus(best);
 }
 inline float Abs(const CUserDataManager *user, float value) {
     return value > 0 ? value * (1.f + AbsPercent(user) * .01f) : value;
 }
 constexpr int maxExpeditions = 2;
 inline bool CanDispatch(const CUserDataManager &user) {
+    if (!Expeditions()) return false;
     int away = 0;
     for (const auto &member : user.party_chara)
         if (member.status && Role(member) >= Gather && member.unk_6[4]) ++away;
-    return away < maxExpeditions;
+    return away < maxExpeditions && Query(GM_CAPACITY,{away})[0] == 1;
 }
 inline bool Assign(CUserDataManager &user, int id, Job job) {
-    if (!Enabled() || id < 1 || id >= count || job < Free || job >= End) return false;
+    if (!(job >= Gather ? Expeditions() : Enabled()) || id < 1 || id >= count || job < Free || job >= End) return false;
     auto &m = user.party_chara[id-1];
     if (!m.status || Active(m) || Role(m) >= Gather || (job >= Gather && Role(m) != Free)) return false;
+    if (Query(GM_ASSIGN,{id,Role(m),job,Active(m),bool(m.status)})[0] != 1) return false;
     if (job >= Gather && !CanDispatch(user)) return false;
     if (job == Support || job == Reserve) {
         if (int old = Slot(user, job)) user.party_chara[old-1].unk_6[3] = Free;
@@ -164,11 +121,6 @@ inline bool Assign(CUserDataManager &user, int id, Job job) {
 // Roll three different categories, drawing without replacement. The Power
 // Crystal stays available. Store the rotation and taken slots in existing
 // serialized padding so loading an older save needs no schema migration.
-struct Pool { Job first; Job last; int weight; };
-constexpr Pool pools[] = {
-    {Stamina, Stamina, 28}, {Resurrection, Resurrection, 22},
-    {Garnet, MoonStone, 30}, {Wealth, Experience, 15}, {LevelUp, LevelUp, 5}
-};
 inline unsigned Rotation(const CUserDataManager &user) {
     const auto &d = user.unk_44da2;
     if (d[0] != 'R' || d[1] != 'B' || d[2] != 1) return 0;
@@ -184,36 +136,20 @@ inline void StoreRotation(CUserDataManager &user, unsigned next) {
 }
 // Resolve on access, including after time skips and loading a save.
 inline void RefreshBoard(CUserDataManager &user, unsigned day, float hour) {
-    const unsigned period = day * 4u + (hour >= 18 ? 3u : hour >= 12 ? 2u : hour >= 6 ? 1u : 0u);
+    if (!Expeditions()) return;
+    const unsigned period = Query(GM_PERIOD,{int(day),int(std::clamp(hour,0.f,23.f))})[0];
+    if (!Ready()) return;
     if (Rotation(user) != period) StoreRotation(user, period);
 }
 inline std::array<Job, 5> Offers(const CUserDataManager &user) {
     unsigned state = Rotation(user);
     const auto &d = user.unk_44da2;
     const int taken = d[0] == 'R' && d[1] == 'B' && d[2] == 1 ? d[7] : 0;
-    auto draw = [&](int limit) {
-        unsigned x = (state += 0x9e3779b9u);
-        x = (x ^ (x >> 16)) * 0x85ebca6bu;
-        x = (x ^ (x >> 13)) * 0xc2b2ae35u;
-        return int((x ^ (x >> 16)) % limit);
-    };
-    std::array<Job, 5> board{End, End, End, CrystalHunt, Treasure};
-    unsigned used = 0;
-    int total = 0;
-    for (const auto &pool : pools) total += pool.weight;
-    for (int slot = 0; slot < 3; ++slot) {
-        int roll = draw(total);
-        for (const auto &pool : pools) {
-            const unsigned bit = 1u << (pool.first - Stamina);
-            if (used & bit) continue;
-            roll -= pool.weight;
-            if (roll >= 0) continue;
-            used |= bit;
-            total -= pool.weight;
-            const Job job = static_cast<Job>(pool.first + draw(pool.last - pool.first + 1));
-            if (!(taken & (1 << slot))) board[slot] = job;
-            break;
-        }
+    const auto ids = Board(state,taken);
+    std::array<Job,5> board{};
+    for (int i=0; i<5; ++i) {
+        const unsigned id = ids[i];
+        board[i] = (i<3 && (taken & (1<<i))) || id < Gather || id >= End ? End : static_cast<Job>(id);
     }
     return board;
 }
@@ -223,16 +159,9 @@ inline bool Dispatch(CUserDataManager &user, int id, Job job) {
     const auto board = Offers(user);
     for (int i = 0; i < 5; ++i) {
         if (board[i] != job || job == End) continue;
-        Job locked = job;
-        if (job == CrystalHunt) {
-            // Draw once per dispatch, independent of the world RNG. Retain
-            // the result in the job byte through saves and failed pickups.
-            unsigned seed = Rotation(user) * 0x9e3779b9u + unsigned(id) * 0x85ebca6bu;
-            seed ^= seed >> 16;
-            seed *= 0xc2b2ae35u;
-            seed ^= seed >> 13;
-            locked = static_cast<Job>(FlamePair + seed % (ProtectorPair - FlamePair + 1));
-        }
+        const unsigned result = Query(GM_LOCK,{int(Rotation(user)),id,job})[0];
+        if (job == CrystalHunt ? (result < FlamePair || result > ProtectorPair) : result != unsigned(job)) return false;
+        const auto locked = static_cast<Job>(result);
         if (!Assign(user, id, locked)) return false;
         if (i < 3) {
             auto &d = user.unk_44da2;
@@ -249,6 +178,7 @@ inline bool Promote(CUserDataManager &user, int id) {
     const auto job = Role(m);
     if (!m.status || Active(m) || job >= Gather) return false;
     const int old = user.NowPartyCharaID();
+    if (Query(GM_PROMOTE,{id,old,job,Active(m),bool(m.status)})[0] != 1) return false;
     user.SetPartyCharaStatus(id, PARTY_CHARA_STATUS_IN_PARTY);
     if (old && job != Free) Assign(user, old, job);
     return true;
@@ -276,10 +206,8 @@ struct Coordinator {
     u8 &seen;
     enum Greeting { Regular, Introduction, Five, Fifteen };
     Greeting Next() const {
-        if (!(seen & 1)) return Introduction;
-        if (completed >= 5 && !(seen & 2)) return Five;
-        if (completed >= 15 && !(seen & 4)) return Fifteen;
-        return Regular;
+        const auto id = Query(GM_GREETING,{completed,seen})[0];
+        return id <= Fifteen ? static_cast<Greeting>(id) : Regular;
     }
     void Acknowledge(int greeting) {
         if (greeting != Regular && greeting == Next()) seen |= 1 << (greeting - 1);
@@ -297,14 +225,21 @@ inline Coordinator CoordinatorState(CUserDataManager &user) {
     return {data[4], data[5]};
 }
 inline void CreditClear(CUserDataManager &user) {
-    if (!Enabled()) return;
-    Recover(&user, 25);
+    if (!Enabled() && !Expeditions()) return;
+    if (Enabled()) Recover(&user, Recovery(GM_FLOOR));
     for (int i = 0; i < count; ++i) {
         auto &m = user.party_chara[i];
-        if (Travels(m)) {
+        if (!m.status) continue;
+        const bool training = Enabled() && Travels(m);
+        const bool working = Expeditions() && !Active(m) && Role(m) >= Gather && m.unk_6[4];
+        if (!training && !working) continue;
+        const int clears = Clears(m);
+        const auto next = Query(GM_CLEAR,{training,clears,m.unk_6[4],Active(m)});
+        if (!Ready()) return;
+        if (training && clears < 3 && next[0] == unsigned(clears+1)) {
             Upgrade(m);
-            if (Clears(m) < 3) ++m.unk_6[2];
-        } else if (Role(m) >= Gather && m.unk_6[4] && --m.unk_6[4] == 0) {
+            ++m.unk_6[2];
+        } else if (working && next[1] == unsigned(m.unk_6[4]-1) && --m.unk_6[4] == 0) {
             auto state = CoordinatorState(user);
             if (state.completed < 255) ++state.completed;
         }
@@ -321,7 +256,8 @@ template<class Grant>
 bool Claim(PARTY_CHARA_INFO &m, int choice, Grant grant) {
     const auto job = Role(m);
     const auto *reward = RewardAt(job, choice);
-    if (!Enabled() || !reward || m.unk_6[4] || !m.status || Active(m)) return false;
+    if (!Expeditions() || !reward || m.unk_6[4] || !m.status || Active(m)) return false;
+    if (Query(GM_CLAIM,{job,choice,m.unk_6[4],Active(m),bool(m.status)})[0] != 1) return false;
     if (!grant(reward->item, reward->quantity)) return false;
     m.unk_6[3] = Free;
     return true;

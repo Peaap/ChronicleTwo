@@ -88,6 +88,10 @@ void ImportLegacy(const fs::path &directory, const std::atomic_bool &cancel) {
     }
 }
 
+std::string PartyProvider(const fs::path &directory) {
+    return Document(directory).value("party_provider",std::string{});
+}
+
 Order ReadOrder(const fs::path &directory) {
     return Priority(Document(directory));
 }

@@ -432,8 +432,6 @@ bool PcOnly(std::string_view key) {
         "input.mouse_sensitivity",
         "input.mouse_invert_y",
         "input.mouse_capture",
-        "input.menu_pointer_speed",
-        "input.menu_pointer_acceleration",
         "input.mouse_zoom",
         "input.mouse_fixed_look",
     };
@@ -488,15 +486,13 @@ std::vector<Page> MakePages() {
         {.name = "Audio",    .rows = {
                               Number<&Config::master_volume>("audio.master_volume", "Master volume", "Adjusts all sound, including music and movies.", {0, .05, .1, .15, .2, .25, .3, .35, .4, .45, .5, .55, .6, .65, .7, .75, .8, .85, .9, .95, 1}, 100, "%"),
                               Choice<&Config::soundtrack>("audio.soundtrack", "Soundtrack", "Applies when the next song starts; no restart needed.\nCustom needs soundtrack/soundtrack.json recordings.", {"PS2", "Custom"}),
-                              Choice<&Config::dualsense_speaker>("audio.dualsense_speaker", "DualSense Speaker", "Plays sound effects on a DualSense controller speaker.\nTurn off if you want to keep vanilla experience", {"Off", "On"}),
+                              Choice<&Config::dualsense_speaker>("audio.dualsense_speaker", "DualSense Speaker", "Plays effects on the DualSense speaker.\nMenu sounds also play through the main output.", {"Off", "On"}),
                               Number<&Config::controller_volume>("audio.controller_volume", "Controller volume", "DualSense speaker volume, after master volume.", {0, .1, .2, .3, .4, .5, .6, .7, .8, .9, 1, 1.25, 1.5, 1.75, 2}, 100, "%"),
                           }      },
         {.name = "Controls", .rows = {
                                  Number<&Config::mouse_sensitivity>("input.mouse_sensitivity", "Mouse sensitivity", "Camera turn per count of mouse movement.", {.01, .025, .05, .075, .1, .15, .2, .3, .5, .75, 1}),
                                  Choice<&Config::mouse_invert_y>("input.mouse_invert_y", "Invert mouse Y", "Reverses vertical mouse look.", {"Off", "On"}),
                                  Choice<&Config::mouse_capture>("input.mouse_capture", "Capture mouse", "Keeps the pointer inside the game.\nRelease with a configured mouse-release key.", {"Off", "On"}),
-                                 Number<&Config::menu_pointer_speed>("input.menu_pointer_speed", "Menu pointer speed", "Menu hand speed while the mouse is captured.\n100% moves it one window pixel per count.", {.5, .75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4}, 100, "%"),
-                                 Choice<&Config::menu_pointer_acceleration>("input.menu_pointer_acceleration", "Menu pointer acceleration", "Fast mouse motion moves the menu hand further.\nSlow motion keeps its precision.", {"Off", "On"}),
                                  Number<&Config::stick_sensitivity>("input.stick_sensitivity", "Stick sensitivity", "Scales controller stick response.", {.5, .75, 1, 1.1, 1.2, 1.33, 1.5, 1.75, 2, 2.5, 3}),
                                  Choice<&Config::stick_invert_x>("input.stick_invert_x", "Invert stick X", "Reverses the right stick's horizontal axis.", {"Off", "On"}),
                                  Choice<&Config::stick_invert_y>("input.stick_invert_y", "Invert stick Y", "Reverses the right stick's vertical axis.", {"Off", "On"}),

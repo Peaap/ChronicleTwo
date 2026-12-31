@@ -26,7 +26,7 @@ def pointer(width):
         actions.append("mouse2")
     click(-width * 4 / 9 + 70, 142)
     for row in range(3):
-        click(0, (row - 1.5) * 31.5 - 4)
+        click(0, (row - 2) * 31.5 - 4)  # Five rows including Developer Mode and Back
         if row == 1:
             click(0, 116)  # next page
         actions.append("mouse2")

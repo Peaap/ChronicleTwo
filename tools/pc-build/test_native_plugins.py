@@ -97,7 +97,7 @@ def main():
         install(profile, probe)
         (profile / "native-plugins.json").write_text('{"plugins":[')
 
-    menu = ["down"]*6 + ["cross"] + ["down"]*4 + ["cross"]
+    menu = ["down"]*6 + ["cross", "r1"]
     # A mounted counter pack cannot nominate libraries, even when it carries a matching config.
     mixed = root / "mixed"
     packs = mixed / "GeoraMod"

@@ -1,3 +1,4 @@
+#include "platform/gameplay_balance.hpp"
 // clang-format off
 #include "platform/native_config.hpp"
 #include "asset_directory.hpp"
@@ -450,7 +451,9 @@ static struct AutoFishing {
         return enabled && balance::Get().fast_fishing && !MardanEventPlace;
     }
 
-    float ResultRate() const { return Fast() ? 2.0f : 1.0f; }
+    bool Assist() const { return enabled || (balance::Get().easy_fishing && !MardanEventPlace); }
+    int WaitRate() const { return Fast() ? balance::Get().fish_wait_rate : 1; }
+    float ResultRate() const { return Fast() ? float(balance::Get().fish_result_rate) : 1.0f; }
 
     bool Confirm() {
         if (!enabled || elapsed * ResultRate() < 60) return false;
@@ -1716,7 +1719,7 @@ int sgLoopFishing(SubGameInfo *info) {
     CPadControl *pad = &PadCtrl;
     sgSetMenuOpenEnableFlag(0);
 
-    if (GamePad__2.Down(PAD_L3)) {
+    if (balance::Get().auto_fishing && GamePad__2.Down(PAD_L3)) {
         autoFish.Set(!autoFish.enabled, autoFish.enabled ? "Auto fishing off" : "Auto fishing on");
     }
     if (autoFish.enabled && pad->Btn(PAD_BTN_CANCEL)) autoFish.Set(false, "Auto fishing off");
@@ -2859,7 +2862,7 @@ void UkiWaitLoop(CScene *scene, CPadControl *pad) {
     stick_up = pad->Analog(PAD_ANALOG_LEFT_Y_2);
 
     // A single rod flick hooks a true pull. Lures also need spaced twitches.
-    if (autoFish.enabled && ((GetFishingMode() == FISHING_MODE_BAIT && UkiMode == FISHING_UKI_MODE_PULL) ||
+    if (autoFish.Assist() && ((GetFishingMode() == FISHING_MODE_BAIT && UkiMode == FISHING_UKI_MODE_PULL) ||
         (GetFishingMode() == FISHING_MODE_LURE &&
          ((UkiMode == FISHING_UKI_MODE_BITE && UkiModeCnt < 32) ||
           (UkiMode == FISHING_UKI_MODE_CHARGE && autoFish.elapsed >= 42))))) {
@@ -2979,7 +2982,7 @@ void UkiWaitLoop(CScene *scene, CPadControl *pad) {
                     hamon_count -= step;
 
                     if (FishData.fish_no < 0) {
-                        boze_cnt += step * (autoFish.Fast() ? 4.0f : 1.0f);
+                        boze_cnt += step * autoFish.WaitRate();
                     } else if (UkiModeCnt <= 0) {
                         UkiMode = FISHING_UKI_MODE_POKE;
                         UkiModeCnt = GetUkiPokeTime(&FishData);
@@ -3047,7 +3050,7 @@ void UkiWaitLoop(CScene *scene, CPadControl *pad) {
                 act_interval = 0;
             case FISHING_UKI_MODE_CHARGE:
                 if (act_count <= 0 && pushed != 0) {
-                    RodActionPoint -= charge_point * (autoFish.Fast() ? 4 : 1);
+                    RodActionPoint -= charge_point * autoFish.WaitRate();
                     act_count = 0;
                     charge_point = 0;
                 }
@@ -3098,7 +3101,7 @@ void UkiWaitLoop(CScene *scene, CPadControl *pad) {
 
     // Scale waiting and nibbling only. Preserve the hook window and scripted pulls.
     const bool waiting = UkiMode == FISHING_UKI_MODE_WAIT_BITE || UkiMode == FISHING_UKI_MODE_POKE;
-    UkiModeCnt = std::max(0.0f, UkiModeCnt - step * (waiting && autoFish.Fast() ? 4.0f : 1.0f));
+    UkiModeCnt = std::max(0.0f, UkiModeCnt - step * (waiting ? autoFish.WaitRate() : 1));
 
     camera->SetRotCameraCancel(CAMERA_ROT_CANCEL_AUTO_MOVE);
 
@@ -3348,16 +3351,16 @@ void BattleLoop(CScene *scene, CPadControl *pad) {
     }
 
     // Substep only the fish and line. Camera, input edges, rewards and story events run once.
-    const int ticks = autoFish.Fast() ? 2 : 1;
+    const int ticks = autoFish.Fast() ? balance::Get().fish_fight_rate : 1;
     for (int tick = 0; tick < ticks; ++tick) {
         BattleCount += step;
         reel_result = 0;
 
-        if (autoFish.enabled) {
+        if (autoFish.Assist()) {
             if (LineTension >= 0.73f) autoFish.winding = false;
             else if (LineTension <= std::max(0.38f, MinLineTension + 0.01f)) autoFish.winding = true;
         }
-        if (pad->Btn(PAD_BTN_FISH_REEL) != 0 || autoFish.winding) {
+        if (pad->Btn(PAD_BTN_FISH_REEL) != 0 || (autoFish.Assist() && autoFish.winding)) {
             if (tick == 0) scene->loop_se.SeLoopPlayStop(FishSnd, 7, 2, 100);
             reel_result = ExtendLine(-step);
             WindReel = 1;

@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "metadata": {
+    "id": "peaap.photography",
+    "name": "Idea Book",
+    "author": "Peaap",
+    "version": "1.0",
+    "description": "Fill in missing ideas and complete scoop requests from the Idea Book.",
+    "tags": [
+      "Photography",
+      "Gameplay"
+    ]
+  },
+  "rules": {
+    "fill_ideas": true,
+    "complete_scoops": true
+  }
+}

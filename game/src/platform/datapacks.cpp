@@ -1,3 +1,5 @@
+#include "platform/georamod_rules.hpp"
+#include "party_module.hpp"
 #include "platform/datapacks.hpp"
 #include "platform/pack_manager.hpp"
 #include "platform/asset_catalog.hpp"
@@ -121,6 +123,7 @@ struct Placement {
     int every;
 };
 struct Definitions {
+    balance::Overrides rules;
     std::map<std::string, EnemyDefinition> enemies;
     std::map<std::tuple<int, int, int>, Placement> placements;
 };
@@ -153,12 +156,15 @@ std::string Id(const Json &value) {
 
 // Stage each pack as a transaction. Parents may be forward references or
 // earlier accepted definitions. Never let an invalid pack reserve a name.
-Definitions ParseGameplay(const Json &root, const Definitions &previous) {
-    Keys(root, {"schema_version", "enemies", "placements"});
-    Number(root, "schema_version", 1, 1);
+Definitions ParseGameplay(const Json &root, const Definitions &previous, const std::string &source) {
+    auto package = balance::ParsePackage(root,source,previous.rules);
+    Definitions result;
+    if (root.contains("rules")) {
+        result.rules = std::move(package.rules);
+        if (!root.contains("enemies") && !root.contains("placements")) return result;
+    }
     const auto &rows = root.at("enemies");
     if (!rows.is_array() || rows.empty()) throw std::runtime_error("expected enemy definitions");
-    Definitions result;
     std::map<std::string, const Json *> pending;
     for (const auto &row : rows) {
         Keys(row, {"id", "base", "extends", "name", "stats"});
@@ -748,6 +754,7 @@ std::vector<uint8_t> Downsample(const std::vector<uint8_t> &pixels, uint32_t wid
 } // namespace
 
 void Clear() {
+    balance::PublishRules({}, manager::SafeMode());
     dc2::content::active = {};
     dc2::assets::catalog.clear();
     dc2::mods::modules.clear();
@@ -805,7 +812,17 @@ Prepared Prepare(const std::filesystem::path &directory, const manager::Order &p
                 std::vector<uint8_t> bytes;
                 if (!ReadFileBytes(file, bytes, 1024 * 1024))
                     throw std::runtime_error("unreadable or oversized gameplay definitions");
-                additions = dc2::content::ParseGameplay(nlohmann::json::parse(bytes), result.definitions);
+                additions = dc2::content::ParseGameplay(nlohmann::json::parse(bytes), result.definitions, folder);
+                if (auto it = additions.rules.find("expeditions"); it != additions.rules.end() &&
+                    !it->second.table.is_null() && it->second.table.at("policy") == "standard") {
+                    // The public standard policy can be distributed with the art.
+                    // Arbitrary code still requires the pinned plugin loader.
+                    if (auto program = vfs::Find(pack->mount, "party.wasm")) {
+                        if (!ReadFileBytes(program, it->second.module, sizeof(kPartyModule)) ||
+                            !std::ranges::equal(it->second.module,kPartyModule))
+                            throw std::runtime_error("Unrecognized party.wasm. Use an approved plugin ID for custom policy.");
+                    }
+                }
             }
             if (auto manifest = vfs::Find(pack->mount, "chronicle.mod.json")) {
                 std::vector<uint8_t> bytes;
@@ -821,6 +838,7 @@ Prepared Prepare(const std::filesystem::path &directory, const manager::Order &p
                 }
                 result.accepted.push_back(dc2::mods::Parse(doc, result.accepted));
             }
+            result.definitions.rules.merge(additions.rules);
             result.definitions.enemies.merge(additions.enemies);
             result.definitions.placements.merge(additions.placements);
             result.catalog.merge(entries);
@@ -879,6 +897,47 @@ void CheckTexture(manager::Review &review, const vfs::Ref &file, const vfs::Ref 
         review.warnings.push_back(label + " - unusual scale, may fall back");
 }
 } // namespace
+
+std::vector<manager::Listing> manager::Browse(const Draft &draft, const std::atomic_bool &cancel) {
+    std::vector<Listing> out;
+    for (const auto *group : {&draft.priority,&draft.disabled}) {
+        for (const auto &name : *group) {
+            if (cancel) return {};
+            auto &row = out.emplace_back();
+            auto &pkg = row.package;
+            pkg.source = pkg.title = name;
+            try {
+                if (!vfs::SafeRelative(name) || name.find('/') != name.npos)
+                    throw std::runtime_error("Unsafe package name");
+                auto pack = OpenPack(draft.directory,PathsFromUtf8(name));
+                if (!pack) throw std::runtime_error("Missing package");
+                auto manifest = [&](const char *key, size_t max) {
+                    auto file = vfs::Find(pack->mount,key);
+                    if (!file) return nlohmann::json{};
+                    std::vector<uint8_t> bytes;
+                    if (!ReadFileBytes(file,bytes,max)) throw std::runtime_error("Unreadable manifest");
+                    return nlohmann::json::parse(bytes);
+                };
+                if (auto doc = manifest("chronicle.gameplay.json",1048576); !doc.is_null())
+                    pkg = balance::ParsePackage(doc,name,{});
+                if (auto mod = manifest("chronicle.mod.json",65536); !mod.is_null()) {
+                    if (pkg.id.empty()) pkg.id = mod.at("id").get<std::string>();
+                    if (pkg.version.empty()) pkg.version = std::to_string(mod.at("version").get<int>());
+                    if (pkg.description.empty()) pkg.description = "Event counter for " + mod.at("event").get<std::string>();
+                }
+                row.files = pack->mount->Count();
+                for (size_t i=0; i<row.files; ++i) {
+                    if (cancel) return {};
+                    row.textures += vfs::FoldKey(pack->mount->Name(i)).ends_with(".png");
+                    row.bytes += vfs::Size(vfs::Ref(pack->mount,i)).value_or(0);
+                }
+                if (!row.files) row.issue = "Empty package";
+            } catch (const std::exception &e) { row.issue = e.what(); }
+            pkg.enabled = group == &draft.priority;
+        }
+    }
+    return out;
+}
 
 manager::Review manager::Validate(const Draft &draft, std::shared_ptr<const vfs::Mount> originals,
                                   const std::atomic_bool &cancel) {
@@ -973,6 +1032,7 @@ void Load(std::shared_ptr<const vfs::Mount> base_mount, const std::filesystem::p
             for (std::size_t i = 0; i < pack.mount->Count(); ++i)
                 merged[vfs::FoldKey(pack.mount->Name(i))].emplace_back(pack.mount, i);
         }
+        balance::PublishRules(std::move(prepared.definitions.rules), false, manager::PartyProvider(directory));
         dc2::content::active = std::move(prepared.definitions);
         dc2::assets::catalog = std::move(prepared.catalog);
         dc2::mods::modules = std::move(prepared.accepted);

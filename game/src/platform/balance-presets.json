@@ -1,49 +1,36 @@
 {
   "default": "Enhanced",
-  "enhanced_monica": [
-    { "items": [80], "attack_percent": 100, "wear_percent": 105 },
-    { "items": [81], "attack_percent": 100, "wear_percent": 115 },
-    { "items": [77, 87], "attack_percent": 95, "wear_percent": 85 },
-    { "items": [78, 79, 89], "attack_percent": 110, "wear_percent": 115 },
-    { "items": [88], "attack_percent": 120, "wear_percent": 150, "soft_cap": 300, "excess_divisor": 3 },
-    { "items": [55], "attack_percent": 115, "wear_percent": 120 },
-    { "items": [83], "attack_percent": 130, "wear_percent": 135 },
-    { "items": [59], "attack_percent": 100, "wear_percent": 85 },
-    { "items": [60], "attack_percent": 95, "wear_percent": 70 },
-    { "items": [57], "attack_percent": 105, "wear_percent": 110 },
-    { "items": [75], "attack_percent": 110, "wear_percent": 80 },
-    { "items": [62, 63], "attack_percent": 105, "wear_percent": 75 },
-    { "items": [96], "attack_percent": 105, "wear_percent": 110 },
-    { "items": [102], "attack_percent": 120, "wear_percent": 120 },
-    { "items": [107], "attack_percent": 95, "wear_percent": 85 },
-    { "items": [101], "attack_percent": 90, "wear_percent": 70 },
-    { "items": [99, 105], "attack_percent": 110, "wear_percent": 120 },
-    { "items": [108], "attack_percent": 115, "wear_percent": 145 },
-    { "items": [109], "attack_percent": 95, "wear_percent": 85, "soft_cap": 300, "excess_divisor": 3 }
-  ],
-  "enhanced_guns": [
-    { "item": 33, "attack_percent": 100, "wear_percent": 85, "recovery": 1 },
-    { "item": 34, "attack_percent": 100, "wear_percent": 70, "recovery": 2, "soft_cap": 300, "excess_divisor": 3 },
-    { "item": 38, "attack_percent": 90, "wear_percent": 105, "interval": 2.75 },
-    { "item": 40, "attack_percent": 80, "wear_percent": 110, "interval": 2.5 },
-    { "item": 30, "attack_percent": 120, "wear_percent": 120, "recovery": 8 },
-    { "item": 39, "attack_percent": 145, "wear_percent": 140, "recovery": 10 }
-  ],
-  "enhanced_melee": {
-    "branches": [
-      { "items": [4, 5, 19, 20], "attack_percent": 125, "wear_percent": 125 },
-      { "items": [6, 7, 8, 21], "attack_percent": 95, "wear_percent": 75, "soft_cap": 300, "excess_divisor": 3 }
+  "playsets": {
+    "shared": [
+      "town-sprint",
+      "fishing",
+      "spheda",
+      "photography",
+      "macho-sword",
+      "aga-sword",
+      "new-game-plus",
+      "train",
+      "combat"
     ],
-    "requirements": {
-      "8":  { "exorcism": 72 },
-      "19": { "cyclone": 42 },
-      "21": { "cyclone": 45, "exorcism": 108, "beast": 45, "scale": 45 }
-    }
-  },
-  "presets": {
-    "Enhanced": { "fp_percent": 115, "lure_multiplier": 2, "abs_growth_percent": 25, "abs_overflow": true },
-    "Original": { "fp_percent": 100, "lure_multiplier": 2, "abs_growth_percent": 50, "abs_overflow": false },
-    "Hardcore": { "fp_percent": 85, "lure_multiplier": 2, "abs_growth_percent": 75, "abs_overflow": false }
+    "Enhanced": [
+      "enhanced",
+      "training",
+      "expeditions",
+      "weapons",
+      "aquarium",
+      "back-rooms"
+    ],
+    "Original": [
+      "original"
+    ],
+    "Hardcore": [
+      "hardcore"
+    ],
+    "Custom": [
+      "enhanced",
+      "training",
+      "expeditions"
+    ]
   },
   "choices": {
     "fp_percent": [50, 75, 85, 90, 100, 105, 110, 115, 120, 125, 150, 175, 200, 250, 300, 400, 500, 600, 700, 800, 900, 1000],

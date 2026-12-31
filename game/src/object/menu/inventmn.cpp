@@ -1,3 +1,4 @@
+#include "platform/gameplay_balance.hpp"
 #include "ui/item_picker.hpp"
 #include "ui/idea_book.hpp"
 #include "menu_mouse.hpp"
@@ -6398,7 +6399,10 @@ bool idea_book::FillAndCompleteScoops(std::span<const PIC_NAME_INFO> catalog) {
     // have unrevealed Memo rows or lack the separate photography credit.
     short ideas[std::size(book.neta_id)];
     std::copy_n(book.neta_id, std::size(ideas), ideas);
-    if (Fill(ideas, catalog) < 0) return false;
+    const auto &rules = balance::Get();
+    if (!rules.fill_ideas && !rules.complete_scoops) return false;
+    if (rules.fill_ideas && Fill(ideas, catalog, rules.complete_scoops ? INVENT_NETA_ID_DUMMY : INVENT_NETA_ID_SCOOP) < 0)
+        return false;
     auto subjects = std::to_array(user->photo_subject);
     auto scoops = book.scoop;
     const auto ensure = [](auto &list, short id) {
@@ -6410,11 +6414,11 @@ bool idea_book::FillAndCompleteScoops(std::span<const PIC_NAME_INFO> catalog) {
     };
     // A learnt idea can lack photography credit on saves filled by an older build.
     // Credit valid catalog entries even when Fill() added no new ideas.
-    for (const auto &entry : catalog) {
+    if (rules.fill_ideas) for (const auto &entry : catalog) {
         if (entry.name && *entry.name && entry.neta_id > 0 && entry.neta_id < INVENT_NETA_ID_SCOOP &&
             !ensure(subjects, entry.neta_id)) return false;
     }
-    for (const auto &entry : scoop_table) {
+    if (rules.complete_scoops) for (const auto &entry : scoop_table) {
         if (entry.info_no < 0 || static_cast<size_t>(entry.info_no) >= std::size(scoops.info) ||
             !ensure(ideas, entry.scoop_id) || !ensure(subjects, entry.scoop_id)) return false;
         auto &row = scoops.info[entry.info_no];
@@ -6430,7 +6434,8 @@ bool idea_book::FillAndCompleteScoops(std::span<const PIC_NAME_INFO> catalog) {
 namespace {
 bool CanFillBook(const CMenuInvent &menu) {
     // Memo selections refer to sorted row indices. Never reorder a populated board.
-    return menu.mode == MENU_ASK_MODE_NONE && !menu_debug_flag && !menu.photo_only &&
+    return (balance::Get().fill_ideas || balance::Get().complete_scoops) &&
+           menu.mode == MENU_ASK_MODE_NONE && !menu_debug_flag && !menu.photo_only &&
            (menu.key_arg_no == INVENT_MODE_MEMO_CORK || menu.key_arg_no == INVENT_MODE_MEMO_LIST) &&
            !menu.neta_select_num && pic_name_info_top && pic_name_info_num_count > 0 &&
            pic_name_info_num_count <= 512;

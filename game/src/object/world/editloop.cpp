@@ -1,3 +1,4 @@
+#include "platform/party_policy.hpp"
 #include "common.h"
 
 #include <cmath>
@@ -2747,7 +2748,8 @@ static void DrawMineCoordinatorName() {
     int screen[4];
     if (!mgTransWorldScreen(screen, head)) return;
 
-    char name[] = "Ros[UNI00e9]";
+    std::string label(party::CoordinatorName());
+    char *name = label.data();
     CFont font;
     font.SetFuchi(FUCHI_OUTLINE);
     font.SetDrawSize(14, 18);

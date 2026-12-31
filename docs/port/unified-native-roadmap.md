@@ -69,12 +69,20 @@ WPF is retired. Keep the existing executable names, pinned signature checks and 
 
 These extensions share the application services. No new scripting runtime is required to launch or play.
 
-## Proposed next work · Optional gameplay rules
+## R14 · Official gameplay mods
 
-Keep the clean install playable and preserve existing profiles on upgrade. Use GeoraMod content for numbers and item definitions. Reserve Wasm for event-driven logic such as counting clears and requesting a reward. A movement formula does not need a callback on every tick.
+**Development integration complete.** [Official mods](official-mods.md) exposes 30 gameplay settings in Home. Town sprint, fishing, Spheda, photography, progression, combat, train access and restored weapons use the GeoraMod rules resolver. The host keeps movement, collision, inventory and save ownership. The game bundles the first-party manifests. Third-party folders and ZIPs use the same rule validator.
 
-1. **Town sprint pilot.** Add a typed town run bonus to the gameplay schema, validate it through the same pack scan as other definitions, then read the resolved value in `game/src/object/world/editctrl.cpp`. Keep the 80% stick threshold and camera, collision, walking and dungeon behavior in the host. The compatibility preset selects +45%. Disabling the bonus restores +0%. Verify the existing 1.225× at 90% input and 1.45× at full input in `first_person_walk_test.cpp`, plus keyboard, controller and disabled cases.
-2. **Enhanced and Custom.** Inventory every preset-name check before switching. Resolve selected packs, user overrides and defaults to one typed rules snapshot after content validation and before campaign load. Preserve legacy `balance.json` values without rewriting the file on discovery. Replace direct Enhanced comparisons in `gameplay_balance.cpp`, `floor_snapshot.cpp` and `party_affinity.hpp` with specific flags. Enhanced becomes a curated selection. Custom can mix FP, ABS, fishing, Spheda, weapon and companion rules. Show the winning source for each value and reject duplicate ownership using existing precedence.
-3. **Macho Sword.** Separate availability from identity. Move new acquisition and Build Up links into a content pack. Keep item 53, model resolution and older archive restoration in `platform/gamedata.cpp` available to the loader. Verify an equipped sword and one in the bag through disable, safe mode, save, reload and re-enable. Preserve stats and avoid duplicate recipes. Keep Aga's Sword (430) separate.
+The staged Windows build passed 197 selected tests, including five copied campaign files, interrupted-write recovery, legacy settings, source conflicts, disabled sword routes, paused expeditions and independent scoop credit. The offscreen Home test exercises individual overrides, a ZIP owner and safe mode. Native 60 Hz replays covered manual, easy, automatic and fast fishing and guided Spheda. These are development checks. Distribution and a physical-controller playthrough are separate.
 
-For each step test a clean profile, an upgraded profile and a mod-disabled profile before switching defaults. Never write resolved mod settings into campaign saves.
+## R15 · GeoraMod Loader
+
+[Native loader](georamod-loader.md) integrated on the development branch. Mods, Plugins, Textures, Mod Settings and Mod Browser share one local index. Host validation handles the same public package format for bundled and external gameplay. The browser currently works offline. A remote catalog and distribution service remain future work.
+
+The staged Windows build passed 201 focused tests across 18 suites. Offscreen tests covered mouse reordering, controller navigation, legacy import, safe mode, dependency failures and settings persistence for native and Wasm plugins. The same 16 shipped manifests loaded from folders and Store ZIPs in their preset combinations. A separate launch verified the winning texture changed after saving a new priority order. Manual checks still include the physical controller and the visible **Apply & Restart** handoff.
+
+## R16 · Expeditions and Party
+
+The [party provider](official-mods.md#expeditions-and-party) uses [GeoraMod party ABI 1](https://github.com/Peaap/GeoraMod/blob/main/docs/party.md). The package supplies the coordinator, dialogue, board and companion rules. The host handles scene placement, menus, inventory transactions and save records. Existing profiles can use the bundled policy until they install a provider.
+
+The SDK includes a package builder and a migration path for the older coordinator ZIP. Supply the model and textures locally. Registering the new ZIP preserves the previous load order in a backup. Disabling it pauses trips and keeps the saved jobs available when the provider returns.

@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "metadata": {
+    "id": "peaap.enhanced",
+    "name": "Growth & Rewards",
+    "author": "Peaap",
+    "version": "1.0",
+    "description": "Tune fishing points, lure rewards, weapon growth and excess ABS carryover.",
+    "tags": [
+      "Progression",
+      "Gameplay"
+    ]
+  },
+  "rules": {
+    "fp_percent": 115,
+    "lure_multiplier": 2,
+    "abs_growth_percent": 25,
+    "abs_overflow": true
+  }
+}

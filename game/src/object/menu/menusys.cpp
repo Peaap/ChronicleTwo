@@ -1,3 +1,4 @@
+#include "platform/gameplay_balance.hpp"
 #include "platform/gameplay_services.hpp"
 #include "menu_panel.hpp"
 #include "ui/item_picker.hpp"
@@ -9423,11 +9424,8 @@ int CheckBuildUp(CGameDataUsed *weapon, int *result0, int *result1, int *result2
 }
 
 int BuildUpWeaponTrans(CGameDataUsed *item, int item_no) {
+    if (!item || !balance::AcquisitionAllowed(item->item_no, item_no)) return false;
     CDataWeapon *data = GameItemDataManage.GetWeaponData(item_no);
-
-    if (item == nullptr) {
-        return false;
-    }
 
     if (data == nullptr) {
         return false;
@@ -12369,20 +12367,23 @@ void idea_book::Draw(State state, int missing) {
         PlanText(label, r.x+7, r.y+6, r.w-14, 12, focus, 128, true);
         if (focus) inventory_browser::Pointer(r.x+7, r.y+r.h/2);
     };
+    const auto &rules = balance::Get();
+    const std::string actionName = rules.fill_ideas ? "Fill Idea Book" : "Complete scoops";
     if (state == State::Ready) {
-        button(action, "Fill Idea Book   " + options::ButtonName("select", ConfigGet()), false);
+        button(action, actionName + "   " + options::ButtonName("select", ConfigGet()), false);
         return;
     }
     inventory_browser::BagFrame({112, 144, 288, 150});
-    PlanText("Fill Idea Book?", 124, 162, 264, 16, true, 128, true);
+    PlanText(actionName + "?", 124, 162, 264, 16, true, 128, true);
     if (state == State::NoSpace) {
         PlanText("No room. Nothing changed.", 124, 202, 264, 12, false, 128, true);
         button(cancel, "Back", true);
         return;
     }
-    PlanText(missing > 0 ? "Fill book and credit all photos?" : "Book full. Credit all photos?",
+    PlanText(!rules.fill_ideas ? "Credit all scoop photos?" :
+             missing > 0 ? "Fill book and credit photos?" : "Book full. Credit photos?",
              124, 194, 264, 13, false, 128, true);
-    PlanText("Includes scoops. Claim at Donny's.", 124, 215, 264, 11, false, 128, true);
+    PlanText(rules.complete_scoops ? "Claim scoops at Donny's." : "Leaves scoops unchanged.", 124, 215, 264, 11, false, 128, true);
     button(accept, "Fill", state == State::Fill);
     button(cancel, "Cancel", state == State::Cancel);
 }

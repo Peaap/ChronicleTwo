@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "metadata": {
+    "id": "peaap.back-rooms",
+    "name": "Back Rooms",
+    "author": "Peaap",
+    "version": "1.0",
+    "description": "Open a second route on eligible dungeon floors with a Back Room Key.",
+    "tags": [
+      "Dungeons",
+      "Gameplay"
+    ]
+  },
+  "rules": {
+    "back_rooms": true
+  }
+}

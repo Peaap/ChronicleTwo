@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "metadata": {
+    "id": "peaap.training",
+    "name": "ABS Pickup Time",
+    "author": "Peaap",
+    "version": "1.0",
+    "description": "Keep ABS on the ground longer.",
+    "tags": [
+      "Gameplay"
+    ]
+  },
+  "rules": {
+    "abs_ground_seconds": 30
+  }
+}

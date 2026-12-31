@@ -2300,7 +2300,7 @@ void CMonsterMan::CheckDamage() {
                 }
                 dc2::events::Publish({.kind = dc2::events::Kind::MonsterHpLost, .amount = static_cast<double>(life_before_hit - monster->life), .item = weapon, .monster = monster->monster_id, .level = level});
                 if (monster->life == 0) {
-                    party::Recover(DngUserData, monster->tbl && monster->tbl->boss ? 100 : 2);
+                    party::Recover(DngUserData, party::Recovery(monster->tbl && monster->tbl->boss ? GM_BOSS : GM_KILL));
                     dc2::events::Publish({.kind = dc2::events::Kind::LethalHit, .item = weapon, .monster = monster->monster_id, .level = level});
                 }
             }

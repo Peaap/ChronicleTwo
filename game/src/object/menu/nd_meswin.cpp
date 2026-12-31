@@ -1,3 +1,4 @@
+#include "platform/party_policy.hpp"
 #include "nd_meswin.hpp"
 
 #include <libvu0.h>
@@ -1184,7 +1185,7 @@ void ClsMes::StepNpcName() {
         // Rosé is a train passenger without a recruitable party record.
         const int id = GetLocalCnt(npc_index + 8);
         if (id == 35 && GetMainScene()->GetCharaNo(npc_index + 8) == id) {
-            dc2::text::Copy(name[npc_index], "Ros[UNI00e9]");
+            dc2::text::Copy(name[npc_index], dc2::text::View(party::CoordinatorName()));
         } else if (const char *label = GetNPCName(id)) {
             dc2::text::Copy(name[npc_index], dc2::text::View(label));
         } else {

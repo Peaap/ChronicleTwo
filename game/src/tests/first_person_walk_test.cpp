@@ -1,3 +1,5 @@
+#include "platform/georamod_rules.hpp"
+#include "platform/gameplay_balance.hpp"
 #include <gtest/gtest.h>
 
 #include <cmath>
@@ -702,10 +704,12 @@ TEST(TownLocomotion, CameraRelativeTravelIgnoresFacingAndScalesWithStickAndTime)
     PortEditLadderMode = EDIT_LADDER_MODE_NONE;
     PortTownMotionMode = EDIT_CHARA_MOTION_FREE;
     camera.SetAngleSoon(std::numbers::pi_v<float> / 2);
-    for (const int rate : {1, 2}) {
+    for (const int percent : {45, 0, 20}) {
+      balance::PublishRules({{"town_run_percent",{percent,"test"}}},false);
+      for (const int rate : {1, 2}) {
         mgFrameRate = rate;
         for (const float strength : {0.0f, 0.01f, 0.5f, 0.79f, 0.8f, 0.9f, 1.0f}) {
-            const float travel = strength * (strength == 1.0f ? 1.45f : strength == 0.9f ? 1.225f : 1.0f);
+            const float travel = strength * (1.0f + percent * (strength == 1.0f ? 0.01f : strength == 0.9f ? 0.005f : 0.0f));
             SCOPED_TRACE(::testing::Message() << "rate=" << rate << " strength=" << strength);
             // In this camera orientation (0.8, -0.6) travels towards world (-0.6, -0.8).
             pad.analog[PAD_ANALOG_LEFT_X_2].value = 0.8f * strength;
@@ -726,7 +730,9 @@ TEST(TownLocomotion, CameraRelativeTravelIgnoresFacingAndScalesWithStickAndTime)
             player->GetRotation(rotation);
             EXPECT_NEAR(rotation[1], facing + (strength > 0 ? 0.3f : 0.0f), 0.0001f);
         }
+      }
     }
+    balance::PublishRules({},false);
     PortTownFallFlag = old_fall;
     PortTownMotionMode = old_motion;
     mgFrameRate = old_rate;

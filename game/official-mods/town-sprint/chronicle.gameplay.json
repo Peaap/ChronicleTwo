@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "metadata": {
+    "id": "peaap.town-sprint",
+    "name": "Town Sprint",
+    "author": "Peaap",
+    "version": "1.0",
+    "description": "Run faster at full stick tilt in towns. Walking and dungeon movement stay unchanged.",
+    "tags": [
+      "Movement",
+      "Gameplay"
+    ]
+  },
+  "rules": {
+    "town_run_percent": 45
+  }
+}

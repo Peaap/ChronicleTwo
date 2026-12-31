@@ -15,7 +15,7 @@
 #include "menu_world.hpp"
 #include "menudraw.hpp"
 #include "mglib.hpp"
-#include "platform/config.hpp"
+#include "platform/input_script.hpp"
 #include "platform/input.hpp"
 #include "platform/mouse.hpp"
 #include "platform/window.hpp"
@@ -32,12 +32,10 @@ int             hand_frame = -1;
 unsigned        hand_index = 0;
 
 struct Hand {
-    gfx::InterpKey      key = 0;
-    gfx::TextureBinding texture;
-    gfx::LogicalRect    uv{};
-    float               rotation = 0, scale = 1;
-    int                 alpha = 128, seen = -100;
+    gfx::InterpKey key = 0;
+    int seen = -100;
 } hand;
+bool desktop_pointer = false;
 
 struct Choices {
     const void                *owner = nullptr;
@@ -71,15 +69,9 @@ float MenuMouseUnits(float scale, float pixels, float window) {
     return scale > 0 && pixels > 0 && window > 0 ? pixels / (scale * window) : 1;
 }
 
-float MenuMouseGain(float dx, float dy, float speed, bool accelerate) {
-    const float gain = std::isfinite(speed) && speed > 0 ? speed : 1.0f;
-    const float counts = std::hypot(std::isfinite(dx) ? dx : 0.0f, std::isfinite(dy) ? dy : 0.0f);
-    if (!accelerate || !std::isfinite(counts)) {
-        return gain;
-    }
-    // Up to 4 counts a tick stays linear for fine aiming; a smoothstep doubles the gain by 28.
-    const float blend = std::clamp((counts - 4) / 24, 0.0f, 1.0f);
-    return gain * (1 + blend * blend * (3 - 2 * blend));
+std::array<float, 2> MenuMousePosition(const gfx::LogicalMapping &mapping, float x, float y, int width, int height) {
+    return mapping.PixelToLocal(x * mapping.pixel_width / std::max(width, 1),
+                                y * mapping.pixel_height / std::max(height, 1));
 }
 
 int MenuMouseHit(std::span<const MenuMouseRect> rows, float x, float y) {
@@ -210,19 +202,24 @@ bool PadOrFocusOwnsPointer() {
 void MovePointer(MenuMouseSample &point, float dx, float dy) {
     const gfx::UiAnchorScope page({.layer = menuworld::PointerLayer()});
     const auto extent = mgPortVisibleUiExtent(gfx::kMainTarget);
-    // Captured motion bypasses the OS pointer settings, so the menu hand has its own speed and
-    // acceleration. An uncaptured hand follows the desktop cursor 1:1 so it reaches every edge.
-    const auto &config = ConfigGet();
-    const float gain = MouseCaptured() ? MenuMouseGain(dx, dy, config.menu_pointer_speed, config.menu_pointer_acceleration) : 1.0f;
-    float       units_x = gain;
-    float       units_y = gain;
+    // Desktop menus use the absolute system hotspot. Replays without a
+    // desktop window still supply relative motion in window coordinates.
+    float units_x = 1, units_y = 1;
     if (mgPortRendererReady()) {
         const auto mapping = gfx::GetUiMapping(gfx::kMainTarget);
         int        width = static_cast<int>(mapping.pixel_width);
         int        height = static_cast<int>(mapping.pixel_height);
         WindowSize(width, height);
-        units_x = gain * MenuMouseUnits(mapping.scale_x, mapping.pixel_width, width);
-        units_y = gain * MenuMouseUnits(mapping.scale_y, mapping.pixel_height, height);
+        if (desktop_pointer) {
+            float x, y;
+            SDL_GetMouseState(&x, &y);
+            const auto local = MenuMousePosition(mapping, x, y, width, height);
+            point.x = local[0];
+            point.y = local[1];
+            return;
+        }
+        units_x = MenuMouseUnits(mapping.scale_x, mapping.pixel_width, width);
+        units_y = MenuMouseUnits(mapping.scale_y, mapping.pixel_height, height);
     }
     if (std::isfinite(dx)) {
         point.x += dx * units_x;
@@ -230,7 +227,7 @@ void MovePointer(MenuMouseSample &point, float dx, float dy) {
     if (std::isfinite(dy)) {
         point.y += dy * units_y;
     }
-    // An extent under one unit wide (no screen size set yet) pins the hand to its left or top edge.
+    // Keep relative replay samples within the virtual menu bounds.
     point.x = std::clamp(point.x, extent.left, std::max(extent.left, extent.right - 1));
     point.y = std::clamp(point.y, extent.top, std::max(extent.top, extent.bottom - 1));
 }
@@ -244,6 +241,9 @@ void SetCapture(bool on) {
     wheel_remainder = 0;
     MouseSetPointerCursor(false);
     if (on) {
+        WindowMode mode;
+        desktop_pointer = !InputScriptActive() && !dungeon_lab::tape::playing && WindowCurrentMode(mode);
+        if (desktop_pointer) MouseConfigure(false, {});
         closing = false;
         InputSetMenuMouse(true);
         held = dungeon_lab::tape::Menu().buttons;
@@ -314,12 +314,19 @@ const MenuMouseSample &MenuMouseTake() {
         return sample;
     }
     frame = mgPortFrameCount();
+    // Applying input settings while a menu is open can request capture again.
+    if (desktop_pointer && MouseCaptured()) MouseConfigure(false, {});
     const auto mouse = dungeon_lab::tape::Menu();
     if (closing) {
         buttons = 0;
         if (mouse.buttons == 0) {
             closing = false;
             InputSetMenuMouse(false);
+            // Wait for the last drag/click to end before restoring gameplay capture.
+            if (std::exchange(desktop_pointer, false)) {
+                const auto &settings = InputGetMouseSettings();
+                MouseConfigure(settings.capture, settings.release_scancodes);
+            }
         }
         return sample;
     }
@@ -347,7 +354,7 @@ const MenuMouseSample &MenuMouseTake() {
     if (!sample.pointing) {
         choices.confirm = false;
         choices.target = choices.selected;
-        if (sample.moved || sample.clicked || sample.wheel != 0) {
+        if (!desktop_pointer && (sample.moved || sample.clicked || sample.wheel != 0)) {
             MenuMouseItemOrigin(sample.x, sample.y);
         }
     }
@@ -469,7 +476,7 @@ MenuMouseSample MenuMouseDisplaySample() {
     float dy = 0;
     InputPeekMenuMouseMotion(dx, dy);
     if (dx != 0 || dy != 0) {
-        if (!point.pointing) {
+        if (!desktop_pointer && !point.pointing) {
             MenuMouseItemOrigin(point.x, point.y);
         }
         point.pointing = true;
@@ -488,56 +495,21 @@ gfx::InterpKey MenuMouseNextHandKey() {
 
 gfx::InterpKey MenuMouseReplacedHandKey() { return MenuMousePointerVisible() ? hand.key : 0; }
 
-gfx::InterpKey MenuMouseNoteHand(const gfx::TextureBinding &texture, gfx::LogicalRect uv,
-                                 float rotation, int alpha, float scale) {
+gfx::InterpKey MenuMouseNoteHand(const gfx::TextureBinding &texture, gfx::LogicalRect, float, int, float) {
     if (texture.texture == gfx::kNullTexture) {
         return 0;
     }
     const auto key = MenuMouseNextHandKey();
     ++hand_index;
     if (enabled) {
-        hand = {.key = key, .texture = texture, .uv = uv, .rotation = rotation, .scale = scale, .alpha = alpha, .seen = mgPortFrameCount()};
+        hand = {.key = key, .seen = mgPortFrameCount()};
     }
     return key;
 }
 
 bool MenuMousePointerVisible() {
-    return enabled && hand.texture.texture != gfx::kNullTexture &&
+    return enabled && hand.key != 0 &&
            hand.seen >= mgPortFrameCount() - 1 && MenuMouseDisplaySample().pointing;
-}
-
-void MenuMouseDraw() {
-    const gfx::UiAnchorScope page({.layer = menuworld::PointerLayer()});
-    const bool visible = MenuMousePointerVisible();
-    MouseSetPointerCursor(visible);
-    if (!visible) {
-        return;
-    }
-    const auto     point = MenuMouseDisplaySample();
-    gfx::DrawState state{};
-    state.blend = true;
-    state.alpha_test = true;
-    state.alpha_func = gfx::AlphaFunc::Greater;
-    const float c = std::cos(hand.rotation);
-    const float s = std::sin(hand.rotation);
-    // The pointing fingertip is at the far edge, halfway down the hand's atlas cell. The hand is
-    // never mirrored, so its body stays on the same side of the hotspot on every target.
-    const float   tip_x = hand.uv.w * hand.scale;
-    const float   tip_y = hand.uv.h * hand.scale * 0.5f;
-    const float   texture_scale = mgPortTextureScale(hand.texture.texture);
-    gfx::Vertex2D vertices[4]{};
-    for (int i = 0; i < 4; ++i) {
-        const float x = (i & 1 ? tip_x : 0) - tip_x;
-        const float y = (i & 2 ? hand.uv.h * hand.scale : 0) - tip_y;
-        auto       &v = vertices[i];
-        v.x = point.x + x * c - y * s;
-        v.y = point.y + x * s + y * c;
-        v.u = (hand.uv.x + (i & 1 ? hand.uv.w : 0)) * texture_scale;
-        v.v = (hand.uv.y + (i & 2 ? hand.uv.h : 0)) * texture_scale;
-        v.color[0] = v.color[1] = v.color[2] = 128;
-        v.color[3] = static_cast<uint8_t>(hand.alpha);
-    }
-    gfx::Draw2D(gfx::Primitive::TriangleStrip, vertices, hand.texture, state);
 }
 
 void MenuMouseSetButtons(int mask) { buttons = mask; }

@@ -3,6 +3,7 @@
 // clang-format off
 #include "platform/content_registry.hpp"
 #include "platform/weapon_ids.hpp"
+#include "platform/gameplay_balance.hpp"
 #include "platform/native_config.hpp"
 // clang-format on
 
@@ -1704,9 +1705,9 @@ char *CopyItemName(int id, std::optional<std::string> name) {
 // Existing imports keep their original cfg7 tables in data.zip. Recover the
 // missing sword from the same archive's cfg6 without renumbering any weapons.
 void RestoreMachoSword(CountedTable<WeaponRecord> &weapons) {
-    constexpr int sword = 53;
+    constexpr int sword = dc2::weapon_id::MachoSword;
     auto &data = GameItemDataManage;
-    if (data.GetCommonData(sword) || !data.GetCommonData(67) || !data.GetCommonData(69) ||
+    if (data.GetCommonData(sword) ||
         !data.GetCommonData(86) || comdatapt_num >= MaxSavedItemId ||
         weapons.rows.size() != static_cast<size_t>(weapons.count) || weapons.rows.size() > MaxSavedItemId) return;
 
@@ -1721,14 +1722,6 @@ void RestoreMachoSword(CountedTable<WeaponRecord> &weapons) {
         weapons.rows.push_back(older->rows[item.list_no]);
         item.list_no = weapons.count++;
         Apply(CommonTable{std::nullopt, {item}});
-        for (int source : {67, 69}) {
-            const int slot = data.GetCommonData(source)->list_no;
-            if (slot < 0 || slot >= item.list_no) continue;
-            auto &targets = weapons.rows[slot].buildup_weapon;
-            if (std::find(targets.begin(), targets.end(), sword) != targets.end()) continue;
-            auto empty = std::find(targets.begin(), targets.end(), 0);
-            if (empty != targets.end()) *empty = sword;
-        }
         return;
     }
 }
@@ -1737,16 +1730,13 @@ void RestoreMachoSword(CountedTable<WeaponRecord> &weapons) {
 void AddAgaSwordToLegacyTable(CountedTable<WeaponRecord> &weapons) {
     constexpr int id = dc2::weapon_id::AgaSword;
     auto &data = GameItemDataManage;
-    const auto *branch = data.GetCommonData(75);
+    const auto *branch = data.GetCommonData(75 /* legacy template, independent of mod routes */);
     if (data.GetCommonData(id) || !branch || branch->list_no != 73 || weapons.count != 113 ||
         weapons.rows.size() != 113 || comdatapt_num >= MaxSavedItemId) return;
     for (int target : {78, 83, 57})
         if (!data.GetCommonData(target)) return;
     auto sword = weapons.rows[73];
-    auto &targets = weapons.rows[73].buildup_weapon;
-    auto free = std::find(targets.begin(), targets.end(), 0);
-    if (free == targets.end()) return;
-    *free = id;
+
     sword.status = {110, 80};
     sword.status_max = {180, 99};
     sword.attribute = {95, 95, 0, 0, 90, 90, 90, 90};
@@ -1754,6 +1744,25 @@ void AddAgaSwordToLegacyTable(CountedTable<WeaponRecord> &weapons) {
     weapons.rows.push_back(sword);
     CommonRecord item{id, 3, weapons.count++, 0, 1, 300, 0, 75, id, "ws035", 3};
     Apply(CommonTable{std::nullopt, {item}});
+}
+
+// Register links separately from the saved weapon identities. A package may
+// pick a different parent without changing the template used by older saves.
+void AddSwordRoutes(CountedTable<WeaponRecord> &weapons) {
+    auto &data = GameItemDataManage;
+    for (int target : {dc2::weapon_id::MachoSword,dc2::weapon_id::AgaSword}) {
+        const auto *dest = data.GetCommonData(target);
+        if (!dest || dest->list_no < 0 || size_t(dest->list_no) >= weapons.rows.size()) continue;
+        const auto &sources = balance::RouteSources(target);
+        for (int source : sources) {
+            const auto *parent = data.GetCommonData(source);
+            if (!parent || parent->type != dest->type || parent->list_no < 0 ||
+                size_t(parent->list_no) >= weapons.rows.size() || parent->list_no == dest->list_no) continue;
+            auto &targets = weapons.rows[parent->list_no].buildup_weapon;
+            if (std::ranges::find(targets,target) != targets.end()) continue;
+            if (auto hole = std::ranges::find(targets,0); hole != targets.end()) *hole = target;
+        }
+    }
 }
 
 } // namespace
@@ -1918,6 +1927,7 @@ bool Reload(bool campaign) {
         }
         RestoreMachoSword(weapons);
         AddAgaSwordToLegacyTable(weapons);
+        AddSwordRoutes(weapons);
         data.common_num = comdatapt_num;
         Populate(weapons, next.weapons, data.weapon_data);
         Populate(std::get<CountedTable<UsableItemRecord>>(read("itemdat")), next.items, data.item_data);
@@ -1995,6 +2005,7 @@ int LoadGameDataAnalyze(char *name) {
     if (auto *weapons = std::get_if<CountedTable<WeaponRecord>>(&*table)) {
         RestoreMachoSword(*weapons);
         AddAgaSwordToLegacyTable(*weapons);
+        AddSwordRoutes(*weapons);
     }
     // Single-table tools use owned scratch storage, independent of the published campaign.
     auto &data = GameItemDataManage;

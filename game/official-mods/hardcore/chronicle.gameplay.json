@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "metadata": {
+    "id": "peaap.hardcore",
+    "name": "Hardcore Rewards",
+    "author": "Peaap",
+    "version": "1.0",
+    "description": "Tune reduced fishing rewards and higher weapon level requirements.",
+    "tags": [
+      "Progression",
+      "Gameplay"
+    ]
+  },
+  "rules": {
+    "fp_percent": 85,
+    "lure_multiplier": 2,
+    "abs_growth_percent": 75,
+    "abs_overflow": false
+  }
+}

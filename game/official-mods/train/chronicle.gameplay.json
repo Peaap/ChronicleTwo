@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "metadata": {
+    "id": "peaap.train",
+    "name": "Train Shortcut",
+    "author": "Peaap",
+    "version": "1.0",
+    "description": "Board the first passenger car from the world map and return to the correct station.",
+    "tags": [
+      "Travel",
+      "Gameplay"
+    ]
+  },
+  "rules": {
+    "train_shortcut": true
+  }
+}

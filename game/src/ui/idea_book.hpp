@@ -15,12 +15,12 @@ void Draw(State state, int missing);
 bool FillAndCompleteScoops(std::span<const PIC_NAME_INFO> catalog);
 
 // Stage only the learnt IDs. Never grant photos, scoop rewards or invented items.
-inline int Fill(short (&known)[512], std::span<const PIC_NAME_INFO> catalog) {
+inline int Fill(short (&known)[512], std::span<const PIC_NAME_INFO> catalog, int limit = INVENT_NETA_ID_DUMMY) {
     auto result = std::to_array(known);
     int added = 0;
     auto free = result.begin();
     for (const auto &entry : catalog) {
-        if (!entry.name || !*entry.name || !entry.neta_id || entry.neta_id >= INVENT_NETA_ID_DUMMY ||
+        if (!entry.name || !*entry.name || entry.neta_id <= 0 || entry.neta_id >= limit ||
             std::find(result.begin(), result.end(), entry.neta_id) != result.end()) continue;
         free = std::find(free, result.end(), 0);
         if (free == result.end()) return -1;

@@ -40,9 +40,23 @@ def main():
         print([s for s in log.splitlines() if s.startswith(("mods:", "home: mouse="))], owners, flush=True)
         return log, owners
 
+    # Open via the actual Home button. Scroll over the settings panel without
+    # clicking it first, then toggle the newly revealed first row and save.
+    pointer = ["mouse:90,40", "mouse1", "mouse:-180,-64", "mouse1",
+               "mouse:222,-2", "wheel:-1", "mouse1", "mouse:0,85", "mouse1"]
+    with tempfile.TemporaryDirectory(dir=build) as local:
+        # A pristine profile and no external packs keep the bundled rows stable.
+        isolated = Path(local) / "data.zip"
+        os.link(data, isolated)
+        isolated.with_suffix(".json").write_bytes(data.with_suffix(".json").read_bytes())
+        profile = run(build, isolated, pointer, "pointer", phase="r15", size="1280x720")
+        saved = json.loads((profile / "balance.json").read_text())
+        check(saved["georamod"]["Enhanced"] == {"easy_fishing": True}, "Mouse edited the wrong row")
+        print("PASS mouse-only loader entry, panel scrolling, toggle and save", flush=True)
+
     mods = ["down"] * 6 + ["cross"]
-    review = ["down", "cross"] + [""] * 10
-    reorder = mods + ["cross", "right", "circle"] + review
+    review = ["start"] + [""] * 10
+    reorder = mods + ["right"] + review
     save = ["down", "down", "cross"]
     log, owners = play("order", reorder + ["down", "cross"])
     check("errors=0 conflicts=1" in log and owners == ["Ocean"], "Conflict preview or initial upload failed")
@@ -50,14 +64,14 @@ def main():
     check("saved 2 packs" in log and owners == ["Ocean"], "Live mounts changed")
     expected = {"schema_version": 1, "load_order": ["Ocean.zip", "Forest"], "future": 7}
     check(json.loads(config.read_text()) == expected, "Wrong priority or lost fields")
-    log, owners = play("uploads", mods + ["down", "down", "cross"])
+    log, owners = play("uploads", mods + ["r1", "r1", "select"])
     check(owners == ["Forest"], "Winner did not change on restart")
     print("PASS conflict, deferred save and real renderer upload after restart")
-    # 640x360 row centers after opening GeoraMod: order 96, mod 144, lower 192, review 128, save 160.
-    # The replay reports positions in 480 logical lines, with 4 output pixels per step.
-    mouse = ["mouse:45,20", "mouse1", "mouse:-45,-41", "mouse1", "mouse:0,12", "mouse1", "mouse:0,12",
-             "mouse1", "mouse2", "mouse2", "mouse:0,-16", "mouse1"]
-    log, owners = play("mouse", mouse + [""] * 10 + ["mouse:0,8", "mouse1"])
+    # Move from the Home button to the first drag handle, drag a row down,
+    # then release before selecting the review action and saving.
+    mouse = ["mouse:45,20","mouse1","mouse:-114,-39","drag:0,8",
+             "mouse:55,41","mouse1"]
+    log, owners = play("mouse", mouse + [""] * 10 + ["mouse:14,-35", "mouse1"])
     expected["load_order"].reverse()
     check("saved 2 packs" in log and owners == ["Forest"] and json.loads(config.read_text()) == expected,
           "Mouse priority edit failed")
@@ -67,11 +81,11 @@ def main():
     log, owners = play("bad", mods + review + ["cross"])
     check("errors=1" in log and owners == ["Forest"], "Invalid archive did not leave healthy pack working")
     check(json.loads(config.read_text()) == expected, "Broken review changed order")
-    log, owners = play("disable", mods + ["down"] * 3 + ["cross", "cross"] + [""] * 10 + save)
+    log, owners = play("disable", mods + ["select","down","cross"] + review + save)
     check("saved 0 packs" in log and owners == ["Forest"], "Could not save disabled order")
     log, owners = play("clean", mods)
     check("enabled=0" in log and not owners, "Disabled packs still active")
-    log, owners = play("enable", mods + ["cross", "cross", "cross", "circle"] + review + save)
+    log, owners = play("enable", mods + ["square"] + review + save)
     check("saved 1 packs" in log and json.loads(config.read_text())["load_order"] == ["Forest"],
           "Could not enable the healthy pack independently")
     print("PASS mouse, safe mode, invalid archive, clean restart and re-enable")

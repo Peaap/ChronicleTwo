@@ -65,6 +65,8 @@ namespace desktop_ui {
 namespace {
 QuitDialog quit_dialog;
 SaveNotice save_notice;
+gfx::TextureHandle home_logo = gfx::kNullTexture;
+gfx::TextureHandle loader_logo = gfx::kNullTexture;
 gfx::TextureHandle save_art = gfx::kNullTexture;
 gfx::TextureHandle update_art = gfx::kNullTexture;
 constexpr int update_size = 1254;
@@ -190,14 +192,15 @@ void UpgradeText(std::string text, int x, int y, int width, int size = 13, bool 
 
 // The trim and paper come from the same original plate as the autosave notice.
 void NotificationQuad(gfx::TextureHandle texture, float x, float y, float width, float height,
-                      float u0, float v0, float u1, float v1) {
+                      float u0, float v0, float u1, float v1, int alpha = 128) {
     gfx::Vertex2D v[4]{};
     for (int i = 0; i < 4; ++i) {
         v[i].x = x + ((i & 1) ? width : 0);
         v[i].y = y + ((i & 2) ? height : 0);
         v[i].u = (i & 1) ? u1 : u0;
         v[i].v = (i & 2) ? v1 : v0;
-        std::fill_n(v[i].color, 4, 128);
+        std::fill_n(v[i].color, 3, 128);
+        v[i].color[3] = std::clamp(alpha,0,128);
     }
     gfx::Draw2D(gfx::Primitive::TriangleStrip, v, {.texture = texture}, {.blend = true});
 }
@@ -671,6 +674,10 @@ HomeAction RunHome() {
     const auto &mouse = MenuMouseTake();
     if (!focus.Released(!GamePad__2.GetPadOn() && !mouse.held)) return HomeAction::None;
     const int down = GamePad__2.GetPadDown();
+    if (page == HomeView::Mods && mods::IsLoader()) {
+        if (!mods::Step(focus,labels,false,false)) ParentPage();
+        return HomeAction::None;
+    }
     const int count = static_cast<int>(labels.size());
     const int direction = !!(down & PAD_DOWN) - !!(down & PAD_UP);
     const int previous = focus.row;
@@ -719,7 +726,7 @@ HomeAction RunHome() {
         return HomeAction::None;
     }
     if (page == HomeView::Mods) {
-        if (!mods::Step(focus, labels, back, confirm, !!(down & PAD_RIGHT) - !!(down & PAD_LEFT)))
+        if (!mods::Step(focus, labels, back, confirm))
             ParentPage();
         if (!mods::ViewingPreview()) ReleaseModPreview();
         return HomeAction::None;
@@ -828,6 +835,22 @@ void DrawHomeMusic(float logo_visibility, int alpha) {
     if (!session.home_artist.empty()) UpgradeText(session.home_artist, -208, -27 - offset, 194, 12, false, true, alpha);
 }
 
+// Fit the supplied logo between the left edge and the menu, above Information.
+// The menu layer has different horizontal and vertical pixel scales.
+static void DrawHomeLogo(int alpha) {
+    if (home_logo == gfx::kNullTexture) return;
+    const auto viewport = mgPortVisibleUiExtent(gfx::kMainTarget);
+    const auto map = gfx::GetUiMapping(gfx::kMainTarget);
+    if (map.scale_x <= 0 || map.scale_y <= 0) return;
+    const float left = viewport.left + 20, right = HomeRow(0).x - 42.f;
+    const float top = viewport.top + 16, bottom = HomeRow(InformationRow).y - 32.f;
+    const float ratio = 1152.f * map.scale_y / (864.f * map.scale_x);
+    const float w = std::min({right-left, (bottom-top)*ratio, 340.f});
+    if (w <= 0) return;
+    const float h = w / ratio;
+    NotificationQuad(home_logo,(left+right-w)*.5f,(top+bottom-h)*.5f,w,h,0,0,1152,864,alpha);
+}
+
 void DrawHome(int alpha, bool interactive) {
     constexpr const char *headings[] = {"", "Continue", "Options", "Gameplay", "Custom rules", "Profile", "", "Extras",
                                         "Updates", "Release Notes", "Credits", "Information", "Title music"};
@@ -847,6 +870,7 @@ void DrawHome(int alpha, bool interactive) {
     }
     if (page == HomeView::Main) {
         if (alpha > 0) {
+            DrawHomeLogo(alpha);
             for (int i = 0; i < int(labels.size()); ++i) {
                 const auto box = HomeRow(i);
                 DrawHomeTitlePlate(box.x, box.y, box.w, box.h, labels[i].c_str(), alpha);
@@ -862,6 +886,10 @@ void DrawHome(int alpha, bool interactive) {
     }
     if (page == HomeView::Settings) {
         if (options::g_screen.open) options::Draw();
+        return;
+    }
+    if (page == HomeView::Mods && mods::IsLoader()) {
+        mods::DrawLoader(loader_logo);
         return;
     }
     DrawMenuFillBox(0, 0, mgScreenWidth, mgScreenHeight, 48, 0, 0, 0);
@@ -1222,12 +1250,16 @@ void LoadAutosaveArt() {
         const gfx::InitialMip base{uint32_t(width), uint32_t(height), pixels.data()};
         return gfx::CreateInitializedTexture({base.width, base.height}, {&base, 1}, gfx::UploadTiming::Immediate);
     };
+    if (home_logo == gfx::kNullTexture && std::getenv("DC2_NATIVE_HOME")) home_logo = load("chronicle2.png",1152,864);
+    if (loader_logo == gfx::kNullTexture) loader_logo = load("georamod.png",128,128);
     if (save_art == gfx::kNullTexture) save_art = load("autosave.png", 2172, 724);
     if (update_art == gfx::kNullTexture && (std::getenv("DC2_NATIVE_HOME") || std::getenv("DC2_UPDATE_SESSION")))
         update_art = load("update.png", update_size, update_size);
 }
 
 void ReleaseAutosaveArt() {
+    if (home_logo != gfx::kNullTexture) gfx::DestroyTexture(std::exchange(home_logo,gfx::kNullTexture));
+    if (loader_logo != gfx::kNullTexture) gfx::DestroyTexture(std::exchange(loader_logo,gfx::kNullTexture));
     ReleaseModPreview();
     if (update_art != gfx::kNullTexture) gfx::DestroyTexture(std::exchange(update_art, gfx::kNullTexture));
     if (save_art != gfx::kNullTexture) gfx::DestroyTexture(std::exchange(save_art, gfx::kNullTexture));

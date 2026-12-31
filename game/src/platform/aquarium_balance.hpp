@@ -42,5 +42,5 @@ struct Aquarium {
     }
 };
 
-inline Aquarium AquariumRules() { return {Get().preset == "Enhanced"}; }
+inline Aquarium AquariumRules() { return {Get().aquarium}; }
 } // namespace balance

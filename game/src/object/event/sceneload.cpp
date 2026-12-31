@@ -611,7 +611,7 @@ int CScene::LoadMapFromMemory(int map_no, int step, SCN_LOADMAP_INFO2 *info) {
         slot->stack = stack;
         slot->BindResources(producer);
         const std::string_view name(info->name);
-        if (name == "s07" || name == "s38") party::Recover(GetUserDataMan(), 100);
+        if (name == "s07" || name == "s38") party::Recover(GetUserDataMan(), party::Recovery(GM_TRAIN));
         return 1;
     }
 

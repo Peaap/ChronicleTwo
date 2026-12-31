@@ -1,3 +1,5 @@
+#include "platform/georamod_rules.hpp"
+#include "platform/gameplay_balance.hpp"
 #include "platform/gameplay_events.hpp"
 #include "platform/native_plugins.hpp"
 #include <optional>
@@ -9,6 +11,7 @@
 
 #include <array>
 #include <chrono>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -913,6 +916,46 @@ TEST_F(NativeGame, ExistingProfileWeaponRoundTrip) {
     EXPECT_GT(count, 0);
 }
 
+TEST_F(NativeGame, OfficialSwordsKeepIdentityAndStatsWhenDisabled) {
+    const char *src = std::getenv("DC2_GAME_SRC");
+    if (!src || !*src) GTEST_SKIP() << "Set DC2_GAME_SRC to game/src";
+    std::filesystem::copy(std::filesystem::path(src).parent_path() / "gameplay/menu/cfg7",
+                          directory / "data/menu/cfg7", std::filesystem::copy_options::recursive);
+    Index();
+    balance::Load(directory);
+    ASSERT_TRUE(dc2::catalog::LoadCampaign());
+    struct Reset { ~Reset() { balance::PublishRules({},false); } } reset;
+    ScopedGameSave save;
+    auto doc = std::make_unique<SaveDocument>();
+    auto &user = doc->image.save_data.user_data;
+    ASSERT_TRUE(user.chara_data[USER_CHARA_MONICA].equip[0].CopyDataWeapon(53));
+    ASSERT_TRUE(user.used_data[0].CopyDataWeapon(53));
+    ASSERT_TRUE(user.used_data[1].CopyDataWeapon(430));
+    const auto original = SaveJsonWrite(*doc);
+    auto check = [&](int source, int goal, bool available) {
+        CGameDataUsed weapon{};
+        ASSERT_TRUE(weapon.CopyDataWeapon(source));
+        int count{}, ids[3]{}, flags[3]{};
+        weapon.IsBuildUp(&count,ids,flags);
+        EXPECT_EQ(std::ranges::count(ids,goal),available ? 1 : 0);
+        if (!available) {
+            EXPECT_FALSE(BuildUpWeaponTrans(&weapon,goal));
+            EXPECT_EQ(weapon.item_no,source);
+        }
+        ASSERT_NE(GetWeaponInfoData(goal),nullptr);
+    };
+    for (int mode : {0,1,2,3,0}) {
+        balance::PublishRules({{"macho_sword",{mode != 1,"test"}},{"aga_sword",{mode != 2,"test"}}},mode == 3);
+        check(67,53,mode != 1 && mode != 3);
+        check(69,53,mode != 1 && mode != 3);
+        check(75,430,mode != 2 && mode != 3);
+        check(53,86,true);
+        auto loaded = std::make_unique<SaveDocument>();
+        ASSERT_EQ(SaveJsonRead(original,*loaded),SaveJsonError::None);
+        EXPECT_TRUE(SaveJsonWrite(*loaded) == original);
+    }
+}
+
 TEST_F(NativeGame, EveryEnhancedUpgradeSurvivesSaveReload) {
     const char *src = std::getenv("DC2_GAME_SRC");
     if (!src || !*src) GTEST_SKIP() << "Set DC2_GAME_SRC to game/src for the campaign tables";
@@ -1153,6 +1196,148 @@ TEST_F(NativeGame, GameplayBalancePresetsAndCustomValues) {
     EXPECT_EQ(balance::Get().preset, "Enhanced");
 }
 
+TEST_F(NativeGame, PartyExistingSaveTripsRoundTrip) {
+    const char *folder=std::getenv("DC2_TEST_SAVE_COPIES");
+    const char *data=std::getenv("DC2_TEST_ASSET_ROOT");
+    if (!folder || !data) GTEST_SKIP() << "Supply a disposable campaign catalog and installed pack copy";
+    balance::Load(directory);
+    datapacks::Load(data);
+    ASSERT_TRUE(party::Expeditions());
+    int saved=0, trips=0;
+    for (const auto &file : std::filesystem::directory_iterator(folder)) {
+        if (file.path().extension() != ".json") continue;
+        SCOPED_TRACE(file.path().filename().string());
+        std::ifstream input(file.path(), std::ios::binary);
+        std::string text((std::istreambuf_iterator<char>(input)), {});
+        auto doc=std::make_unique<SaveDocument>();
+        ASSERT_EQ(SaveJsonRead(text,*doc),SaveJsonError::None);
+        ++saved;
+        auto &user=doc->image.save_data.user_data;
+        const auto board=party::Offers(user);
+        auto clone=std::make_unique<SaveDocument>();
+        ASSERT_EQ(SaveJsonRead(SaveJsonWrite(*doc),*clone),SaveJsonError::None);
+        auto &loaded=clone->image.save_data.user_data;
+        EXPECT_EQ(party::Offers(loaded),board);
+        EXPECT_EQ(std::memcmp(user.unk_44da2,loaded.unk_44da2,8),0);
+        EXPECT_EQ(std::memcmp(user.unk_44dc2,loaded.unk_44dc2,6),0);
+        for (int i=0;i<party::count;++i) {
+            const auto &old=user.party_chara[i];
+            auto &m=loaded.party_chara[i];
+            EXPECT_EQ(std::memcmp(old.unk_6,m.unk_6,6),0);
+            EXPECT_EQ(old.point,m.point);
+        }
+        // Crediting any floor advances every traveller and every active trip.
+        // Compare all serialized records before simulating those changes.
+        for (int i=0;i<party::count;++i) {
+            const auto &old=user.party_chara[i];
+            auto &m=loaded.party_chara[i];
+            if (party::Role(m)<party::Gather || !m.status || party::Active(m)) continue;
+            ++trips;
+            const auto job=party::Role(old);
+            const auto *reward=party::RewardAt(job,0);
+            ASSERT_NE(reward,nullptr);
+            while (m.unk_6[4]) {
+                int left=m.unk_6[4];
+                party::CreditClear(loaded);
+                ASSERT_EQ(m.unk_6[4],left-1);
+            }
+            EXPECT_EQ(party::Role(m),job);
+            EXPECT_FALSE(party::Claim(m,0,[](int,int){return false;}));
+            auto ready=std::make_unique<SaveDocument>();
+            ASSERT_EQ(SaveJsonRead(SaveJsonWrite(*clone),*ready),SaveJsonError::None);
+            auto &returned=ready->image.save_data.user_data.party_chara[i];
+            ASSERT_EQ(party::Role(returned),job);
+            EXPECT_TRUE(party::Claim(returned,0,[&](int item,int qty) {
+                return item==reward->item && qty==reward->quantity;
+            }));
+            EXPECT_FALSE(party::Claim(returned,0,[](int,int){return true;}));
+        }
+    }
+    EXPECT_GT(saved,0);
+    std::fprintf(stderr,"party migration: %d saves and %d trips verified\n",saved,trips);
+}
+
+TEST_F(NativeGame, PartyPassengerReplayFixtures) {
+    const char *root = std::getenv("DC2_TEST_PARTY_SCENES");
+    const char *folder = std::getenv("DC2_TEST_SAVE_COPIES");
+    if (!folder || !root) GTEST_SKIP() << "Optional passenger-car replay export";
+    std::ifstream input(std::filesystem::path(folder) / "autosave.json", std::ios::binary);
+    ASSERT_TRUE(input);
+    std::string text((std::istreambuf_iterator<char>(input)), {});
+    auto doc = std::make_unique<SaveDocument>();
+    ASSERT_EQ(SaveJsonRead(text, *doc), SaveJsonError::None);
+    ASSERT_EQ(doc->image.program_loop_no, 1);
+    ASSERT_TRUE(std::filesystem::create_directory(root));
+    for (int map : {18, 120}) {
+        const float y = map == 18 ? 56.f : 0.f;
+        doc->image.map_no = doc->image.save_data.map_no = map;
+        doc->image.save_data.short_flag[0] = 1;
+        doc->spawn = AutosaveSpawn{doc->image.unique_counter, map, {0,y,60,1},
+                                   {0,0,0,1}, {0,y+40,-12,1}, {0,y+20,95,1}};
+        const auto bytes = SaveJsonWrite(*doc);
+        auto check = std::make_unique<SaveDocument>();
+        ASSERT_EQ(SaveJsonRead(bytes, *check), SaveJsonError::None);
+        std::ofstream file(std::filesystem::path(root) / (std::to_string(map)+".json"), std::ios::binary);
+        ASSERT_TRUE(file << bytes);
+    }
+}
+
+TEST_F(NativeGame, PartyPackageMigrationAndPause) {
+    balance::Load(directory);
+    const nlohmann::json doc={{"schema_version",1},{"rules",{{"expeditions",true},{"companions",true}}},
+                              {"party",balance::PartyDefinition()}};
+    auto pkg=balance::ParsePackage(doc,"Expeditions",{});
+    auto bad=doc;
+    bad["party"]["jobs"][7]["id"]=9;
+    EXPECT_ANY_THROW(balance::ParsePackage(bad,"broken",{}));
+    bad=doc;
+    bad["party"]["weights"][0]=0;
+    EXPECT_ANY_THROW(balance::ParsePackage(bad,"broken",{}));
+    auto save=std::make_unique<SaveDocument>();
+    auto &u=save->image.save_data.user_data;
+    u.SetPartyCharaStatus(1, PARTY_CHARA_STATUS_IN_PARTY);
+    for (int id:{2,3,4,5}) u.SetPartyCharaStatus(id,PARTY_CHARA_STATUS_JOINED);
+    ASSERT_TRUE(party::Assign(u,2,party::Support));
+    ASSERT_TRUE(party::Assign(u,3,party::Reserve));
+    party::RefreshBoard(u,17,12);
+    ASSERT_TRUE(party::Dispatch(u,4,party::CrystalHunt));
+    ASSERT_TRUE(party::Dispatch(u,5,party::Offers(u)[0]));
+    auto old=party::Role(u.party_chara[3]);
+    party::CreditClear(u);
+    auto board=party::Offers(u);
+    auto bytes=SaveJsonWrite(*save);
+    balance::PublishRules({},false,"Expeditions");
+    EXPECT_FALSE(party::Enabled());
+    EXPECT_FALSE(party::Expeditions());
+    party::CreditClear(u);
+    party::RefreshBoard(u,18,6);
+    EXPECT_EQ(SaveJsonWrite(*save),bytes);
+    balance::PublishRules(pkg.rules,false,"Expeditions");
+    EXPECT_EQ(party::Slot(u,party::Support),2);
+    EXPECT_EQ(party::Slot(u,party::Reserve),3);
+    EXPECT_EQ(party::Offers(u),board);
+    EXPECT_EQ(party::Role(u.party_chara[3]),old);
+    EXPECT_EQ(u.party_chara[3].unk_6[4],3);
+    EXPECT_EQ(party::AbsPercent(&u),2);
+    EXPECT_STREQ(party::CoordinatorName(),"Ros[UNI00e9]");
+    EXPECT_EQ(party::Query(GM_SPAWN,{1,1,0,0})[0],0u);
+    EXPECT_EQ(party::Query(GM_SPAWN,{2,1,0,0})[0],1u);
+    EXPECT_EQ(party::Query(GM_SPAWN,{7,2,0,0})[0],0u);
+    EXPECT_EQ(party::Query(GM_SPAWN,{8,1,0,0})[0],0u);
+    EXPECT_EQ(party::Query(GM_SPAWN,{8,0,1,1})[0],1u);
+    for (int i=0;i<3;++i) party::CreditClear(u);
+    auto loaded=std::make_unique<SaveDocument>();
+    EXPECT_EQ(SaveJsonRead(SaveJsonWrite(*save),*loaded),SaveJsonError::None);
+    auto &player=loaded->image.save_data.user_data;
+    EXPECT_EQ(party::AbsPercent(&player),6);
+    auto &member=player.party_chara[3];
+    EXPECT_FALSE(party::Claim(member,0,[](int,int){return false;}));
+    EXPECT_EQ(party::Role(member),old);
+    EXPECT_TRUE(party::Claim(member,0,[](int,int){return true;}));
+    EXPECT_FALSE(party::Claim(member,0,[](int,int){return true;}));
+    balance::PublishRules({},false);
+}
+
 TEST_F(NativeGame, PartyTrainingRolesAndOldSave) {
     balance::Load(directory);
     auto doc = std::make_unique<SaveDocument>();
@@ -1200,6 +1385,11 @@ TEST_F(NativeGame, PartyTrainingRolesAndOldSave) {
     EXPECT_EQ(party::Slot(loaded, party::Reserve), 1);
     auto &away = loaded.party_chara[3];
     EXPECT_EQ(away.unk_6[4], 4);
+    balance::PublishRules({{"expeditions",{false,"test"}}},false);
+    party::CreditClear(loaded);
+    EXPECT_EQ(away.unk_6[4], 4);
+    EXPECT_FALSE(party::CanDispatch(loaded));
+    balance::PublishRules({},false);
     auto restoredGuide = party::CoordinatorState(loaded);
     EXPECT_EQ(restoredGuide.Next(), Guide::Regular);
     for (int n = 0; n < 6; ++n) party::CreditClear(loaded);

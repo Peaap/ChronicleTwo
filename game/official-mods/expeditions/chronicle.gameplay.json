@@ -1,0 +1,750 @@
+{
+  "schema_version": 1,
+  "metadata": {
+    "id": "peaap.expeditions",
+    "name": "Expeditions & Party",
+    "author": "Peaap",
+    "version": "1.0",
+    "description": "Meet Ros\u00e9 on the first passenger car. Send companions on expeditions, train a three-person team and collect rewards.",
+    "tags": [
+      "Companions",
+      "Gameplay"
+    ]
+  },
+  "rules": {
+    "companions": true,
+    "expeditions": true
+  },
+  "party": {
+    "abi": 1,
+    "policy": "standard",
+    "name": "Ros[UNI00e9]",
+    "coordinates": [
+      0,
+      0,
+      95,
+      -4260,
+      362,
+      2960
+    ],
+    "weights": [
+      28,
+      22,
+      30,
+      15,
+      5
+    ],
+    "jobs": [
+      {
+        "id": 0,
+        "name": "Standby",
+        "floors": 0,
+        "rewards": []
+      },
+      {
+        "id": 1,
+        "name": "Support",
+        "floors": 0,
+        "rewards": []
+      },
+      {
+        "id": 2,
+        "name": "Reserve",
+        "floors": 0,
+        "rewards": []
+      },
+      {
+        "id": 3,
+        "name": "Building supplies",
+        "floors": 2,
+        "rewards": [
+          {
+            "label": "Rolling Log x10",
+            "item": 210,
+            "quantity": 10
+          },
+          {
+            "label": "Sturdy Rock x10",
+            "item": 211,
+            "quantity": 10
+          },
+          {
+            "label": "Sturdy Cloth x8",
+            "item": 214,
+            "quantity": 8
+          }
+        ]
+      },
+      {
+        "id": 4,
+        "name": "Dungeon supplies",
+        "floors": 2,
+        "rewards": [
+          {
+            "label": "Premium Chicken x3",
+            "item": 270,
+            "quantity": 3
+          },
+          {
+            "label": "Repair Powder x3",
+            "item": 294,
+            "quantity": 3
+          },
+          {
+            "label": "Resurrection Powder",
+            "item": 273,
+            "quantity": 1
+          }
+        ]
+      },
+      {
+        "id": 5,
+        "name": "Fishing bait",
+        "floors": 3,
+        "rewards": [
+          {
+            "label": "Mimi x15",
+            "item": 313,
+            "quantity": 15
+          },
+          {
+            "label": "Carrot x10",
+            "item": 315,
+            "quantity": 10
+          },
+          {
+            "label": "Petite Fish x10",
+            "item": 319,
+            "quantity": 10
+          }
+        ]
+      },
+      {
+        "id": 6,
+        "name": "Metal salvage",
+        "floors": 3,
+        "rewards": [
+          {
+            "label": "Scrap of Metal x8",
+            "item": 224,
+            "quantity": 8
+          },
+          {
+            "label": "Hunk of Copper x5",
+            "item": 227,
+            "quantity": 5
+          },
+          {
+            "label": "Silver Ball x3",
+            "item": 226,
+            "quantity": 3
+          }
+        ]
+      },
+      {
+        "id": 7,
+        "name": "Crystal hunt",
+        "floors": 4,
+        "rewards": [
+          {
+            "label": "Hunter Crystal x2",
+            "item": 178,
+            "quantity": 2
+          },
+          {
+            "label": "Holy Crystal x2",
+            "item": 179,
+            "quantity": 2
+          },
+          {
+            "label": "Sea Dragon Crystal x2",
+            "item": 182,
+            "quantity": 2
+          }
+        ]
+      },
+      {
+        "id": 8,
+        "name": "Power Crystal",
+        "floors": 5,
+        "rewards": [
+          {
+            "label": "Power Crystal",
+            "item": 183,
+            "quantity": 1
+          }
+        ]
+      },
+      {
+        "id": 9,
+        "name": "Stamina Drink x3",
+        "floors": 2,
+        "rewards": [
+          {
+            "label": "Stamina Drink x3",
+            "item": 274,
+            "quantity": 3
+          }
+        ]
+      },
+      {
+        "id": 10,
+        "name": "Resurrection Powder",
+        "floors": 3,
+        "rewards": [
+          {
+            "label": "Resurrection Powder",
+            "item": 273,
+            "quantity": 1
+          }
+        ]
+      },
+      {
+        "id": 11,
+        "name": "Level Up Powder",
+        "floors": 5,
+        "rewards": [
+          {
+            "label": "Level Up Powder",
+            "item": 295,
+            "quantity": 1
+          }
+        ]
+      },
+      {
+        "id": 12,
+        "name": "Garnet",
+        "floors": 4,
+        "rewards": [
+          {
+            "label": "Garnet",
+            "item": 186,
+            "quantity": 1
+          }
+        ]
+      },
+      {
+        "id": 13,
+        "name": "Amethyst",
+        "floors": 4,
+        "rewards": [
+          {
+            "label": "Amethyst",
+            "item": 187,
+            "quantity": 1
+          }
+        ]
+      },
+      {
+        "id": 14,
+        "name": "Aquamarine",
+        "floors": 4,
+        "rewards": [
+          {
+            "label": "Aquamarine",
+            "item": 188,
+            "quantity": 1
+          }
+        ]
+      },
+      {
+        "id": 15,
+        "name": "Diamond",
+        "floors": 4,
+        "rewards": [
+          {
+            "label": "Diamond",
+            "item": 189,
+            "quantity": 1
+          }
+        ]
+      },
+      {
+        "id": 16,
+        "name": "Emerald",
+        "floors": 4,
+        "rewards": [
+          {
+            "label": "Emerald",
+            "item": 190,
+            "quantity": 1
+          }
+        ]
+      },
+      {
+        "id": 17,
+        "name": "Pearl",
+        "floors": 4,
+        "rewards": [
+          {
+            "label": "Pearl",
+            "item": 191,
+            "quantity": 1
+          }
+        ]
+      },
+      {
+        "id": 18,
+        "name": "Ruby",
+        "floors": 4,
+        "rewards": [
+          {
+            "label": "Ruby",
+            "item": 192,
+            "quantity": 1
+          }
+        ]
+      },
+      {
+        "id": 19,
+        "name": "Peridot",
+        "floors": 4,
+        "rewards": [
+          {
+            "label": "Peridot",
+            "item": 193,
+            "quantity": 1
+          }
+        ]
+      },
+      {
+        "id": 20,
+        "name": "Sapphire",
+        "floors": 4,
+        "rewards": [
+          {
+            "label": "Sapphire",
+            "item": 194,
+            "quantity": 1
+          }
+        ]
+      },
+      {
+        "id": 21,
+        "name": "Opal",
+        "floors": 4,
+        "rewards": [
+          {
+            "label": "Opal",
+            "item": 195,
+            "quantity": 1
+          }
+        ]
+      },
+      {
+        "id": 22,
+        "name": "Topaz",
+        "floors": 4,
+        "rewards": [
+          {
+            "label": "Topaz",
+            "item": 196,
+            "quantity": 1
+          }
+        ]
+      },
+      {
+        "id": 23,
+        "name": "Turquoise",
+        "floors": 4,
+        "rewards": [
+          {
+            "label": "Turquoise",
+            "item": 197,
+            "quantity": 1
+          }
+        ]
+      },
+      {
+        "id": 24,
+        "name": "Sun Stone",
+        "floors": 4,
+        "rewards": [
+          {
+            "label": "Sun Stone",
+            "item": 198,
+            "quantity": 1
+          }
+        ]
+      },
+      {
+        "id": 25,
+        "name": "Moon Stone",
+        "floors": 4,
+        "rewards": [
+          {
+            "label": "Moon Stone",
+            "item": 199,
+            "quantity": 1
+          }
+        ]
+      },
+      {
+        "id": 26,
+        "name": "Wealth Coin",
+        "floors": 4,
+        "rewards": [
+          {
+            "label": "Wealth Coin",
+            "item": 200,
+            "quantity": 1
+          }
+        ]
+      },
+      {
+        "id": 27,
+        "name": "Dark Coin",
+        "floors": 4,
+        "rewards": [
+          {
+            "label": "Dark Coin",
+            "item": 201,
+            "quantity": 1
+          }
+        ]
+      },
+      {
+        "id": 28,
+        "name": "Indestructible Coin",
+        "floors": 4,
+        "rewards": [
+          {
+            "label": "Indestructible Coin",
+            "item": 202,
+            "quantity": 1
+          }
+        ]
+      },
+      {
+        "id": 29,
+        "name": "Poison Coin",
+        "floors": 4,
+        "rewards": [
+          {
+            "label": "Poison Coin",
+            "item": 203,
+            "quantity": 1
+          }
+        ]
+      },
+      {
+        "id": 30,
+        "name": "Time Coin",
+        "floors": 4,
+        "rewards": [
+          {
+            "label": "Time Coin",
+            "item": 204,
+            "quantity": 1
+          }
+        ]
+      },
+      {
+        "id": 31,
+        "name": "Bandit Coin",
+        "floors": 4,
+        "rewards": [
+          {
+            "label": "Bandit Coin",
+            "item": 205,
+            "quantity": 1
+          }
+        ]
+      },
+      {
+        "id": 32,
+        "name": "Absorption Coin",
+        "floors": 4,
+        "rewards": [
+          {
+            "label": "Absorption Coin",
+            "item": 206,
+            "quantity": 1
+          }
+        ]
+      },
+      {
+        "id": 33,
+        "name": "Healing Coin",
+        "floors": 4,
+        "rewards": [
+          {
+            "label": "Healing Coin",
+            "item": 207,
+            "quantity": 1
+          }
+        ]
+      },
+      {
+        "id": 34,
+        "name": "Bull's-Eye Coin",
+        "floors": 4,
+        "rewards": [
+          {
+            "label": "Bull's-Eye Coin",
+            "item": 208,
+            "quantity": 1
+          }
+        ]
+      },
+      {
+        "id": 35,
+        "name": "Experience Coin",
+        "floors": 4,
+        "rewards": [
+          {
+            "label": "Experience Coin",
+            "item": 209,
+            "quantity": 1
+          }
+        ]
+      },
+      {
+        "id": 36,
+        "name": "Crystal hunt",
+        "floors": 4,
+        "rewards": [
+          {
+            "label": "Flame Crystal x2",
+            "item": 175,
+            "quantity": 2
+          }
+        ]
+      },
+      {
+        "id": 37,
+        "name": "Crystal hunt",
+        "floors": 4,
+        "rewards": [
+          {
+            "label": "Chill Crystal x2",
+            "item": 176,
+            "quantity": 2
+          }
+        ]
+      },
+      {
+        "id": 38,
+        "name": "Crystal hunt",
+        "floors": 4,
+        "rewards": [
+          {
+            "label": "Lightning Crystal x2",
+            "item": 177,
+            "quantity": 2
+          }
+        ]
+      },
+      {
+        "id": 39,
+        "name": "Crystal hunt",
+        "floors": 4,
+        "rewards": [
+          {
+            "label": "Hunter Crystal x2",
+            "item": 178,
+            "quantity": 2
+          }
+        ]
+      },
+      {
+        "id": 40,
+        "name": "Crystal hunt",
+        "floors": 4,
+        "rewards": [
+          {
+            "label": "Holy Crystal x2",
+            "item": 179,
+            "quantity": 2
+          }
+        ]
+      },
+      {
+        "id": 41,
+        "name": "Crystal hunt",
+        "floors": 4,
+        "rewards": [
+          {
+            "label": "Destruction Crystal x2",
+            "item": 180,
+            "quantity": 2
+          }
+        ]
+      },
+      {
+        "id": 42,
+        "name": "Crystal hunt",
+        "floors": 4,
+        "rewards": [
+          {
+            "label": "Wind Crystal x2",
+            "item": 181,
+            "quantity": 2
+          }
+        ]
+      },
+      {
+        "id": 43,
+        "name": "Crystal hunt",
+        "floors": 4,
+        "rewards": [
+          {
+            "label": "Sea Dragon Crystal x2",
+            "item": 182,
+            "quantity": 2
+          }
+        ]
+      },
+      {
+        "id": 44,
+        "name": "Crystal hunt",
+        "floors": 4,
+        "rewards": [
+          {
+            "label": "Protector Crystal x2",
+            "item": 184,
+            "quantity": 2
+          }
+        ]
+      }
+    ],
+    "dialogue": {
+      "intro": {
+        "pose": "dry",
+        "text": "So you're in charge. Wonderful.\nI'm Ros[UNI00e9]. I keep track of\neveryone you forget about."
+      },
+      "welcome": {
+        "pose": "ledger",
+        "text": "Anyone you're not using, hand them\nover. I'll find them something better\nto do than stand around."
+      },
+      "five": {
+        "pose": "warm",
+        "text": "You're back. Not that I was\ncounting. It was two hours."
+      },
+      "fifteen": {
+        "pose": "shy",
+        "text": "I saved you a seat.\nDon't make it weird."
+      },
+      "returned": {
+        "pose": "dry",
+        "text": "{1}'s back with presents.\nTry to act like you earned them."
+      },
+      "busy": {
+        "pose": "doubt",
+        "text": "That's everyone. I suppose you'll\nhave to do your own dirty work."
+      },
+      "away": {
+        "pose": "ledger",
+        "text": "{1} still out. Unlike some people,\nthey're working."
+      },
+      "idle": {
+        "pose": "dry",
+        "text": "Look at all these people doing\nnothing. You've inspired them."
+      },
+      "capacity": {
+        "pose": "dry",
+        "text": "Two expeditions at a time.\nI've only got the one clipboard."
+      },
+      "nobody": {
+        "pose": "doubt",
+        "text": "Who exactly did you want me\nto send? The luggage?"
+      },
+      "pick": {
+        "pose": "doubt",
+        "text": "Who are we getting rid of?"
+      },
+      "confirm": {
+        "pose": "dry",
+        "text": "{1}, gone for {2} floors of your\nstumbling around. Sure you'll cope?"
+      },
+      "unavailable": {
+        "pose": "stern",
+        "text": "That trip is unavailable.\nCheck the board again."
+      },
+      "sent": {
+        "pose": "nod",
+        "text": "Off they go.\nThey looked relieved."
+      },
+      "one": {
+        "pose": "warm",
+        "text": "One floor left.\nEven you can manage that."
+      },
+      "remaining": {
+        "pose": "dry",
+        "text": "{1} floors to go. Asking me\ndoesn't count as a floor."
+      },
+      "full": {
+        "pose": "stern",
+        "text": "Your bags are stuffed. What is all\nthat? Fine, I'll hold this until\nyou've tidied up."
+      },
+      "reward": {
+        "pose": "warm",
+        "text": "Received: {1}\nHere's {2}'s haul. No, you can't\nhave their story too. They're tired."
+      },
+      "report": {
+        "pose": "ledger",
+        "text": "ABS bonus: +{1}%. {2} on standby,\n{3} in the field, {4} rewards unclaimed.\nI'll wait while you pretend\nyou followed that."
+      },
+      "pending": {
+        "pose": "stern",
+        "text": "Collect your things.\nI'm a coordinator, not a cupboard."
+      },
+      "zero": {
+        "pose": "dry",
+        "text": "Zero bonus. Bold strategy."
+      },
+      "empty": {
+        "pose": "doubt",
+        "text": "Nothing to collect. I can draw you\na picture of nothing, if it helps."
+      },
+      "out": {
+        "pose": "nod",
+        "text": "Go on. Somebody has to fill\nthose floor counts."
+      },
+      "bye": {
+        "pose": "warm",
+        "text": "Try not to die.\nThe paperwork's dreadful."
+      },
+      "next": {
+        "pose": "dry",
+        "text": "Next page"
+      },
+      "board": {
+        "pose": "dry",
+        "text": "Offers change every 6 game hours"
+      },
+      "random": {
+        "pose": "dry",
+        "text": "Random crystal x2"
+      },
+      "send": {
+        "pose": "dry",
+        "text": "Send"
+      },
+      "cancel": {
+        "pose": "dry",
+        "text": "Cancel"
+      },
+      "choose": {
+        "pose": "dry",
+        "text": "Choose one reward"
+      },
+      "dispatch": {
+        "pose": "dry",
+        "text": "Send on expedition"
+      },
+      "collect": {
+        "pose": "dry",
+        "text": "Check and collect"
+      },
+      "status": {
+        "pose": "dry",
+        "text": "Party report"
+      },
+      "goodbye": {
+        "pose": "dry",
+        "text": "Goodbye"
+      }
+    }
+  }
+}

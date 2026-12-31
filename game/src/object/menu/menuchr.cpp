@@ -1491,11 +1491,11 @@ std::string CompanionHelp(int npc, int choice) {
         line += std::format("  AP {}/{}", m.point, data->max_npc_point);
     line += '\n';
     if (role >= party::Gather) {
-        if (party::Active(m)) return line + "Expedition on hold";
+        if (!party::Expeditions() || party::Active(m)) return line + "Expedition on hold";
         line += std::format("{}   {} floors left\n", party::jobs[role].name, m.unk_6[4]);
         return line + (m.unk_6[4] ? "On expedition" : "Collect from Ros[UNI00e9] on the train");
     }
-    line += std::format("Training {}/3   ABS +{}%\n", party::Clears(m), party::Clears(m) * 2);
+    line += std::format("Training {}/3   ABS +{}%\n", party::Clears(m), party::Bonus(party::Clears(m)));
     if (party::Active(m)) return line + "Left / right: companions";
     if (npc == PARTY_NPC_LIN) return line + "Story companion";
     if (choice == make_active) return line + "Make active";

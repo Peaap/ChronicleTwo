@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "metadata": {
+    "id": "peaap.combat",
+    "name": "Combat Techniques",
+    "author": "Peaap",
+    "version": "1.0",
+    "description": "Reward well-timed dodges and protect charged attacks from interruptions.",
+    "tags": [
+      "Combat",
+      "Gameplay"
+    ]
+  },
+  "rules": {
+    "perfect_dodge": true,
+    "charge_armor": true
+  }
+}

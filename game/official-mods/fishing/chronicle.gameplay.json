@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "metadata": {
+    "id": "peaap.fishing",
+    "name": "Fishing Assistant",
+    "author": "Peaap",
+    "version": "1.0",
+    "description": "Let the rod handle bites and reeling, or switch on auto fishing for repeated casts. Speed settings apply during auto fishing.",
+    "tags": [
+      "Fishing",
+      "Gameplay"
+    ]
+  },
+  "rules": {
+    "auto_fishing": true,
+    "easy_fishing": false,
+    "fast_fishing": false,
+    "fish_wait_rate": 4,
+    "fish_fight_rate": 2,
+    "fish_result_rate": 2
+  }
+}

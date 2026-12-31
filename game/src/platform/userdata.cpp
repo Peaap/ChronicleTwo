@@ -1400,7 +1400,7 @@ int CGameDataUsed::IsBuildUp(int *count, int *item_nos, int *flags) {
         mine[8] = weapon->attribute[7];
 
         for (i = 0; i < 3; i++) {
-            target = GetWeaponInfoData(info->buildup_weapon[i]);
+            target = balance::AcquisitionAllowed(item_no, info->buildup_weapon[i]) ? GetWeaponInfoData(info->buildup_weapon[i]) : nullptr;
 
             if (target != nullptr) {
                 other[0] = target->status[WEAPON_STAT_ATTACK];
@@ -3999,7 +3999,7 @@ int CUserDataManager::GetNumSameItem(int item_no) {
 }
 
 int CUserDataManager::AddYarikomiMedal(int amount) {
-    if (amount > 0) party::Recover(this, 25 * std::min(amount, 4));
+    if (amount > 0) party::Recover(this, party::Recovery(GM_MEAL, std::min(amount, 4)));
     short *count = &yarikomi_medal;
     *count = *count + amount;
 

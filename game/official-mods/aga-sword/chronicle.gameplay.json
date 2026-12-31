@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "metadata": {
+    "id": "peaap.aga-sword",
+    "name": "Aga's Sword",
+    "author": "Peaap",
+    "version": "1.0",
+    "description": "Add an extra route from the 7 Branch Sword to three later upgrades.",
+    "tags": [
+      "Weapons",
+      "Gameplay"
+    ]
+  },
+  "rules": {
+    "aga_sword": true
+  },
+  "build-up": {
+    "target": 430,
+    "sources": [
+      75
+    ]
+  }
+}

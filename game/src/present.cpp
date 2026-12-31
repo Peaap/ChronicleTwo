@@ -385,17 +385,12 @@ void PollFpsToggle() {
     }
 }
 
-// Records the host overlay of a presented frame: the FPS counter when asked, then the menu pointer.
-gfx::DisplayListRef RecordHostOverlay(bool fps) {
+// Windows composites the native pointer. Only the FPS counter belongs in the host overlay.
+gfx::DisplayListRef RecordHostOverlay() {
     if (overlay.hidden) return nullptr;
     gfx::BeginRecording(gfx::RecordingKind::Overlay);
-    if (!gfx::Recording()) {
-        return nullptr;
-    }
-    if (fps) {
-        OverlayDrawBottomLeft(PresentFpsText());
-    }
-    MenuMouseDraw();
+    if (!gfx::Recording()) return nullptr;
+    OverlayDrawBottomLeft(PresentFpsText());
     return gfx::EndRecording();
 }
 
@@ -403,11 +398,10 @@ const gfx::DisplayList *DisplayOverlayList() {
     if (PresentMouseActive() && !ClockUnbounded()) {
         dc2::presentation::PollMouseInput();
     }
-    MouseSetPointerCursor(!overlay.hidden && MenuMousePointerVisible());
-    if (!overlay.on && !MenuMousePointerVisible()) {
+    if (!overlay.on) {
         return nullptr;
     }
-    overlay.list = RecordHostOverlay(overlay.on);
+    overlay.list = RecordHostOverlay();
     return overlay.list.get();
 }
 
@@ -510,12 +504,11 @@ void RepublishMouse() {
     CT_PROFILE_ZONE("Republish mouse");
     dc2::presentation::PollMouseInput();
     const bool pointer = MenuMousePointerVisible();
-    MouseSetPointerCursor(!overlay.hidden && pointer);
     gfx::DisplayListRef overlay_list;
-    if (overlay.on || pointer) {
+    if (overlay.on) {
         // Recording shares the renderer's state with the worker's display frames.
         gfx::RenderLease lease;
-        overlay_list = RecordHostOverlay(overlay.on);
+        overlay_list = RecordHostOverlay();
     }
     const bool fixed = MouseFixedActive(DisplaySeconds());
     float      yaw = 0.0f;
@@ -1205,9 +1198,8 @@ TickPublication PrepareTick(int start, int frames, bool canonical_endpoint_allow
     TickPublication tick;
     // The game thread records the host overlay and reads the mouse, as DisplayOverlayList does for a display.
     tick.pointer = MenuMousePointerVisible();
-    MouseSetPointerCursor(tick.pointer);
-    if (overlay.on || tick.pointer) {
-        tick.overlay = RecordHostOverlay(overlay.on);
+    if (overlay.on) {
+        tick.overlay = RecordHostOverlay();
     }
 
     const double seconds = ClockUnbounded() && settings.display_per_tick > 0 ? 0 : DisplaySeconds();
@@ -1379,8 +1371,8 @@ bool PresentScreenshotFps(std::vector<uint8_t> &rgba, uint32_t &width, uint32_t 
 
     // The overlay exists only in a presented image, and the canonical target never takes it, so the
     // composite is presented at alpha 1 and read back from the window-sized display image.
-    // Like a presented frame, it carries the menu pointer in place of the retail hand it stands for.
-    const gfx::DisplayListRef fps = RecordHostOverlay(true);
+    // Display captures also omit the controller hand during mouse input.
+    const gfx::DisplayListRef fps = RecordHostOverlay();
     if (!fps && !overlay.hidden) {
         return false;
     }

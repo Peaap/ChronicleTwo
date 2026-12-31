@@ -1,3 +1,4 @@
+#include "platform/gameplay_balance.hpp"
 #include "platform/gameplay_services.hpp"
 #include "platform/content_registry.hpp"
 #include "dungeon_lab.hpp"
@@ -494,6 +495,7 @@ void EquipLabFloor(CUserDataManager &user, int stage) {
 } // namespace
 
 bool dc2::sphida::CanRevisit() {
+    if (!balance::Get().spheda_revisit) return false;
     if (dungeon_lab::active || dc2::floor::BackFloor() || dc2::floor::InTrial() ||
         !DngSaveData || !DngSaveDataDungeon || !BattleAreaScene || BattleAreaScene->battle_clear ||
         !ActiveMonster || !TreasureBoxMan || GetSphidaPtr() ||

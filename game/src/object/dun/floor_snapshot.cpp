@@ -509,7 +509,7 @@ bool Eligible() {
     return generated && generated->stage >= 0 && generated->stage < dungeonCount &&
            generated->floor > 0 && !(AutoMapGen.gen_flag & AUTOMAP_GEN_FIXED_FLOOR) &&
            DngSaveDataDungeon && generated->stage == DngSaveDataDungeon->stage_id &&
-           generated->floor == DngSaveDataDungeon->floor_id[generated->stage] && balance::Get().preset == "Enhanced" &&
+           generated->floor == DngSaveDataDungeon->floor_id[generated->stage] && balance::Get().back_rooms &&
            BattleAreaScene && !BattleAreaScene->boss_map;
 }
 

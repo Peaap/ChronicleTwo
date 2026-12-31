@@ -1,6 +1,7 @@
 #include "common.h"
 #include "input/travel_heading.hpp"
 #include "platform/event_clock.hpp"
+#include "platform/gameplay_balance.hpp"
 
 #include <libvu0.h>
 
@@ -955,7 +956,7 @@ static void CharaControl(CScene *scene, CPadControl *pad) {
 #ifdef KZ_PORT_RASTER_ONLY
     // Keep precise walking near NPCs. Ramp up only the running part of the stick.
     const float runFraction = std::clamp((strength - runThreshold) / (1.0f - runThreshold), 0.0f, 1.0f);
-    runScale += 0.45f * runFraction;
+    runScale += balance::Get().town_run_percent / 100.0f * runFraction;
 #endif
     const float travel = 5.0f * frame_rate * runScale;
     speed_x *= travel;

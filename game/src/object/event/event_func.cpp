@@ -4560,7 +4560,7 @@ static int _SET_TB_STATUS(dc2::script::RunArguments stack) {
     const int state = dc2::script::RunInteger(stack);
     if (box.state == TREASURE_BOX_STATE_UNOPENED && state > TREASURE_BOX_STATE_UNOPENED &&
         !(box.flags & TREASURE_BOX_FLAG_MIMIC))
-        party::Recover(GetUserDataMan(), 3);
+        party::Recover(GetUserDataMan(), party::Recovery(GM_CLOCK));
     box.state = state;
     return true;
 }

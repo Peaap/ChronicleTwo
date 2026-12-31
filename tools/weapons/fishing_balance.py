@@ -17,7 +17,7 @@ def report():
     ids = dict(re.findall(r"(FISH_ITEM_\w+)\s*=\s*(\d+)", (game / "include/fishing.hpp").read_text(encoding="utf-8")))
     messages = json.loads((game / "gameplay/menu/cfg7/comdatmes1.cfg.json").read_bytes())
     names = {m["item_no"]: m["name"] for m in messages["messages"]}
-    rules = json.loads((game / "src/platform/balance-presets.json").read_bytes())["presets"]["Enhanced"]
+    rules = json.loads((game / "official-mods/enhanced/chronicle.gameplay.json").read_bytes())["rules"]
     rows = []
     for key, fields in re.findall(r'"f\d+",\s*(FISH_ITEM_\w+),\s*([\d.f,\s]+)\{', source):
         if key == "FISH_ITEM_NONE":

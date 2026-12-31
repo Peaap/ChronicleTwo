@@ -2,6 +2,7 @@
 
 #include "platform/datapacks.hpp"
 #include <atomic>
+#include "platform/georamod_rules.hpp"
 #include <map>
 
 namespace datapacks::manager {
@@ -47,7 +48,15 @@ struct Review {
 };
 
 // Reading never rewrites a profile. Preserve missing configured packs for repair.
+std::string PartyProvider(const std::filesystem::path &directory);
 Order ReadOrder(const std::filesystem::path &directory);
+struct Listing {
+    balance::Package package;
+    std::string issue;
+    size_t files = 0, textures = 0;
+    uint64_t bytes = 0;
+};
+std::vector<Listing> Browse(const Draft &draft, const std::atomic_bool &cancel);
 Draft Discover(const std::filesystem::path &directory);
 bool SafeMode();
 void ImportLegacy(const std::filesystem::path &directory, const std::atomic_bool &cancel);

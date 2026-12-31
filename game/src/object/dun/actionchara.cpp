@@ -1,3 +1,4 @@
+#include "platform/gameplay_balance.hpp"
 #include "platform/event_clock.hpp"
 #include "platform/input_startup.hpp"
 #include "platform/gameplay_events.hpp"
@@ -2802,7 +2803,7 @@ int CActionChara::CheckDamage() {
     if (muteki_time > 0) {
         if (human && (prog == dc2::combat::Backflip || prog == dc2::combat::PerfectBackflip ||
                       prog == dc2::combat::ChargeRelease)) {
-            const bool perfect = dc2::combat::PerfectWindow(prog, muteki_time);
+            const bool perfect = balance::Get().perfect_dodge && dc2::combat::PerfectWindow(prog, muteki_time);
             if (dc2::combat::TrackProtectedContacts(ColPrimMan, perfect) && perfect) {
                 prog = dc2::combat::PerfectBackflip;
                 pallet[0].SetAnim(96, 200, 255, 1, 8, 0);
@@ -2956,7 +2957,7 @@ int CActionChara::CheckDamage() {
 
         // Charge armor absorbs the reaction only. HP, status effects, death
         // and forced holds are resolved normally.
-        const bool armored = human && prog == dc2::combat::ChargeRelease &&
+        const bool armored = balance::Get().charge_armor && human && prog == dc2::combat::ChargeRelease &&
                              !guarded && !immobilized && reaction != ACTION_REACTION_DEAD;
         if (!armored) {
             sceVu0CopyVector(blow_vec, hit->hit_vec);
