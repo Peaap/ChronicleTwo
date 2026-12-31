@@ -440,7 +440,11 @@ void DispatchQueued() {
 
         if (split && message.bytes[0] == 0xFD) {
             const bool on_speaker = KeysOnSpeaker(routes, message.port, message.bytes[4] & 0x7F, program[message.port]);
-            (on_speaker ? speaker : mixer).HsMessage(message.port, message.bytes);
+            // The system bank includes every menu. A connected DualSense
+            // endpoint can be muted independently of the default Windows device.
+            if (MainEffectOutput(on_speaker, message.port == DriverPort(SND_PORT_SYSTEM)))
+                mixer.HsMessage(message.port, message.bytes);
+            if (on_speaker) speaker.HsMessage(message.port, message.bytes);
             continue;
         }
 

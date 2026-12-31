@@ -16,6 +16,11 @@
 #include <vector>
 
 #include "audio/sound_runtime.hpp"
+#include "audio/mixer.hpp"
+#include "platform/clock.hpp"
+#include "platform/frame_timing.hpp"
+#include "mglib.hpp"
+#include <cstdlib>
 #include "audio_assets.hpp"
 #include "mg_memory.hpp"
 #include "platform/arena.hpp"
@@ -26,6 +31,8 @@
 #include "sound.hpp"
 #include "tests/audio_bank_fixture.hpp"
 #include "video/player.hpp"
+
+void WaitVSync(int start, int frames);
 
 namespace {
 namespace fs = std::filesystem;
@@ -308,6 +315,40 @@ TEST_F(AudioAssetsTest, DirectBundleLoadsExplicitDependenciesAndInvalidOverlayFa
     EXPECT_EQ(sndGetSeDefVol(id, 0), 91);
     sndInitPort(SND_PORT_SYSTEM);
     CSnd.Exit();
+}
+
+TEST_F(AudioAssetsTest, SystemMenuCuesReachMainMixer) {
+    const char *data = std::getenv("DC2_TEST_ASSET_ROOT");
+    if (!data) GTEST_SKIP() << "Requires the installed system bank";
+    datapacks::Load(data);
+    // The driver flushes at most once per VSync, even in offscreen tests.
+    ClockSetUnbounded(true);
+    ClockReset();
+    ClockSetTickCallback(dc2::timing::OnVerticalBlank);
+    for (const auto cue : {SYSTEM_SE_CURSOR, SYSTEM_SE_DECIDE, SYSTEM_SE_CANCEL}) {
+        SCOPED_TRACE(int(cue));
+        std::vector<u_long128> storage(1600);
+        mgCMemory memory;
+        memory.stSetBuffer(storage.data(), 1600);
+        sndInitMngr();
+        struct Cleanup {
+            ~Cleanup() { sndInitPort(SND_PORT_SYSTEM); CSnd.Exit(); }
+        } cleanup;
+        const auto id = SoundLoadBundlePath(SND_PORT_SYSTEM, "snd2/sy_000.sound.json", &memory);
+        ASSERT_NE(id, static_cast<unsigned>(-1));
+        ASSERT_GT(sndGetSeDefVol(id, cue), 0);
+        sndSePlay(id, cue, 0);
+        // Confirm and cancel start with controller events. Their first notes
+        // arrive at tick 120 (four 60 Hz steps at 1800 ticks per second).
+        double rms = 0;
+        for (int frame = 0; frame < 15; ++frame) {
+            WaitVSync(mgGetVSyncCount(), 1);
+            sndStep(1.f);
+            rms = std::max(rms, dc::test::Rms(dc::test::RenderFrames(audio::DefaultMixer(), 800)));
+        }
+        std::fprintf(stderr, "menu cue %d main RMS %.6f\n", int(cue), rms);
+        EXPECT_GT(rms, 0.00001);
+    }
 }
 
 TEST_F(AudioAssetsTest, CharacterCuesSurviveEquipmentArenaReset) {

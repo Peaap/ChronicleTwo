@@ -18,6 +18,13 @@ void ControllerSpeakerRelease(audio::StreamChannel *channel);
 
 // Opens the controller speaker if it is not open yet. False when there is none.
 bool ControllerSpeakerOpen();
+// Stop the SDL callback before the mixers, settings or audio subsystem retire.
+void ControllerSpeakerShutdown();
+
+// System cues must stay audible even with a silent controller endpoint.
+constexpr bool MainEffectOutput(bool on_speaker, bool system_port) {
+    return system_port || !on_speaker;
+}
 
 // Whether the open controller device also carries the DualSense's actuators (dualsense_haptics.hpp).
 bool ControllerHapticsChannels();

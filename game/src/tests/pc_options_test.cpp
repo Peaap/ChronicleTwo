@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "menu_mouse.hpp"
 #include "options/rows.hpp"
 #include "options/screen.hpp"
 #include "platform/input.hpp"
@@ -393,6 +394,22 @@ TEST(PcOptions, PointerFindsHudControlsAcrossAspectRatiosAndRasterSizes) {
             EXPECT_NEAR(hit.y, 26, 0.001f);
         }
     }
+}
+
+TEST(PcOptions, CursorSoundOnlyOnChangedRow) {
+    options::State state;
+    state.open = true;
+    const int initial = MenuCursorSounds();
+    options::MoveRow(state, -1);
+    EXPECT_EQ(MenuCursorSounds(), initial);
+    options::MoveRow(state, 1);
+    EXPECT_EQ(MenuCursorSounds(), initial + 1);
+    const options::Point point{.x = 200, .y = options::kRowY + 3 * options::kRowStep + 4};
+    options::NavigatePointer(state, point, true, 0);
+    options::NavigatePointer(state, point, true, 0);
+    EXPECT_EQ(MenuCursorSounds(), initial + 2);
+    options::NavigatePointer(state, point, false, -1);
+    EXPECT_EQ(MenuCursorSounds(), initial + 3);
 }
 
 TEST(PcOptions, StationaryPointerDoesNotUndoWheelOrPadNavigation) {

@@ -141,7 +141,10 @@ bool EnsureOpen() {
         SDL_QuitSubSystem(SDL_INIT_AUDIO);
         return false;
     }
-    SDL_ResumeAudioStreamDevice(g_stream);
+    if (!SDL_ResumeAudioStreamDevice(g_stream)) {
+        ControllerSpeakerShutdown();
+        return false;
+    }
     return true;
 }
 
@@ -149,6 +152,17 @@ bool EnsureOpen() {
 
 bool ControllerSpeakerOpen() {
     return EnsureOpen();
+}
+
+void ControllerSpeakerShutdown() {
+    if (!g_stream) return;
+    // Destroy waits for Feed. Holding its mutex here would deadlock.
+    SDL_DestroyAudioStream(g_stream);
+    g_stream = nullptr;
+    g_channels.clear();
+    g_tried = false;
+    g_channels_out = 2;
+    SDL_QuitSubSystem(SDL_INIT_AUDIO);
 }
 
 bool ControllerHapticsChannels() {

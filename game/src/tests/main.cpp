@@ -1,3 +1,4 @@
+#include "controller_speaker.hpp"
 #include <gtest/gtest.h>
 
 #include "identity.hpp"
@@ -47,5 +48,7 @@ int main(int argc, char **argv) {
     GTEST_FLAG_SET(death_test_style, "threadsafe");
     // Lines logged by one test reach stderr before the next test starts capturing it.
     testing::UnitTest::GetInstance()->listeners().Append(new LogFlushListener);
-    return RUN_ALL_TESTS();
+    const int result = RUN_ALL_TESTS();
+    ControllerSpeakerShutdown();
+    return result;
 }

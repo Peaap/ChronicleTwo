@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "audio/mixer.hpp"
+#include "controller_speaker.hpp"
 #include "audio/pcm.hpp"
 #include "audio/sound_runtime.hpp"
 #include "audio/soundtrack.hpp"
@@ -26,6 +27,13 @@
 namespace {
 namespace fs = std::filesystem;
 namespace fx = dc::test;
+
+TEST(MenuAudio, SystemBankKeepsMainOutputWithController) {
+    EXPECT_TRUE(MainEffectOutput(true, true));
+    EXPECT_TRUE(MainEffectOutput(false, true));
+    EXPECT_TRUE(MainEffectOutput(false, false));
+    EXPECT_FALSE(MainEffectOutput(true, false));
+}
 
 class PcOptionsAudio : public testing::Test {
 protected:

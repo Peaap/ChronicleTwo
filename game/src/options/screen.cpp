@@ -143,7 +143,8 @@ void Open() {
     ListResolutions();
     g_wait_source.clear();
     g_drain = true;
-    MenuSePlay(SYSTEM_SE_DECIDE);
+    // Home already confirms the selection before opening this page.
+    if (!g_from_home) MenuSePlay(SYSTEM_SE_DECIDE);
 }
 
 void Activate(const Hit &hit) {
@@ -383,7 +384,8 @@ bool Run() {
     }
     const auto point = PointerPosition();
     const Hit  hit = HitTest(g_screen, point.x, point.y);
-    NavigatePointer(g_screen, point, mouse.dx != 0 || mouse.dy != 0, mouse.wheel);
+    if (!(pressed_mouse & kMouseLeft))
+        NavigatePointer(g_screen, point, mouse.dx != 0 || mouse.dy != 0, mouse.wheel);
     if (pressed_mouse & kMouseLeft) {
         Activate(hit);
         if (g_screen.open) {
@@ -514,7 +516,9 @@ bool SelectPage(State &state, int page) {
 void MoveRow(State &state, int direction) {
     const int count = static_cast<int>(Pages()[state.page].rows.size());
     int      &row = state.row[state.page];
-    row = std::clamp(row + direction, 0, count - 1);
+    const int next = std::clamp(row + direction, 0, count - 1);
+    if (next != row) MenuSePlay(SYSTEM_SE_CURSOR);
+    row = next;
     int &first = state.first[state.page];
     first = std::clamp(first, std::max(0, row - state.visible_rows + 1), std::min(row, std::max(0, count - state.visible_rows)));
 }
@@ -524,11 +528,11 @@ void NavigatePointer(State &state, Point point, bool moved, float wheel) {
         return;
     }
     const auto hit = HitTest(state, point.x, point.y);
-    if (moved && hit.kind == HitKind::Row) {
-        state.row[state.page] = hit.index;
-    }
     if (wheel != 0) {
         MoveRow(state, wheel > 0 ? -1 : 1);
+    } else if (moved && hit.kind == HitKind::Row && state.row[state.page] != hit.index) {
+        state.row[state.page] = hit.index;
+        MenuSePlay(SYSTEM_SE_CURSOR);
     }
 }
 
