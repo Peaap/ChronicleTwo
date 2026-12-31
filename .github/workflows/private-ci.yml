@@ -5,6 +5,10 @@ name: Private CI
 on:
   push:
     branches: [windows-native]
+    paths-ignore:
+      - 'README.md'
+      - 'CHANGELOG.md'
+      - '.github/ISSUE_TEMPLATE/*.md'
   workflow_dispatch:
 permissions:
   contents: read
