@@ -268,6 +268,41 @@ CMapPiece *CMapParts::SearchPieceColType(int col_type) {
     return nullptr;
 }
 
+namespace {
+// train.tilt_cars moves six visual decks independently of the wagon collision mesh.
+bool IsBoardingRamp(const CMapPiece &piece) {
+    return piece.type == MDS_TYPE_MODEL && piece.name && std::strncmp(piece.name, "train07-m", 9) == 0 &&
+           piece.name[9] >= '0' && piece.name[9] <= '5' && piece.name[10] == 0;
+}
+
+int BoardingRampSurface(CMapPiece &piece, CCPoly *out, mgVu0FBOX &query, int capacity) {
+    if (capacity < 2 || !piece.GetShow() || piece.rotation[2] == 0.f) return 0;
+
+    // Walkable strip between the rails, in train07-m's root coordinates.
+    // The live frame includes both the hinge rotation and the station transform.
+    sceVu0FVECTOR local[] = {{-61.8f, 0.f, -23.4f, 1.f}, {-61.8f, 0.f, 23.4f, 1.f},
+                             {0.f, 2.2f, 23.4f, 1.f}, {0.f, 2.2f, -23.4f, 1.f}};
+    sceVu0FVECTOR world[4];
+    sceVu0FMATRIX transform;
+    mgVu0FBOX deck{};
+    piece.UpDatePosition();
+    piece.frame->GetLWMatrix(transform);
+    mgApplyMatrixN_MaxMin(world, transform, local, 4, deck.max, deck.min);
+    if (!mgClipBox(deck.max, deck.min, query.max, query.min)) return 0;
+
+    for (int i = 0; i < 2; ++i) {
+        auto &face = out[i];
+        face = {};
+        sceVu0CopyVector(face.vertex[0], world[0]);
+        sceVu0CopyVector(face.vertex[1], world[i + 1]);
+        sceVu0CopyVector(face.vertex[2], world[i + 2]);
+        mgPlaneNormal(face.normal, face.vertex[0], face.vertex[1], face.vertex[2]);
+        sceVu0Normalize(face.normal, face.normal);
+    }
+    return 2;
+}
+} // namespace
+
 int CMapParts::GetPoly(int kind, CCPoly *poly, mgVu0FBOX &box, int max) {
     CList<CMapPiece> *node = {};
     int               total = {};
@@ -293,7 +328,9 @@ int CMapParts::GetPoly(int kind, CCPoly *poly, mgVu0FBOX &box, int max) {
                 if (piece_frame != nullptr) {
                     if (piece_frame->parent == nullptr) {
                         piece_frame->SetReference(&frame);
-                        found = piece->GetPoly(kind, poly, box, max);
+                        found = kind == MDS_TYPE_COLLISION && IsBoardingRamp(*piece)
+                                    ? BoardingRampSurface(*piece, poly, box, max)
+                                    : piece->GetPoly(kind, poly, box, max);
                         poly += found;
                         max -= found;
                         total += found;
@@ -595,9 +632,11 @@ int CMapParts::CreateBoundBox() {
     first = 1;
     col_found = 0;
     col_first = first;
+    bool has_ramps = false;
 
     for (node = piece_list; node != nullptr; node = node->next) {
         piece = node->pGetData();
+        if (piece && IsBoardingRamp(*piece)) has_ramps = true;
 
         if (piece == nullptr || piece->frame == nullptr || !piece->GetBoundBox(&box)) {
             continue;
@@ -628,6 +667,13 @@ int CMapParts::CreateBoundBox() {
     sceVu0ScaleVector(bound_sphere, bound_sphere, 0.5f);
     bound_sphere[3] = 0.5f * mgDistVector(bound_box.min, bound_box.max);
 
+    // Bounds are cached before the station extends the ramps. Include both toes
+    // so the first footstep reaches the narrow phase even at the side of a car.
+    if (has_ramps && col_found) {
+        col_bound_box.min[0] = std::min(col_bound_box.min[0], -128.f);
+        col_bound_box.max[0] = std::max(col_bound_box.max[0], 128.f);
+        col_bound_box.min[1] = std::min(col_bound_box.min[1], -6.f);
+    }
     sceVu0AddVector(col_bound_sphere, col_bound_box.min, col_bound_box.max);
     sceVu0ScaleVector(col_bound_sphere, col_bound_sphere, 0.5f);
     col_bound_sphere[3] = 0.5f * mgDistVector(col_bound_box.min, col_bound_box.max);

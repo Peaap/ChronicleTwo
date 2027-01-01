@@ -5,6 +5,7 @@
 
 #include "collision.hpp"
 #include "gameutil.hpp"
+#include "mapparts.hpp"
 #include "dynamicanime.hpp"
 #include "physics_query.hpp"
 #include "pot.hpp"
@@ -81,6 +82,77 @@ float WalkChannelRamp(bool step, bool landing, bool tallWall, bool ceiling) {
 TEST(VerticalCollision, GroundedPlayerCrossesChannelRampLip) {
     EXPECT_NEAR(WalkChannelRamp(false, true, false, false), 468, 0.1);
     EXPECT_GT(WalkChannelRamp(true, true, false, false), 490);
+}
+
+TEST(VerticalCollision, DeployedTrainRampsSupportWalkingOnBothSides) {
+    CMapParts train;
+    mgCFrame frame;
+    frame.Initialize();
+    CList<CMapPiece> node;
+    train.piece_list = &node;
+    auto &ramp = node.data;
+    ramp.frame = &frame;
+    char name[] = "train07-m0";
+    ramp.SetName(name);
+    mgVu0FBOX box{};
+    for (int axis = 0; axis < 3; ++axis) {
+        box.min[axis] = -200;
+        box.max[axis] = 200;
+    }
+    for (int side : {-1, 1}) {
+        name[9] = side < 0 ? '0' : '3';
+        ramp.SetPosition(side * 74.f, 28.f, 0.f);
+        ramp.SetRotation(0.f, side < 0 ? 0.f : 3.1415927f, -side * .56f);
+        std::vector<CCPoly> mesh(2);
+        ASSERT_EQ(train.GetColPoly(mesh.data(), box, 1), 0);
+        ASSERT_EQ(train.GetColPoly(mesh.data(), box, 2), 2);
+        EXPECT_NEAR(mesh[0].vertex[0][0], side * 126.36f, .1f);
+        EXPECT_NEAR(mesh[0].vertex[0][1], -4.83f, .1f);
+        ASSERT_GT(mesh[0].normal[1], .8f);
+        StairQuad(mesh, -180, -6, 180, -6);
+        MoveCheckInfo info{};
+        info.radius = 13;
+        float pos[4] = {side * 140.f, -6, 3, 1};
+        for (int direction : {-1, 1}) {
+            for (int i = 0; i < 25; ++i) {
+                float velocity[4] = {direction * side * 2.f, 0, 0, 0};
+                float out[4]{};
+                MoveCheck(pos, velocity, out, &info, mesh.data(), int(mesh.size()), 1, true);
+                ASSERT_LT(std::abs(pos[1] - out[1]), 3.f);
+                std::copy_n(out, 3, pos);
+            }
+            EXPECT_NEAR(pos[0], side * (direction < 0 ? 90.f : 140.f), .3f);
+            // The four-unit foot probe stands on the uphill edge of the footprint.
+            EXPECT_NEAR(pos[1], direction < 0 ? 22.f : -6.f, .5f);
+        }
+    }
+    ramp.Show(0);
+    CCPoly surface[2]{};
+    EXPECT_EQ(train.GetColPoly(surface, box, 2), 0);
+    ramp.Show(1);
+    ramp.SetRotation(0.f, 0.f, 0.f);
+    EXPECT_EQ(train.GetColPoly(surface, box, 2), 0);
+
+    // Heim Rada's rotated train must carry the ramp with it, with no leftover
+    // collision at the local origin or on the camera layer.
+    constexpr float yaw = 2.42601f;
+    train.SetPosition(2837.4f, 6.f, 1289.1f);
+    train.SetRotation(0.f, yaw, 0.f);
+    ramp.SetPosition(74.f, 28.f, -547.548f);
+    ramp.SetRotation(0.f, 3.1415927f, -.56f);
+    EXPECT_EQ(train.GetColPoly(surface, box, 2), 0);
+    const float x = 2837.4f + 100.f * std::cos(yaw) - 547.548f * std::sin(yaw);
+    const float z = 1289.1f - 100.f * std::sin(yaw) - 547.548f * std::cos(yaw);
+    box.min[0] = x - 40;
+    box.max[0] = x + 40;
+    box.min[2] = z - 40;
+    box.max[2] = z + 40;
+    EXPECT_EQ(train.GetCameraPoly(surface, box, 2), 0);
+    ASSERT_EQ(train.GetColPoly(surface, box, 2), 2);
+    float probe[] = {x, 40, z, 1};
+    float hit[4]{};
+    ASSERT_GE(CheckHitVertical(surface, 2, probe, -50, hit, 0), 0);
+    EXPECT_NEAR(hit[1], 19.f, .5f);
 }
 
 TEST(VerticalCollision, StepRequiresClearSupportedLanding) {
