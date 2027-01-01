@@ -1,4 +1,5 @@
 #include "platform/native_plugins.hpp"
+#include "crash/mod_snapshot.hpp"
 #include "platform/gameplay_services.hpp"
 #include "platform/item_definitions.hpp"
 #include "platform/pack_manager.hpp"
@@ -347,6 +348,7 @@ void Load(const fs::path &dir, const json &spec, std::set<std::string> &seen) {
     std::vector<unsigned char> bytes;
     if (Digest(locked.value, row.wasm ? &bytes : nullptr) != pin)
         throw std::runtime_error(row.wasm ? "Wasm changed. Check SHA-256" : "DLL changed. Check SHA-256");
+    crash_detail::starting_plugin.Set(id);
     ReadSettings(row, spec);
     auto entry = std::make_unique<Entry>(s.audio_budget);
     entry->row = s.rows.size()-1;
@@ -783,6 +785,7 @@ void Start(const fs::path &root) {
             config->at("schema_version") != 1 || !config->contains("plugins") ||
             !config->at("plugins").is_array() || config->at("plugins").size() > max_plugins)
             throw std::runtime_error("Invalid plugin configuration");
+        std::string active;
         s.entries.reserve(max_plugins);
         std::set<std::string> seen;
         for (const auto &spec : config->at("plugins")) {
@@ -791,6 +794,15 @@ void Start(const fs::path &root) {
             catch (const json::exception &) { row.detail = "Invalid plugin configuration"; }
             catch (const std::runtime_error &e) { row.detail = e.what(); }
             catch (...) { row.detail = "Startup failed"; }
+            crash_detail::starting_plugin.Set({});
+            if (row.loaded) {
+                if (!active.empty()) active += ", ";
+                active += row.id + (row.wasm ? " (Wasm)" : " (DLL)");
+                crash_detail::active_plugins.Set(active);
+            } else {
+                // An unsuccessful init must not expose editable settings.
+                row.settings.clear();
+            }
             Log((row.id + "   " + row.detail).c_str());
         }
         // Fixed shares keep replay deterministic. One slow module cannot
@@ -798,6 +810,7 @@ void Start(const fs::path &root) {
         const auto guests = std::ranges::count_if(s.entries, [](const auto &e) { return bool(e->guest); });
         if (guests) s.guest_share = 512000u / unsigned(guests);
     } catch (...) {
+        Shutdown();
         s.rows.push_back({"Configuration error", "Check native-plugins.json"});
         Log("Check native-plugins.json");
     }
@@ -947,5 +960,8 @@ void Shutdown() noexcept {
     s.rows.clear();
     s.saved.reset();
     s.preferences.clear();
+    s.state_path.clear();
+    crash_detail::starting_plugin.Set({});
+    crash_detail::active_plugins.Set({});
 }
 } // namespace dc2::plugins

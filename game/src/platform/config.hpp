@@ -64,7 +64,7 @@ struct Config : HostSettings {
     // game.floor_info_monsters: Triangle on a dungeon floor's information lists its monsters and their drops.
     bool floor_info_monsters = false;
     MonsterDensity monster_density = MonsterDensity::Normal; /**< Opening roster size on normal dungeon floors. */
-    bool         transformation_stats = false; /**< Applies faster badge attack growth and Monica's defence when higher. */
+    bool         transformation_stats = false; /**< Raises badge base attack to at least 33, grows it faster and applies Monica's defence when higher. */
     bool         transformation_exp = false;   /**< Doubles absorption earned by the active transformation badge. */
     bool         shared_badge_exp = false;     /**< Shares a quarter of Monica's absorption with other unlocked badges. */
     ConfigAspect aspect = ConfigAspect::Auto;

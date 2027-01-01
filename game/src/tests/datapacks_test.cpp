@@ -19,6 +19,7 @@
 
 #include "button_glyphs.hpp"
 #include "platform/datapacks.hpp"
+#include "crash/mod_snapshot.hpp"
 #include "platform/pack_manager.hpp"
 #include "platform/profile_document.hpp"
 #include "platform/gameplay_definitions.hpp"
@@ -441,9 +442,15 @@ TEST_F(DatapacksTest, NativeModulesKeepIndependentCountersAndMissingSaveData) {
     manifest("future", R"({"api":1,"id":"later","version":1,"requires":{"tracker":2},"capability":"event_counter","event":"floor_clear","counter":"x"})");
     Config(R"({"schema_version":1,"load_order":["b","bad","a","future"]})");
     ASSERT_EQ(modules.size(), 1u);
+    std::string diagnostic;
+    auto read = [&](std::string_view value) { diagnostic = value; };
+    crash_detail::active_packs.Read(read);
+    EXPECT_EQ(diagnostic, "tracker@1");
     EXPECT_FALSE(Counter("hunts"));
     Config(R"({"schema_version":1,"load_order":["a","b","bad","future","a"]})");
     ASSERT_EQ(modules.size(), 2u);
+    crash_detail::active_packs.Read(read);
+    EXPECT_EQ(diagnostic, "tracker@1, hunts@1");
     auto observe = [](const dc2::events::Event &e) noexcept { Observe(e); };
     dc2::events::Subscription listener(observe);
     dc2::events::Publish({.kind = Kind::FloorClear});

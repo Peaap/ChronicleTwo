@@ -23,6 +23,7 @@
 
 #include "crash/crash_capture.hpp"
 #include "crash/crash_detail.hpp"
+#include "crash/mod_snapshot.hpp"
 #include "log/log.hpp"
 
 
@@ -363,6 +364,14 @@ void WriteContext() {
         const std::size_t length = crash_detail::ContextRead(key, value);
         out.Put(crash_detail::CrashKeyName(key)).Put(": ").Put(length > 0 ? std::string_view(value, length) : "-").Put('\n');
     }
+    const auto list = [&](std::string_view label, const crash_detail::ModSnapshot &snapshot) {
+        out.Put(label);
+        snapshot.Read([&](std::string_view text) noexcept { out.Put(text); });
+        out.Put('\n');
+    };
+    list("packs (load order): ", crash_detail::active_packs);
+    list("plugins (load order): ", crash_detail::active_plugins);
+    list("starting plugin: ", crash_detail::starting_plugin);
     Emit(out);
 }
 

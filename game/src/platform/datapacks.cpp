@@ -43,6 +43,7 @@
 
 #include "log/log.hpp"
 #include "platform/archive_mount.hpp"
+#include "crash/mod_snapshot.hpp"
 #include "platform/paths.hpp"
 
 #include "platform/world_packs.hpp"
@@ -66,9 +67,14 @@ Module Parse(const Json &j, const std::vector<Module> &loaded) {
         const auto &deps = j.at("requires");
         if (!deps.is_object()) throw std::runtime_error("requires must map module IDs to minimum versions");
         for (const auto &[name, minimum] : deps.items()) {
-            if (!minimum.is_number_integer() || minimum <= 0 || minimum > 2147483647 ||
-                !std::ranges::any_of(loaded, [&](const Module &m) { return m.id == name && m.version >= minimum.get<int>(); }))
-                throw std::runtime_error("missing, outdated or out-of-order dependency " + name);
+            if (!ValidName(name) || !minimum.is_number_integer() || minimum <= 0 || minimum > 2147483647)
+                throw std::runtime_error("invalid dependency " + name);
+            const auto provider = std::ranges::find(loaded, name, &Module::id);
+            const auto required = minimum.get<int>();
+            if (provider == loaded.end())
+                throw std::runtime_error(std::format("dependency {} v{}+ must be enabled and loaded before {}", name, required, id));
+            if (provider->version < required)
+                throw std::runtime_error(std::format("dependency {} requires v{}+, found v{}", name, required, provider->version));
         }
     }
     const auto name = j.at("counter").get<std::string>();
@@ -191,8 +197,9 @@ enemy::Behavior ParseBehavior(const Json &spec) {
 
 // Stage each pack as a transaction. Parents may be forward references or
 // earlier accepted definitions. Never let an invalid pack reserve a name.
-Definitions ParseGameplay(const Json &root, const Definitions &previous, const std::string &source) {
+Definitions ParseGameplay(const Json &root, const Definitions &previous, const std::string &source, std::string &identity) {
     auto package = balance::ParsePackage(root,source,previous.rules);
+    if (!package.id.empty()) identity = package.id + "@" + package.version;
     Definitions result;
     if (root.contains("world")) result.world = packs::Parse(root.at("world"),package.id,previous.world);
     if (root.contains("items")) {
@@ -900,7 +907,8 @@ std::vector<uint8_t> Downsample(const std::vector<uint8_t> &pixels, uint32_t wid
 
 } // namespace
 
-void Clear() {
+static void ClearOverrides() {
+    crash_detail::active_packs.Set({});
     balance::PublishRules({}, manager::SafeMode());
     dc2::content::active = {};
     dc2::packs::Restore("{}");
@@ -911,6 +919,10 @@ void Clear() {
     packs.clear();
     overrides.clear();
     game_audio::MountMusic({});
+}
+
+void Clear() {
+    ClearOverrides();
     base.reset();
     retail_root.clear();
     vfs::SetBase(nullptr);
@@ -937,6 +949,7 @@ void Load(const std::filesystem::path &native_root) {
 
 namespace {
 struct Prepared {
+    std::string load_order;
     dc2::assets::Catalog catalog;
     dc2::content::Definitions definitions;
     std::vector<Pack> configured;
@@ -947,6 +960,8 @@ struct Prepared {
 Prepared Prepare(const std::filesystem::path &directory, const manager::Order &priority,
                  manager::Review *review) {
     Prepared result;
+    result.configured.reserve(priority.size());
+    result.accepted.reserve(priority.size());
     struct Need { std::string pack, id, provider; int version; bool earlier; };
     std::vector<Need> needs;
     for (const auto &folder : std::views::reverse(priority)) {
@@ -956,12 +971,14 @@ Prepared Prepare(const std::filesystem::path &directory, const manager::Order &p
             auto pack = OpenPack(directory, PathsFromUtf8(folder));
             if (!pack) throw std::runtime_error("missing pack");
             auto entries = dc2::assets::Parse(pack->mount, result.catalog, review, folder, pack->model_textures);
+            std::string identity = folder;
+            std::optional<dc2::mods::Module> module;
             dc2::content::Definitions additions;
             if (auto file = vfs::Find(pack->mount, "chronicle.gameplay.json")) {
                 std::vector<uint8_t> bytes;
                 if (!ReadFileBytes(file, bytes, 1024 * 1024))
                     throw std::runtime_error("unreadable or oversized gameplay definitions");
-                additions = dc2::content::ParseGameplay(nlohmann::json::parse(bytes), result.definitions, folder);
+                additions = dc2::content::ParseGameplay(nlohmann::json::parse(bytes), result.definitions, folder, identity);
                 for (const auto &[id,npc] : additions.world.npcs) {
                     if (npc.asset.empty()) continue;
                     auto valid = [&](const auto &catalog) {
@@ -994,7 +1011,10 @@ Prepared Prepare(const std::filesystem::path &directory, const manager::Order &p
                             std::ranges::find(result.accepted, provider, &dc2::mods::Module::id) != result.accepted.end()});
                     }
                 }
-                result.accepted.push_back(dc2::mods::Parse(doc, result.accepted));
+                module = dc2::mods::Parse(doc, result.accepted);
+                const auto label = std::format("{}@{}", module->id, module->version);
+                if (identity == folder) identity = label;
+                else if (identity != label) identity += " + " + label;
             }
             result.definitions.rules.merge(additions.rules);
             result.definitions.items.merge(additions.items);
@@ -1004,6 +1024,9 @@ Prepared Prepare(const std::filesystem::path &directory, const manager::Order &p
             result.definitions.placements.merge(additions.placements);
             result.catalog.merge(entries);
             result.configured.push_back(std::move(*pack));
+            if (module) result.accepted.push_back(std::move(*module));
+            if (!result.load_order.empty()) result.load_order += ", ";
+            result.load_order += identity;
         } catch (const std::exception &e) {
             if (review) {
                 std::string reason = e.what();
@@ -1377,7 +1400,11 @@ void Load(std::shared_ptr<const vfs::Mount> base_mount, const std::filesystem::p
         packs = std::move(prepared.configured);
         overrides = std::move(merged);
         game_audio::MountMusic(overrides);
+        crash_detail::active_packs.Set(prepared.load_order);
     } catch (const std::exception &exception) {
+        // Publication may have already changed balance, content or music.
+        // Retain the base mount and remove all partially published overrides.
+        ClearOverrides();
         Diagnostic(directory / "mods.json", std::string(exception.what()) + "; packs disabled");
     }
 }

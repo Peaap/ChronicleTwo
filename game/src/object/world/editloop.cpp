@@ -3224,7 +3224,9 @@ int EditDrawCore() {
         show_system = 0;
     }
 
-    if (show_system) {
+    // Keep the Carpenterion icon out of the field frame saved by the menu.
+    const bool menu_capture = (EditDrawFlag & 0x1) != 0;
+    if (show_system && !menu_capture) {
         sceVu0FVECTOR system_pos;
         chara = MainScene->GetCharacter(MainScene->player_chara);
 
@@ -3236,8 +3238,6 @@ int EditDrawCore() {
     }
 
     tex_manager->ReloadTexture(0x9A, (sceVif1Packet *) nullptr);
-    // The menu captures this last walk frame before switching loop modes.
-    const bool menu_capture = (EditDrawFlag & 0x1) != 0;
     if (!menu_capture && map_draw && LoopMode == EDIT_LOOP_WALK && ControlMode == EDIT_CONTROL_PLAYER &&
         !LockChara && !MainScene->event_run && IsWalkMode() && !NowTakePhoto() && !SubGameRunning()) {
         DrawMineCoordinatorName();

@@ -108,6 +108,21 @@ bool DrawAtlas(mgCDrawPrim &prim, mgRect<float> rect, mgRect<int> uv, BackdropPa
 }
 #endif
 
+/**
+ *
+ * Span the main frame's (bg16) artwork covers in one frame, beside which the Character page slides.
+ *
+ */
+struct MainFrameArt {
+    int   frame = -1;    /**< Frame count the span was drawn in, or -1. */
+    float left = 0.0f;   /**< Left edge of the artwork, in logical units. */
+    float right = 0.0f;  /**< Right edge of the artwork, in logical units. */
+    float top = 0.0f;    /**< Top edge of the artwork, in logical units. */
+    float bottom = 0.0f; /**< Bottom edge of the artwork, in logical units. */
+};
+
+MainFrameArt main_frame_art; /**< The main frame's artwork as last drawn. */
+
 void DrawBackdrop(mgCDrawPrim &prim, mgRect<float> rect, mgRect<int> uv, float artwork_width, BackdropPage page, bool mirror = false) {
     const gfx::UiAnchorScope backdrop({.layer = gfx::UiLayer::Backdrop});
 #ifdef KZ_PORT_RASTER_ONLY
@@ -147,6 +162,17 @@ void DrawBackdrop(mgCDrawPrim &prim, mgRect<float> rect, mgRect<int> uv, float a
     const float u_end = wide ? artwork_width : uv.right;
     const float span = rect.right * u_end / uv.right;
     append(left, left + span, 0, u_end);
+    const bool main_frame = page == BackdropPage::Main;
+    if (main_frame) {
+        main_frame_art = {mgPortFrameCount(), left, left + span, rect.top, rect.top + rect.bottom};
+    }
+    // A page that has slid away from a flank leaves it to the main frame's artwork when that artwork, drawn earlier
+    // in the frame, fills it: the page's reflection would cover it and cut it off at the retail frame's edge.
+    const auto yields_to_main_frame = [&](bool slid_away, float from, float to) {
+        return slid_away && !main_frame && main_frame_art.frame == mgPortFrameCount() && main_frame_art.left <= from &&
+               to <= main_frame_art.right && main_frame_art.top <= std::max(rect.top, extent.top) &&
+               std::min(rect.top + rect.bottom, extent.bottom) <= main_frame_art.bottom;
+    };
 
     if (wide && rect.right > 0 && rect.bottom > 0 && right > 0 && left < mgScreenWidth) {
         // Keep the reflection phase attached to the moving artwork. During a
@@ -158,7 +184,7 @@ void DrawBackdrop(mgCDrawPrim &prim, mgRect<float> rect, mgRect<int> uv, float a
         for (float edge = left; extent.left < edge; edge -= span, reflected = !reflected) {
             const float end = std::max(extent.left, edge - span);
             const float start = std::min(left_join, edge);
-            if (start <= end) {
+            if (start <= end || yields_to_main_frame(left > 2, end, start)) {
                 continue;
             }
             const float start_u = reflected ? 0 : u_end;
@@ -170,7 +196,7 @@ void DrawBackdrop(mgCDrawPrim &prim, mgRect<float> rect, mgRect<int> uv, float a
         for (float edge = left + span; extent.right > edge; edge += span, reflected = !reflected) {
             const float end = std::min(extent.right, edge + span);
             const float start = std::max(right_join, edge);
-            if (start >= end) {
+            if (start >= end || yields_to_main_frame(right < mgScreenWidth - 2, start, end)) {
                 continue;
             }
             const float start_u = reflected ? u_end : 0;
@@ -186,9 +212,10 @@ void DrawBackdrop(mgCDrawPrim &prim, mgRect<float> rect, mgRect<int> uv, float a
 void PrimQuad(mgCTexture *texture, float x, float y, mgRect<int> uv,
               int alpha, int red, int green, int blue) {
     // The title and language menus use their own atlas rather than MenuCursorDraw.
-    const bool         cursor = GetNowLoopNo() == LOOP_TITLE && uv.right == 40 && uv.bottom == 24 &&
-                                ((uv.left == 0 && uv.top == 40 && texture == mgTexManager.GetTexture(const_cast<char *>("moji"), -1)) ||
-                                 (uv.left == 216 && uv.top == 360));
+    const bool         cursor = uv.right == 40 && uv.bottom == 24 &&
+                                ((uv.left == 0 && uv.top == 40 && GetNowLoopNo() == LOOP_TITLE &&
+                                  texture == mgTexManager.GetTexture("moji", -1)) ||
+                                 (uv.left == 216 && uv.top == 360 && texture == mgTexManager.GetTexture("lang_select", -1)));
     gfx::Interp2DScope tag(cursor ? gfx::Interp2D{.key = MenuMouseNextHandKey(), .generation = static_cast<uint64_t>(mgPortFrameCount())} : gfx::CurrentInterp2D());
     if (cursor) {
         MenuMouseNoteHand(mgPortBinding(texture),

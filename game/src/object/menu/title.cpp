@@ -5,6 +5,7 @@
 #include "common.h"
 #include "mw_runtime.h"
 
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -3954,6 +3955,24 @@ int CheckHDDInstall() {
     return 0;
 }
 
+namespace {
+/**
+ *
+ * Screen rectangles of the five language rows, which the picker draws and the mouse selects.
+ *
+ */
+std::array<MenuMouseRect, 5> TitleLanguageRows() {
+    std::array<MenuMouseRect, 5> rows{};
+    const auto                   x = static_cast<float>((mgScreenWidth / 2) - 105);
+    float                        y = 70.0f;
+    for (auto &row : rows) {
+        row = {.x = x, .y = y, .w = 210.0f, .h = 54.0f};
+        y += 60.0f;
+    }
+    return rows;
+}
+} // namespace
+
 void TitleLangSelInit(mgCMemory *memory) {
     int file_size = {};
     u8 *buffer = {};
@@ -4010,6 +4029,7 @@ int TitleLangSelKey() {
                 title_lang_select = 0;
             }
 
+            title_lang_select = MenuMouseRows(TitleLanguageRows(), title_lang_select, 0);
             if (GamePad__2.Down(PAD_CROSS) != 0) {
                 title_lang_phase += 1;
             }
@@ -4043,32 +4063,24 @@ void TitleLangSelDraw() {
     const gfx::UiAnchorScope page({.layer = gfx::UiLayer::Menu});
     if (lang_tex != nullptr) {
         mgTexManager.ReloadTexture(lang_tex->block, (sceVif1Packet *) nullptr);
-        int         x = mgScreenWidth / 2 - 0x69;
-        float       cursor_goal_x = static_cast<float>(x - 0x26);
-        int         y = 0x46;
-        int         i = 0;
-        int         tex_y = 0;
-        float       cursor_goal_y = 0.0f;
+        const auto rows = TitleLanguageRows();
+        const float cursor_goal_x = rows.front().x - 38.0f;
+        const float cursor_goal_y = rows[title_lang_select].y + 12.0f;
         mgRect<int> row_rect;
         mgRect<int> cursor_rect;
 
-        for (; i < 5; i++) {
-            if (i == title_lang_select) {
-                cursor_goal_y = 12.0f + static_cast<float>(y);
-            }
-
-            row_rect.Set(0, tex_y, 0xD2, 0x36);
+        for (int i = 0; i < static_cast<int>(rows.size()); ++i) {
+            const auto &row = rows[i];
+            row_rect.Set(0, i * static_cast<int>(row.h), static_cast<int>(row.w), static_cast<int>(row.h));
             mgCDrawPrim prim;
             SetSpriteEnv(&prim, MENU_SPRITE_ENV_TEXTURE);
             prim.Begin(MG_PRIM_SPRITE);
             prim.Texture(lang_tex);
             prim.Color(0x80, 0x80, 0x80, 0x80);
-            if (!dc2::text::DrawTitleLanguage(prim, static_cast<float>(x), static_cast<float>(y), i)) {
-                PrimQuad(&prim, static_cast<float>(x), static_cast<float>(y), row_rect);
+            if (!dc2::text::DrawTitleLanguage(prim, row.x, row.y, i)) {
+                PrimQuad(&prim, row.x, row.y, row_rect);
             }
             prim.End();
-            y += 0x3C;
-            tex_y += 0x36;
         }
 
         CalcMenu1(cursor_goal_x, &title_lang_curxy[0], 4.0f, 0.0f, 0);

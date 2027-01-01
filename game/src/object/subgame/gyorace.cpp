@@ -1590,6 +1590,29 @@ void PlaceRacer(CCharacter2 &fish, const grRACE_PROGRESS &progress) {
     fish.SetRotation(0.0f, yaw, 0.0f);
 }
 
+// Use the same scale-aware lane placement as the race camera and finish replay.
+void MixSwimming(CScene &scene) {
+    float eye[4]{}, heading[4]{};
+    camera0.GetPos(eye);
+    camera0.GetRef(heading);
+    sceVu0SubVector(heading, heading, eye);
+    sndSetMicPos(eye, heading);
+    for (int i = 0; i < GR_FISH_MAX; ++i) {
+        float volume = 0.0f, pan = 0.0f;
+        audio::Direction direction{};
+        if (auto *fish = scene.GetCharacter(fish_inf[i].chara_no)) {
+            float position[4]{};
+            fish->GetPosition(position);
+            sndGetVolPan(&volume, &pan, position, 20.0f, 1600.0f, &direction);
+        }
+        const int active = i + (eye[1] < 0 ? 9 : 3);
+        const int muted = i + (eye[1] < 0 ? 3 : 9);
+        sndSetSeVolf(gyore_snd_id, muted, 0.0f, muted);
+        sndSetSeVolf(gyore_snd_id, active, volume, active);
+        sndSetSePanf(gyore_snd_id, active, pan, active, direction);
+    }
+}
+
 void TraceRaceTrack(CScene &scene) {
     for (int i = 0; i < GR_FISH_MAX; ++i) {
         if (auto *fish = scene.GetCharacter(fish_inf[i].chara_no)) {
@@ -1682,6 +1705,9 @@ int sgExitGyoRace(SubGameInfo *info) {
     scene.SetActive(SCENE_DATA_CHARA, 0);
     mgSetAmbient(old_ambient);
     water_cam = false;
+    for (int voice = 3; voice < 3 + 2 * GR_FISH_MAX; ++voice)
+        sndSeStop(gyore_snd_id, voice, voice);
+    sndSeStop(gyore_snd_id, 2, 0);
     sndSeAllStop(2);
     return 1;
 }
@@ -1701,6 +1727,11 @@ int sgLoopGyoRace(SubGameInfo *info) {
             if ((race_proc_cnt -= step) <= 0.0f) {
                 race_mode = GYORACE_MODE_GATE_OPEN;
                 race_proc_cnt = kGateFrames;
+                sndSePlay(gyore_snd_id, 0, 0);
+                for (int voice = 3; voice < 3 + 2 * GR_FISH_MAX; ++voice)
+                    sndSePlayV(gyore_snd_id, voice, 0, voice);
+                sndSePlayV(gyore_snd_id, 2, 0, 0);
+                sndSetSeVol(gyore_snd_id, 2, 0, 0);
                 if (auto *map = scene.GetMap(scene.active_map)) {
                     if (auto *gate = map->GetParts("p03_i03h05")) {
                         gate->Show(0);
@@ -1757,6 +1788,7 @@ int sgLoopGyoRace(SubGameInfo *info) {
     for (const auto &fish : fish_inf) {
         scene.StepChara(fish.chara_no);
     }
+    if (race_mode != GYORACE_MODE_READY) MixSwimming(scene);
     if (timing_replay) {
         TraceRaceTrack(scene);
     }

@@ -11,15 +11,34 @@ import shutil
 import struct
 import subprocess
 import tempfile
+import zlib
 
 from pc_settings_replay import published_data_available
+
+
+def lit_fraction(image: bytes) -> float:
+    """Gives the share of pixels that are not black in a capture the game wrote as 8-bit RGB."""
+    if image[24:29] != b"\x08\x02\x00\x00\x00":
+        raise AssertionError("capture is not the game's 8-bit RGB PNG")
+    width, height = struct.unpack(">II", image[16:24])
+    data, position = bytearray(), 8
+    while position < len(image):
+        length, kind = struct.unpack(">I4s", image[position:position + 8])
+        if kind == b"IDAT":
+            data += image[position + 8:position + 8 + length]
+        position += 12 + length
+    # The game writes every row unfiltered, so each row is its filter byte followed by the pixels.
+    rows, stride = zlib.decompress(data), 1 + width * 3
+    lit = sum(1 for row in range(height) for pixel in range(row * stride + 1, (row + 1) * stride, 3)
+              if max(rows[pixel:pixel + 3]) > 16)
+    return lit / (width * height)
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--exe", type=Path, required=True)
     parser.add_argument("--work", type=Path, required=True)
-    parser.add_argument("--case", choices=("georama", "quick-town", "quick-dungeon", "party-town", "party-dungeon", "monster-menu", "equip-dungeon", "weapon-view-dungeon"), default="georama")
+    parser.add_argument("--case", choices=("georama", "quick-town", "quick-dungeon", "party-town", "party-dungeon", "monster-menu", "monster-menu-cancel", "town-sub-map", "equip-dungeon", "weapon-view-dungeon"), default="georama")
     parser.add_argument("--native60", action="store_true", help="Run at native 60 Hz with interpolation off.")
     args = parser.parse_args()
     source = Path(__file__).resolve().parents[2]
@@ -68,8 +87,11 @@ def main() -> int:
                                 "2400 triangle\n2406\n2520 cross\n2526\n2720 left\n2726\n2790 down\n2796\n2860 down\n2866\n2930 right\n2936\n"
                                 "3000 cross\n3006\n3150 cross\n3156\n3300 circle\n3306\n3450 circle\n3456\n3600 circle\n3606\n3750 circle\n3756\n"
                                 "3900 circle\n3906\n"),
+        "town-sub-map": ("town:14", 300, "120 cross\n126\n"),
         "monster-menu": ("event:26010", 2400,
                          "400 l3\n406\n900 triangle\n906\n970 down\n971\n1020 cross\n1026\n1200 up\n1206\n1250 cross\n1256\n1500 cross\n1506\n1650 cross\n1656\n1800 cross\n1806\n2000 up\n2100\n2150 cross\n2156\n"),
+        "monster-menu-cancel": ("event:26010", 2100,
+                                "400 l3\n406\n900 triangle\n906\n970 down\n971\n1020 cross\n1026\n1200 up\n1206\n1250 cross\n1256\n1500 circle\n1506\n1650 circle\n1656\n1800 circle\n1806\n"),
     }[args.case]
     updates_per_step = 2 if args.native60 else 1
     if args.native60:
@@ -89,7 +111,7 @@ def main() -> int:
         "--jump", jump, "--fast-load", "--frames", str(frames),
         "--input", str(input_path), "--log-level", "menu=debug", "--screenshot", str(screenshot),
     ]
-    if args.case.endswith("-dungeon") or args.case == "monster-menu":
+    if args.case.endswith("-dungeon") or args.case.startswith("monster-menu"):
         command.append("--invincible")
     if args.case == "equip-dungeon":
         command += ["--give", "21"]
@@ -121,7 +143,14 @@ def main() -> int:
     load_failures = re.findall(r".*(?:character(?: skin)?|skin replacement): .*(?:not live|requires live).*", output)
     if load_failures:
         raise AssertionError(f"character parts failed to load: {load_failures}; see {log_path}")
-    if args.case == "equip-dungeon":
+    if args.case == "monster-menu-cancel":
+        if "monster change complete" in output:
+            raise AssertionError("Badge cancellation unexpectedly transformed the player")
+    elif args.case == "town-sub-map":
+        sizes = [int(value) for value in re.findall(r"Sub Data ([0-9]+)kbyte", output)]
+        if len(sizes) != 1 or sizes[0] <= 0:
+            raise AssertionError(f"Palm Brinks lost its submap: {sizes}")
+    elif args.case == "equip-dungeon":
         exits = [int(parts) for parts in re.findall(r"item menu exit: character=0 body reloaded with ([0-9]+) attached parts", output)]
         receipt["attached_parts"] = exits
         receipt_path.write_text(json.dumps(receipt, indent=2), encoding="utf-8")
@@ -163,6 +192,11 @@ def main() -> int:
     if (image[:8] != b"\x89PNG\r\n\x1a\n" or image[12:16] != b"IHDR" or
             struct.unpack(">II", image[16:24]) != (640, 480) or len(image) < 1024):
         raise AssertionError(f"missing rendered menu capture: {screenshot}")
+    if args.case == "monster-menu-cancel":
+        receipt["lit_fraction"] = lit_fraction(image)
+        receipt_path.write_text(json.dumps(receipt, indent=2), encoding="utf-8")
+        if receipt["lit_fraction"] < 0.5:
+            raise AssertionError(f"Black screen after cancelling the badge box: {screenshot}")
     print(f"PASS: {args.case} completed its checked transitions; receipts: {run}")
     return 0
 
