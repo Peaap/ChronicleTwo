@@ -895,6 +895,16 @@ const Host &Bindings() {
 
             host[prefix + "call_command"] = CallExt;
             if (kind.space == "event") {
+                // Command 567 uses a value for loading an interior NPC, but a
+                // reference for querying burned parts. Keep the two ABIs distinct.
+                host["event.georama_burn_state"] = [](Values *vm) {
+                    using namespace luau_bindings;
+                    static constexpr Param params[] = {{Direction::In, Type::S32}, {Direction::Out, Type::S32}};
+                    static constexpr Signature query{2, false, params, false};
+                    static constexpr Command command{"georama_burn_state", 567, {}};
+                    vm->emplace_back(3);
+                    return CallTyped(vm, command, query, Variant::Catalogued);
+                };
                 host["event.record_sphida_result"] = [](Values *vm) {
                     const int result = ClampToInt(vm->at(0).number());
                     switch (result) {

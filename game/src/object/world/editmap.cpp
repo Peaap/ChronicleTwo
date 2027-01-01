@@ -199,11 +199,26 @@ void CEditMap::InitialPlaceParts(CEditData *data) {
             mgZeroVector(rotation);
             rotation[1] = GetEditAngle(placement->angle);
 
-            if (CheckEditParts(info, placement->position, rotation[1], &place_info)) {
+            sceVu0FVECTOR position;
+            sceVu0CopyVector(position, placement->position);
+            bool valid = CheckEditParts(info, position, rotation[1], &place_info);
+            // Original Sindain Log straddles the floor edge, and Grass
+            // overlaps another part. Keep custom placements and saves intact.
+            if (!valid && area_no == 0 && position[1] == 0) {
+                if (info->id == 71 && position[0] == -520 && position[2] == -742) {
+                    position[0] = -515.38f;
+                    position[2] = -740.09f;
+                } else if (info->id == 72 && position[0] == 164 && position[2] == 670) {
+                    position[0] = 156.35f;
+                    position[2] = 688.48f;
+                }
+                valid = CheckEditParts(info, position, rotation[1], &place_info);
+            }
+            if (valid) {
                 int built = BuildEditParts(placement->id);
 
                 if (built >= 0) {
-                    PlaceEditParts(built, &place_info, placement->position, rotation, nullptr);
+                    PlaceEditParts(built, &place_info, position, rotation, nullptr);
                 }
             } else {
                 dc2::log::PrintGame("init place err %d %s\n", i, info->edit_name);

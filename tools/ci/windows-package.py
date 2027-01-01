@@ -51,7 +51,7 @@ def package(mode):
             if dependency.startswith(("api-ms-", "ext-ms-")) or dependency in system or dependency in bundled:
                 continue
             raise RuntimeError(f"{name} imports unbundled dependency {dependency}")
-    for name in ("assets/data.zip", "scripts/mainchr/max.seq", "scripts/mainchr/monica.seq", "fonts/ChronicleTwoMessage-Regular.ttf", "notifications/autosave.png", "notifications/update.png", "ui/game-menus.json", "ui/menu-backdrop.png"):
+    for name in ("assets/data.zip", "scripts/mainchr/max.seq", "scripts/mainchr/monica.seq", "fonts/ChronicleTwoMessage-Regular.ttf", "notifications/autosave.png", "notifications/update.png", "ui/game-menus.json", "ui/menu-backdrop.png", "ui/invention.png"):
         files.add(BUILD / name)
     files.update((BUILD / "scripts").rglob("*.seq"))
     for directory in ("fonts", "glyphs", "ui", "notifications"):

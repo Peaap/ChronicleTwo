@@ -1,4 +1,5 @@
-# Boot with a fresh save root; open Continue, capture at frame 3350.
+# Fresh profile, Continue shows an empty autosave at frame 4250.
+# Language select, logos, title; START at the title enters the next mode.
 300 circle
 306
 320 cross
@@ -11,7 +12,12 @@
 1506
 2450 start
 2456
-2700 down
-2701
 2850 cross
 2856
+# START opens the title menu; choose Continue.
+3500 start
+3506
+3850 down
+3856
+3970 cross
+3976

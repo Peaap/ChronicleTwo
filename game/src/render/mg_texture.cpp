@@ -685,6 +685,13 @@ struct Entry {
     int                      tw = 0;
     int                      th = 0;
     bool                     uploaded = false;
+    bool                     deferred = false;
+    int                      last_use = 0;
+    unsigned                 resident = 0;
+    unsigned                 max_mip = 0;
+    int                      last_material = -1000;
+    int                      last_detail[2] = {-1000, -1000};
+    uint64_t                 mip_bytes = 0;
     bool                     catalog = false;
     mgCTexture              *draw_variant = nullptr;
     std::vector<uint8_t>     memory16;           /**< 16-bit RAM image last uploaded, to notice in-place rewrites. */
@@ -692,6 +699,9 @@ struct Entry {
 };
 
 struct TextureRegistry {
+    uint64_t resident_mips = 0;
+    uint64_t peak_mips = 0;
+    std::vector<uint32_t> material_keys; // unique per frame, revalidated before use
     std::unordered_map<const mgCTexture *, Entry>              entries;
     std::unordered_map<uint32_t, const mgCTexture *>           textures_by_key;
     std::unordered_map<gfx::TextureHandle, const mgCTexture *> textures_by_image;
@@ -921,7 +931,47 @@ gfx::TextureHandle UploadMemory16(const mgCTexture *texture, Entry &entry) {
     return gfx::CreateInitializedTexture({extent.width, extent.height}, {&base, 1});
 }
 
-gfx::TextureHandle UploadPixels(const mgCTexture *texture) {
+// Only static world replacements may discard detail. Never go below retail density.
+unsigned StreamLimit(const mgCTexture *texture, const CatalogPixels &pixels) {
+    if (!pixels.record || pixels.record->variants.size() != 1 || pixels.record->nearest ||
+        pixels.replacements.empty() || pixels.levels.empty() || pixels.record->no_image) return 0;
+    const auto &path = pixels.replacements.front().path;
+    if (!path.starts_with("textures/map/") && !path.starts_with("textures/dungeon/")) return 0;
+    unsigned limit = 0;
+    while (limit < 2 && (pixels.width >> (limit + 1)) >= (1u << texture->tex0.TW) &&
+           (pixels.height >> (limit + 1)) >= (1u << texture->tex0.TH)) ++limit;
+    if (pixels.levels.size() > 1) limit = std::min(limit, unsigned(pixels.levels.size() - 1));
+    return limit;
+}
+
+// Single-image packs have no lower levels. Filter the padded canvas, including
+// alpha, without changing the original pixels used for edits and subsequent promotions.
+std::vector<uint8_t> FilterMip(const CatalogPixels &pixels, unsigned level) {
+    const auto *src = pixels.levels.front().data();
+    unsigned w = pixels.width, h = pixels.height;
+    std::vector<uint8_t> reduced;
+    while (level--) {
+        std::vector<uint8_t> next(size_t(w / 2) * (h / 2) * 4);
+        for (unsigned y = 0; y < h / 2; ++y) {
+            const auto *top = src + size_t(y) * w * 8;
+            const auto *bottom = top + w * 4;
+            auto *dst = next.data() + size_t(y) * w * 2;
+            for (unsigned x = 0; x < w / 2; ++x) {
+                for (unsigned c = 0; c < 4; ++c) {
+                    const auto i = x * 8 + c;
+                    dst[x * 4 + c] = (top[i] + top[i+4] + bottom[i] + bottom[i+4] + 2) / 4;
+                }
+            }
+        }
+        reduced = std::move(next);
+        src = reduced.data();
+        w /= 2;
+        h /= 2;
+    }
+    return reduced;
+}
+
+gfx::TextureHandle UploadPixels(const mgCTexture *texture, unsigned first) {
     CT_PROFILE_ZONE("Upload texture pixels");
     const auto     extent = MgTexturePhysicalExtent(texture);
     const auto     pixels = catalog_pixels.find(texture);
@@ -942,9 +992,22 @@ gfx::TextureHandle UploadPixels(const mgCTexture *texture) {
         }
     }
     datapacks::TraceTimer create_timer("mg_texture.create_texture_us");
-    const gfx::TextureDesc desc{canvas_width, canvas_height, gfx::TextureFormat::Rgba8,
+    std::vector<uint8_t> filtered;
+    auto *base = data;
+    if (first && (pixels == catalog_pixels.end() || !levels || (levels > 1 && first >= levels)))
+        return gfx::kNullTexture;
+    if (first && levels == 1) {
+        datapacks::TraceTimer filter_timer("residency.filter_us");
+        filtered = FilterMip(pixels->second, first);
+        data[0] = {canvas_width >> first, canvas_height >> first, filtered.data()};
+        datapacks::Trace("residency.generated_mips");
+    } else if (first) {
+        base += first;
+        levels -= first;
+    }
+    const gfx::TextureDesc desc{canvas_width >> first, canvas_height >> first, gfx::TextureFormat::Rgba8,
                                 std::max(1u, levels), texture->bpp != 24};
-    const auto handle = gfx::CreateInitializedTexture(desc, {data, levels});
+    const auto handle = gfx::CreateInitializedTexture(desc, {base, levels});
     create_timer.Stop();
     if (handle != gfx::kNullTexture && pixels != catalog_pixels.end())
         datapacks::ReportUploads(pixels->second.replacements);
@@ -978,14 +1041,33 @@ bool SnapshotChanged(const mgCTexture *texture, const Entry &entry) {
 
 void ReleaseImage(Entry &entry) {
     if (entry.image == gfx::kNullTexture) return;
+    Registry().resident_mips -= entry.mip_bytes;
+    entry.mip_bytes = 0;
     Registry().textures_by_image.erase(entry.image);
     DestroyHandle(entry.image);
     datapacks::Trace("residency.releases");
 }
 
-void PublishImage(const mgCTexture *texture, const Entry &entry) {
+void PublishImage(const mgCTexture *texture, Entry &entry) {
     if (entry.image == gfx::kNullTexture) return;
     Registry().textures_by_image[entry.image] = texture;
+    entry.last_use = mgPortFrameCount();
+    if (const auto it = catalog_pixels.find(texture);
+        it != catalog_pixels.end() && !it->second.replacements.empty() &&
+        it->second.width > (1u << texture->tex0.TW) && texture->image[0]) {
+        const auto &pixels = it->second;
+        const size_t end = std::max<size_t>(entry.resident + 1, pixels.levels.size());
+        for (size_t mip = entry.resident; mip < end; ++mip)
+            entry.mip_bytes += uint64_t{4} * std::max(1u, pixels.width >> mip) * std::max(1u, pixels.height >> mip);
+        if (entry.resident) datapacks::Trace("residency.reduced_uploads");
+        auto &registry = Registry();
+        registry.resident_mips += entry.mip_bytes;
+        if (registry.resident_mips > registry.peak_mips) {
+            datapacks::Trace("residency.peak_hd_bytes", registry.resident_mips - registry.peak_mips);
+            registry.peak_mips = registry.resident_mips;
+        }
+        datapacks::Trace("residency.mip_bytes_uploaded",entry.mip_bytes);
+    }
     datapacks::Trace("residency.uploads");
 }
 
@@ -998,6 +1080,7 @@ void Rebuild(const mgCTexture *texture, Entry &entry) {
     // A picture the decoder rejects is not retried until its pointers change; retrying would decode the
     // same bytes every frame.
     entry.uploaded = true;
+    entry.deferred = false;
     entry.memory16.clear();
 
     if (IsMemory16(texture, entry)) {
@@ -1010,7 +1093,7 @@ void Rebuild(const mgCTexture *texture, Entry &entry) {
         CT_LOG_WARN(Gfx, "texture: {} has unsupported non-RGBA memory pixels", texture->name);
         return;
     }
-    entry.image = UploadPixels(texture);
+    entry.image = UploadPixels(texture, entry.resident);
     PublishImage(texture, entry);
 }
 
@@ -1019,7 +1102,11 @@ void Resolve(const mgCTexture *texture, Entry &entry) {
         return;
     }
 
-    if (!entry.uploaded || SnapshotChanged(texture, entry)) {
+    if (entry.uploaded && SnapshotChanged(texture, entry)) {
+        entry.max_mip = entry.resident = 0;
+        entry.uploaded = false;
+    }
+    if (!entry.uploaded) {
         Rebuild(texture, entry);
         return;
     }
@@ -1111,6 +1198,128 @@ void ReleaseOwned(const mgCTextureManager *owner) {
 
 } // namespace
 
+// Vulkan allocates the image as a unit. Charge each uploaded mip at its
+// padded physical size. Only clean, restorable HD copies are expendable.
+uint64_t MgTextureResidentMipBytes() {
+    return Registry().resident_mips;
+}
+
+namespace {
+const mgCTexture *TextureForKey(uint32_t key);
+
+bool SwapMip(const mgCTexture *texture, Entry &entry, unsigned level) {
+    // Publish only after successful creation. The renderer retires the old
+    // image in command order, including references from interpolated frames.
+    const auto image = UploadPixels(texture, level);
+    if (image == gfx::kNullTexture) return false;
+    const auto last = entry.last_use;
+    datapacks::Trace(level < entry.resident ? "residency.promotions" : "residency.demotions");
+    ReleaseImage(entry);
+    entry.resident = level;
+    entry.image = image;
+    PublishImage(texture, entry);
+    entry.last_use = last;
+    return true;
+}
+
+void ResolveFull(const mgCTexture *texture, Entry &entry) {
+    entry.last_use = mgPortFrameCount();
+    if (entry.resident) entry.uploaded = false;
+    entry.max_mip = entry.resident = 0;
+    entry.deferred = false;
+    Resolve(texture, entry);
+}
+} // namespace
+
+gfx::TextureHandle MgTextureMaterial(const mgCTexture *texture, float pixels) {
+    auto &registry = Registry();
+    const auto found = registry.entries.find(texture);
+    if (found == registry.entries.end() || !found->second.max_mip || !RendererUp()) return gfx::kNullTexture;
+    auto &entry = found->second;
+    const auto &source = catalog_pixels.at(texture);
+    const auto side = std::min(source.width, source.height);
+    unsigned wanted = 0;
+    // Leave a margin for oblique surfaces and camera motion.
+    while (pixels > 0 && wanted < entry.max_mip && pixels * 1.25f <= (side >> (wanted + 1))) ++wanted;
+    const int frame = mgPortFrameCount();
+    if (!entry.uploaded && entry.deferred && entry.last_material >= 0) datapacks::Trace("residency.rebinds");
+    if (entry.last_material != frame) registry.material_keys.push_back(entry.key);
+    entry.last_use = entry.last_material = frame;
+    if (wanted < entry.max_mip) entry.last_detail[wanted] = frame;
+    // A first bind needs a usable image immediately. Refine larger images
+    // incrementally when the next frame has all instances' requests.
+    if (!entry.uploaded) {
+        entry.resident = std::min(entry.max_mip, wanted + 1);
+    }
+    Resolve(texture, entry);
+    return entry.image;
+}
+
+void MgTextureStreamFrame(int frame, bool (*pinned)(uint32_t)) {
+    auto &registry = Registry();
+    if (registry.material_keys.empty()) return;
+    CT_PROFILE_ZONE("Stream world texture detail");
+    unsigned changes = 0;
+    uint64_t bytes = 0;
+    for (auto key : registry.material_keys) {
+        const auto *texture = TextureForKey(key);
+        if (!texture || (pinned && pinned(key))) continue;
+        auto &entry = registry.entries.at(texture);
+        if (!entry.max_mip || !entry.uploaded || !entry.mip_bytes || entry.last_material != frame - 1 ||
+            SnapshotChanged(texture, entry)) continue;
+        unsigned wanted = 0;
+        while (wanted < entry.max_mip && int64_t(frame) - entry.last_detail[wanted] > 30) ++wanted;
+        if (wanted == entry.resident) continue;
+        const auto next = wanted < entry.resident ? entry.resident - 1 : entry.resident + 1;
+        const auto &source = catalog_pixels.at(texture);
+        const uint64_t cost = uint64_t{4} * (source.width >> next) * (source.height >> next);
+        if (changes && bytes + cost > 8 * 1024 * 1024) continue;
+        if (SwapMip(texture, entry, next)) {
+            bytes += entry.mip_bytes;
+            if (++changes == 4) break;
+        }
+    }
+    registry.material_keys.clear();
+}
+
+size_t MgTextureTrimMipBudget(uint64_t budget, int frame, bool (*pinned)(uint32_t)) {
+    auto &registry = Registry();
+    if (registry.resident_mips <= budget) return 0;
+    std::vector<Entry *> idle;
+    for (auto &[texture, entry] : registry.entries) {
+        if (!entry.mip_bytes || !entry.uploaded || frame - int64_t(entry.last_use) < 120 ||
+            (pinned && pinned(entry.key))) continue;
+        idle.push_back(&entry);
+    }
+    std::ranges::sort(idle, [](const Entry *a, const Entry *b) {
+        if (a->last_use != b->last_use) return a->last_use < b->last_use;
+        return a->mip_bytes > b->mip_bytes;
+    });
+    size_t count = 0;
+    const auto before = registry.resident_mips;
+    for (auto *entry : idle) {
+        if (registry.resident_mips <= budget - budget / 10 || count == 8) break;
+        if (entry->resident < entry->max_mip) {
+            const auto *texture = TextureForKey(entry->key);
+            if (texture && !SnapshotChanged(texture, *entry) && SwapMip(texture, *entry, entry->resident + 1)) {
+                ++count;
+                continue;
+            }
+        }
+        ReleaseImage(*entry);
+        entry->uploaded = false;
+        entry->resident = 0;
+        entry->deferred = true;
+        datapacks::Trace("residency.full_evictions");
+        ++count;
+    }
+    if (count) {
+        datapacks::Trace("residency.mip_evictions",count);
+        datapacks::Trace("residency.mip_bytes_released",before-registry.resident_mips);
+    }
+    return count;
+}
+
 dc2::memory::Textures dc2::memory::SceneTextures() {
     const auto &registry = Registry();
     return {registry.entries.size(), registry.textures_by_image.size()};
@@ -1145,7 +1354,8 @@ void ResolveTexture(const mgCTexture *texture) {
     TextureRegistry &registry = Registry();
     const auto       found = registry.entries.find(texture);
 
-    if (found != registry.entries.end()) {
+    // Block selection is speculative. An evicted texture returns on actual lookup.
+    if (found != registry.entries.end() && !found->second.deferred) {
         Resolve(texture, found->second);
     }
 }
@@ -1484,6 +1694,10 @@ mgCTexture *EnterCatalog(mgCTextureManager *manager, int block, const texture_ca
     entering_catalog = false;
     if (texture != nullptr) {
         MakeLogicalPixels(texture, pixels);
+        auto &entry = Registry().entries.at(texture);
+        entry.max_mip = StreamLimit(texture, pixels);
+        entry.deferred = entry.max_mip != 0;
+        if (entry.deferred) datapacks::Trace("residency.streamable");
         catalog_pixels.insert_or_assign(texture, std::move(pixels));
         BindLogicalPixels(texture, catalog_pixels.at(texture));
         texture->clamp_bits = record.clamp;
@@ -1808,6 +2022,9 @@ void MgTexturePixelsChanged(const mgCTexture *texture) {
         return;
     }
     Entry &entry = found->second;
+    if (entry.resident) entry.uploaded = false;
+    entry.max_mip = entry.resident = 0;
+    entry.deferred = false;
     if (auto stored = catalog_pixels.find(texture); stored != catalog_pixels.end()) {
         auto &pixels = stored->second;
         if (!pixels.logical_levels.empty() &&
@@ -2128,7 +2345,7 @@ float MgTextureImageScale(gfx::TextureHandle image) {
         return 1.0f;
     }
     const auto *texture = found->second;
-    return static_cast<float>(MgTexturePhysicalExtent(texture).width) / (1u << texture->tex0.TW);
+    return static_cast<float>(MgTexturePhysicalExtent(texture).width >> Registry().entries.at(texture).resident) / (1u << texture->tex0.TW);
 }
 
 bool MgTextureCopyRegion(const mgCTexture *source, int sx, int sy, mgCTexture *destination,
@@ -2226,7 +2443,7 @@ MgTextureHandles MgTextureLookup(const mgCTexture *texture) {
         return {};
     }
 
-    Resolve(texture, found->second);
+    ResolveFull(texture, found->second);
     return {.texture = found->second.image, .palette = gfx::kNullTexture};
 }
 
@@ -2238,7 +2455,7 @@ MgTextureHandles MgTextureLookupTex0(uint64_t tex0) {
 
     if (const mgCTexture *texture = TextureForKey(reg.TBP0)) {
         Entry &entry = Registry().entries.at(texture);
-        Resolve(texture, entry);
+        ResolveFull(texture, entry);
         handles.texture = entry.image;
     }
 

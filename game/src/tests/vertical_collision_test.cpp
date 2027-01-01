@@ -79,6 +79,44 @@ float WalkChannelRamp(bool step, bool landing, bool tallWall, bool ceiling) {
 }
 } // namespace
 
+TEST(VerticalCollision, MirroredLabKeepsFloorWalkableAndCeilingOverhead) {
+    std::vector<CCPoly> mesh;
+    StairQuad(mesh, 40, 7, -40, 7); // ceiling within the foot probe
+    StairQuad(mesh, -40, 0, 40, 0);
+    CCollisionMDT collision{};
+    mgVu0FBOX box{};
+    for (int axis = 0; axis < 3; ++axis) {
+        box.min[axis] = -50.f;
+        box.max[axis] = 50.f;
+    }
+    collision.bbox = box;
+    collision.poly = mesh.data();
+    collision.poly_count = int(mesh.size());
+
+    // Labs 2 and 4 mirror the placed room. Include two reflections, whose
+    // combined transform must preserve the original winding.
+    for (float parentX : {-1.f, 1.f}) {
+        for (float localZ : {-1.f, 1.f}) {
+            CColFrame room, floor;
+            room.SetScale(parentX, 1.f, 1.f);
+            floor.SetScale(1.f, 1.f, localZ);
+            floor.SetReference(&room);
+            floor.SetCollision(&collision);
+            CCPoly faces[4]{};
+            const int count = floor.PickUpNearPoly(faces, box, 4);
+            floor.DeleteReference();
+            ASSERT_EQ(count, 4);
+            EXPECT_LT(faces[0].normal[1], 0.f);
+            EXPECT_GT(faces[2].normal[1], 0.f);
+            MoveCheckInfo info{};
+            float pos[]{0, .1f, 3, 1}, velocity[]{1, -.15f, 0, 0}, out[4]{};
+            MoveCheck(pos, velocity, out, &info, faces, count, 1, true);
+            EXPECT_TRUE(info.landed);
+            EXPECT_NEAR(out[1], 0.f, .001f);
+        }
+    }
+}
+
 TEST(VerticalCollision, GroundedPlayerCrossesChannelRampLip) {
     EXPECT_NEAR(WalkChannelRamp(false, true, false, false), 468, 0.1);
     EXPECT_GT(WalkChannelRamp(true, true, false, false), 490);

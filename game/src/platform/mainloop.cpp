@@ -1813,6 +1813,7 @@ dc2::session::Outcome MainLoop() {
     mgSetUserVuProg(vu_prog, 16);
     mgSetUserVuProgAdr(0, Vu_prog_wtr);
     PortInitPadTable(LanguageCode);
+    CT_LOG_INFO(Main, "[Dark Chronicle] Loading campaign data, fonts and sound...");
     if (!dc2::catalog::LoadCampaign()) {
         std::fprintf(stderr, "Invalid game data registry. Check cfg7 and enabled datapacks.\n");
         GamePad__2.Close();
@@ -1890,8 +1891,10 @@ dc2::session::Outcome MainLoop() {
         SCElogoFade(1, memory);
     }
     GamePrepareJump(PortLoopNo, InitArg);
+    CT_LOG_INFO(Main, "[Dark Chronicle] Starting gameplay plugins...");
     dc2::plugins::Start(dc2::profile::Root());
     campaign::BindPlugins();
+    CT_LOG_INFO(Main, "[Dark Chronicle] Client startup complete.");
     int memory_visit = 0, controlled_fields = 0;
     ColdBaseline baseline;
     const bool cold = (replay_timing::Scenario() == "cold-create" || replay_timing::Scenario() == "cold-load") &&

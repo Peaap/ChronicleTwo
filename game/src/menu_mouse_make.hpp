@@ -26,6 +26,7 @@ struct MakeLists {
     Point card_list;     // Eased origin of the first card.
     float card_clip = 0; // Top of the first visible card row.
     Rect  board_clip;    // Visible aperture of the item board.
+    float card_width = kCardWidth;
 };
 
 struct MakeListsResult {

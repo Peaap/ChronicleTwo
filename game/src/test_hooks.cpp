@@ -2633,6 +2633,13 @@ void GameGiveOnArrival(int mode) {
     }
     auto &user = GetSaveData()->user_data;
     if (mode == LOOP_EDIT && target && target->mode == JumpMode::Town && target->map == 10 &&
+        replay_timing::Scenario() == "batch-crafting") {
+        // Disposable Make replay. Learn Turkey and supply three sets of ingredients.
+        user.GetInventUserData()->SetCreateItemFlag(1, 10);
+        user.GetItemNotOver(210, 9);
+        user.GetItemNotOver(224, 9);
+    }
+    if (mode == LOOP_EDIT && target && target->mode == JumpMode::Town && target->map == 10 &&
         (replay_timing::Scenario() == "fishing-bite" || replay_timing::Scenario() == "fishing-auto")) {
         // Equip known bait in the disposable replay inventory. Casting and hooking still use game input.
         auto *bait = user.GetActiveEsa(ITEM_ID_FISHING_ROD);

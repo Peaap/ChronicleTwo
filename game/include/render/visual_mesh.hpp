@@ -37,6 +37,9 @@ struct mgVisualGroupMesh {
     std::vector<gfx::Vertex3D>    vertices;
     std::vector<uint32_t>         indices;
     std::vector<mgVisualGroupRun> runs;
+    std::array<float, 3> center{};
+    float radius = 0;
+    float units_per_uv = 0;
     bool                          skinned = false;
 };
 

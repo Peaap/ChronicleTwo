@@ -1,4 +1,7 @@
 #include "ui/item_picker.hpp"
+#include "ui/bulk_sale.hpp"
+#include "menu_mouse.hpp"
+#include "platform/gameplay_events.hpp"
 #include "ui/menu_layout.hpp"
 #include <format>
 
@@ -465,6 +468,145 @@ void CShop::GetPrice(CGameDataUsed *item, int *buy, int *sell) {
     }
 }
 
+namespace bulk_sale {
+int Cart::Index(int slot) const {
+    for (int i = 0; i < int(lines.size()); ++i)
+        if (lines[i].slot == slot) return i;
+    return -1;
+}
+
+int64_t Cart::Total() const {
+    int64_t total = 0;
+    for (const auto &line : lines) total += int64_t(line.price) * line.quantity;
+    return total;
+}
+
+void Cart::Select(int index) {
+    selected = std::clamp(index, 0, std::max(0, int(lines.size()) - 1));
+    top = std::clamp(top, std::max(0, selected - visible + 1), std::min(selected, std::max(0, int(lines.size()) - visible)));
+}
+
+void Cart::Adjust(int delta) {
+    if (lines.empty() || confirming) return;
+    auto &line = lines[selected];
+    line.quantity = std::clamp(line.quantity + delta, 1, line.available);
+}
+
+static int Quote(CShop &shop, CGameDataUsed &entry) {
+    // The fishing system keeps a live pointer to the previous weapon. Never
+    // redirect it to another weapon which might itself be marked for sale.
+    if (entry.item_no <= 0 || entry.GetNum() <= 0 || CheckFishingWeapon(&entry) ||
+        shop.PriceFor(entry.item_no).sell <= 0) return 0;
+    int price = 0;
+    shop.GetPrice(&entry, nullptr, &price);
+    return std::max(0, price);
+}
+
+bool Cart::Toggle(CUserDataManager &user, CShop &shop, int slot) {
+    if (reviewing || slot < 0 || slot >= user.GetItemBoardMaxNum(ITEM_BOARD_MAIN)) return false;
+    if (int i = Index(slot); i >= 0) {
+        lines.erase(lines.begin() + i);
+        Select(0);
+        return true;
+    }
+    auto &item = user.used_data[slot];
+    const int price = Quote(shop, item);
+    if (!price) return false;
+    auto &line = lines.emplace_back(Line{slot, item.GetNum(), item.GetNum(), price, {}});
+    std::memcpy(line.original.data(), &item, sizeof(item));
+    return true;
+}
+
+bool Cart::Commit(CUserDataManager &user, CShop &shop) {
+    const auto total = Total();
+    if (lines.empty() || total <= 0 || total > 999999LL - user.money) return false;
+    std::array<bool, BagSlots> seen{};
+    std::vector<CGameDataUsed> after;
+    after.reserve(lines.size());
+    for (const auto &line : lines) {
+        if (line.slot < 0 || line.slot >= user.GetItemBoardMaxNum(ITEM_BOARD_MAIN) || seen[line.slot]) return false;
+        seen[line.slot] = true;
+        auto &entry = user.used_data[line.slot];
+        if (line.quantity < 1 || line.quantity > entry.GetNum() || line.price <= 0 ||
+            std::memcmp(line.original.data(), &entry, sizeof(entry)) || Quote(shop, entry) != line.price) return false;
+        auto &next = after.emplace_back(entry);
+        if (next.DeleteNum(line.quantity) != line.quantity || next.GetNum() != entry.GetNum() - line.quantity)
+            return false;
+    }
+    // All rows and the entire Gilda credit must fit before touching the live bag.
+    for (size_t i = 0; i < lines.size(); ++i) std::swap(user.used_data[lines[i].slot], after[i]);
+    user.AddMoney(static_cast<int>(total));
+    const auto sold = std::move(lines);
+    *this = {};
+    for (size_t i = 0; i < sold.size(); ++i)
+        dc2::events::Publish({.kind = dc2::events::Kind::ItemRemoved, .amount = double(sold[i].quantity),
+                              .item = after[i].item_no});
+    return true;
+}
+
+static void Review(CShop &shop, CUserDataManager &user, int keys, int push, int sound) {
+    const auto &mouse = MenuMouseTake();
+    const bool click = mouse.pointing && (mouse.clicked & 1);
+    const bool cancel = push == MENU_PUSH_BUTTON_CANCEL || (mouse.pointing && (mouse.clicked & 2)) ||
+                        (click && back.Contains(mouse.x, mouse.y));
+    const bool accept = click && action.Contains(mouse.x, mouse.y);
+    if (cancel) {
+        if (cart.confirming) cart.confirming = false;
+        else cart.reviewing = false;
+        MenuSePlay(SYSTEM_SE_CANCEL);
+        return;
+    }
+    if (cart.confirming) {
+        if (keys & MENU_SELECT_KEY_LEFT) cart.yes = true;
+        if (keys & MENU_SELECT_KEY_RIGHT) cart.yes = false;
+        if (accept || push == MENU_PUSH_BUTTON_DECIDE) {
+            if (!accept && !cart.yes) {
+                cart.confirming = false;
+                MenuSePlay(SYSTEM_SE_CANCEL);
+            } else if (cart.Commit(user, shop)) {
+                shop.CheckSyojiHin();
+                CheckEnableHaveItemNum();
+                MenuSePlay(sound, 0);
+            } else {
+                cart = {};
+                MenuSePlay(SYSTEM_SE_CANCEL);
+            }
+        }
+        return;
+    }
+    const int old = cart.selected;
+    int delta = 0;
+    if (keys & MENU_SELECT_KEY_UP) --cart.selected;
+    if (keys & MENU_SELECT_KEY_DOWN) ++cart.selected;
+    if (keys & MENU_SELECT_KEY_LEFT) --delta;
+    if (keys & MENU_SELECT_KEY_RIGHT) ++delta;
+    if (keys & MENU_SELECT_KEY_L1) delta -= 10;
+    if (keys & MENU_SELECT_KEY_R1) delta += 10;
+    if (mouse.pointing && mouse.wheel != 0) cart.selected += mouse.wheel > 0 ? -1 : 1;
+    if (click) {
+        const int top = cart.top;
+        for (int i = 0; i < visible && top + i < int(cart.lines.size()); ++i) {
+            if (!Row(i).Contains(mouse.x, mouse.y)) continue;
+            cart.selected = top + i;
+            if (Minus(i).Contains(mouse.x, mouse.y)) --delta;
+            if (Plus(i).Contains(mouse.x, mouse.y)) ++delta;
+        }
+    }
+    cart.Select(cart.selected);
+    cart.Adjust(delta);
+    if (old != cart.selected || delta) MenuSePlay(SYSTEM_SE_CURSOR);
+    if (accept || push == MENU_PUSH_BUTTON_DECIDE || push == MENU_PUSH_BUTTON_START) {
+        if (cart.Total() > 999999LL - user.money) {
+            MenuSePlay(SYSTEM_SE_CANCEL);
+            return;
+        }
+        cart.confirming = true;
+        cart.yes = false;
+        MenuSePlay(SYSTEM_SE_DECIDE);
+    }
+}
+} // namespace bulk_sale
+
 int CShop::CheckMoney() {
     int money = {};
 
@@ -561,6 +703,8 @@ void CShopMenu::UpdataScrlBar() {
 }
 
 void CShopMenu::InitEnd() {
+    bulk_sale::cart = {};
+    bulk_sale::markButton = bulk_sale::reviewButton = {};
     // Opening shop script selected by currency.
     static char *extbl[4] = {
         "\x92\xCA\x8F\xED",
@@ -687,9 +831,8 @@ int CShopMenu::KeyStep() {
 
             break;
         case 0: {
-            if (MenuMoveItemPtr->CheckMove()) {
-                push = 0;
-            }
+            const bool moving = MenuMoveItemPtr->CheckMove();
+            if (moving) push = 0;
 
             if (menu_debug_flag != 0) {
                 if (GamePad__2.On(PAD_CIRCLE)) {
@@ -697,6 +840,35 @@ int CShopMenu::KeyStep() {
                 }
 
                 return 0;
+            }
+
+            auto &cart = bulk_sale::cart;
+            if (cart.reviewing) {
+                if (MenuCommonInfo->key_enable) bulk_sale::Review(*CShopPtr, *user, lr, push, se_handle);
+                return 0;
+            }
+            if (key_arg_no == SHOP_MENU_MODE_BAG && NowSellMode == SHOP_SELL_MODE_MONEY &&
+                MenuCommonInfo->have_item.item_no <= 0 && !moving) {
+                if (push == MENU_PUSH_BUTTON_SELECT || (!cart.lines.empty() && push == MENU_PUSH_BUTTON_DECIDE)) {
+                    MenuSePlay(cart.Toggle(*user, *CShopPtr, bag_pos) ? SYSTEM_SE_DECIDE : SYSTEM_SE_CANCEL);
+                    return 0;
+                }
+                if (!cart.lines.empty()) {
+                    if (push == MENU_PUSH_BUTTON_START) {
+                        cart.reviewing = true;
+                        cart.Select(0);
+                        MenuSePlay(SYSTEM_SE_DECIDE);
+                        return 0;
+                    }
+                    if (push == MENU_PUSH_BUTTON_CANCEL) {
+                        cart = {};
+                        MenuSePlay(SYSTEM_SE_CANCEL);
+                        return 0;
+                    }
+                    // Keep the selected physical slots stable until review or cancellation.
+                    push = 0;
+                    lr &= ~MENU_SELECT_KEY_LEFT;
+                }
             }
 
             // Shop list mode restored after a quantity selection or error message.
@@ -1805,6 +1977,7 @@ void MenuShopDraw() {
     MenuPosData->FormDraw();
     if (quantity) quantity->draw_flag = showQuantity;
     if (message) message->draw_flag = showMessage;
+    if (bulk_sale::cart.reviewing) bulk_sale::DrawReview();
 }
 
 void CMenuQuestView::UnderMsg(int type) {

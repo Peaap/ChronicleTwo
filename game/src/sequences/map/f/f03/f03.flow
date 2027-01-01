@@ -316,7 +316,7 @@ fn script.default_event() {
 			return
 		}
 		previous_map_number = event.get_previous_map() || previous_map_number
-		if previous_map_number == 2 {
+		if previous_map_number == 2 || previous_map_number == -1 {
 			event.initialize_event()
 			step = 4
 			vm.wait(4)
@@ -404,7 +404,7 @@ fn script.default_event() {
 						return
 					}
 					previous_map_number = event.get_previous_map() || previous_map_number
-					if previous_map_number == 2 {
+					if previous_map_number == 2 || previous_map_number == -1 {
 						event.initialize_event()
 						step = 4
 						vm.wait(4)

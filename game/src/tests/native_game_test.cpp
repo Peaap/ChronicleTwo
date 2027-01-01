@@ -48,6 +48,9 @@
 #include "save_json.hpp"
 #include "menusys.hpp"
 #include "menushop.hpp"
+#include "inventmn.hpp"
+#include "platform/crafting.hpp"
+#include "ui/bulk_sale.hpp"
 #include "userdata.hpp"
 
 int LoadGameDataAnalyze(char *name);
@@ -1139,6 +1142,108 @@ TEST_F(NativeGame, GeoraModVisitorCampaign) {
     EXPECT_FALSE(Choose(n, accept, &user));
     EXPECT_EQ(dc2::mods::Snapshot(future), future);
     dc2::mods::Restore("{}");
+}
+
+TEST_F(NativeGame, BatchCraftAndBulkSaleUseActualCampaignItems) {
+    const char *src = std::getenv("DC2_GAME_SRC");
+    if (!src) GTEST_SKIP();
+    std::filesystem::copy(std::filesystem::path(src).parent_path() / "gameplay/menu/cfg7",
+                          directory / "data/menu/cfg7", std::filesystem::copy_options::recursive);
+    Index();
+    balance::Load(directory);
+    ASSERT_TRUE(dc2::catalog::LoadCampaign());
+    ASSERT_TRUE(GameItemDataManage.LoadItemSystemMes(1));
+    ScopedGameSave save;
+    auto &user = save.active->user_data;
+    using namespace dc2::gameplay;
+    constexpr int turkey = 10, log = 210, scrap = 224;
+    INVENT_MATERIAL materials[] = {{log, 3}, {scrap, 3}};
+    INVENT_MATERIAL_LIST recipe{materials, 2};
+    ASSERT_EQ(AddToBag(user, log, 12), 12);
+    ASSERT_EQ(AddToBag(user, scrap, 10), 10);
+    int first = -1;
+    EXPECT_EQ(CraftLimit(user, turkey, recipe), 3);
+    EXPECT_EQ(Craft(user, turkey, recipe, 4, first), CraftResult::MissingMaterials);
+    EXPECT_EQ(user.GetNumSameItem(log), 12);
+    EXPECT_EQ(user.GetNumSameItem(scrap), 10);
+    EXPECT_EQ(user.GetNumSameItem(turkey), 0);
+    ASSERT_EQ(Craft(user, turkey, recipe, 3, first), CraftResult::Made);
+    ASSERT_EQ(first, 2);
+    for (int i = first; i < first + 3; ++i) {
+        EXPECT_EQ(user.used_data[i].item_no, turkey);
+        EXPECT_EQ(user.used_data[i].GetNum(), 1);
+    }
+    EXPECT_EQ(user.GetNumSameItem(log), 3);
+    EXPECT_EQ(user.GetNumSameItem(scrap), 1);
+    EXPECT_EQ(CraftLimit(user, turkey, recipe), 0);
+
+    CShop shop;
+    shop.price[log].sell = 25;
+    shop.price[turkey].sell = 100;
+    user.money = 200;
+    bulk_sale::Cart cart;
+    EXPECT_FALSE(cart.Toggle(user, shop, 1)); // Unpriced scrap.
+    EXPECT_FALSE(cart.Toggle(user, shop, MainBagSlots));
+    ASSERT_TRUE(cart.Toggle(user, shop, 0));
+    cart.Adjust(-1);
+    ASSERT_TRUE(cart.Toggle(user, shop, first));
+    ASSERT_TRUE(cart.Toggle(user, shop, first + 2));
+    ASSERT_TRUE(cart.Toggle(user, shop, first + 2)); // Unmark one of two identical weapons.
+    EXPECT_EQ(cart.Total(), 150);
+    user.money = 999900;
+    EXPECT_FALSE(cart.Commit(user, shop));
+    EXPECT_EQ(user.money, 999900);
+    user.money = 200;
+    shop.price[turkey].sell = 50;
+    EXPECT_FALSE(cart.Commit(user, shop));
+    shop.price[turkey].sell = 100;
+    std::swap(user.used_data[1], user.used_data[first]);
+    EXPECT_FALSE(cart.Commit(user, shop));
+    std::swap(user.used_data[1], user.used_data[first]);
+    EXPECT_EQ(user.GetNumSameItem(log), 3);
+    EXPECT_EQ(user.GetNumSameItem(turkey), 3);
+    ASSERT_TRUE(cart.Commit(user, shop));
+    EXPECT_FALSE(cart.Commit(user, shop));
+    EXPECT_EQ(user.money, 350);
+    EXPECT_EQ(user.GetNumSameItem(log), 1);
+    EXPECT_EQ(user.GetNumSameItem(turkey), 2);
+    EXPECT_LE(user.used_data[first].item_no, 0);
+    EXPECT_EQ(user.used_data[first + 2].item_no, turkey);
+
+    auto doc = std::make_unique<SaveDocument>();
+    doc->image.save_data.user_data = user;
+    auto loaded = std::make_unique<SaveDocument>();
+    ASSERT_EQ(SaveJsonRead(SaveJsonWrite(*doc), *loaded), SaveJsonError::None);
+    auto &copy = loaded->image.save_data.user_data;
+    EXPECT_EQ(copy.money, 350);
+    EXPECT_EQ(copy.GetNumSameItem(turkey), 2);
+    EXPECT_EQ(copy.GetNumSameItem(log), 1);
+
+    // A full bag cannot consume ingredients unless every result fits.
+    ASSERT_EQ(AddToBag(user, log, 5), 5);
+    ASSERT_EQ(AddToBag(user, scrap, 5), 5);
+    for (int i = 2; i < MainBagSlots; ++i) ASSERT_TRUE(user.CopyGameData(&user.used_data[i], 1));
+    EXPECT_EQ(Craft(user, turkey, recipe, 1, first), CraftResult::NoSpace);
+    EXPECT_EQ(user.GetNumSameItem(log), 6);
+    EXPECT_EQ(user.GetNumSameItem(scrap), 6);
+    EXPECT_EQ(CraftLimit(user, turkey, recipe), 2);
+    ASSERT_EQ(Craft(user, turkey, recipe, 2, first), CraftResult::Made);
+    EXPECT_EQ(first, 0);
+    EXPECT_EQ(user.GetNumSameItem(turkey), 2);
+    EXPECT_EQ(user.GetNumSameItem(scrap), 0);
+    EXPECT_EQ(user.GetNumSameItem(log), 0);
+
+    // Stackable output merges into a partial stack even with no vacant slot.
+    for (int i = 2; i < 5; ++i) user.used_data[i].Init();
+    constexpr int flame = 175;
+    ASSERT_EQ(AddToBag(user, flame, 2), 2);
+    ASSERT_EQ(AddToBag(user, log, 9), 9);
+    ASSERT_EQ(AddToBag(user, scrap, 9), 9);
+    EXPECT_EQ(Craft(user, flame, recipe, 2, first), CraftResult::Made);
+    EXPECT_EQ(first, 2);
+    EXPECT_EQ(user.used_data[2].GetNum(), 4);
+    EXPECT_EQ(user.GetNumSameItem(log), 3);
+    EXPECT_EQ(user.GetNumSameItem(scrap), 3);
 }
 
 TEST_F(NativeGame, GameplayServicesBagEquipmentAndClaims) {

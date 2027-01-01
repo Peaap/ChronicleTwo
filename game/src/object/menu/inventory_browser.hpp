@@ -8,7 +8,12 @@ class CMenuItemInfo;
 class CGameDataUsed;
 class CBaseMenuClass;
 
+namespace dc2::ui { struct Rect; }
+template<class T> class mgRect;
+
 namespace inventory_browser {
+void ItemIcon(int id, dc2::ui::Rect box);
+void StoredIcon(CGameDataUsed &item, mgRect<float> rect, int alpha = 128);
 
 // Session-scoped acquisition order by item type. Identical copies share their type's last acquisition.
 void RecordAcquisition(const CUserDataManager &owner, int item);

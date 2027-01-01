@@ -1,4 +1,6 @@
 #include "platform/gameplay_services.hpp"
+#include "platform/crafting.hpp"
+#include "inventmn.hpp"
 
 #include <algorithm>
 #include <vector>
@@ -11,6 +13,9 @@
 #include "object/menu/inventory_browser.hpp"
 #include "scenesnd.hpp"
 #include "userdata.hpp"
+
+// Same consumption rules and slot order as the script inventory command.
+int DeleteItem_Local(CGameDataUsed *item, int item_no, int count);
 
 namespace dc2::gameplay {
 namespace {
@@ -47,7 +52,7 @@ int Plan(CUserDataManager &user, int id, int requested, Visit visit) {
     return wanted - remaining;
 }
 
-int Insert(CUserDataManager &user, int id, int requested, bool exact) {
+int Insert(CUserDataManager &user, int id, int requested, bool exact, int *firstSlot = nullptr) {
     struct Allocation { int slot, count; };
     std::vector<Allocation> plan;
     const int total = Plan(user, id, requested, [&](int slot, int count) {
@@ -68,6 +73,7 @@ int Insert(CUserDataManager &user, int id, int requested, bool exact) {
         if (next.item_no != id || next.GetNum() != before + count || !catalog::ValidItem(next)) return 0;
     }
     for (const auto &change : changes) user.used_data[change.slot] = change.value;
+    if (firstSlot) *firstSlot = plan.front().slot;
     inventory_browser::RecordAcquisition(user, id);
     return total;
 }
@@ -93,6 +99,78 @@ std::map<int, int> CarriedCounts(CUserDataManager &user) {
 
 int Capacity(CUserDataManager &user, int item, int requested) {
     return Plan(user, item, requested, [](int, int) {});
+}
+
+namespace {
+using Ingredients = std::map<int, int>;
+
+Ingredients RecipeCosts(const INVENT_MATERIAL_LIST &recipe) {
+    Ingredients costs;
+    if (!recipe.material || recipe.num < 1 || recipe.num > 4) return {};
+    for (int i = 0; i < recipe.num; ++i) {
+        const auto &part = recipe.material[i];
+        if (part.item_id <= 0 || !part.num) return {};
+        costs[part.item_id] += part.num;
+    }
+    return costs;
+}
+
+// Hold debits only on the game thread until the exact output plan succeeds.
+// The planner can reuse slots emptied by the recipe. No events run during a preview.
+struct IngredientDebit {
+    std::vector<std::pair<CGameDataUsed *, CGameDataUsed>> undo;
+    ~IngredientDebit() {
+        for (auto it = undo.rbegin(); it != undo.rend(); ++it) *it->first = it->second;
+    }
+
+    bool Take(CUserDataManager &user, const Ingredients &costs, int count) {
+        for (auto [id, amount] : costs) {
+            int left = amount * count;
+            auto take = [&](CGameDataUsed &item) {
+                if (!left || (item.item_no != id && !item.GetGiftBoxSameItemNum(id))) return;
+                undo.emplace_back(&item, item);
+                left -= DeleteItem_Local(&item, id, left);
+            };
+            for (int i = BagSlots - 1; i >= 0 && left; --i) take(user.used_data[i]);
+            for (auto &character : user.chara_data)
+                for (auto &item : character.active_item) take(item);
+            if (left) return false;
+        }
+        return true;
+    }
+};
+} // namespace
+
+int CraftLimit(CUserDataManager &user, int output, const INVENT_MATERIAL_LIST &recipe) {
+    const auto costs = RecipeCosts(recipe);
+    const auto *common = GetCommonItemData(output);
+    if (!common || costs.empty()) return 0;
+    int count = std::min(99, common->max_num - user.GetNumSameItem(output));
+    for (auto [id, amount] : costs) count = std::min(count, user.GetNumSameItem(id) / amount);
+    // A smaller batch can free fewer slots. Recompute if capacity reduces the bound.
+    while (count > 0) {
+        IngredientDebit debit;
+        if (!debit.Take(user, costs, count)) return 0;
+        const int fits = Capacity(user, output, count);
+        if (fits == count) return count;
+        count = fits;
+    }
+    return 0;
+}
+
+CraftResult Craft(CUserDataManager &user, int output, const INVENT_MATERIAL_LIST &recipe,
+                  int count, int &firstSlot) {
+    const auto costs = RecipeCosts(recipe);
+    if (costs.empty() || count < 1 || count > 99) return CraftResult::MissingMaterials;
+    IngredientDebit debit;
+    if (!debit.Take(user, costs, count)) return CraftResult::MissingMaterials;
+    if (Insert(user, output, count, true, &firstSlot) != count) return CraftResult::NoSpace;
+    debit.undo.clear();
+    user.GetCostume(output);
+    for (auto [id, amount] : costs)
+        events::Publish({.kind = events::Kind::ItemRemoved, .amount = double(amount * count), .item = id});
+    events::Publish({.kind = events::Kind::ItemAcquired, .amount = double(count), .item = output});
+    return CraftResult::Made;
 }
 
 int AddToBag(CUserDataManager &user, int item, int requested) {

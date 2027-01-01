@@ -3,6 +3,7 @@
 #include <libvu0.h>
 
 #include <cstring>
+#include <utility>
 
 #include "collision.hpp"
 #include "mg_dataset.hpp"
@@ -251,7 +252,13 @@ int CColFrame::PickUpNearPoly(CCPoly *out, const mgVu0FBOX &box, int max) {
         count = collision->PickUpNearPoly(out, local_box, max);
         pre_trance_normal(world);
 
+        // A reflection reverses triangle winding. Restore the authored facing on
+        // the query copy before deriving the world normal (Luna Labs 2 and 4).
+        sceVu0FVECTOR cross{};
+        sceVu0OuterProduct(cross, world[0], world[1]);
+        const bool mirrored = sceVu0InnerProduct(cross, world[2]) < 0.f;
         for (i = 0; i < count; i++) {
+            if (mirrored) std::swap(out->vertex[1], out->vertex[2]);
             trance_normal(out->vertex[0], out->vertex[1], out->vertex[2], out->normal);
             out++;
         }

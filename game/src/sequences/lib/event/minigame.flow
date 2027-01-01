@@ -38,8 +38,14 @@ fn minigame.finny_prize(rank, item, amount) {
 	return item, amount
 }
 
-// Integrate the shot's age-dependent acceleration over a simulation step.
+// Authored motion applies gravity before moving. Apply that impulse at
+// each integer boundary, then move and test collisions on every field.
+// Splitting the impulse across both fields shifts the first bounce.
 fn minigame.sphida_gravity_delta(gravity, elapsed, step) {
+	if step == 0.5 {
+		if elapsed != math.floor(elapsed) { return 0.0 }
+		return vm.f32(gravity * (elapsed + 1.0))
+	}
 	return vm.f32(gravity * (elapsed + (step + 1.0) * 0.5) * step)
 }
 

@@ -26,7 +26,9 @@
 #include <limits>
 #include <list>
 #include <map>
-#include <map>
+#include <iomanip>
+#include <sstream>
+#include "platform/files.hpp"
 #include <mutex>
 #include <ranges>
 #include <stdexcept>
@@ -632,16 +634,44 @@ const std::vector<vfs::Ref> *Overrides(std::string_view relative) {
 /**
  * Mounts one load_order entry: an archive named by the entry or by the entry plus .zip, else a folder.
  */
+// An enabled ZIP already has an immutable index. Reuse it across Home
+// browsing and review, without extending its lifetime or caching loose files.
+std::shared_ptr<const vfs::Mount> OpenPackArchive(const std::filesystem::path &path) {
+    namespace fs = std::filesystem;
+    struct Entry {
+        fs::file_time_type time;
+        uintmax_t size;
+        std::weak_ptr<const vfs::Mount> mount;
+    };
+    static std::mutex guard;
+    static std::map<fs::path,Entry> recent;
+    const auto time = fs::last_write_time(path);
+    const auto size = fs::file_size(path);
+    {
+        const std::scoped_lock lock(guard);
+        auto it = recent.find(path);
+        if (it != recent.end() && it->second.time == time && it->second.size == size)
+            if (auto existing = it->second.mount.lock()) return existing;
+    }
+    auto mount = ArchiveMountOpen(path);
+    if (fs::last_write_time(path) != time || fs::file_size(path) != size)
+        throw std::runtime_error("Pack changed while opening. Try again.");
+    const std::scoped_lock lock(guard);
+    std::erase_if(recent, [](const auto &row) { return row.second.mount.expired(); });
+    recent[path] = {time,size,mount};
+    return mount;
+}
+
 std::optional<Pack> OpenFrom(const std::filesystem::path &directory, const std::filesystem::path &name) {
     std::error_code error;
     const auto      path = directory / name;
     if (vfs::FoldKey(Display(name)).ends_with(".zip") && std::filesystem::is_regular_file(path, error)) {
-        return Pack{.location = path, .mount = ArchiveMountOpen(path)};
+        return Pack{.location = path, .mount = OpenPackArchive(path)};
     }
     auto archive = path;
     archive += ".zip";
     if (std::filesystem::is_regular_file(archive, error)) {
-        return Pack{.location = archive, .mount = ArchiveMountOpen(archive)};
+        return Pack{.location = archive, .mount = OpenPackArchive(archive)};
     }
     if (std::filesystem::is_directory(path, error)) {
         return Pack{.location = path, .mount = vfs::OpenDirectory(path, true)};
@@ -1000,36 +1030,142 @@ Prepared Prepare(const std::filesystem::path &directory, const manager::Order &p
     return result;
 }
 
-void CheckTexture(manager::Review &review, const vfs::Ref &file, const vfs::Ref &original,
-                  const std::string &label, bool model_texture) {
-    ++review.textures;
-    uint32_t w = 0, h = 0;
+// Review stores only successful data checks. Never persist decisions about mod
+// identity, trust, dependencies, order, model ownership or conflicts. The ZIP
+// stamp includes archive path, size, mtime and the entry's CRC, size and offset.
+struct SizePair { uint32_t w = 0, h = 0; };
+
+class ReviewCache {
+    static constexpr size_t limit = 24 * 1024 * 1024;
+    std::filesystem::path path;
+    std::unordered_map<std::string, SizePair> known;
+    bool changed = false;
+public:
+    explicit ReviewCache(const std::filesystem::path &dir)
+        : path(dir.parent_path() / "georamod-review-v1.cache") {
+        std::error_code ec;
+        auto size = std::filesystem::file_size(path, ec);
+        if (ec || !size || size > limit) return;
+        std::string data(size, '\0');
+        if (FilesRead(path, data.data(), size) != size) return;
+        std::istringstream input(std::move(data));
+        std::string key;
+        SizePair dims;
+        while (input >> std::quoted(key) >> dims.w >> dims.h) {
+            if (!key.empty() && ChainFits(dims.w, dims.h, 1))
+                known.emplace(key, dims);
+        }
+    }
+    static std::string Key(char kind, const vfs::Ref &file) {
+        if (!file || vfs::HostPath(file)) return {};
+        auto stamp = vfs::Stamp(file);
+        return stamp.empty() ? std::string{} : kind + stamp;
+    }
+    SizePair Get(const std::string &key) const {
+        const auto pos = known.find(key);
+        return pos == known.end() ? SizePair{} : pos->second;
+    }
+    void Put(const std::string &key, SizePair dims) {
+        if (!key.empty() && known.emplace(key, dims).second) changed = true;
+    }
+    void Flush() const {
+        if (!changed) return;
+        std::ostringstream out;
+        for (const auto &[key, dims] : known) {
+            out << std::quoted(key) << ' ' << dims.w << ' ' << dims.h << '\n';
+            if (out.tellp() > static_cast<std::streamoff>(limit)) return;
+        }
+        const auto text = std::move(out).str();
+        FilesWrite(path, text.data(), text.size(), true);
+    }
+};
+
+struct TextureCheck {
+    size_t asset;
+    bool model;
+    std::string key;
+    SizePair png, original;
     std::string error;
-    std::vector<uint8_t> pixels;
-    if (!ReadPng(file, w, h, pixels, error)) {
-        review.errors.push_back(label + " - " + error);
-        return;
+};
+
+// Separate the two archives to avoid seeking back and forth between the base
+// game and a multi-GB replacement ZIP for every single texture.
+void CheckTextures(manager::Review &review, std::vector<TextureCheck> &checks, ReviewCache &cache,
+                   const std::atomic_bool &cancel, manager::ScanProgress *progress) {
+    std::vector<TextureCheck *> headers, pending;
+    for (auto &check : checks) {
+        if (cancel) return;
+        const auto &asset = review.assets[check.asset];
+        check.key = ReviewCache::Key('P',asset.file);
+        check.png = cache.Get(check.key);
+        if (check.png.w) ++review.cached_files;
+        else pending.push_back(&check);
+        if (asset.original) headers.push_back(&check);
     }
-    review.assets.back().summary = std::format("PNG   {} x {}", w, h);
-    // Only additions lack a retail image by design. Keep validating the PNG
-    // above and checking replacement scales even when a model also uses it.
-    if (!original && model_texture) {
-        review.assets.back().summary += "   /   Model texture";
-        return;
+    std::ranges::sort(headers, {}, [&](const TextureCheck *check) {
+        return review.assets[check->asset].original.index();
+    });
+    if (progress) progress->phase = manager::ScanProgress::Headers;
+    for (const auto check : headers) {
+        if (cancel) return;
+        const auto &file = review.assets[check->asset].original;
+        const auto key = ReviewCache::Key('B',file);
+        check->original = cache.Get(key);
+        if (check->original.w) continue;
+        std::array<uint8_t, 24> header{};
+        if (!vfs::ReadPrefix(file, header)) continue;
+        const auto word = [&](int i) {
+            return uint32_t(header[i]) << 24 | uint32_t(header[i+1]) << 16 |
+                   uint32_t(header[i+2]) << 8 | header[i+3];
+        };
+        check->original = {word(16), word(20)};
+        if (ChainFits(check->original.w,check->original.h,1)) cache.Put(key,check->original);
     }
-    std::array<uint8_t, 24> header{};
-    if (!original || !vfs::ReadPrefix(original, header)) {
-        review.warnings.push_back(label + " - no base PNG");
-        return;
+    if (progress) {
+        progress->total = pending.size();
+        progress->phase = manager::ScanProgress::Textures;
     }
-    const auto word = [&](int i) {
-        return uint32_t(header[i]) << 24 | uint32_t(header[i+1]) << 16 |
-               uint32_t(header[i+2]) << 8 | header[i+3];
-    };
-    const auto x = word(16), y = word(20);
-    const auto scale = x ? w / x : 0u;
-    if (!scale || (scale & (scale - 1)) || x * scale != w || uint64_t(y) * scale != h)
-        review.warnings.push_back(label + " - unusual scale, may fall back");
+    // Limit parallelism independently of the general worker count. Decode
+    // large images serially to keep transient allocations under control.
+    for (size_t i = 0; i < pending.size() && !cancel;) {
+        size_t count = 0;
+        while (count < 3 && i + count < pending.size()) {
+            const auto &file = review.assets[pending[i+count]->asset].file;
+            if (vfs::Size(file).value_or(kMaxFileBytes) > 8 * 1024 * 1024) break;
+            ++count;
+        }
+        count = std::max<size_t>(1,count);
+        dc2::jobs::Compute().ParallelFor(count, [&](size_t j) {
+            if (cancel) return;
+            auto &check = *pending[i+j];
+            std::vector<uint8_t> pixels;
+            ReadPng(review.assets[check.asset].file,check.png.w,check.png.h,pixels,check.error);
+        });
+        i += count;
+        if (progress) progress->done = i;
+    }
+    for (const auto &check : checks) {
+        if (cancel) return;
+        auto &asset = review.assets[check.asset];
+        const auto label = [&] { return asset.pack + " / " + asset.path; };
+        if (!check.error.empty()) {
+            review.errors.push_back(label() + " - " + check.error);
+            continue;
+        }
+        cache.Put(check.key,check.png);
+        const auto [w,h] = check.png;
+        const auto [x,y] = check.original;
+        asset.summary = std::format("PNG   {} x {}", w, h);
+        if (!asset.original && check.model) {
+            asset.summary += "   /   Model texture";
+        } else if (!x || !y) {
+            review.warnings.push_back(label() + " - no base PNG");
+        } else {
+            const auto scale = w / x;
+            if (!scale || (scale & (scale - 1)) || x * scale != w || uint64_t(y) * scale != h)
+                review.warnings.push_back(label() + " - unusual scale, may fall back");
+        }
+    }
 }
 } // namespace
 
@@ -1089,8 +1225,11 @@ std::vector<manager::Listing> manager::Browse(const Draft &draft, const std::ato
 }
 
 manager::Review manager::Validate(const Draft &draft, std::shared_ptr<const vfs::Mount> originals,
-                                  const std::atomic_bool &cancel) {
+                                  const std::atomic_bool &cancel, ScanProgress *progress) {
     Review review;
+    if (cancel) return review;
+    ReviewCache cache(draft.directory);
+    std::vector<TextureCheck> textures;
     review.priority = draft.priority;
     review.directory = draft.directory;
     const auto remember = [&](const std::filesystem::path &path) {
@@ -1166,9 +1305,16 @@ manager::Review manager::Validate(const Draft &draft, std::shared_ptr<const vfs:
             if (audio_review.Inspect(key, file, review.assets.back().summary, audio_error)) {
                 if (!audio_error.empty()) review.errors.push_back(label + " - " + audio_error);
             } else if (key.ends_with(".png")) {
-                CheckTexture(review, file, original, label, pack.model_textures.contains(key));
+                ++review.textures;
+                textures.push_back({.asset = review.assets.size()-1, .model = pack.model_textures.contains(key)});
             } else if (vfs::Size(file).value_or(0) > kMaxFileBytes) {
                 review.warnings.push_back(label + " - streaming asset exceeds scan limit");
+            } else if (key.ends_with(".mp4")) {
+                const auto stamp = ReviewCache::Key('V',file);
+                std::vector<uint8_t> bytes;
+                if (cache.Get(stamp).w) ++review.cached_files;
+                else if (ReadFileBytes(file, bytes, kMaxFileBytes)) cache.Put(stamp,{1,1});
+                else review.errors.push_back(label + " - unreadable entry");
             } else {
                 std::vector<uint8_t> bytes;
                 if (!ReadFileBytes(file, bytes, kMaxFileBytes))
@@ -1189,8 +1335,12 @@ manager::Review manager::Validate(const Draft &draft, std::shared_ptr<const vfs:
                 review.conflicts.push_back({path, owner->second, name});
         }
     }
+    CheckTextures(review,textures,cache,cancel,progress);
+    if (cancel) return review;
+    if (progress) progress->phase = ScanProgress::Finishing;
     audio_review.Finish(review, originals, cancel);
     CompareItems(review, originals, cancel);
+    if (!cancel) cache.Flush();
     review.complete = !cancel;
     return review;
 }

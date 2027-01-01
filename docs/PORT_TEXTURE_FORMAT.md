@@ -92,3 +92,27 @@ The versioned `data.json` marker remains, while published trees contain no
 global texture catalog or data/asset manifests. `dc2data check` validates the
 published documents and their image references. See
 [GeoraMod and replacement textures](PC.md#georamod-and-replacement-textures) for folder layout, priority and upload verification.
+
+## GPU residency of HD world textures
+
+Static, single-variant replacements under `textures/map/` and
+`textures/dungeon/` can upload at full, half or quarter dimensions. The
+renderer never reduces these images below the original canvas size. It uses
+the supplied mip chain when present. For a single PNG it generates just the
+requested resolution by averaging 2×2 RGBA blocks. Pack authors do not
+need to add files. The original decoded image stays in CPU memory.
+
+The first 3D draw requests a usable image. Later frames combine demand
+from all visible instances, step up one level at a time and wait 30 frames
+before dropping unneeded detail. Refinement processes up to four swaps
+per frame with an 8 MiB target, allowing one larger image to make progress.
+UI lookups, editable images and render targets use the full-size path.
+
+The default 1024 MiB soft budget counts HD replacement pixel bytes, excluding
+driver overhead and pending GPU releases. Every 30 frames, up to eight images
+unused for 120 frames can shed a level or leave GPU memory. Visible textures
+can exceed the budget. Set `DC2_MIP_BUDGET_MB=32` for a pressure test and
+`KZ_TEXTURE_TRACE=1` to inspect `residency.*` counters on exit.
+`peak_hd_bytes` tracks the maximum resident payload. `mip_bytes_uploaded`
+counts cumulative transfers including promotions. The upload report lists
+only pack files that actually reached the GPU.

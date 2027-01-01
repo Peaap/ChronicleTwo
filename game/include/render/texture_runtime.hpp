@@ -32,6 +32,14 @@ struct MgTextureHandles {
 // downward from the top of the 14-bit field so they stay clear of the frame buffers' addresses.
 inline constexpr uint32_t kMgTextureKeyFirst = 0x3FFF;
 inline constexpr uint32_t kMgTextureKeyLast = 0x2800;
+// HD replacement GPU bytes. The budget is soft while textures are visible.
+uint64_t MgTextureResidentMipBytes();
+size_t MgTextureTrimMipBudget(uint64_t budget, int frame, bool (*pinned)(uint32_t));
+// World materials supply the projected pixel footprint of one UV repeat.
+gfx::TextureHandle MgTextureMaterial(const mgCTexture *texture, float pixels);
+gfx::TextureBinding mgPortMaterialBinding(const mgCTexture *texture, float pixels);
+void MgTextureStreamFrame(int frame, bool (*pinned)(uint32_t));
+
 // Uploads on first use and again once a texture's RGBA pixels change; null handles before RendererInit.
 MgTextureHandles MgTextureLookup(const mgCTexture *texture);
 // RGBA image from TBP0's texture.

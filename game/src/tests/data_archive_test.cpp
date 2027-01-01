@@ -246,6 +246,41 @@ TEST_F(DataArchive, ConcurrentReadsReturnEveryEntryIntact) {
     EXPECT_EQ(failures, 0);
 }
 
+TEST_F(DataArchive, ReviewReusesOnlyValidatedMediaAndRechecksOrderAndChanges) {
+    using namespace datapacks::manager;
+    const auto mods = root / "GeoraMod";
+    const auto file = root / "staging/movie/a.mp4";
+    Write(file, Bytes(512, 3));
+    Pack(root / "staging", mods / "movie.zip");
+    Write(mods / "loose/movie/a.mp4", Bytes(12, 4));
+    Draft draft{.directory=mods, .priority={"movie","loose"}};
+    std::atomic_bool cancel{false};
+    auto original = vfs::OpenDirectory(tree);
+    {
+        auto first = Validate(draft,original,cancel);
+        ASSERT_TRUE(first.complete);
+        ASSERT_TRUE(first.errors.empty());
+        EXPECT_EQ(first.cached_files,0u);
+        ASSERT_EQ(first.conflicts.size(),1u);
+        EXPECT_EQ(first.conflicts[0].winner,"movie.zip");
+    }
+    draft.Move(0,1);
+    {
+        auto again = Validate(draft,original,cancel);
+        EXPECT_EQ(again.cached_files,1u);
+        ASSERT_EQ(again.conflicts.size(),1u);
+        EXPECT_EQ(again.conflicts[0].winner,"loose");
+    }
+    Write(file,Bytes(800,9));
+    fs::remove(mods / "movie.zip");
+    Pack(root / "staging",mods / "movie.zip");
+    EXPECT_EQ(Validate(draft,original,cancel).cached_files,0u);
+    Write(root / "georamod-review-v1.cache",std::string("incomplete"));
+    EXPECT_EQ(Validate(draft,original,cancel).cached_files,0u);
+    cancel = true;
+    EXPECT_FALSE(Validate(draft,original,cancel).complete);
+}
+
 TEST_F(DataArchive, NativePriorityRoundTripChecksWinnerAfterReload) {
     using namespace datapacks::manager;
     Pack(tree, root / "data.zip");

@@ -284,7 +284,7 @@ fn heim_rada.show_hint_with_georama_state(require_pending) {
 	georama_state = 0
 	georama_flag = event.get_save_flag(520) || georama_flag
 	if georama_flag == 0 {
-		event.run_georama_command(3, georama_state) // retail: argument 2 passes a reference where the handler reads a value, the low bits of the variable's address; the variable's value is passed
+		georama_state = event.georama_burn_state() || georama_state
 	}
 	heim_rada.show_hint_message(require_pending, georama_state)
 }

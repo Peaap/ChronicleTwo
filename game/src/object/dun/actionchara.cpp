@@ -3088,6 +3088,10 @@ void CActionChara::InitScript() {
     action_info.chara = this;
 
     if (this->script.check_program(ACTION_PROG_INIT) != 0) {
+        // Re-equipping runs INIT on the same actor. Its trail registrations
+        // replace those of the previous weapon, including retained frame names.
+        for (auto &slot : sw_effect) slot = ACTION_SW_EFFECT{};
+        sw_effect_num = 0;
         this->script.run(ACTION_PROG_INIT);
     }
 

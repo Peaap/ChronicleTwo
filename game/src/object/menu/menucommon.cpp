@@ -2019,7 +2019,10 @@ dc2::ui::MenuTranslation FormLayoutOffset(std::string_view name, FormPage page) 
     if (name == "makebrd") {
         return dc2::ui::MenuOffset(page == FormPage::Georama ? "georama" : "invention", "recipe");
     }
-    if (name == "Album_sw") return dc2::ui::MenuOffset("invention", "album_button");
+    // Sized album buttons belong to the native notebook header. Keep the
+    // photo-only screen and legacy offset-only layouts on the stock form.
+    if (name == "Album_sw" && !dc2::ui::MenuBounds("invention", "album_button").w)
+        return dc2::ui::MenuOffset("invention", "album_button");
     if (name == "chr_bg") return dc2::ui::MenuOffset("character", "portraits");
     if (page == FormPage::Save && (name == "LIST" || name == "CLIP1" || name == "CURSOR" || name == "SCRLBAR")) {
         return dc2::ui::MenuOffset("save", "files");

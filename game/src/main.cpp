@@ -66,6 +66,7 @@
 #define RECT WindowsRect
 #include <windows.h>
 #undef RECT
+#include "platform/ai_playtest.hpp"
 
 namespace {
 
@@ -82,6 +83,10 @@ struct Options {
     bool                  skip_events = false;
     bool                  invincible = false;
     const char           *seed = nullptr;
+    bool                  playtest = false;
+    bool                  vision = false;
+    double                timescale = 0;
+    std::string_view      worker;
     bool                  headless = false;
     bool                  offscreen = false;
     int                   frames = 0;
@@ -102,7 +107,7 @@ Options g_options;
 
 [[noreturn]] void Usage(const char *program) {
     CT_LOG_ERROR(Main,
-                 "usage: {} [--data DIR] [--run-dir DIR] [--save DIR] [--window WxH] [--headless] [--offscreen]\n          [--frames N] [--screenshot PATH] [--input SCRIPT] [--display-per-tick N]\n          [--show-fps] [--log-fps] [--screenshot-display N] [--screenshot-fps]\n          [--log-level SPEC]\n  --jump MODE[:ARG]  start in town:<map>, georama:<0-4>, dungeon:<n>[:<floor>], event:<id>, title, opening, menu (DC2_JUMP)\n  --fast-load        shorten loading-screen holds (DC2_FAST_LOAD=1)\n  --give ITEM,...    give missing items and weapons on arrival (DC2_GIVE)\n  --skip-events      enter a jumped dungeon floor directly; skip skippable dungeon scenes (DC2_SKIP_EVENTS=1)\n  --invincible       the dungeon character takes no hits (DC2_INVINCIBLE=1)\n  --seed N           reseed the random generator with N as each dungeon floor is built (DC2_SEED)\n  --perf-seconds N   once the scene has control and a second has passed, log N one-second windows of presented\n                     frames and tick times, then exit (DC2_PERF_ZONES=1 adds per-zone times)\n  --perf-ack-halloween-preamble  test-only: acknowledge the first fully shown Halloween tutorial before measurement\n  --run-dir DIR      game root containing data.zip and saves/\n                     (default: the per-user chronicletwo app data directory)\n  --data DIR         override the extracted data/ subdirectory (DC2_DATA)\n  --save DIR         override the saves/ subdirectory (DC2_SAVE)\n  --headless         render offscreen (SDL offscreen driver, VK_EXT_headless_surface)\n  --offscreen        --headless without a Vulkan surface: render to an image only\n  --frames N         exit after frame N of the game's main loop (N a positive integer)\n  --screenshot PATH  with --frames: write the last frame to PATH as a PNG on exit\n  --screenshot-display N  with --screenshot: also write N interpolated display frames of that frame\n                     beside PATH, as PATH-display-K.png for K = 0..N-1\n  --screenshot-fps   with --screenshot: draw the FPS counter into the written image\n  --input SCRIPT     drive the pads from an input script; live input is ignored\n  --window WxH       window size in pixels (default: config.json, then the monitor's)\n  --display-per-tick N  headless: also render N interpolated display frames per tick (discarded)\n  --show-fps         draw the FPS counter on presented frames, headless too\n  --log-fps          print the FPS counter's text on stderr every second\n  --log-level SPEC   trace, debug, info, warning, error, critical or off, and/or CATEGORY=LEVEL,\n                     comma-separated (DC2_LOG; default: config.json's log.level)",
+                 "usage: {} [--data DIR] [--run-dir DIR] [--save DIR] [--window WxH] [--headless] [--offscreen] [--no-present]\n          [--ai-playtest [--timescale=1..16] [--vision-pad]]\n          [--frames N] [--screenshot PATH] [--input SCRIPT] [--display-per-tick N]\n          [--show-fps] [--log-fps] [--screenshot-display N] [--screenshot-fps]\n          [--log-level SPEC]\n  --jump MODE[:ARG]  start in town:<map>, georama:<0-4>, dungeon:<n>[:<floor>], event:<id>, title, opening, menu (DC2_JUMP)\n  --fast-load        shorten loading-screen holds (DC2_FAST_LOAD=1)\n  --give ITEM,...    give missing items and weapons on arrival (DC2_GIVE)\n  --skip-events      enter a jumped dungeon floor directly; skip skippable dungeon scenes (DC2_SKIP_EVENTS=1)\n  --invincible       the dungeon character takes no hits (DC2_INVINCIBLE=1)\n  --seed N           reseed the random generator with N as each dungeon floor is built (DC2_SEED)\n  --perf-seconds N   once the scene has control and a second has passed, log N one-second windows of presented\n                     frames and tick times, then exit (DC2_PERF_ZONES=1 adds per-zone times)\n  --perf-ack-halloween-preamble  test-only: acknowledge the first fully shown Halloween tutorial before measurement\n  --run-dir DIR      game root containing data.zip and saves/\n                     (default: the per-user chronicletwo app data directory)\n  --data DIR         override the extracted data/ subdirectory (DC2_DATA)\n  --save DIR         override the saves/ subdirectory (DC2_SAVE)\n  --headless         render offscreen (SDL offscreen driver, VK_EXT_headless_surface)\n  --offscreen        --headless without a Vulkan surface: render to an image only\n  --frames N         exit after frame N of the game's main loop (N a positive integer)\n  --screenshot PATH  with --frames: write the last frame to PATH as a PNG on exit\n  --screenshot-display N  with --screenshot: also write N interpolated display frames of that frame\n                     beside PATH, as PATH-display-K.png for K = 0..N-1\n  --screenshot-fps   with --screenshot: draw the FPS counter into the written image\n  --input SCRIPT     drive the pads from an input script; live input is ignored\n  --window WxH       window size in pixels (default: config.json, then the monitor's)\n  --display-per-tick N  headless: also render N interpolated display frames per tick (discarded)\n  --show-fps         draw the FPS counter on presented frames, headless too\n  --log-fps          print the FPS counter's text on stderr every second\n  --log-level SPEC   trace, debug, info, warning, error, critical or off, and/or CATEGORY=LEVEL,\n                     comma-separated (DC2_LOG; default: config.json's log.level)",
                  program);
     LogFlush();
     std::exit(kExitUsage);
@@ -174,7 +179,22 @@ Options ParseOptions(int argc, const char **argv) {
             options.seed = OptionValue(argc, argv, i);
         } else if (arg == "--headless") {
             options.headless = true;
-        } else if (arg == "--offscreen") {
+        } else if (arg == "--ai-playtest") {
+            options.playtest = true;
+            options.headless = options.offscreen = true;
+        } else if (arg == "--vision-pad") {
+            options.vision = true;
+        } else if (arg.starts_with("--playtest-worker=")) {
+            options.worker = arg.substr(18);
+            if (options.worker.empty() || options.worker.find_first_not_of("0123456789-") != std::string_view::npos)
+                Usage(argv[0]);
+        } else if (arg.starts_with("--timescale=") || arg == "--timescale") {
+            const std::string_view value = arg == "--timescale" ? OptionValue(argc, argv, i) : arg.substr(12);
+            const auto last = value.data() + value.size();
+            const auto [end, ec] = std::from_chars(value.data(), last, options.timescale);
+            if (ec != std::errc() || end != last || !(options.timescale >= 1 && options.timescale <= 16))
+                Usage(argv[0]);
+        } else if (arg == "--offscreen" || arg == "--no-present") {
             options.headless = true;
             options.offscreen = true;
         } else if (arg == "--frames") {
@@ -218,6 +238,22 @@ Options ParseOptions(int argc, const char **argv) {
     if ((options.screenshot_display > 0 || options.screenshot_fps) && options.screenshot.empty()) {
         Usage(argv[0]);
     }
+    if (!options.playtest && (options.timescale || options.vision || !options.worker.empty())) Usage(argv[0]);
+    if (options.playtest) {
+        if (options.jump || options.give || options.invincible || options.fast_load || options.skip_events ||
+            options.perf_seconds || options.perf_ack_halloween_preamble || options.input_fields ||
+            options.display_per_tick || (options.vision && !options.input.empty())) Usage(argv[0]);
+        for (const auto key : {"JUMP", "GIVE", "INVINCIBLE", "SKIP_EVENTS", "FAST_LOAD", "LAB_PLAY",
+                               "LAB_RECORD", "LAB_SWEEP", "LAUNCH_SAVE", "LAB_MACHINE_GUN"}) {
+            if (const auto value = SettingsEnv(key); value && *value) Usage(argv[0]);
+        }
+        if (!options.timescale) options.timescale = 1;
+        if (!options.seed) options.seed = "1234";
+        if (!options.window_width) {
+            options.window_width = 640;
+            options.window_height = 480;
+        }
+    }
     return options;
 }
 
@@ -230,7 +266,7 @@ void ReportPipelineProgress(std::uint32_t done, std::uint32_t total) {
     const std::uint32_t step = done * kSteps / total;
     if (done == 0 || step > reported) {
         reported = step;
-        CT_LOG_INFO(Gfx, "compiling shaders {}/{}", done, total);
+        CT_LOG_INFO(Gfx, "[Dark Chronicle] Compiling shaders {}% ({}/{})", 100ULL * done / total, done, total);
     }
 }
 
@@ -384,6 +420,7 @@ void RelaunchIfRequested() {
 
 // Host pumping may run inside presentation or a loading fiber. Only signal here.
 void PumpHost() {
+    if (g_options.playtest) playtest::Pace();
     dc2::updates::Pump();
     if (dungeon_lab::tape::finished && !dungeon_lab::tape::managed) {
         if (dungeon_lab::tape::failed) std::exit(2);
@@ -403,6 +440,7 @@ void PumpHost() {
     InputPoll();
     const int input_step = g_options.input_fields ? replay_timing::Elapsed() : mgPortFrameCount();
     if (input_step >= 0) {
+        if (g_options.playtest) playtest::Step(input_step);
         InputScriptApply(input_step);
     }
 
@@ -475,11 +513,28 @@ int Run(int argc, const char **argv) {
     argc = PathsConsumeArgs(argc, argv);
     g_options = ParseOptions(argc, argv);
     const Options &options = g_options;
+    if (options.playtest) {
+        const auto base = dc2::profile::Root() / "playtests";
+        if (options.worker.empty())
+            return playtest::Supervise(base, options, ParseSeed(options.seed, argv[0]));
+        playtest::root = base / PathsFromUtf8(options.worker);
+        if (!std::filesystem::create_directory(playtest::root / "saves")) return EXIT_FAILURE;
+        PathsSetSaveRoot(playtest::root / "saves");
+        playtest::scale = options.timescale;
+        playtest::vision = options.vision;
+        if (options.input.empty()) {
+            playtest::tape.open(playtest::root / "actions.input", std::ios::app);
+            if (!playtest::tape) return 5;
+        } else {
+            g_options.input = playtest::root / "actions.input";
+        }
+    }
     // Register first so the renderer, window, audio and log have all shut down before relaunch.
     std::atexit(RelaunchIfRequested);
     LogInit({.headless = options.headless, .level_override = options.log_level ? options.log_level : SettingsEnv("LOG")});
     // The log remains available until every host service has stopped.
     std::atexit(LogShutdown);
+    CT_LOG_INFO(Main, "[Dark Chronicle] Starting the client and loading settings...");
     LogSessionHeader();
 
     CrashInit({.headless = options.headless || options.frames > 0 || !options.input.empty()});
@@ -513,12 +568,20 @@ int Run(int argc, const char **argv) {
         GameSetSeed(ParseSeed(seed, argv[0]));
     }
     InputScript input_script;
+    if (options.playtest && options.input.empty()) {
+        std::string error;
+        if (!InputScriptParse("0 128 128 128 128", input_script, error)) return 5;
+    }
     if (!options.input.empty()) {
         std::string error;
         if (!InputScriptLoad(options.input, input_script, error)) {
             CT_LOG_ERROR(Main, "bad input script: {}", error);
             std::exit(kExitUsage);
         }
+    }
+    if (options.playtest && !playtest::PadOnly(input_script)) {
+        CT_LOG_ERROR(Main, "playtest requires a nonempty pad 1 script without keyboard or mouse input");
+        return kExitUsage;
     }
     ConfigLoad();
     balance::Load(dc2::profile::Root());
@@ -532,6 +595,7 @@ int Run(int argc, const char **argv) {
     const char *native = std::getenv("DC2_NATIVE_HOME");
     const bool unified = native && std::string_view(native) == "1";
     const bool interactive = unified && !options.headless && options.input.empty() && !options.frames;
+    CT_LOG_INFO(Main, "[Dark Chronicle] Checking game data...");
     const auto requested = PathsDataRoot();
     dc2::setup::Installation installation;
     if (unified) {
@@ -545,6 +609,7 @@ int Run(int argc, const char **argv) {
         FirstRunRequireData(requested, options.headless);
     }
     auto mountData = [&] {
+        CT_LOG_INFO(Main, "[Dark Chronicle] Indexing game files...");
         datapacks::BeginTextureReport(PathsSaveRoot());
         if (unified) dc2::setup::Index(std::move(installation));
         else InitCDFile();
@@ -565,6 +630,7 @@ int Run(int argc, const char **argv) {
     host_window_initialized = true;
     std::atexit(ShutdownWindow);
     if (needsSetup) {
+        CT_LOG_INFO(Main, "[Dark Chronicle] Waiting for game data setup...");
         installation = dc2::setup::Run(WindowHandle(), requested, dc2::profile::Root(), installation.error);
         if (!installation) return kExitNoData;
         mountData();
@@ -614,12 +680,14 @@ int Run(int argc, const char **argv) {
     if (const char *timing = std::getenv("KZ_PERF_LOG")) {
         gfx::SetFrameTimingEnabled(std::string_view(timing) == "1");
     }
+    CT_LOG_INFO(Main, "[Dark Chronicle] Preparing graphics. The first launch may take a little longer.");
     gfx::RendererInit(WindowHandle(), renderer);
     if (interactive) dc2::setup::WatchGraphicsStartup(false);
     applied_raster = renderer.raster;
     applied_anisotropy = ConfigGet().anisotropy;
     gfx::SetAnisotropy(applied_anisotropy);
     host_renderer_initialized = true;
+    CT_LOG_INFO(Main, "[Dark Chronicle] Loading menus and starting audio...");
     desktop_ui::LoadAutosaveArt();
 #ifdef KZ_PORT_RASTER_ONLY
     dc2::ui::LoadMenuBackdrop();
@@ -649,7 +717,7 @@ int Run(int argc, const char **argv) {
         CrashTestArm(*crash_test, CrashTestWhen::FirstFrame);
     }
     CT_PROFILE_THREAD("Game / host");
-    if (const auto *flag = std::getenv("DC2_GAMEPLAY_STATS"); flag && std::string_view(flag) == "1") {
+    if (const auto *flag = std::getenv("DC2_GAMEPLAY_STATS"); options.playtest || (flag && std::string_view(flag) == "1")) {
         if (!gameplay_stats::Begin(PathsSaveRoot()))
             std::fprintf(stderr, "gameplay stats: cannot open local session log\n");
         else
@@ -675,7 +743,7 @@ int Run(int argc, const char **argv) {
     const auto result = MainLoop();
     using dc2::session::Outcome;
     const int status = result == Outcome::StartupFailed || result == Outcome::LoadFailed ? EXIT_FAILURE : kExitOk;
-    relaunch_after_shutdown = result == Outcome::Restart;
+    relaunch_after_shutdown = !options.playtest && result == Outcome::Restart;
     if (relaunch_after_shutdown) CT_LOG_FILE_INFO("main: restarting after graphics settings change");
     if (result == Outcome::Quit) std::fprintf(stderr, "session: quit returned\n");
     discord_presence::Stop();

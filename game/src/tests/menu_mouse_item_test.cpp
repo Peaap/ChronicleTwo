@@ -278,11 +278,91 @@ TEST_F(ItemMouse, DpadLeavesAListOnlyOnTheEquipmentSideAndRestoresSparseSelectio
     EXPECT_EQ(menu.key_arg_no, ITEM_MENU_PANEL_BAG);
     EXPECT_EQ(keys.cursor, 17);
     inventory_browser::Navigate(menu, MENU_SELECT_KEY_LEFT);
-    EXPECT_EQ(menu.key_arg_no, ITEM_MENU_PANEL_ACTIVE_ITEMS);
-    EXPECT_EQ(keys.cursor, 2);
+    EXPECT_EQ(menu.key_arg_no, ITEM_MENU_PANEL_EQUIPMENT);
+    EXPECT_EQ(keys.cursor, 1);
     inventory_browser::Navigate(menu, MENU_SELECT_KEY_RIGHT);
     EXPECT_EQ(menu.key_arg_no, ITEM_MENU_PANEL_BAG);
     EXPECT_EQ(keys.cursor, 17);
+}
+
+TEST_F(ItemMouse, LeftFromFirstQuickSlotTraversesBothWeaponsAndKeepsBagSelection) {
+    auto &menu = class_menu_item_info;
+    items[17].item_no = 1;
+    OpenBag(17);
+    CMenuMoveItem move{};
+    MenuMoveItemPtr = &move;
+    keys.key_enable = true;
+    const auto step = [&](int key, int panel, int index) {
+        menu.KeyStepLocal(key, 0, 1);
+        EXPECT_EQ(menu.key_arg_no, panel);
+        EXPECT_EQ(keys.cursor, index);
+    };
+    for (int view : {MENU_ITEM_VIEW_MAX, MENU_ITEM_VIEW_MONICA}) {
+        menu.view_mode = menu.sub_view = view;
+        menu.key_arg_no = ITEM_MENU_PANEL_ACTIVE_ITEMS;
+        keys.cursor = 2;
+        step(MENU_SELECT_KEY_LEFT, ITEM_MENU_PANEL_ACTIVE_ITEMS, 1);
+        step(MENU_SELECT_KEY_LEFT, ITEM_MENU_PANEL_ACTIVE_ITEMS, 0);
+        step(MENU_SELECT_KEY_LEFT, ITEM_MENU_PANEL_EQUIPMENT, 1);
+        step(MENU_SELECT_KEY_LEFT, ITEM_MENU_PANEL_EQUIPMENT, 0);
+        step(MENU_SELECT_KEY_RIGHT, ITEM_MENU_PANEL_EQUIPMENT, 1);
+        step(MENU_SELECT_KEY_RIGHT, ITEM_MENU_PANEL_BAG, 17);
+        step(MENU_SELECT_KEY_LEFT, ITEM_MENU_PANEL_EQUIPMENT, 1);
+        step(MENU_SELECT_KEY_UP, ITEM_MENU_PANEL_ACTIVE_ITEMS, 2);
+    }
+    MenuMoveItemPtr = nullptr;
+}
+
+TEST_F(ItemMouse, EquipmentRoundTripsRetainCharacterSlotAndExactBagItemAtEveryHeight) {
+    auto &menu = class_menu_item_info;
+    for (int i = 0; i < 36; ++i) items[2*i].item_no = 1;
+    OpenBag(0);
+    const auto move = [&](int key, int panel, int index) {
+        inventory_browser::Navigate(menu, key);
+        EXPECT_EQ(menu.key_arg_no, panel);
+        EXPECT_EQ(keys.cursor, index);
+    };
+    for (auto view : {MENU_ITEM_VIEW_MAX, MENU_ITEM_VIEW_MONICA}) {
+        menu.view_mode = view;
+        menu.sub_view = view;
+        for (int place : {0, 18, 30, 66}) {
+            inventory_browser::FocusPlace(place);
+            move(MENU_SELECT_KEY_LEFT, ITEM_MENU_PANEL_EQUIPMENT, 1);
+            move(MENU_SELECT_KEY_UP, ITEM_MENU_PANEL_ACTIVE_ITEMS, 2);
+            move(MENU_SELECT_KEY_RIGHT, ITEM_MENU_PANEL_BAG, place);
+            move(MENU_SELECT_KEY_LEFT, ITEM_MENU_PANEL_ACTIVE_ITEMS, 2);
+            move(MENU_SELECT_KEY_UP, ITEM_MENU_PANEL_CHARA, 0);
+            move(MENU_SELECT_KEY_RIGHT, ITEM_MENU_PANEL_BAG, place);
+            move(MENU_SELECT_KEY_LEFT, ITEM_MENU_PANEL_CHARA, 0);
+            move(MENU_SELECT_KEY_DOWN, ITEM_MENU_PANEL_ACTIVE_ITEMS, 1);
+            move(MENU_SELECT_KEY_DOWN, ITEM_MENU_PANEL_EQUIPMENT, 1);
+            move(MENU_SELECT_KEY_RIGHT, ITEM_MENU_PANEL_BAG, place);
+        }
+        move(MENU_SELECT_KEY_LEFT, ITEM_MENU_PANEL_EQUIPMENT, 1);
+        move(MENU_SELECT_KEY_UP, ITEM_MENU_PANEL_ACTIVE_ITEMS, 2);
+        move(MENU_SELECT_KEY_RIGHT, ITEM_MENU_PANEL_BAG, 66);
+    }
+    menu.view_mode = MENU_ITEM_VIEW_ROBO;
+    menu.sub_view = USER_CHARA_ROBO;
+    const int parts[] = {ROBO_PART_PACK, ROBO_PART_ARM, ROBO_PART_BODY, ROBO_PART_LEG};
+    move(MENU_SELECT_KEY_LEFT, ITEM_MENU_PANEL_RIDEPOD_PARTS, 0);
+    for (int i = 0; i < 4; ++i) {
+        if (i) move(MENU_SELECT_KEY_DOWN, ITEM_MENU_PANEL_RIDEPOD_PARTS, i);
+        EXPECT_EQ(menu.SearchNowPosItemExist(), &robot.parts[parts[i]]);
+        for (int place : {0, 18, 30, 66}) {
+            move(MENU_SELECT_KEY_RIGHT, ITEM_MENU_PANEL_BAG, 66);
+            inventory_browser::FocusPlace(place);
+            move(MENU_SELECT_KEY_LEFT, ITEM_MENU_PANEL_RIDEPOD_PARTS, i);
+            move(MENU_SELECT_KEY_RIGHT, ITEM_MENU_PANEL_BAG, place);
+            inventory_browser::FocusPlace(66);
+            move(MENU_SELECT_KEY_LEFT, ITEM_MENU_PANEL_RIDEPOD_PARTS, i);
+        }
+    }
+    move(MENU_SELECT_KEY_DOWN, ITEM_MENU_PANEL_RIDEPOD_PARTS, 3);
+    move(MENU_SELECT_KEY_RIGHT, ITEM_MENU_PANEL_BAG, 66);
+    menu.view_mode = MENU_ITEM_VIEW_MAX;
+    menu.sub_view = USER_CHARA_MAX;
+    move(MENU_SELECT_KEY_LEFT, ITEM_MENU_PANEL_ACTIVE_ITEMS, 2);
 }
 
 TEST_F(ItemMouse, BagPagesAndWheelKeepSparseSlotsAligned) {
@@ -325,10 +405,10 @@ TEST_F(ItemMouse, BagPagesAndWheelKeepSparseSlotsAligned) {
     wheel(-100, 48);
     // Clicking the name or its left-hand icon must pick the same storage slot.
     EXPECT_EQ(inventory_browser::HitRow(menu, pos[0]+36, pos[1]).cursor, 48);
-    const int tab_y = pos[1] - 51;
+    const int tab_y = pos[1] - 32;
     int second[2]{};
     ASSERT_TRUE(inventory_browser::RowPosition(second, 50, true));
-    EXPECT_TRUE(inventory_browser::Mouse(menu, second[0], tab_y, 1, 0, pad));
+    EXPECT_TRUE(inventory_browser::Mouse(menu, pos[0]+(second[0]-pos[0])/2, tab_y, 1, 0, pad));
     EXPECT_EQ(keys.cursor, -1); // These fixture items are untyped, not weapons.
     EXPECT_TRUE(inventory_browser::Mouse(menu, pos[0], tab_y, 1, 0, pad));
     EXPECT_EQ(keys.cursor, 0);
@@ -352,8 +432,7 @@ TEST_F(ItemMouse, DirectionalCategoryFocusHandlesEmptyTabsScrollAndReturn) {
     EXPECT_LT(y, itemY);
     direction(MENU_SELECT_KEY_RIGHT); // Weapons
     EXPECT_EQ(keys.cursor, -1);
-    direction(MENU_SELECT_KEY_DOWN);  // Materials
-    direction(MENU_SELECT_KEY_DOWN);  // Fishing, scroll the tab strip
+    for (int i = 0; i < 6; ++i) direction(MENU_SELECT_KEY_RIGHT); // Fishing, scroll the strip
     direction(MENU_SELECT_KEY_LEFT);  // Gear
     EXPECT_EQ(keys.cursor, 2);
     EXPECT_EQ(menu.key_arg_no, ITEM_MENU_PANEL_BAG);
@@ -362,8 +441,9 @@ TEST_F(ItemMouse, DirectionalCategoryFocusHandlesEmptyTabsScrollAndReturn) {
     EXPECT_TRUE(inventory_browser::PointerOrigin(menu, x, y));
     EXPECT_EQ(y, itemY);
     direction(MENU_SELECT_KEY_UP);
-    direction(MENU_SELECT_KEY_UP);
-    direction(MENU_SELECT_KEY_UP);
+    direction(MENU_SELECT_KEY_RIGHT); // Fishing
+    direction(MENU_SELECT_KEY_RIGHT); // Other
+    direction(MENU_SELECT_KEY_RIGHT); // All
     EXPECT_EQ(keys.cursor, 2);
     direction(MENU_SELECT_KEY_L1); // Other
     EXPECT_EQ(keys.cursor, -1);
@@ -374,8 +454,6 @@ TEST_F(ItemMouse, DirectionalCategoryFocusHandlesEmptyTabsScrollAndReturn) {
     EXPECT_TRUE(inventory_browser::PointerOrigin(menu, x, y));
     EXPECT_EQ(y, itemY);
     direction(MENU_SELECT_KEY_UP);
-    direction(MENU_SELECT_KEY_DOWN);
-    direction(MENU_SELECT_KEY_DOWN);
     direction(MENU_SELECT_KEY_DOWN);
     EXPECT_TRUE(inventory_browser::PointerOrigin(menu, x, y));
     EXPECT_EQ(y, itemY);
@@ -400,13 +478,17 @@ TEST_F(ItemMouse, GearSubgroupsSkipEmptyTypesAndRestoreTheWholeCategory) {
     EXPECT_TRUE(inventory_browser::RowPosition(pos, 17, true));
     menu.KeyStepLocal(MENU_SELECT_KEY_RIGHT, 0, 1);
     EXPECT_EQ(keys.cursor, 17);
-    menu.KeyStepLocal(MENU_SELECT_KEY_RIGHT, 0, 1);
+    menu.KeyStepLocal(MENU_SELECT_KEY_RIGHT, 0, 1); // Empty third cell leaves Gear unchanged.
+    EXPECT_EQ(keys.cursor, 17);
+    EXPECT_TRUE(inventory_browser::RowPosition(pos, 2, true));
+    menu.KeyStepLocal(MENU_SELECT_KEY_UP, 0, 1);
+    menu.KeyStepLocal(MENU_SELECT_KEY_R2, 0, 1);
     EXPECT_EQ(keys.cursor, 2);
     EXPECT_FALSE(inventory_browser::RowPosition(pos, 17, true));
-    menu.KeyStepLocal(MENU_SELECT_KEY_RIGHT, 0, 1);
+    menu.KeyStepLocal(MENU_SELECT_KEY_R2, 0, 1);
     EXPECT_EQ(keys.cursor, 17);
     EXPECT_FALSE(inventory_browser::RowPosition(pos, 2, true));
-    menu.KeyStepLocal(MENU_SELECT_KEY_RIGHT, 0, 1);
+    menu.KeyStepLocal(MENU_SELECT_KEY_R2, 0, 1);
     EXPECT_TRUE(inventory_browser::RowPosition(pos, 2, true));
     EXPECT_TRUE(inventory_browser::RowPosition(pos, 17, true));
     MenuMoveItemPtr = nullptr;
@@ -427,7 +509,7 @@ TEST_F(ItemMouse, StatFocusCannotWrapIntoAnotherRow) {
 }
 
 TEST_F(ItemMouse, RidepodMovesPreserveStorageSlot) {
-    for (int slot : {ROBO_PART_PACK, ROBO_PART_ARM}) {
+    for (int slot : {ROBO_PART_PACK, ROBO_PART_ARM, ROBO_PART_BODY, ROBO_PART_LEG}) {
         MENU_SWAPITEM_INFO source{};
         source.Set(MENU_SWAP_TYPE_ROBO_PART, slot, USER_CHARA_ROBO, 0);
         int rows[2][4]{};
@@ -450,7 +532,7 @@ TEST_F(ItemMouse, InvalidInventorySourcesHaveNoTarget) {
     source.Set(MENU_SWAP_TYPE_ROBO_PART, -1, USER_CHARA_ROBO, 0);
     EXPECT_EQ(GetGameDataUsedForSWAPINFO(&source), nullptr);
     class_menu_item_info.key_arg_no = ITEM_MENU_PANEL_RIDEPOD_PARTS;
-    keys.cursor = 2;
+    keys.cursor = 4;
     EXPECT_EQ(class_menu_item_info.SearchNowPosItemExist(), nullptr);
 }
 
@@ -528,12 +610,12 @@ TEST_F(ItemMouse, LayoutMovesBagMouseAndDpadFocusAndEquipmentSlotsTogether) {
 #endif
 
 TEST_F(ItemMouse, AllActiveAndEquippedSlotsUseTheirDrawnIconPositions) {
-    Tick(-131, 0); // First quick item (131,75).
+    Tick(-229, 291); // First docked quick item (33,366).
     EXPECT_EQ(class_menu_item_info.key_arg_no, ITEM_MENU_PANEL_ACTIVE_ITEMS);
     EXPECT_EQ(keys.cursor, 0);
-    Tick(42, 0);
+    Tick(35, 0);
     EXPECT_EQ(keys.cursor, 1);
-    Tick(42, 0);
+    Tick(35, 0);
     EXPECT_EQ(keys.cursor, 2);
     MoveTo(40, 420);
     EXPECT_EQ(class_menu_item_info.key_arg_no, ITEM_MENU_PANEL_EQUIPMENT);
@@ -545,7 +627,7 @@ TEST_F(ItemMouse, AllActiveAndEquippedSlotsUseTheirDrawnIconPositions) {
 
 TEST_F(ItemMouse, HoverSoundsOnlyTheMovesTheRetailCursorCheckCannotSee) {
     const int sounds = MenuMouseCursorSounds();
-    Tick(-131, 0); // Bag entry 0 to active item 0: the same index on another panel.
+    Tick(-229, 291); // Bag entry 0 to active item 0: the same index on another panel.
     EXPECT_EQ(class_menu_item_info.key_arg_no, ITEM_MENU_PANEL_ACTIVE_ITEMS);
     EXPECT_EQ(keys.cursor, keys.save_cursor);
     EXPECT_EQ(MenuMouseCursorSounds(), sounds + 1);
@@ -847,9 +929,11 @@ TEST_F(ItemMouse, CommandExplanationStillAcceptsConfirmAndCancel) {
 TEST_F(ItemMouse, RidepodSlotsUseYogaRows) {
     class_menu_item_info.view_mode = MENU_ITEM_VIEW_ROBO;
     class_menu_item_info.view_form[3] = &character;
-    MoveTo(60,165);
-    EXPECT_EQ(class_menu_item_info.key_arg_no, ITEM_MENU_PANEL_RIDEPOD_PARTS);
-    EXPECT_EQ(keys.cursor, 0);
+    for (int row = 0; row < 4; ++row) {
+        MoveTo(60,165 + 33*row);
+        EXPECT_EQ(class_menu_item_info.key_arg_no, ITEM_MENU_PANEL_RIDEPOD_PARTS);
+        EXPECT_EQ(keys.cursor, row);
+    }
     MoveTo(60,205);
     Tick(0,0,1);
     EXPECT_EQ(keys.cursor, 1);
@@ -1190,7 +1274,7 @@ TEST_F(ItemMouse, RidepodAndMonsterModelsAreTheirPagesUseTargets) {
     PageForm robo = RidepodPage();
     menu.view_mode = MENU_ITEM_VIEW_ROBO;
     menu.view_form[3] = &robo.form;
-    Tick(-162, 155); // (100,230), the ridepod.
+    Tick(-102, 155); // (160,230), beside the four part rows.
     EXPECT_EQ(menu.key_arg_no, ITEM_MENU_PANEL_RIDEPOD);
     EXPECT_EQ(keys.cursor, 0);
     MoveTo(40,165);

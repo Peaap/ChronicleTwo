@@ -36,6 +36,7 @@
 #include "profile.hpp"
 #include "render/primitive_submission.hpp"
 #include "render/renderer.hpp"
+#include "render/texture_runtime.hpp"
 #include "render/visual_mesh.hpp"
 #include "render/shadow_mesh.hpp"
 #include "test_hooks.hpp"
@@ -933,6 +934,33 @@ std::shared_ptr<mgVisualGroupMesh> BuildGroup(const std::vector<std::shared_ptr<
             group->runs.push_back({.first_index = first, .index_count = face->index_count, .face_flags = flags});
         }
     }
+    // Cache the footprint once per static batch. Skinned poses have no fixed bounds.
+    if (!group->skinned && !group->vertices.empty()) {
+        const auto &vertices = group->vertices;
+        for (int axis = 0; axis < 3; ++axis) {
+            float lo = vertices.front().position[axis], hi = lo;
+            for (const auto &v : vertices) {
+                lo = std::min(lo, v.position[axis]);
+                hi = std::max(hi, v.position[axis]);
+            }
+            group->center[axis] = (lo + hi) * 0.5f;
+            group->radius += (hi - lo) * (hi - lo) * 0.25f;
+        }
+        group->radius = std::sqrt(group->radius);
+        float density2 = 0;
+        for (size_t i = 0; i + 2 < group->indices.size(); i += 3) {
+            for (int j = 0; j < 3; ++j) {
+                const auto &a = vertices[group->indices[i + j]];
+                const auto &b = vertices[group->indices[i + (j + 1) % 3]];
+                const float u = b.uv[0] - a.uv[0], v = b.uv[1] - a.uv[1];
+                const float x = b.position[0] - a.position[0], y = b.position[1] - a.position[1];
+                const float z = b.position[2] - a.position[2];
+                if (u*u + v*v > 1e-8f)
+                    density2 = std::max(density2, (x*x + y*y + z*z) / (u*u + v*v));
+            }
+        }
+        group->units_per_uv = std::sqrt(density2);
+    }
     return group;
 }
 
@@ -1168,8 +1196,19 @@ void SetProg0DiffuseLighting(gfx::Prog0Constants &prog0, const mgLIGHT_INFO &lig
     prog0.object_color[3] *= attr.obj_alpha;
 }
 
-gfx::TextureBinding VisualMaterialBinding(const mgCTexture *texture) {
-    auto binding = mgPortBinding(texture);
+float ProjectedTextureSize(const mgVisualGroupMesh &geometry, const float *m) {
+    if (!(geometry.units_per_uv > 0)) return 0; // unknown footprint requests full detail
+    const auto &c = geometry.center;
+    const auto scale = [m](int i) { return std::sqrt(m[i]*m[i] + m[i+4]*m[i+4] + m[i+8]*m[i+8]); };
+    const float w = m[3]*c[0] + m[7]*c[1] + m[11]*c[2] + m[15] - geometry.radius * scale(3);
+    if (!(w > 0)) return 0;
+    const auto mapping = gfx::GetLogicalMapping(gfx::kMainTarget);
+    return 0.5f * geometry.units_per_uv * std::max(scale(0) * mapping.pixel_width,
+                                                  scale(1) * mapping.pixel_height) / w;
+}
+
+gfx::TextureBinding VisualMaterialBinding(const mgCTexture *texture, float pixels) {
+    auto binding = mgPortMaterialBinding(texture, pixels);
     // Set each material's CLAMP so a draw does not inherit another material's wrap mode.
     if (texture != nullptr) {
         binding.wrap_u = mgPortWrapU(texture->clamp_bits);
@@ -1572,7 +1611,7 @@ struct GroupDraw {
 
 // Snapshot the mutable material at submission. Deferred runs must not
 // dereference a texture or material pointer after a scene transition.
-gfx::TextureBinding ApplyMaterial(GroupDraw &draw, const mgMaterial &source) {
+gfx::TextureBinding ApplyMaterial(GroupDraw &draw, const mgMaterial &source, const mgVisualGroupMesh &geometry) {
     CT_PROFILE_ZONE("Resolve visual material");
     std::memcpy(draw.prog0.diffuse, source.diffuse, sizeof draw.prog0.diffuse);
     std::memcpy(draw.prog0.specular, source.unk_10, sizeof draw.prog0.specular);
@@ -1582,7 +1621,7 @@ gfx::TextureBinding ApplyMaterial(GroupDraw &draw, const mgMaterial &source) {
         datapacks::Trace(draw.state.blend ? "materials.blended" :
                          draw.state.alpha_test ? "materials.alpha_test" : "materials.opaque");
     }
-    return VisualMaterialBinding(source.texture);
+    return VisualMaterialBinding(source.texture, ProjectedTextureSize(geometry, draw.mesh.mvp));
 }
 
 /**
@@ -2091,7 +2130,6 @@ int mgCVisualMDT::Draw(u_int *tag, float (*matrix)[4], mgCDrawManager *draw_mana
         }
         draw.transform = record.transform;
         draw.state = record.state;
-        const auto binding = ApplyMaterial(draw, *mat);
         draw.object = object;
         draw.body = dc2::debug::DungeonStressCurrentBody();
         if (draw.body.generation != 0) {
@@ -2119,6 +2157,7 @@ int mgCVisualMDT::Draw(u_int *tag, float (*matrix)[4], mgCDrawManager *draw_mana
         std::shared_ptr<const mgVisualGroupMesh> geometry;
         geometry = GroupMesh(group, end);
         if (geometry) {
+            const auto binding = ApplyMaterial(draw, *mat, *geometry);
             runs.reserve(geometry->runs.size());
             for (const mgVisualGroupRun &run : geometry->runs) {
                 const bool textured = (run.face_flags & MG_FACE_NO_TEXTURE) == 0;

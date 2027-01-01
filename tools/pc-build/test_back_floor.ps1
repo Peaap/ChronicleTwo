@@ -63,7 +63,7 @@ try {
             Remove-Item Env:DC2_LAUNCH_SAVE -ErrorAction SilentlyContinue
         }
         if ($mode -in 'save','away') {
-            $inputLines += @('970 cross','980','1120 l2','1240','1630 l2','1720','2100 l2','2200')
+            $inputLines += @('970 cross','980','1120 l2','1240','1630 l2','1720')
         }
         Set-Content "$d/schedule.input" $inputLines -Encoding ascii
         $log = "$d/$mode.log"

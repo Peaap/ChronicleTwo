@@ -1,4 +1,5 @@
 #include "picker_fixture.hpp"
+#include "ui/bulk_sale.hpp"
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -159,6 +160,26 @@ protected:
         }
     }
 };
+
+TEST_F(ShopMouse, BulkButtonsAndReviewOwnClicksWithoutConfirmingASingleSale) {
+    At(320, 170);
+    EXPECT_EQ(menu.key_arg_no, SHOP_MENU_MODE_BAG);
+    bulk_sale::markButton = {250, 320, 115, 22};
+    bulk_sale::reviewButton = {370, 320, 115, 22};
+    At(300, 328, 1);
+    EXPECT_EQ(keys.CheckPushButton(), MENU_PUSH_BUTTON_SELECT);
+    bulk_sale::cart.lines.push_back({.slot = menu.bag_pos, .available = 3, .quantity = 3, .price = 25});
+    At(415, 328);
+    At(415, 328, 1);
+    EXPECT_EQ(keys.CheckPushButton(), MENU_PUSH_BUTTON_START);
+    bulk_sale::cart.reviewing = true;
+    At(60, 140);
+    At(60, 140, 1);
+    EXPECT_EQ(keys.CheckPushButton(), 0);
+    EXPECT_EQ(menu.key_arg_no, SHOP_MENU_MODE_BAG);
+    bulk_sale::cart = {};
+    bulk_sale::markButton = bulk_sale::reviewButton = {};
+}
 
 TEST_F(ShopMouse, HoverSelectsBothPanesBeforeClickConfirms) {
     At(60, 136);

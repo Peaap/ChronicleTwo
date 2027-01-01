@@ -34,7 +34,13 @@ struct Thumbnail {
     std::string caption;
 };
 Thumbnail Preview(const vfs::Ref &file, bool cover = false);
+struct ScanProgress {
+    enum Phase { Files, Headers, Textures, Finishing };
+    std::atomic<Phase> phase{Files};
+    std::atomic_size_t done{0}, total{0};
+};
 struct Review {
+    size_t cached_files = 0;
     Order priority;
     std::filesystem::path directory;
     std::vector<std::string> errors, warnings;
@@ -69,7 +75,7 @@ void ImportLegacy(const std::filesystem::path &directory, const std::atomic_bool
 std::vector<Replacement> Uploaded();
 // Worker uses private mounts. Only startup can publish assets, definitions or modules.
 Review Validate(const Draft &draft, std::shared_ptr<const vfs::Mount> originals,
-                const std::atomic_bool &cancel);
+                const std::atomic_bool &cancel, ScanProgress *progress = nullptr);
 void Save(Draft &draft, const Review &review);
 void CompareItems(Review &review, const std::shared_ptr<const vfs::Mount> &originals,
                   const std::atomic_bool &cancel);

@@ -22,7 +22,7 @@ inline Rect Bounds(int x, int y, bool popup = false) {
     auto r = dc2::ui::MenuBounds("picker_list", id);
     if (r.w < 100 || r.h < (popup ? popupRows : rows) * 18)
         r = popup ? Rect{14, 36, 234, 110} : page == Page::Fish ? Rect{45,67,216,230} :
-            page == Page::Make ? Rect{63,10,200,260} : page == Page::Repair ? Rect{38,10,230,260} :
+            page == Page::Make ? Rect{71,52,202,230} : page == Page::Repair ? Rect{38,10,230,260} :
             page == Page::Shop ? Rect{10,24,248,246} : Rect{10,10,248,260};
     return {x + r.x, y + r.y, r.w, r.h};
 }

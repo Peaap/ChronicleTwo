@@ -1,4 +1,5 @@
 #include "ui/item_picker.hpp"
+#include "ui/bulk_sale.hpp"
 #include "menu_mouse_shop.hpp"
 
 #include <math.h>
@@ -99,6 +100,7 @@ void MenuMouseShopUpdate(CShopMenu &menu, CMenuKeyFunc &keys, int goods) {
         menu.mode != MENU_ASK_MODE_NONE || (MenuMoveItemPtr && MenuMoveItemPtr->move_on)) {
         return;
     }
+    if (bulk_sale::cart.reviewing) return; // The review owns the raw mouse sample.
     if (mouse.clicked & 2) {
         MenuMouseSetButtons(PAD_CIRCLE);
         return;
@@ -116,7 +118,22 @@ void MenuMouseShopUpdate(CShopMenu &menu, CMenuKeyFunc &keys, int goods) {
         const Point p{.x = mouse.x, .y = mouse.y};
         const bool  on_board = board && board->draw_flag && ItemBoardClip(board).Contains(p);
         int         bag = BagHit(p, board, bag_count);
-        const ShopList list = ListHit(menu, mouse, goods);
+        if (board && board->draw_flag && menu.key_arg_no == SHOP_MENU_MODE_BAG && can_buy && (mouse.clicked & 1)) {
+            const auto clip = ItemBoardClip(board);
+            // An icon click can mark any visible row without crossing other rows
+            // to reach the footer. The name still opens the normal sell prompt.
+            const bool icon = bag >= 0 && mouse.x >= clip.x && mouse.x < clip.x + 32;
+            if (bulk_sale::markButton.Contains(mouse.x, mouse.y) || (icon && bulk_sale::markButton.w > 0)) {
+                if (icon) menu.bag_pos = bag;
+                MenuMouseSetButtons(PAD_SELECT);
+                return;
+            }
+            if (!bulk_sale::cart.lines.empty() && bulk_sale::reviewButton.Contains(mouse.x, mouse.y)) {
+                MenuMouseSetButtons(PAD_START);
+                return;
+            }
+        }
+        const ShopList list = bulk_sale::cart.lines.empty() ? ListHit(menu, mouse, goods) : ShopList{};
         // A click confirms where it was pressed; a wheel notch in the same sample is dropped.
         const float wheel = (mouse.clicked & 1) ? 0 : mouse.wheel;
         bool        scrolled = false;

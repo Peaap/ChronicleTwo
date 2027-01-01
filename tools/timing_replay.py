@@ -300,15 +300,18 @@ def compare_combat(a, b, errors):
             if abs(original_duration - native_duration) > 2:
                 errors.append(f"Combat {label} took {original_duration} fields originally and {native_duration} at 60 Hz")
     positions = []
+    through_recovery = []
     if original and native and original["slot"] == native["slot"]:
         slot = str(original["slot"])
-        positions = [
-            math.dist(tuple(map(float, x[3:])), tuple(map(float, y[3:])))
-            for _, x, y in paired([row for row in a["enemy"] if row[1] == slot],
-                                  [row for row in b["enemy"] if row[1] == slot])
-        ]
+        for field, x, y in paired([row for row in a["enemy"] if row[1] == slot],
+                                  [row for row in b["enemy"] if row[1] == slot]):
+            distance = math.dist(tuple(map(float, x[3:])), tuple(map(float, y[3:])))
+            positions.append(distance)
+            if original["recovery"] and native["recovery"] and field <= max(original["recovery"], native["recovery"]):
+                through_recovery.append(distance)
     return {"original": original, "native60": native,
             "original_attack_motion": original_motion, "native60_attack_motion": native_motion,
+            "maximum_error_through_recovery": max(through_recovery, default=None),
             "maximum_enemy_position_error": max(positions, default=None)}
 
 
@@ -635,6 +638,12 @@ def compare_spheda(original, native, errors, scored=False):
         original_launch, native_launch = baseline["impact_to_launch"], converted["impact_to_launch"]
         if original_launch is not None and native_launch is not None and abs(original_launch - native_launch) > 4:
             errors.append("Spheda impact-to-launch timing changed by more than four simulation fields")
+        # A scoring shot ends at the goal trigger, before the ball settles.
+        if not scored:
+            distance = math.dist(baseline["last_ball_position"], converted["last_ball_position"])
+            converted["settle_distance_error"] = distance
+            if distance > 5 or abs(baseline["flight_fields"] - converted["flight_fields"]) > 4:
+                errors.append("Spheda settled over five units away or flight changed by over four fields")
     return {"original": baseline, "native60": converted}
 
 
@@ -712,6 +721,11 @@ def run_case(case, args):
                         errors.append(f"Mode {mode} exited with status {result.returncode}")
                 except subprocess.TimeoutExpired:
                     errors.append(f"Mode {mode} timed out")
+            with log.open("rb") as trace_file:
+                for line in trace_file:
+                    if b"illegal function call" in line or b"init place err" in line.lower():
+                        errors.append(f"Mode {mode} script or placement failure: {line.decode(errors='replace').strip()}")
+                        break
             if args.stats or dungeon_golf:
                 sessions = list((profile / "saves/gameplay-stats").glob("*.csv"))
                 if len(sessions) == 1:

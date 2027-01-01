@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstdlib>
+#include "platform/archive_mount.hpp"
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -1109,4 +1111,33 @@ TEST_F(DatapacksTest, GameplayLoadOrderAndConflictAreExplicit) {
     ASSERT_TRUE(def);
     EXPECT_EQ(def->id,"child.b");
     EXPECT_EQ(def->attack,55);
+}
+
+TEST(PackReviewBenchmark, InstalledArchives) {
+    const auto *root = std::getenv("DC2_BENCH_PACK_ROOT");
+    if (!root || !*root) GTEST_SKIP() << "Set DC2_BENCH_PACK_ROOT for a local pack review";
+    const auto data = std::filesystem::path(root);
+    const auto originals = ArchiveMountOpen(data / "data.zip");
+    using namespace datapacks::manager;
+    const auto draft = Discover(std::filesystem::weakly_canonical(data) / "GeoraMod");
+    ASSERT_FALSE(draft.priority.empty());
+    std::atomic_bool cancel{false};
+    const auto start = std::chrono::steady_clock::now();
+    const auto review = Validate(draft, originals, cancel);
+    ASSERT_TRUE(review.complete);
+    std::fprintf(stderr, "Reused %zu checks\n", review.cached_files);
+    const auto elapsed = std::chrono::steady_clock::now() - start;
+    std::fprintf(stderr, "Pack review: %lld ms, %zu files, %zu textures, %zu errors, %zu warnings, %zu conflicts, complete %d\n",
+        (long long)std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count(), review.files, review.textures,
+        review.errors.size(), review.warnings.size(), review.conflicts.size(), int(review.complete));
+    EXPECT_TRUE(review.errors.empty());
+    const auto warm = std::chrono::steady_clock::now();
+    const auto again = Validate(draft, originals, cancel);
+    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - warm);
+    std::fprintf(stderr, "Same session: %lld ms, reused %zu checks\n", (long long)ms.count(), again.cached_files);
+    ASSERT_TRUE(again.complete);
+    EXPECT_EQ(again.errors,review.errors);
+    EXPECT_EQ(again.warnings,review.warnings);
+    EXPECT_EQ(again.files,review.files);
+    EXPECT_EQ(again.conflicts.size(),review.conflicts.size());
 }

@@ -17,6 +17,7 @@ namespace dc2::ui {
 namespace {
 gfx::TextureHandle          texture = gfx::kNullTexture;
 gfx::TextureHandle          itemTexture = gfx::kNullTexture;
+gfx::TextureHandle          invention = gfx::kNullTexture;
 std::array<BackdropCrop, 5> crops{};
 
 void Upload(gfx::TextureHandle &handle, const std::vector<uint8_t> &pixels) {
@@ -71,13 +72,24 @@ void LoadMenuBackdrop() {
             }
         }
         Upload(itemTexture, pixels);
+        // Optional interface atlas. Keep the original forms available on an incomplete install.
+        if (imagefile::LoadPng(dir / "invention.png", width, height, pixels) && width == 1344 && height == 1512) {
+            invention = gfx::CreateTexture({.width = 1344, .height = 1512});
+            if (invention != gfx::kNullTexture &&
+                !gfx::UpdateTextureNow(invention, 0, 0, 0, width, height, pixels.data()))
+                gfx::DestroyTexture(std::exchange(invention, gfx::kNullTexture));
+        }
     } catch (const std::exception &e) {
         ReleaseMenuBackdrop();
         std::fprintf(stderr, "menu backdrop: %s\n", e.what());
     }
 }
 
+gfx::TextureHandle InventionTexture() { return invention; }
+
 void ReleaseMenuBackdrop() {
+    if (invention != gfx::kNullTexture)
+        gfx::DestroyTexture(std::exchange(invention, gfx::kNullTexture));
     if (itemTexture != gfx::kNullTexture) {
         gfx::DestroyTexture(std::exchange(itemTexture, gfx::kNullTexture));
     }

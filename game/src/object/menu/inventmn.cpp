@@ -2,6 +2,7 @@
 #include "ui/item_picker.hpp"
 #include "ui/idea_book.hpp"
 #include "menu_mouse.hpp"
+#include "menu_mouse_make.hpp"
 #include <format>
 
 #include "text/bounded.hpp"
@@ -32,6 +33,7 @@
 #include "font.hpp"
 #include "gamepad.hpp"
 #include "inventmn.hpp"
+#include "platform/crafting.hpp"
 #include "mainloop.hpp"
 #include "mapselect.hpp"
 #include "menuaqua.hpp"
@@ -3688,13 +3690,13 @@ int CMenuInvent::IsMakeObject(int keys, int button) {
             switch (button) {
                 case MENU_PUSH_BUTTON_DECIDE:
                     if (make_cursor == 0) {
-                        int enough = InventManagePt->CheckMakeItem(make_item_no, make_num, MenuUserParam.used_data);
-                        make_space_no = GetUserDataMan()->SearchSpaceUsedData();
-
-                        if (enough == 0) {
+                        int firstSlot = -1;
+                        const auto result = dc2::gameplay::Craft(*GetUserDataMan(), make_item_no,
+                                                                 *make_material, make_num, firstSlot);
+                        if (result == dc2::gameplay::CraftResult::MissingMaterials) {
                             step = INVENT_MAKE_STEP_ERROR;
                             ExeScript("ITEM\x95\x73\x91\xab");
-                        } else if (make_space_no < 0) {
+                        } else if (result == dc2::gameplay::CraftResult::NoSpace) {
                             step = INVENT_MAKE_STEP_ERROR;
                             ExeScript("\x8b\xf3\x82\xab\x96\xb3\x82\xb5");
                         } else {
@@ -3706,8 +3708,8 @@ int CMenuInvent::IsMakeObject(int keys, int button) {
                                 GetSaveData()->SetBitFlag(SAVE_FLAG_LURE_ROD, true);
                             }
 
-                            InventManagePt->DeleteUserUsedItem(make_item_no, make_num);
-                            make_space_no = GetUserDataMan()->SearchSpaceUsedData();
+                            make_space_no = firstSlot;
+                            CheckEnableHaveItemNum();
                             item_cursor = make_space_no;
                             picker::Bind(item_cursor, item_top, GetNowBagMax(ITEM_BOARD_MAIN), picker::Page::Make, true, make_space_no);
                             step = INVENT_MAKE_STEP_LOAD_SOUND;
@@ -3759,17 +3761,7 @@ int CMenuInvent::IsMakeObject(int keys, int button) {
 
             break;
         case INVENT_MAKE_STEP_EFFECT:
-            if (MenuEffect[1]->counter == 0x70) {
-                CGameDataUsed *space = GetUserDataMan()->SearchSpaceUsedDataPtr();
-
-                for (int i = 0; i < make_num; i++) {
-                    GetUserDataMan()->CopyGameData(space, make_item_no);
-                    GetUserDataMan()->GetCostume(make_item_no);
-                }
-
-                CheckEnableHaveItemNum();
-            }
-
+            // The transaction already committed once, independently of effect timing.
             if (MenuEffect[1]->run == 0) {
                 step++;
                 ExeScript("MSG_ITEMMAKE");
@@ -6452,7 +6444,7 @@ bool HandleBook(CMenuInvent &menu, int pad, int button) {
     const auto &mouse = MenuMouseTake();
     const bool click = mouse.pointing && (mouse.clicked & 1);
     if (bookState == State::Ready) {
-        if (button != MENU_PUSH_BUTTON_SELECT && !(click && action.Contains(mouse.x, mouse.y))) return false;
+        if (button != MENU_PUSH_BUTTON_SELECT && !(click && Action().Contains(mouse.x, mouse.y))) return false;
         bookState = State::Cancel;
         MenuSePlay(SYSTEM_SE_DECIDE);
         return true;
@@ -6514,6 +6506,51 @@ static int MenuInventPushKey(int pad, int pushed) {
             pushed = 0;
         }
 
+        // Use the same album access and ownership checks as the original
+        // board. Leave the notebook first so its form cannot cover the picker.
+        auto &menu = *CMenuInventPt;
+        const auto &mouse = MenuMouseTake();
+        const bool ready = MenuCommonInfo->key_enable && !GamePad__2.key_lock && !MenuMoveItemPtr->move_on &&
+                           lock != INVENT_CHARA_LOAD_START && lock != INVENT_CHARA_LOAD_WAIT;
+        const bool click = mouse.pointing && (mouse.clicked & 1);
+        if (ready && idea_book::Skinned() && pushed == MENU_PUSH_BUTTON_L3 &&
+            (mode == INVENT_MODE_CARD_LIST || mode == INVENT_MODE_ITEM_LIST)) {
+            pad = mode == INVENT_MODE_CARD_LIST ? MENU_SELECT_KEY_RIGHT : MENU_SELECT_KEY_LEFT;
+            pushed = 0;
+        }
+        if (ready && idea_book::Skinned() && mode == INVENT_MODE_MEMO_LIST && !menu.photo_only &&
+            pushed == MENU_PUSH_BUTTON_SQUARE && menu.neta_select_num > 0 && menu.neta_select_num < 3) {
+            while (menu.neta_select_num > 0) menu.CancelNetaCircle(0);
+            MenuSePlay(SYSTEM_SE_CURSOR);
+            return 0;
+        }
+        if (ready && idea_book::ShowAlbum(menu) &&
+            ((pad & MENU_SELECT_KEY_L1) || (click && idea_book::AlbumButton(menu).Contains(mouse.x, mouse.y)))) {
+            if (idea_book::Notebook(mode)) menu.NextDifferentMode(INVENT_MODE_MEMO_BUTTON, 0);
+            mode = menu.key_arg_no = INVENT_MODE_THINK_ALBUM_BUTTON;
+            pad = 0;
+            pushed = MENU_PUSH_BUTTON_DECIDE;
+        } else if (ready && idea_book::Notebook(mode) && !menu.photo_only && menu.neta_memo_form &&
+                   mouse.pointing && pic_name_info_num > 0) {
+            auto *form = menu.neta_memo_form;
+            const auto bounds = idea_book::Skinned() ? idea_book::Ideas() :
+                dc2::ui::Rect{int(form->x)+16, int(form->y)+78, 190, 234};
+            const int row = picker::Hit(bounds, mouse.x, mouse.y, 9);
+            if (row >= 0 && (click || mouse.moved || mouse.wheel)) {
+                if (mouse.wheel) {
+                    menu.memo_top = std::clamp(menu.memo_top + (mouse.wheel < 0 ? 3 : -3), 0,
+                                               std::max(0, int(pic_name_info_num) - 9));
+                    menu.memo_scroll_reset = true;
+                }
+                const int next = menu.memo_top + row;
+                if (next < pic_name_info_num) {
+                    if (menu.memo_cursor != next || mode != INVENT_MODE_MEMO_LIST) MenuSePlay(SYSTEM_SE_CURSOR);
+                    menu.memo_cursor = next;
+                    mode = menu.key_arg_no = INVENT_MODE_MEMO_LIST;
+                    if (click) pushed = MENU_PUSH_BUTTON_DECIDE;
+                }
+            }
+        }
         int mode_changed = false;
 
         switch (mode) {
@@ -6567,9 +6604,9 @@ static int MenuInventPushKey(int pad, int pushed) {
                 int jump = 0;
 
                 if ((pad & MENU_SELECT_KEY_L1) || (pad & MENU_SELECT_KEY_L2)) {
-                    jump = -8;
+                    jump = -menumouse::kCardRows;
                 } else if ((pad & MENU_SELECT_KEY_R1) || (pad & MENU_SELECT_KEY_R2)) {
-                    jump = 8;
+                    jump = menumouse::kCardRows;
                 }
 
                 if (jump != 0) {
@@ -7225,9 +7262,10 @@ static int MenuInventPushKey(int pad, int pushed) {
                         MenuDCMsg[4]->SetMsgItemNo(item_name, 1);
                         MenuDCMsg[4]->SetMsgVolumeNoOne(common->max_num);
                     } else {
-                        if (common->stack_num == 1) {
-                            CMenuInventPt->make_num_max = 1;
-                        }
+                        // Leave one selectable so the normal missing materials / bag full
+                        // prompts still explain why a recipe cannot be made.
+                        CMenuInventPt->make_num_max = std::max(1, dc2::gameplay::CraftLimit(
+                            *GetUserDataMan(), item_id, *CMenuInventPt->make_material));
 
                         char *names[5] = {nullptr, nullptr, nullptr, nullptr, nullptr};
                         names[0] = GetItemMessage(CMenuInventPt->make_item_no);
@@ -7539,14 +7577,49 @@ void MenuInventDraw() {
     if (CMenuInventPt == nullptr) {
         return;
     }
-    MenuPosData->FormDraw();
+    auto &menu = *CMenuInventPt;
+    const bool native = !menu_debug_flag && !menu.photo_only;
+    const bool notebook = native && idea_book::Notebook(menu.key_arg_no);
+    const bool make = menu.key_arg_no == INVENT_MODE_CARD_LIST || menu.key_arg_no == INVENT_MODE_ITEM_LIST;
+    const bool ready = native && menu.mode == MENU_ASK_MODE_NONE;
+    const bool popup = native && make && (menu.mode == MENU_ASK_MODE_MAKE || menu.mode == MENU_ASK_MODE_ITEM_COMMAND ||
+                                         menu.mode == MENU_ASK_MODE_TRUSH);
+    if (((ready && (notebook || make)) || popup) && idea_book::Skinned()) {
+        const bool canFill = ready && CanFillBook(menu);
+        idea_book::DrawWorkshop(menu, canFill);
+        if (popup) {
+            DrawMenuFillBox(55, 9, 5, 2);
+            int texture = -1;
+            for (auto *form = MenuPosData->GetDrawTopList(); form; form = form->next) {
+                if (form == menu.makebrd_form || (form->dtype == MENUFORM_DTYPE_MSGFORM && form->sub_no >= 4) ||
+                    form == MenuCommonInfo->cursor_form || form == menu.dload_form)
+                    form->MenuFormDraw(texture);
+            }
+        }
+        MenuEffect[0]->Draw();
+        MenuEffect[1]->Draw();
+        if (canFill) idea_book::Draw(bookState, pic_name_info_num_count - NetaMemoStrNum);
+        return;
+    }
+    // Suppress only the forms replaced below. Keep the original animated
+    // photos, thought bubble, effects and the held-item cursor.
+    int texture = -1;
+    for (auto *form = MenuPosData->GetDrawTopList(); form; form = form->next) {
+        if (native && form == menu.album_sw_form) continue;
+        if (ready && notebook && form == MenuMesForm[3]) continue;
+        if (ready && (notebook || make || menu.key_arg_no == INVENT_MODE_THINK_ALBUM_BUTTON) &&
+            form == MenuCommonInfo->cursor_form && MenuCommonInfo->have_item.item_no <= 0) continue;
+        form->MenuFormDraw(texture);
+    }
     MenuEffect[0]->Draw();
     MenuEffect[1]->Draw();
 
     if (menu_debug_flag != 0) {
         MenuInventDebugDraw();
-    } else if (CanFillBook(*CMenuInventPt)) {
-        idea_book::Draw(bookState, pic_name_info_num_count - NetaMemoStrNum);
+    } else if (ready) {
+        const bool canFill = CanFillBook(menu);
+        idea_book::DrawPage(menu, canFill);
+        if (canFill) idea_book::Draw(bookState, pic_name_info_num_count - NetaMemoStrNum);
     }
 }
 

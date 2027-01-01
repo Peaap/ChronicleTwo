@@ -51,6 +51,7 @@ struct Menu {
     Order lines;
     size_t offset = 0;
     std::atomic_bool cancel = false;
+    ScanProgress progress;
     std::future<Review> worker;
     ~Menu() {
         StopPreview();
@@ -324,7 +325,9 @@ bool Step(HomeFocus &focus, std::vector<std::string> &labels, bool back, bool co
             else if (action == Action::Review || action == Action::Restart) {
                 m.restart = action == Action::Restart;
                 m.cancel = false;
-                m.worker = std::async(std::launch::async, Validate, draft, datapacks::Base(), std::cref(m.cancel));
+                m.progress.phase = ScanProgress::Files;
+                m.progress.done = 0;
+                m.worker = std::async(std::launch::async, Validate, draft, datapacks::Base(), std::cref(m.cancel), &m.progress);
                 Show(Page::Scanning,focus,labels);
             }
             return true;
@@ -487,7 +490,14 @@ std::string Hint() {
     case Page::Dependencies: return m.full.empty() ? "No declared dependencies." : "Select a requirement for details.";
     case Page::Main: return m.Dirty() ? "Unsaved. Validate and review to save." : "Changes take effect after restart.";
     case Page::Results: return m.review.errors.empty() ? "Higher priority files take precedence." : "Fix or disable invalid packs before saving.";
-    case Page::Scanning: return m.cancel ? "Cancelling..." : "Checking dependencies, textures and audio.";
+    case Page::Scanning:
+        if (m.cancel) return "Cancelling...";
+        switch (m.progress.phase.load()) {
+        case ScanProgress::Headers: return "Checking original texture sizes...";
+        case ScanProgress::Textures: return std::format("Checking new or changed textures   {} / {}", m.progress.done.load(), m.progress.total.load());
+        case ScanProgress::Finishing: return "Finishing pack review...";
+        default: return "Checking dependencies, audio and video...";
+        }
     case Page::Conflicts: return m.details.empty() ? "No overlapping files." : "Priority preview. Texture decode can fall back.";
     case Page::Uploads: return m.details.empty() ? "No replacements uploaded yet." : "Source confirmed by the renderer.";
     case Page::Issues: return m.review.errors.empty() && m.review.warnings.empty() ? "All checks passed." : "Select an issue for details. Errors block saving.";

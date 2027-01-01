@@ -3,7 +3,7 @@
   "screens": {
     "item": {"direction":"row", "children":[
       {"screen":"equipment", "id":"panel", "width":226, "children":[
-        {"screen":"equipment", "id":"quick", "left":110, "top":54, "width":126, "height":46},
+        {"screen":"equipment", "id":"quick", "left":16, "top":347, "width":105, "height":38},
         {"screen":"equipment", "id":"ridepod", "left":12, "top":152, "width":128, "height":132},
         {"screen":"equipment", "id":"weapons", "left":19, "top":393, "width":207, "height":61}
       ]},
@@ -27,7 +27,7 @@
             {"id":"sort", "width":108, "height":19, "marginTop":1}
           ]},
           {"direction":"column", "grow":1, "gap":4, "children":[
-            {"id":"categories", "height":42},
+            {"id":"categories", "height":24},
             {"id":"entries", "grow":1}
           ]},
           {"direction":"row", "height":19, "gap":6, "children":[
@@ -45,7 +45,11 @@
       {"id":"quantity", "left":120, "top":90},
       {"id":"name", "left":16, "top":18}
     ]},
-    "invention": {"children": [{"id":"recipe", "left":170, "top":40}, {"id":"album_button", "left":260, "top":280}]},
+    "invention": {"children": [{"id":"recipe", "left":170, "top":40},
+      {"id":"album_button", "left":163, "top":101, "width":72, "height":26},
+      {"id":"cards", "left":25, "top":120, "width":205, "height":230},
+      {"id":"materials", "left":271, "top":118, "width":211, "height":220},
+      {"id":"ideas", "left":48, "top":138, "width":176, "height":234}]},
     "georama": {"children": [{"id":"recipe", "left":100, "top":40}]},
     "help": {"children": [{"id":"list", "left":88, "top":106}, {"id":"picture_hint", "left":35, "top":376}]},
     "options": {"children": [{"id":"list", "left":86, "top":116}]},
@@ -53,7 +57,7 @@
     "name_entry": {"children": [{"id":"keyboard", "left":16, "top":166}, {"id":"name", "left":256, "top":86}]},
     "picker_list": {"children":[
       {"id":"entries", "left":10, "top":10, "width":248, "height":260},
-      {"id":"make", "left":63, "top":10, "width":200, "height":260},
+      {"id":"make", "left":71, "top":52, "width":202, "height":230},
       {"id":"shop", "left":10, "top":24, "width":248, "height":246},
       {"id":"repair", "left":38, "top":10, "width":230, "height":260},
       {"id":"fish", "left":45, "top":67, "width":216, "height":230},

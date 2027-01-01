@@ -1,0 +1,48 @@
+# DC2_TIMING_REPLAY=batch-crafting --jump town:10 --fast-load --frames 1650, native 60 Hz.
+# Frame 955 shows three Turkeys and the cost. Frame 1650 shows the three new bag entries.
+300 triangle
+301
+400 down
+401
+420 down
+421
+500 cross
+501
+720 down
+722
+760 cross
+762
+860 up
+862
+885 right
+887
+910 right
+912
+970 cross
+972
+1240 cross
+1242
+1320 right
+1323
+1360 down
+1362
+1390 down
+1392
+1430 down
+1432
+1450 down
+1452
+1470 down
+1472
+1490 down
+1492
+1510 down
+1512
+1530 down
+1532
+1550 down
+1552
+1570 down
+1572
+1590 down
+1592

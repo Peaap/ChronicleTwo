@@ -1,4 +1,5 @@
 #include "platform/party_policy.hpp"
+#include "platform/playtest_scene.hpp"
 #include "common.h"
 #include "platform/world_packs.hpp"
 
@@ -1901,6 +1902,23 @@ int EditLoop() {
         MainScene->fade.FadeStep();
     }
 
+    auto &fade = MainScene->fade;
+    const int map_id = MainScene->GetMainMapNo();
+    playtest::town = {map_id, MainScene->old_map_no, MainScene->event_no, fade.mode, fade.alpha};
+    // If a skipped return cutscene handed control back with its white cover
+    // still up, finish the same fade as the Veniccio arrival script.
+    if (map_id == 2 && MainScene->old_map_no == 82 && ControlMode == EDIT_CONTROL_PLAYER &&
+        LoopMode == EDIT_LOOP_WALK && !PauseFlag && !finish && !open_menu && !LockChara &&
+        !MainScene->event_run && fade.mode == FADE_MODE_OUT &&
+        fade.end && !fade.cross && fade.alpha >= 128 && fade.r >= 128 && fade.g >= 128 && fade.b >= 128) {
+        fade.FadeIn(30);
+        std::fprintf(stderr, "Veniccio: restored gate arrival fade after return to player control\n");
+    }
+    static const bool trace_gate = std::getenv("DC2_TRACE_GATE") != nullptr;
+    static unsigned trace_fields = 0;
+    if (trace_gate && ++trace_fields % 60 == 0)
+        std::fprintf(stderr, "gate previous=%d map=%d event=%d control=%d fade=%d alpha=%.2f\n",
+                     MainScene->old_map_no, map_id, MainScene->event_no, ControlMode, fade.mode, fade.alpha);
     MainScene->fade.Draw();
 
     if (PauseFlag != 0) {

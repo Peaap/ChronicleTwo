@@ -1,4 +1,5 @@
 #include "ui/item_picker.hpp"
+#include "ui/idea_book.hpp"
 #include "ui/menu_layout.hpp"
 #include "ui/menu_backdrop.hpp"
 #include "menudraw.hpp"
@@ -4770,7 +4771,9 @@ void picker::Position(int *out, int slot, Anchor anchor) {
     int origin[2]{};
     form->GetNextMovePos(origin);
     const auto offset = menuworld::ItemFormOffset(*form);
-    const auto row = Row(Bounds(origin[0] + offset.x, origin[1] + offset.y), board.Position(slot));
+    const auto bounds = page == Page::Make && idea_book::Skinned() ? idea_book::Materials()
+                                                                  : Bounds(origin[0] + offset.x, origin[1] + offset.y);
+    const auto row = Row(bounds, board.Position(slot));
     const auto icon = Icon(row);
     if (anchor == Anchor::Cursor) {
         // Offset from the pointing hand's origin to its tip.

@@ -1,4 +1,5 @@
 #include "ui/item_picker.hpp"
+#include "ui/idea_book.hpp"
 #include "menu_mouse_make.hpp"
 
 #include <algorithm>
@@ -31,7 +32,7 @@ MakeListsResult MakeListsUpdate(const MakeLists &lists, Point p, bool moved, std
     auto           &next = result.state;
     // The pane drawn in front owns the pointer where the card list and the item board overlap,
     // even over a row it does not accept, such as one still sliding out of the eased board.
-    const Rect card_rows{.x = lists.card_list.x, .y = lists.card_clip, .w = kCardWidth, .h = kCardRows * kCardPitch};
+    const Rect card_rows{.x = lists.card_list.x, .y = lists.card_clip, .w = lists.card_width, .h = kCardRows * kCardPitch};
     bool       on_cards = lists.cards && card_rows.Contains(p);
     bool       on_board = lists.board && lists.board_clip.Contains(p);
     if (on_cards && on_board && lists.items_front) {
@@ -178,6 +179,14 @@ void ListsMouse(CMenuInvent &menu, CMenuKeyFunc &keys, const MenuMouseSample &mo
         lists.item_cursor = picker::board.selected;
         lists.board_clip = ItemBoardClip(board);
     }
+    if (idea_book::Skinned()) {
+        const auto cards = idea_book::Cards();
+        const auto bag = idea_book::Materials();
+        lists.card_clip = float(cards.y);
+        lists.card_list = {float(cards.x), float(cards.y - lists.card_top * kCardPitch)};
+        lists.board_clip = {float(bag.x),float(bag.y),float(bag.w),float(bag.h)};
+        lists.card_width = float(cards.w);
+    }
     const auto  result = MakeListsUpdate(lists, {.x = mouse.x, .y = mouse.y}, mouse.moved, mouse.clicked, mouse.wheel);
     const auto &next = result.state;
     const int   pane = next.items_front ? INVENT_MODE_ITEM_LIST : INVENT_MODE_CARD_LIST;
@@ -221,8 +230,8 @@ void MenuMouseMakeTick(CMenuKeyFunc &keys) {
     if (menu->key_arg_no == INVENT_MODE_CARD_LIST || menu->key_arg_no == INVENT_MODE_ITEM_LIST) {
         ListsMouse(*menu, keys, mouse);
     } else {
-        // The idea board, notebook and album pages have no pointer targets: a stray left click
-        // must not confirm their keyboard selection. Mouse2 still backs out.
+        // The notebook and Album shortcut check their own hit boxes in MenuInventPushKey.
+        // A click on empty space must not confirm the keyboard selection.
         MenuMouseSetButtons(mouse.clicked & 2 ? PAD_CIRCLE : 0);
     }
 }

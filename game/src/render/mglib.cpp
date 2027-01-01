@@ -841,7 +841,7 @@ uint64_t ToRaw(const T &value) {
     return raw;
 }
 
-constexpr int      kExitScreenshotFailed = 1;
+
 constexpr uint64_t kClampBoth = 1 | (1 << 2);
 constexpr int      kDepthSlotCount = static_cast<int>(gfx::kDepthQueryCount);
 // mgStoreZBuffImage's query slot. Slot 4 is outside the per-frame allocator, which starts above it.
@@ -1764,6 +1764,16 @@ mgPortTexture mgPortFindTexture(const mgCTexture *texture) {
     return mgPortFindTexture(ToRaw(texture->tex0));
 }
 
+gfx::TextureBinding mgPortMaterialBinding(const mgCTexture *texture, float pixels) {
+    if (texture && texture != &frame_tex && !texture_targets.contains(texture) &&
+        !registered_targets.contains(texture) && !render_targets.contains(texture->tex0.TBP0)) {
+        const auto image = MgTextureMaterial(texture, pixels);
+        if (image != gfx::kNullTexture)
+            return BindingFor({.texture = image, .palette = gfx::kNullTexture}, ToRaw(texture->tex0), ToRaw(texture->tex1));
+    }
+    return mgPortBinding(texture);
+}
+
 gfx::TextureBinding mgPortBinding(const mgCTexture *texture) {
     if (texture == nullptr) {
         return BindingFor({}, 0, 0);
@@ -2239,6 +2249,21 @@ void mgBeginFrame(mgCDrawManager *manager) {
             gfx::BeginRecording();
             recording = true;
             gfx_open = true;
+
+            // Queue releases on the same command stream as texture uploads.
+            // A render target can hold newer pixels than its source image.
+            MgTextureStreamFrame(frame_count, [](uint32_t key) { return render_targets.contains(key); });
+            if (frame_count % 30 == 0) {
+                static const uint64_t budget = []() -> uint64_t {
+                    const char *value = std::getenv("DC2_MIP_BUDGET_MB");
+                    char *end = nullptr;
+                    const auto mb = value ? std::strtoul(value, &end, 10) : 0;
+                    return (mb && mb <= 65536 && end && !*end ? mb : 1024ull) * 1024 * 1024;
+                }();
+                MgTextureTrimMipBudget(budget, frame_count, [](uint32_t key) {
+                    return render_targets.contains(key);
+                });
+            }
 
             if (cut_next_tick) {
                 gfx::CutInterpolation();

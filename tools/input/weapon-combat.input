@@ -48,6 +48,9 @@
 1916
 2010 cross
 2016
+# Confirm Equip in the command list before closing Items.
+2080 cross
+2086
 2160 circle
 2166
 2240 circle
@@ -61,4 +64,5 @@
 2420 cross
 2426
 2535 cross
-2630
+# The field-2607 hit interrupts the first charge. Hold through recovery and rearm.
+2670

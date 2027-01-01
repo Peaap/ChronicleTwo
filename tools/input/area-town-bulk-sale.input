@@ -1,0 +1,37 @@
+# --jump town:10 --fast-load --frames 1530, native 60 Hz.
+# Mark Turkey and Dryer Gun in Morton's, review at frame 1370, confirm for 310 Gilda.
+300 128 0 128 128
+405 228 0 128 128
+412 128 0 128 128
+425 cross 128 0 128 128
+431 128 0 128 128
+440 cross 128 0 128 128
+446 128 0 128 128
+466 cross 128 0 128 128
+474 128 0 128 128
+490 circle 128 0 128 128
+497
+735 255 75 128 128
+772
+799 cross
+805
+961 cross
+965
+1110 right
+1115
+1200 select
+1202
+1230 down
+1232
+1250 down
+1252
+1280 cross
+1282
+1310 start
+1312
+1370 cross
+1372
+1410 left
+1412
+1450 cross
+1452

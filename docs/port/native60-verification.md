@@ -1,20 +1,13 @@
 # Native 60 Hz verification on windows-native
 
-Use the smallest test that exercises the change. Commands below run in PowerShell from the checkout. The script runner uses a single Luau CLI process in WSL and accepts --luau /absolute/linux/path/to/luau. It prefers ~/ct-pre/cache/luau-0.740/luau and otherwise uses luau on PATH. The Windows test executable must already be built from current C++ sources.
+Use the smallest test that exercises the change. Commands below run in PowerShell from the checkout.
+
+Build and stage the native executable and sequence modules before running the audit. The audit inventories staged modules and host bindings. Timing tests exercise actual gameplay at authored and native cadence. Neither check establishes visual equivalence.
 
 ~~~powershell
-python -B tools/luau/check_native60.py --wsl
-python -B tools/luau/check_native60.py --wsl --native ../windows-native-build/darkchronicle_tests.exe
-python -B tools/luau/check_native60.py --wsl --all --inventory "$env:TEMP/ct-native60-inventory.json"
+./tools/pc-build/build_windows_native.ps1
+python -B tools/sequences/audit.py ../windows-native-build/scripts "$env:TEMP/ct-sequence-audit.json"
 python -B tools/test_timing_replay.py
-~~~
-
-The fast run exercises clocks, transforms, camera and object sequences, dungeon mechanics, combat and selected effects using production scripts or extracted loops with simulated host APIs. The full run also checks literal imports and compiles 1,705 executable modules. Six API metadata files are inventory-only. All 254 effects receive bounded synthetic probes. The inventory classifies 22 sprite candidates, 48 requiring native adapters and 184 for manual review. These classifications do not establish visual equivalence.
-
-After Luau-only edits, stage scripts before launching the game. Rebuild the executable after native changes.
-
-~~~powershell
-python -B tools/pc-build/build_ct_wsl.py --target ct_luau_scripts --jobs 12
 $game = @('--exe','../windows-native-build/darkchronicle-raster-build.exe','--data',"$env:LOCALAPPDATA/chronicletwo/data.zip",'--jobs','2')
 python -B tools/timing_replay.py @game --smoke --strict-camera --output "$env:TEMP/ct-smoke"
 python -B tools/timing_replay.py @game --failed-from "$env:TEMP/ct-smoke/report.json" --output "$env:TEMP/ct-retry"

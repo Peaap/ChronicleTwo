@@ -700,7 +700,9 @@ int LoadGeoNPC(GeoFuncParam *param, int mode) {
     }
 
     if (map->GetePlacePartsAtInfoID(EDIT_GEO_NPC_PARTS_ID, &parts_index, 1) <= 0) {
-        return 0;
+        // A new settlement has no resident placement yet. Clearing the old
+        // resident above completes the refresh, just as for an empty house.
+        return 1;
     }
 
     parts = map->GetePlaceParts(parts_index);

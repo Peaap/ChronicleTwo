@@ -17,6 +17,7 @@ struct BackdropCrop {
 
 inline constexpr int BackdropWidth = 1512;
 inline constexpr int BackdropHeight = 1500;
+gfx::TextureHandle   InventionTexture();
 void                 LoadMenuBackdrop();
 void                 ReleaseMenuBackdrop();
 gfx::TextureHandle   MenuBackdropTexture(BackdropPage page = BackdropPage::Main);

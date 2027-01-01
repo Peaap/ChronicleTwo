@@ -106,6 +106,20 @@ class TimingReplayTests(unittest.TestCase):
         compare_combat(trace(10, 12, 32, 34, 62), trace(9, 10, 29, 30, 57), errors)
         self.assertEqual(errors, [])
 
+    def test_enemy_position_separates_stagger_from_later_ai(self):
+        def trace(x):
+            return {"target": [(0, "18")], "attack": [(10,)],
+                    "player": [(0, "idle"), (12, "swing")], "hit": [(32, "18", "41", "0")],
+                    "enemy": [(34, "18", "500", "189", str(x), "0"),
+                              (62, "18", "200", "189", "0", "0"),
+                              (120, "18", "200", "189", str(x * 10), "0")]}
+
+        errors = []
+        result = compare_combat(trace(0), trace(4), errors)
+        self.assertEqual(errors, [])
+        self.assertEqual(result["maximum_error_through_recovery"], 4)
+        self.assertEqual(result["maximum_enemy_position_error"], 40)
+
     def test_weapon_combat_needs_a_gunshot_after_equipping_and_one_charge_after_release(self):
         trace = {
             "equipment": [(0, "4", "27", "300"), (2251, "90", "27", "300"), (2296, "90", "27", "290")],

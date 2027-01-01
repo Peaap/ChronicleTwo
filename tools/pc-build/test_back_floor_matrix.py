@@ -41,7 +41,7 @@ def replay(case):
     (d / 'balance.json').write_text('{"preset":"Enhanced"}')
     (d / 'config.json').write_text('{"game":{"dialogue_auto_advance":true,"autosave":true,"skip_intro":true},"video":{"interpolation":false,"vsync":false}}')
     schedule = "30 cross\n40\n185 l2\n340\n430 l2\n540\n600 cross\n610\n720 cross\n730\n840 cross\n850\n970 cross\n980\n1120 l2\n1240\n"
-    schedule += "1630 l2\n1720\n2100 l2\n2200\n"
+    schedule += "1630 l2\n1720\n"  # Second return. Another L2 would enter a third time.
     frames = 2450
     env_full = args.full_bag and not special
     (d / 'schedule.input').write_text(schedule)

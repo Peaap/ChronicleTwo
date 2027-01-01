@@ -2064,6 +2064,113 @@ TEST(MgTexture, LongCatalogNamesCannotAliasTheSameTextureSlot) {
     EXPECT_NE(MgTextureEnterCatalog(&harness.manager, 0, catalog->entries[2]), nullptr);
 }
 
+TEST_F(MgTextureGpu, MipBudgetEvictsColdHdChainsAndRestoresThemOnLookup) {
+    CatalogFixture fixture;
+    fixture.Rgba("detail.png", 4, 4, DetailPixels(4,4));
+    fixture.Rgba("small.png", 2, 2, DetailPixels(2,2));
+    fixture.Load(JsonTexture("detail", 32, 4, 4, "[\"detail.png\",\"small.png\"]"));
+    HighResolutionOverlay(fixture, "detail.png", 8, 8, DetailPixels(8,8));
+    HighResolutionOverlay(fixture, "small.png", 4, 4, DetailPixels(4,4));
+    const auto *catalog = texture_catalog::Find("fixture.json");
+    ASSERT_NE(catalog, nullptr);
+    const auto before = MgTextureResidentMipBytes();
+    auto *texture = MgTextureEnterCatalog(&h_.manager, 0, catalog->entries[0]);
+    ASSERT_NE(texture, nullptr);
+    const auto handle = MgTextureLookup(texture).texture;
+    ASSERT_NE(handle, gfx::kNullTexture);
+    const auto expected = Read(handle).pixels;
+    const auto logical = texture->image[0];
+    const auto total = before + (8*8 + 4*4)*4;
+    ASSERT_EQ(MgTextureResidentMipBytes(), total);
+    const int frame = mgPortFrameCount();
+    EXPECT_EQ(MgTextureTrimMipBudget(total-1, frame, nullptr), 0u);
+    EXPECT_EQ(MgTextureTrimMipBudget(total-1, frame+120, [](uint32_t) { return true; }), 0u);
+    EXPECT_EQ(MgTextureTrimMipBudget(total, frame+120, nullptr), 0u);
+    EXPECT_EQ(MgTextureTrimMipBudget(total-1, frame+120, nullptr), 1u);
+    EXPECT_EQ(MgTextureResidentMipBytes(), before);
+    EXPECT_EQ(texture->image[0], logical);
+    EXPECT_EQ(Read(MgTextureLookupTex0(texture->tex0_bits).texture).pixels, expected);
+    EXPECT_EQ(MgTextureResidentMipBytes(), total);
+    h_.manager.DeleteTexture(texture);
+    EXPECT_EQ(MgTextureResidentMipBytes(), before);
+}
+
+TEST_F(MgTextureGpu, WorldMipStreamingFiltersPromotesTrimsAndRestoresFullPixels) {
+    CatalogFixture fixture;
+    std::filesystem::create_directories(fixture.directory / "textures/map");
+    std::filesystem::create_directories(fixture.directory.parent_path() / "GeoraMod/detail/textures/map");
+    fixture.Rgba("textures/map/tile.png", 2, 2, DetailPixels(2, 2));
+    fixture.Load(JsonTexture("tile", 32, 2, 2, "[\"textures/map/tile.png\"]"));
+    const auto original = DetailPixels(8, 8);
+    HighResolutionOverlay(fixture, "textures/map/tile.png", 8, 8, original);
+    const auto *catalog = texture_catalog::Find("fixture.json");
+    ASSERT_NE(catalog, nullptr);
+    const auto before = MgTextureResidentMipBytes();
+    auto *texture = MgTextureEnterCatalog(&h_.manager, 0, catalog->entries[0]);
+    ASSERT_NE(texture, nullptr);
+    const auto logical = texture->image[0];
+    const auto frame = mgPortFrameCount();
+    EXPECT_EQ(MgTextureResidentMipBytes(), before);
+    const auto far = MgTextureMaterial(texture, 1);
+    ASSERT_NE(far, gfx::kNullTexture);
+    const auto reduced = Read(far);
+    ASSERT_EQ(reduced.width, 2u);
+    EXPECT_EQ(reduced.pixels[0], 50);
+    EXPECT_EQ(reduced.pixels[1], 60);
+    EXPECT_EQ(MgTextureImageScale(far), 1.0f);
+    EXPECT_EQ(MgTextureResidentMipBytes(), before + 16);
+    // All instances of the material must use the same handle this frame.
+    EXPECT_EQ(MgTextureMaterial(texture, 100), far);
+    EXPECT_EQ(MgTextureMaterial(texture, 1), far);
+    MgTextureStreamFrame(frame + 1, nullptr);
+    const auto middle = MgTextureMaterial(texture, 100);
+    EXPECT_EQ(Read(middle).width, 4u);
+    EXPECT_EQ(MgTextureImageScale(middle), 2.0f);
+    EXPECT_EQ(MgTextureResidentMipBytes(), before + 64);
+    EXPECT_EQ(MgTextureTrimMipBudget(before, frame + 121, [](uint32_t) { return true; }), 0u);
+    EXPECT_EQ(MgTextureTrimMipBudget(before, frame + 121, nullptr), 1u);
+    EXPECT_EQ(MgTextureResidentMipBytes(), before + 16);
+    EXPECT_EQ(Read(MgTextureMaterial(texture, 1)).pixels, reduced.pixels);
+    EXPECT_EQ(MgTextureTrimMipBudget(before, frame + 121, nullptr), 1u);
+    EXPECT_EQ(MgTextureResidentMipBytes(), before);
+    EXPECT_EQ(texture->image[0], logical);
+    EXPECT_EQ(Read(MgTextureLookup(texture).texture).pixels, original);
+    EXPECT_EQ(MgTextureResidentMipBytes(), before + original.size());
+    h_.manager.DeleteTexture(texture);
+    EXPECT_EQ(MgTextureResidentMipBytes(), before);
+}
+
+TEST_F(MgTextureGpu, AuthoredWorldMipHasPriorityAndEditsRestoreTheFullChain) {
+    CatalogFixture fixture;
+    std::filesystem::create_directories(fixture.directory / "textures/dungeon");
+    std::filesystem::create_directories(fixture.directory.parent_path() / "GeoraMod/detail/textures/dungeon");
+    fixture.Rgba("textures/dungeon/rock.png", 4, 4, DetailPixels(4, 4));
+    fixture.Rgba("textures/dungeon/rock1.png", 2, 2, DetailPixels(2, 2));
+    fixture.Load(JsonTexture("rock", 32, 4, 4, "[\"textures/dungeon/rock.png\",\"textures/dungeon/rock1.png\"]"));
+    HighResolutionOverlay(fixture, "textures/dungeon/rock.png", 8, 8, DetailPixels(8, 8));
+    const std::vector<uint8_t> authored(4 * 4 * 4, 135);
+    HighResolutionOverlay(fixture, "textures/dungeon/rock1.png", 4, 4, authored);
+    const auto *catalog = texture_catalog::Find("fixture.json");
+    ASSERT_NE(catalog, nullptr);
+    const auto before = MgTextureResidentMipBytes();
+    auto *texture = MgTextureEnterCatalog(&h_.manager, 0, catalog->entries[0]);
+    ASSERT_NE(texture, nullptr);
+    const auto handle = MgTextureMaterial(texture, 1);
+    ASSERT_NE(handle, gfx::kNullTexture);
+    EXPECT_EQ(Read(handle).pixels, authored);
+    EXPECT_EQ(MgTextureResidentMipBytes(), before + authored.size());
+    reinterpret_cast<uint8_t *>(texture->image[0])[0] = 177;
+    MgTexturePixelsChanged(texture);
+    EXPECT_EQ(MgTextureMaterial(texture, 1), gfx::kNullTexture);
+    const auto edited = Read(MgTextureLookupTex0(texture->tex0_bits).texture);
+    ASSERT_EQ(edited.width, 8u);
+    EXPECT_EQ(edited.pixels[0], 177);
+    EXPECT_EQ(MgTextureResidentMipBytes(), before + (8 * 8 + 4 * 4) * 4);
+    h_.manager.DeleteTexture(texture);
+    MgTextureStreamFrame(mgPortFrameCount() + 1, nullptr);
+    EXPECT_EQ(MgTextureResidentMipBytes(), before);
+}
+
 TEST_F(MgTextureGpu, HighResolutionKeepsLogicalCpuStrideAndSpriteBounds) {
     CatalogFixture fixture;
     fixture.Rgba("detail.png", 3, 2, DetailPixels(3, 2));

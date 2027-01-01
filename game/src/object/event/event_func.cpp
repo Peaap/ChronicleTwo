@@ -6218,11 +6218,14 @@ static int _FUNC_POINT_SHOW(dc2::script::RunArguments stack, int argc) {
 
             if (strcmp(place_name, "") != 0) {
                 CMapParts *parts = map->GetPlaceParts(place_name);
-
-                if (parts == nullptr) {
-                    return false;
+                // Placed Georama buildings live in the editable collection.
+                if (!parts && std::strcmp(map->Iam(), "CEditMap") == 0) {
+                    parts = static_cast<CEditMap *>(map)->GetePlaceParts(place_name);
+                    // Disabling a door before its building exists is idempotent.
+                    if (!parts && std::strcmp(place_name, "p01_g010701") == 0 &&
+                        std::strcmp(name, "door") == 0 && dc2::script::RunInteger(stack) == 0) return true;
                 }
-
+                if (!parts) return false;
                 func_point = parts->func_point_mngr.Search(name);
             } else {
                 func_point = map->func_point.Search(name);

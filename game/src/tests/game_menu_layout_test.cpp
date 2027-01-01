@@ -6,6 +6,8 @@
 #include "platform_fixture.hpp"
 #include "title.hpp"
 #include "ui/menu_layout.hpp"
+#include "menu_mouse_make.hpp"
+#include "ui/item_picker.hpp"
 #include "ui/home_layout.hpp"
 
 #ifdef KZ_PORT_RASTER_ONLY
@@ -69,6 +71,25 @@ TEST_F(GameMenuLayout, PackagedLayoutLoadsAndPreservesStockBagPosition) {
     const auto bag = dc2::ui::MenuOffset("item", "bag");
     EXPECT_EQ(bag.x, 0);
     EXPECT_EQ(bag.y, 0);
+}
+
+TEST_F(GameMenuLayout, WorkshopPanesAndAlbumHitTargetsDoNotOverlap) {
+    using namespace dc2::ui;
+    ASSERT_NE(SDL_GetBasePath(), nullptr);
+    ASSERT_TRUE(LoadMenuLayout(std::filesystem::path(SDL_GetBasePath()) / "ui" / "game-menus.json"));
+    const auto cards = MenuBounds("invention", "cards");
+    const auto bag = MenuBounds("invention", "materials");
+    const auto ideas = MenuBounds("invention", "ideas");
+    const auto album = MenuBounds("invention", "album_button");
+    EXPECT_EQ(cards.h, menumouse::kCardPitch * menumouse::kCardRows);
+    EXPECT_GT(cards.w, 180);
+    EXPECT_LT(cards.Right(), bag.x);
+    EXPECT_GE(bag.h, picker::rows * 20);
+    EXPECT_LT(bag.Bottom(), 343);
+    EXPECT_EQ(ideas.h, 9 * 26);
+    EXPECT_GT(album.w, 60);
+    EXPECT_LT(album.Bottom(), ideas.y);
+    EXPECT_LT(ideas.Bottom(), 384);
 }
 
 TEST_F(GameMenuLayout, BadReplacementKeepsPreviousTitleButtonBounds) {

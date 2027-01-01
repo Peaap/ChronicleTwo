@@ -3,7 +3,9 @@
 #include "platform/item_definitions.hpp"
 #include "menu_panel.hpp"
 #include "ui/item_picker.hpp"
+#include "ui/bulk_sale.hpp"
 #include "ui/idea_book.hpp"
+#include "menu_mouse_make.hpp"
 #include "platform/gameplay_events.hpp"
 #include "platform/paths.hpp"
 #include "monster.hpp"
@@ -783,6 +785,12 @@ s16 menu_item_swap_sndtbl[8] = {-1, 3, 3, 4, 1, 4, 3, 6};
  *
  */
 static constexpr int RidepodRows[] = {ROBO_PART_PACK, ROBO_PART_ARM, ROBO_PART_BODY, ROBO_PART_LEG};
+static constexpr int RidepodRowCount = std::size(RidepodRows);
+// Preserve the full HP bar inside the equipment page even without a widescreen margin.
+static dc2::ui::MenuTranslation ItemStatusOffset() {
+    const int margin = std::lround(std::abs(menuworld::ItemRegionShift(menuworld::ItemRegion::Equipment)));
+    return {-11 + std::clamp(margin - 18, 0, 60), -288};
+}
 
 static CGameDataUsed *BagPlace(int place) {
     return MenuUserParam.used_data && place >= 0 && place < MENU_BAG_PLACE_MAX
@@ -2666,7 +2674,11 @@ bool picker::Navigate(int keys, int &slot, int &top) {
     if (paired && (keys & MENU_SELECT_KEY_LEFT)) return true;
     if (!board.count) return false;
     const int index = board.Index(slot);
-    const int delta = ListDelta(keys, paired ? 0 : rows);
+    int delta = ListDelta(keys, paired ? 0 : rows);
+    if (page == Page::Make && delta == 0) {
+        if (keys & (MENU_SELECT_KEY_L1 | MENU_SELECT_KEY_L2)) delta = -rows;
+        else if (keys & (MENU_SELECT_KEY_R1 | MENU_SELECT_KEY_R2)) delta = rows;
+    }
     board.Reveal((index == board.count ? board.selected : index) + delta, top);
     const int before = slot;
     slot = board.At(board.selected);
@@ -3282,14 +3294,21 @@ int GetItemCommandMsg(CGameDataUsed *item, int *cmds, u32 *colors, short *values
 
     switch (place) {
         case MENU_SWAP_TYPE_EQUIP:
-            for (; i < num; i++) {
-                if (cmds[i] == ITEM_MENU_COMMAND_MSG_BASE + ITEM_MENU_COMMAND_EQUIP || cmds[i] == ITEM_MENU_COMMAND_MSG_BASE + ITEM_MENU_COMMAND_SPECTRUMIZE || cmds[i] == ITEM_MENU_COMMAND_MSG_BASE + ITEM_MENU_COMMAND_THROW_AWAY || cmds[i] == ITEM_MENU_COMMAND_MSG_BASE + ITEM_MENU_COMMAND_RENAME) {
-                    local_sort1(i, &num, cmds);
-                }
+        case MENU_SWAP_TYPE_ROBO_PART: {
+            // Consecutive commands at index zero must all be checked. Removing
+            // Equip and then skipping its successor exposed Spectrumise on a
+            // fitted Ridepod body or legs.
+            esa_cmd = place == MENU_SWAP_TYPE_EQUIP;
+            const int equip = esa_cmd ? ITEM_MENU_COMMAND_EQUIP : ITEM_MENU_COMMAND_EQUIP_RIDEPOD_PART;
+            if (num > 0) {
+                num = int(std::remove_if(cmds, cmds + num, [equip](int id) {
+                    const int cmd = id - ITEM_MENU_COMMAND_MSG_BASE;
+                    return cmd == equip || cmd == ITEM_MENU_COMMAND_SPECTRUMIZE ||
+                           cmd == ITEM_MENU_COMMAND_THROW_AWAY || cmd == ITEM_MENU_COMMAND_RENAME;
+                }) - cmds);
             }
-
-            esa_cmd = true;
             break;
+        }
         case MENU_SWAP_TYPE_ACTIVE_ITEM:
             for (; i < num; i++) {
                 if (cmds[i] == ITEM_MENU_COMMAND_MSG_BASE + ITEM_MENU_COMMAND_SET_ACTIVE_ITEM) {
@@ -3308,14 +3327,6 @@ int GetItemCommandMsg(CGameDataUsed *item, int *cmds, u32 *colors, short *values
                     cmds[i] = human_tbl[chara][0] + ITEM_MENU_COMMAND_MSG_BASE;
                     i++;
                     cmds[i] = human_tbl[chara][1] + ITEM_MENU_COMMAND_MSG_BASE;
-                }
-            }
-
-            break;
-        case MENU_SWAP_TYPE_ROBO_PART:
-            for (; i < num; i++) {
-                if (cmds[i] == ITEM_MENU_COMMAND_MSG_BASE + ITEM_MENU_COMMAND_SPECTRUMIZE || cmds[i] == ITEM_MENU_COMMAND_MSG_BASE + ITEM_MENU_COMMAND_THROW_AWAY || cmds[i] == ITEM_MENU_COMMAND_MSG_BASE + ITEM_MENU_COMMAND_EQUIP_RIDEPOD_PART || cmds[i] == ITEM_MENU_COMMAND_MSG_BASE + ITEM_MENU_COMMAND_RENAME) {
-                    local_sort1(i, &num, cmds);
                 }
             }
 
@@ -4527,7 +4538,7 @@ CGameDataUsed *CMenuItemInfo::SearchNowPosItemExist() {
     } else if (key_arg_no == ITEM_MENU_PANEL_EQUIPMENT) {
         if (cursor < 2) item = EquipmentPlace(sub_view, MENU_MOVE_LIST_EQUIP, cursor);
     } else if (key_arg_no == ITEM_MENU_PANEL_RIDEPOD_PARTS) {
-        if (cursor >= 0 && cursor < 2) item = EquipmentPlace(USER_CHARA_ROBO, MENU_MOVE_LIST_EQUIP, RidepodRows[cursor]);
+        if (cursor >= 0 && cursor < RidepodRowCount) item = EquipmentPlace(USER_CHARA_ROBO, MENU_MOVE_LIST_EQUIP, RidepodRows[cursor]);
     } else if (key_arg_no == ITEM_MENU_PANEL_WEAPON) {
         item = view_weapon;
     } else if (key_arg_no == ITEM_MENU_PANEL_FISHING_ROD) {
@@ -6773,6 +6784,11 @@ void CMenuItemInfo::CalcTex() {
     for (i = 0; i < 6; i++) {
         view_form[i]->GetPutPosXY("name", name_pos[i][0], name_pos[i][1]);
         name_pos[i][1] += 4;
+        if (i < 2 && !menu_debug_flag) {
+            const auto statusOffset = ItemStatusOffset();
+            name_pos[i][0] += statusOffset.x;
+            name_pos[i][1] += statusOffset.y;
+        }
         // All six names share one message form. A hidden page's name must
         // disappear with that page even if layout reordering brings its
         // parked animation coordinates back inside the viewport.
@@ -8369,7 +8385,7 @@ int CMenuItemInfo::PushKey(int pad, int trigger) {
 
                     break;
                 case ITEM_MENU_PANEL_RIDEPOD_PARTS: {
-                    if (!MenuUserParam.robo || cursor < 0 || cursor >= 2) return 0;
+                    if (!MenuUserParam.robo || cursor < 0 || cursor >= RidepodRowCount) return 0;
                     s8 robo_slot = RidepodRows[cursor];
                     target = &MenuUserParam.robo->parts[robo_slot];
                     swap.Set(MENU_SWAP_TYPE_ROBO_PART, robo_slot, USER_CHARA_ROBO, 0);
@@ -10224,8 +10240,8 @@ int inventory_browser::PanelCount(int panel) {
     switch (panel) {
         case ITEM_MENU_PANEL_BAG: return MenuItemBoardTotalNum;
         case ITEM_MENU_PANEL_ACTIVE_ITEMS: return 3;
-        case ITEM_MENU_PANEL_EQUIPMENT:
-        case ITEM_MENU_PANEL_RIDEPOD_PARTS: return 2;
+        case ITEM_MENU_PANEL_EQUIPMENT: return 2;
+        case ITEM_MENU_PANEL_RIDEPOD_PARTS: return RidepodRowCount;
         case ITEM_MENU_PANEL_WEAPON_STATS: return 10;
         case ITEM_MENU_PANEL_FISHING_ROD_STATS: return 5;
         default: return 1;
@@ -10586,7 +10602,7 @@ void CMenuItemInfo::SearchEffectDisplayPosition(int *position, CGameDataUsed *it
     }
     const bool robot = view_mode == MENU_ITEM_VIEW_ROBO;
     if (robot || view_mode == MENU_ITEM_VIEW_MAX || view_mode == MENU_ITEM_VIEW_MONICA) {
-        for (int i = 0; i < 2; ++i) {
+        for (int i = 0; i < (robot ? RidepodRowCount : 2); ++i) {
             if (EquipmentPlace(robot ? USER_CHARA_ROBO : sub_view, MENU_MOVE_LIST_EQUIP,
                                robot ? RidepodRows[i] : i) != item) continue;
             const auto icon = inventory_browser::SlotIcon(robot ? ITEM_MENU_PANEL_RIDEPOD_PARTS : ITEM_MENU_PANEL_EQUIPMENT, i);
@@ -11123,13 +11139,12 @@ void MenuItemInfoCursorDraw(int &tex_block) {
 }
 
 namespace inventory_browser {
-static bool BagOnRight(const CMenuItemInfo &menu);
 namespace {
 
 enum class Category { All, Weapons, Consumables, Synthesis, Materials, KeyItems, Gear, Fishing, Other };
 enum class Sort { Manual, Category, Name, Recent };
 
-constexpr std::array category_labels{"All", "Weapons", "Consumables", "Synthesis", "Materials", "Key Items", "Gear", "Fishing", "Other"};
+constexpr std::array category_labels{"All", "Weapons", "Consumables", "Synth", "Mats", "Keys", "Gear", "Fishing", "Other"};
 constexpr std::array sort_labels{"Manual", "Category", "Name", "Recent"};
 
 using dc2::ui::Rect;
@@ -11145,8 +11160,8 @@ int Reveal(int top, int selected, int count) {
     return std::clamp(top, std::max(0, row + columns - page_size), std::min(row, LastTop(count)));
 }
 constexpr int category_count = static_cast<int>(category_labels.size());
-constexpr int tab_columns = 3;
-constexpr int tab_rows = 2;
+constexpr int tab_columns = 6;
+constexpr int tab_rows = 1;
 constexpr int visible_tabs = tab_columns * tab_rows;
 
 struct Entry {
@@ -11196,6 +11211,8 @@ struct Browser {
     std::array<int, group_names.size()> counts{};
     bool valid = false;
     int command = 0;
+    // Independent return points for Max and Monica. Never store a bag index here.
+    menumouse::Target last_left[2];
     int ridepod_slot = 0;
     int held = 0;
     Category category = Category::All;
@@ -11347,9 +11364,8 @@ void SetCategory(int value) {
     const auto category = static_cast<Category>((value + count) % count);
     if (category != browser.category) {
         browser.category = category;
-        const int row = static_cast<int>(category) / tab_columns;
-        browser.first_tab = tab_columns * std::clamp(browser.first_tab / tab_columns,
-                                                     std::max(0, row - tab_rows + 1), row);
+        const int tab = static_cast<int>(category);
+        browser.first_tab = std::clamp(browser.first_tab, tab - visible_tabs + 1, tab);
         browser.group = Group::All;
         Build();
         MenuSePlay(SYSTEM_SE_CURSOR);
@@ -11380,6 +11396,8 @@ void SetSort(int value) {
 } // namespace
 
 void OpenList() {
+    for (auto &slot : browser.last_left) slot = {ITEM_MENU_PANEL_EQUIPMENT, 1};
+    browser.ridepod_slot = 0;
     browser.valid = false;
     browser.category = Category::All;
     browser.first_tab = 0;
@@ -11425,14 +11443,11 @@ bool Step(CMenuItemInfo &menu, int directions, int button) {
             MenuSePlay(SYSTEM_SE_CURSOR);
         } else if (directions & (MENU_SELECT_KEY_L1 | MENU_SELECT_KEY_R1)) {
             SetCategory(current + ((directions & MENU_SELECT_KEY_R1) ? 1 : -1));
-        } else if (directions & MENU_SELECT_KEY_UP) {
-            if (current >= tab_columns) SetCategory(current - tab_columns);
+        } else if (directions & MENU_SELECT_KEY_R2) {
+            CycleGroup();
         } else if (directions & MENU_SELECT_KEY_DOWN) {
-            if (current + tab_columns < category_count) SetCategory(current + tab_columns);
-            else {
-                browser.tabs_focused = false;
-                MenuSePlay(SYSTEM_SE_CURSOR);
-            }
+            browser.tabs_focused = false;
+            MenuSePlay(SYSTEM_SE_CURSOR);
         } else if (directions & (MENU_SELECT_KEY_LEFT | MENU_SELECT_KEY_RIGHT)) {
             SetCategory(current + ((directions & MENU_SELECT_KEY_RIGHT) ? 1 : -1));
         } else if (button == MENU_PUSH_BUTTON_SELECT) {
@@ -11488,8 +11503,18 @@ struct BrowserView {
     Rect panel, summary, sort, categories, entries, controls, back;
 
     Rect CategoryButton(int index) const {
-        const int cell = index - browser.first_tab;
-        return Cell(categories, cell % tab_columns, cell / tab_columns, tab_columns, tab_rows);
+        // Longer labels such as Consumables get extra room. Use the same
+        // boundaries for rendering, pointer picking and controller focus.
+        constexpr std::array weights{36,55,73,47,43,43,43,52,47};
+        static_assert(weights.size() == category_count);
+        int total = 0, before = 0;
+        for (int i = browser.first_tab; i < browser.first_tab + visible_tabs; ++i) {
+            total += weights[i];
+            if (i < index) before += weights[i];
+        }
+        const int left = categories.w * before / total;
+        const int right = categories.w * (before + weights[index]) / total;
+        return {categories.x + left, categories.y, right-left, categories.h};
     }
 
     Rect ItemIconBox(int index) const {
@@ -11521,7 +11546,7 @@ BrowserView ListView(const CMenuItemInfo &menu) {
     BrowserView view{placed("inventory"), placed("summary"), placed("sort"), placed("categories"),
                      placed("entries"), placed("controls"), placed("back")};
     if (view.panel.w >= 200 && view.summary.w >= 72 && view.sort.w >= 48 &&
-        view.categories.w >= tab_columns * 65 && view.categories.h >= tab_rows * 18 &&
+        view.categories.w >= tab_columns * 40 && view.categories.h >= tab_rows * 18 &&
         view.entries.w >= 180 && view.entries.h >= visible_rows * 30 &&
         view.controls.w >= 72 && view.back.w >= 36) {
         // Borrow only the widescreen gutter. Keep the outer edge fixed, including
@@ -11542,7 +11567,7 @@ BrowserView ListView(const CMenuItemInfo &menu) {
 
     // Legacy layouts keep their bag anchor and get the labeled tab layout.
     return {{x,y+18,270,304}, {x+8,y+26,140,23}, {x+154,y+27,108,19},
-            {x+8,y+54,254,42}, {x+8,y+100,254,190}, {x+8,y+295,186,19}, {x+200,y+295,62,19}};
+            {x+8,y+54,254,24}, {x+8,y+82,254,208}, {x+8,y+295,186,19}, {x+200,y+295,62,19}};
 }
 
 void Fill(Rect box, int r, int g, int b) {
@@ -11560,6 +11585,17 @@ void Band(Rect r, bool selected, int alpha = 128) {
             DrawMenuFillBox(r.x + 1 + std::abs(j), center + j, 7 - 2 * std::abs(j), 1, alpha, 250, 212, 105);
     } else {
         DrawMenuFillBox(r.x + 6, r.Bottom()-1, r.w - 12, 1, alpha / 4, 156, 106, 66);
+    }
+}
+
+// Keep the row contents visible, including on the light invention cards.
+void FocusRim(Rect row, int alpha = 128) {
+    for (int i = 0; i < 3; ++i) {
+        const int a = i == 1 ? alpha : alpha / 3;
+        const int x = row.x + i, y = row.y + i;
+        const int w = row.w - 2*i, h = row.h - 2*i;
+        for (int edge : {y, y+h-1}) DrawMenuFillBox(x+2, edge, w-4, 1, a, 255, 191, 80);
+        for (int edge : {x, x+w-1}) DrawMenuFillBox(edge, y+2, 1, h-4, a, 255, 191, 80);
     }
 }
 
@@ -11597,6 +11633,8 @@ void BagFrame(Rect box) {
                     {u[i], v[j], u[i+1]-u[i], v[j+1]-v[j]}, i == 1 && j == 1 ? 87 : 128);
 }
 
+} // namespace
+
 void ItemIcon(int id, Rect r) {
     u8 color[4] = {128,128,128,128};
     DrawOneItem(GetMenuPrim(), mgRect<float>(r.x, r.y, r.w, r.h), id, 0, nullptr, color, 0);
@@ -11604,7 +11642,7 @@ void ItemIcon(int id, Rect r) {
 
 // A Spectol retains its source ID. The generic attachment ID points at
 // an unrelated atlas cell. Keep both passes within the Yoga icon bounds.
-void StoredIcon(CGameDataUsed &item, mgRect<float> rect, int alpha = 128) {
+void StoredIcon(CGameDataUsed &item, mgRect<float> rect, int alpha) {
     const int source = item.GetSpectolNo();
     u8 color[4] = {128,128,128,static_cast<u8>(alpha)};
     if (source <= 0) {
@@ -11614,6 +11652,7 @@ void StoredIcon(CGameDataUsed &item, mgRect<float> rect, int alpha = 128) {
     DrawSpectolIcon(source, rect.left, rect.top, rect.right, rect.bottom, alpha);
 }
 
+namespace {
 void Wood(Rect r, bool bright) {
     Artwork(mgTexManager.GetTexture("mnmain", -1), r, {0,32,230,33}, bright ? 158 : 83);
 }
@@ -11674,16 +11713,14 @@ void Draw(const CMenuItemInfo &menu) {
         const auto tab = Inset(view.CategoryButton(i), 1, 1);
         const bool current = i == static_cast<int>(browser.category);
         Wood(tab, current);
-        const int size = std::min(15, tab.h - 3);
+        const int size = view.categories.w >= 288 ? 11 : 0;
         const Rect icon{tab.x+3, tab.y+(tab.h-size)/2, size, size};
         std::string label = category_labels[i];
-        if (current && HasGroups()) {
-            if (browser.group != Group::All) label = group_names[static_cast<int>(browser.group)];
-            label += BagOnRight(menu) ? " >" : " <";
-        }
-        PlanText(label, icon.Right()+2, tab.y+(tab.h-15)/2, tab.w-size-9, 11, current);
-        if (i) ItemIcon(badges[i], icon);
-        else Artwork(mgTexManager.GetTexture("item0", -1), icon, {397, 177, 17, 19});
+        if (current && HasGroups() && browser.group != Group::All)
+            label = group_names[static_cast<int>(browser.group)];
+        PlanText(label, icon.Right()+1, tab.y+(tab.h-14)/2, tab.w-size-7, 10, current, 128, true);
+        if (size && i) ItemIcon(badges[i], icon);
+        else if (size) Artwork(mgTexManager.GetTexture("item0", -1), icon, {397, 177, 17, 19});
         if (current) Fill({tab.x+2,tab.Bottom()-2,tab.w-4,2}, 250, 202, 92);
         if (current && tabs) {
             Fill({tab.x+2,tab.y,tab.w-4,2}, 250, 202, 92);
@@ -11704,6 +11741,7 @@ void Draw(const CMenuItemInfo &menu) {
         const bool selected = !tabs && menu.key_arg_no == ITEM_MENU_PANEL_BAG && index == browser.selected;
         const Rect row = view.ItemRow(i);
         Band(row, selected);
+        if (selected) FocusRim(row);
         if (item.item_no <= 0) {
             PlanText("Empty slot", row.x + 10, row.y + row.h/2 - 7, row.w - 12, 10, selected);
             continue;
@@ -11732,7 +11770,8 @@ void Draw(const CMenuItemInfo &menu) {
         }
     }
     const auto controls = tabs
-        ? prompt(LanguageCode > 0 ? "cross" : "circle") + "  Items     " + prompt("l1") + " / " + prompt("r1") + "  Category"
+        ? prompt(LanguageCode > 0 ? "cross" : "circle") + "  Items     " +
+          (HasGroups() ? prompt("r2") + "  Group" : prompt("l1") + " / " + prompt("r1") + "  Category")
         : prompt("l1") + " / " + prompt("r1") + "  Category     " + prompt("l2") + " / " + prompt("r2") + "  Page";
     PlanText(controls, view.controls.x, view.controls.y, view.controls.w, 10);
     auto back = Inset(view.back, 1, 2);
@@ -11890,12 +11929,26 @@ bool PointerOrigin(const CMenuItemInfo &menu, float &x, float &y) {
     return true;
 }
 
+static void RememberEquipment(const CMenuItemInfo &menu) {
+    const int panel = menu.key_arg_no;
+    const int index = MenuCommonInfo->cursor;
+    if (menu.view_mode == MENU_ITEM_VIEW_ROBO && panel == ITEM_MENU_PANEL_RIDEPOD_PARTS) {
+        browser.ridepod_slot = std::clamp(index, 0, PanelCount(panel) - 1);
+    } else if ((menu.view_mode == MENU_ITEM_VIEW_MAX || menu.view_mode == MENU_ITEM_VIEW_MONICA) &&
+               (panel == ITEM_MENU_PANEL_ACTIVE_ITEMS || panel == ITEM_MENU_PANEL_EQUIPMENT || panel == ITEM_MENU_PANEL_CHARA)) {
+        browser.last_left[menu.view_mode] = {panel, std::clamp(index, 0, PanelCount(panel) - 1)};
+    }
+}
+
 bool Mouse(CMenuItemInfo &menu, float x, float y, int pressed, float wheel, int &pad) {
     if (!UseList(menu) || menu.item_board_form->action_state == MENUFORM_ACTION_STATE_RUN) return false;
     const BrowserView view = ListView(menu);
     if (!view.panel.Contains(x, y)) return false;
     EnsureList();
-    if (pressed || wheel) browser.tabs_focused = false;
+    if (pressed || wheel) {
+        RememberEquipment(menu);
+        browser.tabs_focused = false;
+    }
     if (wheel && menu.key_arg_no != ITEM_MENU_PANEL_BAG) {
         menu.key_arg_no = ITEM_MENU_PANEL_BAG;
         PublishSlot();
@@ -11944,6 +11997,7 @@ bool Mouse(CMenuItemInfo &menu, float x, float y, int pressed, float wheel, int 
 }
 
 void FocusPlace(int place) {
+    if (CMenuItemInfoPt) RememberEquipment(*CMenuItemInfoPt);
     browser.tabs_focused = false;
     EnsureList();
     auto it = std::ranges::find(browser.entries, place, &Entry::place);
@@ -11993,9 +12047,19 @@ Rect EquipmentArea(int panel) {
     auto area = dc2::ui::MenuBounds("equipment", robot ? "ridepod" : quick ? "quick" : "weapons");
     if (!area.w || !area.h) {
         const auto offset = dc2::ui::MenuOffset("equipment", "panel");
-        area = robot ? Rect{12,152,128,132} : quick ? Rect{110,54,126,46} : Rect{19,393,207,61};
+        area = robot ? Rect{12,152,128,132} : quick ? Rect{16,347,105,38} : Rect{19,393,207,61};
         area.x += offset.x;
         area.y += offset.y;
+    }
+    // The widescreen margin can fit both original weapon portraits and
+    // three compact sockets. Keep custom Yoga layouts and 4:3 stacked.
+    const int shift = std::lround(menuworld::ItemRegionShift(menuworld::ItemRegion::Equipment));
+    if (quick && shift <= -78) {
+        const auto weapons = dc2::ui::MenuBounds("equipment", "weapons");
+        const auto panelBounds = dc2::ui::MenuBounds("equipment", "panel");
+        if (weapons.w && weapons.Right() == panelBounds.Right() && area.Bottom() == weapons.y-8 &&
+            area.x == panelBounds.x + 16 && area.w == 105 && area.h == 38)
+            area = {weapons.Right()+3, weapons.y+21, 81, 33};
     }
     if (quick && menuworld::ItemLensOnRight()) {
         const auto panelBounds = dc2::ui::MenuBounds("equipment", "panel");
@@ -12004,7 +12068,7 @@ Rect EquipmentArea(int panel) {
     // Keep the pair inside the page when the panels swap sides.
     if (panel == ITEM_MENU_PANEL_EQUIPMENT && mgScreenWidth > area.w + 18)
         area.x = std::min(area.x, int(mgScreenWidth) - 18 - area.w);
-    area.x += std::lround(menuworld::ItemRegionShift(menuworld::ItemRegion::Equipment));
+    area.x += shift;
     return area;
 }
 
@@ -12019,7 +12083,7 @@ Rect WeaponRect(Rect area, int x, int y, int w, int h) {
 Rect Slot(int panel, int i) {
     const auto area = EquipmentArea(panel);
     const bool quick = panel == ITEM_MENU_PANEL_ACTIVE_ITEMS;
-    if (panel == ITEM_MENU_PANEL_RIDEPOD_PARTS) return Inset(Cell(area, 0, i, 1, 4), 2, 1);
+    if (panel == ITEM_MENU_PANEL_RIDEPOD_PARTS) return Inset(Cell(area, 0, i, 1, RidepodRowCount), 2, 1);
     // Leave the lower left cutout free for Max's bait. The top and bottom
     // strips that extend across the midpoint belong to their own gauge.
     if (!quick) return i ? WeaponRect(area, 104, 18, 103, 43) : WeaponRect(area, 0, 0, 104, 52);
@@ -12029,7 +12093,10 @@ Rect Slot(int panel, int i) {
 Rect SlotIcon(int panel, int i) {
     const auto box = Slot(panel, i);
     if (panel == ITEM_MENU_PANEL_RIDEPOD_PARTS) return {box.x+7, box.y+3, 21, box.h-6};
-    if (panel == ITEM_MENU_PANEL_ACTIVE_ITEMS) return {box.x+3, box.y+3, box.w-6, box.h-15};
+    if (panel == ITEM_MENU_PANEL_ACTIVE_ITEMS) {
+        const int inset = box.h < 40 ? 1 : 3;
+        return {box.x+inset, box.y+inset, box.w-2*inset, box.h*2/3};
+    }
     return WeaponRect(EquipmentArea(panel), i ? 173 : 7, 10, 28, 35);
 }
 
@@ -12045,28 +12112,20 @@ menumouse::Target EquipmentTarget(const CMenuItemInfo &menu) {
         return {ITEM_MENU_PANEL_RIDEPOD_PARTS, browser.ridepod_slot};
     if (menu.view_mode == MENU_ITEM_VIEW_MONSTER) return {ITEM_MENU_PANEL_MONSTER, 0};
 
-    // Navigate from the displayed row, independently of sort order and storage.
-    int y = 0;
+    if (menu.view_mode == MENU_ITEM_VIEW_MAX || menu.view_mode == MENU_ITEM_VIEW_MONICA)
+        return browser.last_left[menu.view_mode];
+
+    // Only the separate weapon/rod detail sheets use the displayed row.
     bool lower = false;
     if (UseList(menu)) {
         EnsureList();
         const auto view = ListView(menu);
         const auto row = view.ItemRow(browser.selected - browser.top);
-        y = row.y + row.h / 2;
-        lower = y >= view.entries.y + view.entries.h / 2;
+        lower = row.y + row.h / 2 >= view.entries.y + view.entries.h / 2;
     }
     if (menu.view_mode == MENU_ITEM_VIEW_WEAPON)
         return lower ? menumouse::Target{ITEM_MENU_PANEL_WEAPON_STATS, 1} : menumouse::Target{ITEM_MENU_PANEL_WEAPON, 0};
-    if (menu.view_mode == MENU_ITEM_VIEW_FISHING_ROD)
-        return {lower ? ITEM_MENU_PANEL_FISHING_ROD_STATS : ITEM_MENU_PANEL_FISHING_ROD, 0};
-
-    const auto quick = Slot(ITEM_MENU_PANEL_ACTIVE_ITEMS, 2);
-    const auto weapons = Slot(ITEM_MENU_PANEL_EQUIPMENT, 1);
-    const int middle = (quick.Bottom() + weapons.y) / 2;
-    const bool right = BagOnRight(menu);
-    if (y <= (quick.y + quick.h / 2 + middle) / 2) return {ITEM_MENU_PANEL_ACTIVE_ITEMS, right ? 2 : 0};
-    if (y >= (weapons.y + weapons.h / 2 + middle) / 2) return {ITEM_MENU_PANEL_EQUIPMENT, right ? 1 : 0};
-    return {ITEM_MENU_PANEL_CHARA, 0};
+    return {lower ? ITEM_MENU_PANEL_FISHING_ROD_STATS : ITEM_MENU_PANEL_FISHING_ROD, 0};
 }
 
 // Only the list publishes a storage index. Every other panel owns a local
@@ -12082,6 +12141,7 @@ void Navigate(CMenuItemInfo &menu, int directions) {
     const bool towardBag = dx == (right ? 1 : -1);
     const auto focus = [&](int target, int row = 0) {
         if (menu.viewing_weapon && target != panel) return;
+        if (target == ITEM_MENU_PANEL_BAG) RememberEquipment(menu);
         keys.top_line = 0;
         menu.key_arg_no = target;
         if (target == ITEM_MENU_PANEL_BAG) {
@@ -12098,10 +12158,7 @@ void Navigate(CMenuItemInfo &menu, int directions) {
                 RowStart(browser.selected) == RowStart(browser.selected + dx)) {
                 Select(browser.selected + dx);
                 PublishSlot();
-            } else if (towardBag) {
-                CycleGroup();
-                PublishSlot();
-            } else if (dx) {
+            } else if (dx && !towardBag) {
                 const auto next = EquipmentTarget(menu);
                 if (next) focus(next.panel, next.cursor);
             }
@@ -12111,20 +12168,22 @@ void Navigate(CMenuItemInfo &menu, int directions) {
             const bool quick = panel == ITEM_MENU_PANEL_ACTIVE_ITEMS;
             if (dx && index + dx >= 0 && index + dx < PanelCount(panel)) focus(panel, index + dx);
             else if (towardBag) focus(ITEM_MENU_PANEL_BAG);
-            else if (dy == (quick ? 1 : -1)) focus(ITEM_MENU_PANEL_CHARA);
+            // Continue past the outer quick slot into the weapons, in the same direction.
+            else if (quick && dx) focus(ITEM_MENU_PANEL_EQUIPMENT, dx < 0 ? PanelCount(ITEM_MENU_PANEL_EQUIPMENT) - 1 : 0);
+            else if (quick && dy < 0) focus(ITEM_MENU_PANEL_CHARA);
+            else if (quick && dy > 0) focus(ITEM_MENU_PANEL_EQUIPMENT, index == 1 ? int(right) : index / 2);
+            else if (!quick && dy < 0) focus(ITEM_MENU_PANEL_ACTIVE_ITEMS, index * 2);
             else if (!quick && dy > 0 && menu.sub_view == USER_CHARA_MAX && MenuUserDataManPtr->GetActiveEsa())
                 focus(ITEM_MENU_PANEL_FISHING_BAIT);
             break;
         }
         case ITEM_MENU_PANEL_CHARA:
-            if (dy) focus(dy < 0 ? ITEM_MENU_PANEL_ACTIVE_ITEMS : ITEM_MENU_PANEL_EQUIPMENT);
+            if (dy) focus(dy < 0 ? ITEM_MENU_PANEL_EQUIPMENT : ITEM_MENU_PANEL_ACTIVE_ITEMS, 1);
             else if (towardBag) focus(ITEM_MENU_PANEL_BAG);
             break;
         case ITEM_MENU_PANEL_RIDEPOD_PARTS:
-            if (towardBag) {
-                browser.ridepod_slot = std::clamp(index, 0, 1);
-                focus(ITEM_MENU_PANEL_BAG);
-            } else if (dy < 0 && index == 0) focus(ITEM_MENU_PANEL_RIDEPOD);
+            if (towardBag) focus(ITEM_MENU_PANEL_BAG);
+            else if (dy < 0 && index == 0) focus(ITEM_MENU_PANEL_RIDEPOD);
             else if (dy) focus(panel, index + dy);
             break;
         case ITEM_MENU_PANEL_RIDEPOD:
@@ -12158,7 +12217,7 @@ void Navigate(CMenuItemInfo &menu, int directions) {
 
 menumouse::Target HitEquipment(CMenuItemInfo &menu, float x, float y) {
     if (Ridepod(menu)) {
-        for (int i = 0; i < 2; ++i)
+        for (int i = 0; i < RidepodRowCount; ++i)
             if (Slot(ITEM_MENU_PANEL_RIDEPOD_PARTS, i).Contains(x,y)) return {ITEM_MENU_PANEL_RIDEPOD_PARTS, i};
     }
     if (!Human(menu)) return {};
@@ -12185,17 +12244,15 @@ void DrawEquipment(const CMenuItemInfo &menu) {
     const gfx::UiAnchorScope anchor({.layer = menuworld::PointerLayer()});
     ResetMenuScissor();
     if (Ridepod(menu)) {
-        // Only the pack and arm have a corresponding action in the game.
         const auto first = Slot(ITEM_MENU_PANEL_RIDEPOD_PARTS, 0);
-        const auto last = Slot(ITEM_MENU_PANEL_RIDEPOD_PARTS, 3);
+        const auto last = Slot(ITEM_MENU_PANEL_RIDEPOD_PARTS, RidepodRowCount - 1);
         BagFrame({first.x-9, first.y-12, first.w+18, last.Bottom()-first.y+24});
-        for (int i = 0; i < 4; ++i) {
+        for (int i = 0; i < RidepodRowCount; ++i) {
             const auto box = Slot(ITEM_MENU_PANEL_RIDEPOD_PARTS, i);
             auto &item = MenuUserParam.robo->parts[RidepodRows[i]];
             const char *name = item.item_no > 0 ? item.GetName(ITEM_NAME_TYPE_PLAIN) : nullptr;
-            const bool focus = i < 2 && EquipmentFocus(menu) && MenuCommonInfo->cursor == i;
-            if (i < 2) Wood(box, focus);
-            else Band(box, false);
+            const bool focus = EquipmentFocus(menu) && MenuCommonInfo->cursor == i;
+            Wood(box, focus);
             if (name) ItemIcon(item.item_no, SlotIcon(ITEM_MENU_PANEL_RIDEPOD_PARTS, i));
             PlanText(name ? name : "Empty", box.x+32, box.y+(box.h-16)/2, box.w-38, 12, focus);
             if (focus) Pointer(box.x+9, box.y+box.h/2);
@@ -12208,6 +12265,8 @@ void DrawEquipment(const CMenuItemInfo &menu) {
     const auto last = Slot(ITEM_MENU_PANEL_ACTIVE_ITEMS, 2);
     // The three linked sockets occupy the first 126 texels, with a decorative tail.
     const int span = last.Right() - first.x + 4;
+    if (first.h < 40)
+        PlanText("Quick Slots", first.x-1, first.y-17, span, 10, true, 128, true);
     Artwork(sheet, {first.x-2, first.y, span*148/126, first.h}, {0,104,148,46});
     for (int panel : {ITEM_MENU_PANEL_ACTIVE_ITEMS, ITEM_MENU_PANEL_EQUIPMENT}) {
         const bool quick = panel == ITEM_MENU_PANEL_ACTIVE_ITEMS;
@@ -12377,6 +12436,85 @@ bool QuestionMouse(CMenuItemInfo &menu, float x, float y, int pressed, float whe
 
 } // namespace inventory_browser
 
+void idea_book::DrawPage(const CMenuInvent &menu, bool canFill) {
+    using namespace inventory_browser;
+    const gfx::UiAnchorScope anchor({.layer = menuworld::PointerLayer()});
+    ResetMenuScissor();
+    const auto key = [](const char *name) { return options::ButtonName(name, ConfigGet()); };
+    const auto confirm = key(LanguageCode > 0 ? "cross" : "circle");
+    const auto back = key(LanguageCode > 0 ? "circle" : "cross");
+    const int page = menu.key_arg_no;
+    std::string hints;
+    if (page == INVENT_MODE_CARD_LIST || page == INVENT_MODE_ITEM_LIST) {
+        const bool cards = page == INVENT_MODE_CARD_LIST;
+        if (cards && menu.card_list_form && menu.card_list_title_form && menu.card_list_title_form->draw_flag) {
+            int x{}, y{};
+            menu.card_list_title_form->GetPutPosXY("basecard", x, y);
+            const int top = std::lround(menu.card_list_form->y + menu.card_cursor * menumouse::kCardPitch);
+            const int bottom = std::min(top + int(menumouse::kCardPitch), y + int(menumouse::kCardPitch)*menumouse::kCardRows);
+            const dc2::ui::Rect row{int(menu.card_list_form->x), std::max(y,top),
+                                    int(menumouse::kCardWidth), bottom-std::max(y,top)};
+            if (row.h > 8) {
+                DrawMenuFillBox(row.x+2,row.y+1,row.w-4,row.h-2,30,255,164,38);
+                FocusRim(row);
+                Pointer(row.x+6,row.y+row.h/2);
+            }
+        }
+        hints = cards ? confirm + (menu.card_cursor == 0 ? "  New Invention" : "  Make") +
+                        "      " + key("l1") + " / " + key("r1") + "  Page"
+                      : confirm + "  Item commands";
+        auto direction = key(cards ? "right" : "left");
+        if (direction == "right") direction = "Right";
+        if (direction == "left") direction = "Left";
+        hints += "      " + direction + (cards ? "  Bag" : "  Recipes");
+    } else if (Notebook(page) && menu.neta_memo_form) {
+        const auto &form = *menu.neta_memo_form;
+        const int x = int(form.x), y = int(form.y);
+        // Retain the original clipped notebook, idea glyphs and scrolling animation.
+        BagFrame({x-1,y+1,225,73});
+        Wood({x+9,y+16,205,41}, page == INVENT_MODE_MEMO_CORK);
+        PlanText("Select Photo", x+16, y+26, ShowAlbum(menu) ? 105 : 186, 15, true);
+        if (page == INVENT_MODE_MEMO_CORK) Pointer(x+12,y+36);
+        if (page == INVENT_MODE_MEMO_LIST) {
+            const int top = std::lround(menu.memo_scroll + menu.memo_cursor*26);
+            if (top >= y+75 && top <= y+290) {
+                const dc2::ui::Rect row{x+15,top,189,26};
+                DrawMenuFillBox(row.x,row.y,row.w,row.h,20,240,143,34);
+                FocusRim(row);
+                Pointer(row.x+4,top+13);
+            }
+        }
+        BagFrame({272,14,220,54});
+        PlanText("Selected Ideas", 284, 23, 116, 14, true);
+        PlanText(std::format("{} remaining", 3-menu.neta_select_num), 404, 25, 75, 11);
+        for (int i = 0; i < 3; ++i) {
+            const bool full = i < menu.neta_select_num;
+            const dc2::ui::Rect slot{285+i*66,46,61,10};
+            DrawMenuFillBox(slot.x,slot.y,slot.w,slot.h,128,101,74,43);
+            DrawMenuFillBox(slot.x+1,slot.y+1,slot.w-2,slot.h-2,128,full ? 241 : 43,full ? 174 : 30,full ? 69 : 23);
+        }
+        hints = confirm + (page == INVENT_MODE_MEMO_CORK ? "  Close book" : "  Select idea");
+        if (menu.neta_select_num == 3) hints += "      " + key("square") + "  Invent";
+        if (canFill) hints += "      " + key("select") + (balance::Get().fill_ideas ? "  Fill Idea Book" : "  Complete scoops");
+    } else if (!Board(page)) return;
+    if (ShowAlbum(menu)) {
+        const auto rect = AlbumButton(menu);
+        const bool focus = page == INVENT_MODE_THINK_ALBUM_BUTTON;
+        Wood(rect,focus);
+        PlanText(key("l1") + "  Album",rect.x+5,rect.y+(rect.h-16)/2,rect.w-10,12,true,128,true);
+        if (focus) FocusRim(rect);
+    }
+    if (!hints.empty()) {
+        hints += "      " + back + (Notebook(page) && menu.neta_select_num ? "  Undo" : "  Back");
+        const auto extent = mgPortVisibleUiExtent(gfx::kMainTarget);
+        const int left = int(std::floor(extent.left));
+        const int width = mgScreenWidth - 2*left;
+        DrawMenuFillBox(left,455,width,25,106,30,17,11);
+        DrawMenuFillBox(left,455,width,1,128,166,113,53);
+        PlanText(hints,8,459,mgScreenWidth-16,12,false,128,true);
+    }
+}
+
 void idea_book::Draw(State state, int missing) {
     const gfx::UiAnchorScope anchor({.layer = menuworld::PointerLayer()});
     ResetMenuScissor();
@@ -12388,9 +12526,10 @@ void idea_book::Draw(State state, int missing) {
     const auto &rules = balance::Get();
     const std::string actionName = rules.fill_ideas ? "Fill Idea Book" : "Complete scoops";
     if (state == State::Ready) {
-        button(action, actionName + "   " + options::ButtonName("select", ConfigGet()), false);
+        if (!Skinned()) button(Action(), actionName, false);
         return;
     }
+    DrawMenuFillBox(-mgScreenWidth,0,3*mgScreenWidth,mgScreenHeight,72,8,5,3);
     inventory_browser::BagFrame({112, 144, 288, 150});
     PlanText(actionName + "?", 124, 162, 264, 16, true, 128, true);
     if (state == State::NoSpace) {
@@ -12937,21 +13076,85 @@ void Draw(int x, int y, int alpha) {
     if (alpha <= 0) return;
     const auto area = Bounds(x,y);
     const bool price = page == Page::Shop && board.sellPrice >= 0;
-    if (page != Page::Fish)
+    if (page == Page::Make) {
+        DrawMenuPanel(area.x-8, area.y-31, area.w+16, area.h+39, 1.35f, alpha);
+        PlanText("Bag Materials", area.x+5, area.y-24, area.w-10, 13, board.focused, alpha, true);
+    } else if (page != Page::Fish)
         DrawMenuPanel(area.x - 8, area.y - 8, area.w + 16, area.h + 16 + (price ? 28 : 0), 1.35f, alpha);
     for (int i = 0; i < rows && board.top + i < board.count; ++i) {
-        auto *item = MenuDrawItemInfo[board.At(board.top + i)];
-        DrawRow(Row(area,i), item, board.focused && board.selected == board.top + i, alpha);
+        const int slot = board.At(board.top + i);
+        auto *item = MenuDrawItemInfo[slot];
+        const auto row = Row(area, i);
+        DrawRow(row, item, board.focused && board.selected == board.top + i, alpha);
+        if (page == Page::Make && board.focused && board.selected == board.top+i)
+            inventory_browser::FocusRim(row,alpha);
+        if (page == Page::Shop && bulk_sale::cart.Index(slot) >= 0) {
+            DrawMenuFillBox(row.x + 1, row.y + 2, 4, row.h - 4, alpha, 255, 194, 79);
+            PlanText("+", row.x + 1, row.y + 2, 10, 11, true, alpha);
+        }
     }
     Scrollbar(area, board.count, board.top, rows, alpha);
     if (price) {
         const int y = area.Bottom() + 6;
         DrawMenuFillBox(area.x + 3, y - 3, area.w - 6, 1, alpha, 184, 122, 55);
-        PlanText(board.sellPrice ? std::format("Sell price   {} Gilda", board.sellPrice) : "Cannot sell",
-                 area.x + 6, y + 4, area.w - 12, 12, true);
+        if (!board.focused) {
+            PlanText(board.sellPrice ? std::format("Sell price   {} Gilda", board.sellPrice) : "Cannot sell",
+                     area.x + 6, y + 4, area.w - 12, 12, true);
+            return;
+        }
+        const auto &cart = bulk_sale::cart;
+        const bool marked = cart.Index(board.At(board.selected)) >= 0;
+        const int half = area.w / 2;
+        bulk_sale::markButton = {area.x, y, half - 2, 22};
+        bulk_sale::reviewButton = {area.x + half + 2, y, half - 2, 22};
+        const auto button = [alpha](Rect r, const std::string &label) {
+            inventory_browser::Band(r, true, alpha);
+            PlanText(label, r.x + 4, r.y + 3, r.w - 8, 11, true, alpha, true);
+        };
+        button(bulk_sale::markButton, std::string(marked ? "Unmark  " : "Mark  ") + options::ButtonName("select", ConfigGet()));
+        if (cart.lines.empty())
+            PlanText(board.sellPrice ? std::format("{} Gilda", board.sellPrice) : "Cannot sell",
+                     area.x + half, y + 3, half, 11, true, alpha, true);
+        else
+            button(bulk_sale::reviewButton, std::format("Review ({})  {}", cart.lines.size(), options::ButtonName("start", ConfigGet())));
     }
 }
 } // namespace picker
+
+void bulk_sale::DrawReview() {
+    if (!cart.reviewing || cart.lines.empty()) return;
+    DrawMenuPanel(69, 47, 374, 350, 1.35f, 128);
+    const auto total = cart.Total();
+    const bool fits = total <= 999999LL - GetUserDataMan()->money;
+    PlanText(std::format("Sell items    {} / {}", cart.selected + 1, cart.lines.size()), 87, 61, 165, 14, true);
+    PlanText("Quantity", 266, 63, 87, 11, true, 128, true);
+    PlanText("Gilda", 354, 63, 70, 11, true, 128, true);
+    const auto button = [](Rect r, const std::string &label, bool focus) {
+        inventory_browser::Band(r, focus, 128);
+        PlanText(label, r.x + 3, r.y + 5, r.w - 6, 12, focus, 128, true);
+    };
+    const int top = cart.top;
+    for (int i = 0; i < visible && top + i < int(cart.lines.size()); ++i) {
+        const auto &line = cart.lines[top + i];
+        auto &item = GetUserDataMan()->used_data[line.slot];
+        const auto r = Row(i);
+        const bool focus = cart.selected == top + i && !cart.confirming;
+        inventory_browser::Band(r, focus, 128);
+        inventory_browser::StoredIcon(item, mgRect<float>(r.x + 4, r.y + 2, 19, 23), 128);
+        const char *name = item.GetName(ITEM_NAME_TYPE_LEVEL);
+        PlanText(name ? name : "", r.x + 28, r.y + 5, 149, 12, focus);
+        if (!cart.confirming && line.available > 1) {
+            button(Minus(i), "-", line.quantity > 1);
+            button(Plus(i), "+", line.quantity < line.available);
+        }
+        PlanText(std::to_string(line.quantity), 291, r.y + 5, 37, 12, focus, 128, true);
+        PlanText(std::to_string(int64_t(line.price) * line.quantity), 355, r.y + 5, 69, 11, false, 128, true);
+    }
+    const auto label = !fits ? "Gilda limit exceeded" : cart.confirming ? "Confirm sale" : "Total";
+    PlanText(std::format("{}    {} Gilda", label, total), 85, 321, 342, 13, true, 128, true);
+    button(action, cart.confirming ? "Yes, sell" : "Sell marked items", fits && (!cart.confirming || cart.yes));
+    button(back, cart.confirming ? "No" : "Back", cart.confirming && !cart.yes);
+}
 
 void CItemSelect::SetPtrList() {
     CGameDataUsed *entries = {};
@@ -13873,7 +14076,32 @@ void MenuItemDrawCore() {
                     if (!inventory_browser::CommandsActive(menu)) inventory_browser::Draw(menu);
                     loaded_tex_no = -1;
                 } else if (inventory_browser::Human(menu) && form == menu.view_form[menu.sub_view]) {
+                    // Move the retail status art together with its name, leaving bait,
+                    // model anchors and animation coordinates in their original space.
+                    const auto statusOffset = ItemStatusOffset();
+                    const auto moveStatus = [&](int sign) {
+                        for (const char *key : {"hpbgfil","hp_bar","hpbar","hp0","slu0","hp1","DEF","\x8f\x82"})
+                            if (auto *part = form->GetPartInfo(key)) {
+                                part->x += sign * statusOffset.x;
+                                part->y += sign * statusOffset.y;
+                            }
+                    };
+                    if (menu.sub_menu == MENU_ITEM_SUB_MENU_NONE && menu.mode != MENU_ASK_MODE_CLOSE) {
+                        const gfx::UiAnchorScope anchor({.layer = menuworld::PointerLayer()});
+                        int x{}, y{};
+                        form->GetPutPosXY("name", x, y);
+                        x += statusOffset.x + std::lround(menuworld::ItemRegionShift(menuworld::ItemRegion::Equipment));
+                        y += statusOffset.y;
+                        const bool wide = statusOffset.x == 49;
+                        inventory_browser::BagFrame({x-(wide ? 30 : 20),y-10,wide ? 237 : 211,69});
+                        if (wide && menu.key_arg_no != ITEM_MENU_PANEL_BAG && !menu.viewing_weapon) {
+                            PlanText(options::ButtonName("l2", ConfigGet()),x-18,y+5,16,10,true);
+                            PlanText(options::ButtonName("r2", ConfigGet()),x+182,y+5,16,10,true);
+                        }
+                    }
+                    moveStatus(1);
                     form->MenuFormDraw(loaded_tex_no);
+                    moveStatus(-1);
                     // Equipment belongs beneath the modal fade and the Spectrumise preview.
                     inventory_browser::DrawEquipment(menu);
                     loaded_tex_no = -1;
@@ -14070,7 +14298,7 @@ int MenuItemInitCore(mgCMemory *stack, int *tex_block, int mode) {
         CMenuItemInfoPt->key_arg_no = ITEM_MENU_PANEL_RIDEPOD_PARTS;
         MenuCommonInfo->cursor = 1;
         if (CursorSaveOptionState() && MenuSystemDataPtr->item_key_arg_no == ITEM_MENU_PANEL_RIDEPOD_PARTS) {
-            MenuCommonInfo->cursor = std::clamp<int>(MenuSystemDataPtr->item_cursor, 0, 1);
+            MenuCommonInfo->cursor = std::clamp<int>(MenuSystemDataPtr->item_cursor, 0, RidepodRowCount - 1);
         }
         MenuCommonInfo->top_line = 0;
     } else {

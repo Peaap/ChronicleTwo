@@ -1,0 +1,88 @@
+"""Offscreen scene checks. All fixtures use new profiles outside the normal save tree."""
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+
+INPUT = Path(__file__).resolve().parents[1] / "input"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--exe", required=True, type=Path)
+    parser.add_argument("--data", required=True, type=Path)
+    parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--seed", type=int, default=1234)
+    args = parser.parse_args()
+    exe = args.exe.resolve()
+    args.output.mkdir(parents=True, exist_ok=True)
+    root = Path(tempfile.mkdtemp(prefix="scenes-", dir=args.output.resolve()))
+    print(root, flush=True)
+    report = {}
+
+    def check(name, frames, jump=None, tape=None, **settings):
+        profile = root / name
+        capture = root / (name + ".png")
+        cmd = [exe, "--run-dir", profile, "--data", args.data.resolve(),
+               "--seed", str(args.seed), "--frames", str(frames), "--screenshot", capture]
+        if jump:
+            cmd += ["--offscreen", "--window", "960x540" if jump == "town:10" else "640x480",
+                    "--jump", jump, "--fast-load"]
+        else:
+            cmd += ["--ai-playtest", "--timescale=4.0", "--no-present"]
+        if tape:
+            cmd += ["--input", tape]
+        errors = []
+        try:
+            env = {k: v for k, v in os.environ.items() if not k.upper().startswith("DC2_")}
+            result = subprocess.run(cmd, cwd=exe.parent, env=dict(env, **settings),
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=240)
+            output = result.stdout
+            if result.returncode:
+                errors.append(f"exit {result.returncode}")
+        except subprocess.TimeoutExpired as exc:
+            output = exc.stdout or b""
+            errors.append("timeout")
+        (root / (name + ".log")).write_bytes(output)
+        if not capture.is_file():
+            errors.append("missing capture")
+        for line in output.decode(errors="replace").splitlines():
+            if "illegal function call" in line or "init place err" in line.lower():
+                errors.append(line)
+        if name.startswith("gate"):
+            states = [line for line in output.splitlines() if line.startswith(b"gate previous=")]
+            expected = b"gate previous=82 map=2 event=100 control=1 fade=0 alpha=0.00"
+            if states[-2:] != [expected, expected]:
+                errors.append("Veniccio arrival did not settle with control and clear fade")
+        if not jump:
+            reports = list(profile.glob("playtests/*/run.json"))
+            run = json.loads(reports[0].read_bytes()) if len(reports) == 1 else {}
+            if run.get("status") != "completed":
+                errors.append("playtest did not complete cleanly")
+            if name == "combat":
+                progress = run.get("progress", {})
+                if not progress.get("floor_entries") or not progress.get("monster_defeats"):
+                    errors.append("no confirmed dungeon combat")
+        report[name] = errors
+        (root / "report.json").write_text(json.dumps(report, indent=2))
+        print(name, errors or "PASS", flush=True)
+
+    gate = root / "gate.input"
+    gate.write_text("500 cross\n506\n", encoding="ascii")
+    check("gate", 1400, "town:82", gate, DC2_TRACE_GATE="1")
+    skip = root / "gate-skip.input"
+    skip.write_text("500 cross\n506\n615 start\n621\n665 triangle\n671\n", encoding="ascii")
+    check("gate-skip", 1600, "town:82", skip, DC2_TRACE_GATE="1")
+    for area in range(5):
+        check(f"geo{area}", 480, f"georama:{area}")
+    check("continue", 4250, tape=INPUT / "title-load-empty.input")
+    check("sale", 1530, "town:10", INPUT / "area-town-bulk-sale.input")
+    check("craft", 1650, "town:10", INPUT / "area-town-batch-crafting.input", DC2_TIMING_REPLAY="batch-crafting")
+    check("combat", 14401)
+    return int(any(report.values()))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
