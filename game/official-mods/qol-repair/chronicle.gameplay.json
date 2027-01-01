@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "metadata": {
+    "id": "peaap.qol-repair",
+    "name": "Automatic repair",
+    "author": "ChronicleTwo",
+    "version": "1.0",
+    "description": "Consume matching powder for low durability equipped weapons in dungeons.",
+    "tags": [
+      "QoL",
+      "Gameplay"
+    ]
+  },
+  "rules": {
+    "qol_repair": 15
+  }
+}

@@ -1,3 +1,5 @@
+#include "platform/gameplay_balance.hpp"
+#include "platform/qol.hpp"
 #include "test_hooks.hpp"
 #include "platform/native_60.hpp"
 #include "ui/menu_layout.hpp"
@@ -974,7 +976,11 @@ int MenuMainKey() {
     MenuMainFrameStep();
     MenuAreaBoardNameStep();
 
-    if (DebugFlag != 0 && GamePad__2.Down(PAD_R3) != 0) {
+    const int current = MenuCommonInfo->now_mode;
+    const bool ownsR3 = (current == MENU_MODE_ITEM && balance::Get().qol_inventory) ||
+        ((current == MENU_MODE_INVENT || current == MENU_MODE_INVENT_DIRECT) &&
+         (balance::Get().qol_shopping || balance::Get().qol_photos));
+    if (DebugFlag != 0 && GamePad__2.Down(PAD_R3) != 0 && (!ownsR3 || menu_debug_flag)) {
         menu_debug_flag ^= 1;
     }
 

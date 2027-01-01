@@ -2,6 +2,31 @@
 
 Open **Home → GeoraMod → Mods**. Select a package, adjust the panel on the right, then choose **Save config**. The Balance button in the Mods footer selects the default packages. See [R15 controls](georamod-loader.md).
 
+## Optional quality-of-life modules
+
+Search for **QoL** in Home → GeoraMod → Mods. Each of these twelve packages starts disabled. Use Square or the list switch to enable a package for your current preset. Adjust its settings on the right and choose **Save config**. The packages use built-in engine rules and require no DLL or Wasm approvals. Safe mode suppresses them.
+
+| Package | How to use it |
+| --- | --- |
+| Weapon planner | In Item, open Build Up and press Square to plan a route. Choose a goal, open Compare, then pin a route. In town and dungeons, the HUD shows the next target and counts missing stats and enemies for equipped weapons on that route. The existing planner works without this HUD. |
+| Automatic repair | In dungeon field control, use one matching powder from the main bag when an equipped human weapon drops to 15% WHP or less. Set the threshold from 5% to 50%. Item bans take precedence. |
+| Dungeon checklist | During exploration the HUD counts remaining foes and unopened chests and reports whether the normal floor key is held. Special exits can have other requirements. |
+| Responsive Wrenches | Adjust Sigma Breaker and Grade Zero combo playback from 100% to 150% in 5% steps. Enabling starts at 125%. Charged strikes, running, guns and other weapons keep their original speed. Damage and wear per hit stay the same. |
+| Chest Scene Skipper | Ordinary dungeon chests grant the item and show its name in the field. Clown choices, mimics, special traps and back rooms retain their normal sequences. |
+| Inventory organizer | In the bag press L3 to type an ASCII name filter. Enter applies it, Delete clears it, Back cancels. R3 favorites an item type and moves it to the top. Press R2 and R3 together to lock or unlock all copies of that type. The lock blocks shop sales, discard and Spectrumize. It does not reserve consumables for crafting, automatic repair or story events. Marks live in `qol-items.txt` in the profile save folder. |
+| Loot magnet | Extends loose pickup range to at least 5 m by default, adjustable from 2 to 12 m. It still waits for the pickup delay and normal collection checks. |
+| Crafting shopping list | At the Make quantity prompt press R3 to track that recipe and quantity. Press it again on the same selection to unpin. The town and dungeon HUD updates ingredient shortfalls. One list is kept for this session. |
+| Photo checklist | In Make or the Idea Book press R3. Left and Right page through missing subjects. An exclamation mark flags selected time-sensitive subjects. These are reminders, not automatic story stops or an exhaustive missability check. Back or R3 closes the panel. |
+| Autosave history | With normal autosaves enabled, retains the previous verified autosave in one of 2–10 rotating files (default 5). Look in `save-recovery/autosave-history` beside the normal slot directory. To recover, close the client, copy the current autosave somewhere safe, then copy the desired history file to the normal autosave path as `autosave.json`. Use modification times to choose a generation. Lowering the count leaves higher-numbered files untouched. |
+| Georama history | While placing parts, the existing Undo button now steps through up to 32 placements. R3 redoes the last undone placement if placement checks and stock allow. New placements clear redo. Leaving placement mode clears the history. Painting, moving and demolition are outside this history. |
+| Faster animations | Accelerates menu frame transitions and fades by 2×, 3× or 4×. Combat, cutscenes and simulation ticks keep their normal speeds. |
+
+L3 and R3 mean stick clicks. The default keyboard equivalents are V and B. Middle mouse also maps to R3. Use the current bindings if you remapped them.
+
+### Playtest coverage
+
+Run `tools/pc-build/test_playtest_scenes.py` with the usual executable, data and output arguments for the default suite. Add `--essentials` for all twelve modules plus organizer, checklist, placement, route and recipe captures. The runner creates temporary profiles and checks the activated module count in each log. Set `DC2_PLAYTEST_USE_BALANCE=1` only when explicitly testing a run directory with its own `balance.json`. This copies that file into the isolated AI worker before startup. It does not import saved games or plugin approvals.
+
 ## Using the assists
 
 - **Town sprint** adds up to 45% by default. The bonus ramps from 80% stick deflection to full input. Choose 0% for regular speed. The dungeon controller stays unchanged.

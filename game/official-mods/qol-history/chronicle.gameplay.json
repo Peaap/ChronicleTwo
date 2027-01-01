@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "metadata": {
+    "id": "peaap.qol-history",
+    "name": "Georama history",
+    "author": "ChronicleTwo",
+    "version": "1.0",
+    "description": "Undo and redo placements while building.",
+    "tags": [
+      "QoL",
+      "Gameplay"
+    ]
+  },
+  "rules": {
+    "qol_history": true
+  }
+}

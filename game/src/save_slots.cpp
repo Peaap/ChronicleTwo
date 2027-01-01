@@ -1,4 +1,5 @@
 #include "platform/gameplay_services.hpp"
+#include "platform/gameplay_balance.hpp"
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #define RECT WindowsRect
@@ -757,6 +758,36 @@ SaveSlotList SaveSlotMenuList() {
 }
 
 // Never rotate away the first pre-upgrade file. Recovery copies live outside the slot scanner.
+// Hold the autosave slot lock while choosing the oldest recovery generation.
+static bool ArchiveAutosave(const fs::path &rolling, const std::string &bytes, int count) {
+    const auto folder = rolling.parent_path() / "autosave-history";
+    if (FilesCreateDirectory(folder) == FilesResult::kFailed) return false;
+    std::error_code ec;
+    fs::path target;
+    auto oldest = fs::file_time_type::max();
+    for (int i = 1; i <= count; ++i) {
+        const auto candidate = folder / ("autosave-" + std::to_string(i) + ".json");
+        if (!fs::exists(candidate, ec)) {
+            if (ec) return false;
+            target = candidate;
+            break;
+        }
+        const auto time = fs::last_write_time(candidate, ec);
+        if (ec) return false;
+        if (time < oldest) {
+            oldest = time;
+            target = candidate;
+        }
+    }
+    if (target.empty()) return false;
+    const fs::path pending = target.wstring() + L".pending";
+    if (FilesWrite(pending, bytes.data(), bytes.size(), true) != FilesResult::kWritten) return false;
+    auto check = std::make_unique<SaveDocument>();
+    std::string actual;
+    if (!ReadVerified(pending, actual, *check) || actual != bytes) return false;
+    return MoveFileExW(pending.c_str(), target.c_str(), MOVEFILE_WRITE_THROUGH | MOVEFILE_REPLACE_EXISTING);
+}
+
 static bool ProtectSlot(const fs::path &path, const fs::path &rolling) {
     std::error_code ec;
     if (!fs::exists(path, ec)) return !ec;
@@ -778,7 +809,12 @@ static bool ProtectSlot(const fs::path &path, const fs::path &rolling) {
     // Canonicalize older, possibly checksum-free JSON only for the recovery
     // generation. The immutable archive above always contains the exact input.
     const auto verified = SaveJsonWrite(*previous);
-    return verified.size() <= kSaveJsonMaxBytes &&
+    if (verified.size() > kSaveJsonMaxBytes) return false;
+    if (const int count = balance::Get().qol_backups; count && path == SaveSlotAutosavePath() &&
+        !ArchiveAutosave(rolling, verified, count)) {
+        std::fprintf(stderr, "GeoraMod: autosave history unavailable, retaining normal recovery.\n");
+    }
+    return
            FilesWrite(rolling, verified.data(), verified.size(), true) == FilesResult::kWritten;
 }
 

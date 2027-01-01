@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "metadata": {
+    "id": "peaap.qol-backups",
+    "name": "Autosave history",
+    "author": "ChronicleTwo",
+    "version": "1.0",
+    "description": "Keep verified prior autosaves in the recovery folder.",
+    "tags": [
+      "QoL",
+      "Gameplay"
+    ]
+  },
+  "rules": {
+    "qol_backups": 5
+  }
+}

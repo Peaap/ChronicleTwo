@@ -10,7 +10,19 @@
       "aga-sword",
       "new-game-plus",
       "train",
-      "combat"
+      "combat",
+      "qol-planner",
+      "qol-repair",
+      "qol-tracker",
+      "qol-inventory",
+      "qol-magnet",
+      "qol-shopping",
+      "qol-photos",
+      "qol-backups",
+      "qol-history",
+      "qol-speed",
+      "qol-wrenches",
+      "qol-chests"
     ],
     "Enhanced": [
       "enhanced",

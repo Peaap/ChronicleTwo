@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "metadata": {
+    "id": "peaap.qol-wrenches",
+    "name": "Responsive Wrenches",
+    "author": "ChronicleTwo",
+    "version": "1.0",
+    "description": "Adjust normal combo speed for Sigma Breaker and Grade Zero.",
+    "tags": [
+      "QoL",
+      "Gameplay"
+    ]
+  },
+  "rules": {
+    "wrench_speed_percent": 125
+  }
+}

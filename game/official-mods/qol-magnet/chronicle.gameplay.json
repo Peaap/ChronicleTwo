@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "metadata": {
+    "id": "peaap.qol-magnet",
+    "name": "Loot magnet",
+    "author": "ChronicleTwo",
+    "version": "1.0",
+    "description": "Increase the pickup range for loose dungeon drops.",
+    "tags": [
+      "QoL",
+      "Gameplay"
+    ]
+  },
+  "rules": {
+    "qol_magnet": 5
+  }
+}

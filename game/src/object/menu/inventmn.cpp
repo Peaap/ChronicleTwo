@@ -1,3 +1,6 @@
+#include "platform/qol.hpp"
+#include <algorithm>
+#include <format>
 #include "platform/gameplay_balance.hpp"
 #include "ui/item_picker.hpp"
 #include "ui/idea_book.hpp"
@@ -2732,9 +2735,11 @@ void CMenuInvent::GradationStep() {
     }
 }
 
+static int checklistPage = -1, checklistPages = 1;
 static idea_book::State bookState = idea_book::State::Ready;
 
 void CMenuInvent::InitEnd() {
+    checklistPage = -1;
     bookState = idea_book::State::Ready;
     dc2::io::FileRead read_info = {};
 
@@ -3530,6 +3535,14 @@ void CMenuInvent::CalcMakeBrd(int message_index) {
         make_board.material_num = 4;
         MakeItemNeeds needs{};
         InventManagePt->HowMuchZairyouMakeItem(make_item_no, make_num, &needs.num);
+        if (balance::Get().qol_shopping && mode == MENU_ASK_MODE_MAKE && GamePad__2.Down(PAD_R3) &&
+            needs.num > 0 && needs.num <= 4 && make_num > 0) {
+            std::map<int,int> materials;
+            for (int i = 0; i < needs.num; ++i)
+                materials[needs.need[i].item_id] += needs.need[i].amount;
+            qol::PinRecipe(make_item_no, make_num, materials);
+            MenuSePlay(SYSTEM_SE_DECIDE);
+        }
         int index = 0;
 
         for (; index < needs.num; index++) {
@@ -6433,7 +6446,62 @@ bool CanFillBook(const CMenuInvent &menu) {
            pic_name_info_num_count <= 512;
 }
 
+bool ChecklistAvailable(const CMenuInvent &menu) {
+    return balance::Get().qol_photos && !menu_debug_flag && !menu.photo_only &&
+        (menu.key_arg_no == INVENT_MODE_MEMO_CORK || menu.key_arg_no == INVENT_MODE_MEMO_LIST ||
+         menu.key_arg_no == INVENT_MODE_CARD_LIST || menu.key_arg_no == INVENT_MODE_ITEM_LIST) &&
+        menu.mode == MENU_ASK_MODE_NONE && pic_name_info_top && pic_name_info_num_count > 0 &&
+        pic_name_info_num_count <= 512 && GetInventUserDataPtr();
+}
+
+void DrawChecklist(const CMenuInvent &menu) {
+    if (!ChecklistAvailable(menu)) return;
+    if (checklistPage < 0) {
+        qol::Label("R3  Photo checklist", 292, 5, 198, true);
+        return;
+    }
+    auto *user = GetInventUserDataPtr();
+    std::vector<int> missing;
+    // One-time battles and story scenes first. This is a warning list,
+    // not a claim that all other subjects remain available forever.
+    auto limited = [](int id) {
+        return (id >= 1013 && id <= 1019) || id == 2005 || id == 2009 || id == 2011 || id == 2012;
+    };
+    for (int i = 0; i < pic_name_info_num_count; ++i) {
+        int id = pic_name_info_top[i].neta_id;
+        if (id > 0 && pic_name_info_top[i].name && user->CheckNetaFlag(id) < 0 &&
+            user->CheckNetaFlagHavePhoto(id) < 0) missing.push_back(i);
+    }
+    std::stable_partition(missing.begin(), missing.end(), [&](int i) { return limited(pic_name_info_top[i].neta_id); });
+    const int pages = std::max(1, (int(missing.size()) + 13) / 14);
+    checklistPages = pages;
+    const int page = std::clamp(checklistPage, 0, pages - 1);
+    DrawMenuFillBox(38, 38, 436, 394, 128, 17, 27, 39);
+    qol::Label(std::format("Missing photos   {}     Page {} / {}", missing.size(), page + 1, pages), 56, 55, 398, true);
+    qol::Label("!   Capture before the encounter or story ends", 56, 79, 400, true);
+    for (int i = 0; i < 14 && page * 14 + i < int(missing.size()); ++i) {
+        const auto &entry = pic_name_info_top[missing[page * 14 + i]];
+        const bool warn = limited(entry.neta_id);
+        qol::Label(std::format("{} {}", warn ? "!" : entry.neta_id >= INVENT_NETA_ID_SCOOP ? "S" : "-",
+            dc2::text::View(entry.name)), 56, 108 + 20 * i, 397, warn);
+    }
+    qol::Label("Left / Right   Page      R3 or Back   Close", 56, 401, 397);
+}
+
 bool HandleBook(CMenuInvent &menu, int pad, int button) {
+    if (!ChecklistAvailable(menu)) checklistPage = -1;
+    else if (bookState == idea_book::State::Ready && MenuCommonInfo->key_enable) {
+        if (GamePad__2.Down(PAD_R3)) {
+            checklistPage = checklistPage < 0 ? 0 : -1;
+            return true;
+        }
+        if (checklistPage >= 0) {
+            if (button == MENU_PUSH_BUTTON_CANCEL) checklistPage = -1;
+            else if (pad & MENU_SELECT_KEY_LEFT) checklistPage = std::max(0, checklistPage - 1);
+            else if (pad & MENU_SELECT_KEY_RIGHT) checklistPage = std::min(checklistPages - 1, checklistPage + 1);
+            return true;
+        }
+    }
     using namespace idea_book;
     if (!CanFillBook(menu)) {
         bookState = State::Ready;
@@ -7573,6 +7641,12 @@ int MenuInventKey() {
     return result;
 }
 
+static void DrawInventionExtras(const CMenuInvent &menu) {
+    DrawChecklist(menu);
+    if (balance::Get().qol_shopping && menu.mode == MENU_ASK_MODE_MAKE)
+        qol::Label(qol::Pinned(menu.make_item_no, menu.make_num) ? "R3  Unpin shopping list" : "R3  Pin shopping list", 142, 271, 255, true);
+}
+
 void MenuInventDraw() {
     if (CMenuInventPt == nullptr) {
         return;
@@ -7599,6 +7673,7 @@ void MenuInventDraw() {
         MenuEffect[0]->Draw();
         MenuEffect[1]->Draw();
         if (canFill) idea_book::Draw(bookState, pic_name_info_num_count - NetaMemoStrNum);
+        DrawInventionExtras(menu);
         return;
     }
     // Suppress only the forms replaced below. Keep the original animated
@@ -7621,6 +7696,7 @@ void MenuInventDraw() {
         idea_book::DrawPage(menu, canFill);
         if (canFill) idea_book::Draw(bookState, pic_name_info_num_count - NetaMemoStrNum);
     }
+    DrawInventionExtras(menu);
 }
 
 namespace {

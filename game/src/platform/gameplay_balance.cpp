@@ -83,6 +83,18 @@ constexpr Field fields[] = {
     {"new_game_plus", "New Game Plus", &Rules::new_game_plus},
     {"train_shortcut", "World map train", &Rules::train_shortcut},
     {"perfect_dodge", "Perfect dodge", &Rules::perfect_dodge},
+    {"qol_planner", "Weapon planner", &Rules::qol_planner},
+    {"qol_repair", "Automatic repair", &Rules::qol_repair, 5, 50, 5, "%"},
+    {"qol_tracker", "Dungeon checklist", &Rules::qol_tracker},
+    {"qol_inventory", "Inventory organizer", &Rules::qol_inventory},
+    {"qol_magnet", "Loot magnet", &Rules::qol_magnet, 2, 12, 1, "m"},
+    {"qol_shopping", "Crafting shopping list", &Rules::qol_shopping},
+    {"qol_photos", "Photo checklist", &Rules::qol_photos},
+    {"qol_backups", "Autosave history", &Rules::qol_backups, 2, 10, 1, " slots"},
+    {"qol_history", "Georama history", &Rules::qol_history},
+    {"wrench_speed_percent", "Combo speed", &Rules::wrench_speed_percent, 100, 150, 5, "%"},
+    {"skip_chest_scene", "Skip chest scene", &Rules::skip_chest_scene},
+    {"qol_speed", "Faster animations", &Rules::qol_speed, 2, 4, 1, "x"},
     {"charge_armor", "Charge armor", &Rules::charge_armor},
 };
 
@@ -116,7 +128,7 @@ const Json &Values(const Json &profile, const char *group, const std::string &na
 }
 bool Disabled(const Json &profile, const std::string &preset, const std::string &id) {
     const auto &off = Values(profile,"disabled_packages",preset);
-    return off.contains(id) && off.at(id) == true;
+    return off.contains(id) ? off.at(id) == true : id.starts_with("qol-");
 }
 std::vector<Package> Packages(const std::string &name, const Json &profile) {
     std::vector<Package> result;
@@ -649,6 +661,10 @@ void Load(const std::filesystem::path &profile) {
     }
     if (!std::getenv("DC2_TRACE_BALANCE")) return;
     const auto &r = Get();
+    const int active = int(r.qol_repair > 0) + int(r.qol_magnet > 0) + int(r.qol_speed > 0) +
+        int(r.qol_backups > 0) + r.qol_planner + r.qol_tracker + r.qol_inventory +
+        r.qol_shopping + r.qol_photos + r.qol_history + r.skip_chest_scene + int(r.wrench_speed_percent > 100);
+    std::fprintf(stderr, "GeoraMod: %d QoL modules active\n", active);
     std::fprintf(stderr, "balance: %s FP=%d%% lure=%dx ABS growth=%d%% overflow=%s\n",
                  r.preset.c_str(), r.fp_percent, r.lure_multiplier, r.abs_growth_percent,
                  r.abs_overflow ? "on" : "off");

@@ -8,6 +8,10 @@
 #include "menu_mouse_make.hpp"
 #include "platform/gameplay_events.hpp"
 #include "platform/paths.hpp"
+#include "platform/qol.hpp"
+#include "platform/input.hpp"
+#include <fstream>
+#include <map>
 #include "monster.hpp"
 #include <fstream>
 #include "ui/menu_layout.hpp"
@@ -3750,6 +3754,9 @@ int GetItemCommandMsg(CGameDataUsed *item, int *cmds, u32 *colors, short *values
             colors[i] = 0x80202020;
         }
 
+        if ((cmds[i] == ITEM_MENU_COMMAND_MSG_BASE + ITEM_MENU_COMMAND_THROW_AWAY ||
+             cmds[i] == ITEM_MENU_COMMAND_MSG_BASE + ITEM_MENU_COMMAND_SPECTRUMIZE) && qol::Locked(item->item_no))
+            colors[i] = 0x80202020;
         if (cmds[i] == ITEM_MENU_COMMAND_MSG_BASE + ITEM_MENU_COMMAND_THROW_AWAY && (!item->IsTrush() || !trush_ok || trush_ng)) {
             local_sort1(i, &num, cmds);
         }
@@ -5584,6 +5591,7 @@ struct BuildUpPlanner {
             }
         }
         write_failed = bool(error);
+        if (!write_failed) qol::ResetRoutes();
     }
 
     int LastColumn() const {
@@ -9830,6 +9838,125 @@ void DrawWeaponPlan(const CGameDataUsed &weapon) {
 
 } // namespace
 
+namespace qol {
+namespace {
+struct Journal {
+    std::filesystem::path root;
+    std::map<int, int> marks;
+    std::map<int, std::vector<int>> routes;
+    int product = 0, count = 0;
+    std::map<int, int> ingredients;
+};
+
+Journal &Logbook() {
+    static Journal book;
+    const auto root = PathsSaveRoot();
+    if (book.root != root) {
+        book = {};
+        book.root = root;
+        std::ifstream input(root / "qol-items.txt");
+        int id, bits;
+        while (input >> id >> bits && id > 0 && bits > 0 && bits <= 3)
+            book.marks[id] = bits;
+    }
+    return book;
+}
+int Marks(int id) {
+    if (id <= 0 || !balance::Get().qol_inventory) return 0;
+    const auto &marks = Logbook().marks;
+    const auto it = marks.find(id);
+    return it == marks.end() ? 0 : it->second;
+}
+}
+
+bool Locked(int item) { return Marks(item) & 2; }
+bool Favorite(int item) { return Marks(item) & 1; }
+
+bool ToggleMark(int item, bool lock) {
+    if (item <= 0 || !balance::Get().qol_inventory) return false;
+    auto &book = Logbook();
+    auto next = book.marks;
+    if (!(next[item] ^= lock ? 2 : 1)) next.erase(item);
+    const auto file = book.root / "qol-items.txt";
+    auto pending = file;
+    pending += ".tmp";
+    std::ofstream output(pending);
+    for (const auto &[id, flags] : next) output << id << ' ' << flags << '\n';
+    output.close();
+    if (!output) return false;
+    std::error_code error;
+    std::filesystem::rename(pending, file, error);
+    if (error) return false;
+    book.marks.swap(next);
+    return true;
+}
+
+void Line(std::string text, int row) {
+    PlanText(std::move(text), 16, 109 + row * 16, 276, 11, row == 0);
+}
+
+void ResetRoutes() { Logbook().routes.clear(); }
+bool Pinned(int product, int count) {
+    auto &book = Logbook();
+    return book.product == product && book.count == count;
+}
+void Label(std::string text, int x, int y, int width, bool highlight) {
+    PlanText(std::move(text), x, y, width, 12, highlight);
+}
+
+void PinRecipe(int product, int count, const std::map<int,int> &materials) {
+    auto &book = Logbook();
+    if (product == book.product && count == book.count) {
+        book.product = 0;
+        book.ingredients.clear();
+        return;
+    }
+    book.product = product;
+    book.count = count;
+    book.ingredients = materials;
+}
+
+void DrawGoals(CUserDataManager &user) {
+    auto &book = Logbook();
+    int row = 1;
+    auto *actor = GetBattleCharaInfo();
+    if (balance::Get().qol_planner && actor && actor->equip &&
+        (actor->chr_no == USER_CHARA_MAX || actor->chr_no == USER_CHARA_MONICA)) {
+        for (int slot : {CHARA_EQUIP_MELEE, CHARA_EQUIP_SUB}) {
+            auto &weapon = actor->equip[slot];
+            if (weapon.used_type != USED_ITEM_TYPE_WEAPON) continue;
+            const int type = GameItemDataManage.GetDataType(weapon.item_no);
+            auto [it, fresh] = book.routes.try_emplace(type);
+            auto &path = it->second;
+            if (fresh) {
+                std::ifstream input(book.root / std::format("weapon-plan-{}.txt", type));
+                int id;
+                while (path.size() < 128 && input >> id && id > 0 && GetCommonItemData(id) != nullptr) path.push_back(id);
+            }
+            auto current = std::ranges::find(path, weapon.item_no);
+            if (current == path.end() || ++current == path.end()) continue;
+            if (auto req = dc2::weapon_build_up::GetRequirements(*current, &weapon); req && req->current) {
+                int stats = 0, foes = 0;
+                for (int i = 0; i < 9; ++i) stats += (*req->current)[i] < req->required[i];
+                for (int i = 0; i < 3; ++i) foes += req->monsters[i] >= 0 && !req->defeated[i];
+                Line(std::format("{}   Missing {} stats / {} foes", PlanWeaponName(*current), stats, foes), row++);
+            }
+        }
+    }
+    if (balance::Get().qol_shopping && book.product) {
+        Line(std::format("Shopping    {} x{}", PlanWeaponName(book.product), book.count), row++);
+        bool ready = true;
+        for (auto [id, need] : book.ingredients) {
+            const int missing = need - user.GetNumSameItem(id);
+            if (missing <= 0) continue;
+            ready = false;
+            Line(std::format("  {}  x{}", PlanWeaponName(id), missing), row++);
+        }
+        if (ready) Line("  All materials collected", row);
+    }
+}
+} // namespace qol
+
 void MenuWeaponBuildUpDraw(int &tex_block) {
     /**
      *
@@ -11286,6 +11413,9 @@ void Select(int index) {
     browser.top = Reveal(browser.top, selected, int(browser.entries.size()));
 }
 
+std::string query;
+bool typing = false;
+
 void Build(int retain_place = -1) {
     const int previous = browser.selected;
     const int previous_top = browser.top;
@@ -11324,6 +11454,7 @@ void Build(int retain_place = -1) {
                 c += 'a' - 'A';
             }
         }
+        if (balance::Get().qol_inventory && !query.empty() && folded.find(query) == std::string::npos) continue;
         const auto acquisition = recent.items.find(item.item_no);
         browser.entries.push_back({i, category, std::move(name), std::move(folded),
                                    has_recent && acquisition != recent.items.end() ? acquisition->second : 0});
@@ -11334,6 +11465,10 @@ void Build(int retain_place = -1) {
         return;
     }
     std::ranges::stable_sort(browser.entries, [](const Entry &a, const Entry &b) {
+        if (balance::Get().qol_inventory) {
+            const bool first = qol::Favorite(MenuUserParam.used_data[a.place].item_no);
+            if (first != qol::Favorite(MenuUserParam.used_data[b.place].item_no)) return first;
+        }
         switch (browser.sort) {
             case Sort::Category: return a.category < b.category;
             case Sort::Name: return a.sort_name < b.sort_name;
@@ -11396,6 +11531,9 @@ void SetSort(int value) {
 } // namespace
 
 void OpenList() {
+    if (typing) InputSetTextEntry(false);
+    typing = false;
+    query.clear();
     for (auto &slot : browser.last_left) slot = {ITEM_MENU_PANEL_EQUIPMENT, 1};
     browser.ridepod_slot = 0;
     browser.valid = false;
@@ -11434,6 +11572,37 @@ bool Step(CMenuItemInfo &menu, int directions, int button) {
         menu.item_board_form->action_state == MENUFORM_ACTION_STATE_RUN) return false;
     EnsureList();
     PublishSlot();
+    if (balance::Get().qol_inventory && MenuCommonInfo->have_item.item_no <= 0 && !CheckTrushMenu()) {
+        if (typing || GamePad__2.Down(PAD_L3)) {
+            const bool entering = !typing;
+            InputSetTextEntry(true);
+            typing = true;
+            bool done = !entering && (GamePad__2.Down(PAD_L3) || button == MENU_PUSH_BUTTON_CANCEL);
+            if (button == MENU_PUSH_BUTTON_CANCEL) query.clear();
+            for (char ch : InputTakeText()) {
+                if (ch == '\r') done = true;
+                else if (ch == '\b' && !query.empty()) query.pop_back();
+                else if (ch == 127) query.clear();
+                else if (ch >= 32 && ch < 127 && query.size() < 24)
+                    query += char(ch >= 'A' && ch <= 'Z' ? ch + 32 : ch);
+            }
+            if (done) {
+                typing = false;
+                InputSetTextEntry(false);
+            }
+            Build();
+            PublishSlot();
+            return true;
+        }
+        if (GamePad__2.Down(PAD_R3) && !browser.entries.empty()) {
+            const int place = browser.entries[browser.selected].place;
+            bool ok = qol::ToggleMark(MenuUserParam.used_data[place].item_no, GamePad__2.On(PAD_R2));
+            MenuSePlay(ok ? SYSTEM_SE_DECIDE : SYSTEM_SE_CANCEL);
+            Build(place);
+            PublishSlot();
+            return true;
+        }
+    }
     // The menu input layer already maps stick deflection and D-pad repeat to
     // these same directions. Handle one axis per step, including on diagonals.
     if (browser.tabs_focused) {
@@ -11762,7 +11931,9 @@ void Draw(const CMenuItemInfo &menu) {
         } else {
             StoredIcon(item, cell);
         }
-        PlanText(entry.place >= GetNowBagMax(ITEM_BOARD_MAIN) ? "Overflow " + entry.name : entry.name,
+        const std::string prefix = std::string(qol::Favorite(item.item_no) ? "* " : "") +
+            (qol::Locked(item.item_no) ? "[L] " : "") + (entry.place >= GetNowBagMax(ITEM_BOARD_MAIN) ? "Overflow " : "");
+        PlanText(prefix + entry.name,
                  icon.Right()+2, row.y + (row.h-14)/2, row.Right()-icon.Right()-5, 10, selected);
         const int count = item.GetNum();
         if (count > 1) {
@@ -11773,7 +11944,9 @@ void Draw(const CMenuItemInfo &menu) {
         ? prompt(LanguageCode > 0 ? "cross" : "circle") + "  Items     " +
           (HasGroups() ? prompt("r2") + "  Group" : prompt("l1") + " / " + prompt("r1") + "  Category")
         : prompt("l1") + " / " + prompt("r1") + "  Category     " + prompt("l2") + " / " + prompt("r2") + "  Page";
-    PlanText(controls, view.controls.x, view.controls.y, view.controls.w, 10);
+    const auto hint = typing ? std::format("Find: {}_   Enter to apply", query) :
+        query.empty() ? std::string("L3 Find   R3 Favorite   R2 + R3 Lock") : std::format("Filter: {}   L3 Edit", query);
+    PlanText(balance::Get().qol_inventory && !tabs ? hint : controls, view.controls.x, view.controls.y, view.controls.w, 10);
     auto back = Inset(view.back, 1, 2);
     Wood(back, false);
     PlanText("Back  " + prompt(LanguageCode > 0 ? "circle" : "cross"),
@@ -13578,6 +13751,8 @@ int CBaseMenuClass::MenuItemCommandSelectCore(int select_key, int push_button) {
                         space_item = BagPlace(space);
                     }
 
+                    if ((cmd == ITEM_MENU_COMMAND_THROW_AWAY || cmd == ITEM_MENU_COMMAND_SPECTRUMIZE) &&
+                        qol::Locked(ask_para.item->item_no)) cmd = -1;
                     MenuItemCmdRet.menu_cmd = cmd;
 
                     if (cmd == -1) {

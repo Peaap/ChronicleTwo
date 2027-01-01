@@ -16,6 +16,7 @@ int Capacity(CUserDataManager &user, int item, int requested);
 int AddToBag(CUserDataManager &user, int item, int requested);
 int Remove(CUserDataManager &user, int item, int requested);
 int MainBagSize();
+bool AutoRepair(CUserDataManager &user, CGameDataUsed &weapon, int threshold);
 bool RemoveFromBagExact(CUserDataManager &user, int item, int quantity);
 bool EquipFromBag(CUserDataManager &user, int character, int slot, int expected);
 

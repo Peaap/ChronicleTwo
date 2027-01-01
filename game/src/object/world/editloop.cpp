@@ -1,3 +1,5 @@
+#include "platform/gameplay_balance.hpp"
+#include "platform/qol.hpp"
 #include "platform/party_policy.hpp"
 #include "platform/playtest_scene.hpp"
 #include "common.h"
@@ -1740,7 +1742,8 @@ int EditLoop() {
             debug_closed = 1;
         }
 
-        if (ControlMode != EDIT_CONTROL_DEBUG && GamePad__2.Down(PAD_R3) != 0 && debug_closed == 0) {
+        if (ControlMode != EDIT_CONTROL_DEBUG && GamePad__2.Down(PAD_R3) != 0 && debug_closed == 0 &&
+            !(balance::Get().qol_history && IsEditMode())) {
             EditDebugStart(215, &MenuBuffer__2);
             old_cm = ControlMode;
             ControlMode = EDIT_CONTROL_DEBUG;
@@ -3243,6 +3246,9 @@ int EditDrawCore() {
         DrawMineCoordinatorName();
         dc2::packs::DrawEffects(*MainScene);
         dc2::packs::DrawPanel();
+        if (balance::Get().qol_shopping || balance::Get().qol_planner) {
+            if (auto *user = GetUserDataMan()) qol::DrawGoals(*user);
+        }
     }
     for (auto *message : {&EventMes1, GetSystemMessage(), GetSystemMessage(1), GetSystemMessage(2)}) {
         if (!menu_capture || !message->npc_name_mode) message->DrawMesWin(false);

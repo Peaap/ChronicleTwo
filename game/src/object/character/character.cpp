@@ -1,4 +1,6 @@
 #include "platform/native_60.hpp"
+#include "platform/gameplay_balance.hpp"
+#include "userdata.hpp"
 #include "common.h"
 #include "mw_runtime.h"
 
@@ -1292,7 +1294,7 @@ void CCharacter2::NormalDrive() {
     if (event_motion || seq_mode || (next_flags & CHARA_MOTION_PAUSE)) dc2::pose::Forget(CObjectFrame::frame);
     float frame_step = {};
     const float frame_fraction = PortFirstFloorHalfStep ? 0.5f : native60::StepFraction();
-    const float motion_speed = PAL_TIMING(1.2f, 1.0f) * frame_fraction;
+    float motion_speed = PAL_TIMING(1.2f, 1.0f) * frame_fraction;
 
     // Free-running loops can wrap on either field. Held clips drive
     // sequence completion and must use the authored end threshold.
@@ -1344,6 +1346,24 @@ void CCharacter2::NormalDrive() {
 
     if (now_key == nullptr) {
         return;
+    }
+
+    // Scale the shared clip clock only. Damage, combo branches and cues follow
+    // motion progress. Names in the character assets are encoded in Shift-JIS.
+    if (this == MainChara__2 && !event_motion && !seq_mode && posed_key == now_key) {
+        const int percent = balance::Get().wrench_speed_percent;
+        if (percent > 100) {
+            const std::string_view clip(now_key->name);
+            constexpr std::string_view combo = "5\x98\x41\x91\xb1\x8d\x55\x8c\x82"; // 5連続攻撃
+            if ((clip.starts_with(combo) && clip.size() == combo.size() + 1 &&
+                 clip.back() >= '1' && clip.back() <= '5') || clip == "3\x92\x69\x96\xda") { // 3段目
+                auto *actor = GetBattleCharaInfo();
+                if (actor && actor->chr_no == USER_CHARA_MAX && actor->equip) {
+                    const int item = actor->equip[CHARA_EQUIP_MELEE].item_no;
+                    if (item == 19 || item == 20) motion_speed *= percent / 100.f;
+                }
+            }
+        }
     }
 
     const float beforeAdvance = frame;

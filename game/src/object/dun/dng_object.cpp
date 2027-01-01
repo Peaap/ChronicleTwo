@@ -1,4 +1,5 @@
 #include "platform/event_clock.hpp"
+#include "platform/gameplay_balance.hpp"
 #include "common.h"
 #include "physics_query.hpp"
 #include "mw_runtime.h"
@@ -1558,7 +1559,10 @@ void CPullItem::IsGet(float *player_pos) {
         return;
     }
 
-    if (mgDistVector(player_pos, pos) < 20.0f * get_range) {
+    float radius = 20.0f * get_range;
+    if (const int meters = balance::Get().qol_magnet; meters > 0 && radius < 20.0f * meters)
+        radius = 20.0f * meters;
+    if (mgDistVector(player_pos, pos) < radius) {
         state = PULL_ITEM_STATE_COLLECT;
         can_get = false;
 

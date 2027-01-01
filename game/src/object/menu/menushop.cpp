@@ -1,3 +1,4 @@
+#include "platform/qol.hpp"
 #include "ui/item_picker.hpp"
 #include "ui/bulk_sale.hpp"
 #include "menu_mouse.hpp"
@@ -414,6 +415,10 @@ void CShop::GetPrice(CGameDataUsed *item, int *buy, int *sell) {
 
     if (sell != nullptr) {
         *sell = 0;
+        if (qol::Locked(item_id)) {
+            if (buy) ReadPrice(this, item_id, buy, nullptr);
+            return;
+        }
     }
 
     if (item_id > 0) {
@@ -1364,7 +1369,7 @@ int CShopMenu::KeyStep() {
 
                     if (sell_item->GetNum() <= 0) {
                         MenuSePlay(SYSTEM_SE_CANCEL);
-                    } else if (CShopPtr->PriceFor(item_no).sell <= 0) {
+                    } else if (qol::Locked(item_no) || CShopPtr->PriceFor(item_no).sell <= 0) {
                         MenuSePlay(SYSTEM_SE_CANCEL);
                     } else if (CheckEquipFishRod(sell_item) == 1) {
                         refuse = SHOP_MENU_ERROR_LAST_WEAPON;

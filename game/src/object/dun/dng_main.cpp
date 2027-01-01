@@ -1,4 +1,6 @@
+#include <format>
 #include "platform/gameplay_balance.hpp"
+#include "platform/qol.hpp"
 #include "platform/gameplay_services.hpp"
 #include "platform/content_registry.hpp"
 #include "dungeon_lab.hpp"
@@ -1842,6 +1844,21 @@ void DngMainDraw() {
         }
     }
 
+    if (DngStatus.mode == DNG_STATUS_FIELD && DngUserData && BattleAreaScene &&
+        !(BattleAreaScene->pause_flag & DNG_PAUSE_PLAYER_CONTROL)) {
+        const auto &rules = balance::Get();
+        if (rules.qol_tracker && ActiveMonster && TreasureBoxMan && DngSaveDataDungeon) {
+            int chests = 0;
+            for (const auto &box : TreasureBoxMan->box)
+                chests += box.state == TREASURE_BOX_STATE_UNOPENED;
+            const int stage = DngSaveDataDungeon->stage_id;
+            const int key = stage >= 0 && stage < 7 ?
+                GetGateKeyIndex(stage, DngSaveDataDungeon->floor_id[stage]) : -1;
+            qol::Line(std::format("Foes {}   Chests {}   Key {}", ActiveMonster->GetMonsterNum(-1.0f),
+                chests, key <= 0 ? "-" : DngUserData->GetNumSameItem(key) ? "Yes" : "No"), 0);
+        }
+        if (rules.qol_planner || rules.qol_shopping) qol::DrawGoals(*DngUserData);
+    }
     for (int c = 0; c < COLPRIM_MAX; c++) {
         ColPrimMan.prim[c].DebugDraw();
     }
@@ -2299,7 +2316,16 @@ static void StepDungeonActorsAndEffects(float power, float *wind) {
     BattleSoundManager();
 
     if (!(BattleAreaScene->pause_flag & DNG_PAUSE_PLAYER_STATUS)) {
-        GetBattleCharaInfo()->Step();
+        auto *actor = GetBattleCharaInfo();
+        actor->Step();
+        const int threshold = balance::Get().qol_repair;
+        if (threshold && DngUserData && DngStatus.mode == DNG_STATUS_FIELD &&
+            !(BattleAreaScene->pause_flag & DNG_PAUSE_PLAYER_CONTROL) &&
+            !(BattleAreaScene->floor_status & DNG_FLOOR_DISABLE_ITEMS) &&
+            actor->equip && (actor->chr_no == USER_CHARA_MAX || actor->chr_no == USER_CHARA_MONICA)) {
+            for (int slot : {CHARA_EQUIP_MELEE, CHARA_EQUIP_SUB})
+                dc2::gameplay::AutoRepair(*DngUserData, actor->equip[slot], threshold);
+        }
     }
 
     if (config->fast_time) {
@@ -2537,7 +2563,33 @@ void IsEventRun() {
     }
 }
 
+static bool OpenOrdinaryChest() {
+    if (!TreasureBoxMan || !DngUserData || dc2::floor::BackFloor()) return false;
+    const auto selection = TreasureBoxMan->interaction;
+    auto *box = TreasureBoxMan->Resolve(selection);
+    if (!box || selection.slot != TreasureBoxMan->near_box ||
+        box->state != TREASURE_BOX_STATE_UNOPENED || box->item[1] >= 0 ||
+        (box->flags & (TREASURE_BOX_FLAG_MIMIC | TREASURE_BOX_FLAG_TWO_ITEMS | 0x200))) return false;
+    const int item = box->item[0];
+    if (item <= 0 || !GetCommonItemData(item)) return false;
+
+    // Match the single-item script, including scripted items and bag overflow.
+    const int before = DngUserData->GetNumSameItem(item);
+    if (!DngUserData->GetItem(item, 1) && DngUserData->GetNumSameItem(item) <= before)
+        return true; // Leave the chest available without retrying the grant this frame.
+    box->state = 2;
+    box->lid_open = 1.f;
+    party::Recover(DngUserData, party::Recovery(GM_CLOCK));
+    if (auto *name = GetItemMessage(item)) MsgTaskMan.Print(name, 90, 8, 0);
+    return true;
+}
+
 int EventScriptSetup(SYSTEM_SCRIPT_INFO *script) {
+    if (script->event_no == DNG_EVENT_TREASURE_BOX && balance::Get().skip_chest_scene &&
+        OpenOrdinaryChest()) {
+        script->event_no = -1;
+        return true;
+    }
     InitEvent(DngMainScene);
     VoiceUnit.StopVoice(10);
     DngMainScene->fade.ResetFade();

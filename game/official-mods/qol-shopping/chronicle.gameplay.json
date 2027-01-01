@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "metadata": {
+    "id": "peaap.qol-shopping",
+    "name": "Crafting shopping list",
+    "author": "ChronicleTwo",
+    "version": "1.0",
+    "description": "Pin an invention to track missing ingredients.",
+    "tags": [
+      "QoL",
+      "Gameplay"
+    ]
+  },
+  "rules": {
+    "qol_shopping": true
+  }
+}

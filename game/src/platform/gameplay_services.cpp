@@ -215,6 +215,17 @@ int MainBagSize() { return MainBagSlots; }
 
 // Unlike script removal, a plugin must never spend a quick item, open a gift
 // or consume a partial payment. Stage every stack before publishing one event.
+bool AutoRepair(CUserDataManager &user, CGameDataUsed &weapon, int threshold) {
+    if (threshold <= 0 || weapon.used_type != USED_ITEM_TYPE_WEAPON) return false;
+    const auto &gauge = weapon.data.weapon.whp;
+    if (gauge.max <= 0 || gauge.now * 100 > gauge.max * threshold || !weapon.IsRepair()) return false;
+    const int powder = weapon.GetEnableRepairItemNo();
+    if (!RemoveFromBagExact(user, powder, 1)) return false;
+    weapon.Repair(999);
+    events::Publish({.kind = events::Kind::RepairUsed, .item = weapon.item_no, .target = powder});
+    return true;
+}
+
 bool RemoveFromBagExact(CUserDataManager &user, int item, int quantity) {
     if (item <= 0 || quantity <= 0) return false;
     std::vector<Change> changes;

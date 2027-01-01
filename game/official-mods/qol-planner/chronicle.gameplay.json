@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "metadata": {
+    "id": "peaap.qol-planner",
+    "name": "Weapon planner",
+    "author": "ChronicleTwo",
+    "version": "1.0",
+    "description": "Show tracked build-up requirements in the field.",
+    "tags": [
+      "QoL",
+      "Gameplay"
+    ]
+  },
+  "rules": {
+    "qol_planner": true
+  }
+}

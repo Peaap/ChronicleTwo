@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "metadata": {
+    "id": "peaap.qol-speed",
+    "name": "Faster animations",
+    "author": "ChronicleTwo",
+    "version": "1.0",
+    "description": "Accelerate menu animations without changing combat speed.",
+    "tags": [
+      "QoL",
+      "Gameplay"
+    ]
+  },
+  "rules": {
+    "qol_speed": 2
+  }
+}

@@ -1,3 +1,8 @@
+#include "platform/gameplay_balance.hpp"
+#include <vector>
+#include <cstdio>
+#include <cstdlib>
+#include <algorithm>
 #include "common.h"
 #include "asset_directory.hpp"
 #include "platform/event_clock.hpp"
@@ -311,6 +316,17 @@ static int SysMesNo = -1;
  *
  */
 static UNDO_DATA UndoData;
+namespace {
+// Entries are only meaningful within the current placement session.
+std::vector<UNDO_DATA> placedHistory, removedHistory;
+bool replayingPlacement = false;
+void RememberPlacement(const UNDO_DATA &entry) {
+    if (!balance::Get().qol_history) return;
+    if (!replayingPlacement) removedHistory.clear();
+    if (placedHistory.size() == 32) placedHistory.erase(placedHistory.begin());
+    placedHistory.push_back(entry);
+}
+} // namespace
 
 /**
  *
@@ -771,6 +787,8 @@ static void ClearEditStepCnt() {
 }
 
 void ClearUndoFlag() {
+    placedHistory.clear();
+    removedHistory.clear();
     UndoData.info_id = -1;
     UndoData.parts_no = -1;
 }
@@ -962,11 +980,24 @@ static void UndoPlaceParts(CScene *scene) {
 
     PlacePartsFlag = 0;
 
-    if (EditModeNo == 2 || EditModeNo == 2) {
+    if (EditModeNo == EDIT_MODE_PLACE && map) {
         undo = static_cast<UNDO_DATA *>(GetUndoData());
 
         if (undo->info_id >= 0) {
-            RemoveEditParts(scene, undo->parts_no, reinterpret_cast<float *>(&undo->pos));
+            const bool history = balance::Get().qol_history;
+            if (history && undo->parts_no >= 0) {
+                auto *live = map->GetePartsInfoAtPlaceID(undo->parts_no);
+                if (!live || live->id != undo->info_id) {
+                    ClearUndoFlag();
+                    return;
+                }
+            }
+            if (!RemoveEditParts(scene, undo->parts_no, undo->pos)) return;
+            if (history && !placedHistory.empty()) {
+                if (std::getenv("DC2_TRACE_BALANCE")) std::fprintf(stderr, "QoL undo part %d\n", undo->info_id);
+                removedHistory.push_back(*undo);
+                placedHistory.pop_back();
+            }
             PartsInfoID = undo->info_id;
             info = map->GetePartsInfoAtID(PartsInfoID);
 
@@ -988,6 +1019,7 @@ static void UndoPlaceParts(CScene *scene) {
 
             undo->info_id = -1;
             undo->parts_no = -1;
+            if (history && !placedHistory.empty()) *undo = placedHistory.back();
         }
     }
 }
@@ -1054,6 +1086,7 @@ int PlaceEditParts(CEditMap *map, float *pos, float *rot, EP_PLACE_INFO *place_i
         std::memmove(&undo.pos, pos, sizeof(float) * 4);
         std::memmove(&undo.rot, rot, sizeof(float) * 4);
         StackUndoData(&undo);
+        RememberPlacement(undo);
         RemainPartsNum -= 1;
         GetSaveData()->AddBuildPartsNum(PartsInfoID, -1);
 
@@ -1065,6 +1098,33 @@ int PlaceEditParts(CEditMap *map, float *pos, float *rot, EP_PLACE_INFO *place_i
 
     PlacePartsFlag = 0;
     return 1;
+}
+
+static void RedoPlacement(CEditMap *map) {
+    if (!map || removedHistory.empty() || EditModeNo != EDIT_MODE_PLACE) return;
+    auto entry = removedHistory.back();
+    auto *info = map->GetePartsInfoAtID(entry.info_id);
+    if (!info) return;
+    const int count = std::min<int>(GetSaveData()->GetBuildPartsNum(entry.info_id),
+        info->max_num - map->GetePlacePartsAtInfoID(entry.info_id, nullptr, 0));
+    EP_PLACE_INFO place{};
+    const bool river = entry.parts_no < 0;
+    if (count <= 0 || (river ? !map->CheckRiverParts(entry.pos)
+                            : !map->CheckEditParts(info, entry.pos, entry.rot[1], &place))) return;
+    const int oldID = PartsInfoID, oldCount = RemainPartsNum;
+    PartsInfoID = entry.info_id;
+    RemainPartsNum = count;
+    replayingPlacement = true;
+    PlaceEditParts(map, entry.pos, entry.rot, river ? nullptr : &place);
+    replayingPlacement = false;
+    if (RemainPartsNum < count) {
+        if (std::getenv("DC2_TRACE_BALANCE")) std::fprintf(stderr, "QoL redo part %d\n", entry.info_id);
+        removedHistory.pop_back();
+    }
+    else {
+        PartsInfoID = oldID;
+        RemainPartsNum = oldCount;
+    }
 }
 
 void PlaceRiverStart(CEditMap *map, float *pos) {
@@ -2489,6 +2549,8 @@ void EditModeCore(CScene *scene) {
 
             if (pad != nullptr && pad->Btn(PAD_BTN_CANCEL)) {
                 UndoPlaceParts(scene);
+            } else if (balance::Get().qol_history && GamePad__2.Down(PAD_R3)) {
+                RedoPlacement(map);
             }
 
             float target[4];

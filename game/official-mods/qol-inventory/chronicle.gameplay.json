@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "metadata": {
+    "id": "peaap.qol-inventory",
+    "name": "Inventory organizer",
+    "author": "ChronicleTwo",
+    "version": "1.0",
+    "description": "Search bag items, mark favorites and protect items from sale and discard.",
+    "tags": [
+      "QoL",
+      "Gameplay"
+    ]
+  },
+  "rules": {
+    "qol_inventory": true
+  }
+}

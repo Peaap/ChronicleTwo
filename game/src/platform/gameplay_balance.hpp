@@ -21,6 +21,18 @@ struct Rules {
     bool macho_sword = false, aga_sword = false;
     bool aquarium = false, back_rooms = false, companions = false, expeditions = false;
     bool new_game_plus = false;
+    bool qol_planner = false;
+    int qol_repair = 0;
+    bool qol_tracker = false;
+    bool qol_inventory = false;
+    int qol_magnet = 0;
+    bool qol_shopping = false;
+    bool qol_photos = false;
+    int qol_backups = 0;
+    bool qol_history = false;
+    int qol_speed = 0;
+    int wrench_speed_percent = 100;
+    bool skip_chest_scene = false;
     bool train_shortcut = false, perfect_dodge = false, charge_armor = false;
 };
 

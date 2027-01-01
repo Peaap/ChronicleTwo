@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "metadata": {
+    "id": "peaap.qol-photos",
+    "name": "Photo checklist",
+    "author": "ChronicleTwo",
+    "version": "1.0",
+    "description": "Browse missing photos and warn about missable scoops.",
+    "tags": [
+      "QoL",
+      "Gameplay"
+    ]
+  },
+  "rules": {
+    "qol_photos": true
+  }
+}

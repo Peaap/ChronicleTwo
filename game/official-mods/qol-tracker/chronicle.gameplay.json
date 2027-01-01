@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "metadata": {
+    "id": "peaap.qol-tracker",
+    "name": "Dungeon checklist",
+    "author": "ChronicleTwo",
+    "version": "1.0",
+    "description": "Show remaining enemies, treasure and key status during exploration.",
+    "tags": [
+      "QoL",
+      "Gameplay"
+    ]
+  },
+  "rules": {
+    "qol_tracker": true
+  }
+}

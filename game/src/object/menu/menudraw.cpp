@@ -1,3 +1,5 @@
+#include "platform/gameplay_balance.hpp"
+#include <algorithm>
 #include "ui/item_picker.hpp"
 #include "ui/idea_book.hpp"
 #include "ui/menu_layout.hpp"
@@ -2917,6 +2919,8 @@ void CMenuPosDataForm::SetRGBACalcParam(int index, int from, int to) {
 }
 
 void CMenuPosDataForm::FormFadeIn(int frames, int reset) {
+    // Positive deltas are signed bytes. 128 in a single step would wrap.
+    if (int speed = balance::Get().qol_speed) frames = std::max(2, (frames + speed - 1) / speed);
     int i = {};
 
     if (reset != 0) {
@@ -2936,6 +2940,7 @@ void CMenuPosDataForm::FormFadeIn(int frames, int reset) {
 }
 
 void CMenuPosDataForm::FormFadeOut(int frames, int reset) {
+    if (int speed = balance::Get().qol_speed) frames = std::max(1, (frames + speed - 1) / speed);
     int i = {};
 
     if (reset != 0) {
@@ -7220,7 +7225,11 @@ void MenuMainFrameModeSet(int mode, int restart) {
 }
 
 void MenuMainFrameStep() {
-    MainFrameStepCore();
+    const int steps = std::max(1, balance::Get().qol_speed);
+    for (int i = 0; i < steps; ++i) {
+        MainFrameStepCore();
+        if (MenuMainFrame_ActionEndFlag) break;
+    }
 }
 
 void MenuMainFrameImgDraw(int &tex_block) {

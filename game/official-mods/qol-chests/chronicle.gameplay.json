@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "metadata": {
+    "id": "peaap.qol-chests",
+    "name": "Chest Scene Skipper",
+    "author": "ChronicleTwo",
+    "version": "1.0",
+    "description": "Open ordinary dungeon chests immediately and show the reward in the field.",
+    "tags": [
+      "QoL",
+      "Gameplay"
+    ]
+  },
+  "rules": {
+    "skip_chest_scene": true
+  }
+}
