@@ -29,4 +29,6 @@ void HapticsPollGame();
 audio::Mixer &HapticsMixer();
 
 // Renders frames of actuator signal, left and right interleaved, from the audio device's thread.
-void HapticsRender(float *left_right, int frames);
+void HapticsRender(float *left_right, int frames, float gain, bool effects);
+// Call only after the output callback has joined.
+void HapticsResetOutput();

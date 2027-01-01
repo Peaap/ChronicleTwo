@@ -214,6 +214,7 @@ void CEditMap::InitialPlaceParts(CEditData *data) {
 }
 
 int CEditMap::GetPoly(int mode, CCPoly *polys, mgVu0FBOX &box, int max) {
+    if (!polys || max <= 0) return 0;
     int         total = {};
     CEditParts *part = {};
     int         i = {};
@@ -222,6 +223,7 @@ int CEditMap::GetPoly(int mode, CCPoly *polys, mgVu0FBOX &box, int max) {
     int         count = {};
 
     total = CMap::GetPoly(mode, polys, box, max);
+    if (total >= max) return total;
     part = edit_parts;
     max -= total;
     polys += total;
@@ -256,15 +258,15 @@ int CEditMap::GetPoly(int mode, CCPoly *polys, mgVu0FBOX &box, int max) {
             if (grid[g] != nullptr) {
                 count = grid[g]->GetRiverPoly(polys, box, max, river_poly_margin);
 
-                for (j = 0; j < count; j++, polys++) {
-                    polys->ignore_mask = kRiverPolyFlag;
+                for (j = 0; j < count; j++) {
+                    polys[j].ignore_mask = kRiverPolyFlag;
                 }
 
                 polys += count;
                 max -= count;
                 total += count;
 
-                if (max < 0) {
+                if (max <= 0) {
                     return total;
                 }
             }

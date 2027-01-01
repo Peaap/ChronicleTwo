@@ -49,6 +49,13 @@ TEST(PcOptions, RequestedSettingsHaveUniqueRowsAndRoundTripTheirEdits) {
         "video.render_thread",
         "video.dlss",
         "audio.master_volume",
+        "audio.music_volume",
+        "audio.dialogue_volume",
+        "audio.effects_volume",
+        "audio.ambience_volume",
+        "audio.menu_volume",
+        "audio.movie_volume",
+        "audio.spatial_audio",
         "audio.soundtrack",
         "audio.dualsense_speaker",
         "audio.controller_volume",
@@ -330,8 +337,12 @@ TEST(PcOptions, HitTestingUsesVisibleRowsAndHasNoDeadRowsOrOutOfBoundsHits) {
     EXPECT_EQ(options::HitTest(state, 84, 352).kind, options::HitKind::Back);
     options::SelectPage(state, 1);
     const auto audio_rows = static_cast<int>(options::Pages()[1].rows.size());
-    EXPECT_EQ(options::HitTest(state, 300, options::kRowY + (audio_rows - 1) * options::kRowStep).index, audio_rows - 1);
-    EXPECT_EQ(options::HitTest(state, 300, options::kRowY + audio_rows * options::kRowStep).kind, options::HitKind::None);
+    for (int row = 0; row < audio_rows; ++row) {
+        options::MoveRow(state, row - state.row[state.page]);
+        const auto box = options::RowBox(row - state.first[state.page], state.visible_rows);
+        EXPECT_EQ(options::HitTest(state, 300, box.y + box.h / 2).index, row);
+    }
+    EXPECT_EQ(options::HitTest(state, 300, options::kRows.y + options::kRows.h).kind, options::HitKind::None);
     options::SelectPage(state, options::kBindingsPage - 1);
     const auto game_rows = static_cast<int>(options::Pages()[options::kBindingsPage - 1].rows.size());
     EXPECT_EQ(options::HitTest(state, 300, options::kRowY + game_rows * options::kRowStep).kind, options::HitKind::None);

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "common.h"
+#include "audio/spatializer.hpp"
 
 #include <optional>
 #include <string_view>
@@ -149,6 +150,7 @@ struct SND_LOOP_SE_SEQ {
     float count{};     /**< Authored steps since the last request; zero before playback starts. */
     float vol; /**< Volume scale of the sound effect's default volume, or below 0 for the default. */
     float pan; /**< Pan from -1 (left) to 1 (right). */
+    audio::Direction direction{};
 
     /**
      *
@@ -161,7 +163,7 @@ struct SND_LOOP_SE_SEQ {
     SND_LOOP_SE_SEQ();
 };
 
-STATIC_ASSERT(sizeof(SND_LOOP_SE_SEQ) == 0x14);
+static_assert(sizeof(SND_LOOP_SE_SEQ) == 0x28);
 
 /**
  *
@@ -252,7 +254,7 @@ public:
      * @address 0x18DC70
      * @size 0xD0
      */
-    int SeLoopPlayStop(unsigned int snd_id, int se_no, int keep_time, float vol, float pan, int voice);
+    int SeLoopPlayStop(unsigned int snd_id, int se_no, int keep_time, float vol, float pan, int voice, audio::Direction direction = {});
 
     /**
      *
@@ -806,7 +808,7 @@ void sndSePlayVP(unsigned int snd_id, int se_no, int vol, int pan, int voice);
  * @address 0x18F670
  * @size 0xC8
  */
-void sndSePlayVPf(unsigned int snd_id, int se_no, float vol, float pan, int voice);
+void sndSePlayVPf(unsigned int snd_id, int se_no, float vol, float pan, int voice, audio::Direction direction = {});
 
 /**
  *
@@ -879,7 +881,7 @@ int sndSeCheck(unsigned int snd_id, int se_no);
  * @address 0x18FB50
  * @size 0x290
  */
-void sndSePlaySeID(unsigned int snd_id, int se_no, int velocity, int vol, int pan, int pitch, int voice);
+void sndSePlaySeID(unsigned int snd_id, int se_no, int velocity, int vol, int pan, int pitch, int voice, audio::Direction direction = {});
 
 /**
  *
@@ -910,7 +912,7 @@ void sndSetSeVol(unsigned int snd_id, int se_no, int vol, int voice);
  * @address 0x1901B0
  * @size 0xE0
  */
-void sndSetSePan(unsigned int snd_id, int se_no, int pan, int voice);
+void sndSetSePan(unsigned int snd_id, int se_no, int pan, int voice, audio::Direction direction = {});
 
 /**
  *
@@ -931,7 +933,7 @@ void sndSetSeVolf(unsigned int snd_id, int se_no, float vol, int voice);
  * @address 0x190310
  * @size 0x74
  */
-void sndSetSePanf(unsigned int snd_id, int se_no, float pan, int voice);
+void sndSetSePanf(unsigned int snd_id, int se_no, float pan, int voice, audio::Direction direction = {});
 
 /**
  *
@@ -964,7 +966,7 @@ void sndSetMicPos(float *pos, float *dir);
  * @address 0x1904A0
  * @size 0x1C8
  */
-void sndGetVolPan(float *vol, float *pan, float *pos, float near_dist, float far_dist);
+void sndGetVolPan(float *vol, float *pan, float *pos, float near_dist, float far_dist, audio::Direction *direction = nullptr);
 
 /**
  *
@@ -975,7 +977,7 @@ void sndGetVolPan(float *vol, float *pan, float *pos, float near_dist, float far
  * @address 0x190670
  * @size 0x74
  */
-void sndGetVolPan(float *vol, float *pan, float *start, float *end, float near_dist, float far_dist);
+void sndGetVolPan(float *vol, float *pan, float *start, float *end, float near_dist, float far_dist, audio::Direction *direction = nullptr);
 
 /**
  *
@@ -995,7 +997,7 @@ int sndVolLimit(int vol);
  * @address 0x190720
  * @size 0x70
  */
-void sndSePlayPrKr(unsigned int snd_id, int prog, int key, int velocity, int vol, int pan, int pitch, int voice);
+void sndSePlayPrKr(unsigned int snd_id, int prog, int key, int velocity, int vol, int pan, int pitch, int voice, audio::Direction direction = {});
 
 /**
  *
@@ -1025,7 +1027,7 @@ void sndSetSeVolPrKr(unsigned int snd_id, int prog, int key, int vol, int voice)
  * @address 0x190840
  * @size 0x58
  */
-void sndSetSePanPrKr(unsigned int snd_id, int prog, int key, int pan, int voice);
+void sndSetSePanPrKr(unsigned int snd_id, int prog, int key, int pan, int voice, audio::Direction direction = {});
 
 /**
  *
@@ -1046,7 +1048,7 @@ void sndSetSePitchPrKr(unsigned int snd_id, int prog, int key, int pitch, int vo
  * @address 0x190900
  * @size 0xC8
  */
-void sndSePlayPBPrKr(int port, int bank, int prog, int key, int velocity, int vol, int pan, int pitch, int voice);
+void sndSePlayPBPrKr(int port, int bank, int prog, int key, int velocity, int vol, int pan, int pitch, int voice, audio::Direction direction = {});
 
 /**
  *
@@ -1077,7 +1079,7 @@ void sndSetSeVolPBPrKr(int port, int bank, int prog, int key, int vol, int voice
  * @address 0x190AF0
  * @size 0x88
  */
-void sndSetSePanPBPrKr(int a, int bank, int c, int d, int e, int f);
+void sndSetSePanPBPrKr(int a, int bank, int c, int d, int e, int f, audio::Direction direction = {});
 
 /**
  *

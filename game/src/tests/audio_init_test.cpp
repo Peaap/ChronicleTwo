@@ -12,6 +12,7 @@
 #include <system_error>
 #include <vector>
 
+#include "audio/output_metrics.hpp"
 #include "audio/synth.hpp"
 #include "audio/vag.hpp"
 #include "audio_init.hpp"
@@ -99,7 +100,9 @@ audio::VagSample LoopedSine(double hz) {
 }
 
 void StartTone(audio::Synth &synth, const audio::VagSample &sample) {
-    audio::Voice &voice = synth.Allocate(0);
+    auto *slot = synth.Allocate(audio::Voice{});
+    ASSERT_NE(slot, nullptr);
+    audio::Voice &voice = *slot;
     voice.sample = &sample;
     voice.rate = audio::kSpuRate;
     voice.step = static_cast<double>(voice.rate) / synth.Rate();
@@ -123,6 +126,52 @@ double Amplitude(const std::vector<float> &dry, double hz) {
 }
 
 } // namespace
+
+TEST(AudioVoices, PinnedVoicesRespectCoreAndPauseWhileFlexibleNotesCanUseEitherCore) {
+    for (int core : {0, 1}) {
+        audio::Synth synth(audio::kSpuRate);
+        audio::Voice note;
+        note.core = core;
+        note.gain_l = note.gain_r = 1;
+        for (int i = 0; i < audio::kCoreVoices; ++i) {
+            auto *slot = synth.Allocate(note);
+            ASSERT_NE(slot, nullptr);
+            ASSERT_EQ(slot->Core(), core);
+            synth.Start(*slot, kAdsr1, kAdsr2);
+            slot->paused = true;
+        }
+        EXPECT_EQ(synth.Allocate(note), nullptr);
+        auto *other = synth.Allocate(note, true);
+        ASSERT_NE(other, nullptr);
+        EXPECT_EQ(other->Core(), 1 - core);
+        EXPECT_EQ(synth.FreeVoices(core), 0);
+    }
+}
+
+TEST(AudioVoices, PressureDropsWeakAttacksAndReclaimsMutedThenReleasingNotes) {
+    audio::Synth synth(audio::kSpuRate);
+    audio::Voice note;
+    note.gain_l = note.gain_r = 1;
+    for (int i = 0; i < audio::kCoreVoices; ++i) {
+        auto *slot = synth.Allocate(note);
+        ASSERT_NE(slot, nullptr);
+        synth.Start(*slot, kAdsr1, kAdsr2);
+    }
+    constexpr auto effects = static_cast<size_t>(audio::Bus::Effects);
+    const auto drops = audio::voice_drops[effects].load();
+    const auto victims = audio::voice_victims[effects].load();
+    note.gain_l = note.gain_r = .1f;
+    EXPECT_EQ(synth.Allocate(note), nullptr);
+    EXPECT_EQ(audio::voice_drops[effects].load(), drops + 1);
+    auto &slots = synth.Voices();
+    slots[2].released = true;
+    slots[4].gain_l = slots[4].gain_r = 0;
+    auto *first = synth.Allocate(note);
+    ASSERT_EQ(first, &slots[4]);
+    synth.Start(*first, kAdsr1, kAdsr2);
+    EXPECT_EQ(synth.Allocate(note), &slots[2]);
+    EXPECT_EQ(audio::voice_victims[effects].load(), victims + 2);
+}
 
 TEST(AudioInit, DisabledOutputStartsNothing) {
     AudioEnvironment env;

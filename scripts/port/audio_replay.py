@@ -40,10 +40,18 @@ def main() -> int:
         env["SDL_JOYSTICK_" + name] = "0"
     jump, script, frames, bank_port, driver_port, music = {
         "title": ("title", "sweep-title.input", 1500, 4, 14, "bg_048"),
-        "shop": ("town:10", "area-town-shop.input", 3100, 8, 11, "bg_050"),
+        "shop": ("town:31", "area-town-shop.input", 3100, 8, 11, "bg_050"),
         "costume": ("title", "sweep-costume.input", 1100, 4, 14, "bg_048"),
     }[args.case]
     input_path = source / "tools/input" / script
+    if args.case == "shop":
+        # Start inside Morton's so town movement settings cannot miss the door.
+        # Keep the delayed approach to the counter and the transaction inputs.
+        commands = input_path.read_text(encoding="utf-8").splitlines()
+        input_path = run / "shop.input"
+        input_path.write_text("0\n" + "\n".join(
+            line for line in commands if line and line[0].isdigit() and int(line.split()[0]) >= 600
+        ) + "\n", encoding="utf-8")
     if args.case in ("title", "costume"):
         input_path = run / f"{args.case}.input"
         input_path.write_text(
@@ -57,7 +65,7 @@ def main() -> int:
         "--run-dir", str(run), "--save", str(save), "--data", str(data),
         "--jump", jump, "--fast-load", "--frames", str(frames),
         "--input", str(input_path),
-        "--log-level", "audio=trace", "--screenshot", str(run / "screen.png"),
+        "--log-level", "audio=trace,kazarov=debug", "--screenshot", str(run / "screen.png"),
     ]
     with args.exe.resolve().open("rb") as binary:
         binary_hash = hashlib.file_digest(binary, "sha256").hexdigest()

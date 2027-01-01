@@ -42,6 +42,7 @@ SH
 
 FROM fetch AS declarations
 # Read the pins from the build declarations so the image cannot silently supply older dependencies.
+# ct_openal supplies the Win64 OpenAL Soft runtime, headers and notices from game/CMakeLists.txt.
 # This includes the optional NRD, ShaderMake and MathLib URL/SHA-256 pins in KazarovNrd.cmake.
 COPY game/CMakeLists.txt /declarations/game/CMakeLists.txt
 COPY game/cmake/ /declarations/game/cmake/

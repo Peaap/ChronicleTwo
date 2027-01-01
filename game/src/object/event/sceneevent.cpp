@@ -99,7 +99,7 @@ int CScene::GetColPoly(CCPoly *polys, mgVu0FBOX &box, int max) {
     int   total = 0;
     int   i = {};
 
-    for (i = 0; i < count; i++) {
+    for (i = 0; i < count && max > 0; i++) {
         int found = maps[i]->GetColPoly(polys, box, max);
         total += found;
         polys += found;
@@ -119,7 +119,7 @@ int CScene::GetCameraPoly(CCPoly *polys, mgVu0FBOX &box, int max) {
     int   total = 0;
     int   i = {};
 
-    for (i = 0; i < count; i++) {
+    for (i = 0; i < count && max > 0; i++) {
         int found = maps[i]->GetCameraPoly(polys, box, max);
         total += found;
         polys += found;

@@ -314,8 +314,11 @@ void CPiyori::Step() {
 
         if (se_wait <= 0) {
             target->GetEntryObjectPos(0, pos);
-            sndGetVolPan(&vol, &pan, pos, 160.0f, 1200.0f);
-            sndSePlayVPf(GetMainScene()->se_battle_id, 0x24, vol, pan, 0);
+            {
+                audio::Direction sound_direction{};
+                sndGetVolPan(&vol, &pan, pos, 160.0f, 1200.0f, &sound_direction);
+                sndSePlayVPf(GetMainScene()->se_battle_id, 0x24, vol, pan, 0, sound_direction);
+            }
             se_wait = 13;
         }
 

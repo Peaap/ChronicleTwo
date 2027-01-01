@@ -4441,8 +4441,11 @@ int _MON_SE_PLAY(dc2::script::RunArguments stack, int argc) {
             break;
         case 4:
             GetStackVector(position, stack);
-            sndGetVolPan(&volume, &pan, position, 160.0f, 1200.0f);
-            sndSePlayVPf(se_handle, se_id, volume, pan, 0);
+            {
+                audio::Direction sound_direction{};
+                sndGetVolPan(&volume, &pan, position, 160.0f, 1200.0f, &sound_direction);
+                sndSePlayVPf(se_handle, se_id, volume, pan, 0, sound_direction);
+            }
             break;
         default:
             return 0;
@@ -4508,8 +4511,11 @@ int _BTL_SE_PLAY(dc2::script::RunArguments stack, int argc) {
             break;
         case 4:
             GetStackVector(position, stack);
-            sndGetVolPan(&volume, &pan, position, near_distance, far_distance);
-            sndSePlayVPf(se_handle, se_id, volume, pan, 0);
+            {
+                audio::Direction sound_direction{};
+                sndGetVolPan(&volume, &pan, position, near_distance, far_distance, &sound_direction);
+                sndSePlayVPf(se_handle, se_id, volume, pan, 0, sound_direction);
+            }
             break;
         default:
             return 0;
@@ -4608,8 +4614,11 @@ int _MON_SE_PLAY2(dc2::script::RunArguments stack, int argc) {
             break;
         case 5:
             GetStackVector(position, stack);
-            sndGetVolPan(&volume, &pan, position, near_distance, far_distance);
-            sndSePlayVPf(se_handle, se_id, volume, pan, 0);
+            {
+                audio::Direction sound_direction{};
+                sndGetVolPan(&volume, &pan, position, near_distance, far_distance, &sound_direction);
+                sndSePlayVPf(se_handle, se_id, volume, pan, 0, sound_direction);
+            }
             break;
         default:
             return 0;

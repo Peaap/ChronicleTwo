@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include "developer.hpp"
+#include "platform/profile_document.hpp"
 #include "platform/session_events.hpp"
 #include "test_hooks.hpp"
 #include <SDL3/SDL.h>
@@ -51,6 +52,41 @@ TEST(DeveloperMode, TimingWindowAndReset) {
     ResetTiming();
     profile_ticks = false;
     EXPECT_EQ(Stats().front(),"0 gameplay ticks");
+}
+
+TEST(DeveloperMode, AudioProfileIsIncludedInReport) {
+    namespace fs = std::filesystem;
+    const auto root = fs::temp_directory_path() / ("ct_audio_report_" +
+        std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    ASSERT_TRUE(fs::create_directory(root));
+    struct Restore {
+        fs::path original, root;
+        ~Restore() {
+            PathsSetSaveRoot(original);
+            std::error_code ec;
+            fs::remove_all(root, ec);
+        }
+    } restore{PathsSaveRoot(), root};
+    fs::create_directory(root / "saves");
+    PathsSetSaveRoot(root / "saves");
+    dc2::dev::Export();
+    const auto reports = root / "Developer" / "Reports";
+    ASSERT_TRUE(fs::is_directory(reports));
+    const auto files = fs::directory_iterator(reports);
+    ASSERT_NE(files, fs::directory_iterator{});
+    const auto report = dc2::profile::ReadObject(files->path());
+    ASSERT_TRUE(report);
+    const auto &section = report->at("audio");
+    EXPECT_TRUE(section.at("main").at("p99_ns").is_number());
+    EXPECT_TRUE(section.at("controller").at("removals").is_number());
+    EXPECT_EQ(section.at("voice_steals_by_core").size(), 2u);
+    EXPECT_TRUE(section.at("spatial").at("active").is_number());
+    EXPECT_TRUE(section.at("spatial").at("frames").is_number());
+    EXPECT_TRUE(section.at("spatial").at("faults").is_number());
+    EXPECT_EQ(section.at("synth").size(), 6u);
+    EXPECT_TRUE(section.at("synth").at("ambience").at("active_main").is_number());
+    EXPECT_TRUE(section.at("synth").at("menu").at("dropped").is_number());
+    EXPECT_TRUE(section.at("synth").at("music").at("stolen").is_number());
 }
 
 TEST(DeveloperMode, LabKeysAndSaveRootAreScopedToPlayback) {

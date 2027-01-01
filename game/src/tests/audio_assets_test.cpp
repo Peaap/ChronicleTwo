@@ -17,6 +17,12 @@
 
 #include "audio/sound_runtime.hpp"
 #include "audio/mixer.hpp"
+#include "audio/mod_cues.hpp"
+#include "platform/native_plugins.hpp"
+#include "platform/pack_manager.hpp"
+#include <thread>
+#define CT_HOST_BUILD
+#include "georamod_audio.h"
 #include "platform/clock.hpp"
 #include "platform/frame_timing.hpp"
 #include "mglib.hpp"
@@ -388,6 +394,274 @@ TEST_F(AudioAssetsTest, CharacterCuesSurviveEquipmentArenaReset) {
         sndInitPort(SND_PORT_CHARA);
     }
     CSnd.Exit();
+}
+
+constexpr auto cue_list = R"({"schema_version":1,"cues":[{"id":1,"file":"tone.wav","bus":"ambience","loop":true},{"id":2,"file":"tone.wav"}]})";
+
+TEST_F(AudioAssetsTest, GeoraModVoicesAreScopedAndRouted) {
+    auto dir = root / "GeoraMod/custom/audio/test";
+    fs::create_directories(dir);
+    std::ofstream(dir/"cues.json") << cue_list;
+    fs::copy_file(dc::test::SampleFile(48000), dir/"tone.wav");
+    EnablePack("custom");
+    auto mixer = std::make_unique<audio::Mixer>(48000);
+    audio::BusGains gains;
+    gains[audio::Bus::Ambience] = .5f;
+    mixer->SetMix(1.f, gains);
+    game_audio::CueBudget budget;
+    {
+        game_audio::CueBank a(budget,*mixer), b(budget,*mixer);
+        EXPECT_FALSE(a.Load("../test"));
+        EXPECT_FALSE(a.Load("missing"));
+        EXPECT_EQ(a.Execute(ct_audio_play(1,1,100,0)), CT_DENIED);
+        ASSERT_TRUE(a.Load("test"));
+        ASSERT_TRUE(b.Load("test"));
+        EXPECT_EQ(a.Execute(ct_audio_play(0,1,100,0)), CT_INVALID);
+        EXPECT_EQ(a.Execute(ct_audio_play(1,3,100,0)), CT_INVALID);
+        EXPECT_EQ(a.Execute(ct_audio_play(1,1,-1,0)), CT_INVALID);
+        EXPECT_EQ(a.Execute(ct_audio_play(1,1,100,101)), CT_INVALID);
+        EXPECT_EQ(a.Execute(ct_audio_play(1,1,100,-100)), CT_GRANTED);
+        EXPECT_EQ(b.Execute(ct_audio_stop(1)), CT_INVALID);
+        std::array<float, 112> out{};
+        mixer->Render(out.data(), 56);
+        EXPECT_FLOAT_EQ(out[0], .4375f);
+        EXPECT_FLOAT_EQ(out[1], 0);
+        EXPECT_EQ(a.Execute(ct_audio_update(1,50,100)), CT_GRANTED);
+        mixer->Render(out.data(), 56);
+        EXPECT_FLOAT_EQ(out[0], 0);
+        EXPECT_FLOAT_EQ(out[1], .21875f);
+        EXPECT_EQ(a.Execute(ct_audio_stop(1)), CT_GRANTED);
+        EXPECT_EQ(a.Execute(ct_audio_play(1,1,100,0)), CT_INVALID);
+        EXPECT_EQ(b.Execute(ct_audio_play(1,2,100,0)), CT_GRANTED);
+        mixer->Render(out.data(), 56);
+        mixer->Render(out.data(), 56);
+        b.Reap();
+        EXPECT_EQ(budget.voices, 0u);
+        EXPECT_EQ(b.Execute(ct_audio_update(1,50,0)), CT_INVALID);
+        for (int i=2; i<=5; ++i) EXPECT_EQ(a.Execute(ct_audio_play(i,1,100,0)), CT_GRANTED);
+        EXPECT_EQ(a.Execute(ct_audio_play(6,1,100,0)), CT_QUEUE_FULL);
+        a.StopAll();
+        EXPECT_EQ(a.Execute(ct_audio_update(5,100,0)), CT_INVALID);
+        EXPECT_EQ(a.Execute(ct_audio_play(6,1,100,0)), CT_GRANTED);
+    }
+    EXPECT_EQ(budget.voices, 0u);
+    EXPECT_EQ(budget.bytes, 0u);
+    std::array<float, 2> silence{};
+    mixer->Render(silence.data(), 1);
+    EXPECT_EQ(silence[0], 0);
+}
+
+TEST_F(AudioAssetsTest, GeoraModInvalidManifestAndBoundedAudio) {
+    auto dir = root / "GeoraMod/custom/audio/test";
+    fs::create_directories(dir);
+    fs::copy_file(dc::test::SampleFile(48000), dir/"tone.wav");
+    game_audio::CueBudget budget;
+    game_audio::CueBank a(budget);
+    for (const auto &bad : {R"({"id":1,"file":"../tone.wav"})", R"({"id":1,"file":"x:bad.wav"})",
+                             R"({"id":1,"file":"tone.wav","bus":"movie"})", R"({"id":65537,"file":"tone.wav"})",
+                             R"({"id":1,"file":"tone.wav"},{"id":1,"file":"tone.wav"})",
+                             R"({"id":1,"file":"tone.wav","loop":1})", R"({"id":1,"file":"missing.wav"})"}) {
+        std::ofstream(dir/"cues.json") << R"({"schema_version":1,"cues":[)" << bad << "]}";
+        EnablePack("custom");
+        EXPECT_FALSE(a.Load("test")) << bad;
+        EXPECT_EQ(budget.bytes, 0u);
+    }
+    const auto draft = datapacks::manager::Discover(root/"GeoraMod");
+    const auto review = datapacks::manager::Validate(draft, datapacks::Base(), std::atomic_bool{false});
+    ASSERT_EQ(review.errors.size(), 1u);
+    EXPECT_TRUE(review.errors.front().contains("audio/test/missing.wav"));
+    std::ofstream(dir/"cues.json") << cue_list;
+    EnablePack("custom");
+    std::vector<uint8_t> bytes;
+    ASSERT_TRUE(datapacks::ReadFileBytes(dir/"tone.wav", bytes));
+    EXPECT_FALSE(audio::LoadPackWave(bytes, 223, 5));
+    EXPECT_TRUE(audio::LoadPackWave(bytes, 224, 5));
+    budget.bytes = 32*1024*1024;
+    EXPECT_FALSE(a.Load("test"));
+    budget.bytes = 0;
+    ASSERT_TRUE(a.Load("test"));
+    budget.voices = 16;
+    EXPECT_EQ(a.Execute(ct_audio_play(1,1,100,0)), CT_QUEUE_FULL);
+}
+
+TEST_F(AudioAssetsTest, GeoraModLoadOrderAndMusicFallback) {
+    const std::string path = "snd2/bgm/bg_001.sound/sequences/bg_001_000";
+    auto packs = root / "GeoraMod";
+    for (auto name : {"low", "high", "broken"}) {
+        auto dir = packs/name/"audio";
+        fs::create_directories(dir/"test");
+        std::ofstream(dir/"test/cues.json") << cue_list;
+        auto wave = dir/"music"/(path+".wav");
+        fs::create_directories(wave.parent_path());
+        fs::copy_file(dc::test::SampleFile(48000), wave);
+        if (std::string_view(name) == "high") {
+            std::fstream out(wave, std::ios::binary|std::ios::in|std::ios::out);
+            out.seekp(44);
+            out.put(0x34);
+            out.put(0x12);
+        } else if (std::string_view(name) == "broken") {
+            std::ofstream(wave) << "bad";
+            std::ofstream(dir/"test/cues.json") << "{}";
+        }
+        fs::copy_file(wave, dir/"test/tone.wav");
+    }
+    std::ofstream(packs/"mods.json") << R"({"schema_version":1,"load_order":["low","high","broken"]})";
+    datapacks::Load(root/"data");
+    auto mixer = std::make_unique<audio::Mixer>(48000);
+    game_audio::CueBudget budget;
+    game_audio::CueBank bank(budget,*mixer);
+    ASSERT_TRUE(bank.Load("test"));
+    ASSERT_EQ(bank.Execute(ct_audio_play(1,2,100,0)), CT_GRANTED);
+    float frame[2]{};
+    mixer->Render(frame,1);
+    EXPECT_FLOAT_EQ(frame[0], 0x1234 / 32768.f);
+    auto request = game_audio::ModMusic(path+".json");
+    ASSERT_TRUE(request);
+    for (int i=0; i<200 && !request->ready.load(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    ASSERT_TRUE(request->Get());
+    EXPECT_EQ(request->Get()->samples.front(), 0x1234);
+    bank.StopAll();
+    // The real scene driver passes the published JSON name at SQ_Play.
+    // No instrument bank is loaded, so only the replacement can make sound.
+    CSnd.Init(0,0,0,0);
+    struct DriverCleanup { ~DriverCleanup() { CSnd.Exit(); } } cleanup;
+    auto &driver = audio::DefaultMixer();
+    driver.SetMix(1.f, {});
+    ASSERT_EQ(SoundLoadSequenceJson(0, dc::test::MakeSequenceJson(60,100,960), (path+".json").c_str()), 0);
+    CSnd.SQ_Play(0,0,256);
+    driver.Render(frame,1);
+    EXPECT_FLOAT_EQ(frame[0], 0x1234 / 32768.f);
+    audio::BusGains levels;
+    levels[audio::Bus::Music] = 0;
+    driver.SetMix(1.f, levels);
+    driver.Render(frame,1);
+    EXPECT_EQ(frame[0], 0.f);
+    driver.SetMix(1.f, {});
+    auto failed = std::make_shared<audio::PendingTrack>();
+    failed->ready = true;
+    mixer->SetPendingStream(0, failed, request);
+    mixer->SetVolume(0, audio::kFullPortVolume);
+    mixer->Play(0);
+    mixer->Render(frame,1);
+    mixer->Render(frame,1);
+    EXPECT_FLOAT_EQ(frame[0], .875f); // Adopt the fallback one sample into the song.
+    datapacks::Clear();
+    EXPECT_FALSE(game_audio::ModMusic(path+".json"));
+    EXPECT_EQ(request->Get()->samples.front(), 0x1234);
+}
+
+TEST_F(AudioAssetsTest, GeoraModReviewChecksBankAndRecordingTargetsInDraftOrder) {
+    namespace manager = datapacks::manager;
+    const auto pack = root / "GeoraMod/custom";
+    const auto sample = "snd2/example.sound/samples/0.wav";
+    const auto bank = "snd2/example.sound/bank.json";
+    const auto music = "audio/music/snd2/bgm/test.sound/sequences/unknown.wav";
+    for (auto target : {sample, music}) {
+        fs::create_directories((pack / target).parent_path());
+        fs::copy_file(dc::test::SampleFile(48000), pack / target);
+    }
+    fs::create_directories((root / "data" / bank).parent_path());
+    auto write = [&](const fs::path &path, int frames) {
+        std::ofstream(path) << nlohmann::json{{"vags", {{{"wav", sample}, {"loop_end", frames}}}}};
+    };
+    write(root / "data" / bank, 80);
+    EnablePack("custom");
+    const auto draft = manager::Discover(root / "GeoraMod");
+    const std::atomic_bool cancel{false};
+    const auto listing = manager::Browse(draft, cancel);
+    ASSERT_EQ(listing.size(), 1u);
+    EXPECT_EQ(listing[0].recordings, 2u);
+    const auto bad = manager::Validate(draft, datapacks::Base(), cancel);
+    ASSERT_EQ(bad.errors.size(), 1u);
+    EXPECT_TRUE(bad.errors[0].contains("80 frames")) << bad.errors[0];
+    ASSERT_EQ(bad.warnings.size(), 1u);
+    EXPECT_TRUE(bad.warnings[0].contains("missing sequence"));
+    write(pack / bank, 56);
+    const auto sequence = pack / "snd2/bgm/test.sound/sequences/unknown.json";
+    fs::create_directories(sequence.parent_path());
+    std::ofstream(sequence) << "{}";
+    const auto valid = manager::Validate(draft, datapacks::Base(), cancel);
+    EXPECT_EQ(valid.recordings, 2u);
+    EXPECT_TRUE(valid.errors.empty());
+    EXPECT_TRUE(valid.warnings.empty());
+    fs::create_directories(pack / "sound");
+    std::ofstream(pack / "sound/1.wav") << "not a waveform";
+    const auto broken = manager::Validate(draft, datapacks::Base(), cancel);
+    ASSERT_EQ(broken.errors.size(), 1u);
+    EXPECT_TRUE(broken.errors.front().contains("unreadable WAV"));
+}
+
+TEST_F(AudioAssetsTest, GeoraModAmbienceUsesEnvironmentBusAndPreviewDoesNotReplaceMusic) {
+    const std::string key = "snd2/env/sr_600.sound/sequences/sr_600_000";
+    const auto file = root / "GeoraMod/custom/audio/ambience" / (key + ".wav");
+    fs::create_directories(file.parent_path());
+    fs::copy_file(dc::test::SampleFile(48000), file);
+    EnablePack("custom");
+    auto preview = game_audio::DecodePreview(vfs::HostFile(file));
+    ASSERT_TRUE(preview);
+    EXPECT_FALSE(preview->loop);
+    auto request = game_audio::ModMusic(key + ".json");
+    ASSERT_TRUE(request);
+    for (int i=0; i<200 && !request->ready.load(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    ASSERT_TRUE(request->Get());
+    EXPECT_TRUE(request->Get()->loop);
+    EXPECT_FALSE(game_audio::ModMusic("snd2/bgm/sr_600.sound/sequences/sr_600_000.json"));
+    CSnd.Init(0,0,0,0);
+    struct Cleanup { ~Cleanup() { CSnd.Exit(); audio::DefaultMixer().SetMix(1.f, {}); } } cleanup;
+    ASSERT_EQ(SoundLoadSequenceJson(0, dc::test::MakeSequenceJson(60,100,960), (key+".json").c_str()), 0);
+    CSnd.SQ_Play(0,0,256);
+    auto &driver = audio::DefaultMixer();
+    audio::BusGains gains;
+    gains[audio::Bus::Music] = 0;
+    driver.SetMix(1.f, gains);
+    float frame[2]{};
+    driver.Render(frame, 1);
+    EXPECT_FLOAT_EQ(frame[0], .875f);
+    gains[audio::Bus::Ambience] = 0;
+    driver.SetMix(1.f, gains);
+    driver.Render(frame, 1);
+    EXPECT_EQ(frame[0], 0.f);
+}
+
+TEST_F(AudioAssetsTest, GeoraModExternalCuePlugin) {
+    const auto *profile = std::getenv("DC2_TEST_AUDIO_PLUGIN");
+    if (!profile) GTEST_SKIP();
+    namespace plugins = dc2::plugins;
+    struct Cleanup { ~Cleanup() { plugins::Shutdown(); } } cleanup;
+    datapacks::Load(fs::path(profile)/"data");
+    auto draft = datapacks::manager::Discover(fs::path(profile)/"GeoraMod");
+    auto review = datapacks::manager::Validate(draft, datapacks::Base(), std::atomic_bool{false});
+    ASSERT_TRUE(review.complete);
+    ASSERT_TRUE(review.errors.empty()) << review.errors.front();
+    EXPECT_EQ(review.assets.size(), 2u);
+    plugins::Start(profile);
+    ASSERT_EQ(plugins::Report().size(), 1u);
+    ASSERT_TRUE(plugins::Report()[0].loaded) << plugins::Report()[0].detail;
+    auto &mixer = audio::DefaultMixer();
+    mixer.Reset();
+    mixer.SetStereo(true);
+    mixer.SetMix(1.f, {});
+    auto render = [&]() {
+        std::array<float,2> frame{};
+        mixer.Render(frame.data(),1);
+        return frame;
+    };
+    for (int i=0; i<20; ++i) {
+        plugins::Enter(true);
+        plugins::Observe({.kind=dc2::events::Kind::FloorEnter});
+        EXPECT_GT(render()[0],0.f);
+        plugins::Observe({.kind=dc2::events::Kind::FloorClear});
+        auto frame = render();
+        EXPECT_EQ(frame[0],0.f);
+        EXPECT_GT(frame[1],0.f);
+        if (i%2) {
+            plugins::Observe({.kind=dc2::events::Kind::FloorExit});
+            EXPECT_EQ(render()[1],0.f);
+        }
+        plugins::Leave();
+        EXPECT_EQ(render()[1],0.f);
+        ASSERT_TRUE(plugins::Report()[0].loaded);
+    }
 }
 
 TEST_F(AudioAssetsTest, WaveOverrideWinsAndMalformedReplacementFallsBack) {

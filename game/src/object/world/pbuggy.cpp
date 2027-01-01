@@ -1181,18 +1181,19 @@ void PlayBuggyLoopSe(CScene *scene, int state) {
     CLoopSeMngr *loop_se = &scene->loop_se;
 
     BuggyChara->GetPosition(position);
-    sndGetVolPan(&volume, &pan, position, 400.0f, 1600.0f);
+    audio::Direction direction{};
+    sndGetVolPan(&volume, &pan, position, 400.0f, 1600.0f, &direction);
 
     if (state == 2) {
-        loop_se->SeLoopPlayStop(BuggySndID, 2, 3, volume, pan, 1);
+        loop_se->SeLoopPlayStop(BuggySndID, 2, 3, volume, pan, 1, direction);
     }
 
     if (state == 6) {
-        loop_se->SeLoopPlayStop(BuggySndID, 6, 3, volume, pan, 2);
+        loop_se->SeLoopPlayStop(BuggySndID, 6, 3, volume, pan, 2, direction);
     }
 
     if (state == 4) {
-        loop_se->SeLoopPlayStop(BuggySndID, 4, 3, volume, pan, 3);
+        loop_se->SeLoopPlayStop(BuggySndID, 4, 3, volume, pan, 3, direction);
     }
 }
 

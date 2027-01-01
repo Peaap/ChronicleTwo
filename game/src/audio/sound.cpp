@@ -18,9 +18,13 @@
 #include <vector>
 
 #include "audio/hdbank.hpp"
+#include "audio/manager.hpp"
 #include "audio/mixer.hpp"
+#include "audio/openal.hpp"
+#include "audio/acoustics.hpp"
 #include "audio/sound_runtime.hpp"
 #include "audio/soundtrack.hpp"
+#include "audio/mod_cues.hpp"
 #include "audio/sq.hpp"
 #include "audio/stream.hpp"
 #include "audio/trace.hpp"
@@ -53,6 +57,8 @@ struct QueuedMessage {
     bool                        hs;
     std::uint32_t               word;
     std::array<std::uint8_t, 7> bytes;
+    audio::Bus bus = audio::Bus::Effects;
+    audio::Direction direction{};
 };
 
 struct PortState {
@@ -99,7 +105,17 @@ std::array<PortState, MIDI_PORT_COUNT> ports;
 std::vector<QueuedMessage>             queued;
 bool                                   initialised = false;
 
-void StopHomeMusic(int port);
+// Driver assignments from snd_mngr. These also apply before the retail
+// port table has been populated (direct bank loads and title startup).
+constexpr int kEnvironmentPort = 1;
+constexpr int kMenuPort = 11;
+constexpr int kSystemPort = 12;
+constexpr int kMapSourcePort = 15;
+
+audio::Bus SequenceBus(int port, std::string_view name) {
+    return port == kEnvironmentPort || name.starts_with("snd2/env/")
+               ? audio::Bus::Ambience : audio::Bus::Music;
+}
 
 // Sound effect ids, per driver port.
 using SpeakerIds = std::array<std::bitset<128>, MIDI_PORT_COUNT>;
@@ -128,8 +144,8 @@ void QueueShort(int port, std::uint32_t word) {
     queued.push_back({.port = port, .hs = false, .word = word, .bytes = {}});
 }
 
-void QueueHs(int port, const std::array<std::uint8_t, 7> &bytes) {
-    queued.push_back({.port = port, .hs = true, .word = 0, .bytes = bytes});
+void QueueHs(int port, const std::array<std::uint8_t, 7> &bytes, audio::Bus bus = audio::Bus::Effects, audio::Direction direction = {}) {
+    queued.push_back({.port = port, .hs = true, .word = 0, .bytes = bytes, .bus = bus, .direction = direction});
 }
 
 void QueueBankProgram(int port, int bank, int program) {
@@ -138,7 +154,7 @@ void QueueBankProgram(int port, int bank, int program) {
 }
 
 bool ValidSeId(int port, int id) {
-    if (id > 0x7E) {
+    if (port < 0 || port >= MIDI_PORT_COUNT || id < 0 || id > 0x7E) {
         audio::Trace("SE_ID ERR PORT=%d ID=%d", port, id);
         return false;
     }
@@ -166,9 +182,7 @@ void DropBankSlots(audio::Mixer &mixer, int port) {
 void LoadFirstBank(audio::Mixer &mixer, int port, const std::shared_ptr<const audio::Bank> &bank) {
     PortState &state = ports[port];
 
-    DropQueued(port);
-    StopHomeMusic(port);
-    mixer.Stop(port);
+    game_audio::Stop(game_audio::Current(port));
     DropBankSlots(mixer, port);
     mixer.BindBank(port, bank);
     state.bank.fill(nullptr);
@@ -180,7 +194,7 @@ void ReleaseSequences(audio::Mixer &mixer, int port) {
     PortState &state = ports[port];
 
     if (!state.sequence.empty()) {
-        mixer.SetSequence(port, state.resident_sequence);
+        mixer.SetSequence(port, state.resident_sequence, SequenceBus(port, state.sequence_name.front()));
     }
 
     state.sequence.clear();
@@ -189,10 +203,7 @@ void ReleaseSequences(audio::Mixer &mixer, int port) {
 
 // Silences a port everywhere it plays and drops its queued messages and sequences.
 void DeletePort(audio::Mixer &mixer, int port) {
-    StopHomeMusic(port);
-    DropQueued(port);
-    mixer.Stop(port);
-    HapticsMixer().Stop(port);
+    game_audio::Stop(game_audio::Current(port));
     ReleaseSequences(mixer, port);
 }
 
@@ -240,6 +251,21 @@ void AddSequenceIds(std::bitset<128> &ids, int seseq_no) {
             ids.set(id);
         }
     }
+}
+
+// Capture the category at key-on. The sequence ID can be reused before
+// dispatch, and changing the speaker preference must never change the mix.
+audio::Bus EffectBus(int port, int program, int id) {
+    if (port == kEnvironmentPort || port == kMapSourcePort) return audio::Bus::Ambience;
+    if (port == kMenuPort) return audio::Bus::Menu;
+    if (port != kSystemPort) return audio::Bus::Effects;
+    for (const auto &entry : PortInfo[SND_PORT_SYSTEM].seseq) {
+        if (entry.seseq_no < 0 || entry.seseq_no * 8 % 256 != (id & 0x78)) continue;
+        if (entry.se_no == kSystemSeTrap || entry.se_no == kSystemSeLevelUp)
+            return audio::Bus::Effects;
+    }
+    return program == kSystemProgramLockOn || program == kSystemProgramLockOff
+               ? audio::Bus::Effects : audio::Bus::Menu;
 }
 
 SpeakerRoutes CurrentRoutes() {
@@ -443,15 +469,15 @@ void DispatchQueued() {
             // The system bank includes every menu. A connected DualSense
             // endpoint can be muted independently of the default Windows device.
             if (MainEffectOutput(on_speaker, message.port == DriverPort(SND_PORT_SYSTEM)))
-                mixer.HsMessage(message.port, message.bytes);
-            if (on_speaker) speaker.HsMessage(message.port, message.bytes);
+                mixer.HsMessage(message.port, message.bytes, message.bus, message.direction);
+            if (on_speaker) speaker.HsMessage(message.port, message.bytes, message.bus);
             continue;
         }
 
-        mixer.HsMessage(message.port, message.bytes);
+        mixer.HsMessage(message.port, message.bytes, message.bus, message.direction);
 
         if (split) {
-            speaker.HsMessage(message.port, message.bytes);
+            speaker.HsMessage(message.port, message.bytes, message.bus);
         }
     }
 
@@ -462,7 +488,14 @@ void DispatchQueued() {
 } // namespace
 
 void SoundApplySettings() {
-    audio::DefaultMixer().SetMasterGain(SettingsGet().master_volume);
+    game_audio::Apply(ConfigGet());
+}
+
+void SoundResetControllerOutputs() {
+    previous_routes = {};
+    speaker_banks = {};
+    ControllerSpeakerMixer().Reset();
+    ResetHaptics();
 }
 
 void set_spu(int mode0, int mode1, int depth0, int depth1) {
@@ -500,25 +533,19 @@ int CSound::Init(int mode0, int mode1, int depth0, int depth1) {
 }
 
 int CSound::Exit() {
-    audio::Mixer &mixer = audio::DefaultMixer();
-
-    for (int port = 0; port < MIDI_PORT_COUNT; port++) {
-        StopHomeMusic(port);
-        mixer.Stop(port);
-    }
-
-    mixer.Reset();
-    ResetHaptics();
+    game_audio::EndSession();
+    audio::DefaultMixer().Reset();
+    SoundResetControllerOutputs();
     ResetHostState();
     initialised = false;
     return 0;
 }
 
 void CSound::DEL_PORT(int port) {
+    if (!game_audio::Valid(game_audio::Current(port))) return;
     audio::Mixer &mixer = audio::DefaultMixer();
     const int     linked = ports[port].linked_port;
 
-    // Retail clears queued messages only for MSIn-range ports; ports below that have no MSIn buffer to clear.
     DeletePort(mixer, port);
 
     if (linked >= 0) {
@@ -591,8 +618,23 @@ struct HomePlaylist {
     size_t next = 0;
     std::shared_ptr<const audio::PendingTrack> current, pending;
 
+    bool paused = false;
+    std::array<bool, 2> resume{};
+
+    void Pause(bool value) {
+        if (paused == value) return;
+        paused = value;
+        for (size_t i = 0; i < resume.size(); ++i) {
+            if (value) {
+                resume[i] = music[i].State() == audio::StreamState::Playing;
+                if (resume[i]) music[i].Stop();
+            } else if (resume[i]) music[i].Play();
+        }
+    }
+
     void Stop(int owner) {
         if (port < 0 || owner != port) return;
+        paused = false;
         for (auto &channel : music) {
             audio::DefaultMixer().RemoveStreamChannel(&channel);
             channel.Close();
@@ -643,7 +685,7 @@ struct HomePlaylist {
         selected = PathsDisplay(songs[next]);
         for (auto &channel : music) {
             channel.SetSourceChannels(2);
-            audio::DefaultMixer().AddStreamChannel(&channel);
+            audio::DefaultMixer().AddStreamChannel(&channel, audio::Bus::Music);
         }
         pending = RequestHomeTrack(songs[next]);
         return true;
@@ -667,7 +709,7 @@ struct HomePlaylist {
             Stop(port);
             return;
         }
-        if (!pending || !pending->ready.load(std::memory_order_acquire)) return;
+        if (paused || !pending || !pending->ready.load(std::memory_order_acquire)) return;
         auto track = pending->Get();
         if (!track) {
             // Drop a bad entry for this visit, even during prefetch. Never spin
@@ -731,10 +773,129 @@ struct HomePlaylist {
 
 HomePlaylist home_playlist;
 
-void StopHomeMusic(int port) {
-    home_playlist.Stop(port);
-}
 } // namespace
+
+namespace game_audio {
+namespace {
+// Never reset generations on scene or driver reset. A callback retained by an
+// old owner must not address a new session's occupant of the same port.
+struct Owner {
+    std::uint64_t generation = 1;
+    bool movie = false;
+};
+std::array<Owner, MIDI_PORT_COUNT> owners;
+}
+
+Playback Current(int port) {
+    if (port < 0 || port >= MIDI_PORT_COUNT) return {};
+    return {port, owners[port].generation};
+}
+
+bool Valid(Playback handle) {
+    return handle.generation != 0 && Current(handle.port).generation == handle.generation;
+}
+
+void Stop(Playback handle) {
+    if (!Valid(handle)) return;
+    const int port = handle.port;
+    auto &owner = owners[port];
+    ++owner.generation;
+    // Teardown never needs a free slot in the deferred effect queue.
+    DropQueued(port);
+    home_playlist.Stop(port);
+    audio::DefaultMixer().Stop(port);
+    ControllerSpeakerMixer().Stop(port);
+    HapticsMixer().Stop(port);
+    if (owner.movie) {
+        audio::DefaultMixer().SetStream(port, nullptr);
+        owner.movie = false;
+    }
+}
+
+void EndSession() {
+    sndSetMicPos(nullptr, nullptr);
+    audio::DefaultMixer().SetRoom({}); // Home can reuse the mixer without a full reset.
+    for (int port = 0; port < MIDI_PORT_COUNT; ++port) Stop(Current(port));
+    for (int channel = 0; channel <= EZBGM_CHANNEL_MASK; ++channel) {
+        auto &line = EzBgmChannel(channel);
+        line.Close();
+        ControllerSpeakerRelease(&line);
+    }
+}
+
+void LogPlayback() {
+    auto &mixer = audio::DefaultMixer();
+    int playing = 0, dialogue = 0;
+    for (int port = 0; port < MIDI_PORT_COUNT; ++port) playing += mixer.IsPlaying(port);
+    for (int id = 0; id <= EZBGM_CHANNEL_MASK; ++id) dialogue += EzBgmChannel(id).IsOpen();
+    std::fprintf(stderr, "campaign-audio ports=%d voices=%d dialogue=%d queued=%zu home=%d\n",
+                 playing, mixer.ActiveVoices(), dialogue, queued.size(), int(SoundHomeActive()));
+    const auto spatial = SpatialAudioStats();
+    std::fprintf(stderr, "campaign-spatial requested=%d active=%d frames=%llu faults=%llu\n",
+                 spatial.requested, spatial.active, static_cast<unsigned long long>(spatial.frames),
+                 static_cast<unsigned long long>(spatial.faults));
+    const auto room = Acoustics();
+    std::fprintf(stderr, "campaign-acoustics updates=%llu traces=%llu blocked=%llu limited=%llu\n",
+                 static_cast<unsigned long long>(room.updates), static_cast<unsigned long long>(room.traces),
+                 static_cast<unsigned long long>(room.blocked), static_cast<unsigned long long>(room.limited));
+}
+
+Playback Sequence(int port, std::shared_ptr<const audio::SqFile> file, std::string_view name) {
+    if (!file || !Valid(Current(port))) return {};
+    Stop(Current(port));
+    audio::DefaultMixer().SetSequence(port, std::move(file), SequenceBus(port, name));
+    return Current(port);
+}
+
+Playback Movie(int port, std::shared_ptr<const audio::PcmTrack> track) {
+    if (!track || !Valid(Current(port))) return {};
+    Stop(Current(port));
+    auto handle = Current(port);
+    owners[port].movie = true;
+    audio::DefaultMixer().SetStream(port, std::move(track), audio::Bus::Movie);
+    Volume(handle, audio::kFullPortVolume);
+    Play(handle);
+    return handle;
+}
+
+void Play(Playback handle) {
+    if (Valid(handle)) audio::DefaultMixer().Play(handle.port);
+}
+
+void Pause(Playback handle, bool paused) {
+    if (!Valid(handle)) return;
+    const int port = handle.port;
+    if (home_playlist.port == port) home_playlist.Pause(paused);
+    audio::DefaultMixer().SetPaused(port, paused);
+    ControllerSpeakerMixer().SetPaused(port, paused);
+    HapticsMixer().SetPaused(port, paused);
+}
+
+void Volume(Playback handle, int volume) {
+    if (!Valid(handle)) return;
+    if (home_playlist.port == handle.port) home_playlist.SetVolume(volume);
+    else audio::DefaultMixer().SetVolume(handle.port, volume);
+}
+
+void Apply(const Config &config) {
+    ConfigureSpatialAudio(config.spatial_audio);
+    audio::BusGains levels;
+    levels[audio::Bus::Music] = config.music_volume;
+    levels[audio::Bus::Dialogue] = config.dialogue_volume;
+    levels[audio::Bus::Effects] = config.effects_volume;
+    levels[audio::Bus::Ambience] = config.ambience_volume;
+    levels[audio::Bus::Menu] = config.menu_volume;
+    levels[audio::Bus::Movie] = config.movie_volume;
+    audio::DefaultMixer().SetMix(config.master_volume, levels);
+    // Feed applies the master and controller trim once, after the speaker mix.
+    ControllerSpeakerMixer().SetMix(1.f, levels);
+    ControllerSpeakerApplySettings(config);
+}
+
+void AttachDialogue(audio::StreamChannel &stream) {
+    audio::DefaultMixer().AddStreamChannel(&stream, audio::Bus::Dialogue);
+}
+} // namespace game_audio
 
 bool SoundHomeActive() {
     return home_playlist.port >= 0 || home_playlist.current || home_playlist.pending;
@@ -747,6 +908,7 @@ void SoundSetHomeCaveGain(float gain) {
 }
 
 void CSound::SQ_Play(int port, int seq_no, int volume) {
+    if (!game_audio::Valid(game_audio::Current(port))) return;
     PortState &state = ports[port];
 
     // Retail returns before stopping on a bad index, so the port keeps playing.
@@ -756,9 +918,7 @@ void CSound::SQ_Play(int port, int seq_no, int volume) {
     }
 
     audio::Mixer &mixer = audio::DefaultMixer();
-    StopHomeMusic(port);
-    mixer.Stop(port);
-    mixer.SetSequence(port, state.sequence[seq_no]);
+    const auto handle = game_audio::Sequence(port, state.sequence[seq_no], state.sequence_name[seq_no]);
     // Resolve at playback, so choosing another soundtrack in Options applies to the next song,
     // including songs whose sequence data was already loaded. Missing recordings keep the PS2 song.
     if (std::cmp_less(seq_no, state.sequence_name.size()) && !state.sequence_name[seq_no].empty()) {
@@ -767,7 +927,7 @@ void CSound::SQ_Play(int port, int seq_no, int volume) {
         const bool title_ambience = dc2::session::active.home && GetNowLoopNo() == LOOP_TITLE &&
                                     name == "snd2/env/sr_600.sound/sequences/sr_600_000.json";
         if (!title_ambience || !home_playlist.Start(port)) {
-            mixer.SetPendingStream(port, audio::SoundtrackRequestFor(name));
+            mixer.SetPendingStream(port, game_audio::ModMusic(name), audio::SoundtrackRequestFor(name));
         }
     }
 
@@ -775,20 +935,19 @@ void CSound::SQ_Play(int port, int seq_no, int volume) {
         volume = static_cast<int>(2.015748f * volume);
     }
 
-    if (home_playlist.port == port) home_playlist.SetVolume(volume);
-    else mixer.SetVolume(port, volume);
+    game_audio::Volume(handle, volume);
     mixer.Rewind(port, 0);
-    mixer.Play(port);
+    game_audio::Play(handle);
     if (home_playlist.port == port) home_playlist.Step();
 }
 
 void CSound::SQ_RePlay(int port) {
-    if (!ports[port].sequence.empty()) {
-        audio::DefaultMixer().Play(port);
+    if (game_audio::Valid(game_audio::Current(port)) && !ports[port].sequence.empty()) {
+        game_audio::Play(game_audio::Current(port));
     }
 }
 
-void CSound::SE_Play(int port, int bank, int program, int key, int pan, int velocity, int volume, int /*unused*/, int id) {
+void CSound::SE_Play(int port, int bank, int program, int key, int pan, int velocity, int volume, int /*unused*/, int id, audio::Direction direction) {
     if (!ValidSeId(port, id) || ports[port].bank_count <= 0) {
         return;
     }
@@ -797,7 +956,7 @@ void CSound::SE_Play(int port, int bank, int program, int key, int pan, int velo
     QueueHs(port, HsBytes(0xF9, 0, volume, 0, 0, 0));
     // Retail writes a pitch message into the same buffer and overwrites it before sending; no pitch is sent here.
     QueueHs(port, HsBytes(0xF9, 1, pan, 0, 0, 0));
-    QueueHs(port, HsBytes(0xFD, 0x10, key, id, velocity, 0));
+    QueueHs(port, HsBytes(0xFD, 0x10, key, id, velocity, 0), EffectBus(port, program, id), direction);
 }
 
 void CSound::SE_SetVol(int port, int bank, int program, int key, int volume, int id) {
@@ -809,13 +968,13 @@ void CSound::SE_SetVol(int port, int bank, int program, int key, int volume, int
     QueueHs(port, HsBytes(0xFD, 0, key, id, volume, 0));
 }
 
-void CSound::SE_SetPan(int port, int bank, int program, int key, int pan, int id) {
+void CSound::SE_SetPan(int port, int bank, int program, int key, int pan, int id, audio::Direction direction) {
     if (!ValidSeId(port, id) || ports[port].bank_count <= 0) {
         return;
     }
 
     QueueBankProgram(port, bank, program);
-    QueueHs(port, HsBytes(0xFD, 1, key, id, pan, 0));
+    QueueHs(port, HsBytes(0xFD, 1, key, id, pan, 0), audio::Bus::Effects, direction);
 }
 
 void CSound::SE_Stop(int port, int bank, int program, int key, int id) {
@@ -930,7 +1089,7 @@ int SoundBindBank(int port, const std::shared_ptr<audio::Bank> &bank, bool add) 
         ReleaseSequences(mixer, linked);
     }
     for (int dependent : state.dependent_port) {
-        mixer.Stop(dependent);
+        game_audio::Stop(game_audio::Current(dependent));
     }
     mixer.SetAttribute(port, state.ezmidi_param);
     if (linked >= 0) {
@@ -954,8 +1113,7 @@ int SoundLoadSequenceJson(int port, std::string_view document, const char *name)
         return -1;
     }
     auto &mixer = audio::DefaultMixer();
-    StopHomeMusic(port);
-    mixer.Stop(port);
+    game_audio::Stop(game_audio::Current(port));
     const auto file = audio::SqFile::CreateFromJson(document);
     if (!file) {
         return -1;
@@ -963,7 +1121,7 @@ int SoundLoadSequenceJson(int port, std::string_view document, const char *name)
     auto &state = ports[port];
     if (state.sequence.empty()) {
         state.resident_sequence = file;
-        mixer.SetSequence(port, file);
+        mixer.SetSequence(port, file, SequenceBus(port, name ? name : ""));
     }
     state.sequence.push_back(file);
     state.sequence_name.emplace_back(name ? name : "");
@@ -993,8 +1151,7 @@ int CSound::TransBdState(int /*unused*/) {
 void *iop_bd_addr = nullptr;
 
 void CSound::Stop(int port) {
-    StopHomeMusic(port);
-    ezMidi(port + 0x20, 0);
+    game_audio::Stop(game_audio::Current(port));
     dc2::log::PrintGame("MIDI stop! %d\n", port);
 }
 
@@ -1003,8 +1160,7 @@ void CSound::SetVol(int port, int volume) {
         volume = static_cast<int>(volume * 2.015748f);
     }
 
-    if (home_playlist.port == port) home_playlist.SetVolume(volume);
-    else ezMidi(port + 0xB0, volume);
+    game_audio::Volume(game_audio::Current(port), volume);
 }
 
 void CSound::SetStereoMode(int mode) {

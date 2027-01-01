@@ -1,4 +1,11 @@
 #include "developer.hpp"
+#include "audio/output_metrics.hpp"
+#include "audio/mixer.hpp"
+#include "audio/openal.hpp"
+#include "audio/acoustics.hpp"
+#include "audio_init.hpp"
+#include "controller_speaker.hpp"
+#include "platform/audio.hpp"
 #include "dungeon_lab.hpp"
 #include "dungeon_lab_record.hpp"
 #include "platform/paths.hpp"
@@ -249,6 +256,44 @@ std::vector<std::string> Events(bool actors) {
     return lines;
 }
 
+namespace {
+const char *AudioMode() {
+    if (AudioOutputPaused()) return "Paused";
+    if (AudioUsesTickClock()) return "Silent clock";
+    return AudioOutputRunning() ? "Running" : "Off";
+}
+
+Json EndpointReport(const ::audio::OutputStats &s) {
+    return {{"callbacks",s.callbacks},{"requested_frames",s.frames},{"last_frames",s.last_frames},
+            {"over_budget",s.late},{"starts",s.starts},{"stalls",s.stalls},{"open_failures",s.open_failures},
+            {"resume_failures",s.resume_failures},{"pause_failures",s.pause_failures},{"removals",s.removals},
+            {"submission_failures",s.submissions_failed},{"lock_misses",s.lock_misses},
+            {"max_lock_attempt_ns",s.max_lock_ns},{"max_ns",s.max_ns},
+            {"p50_ns",s.p50_ns},{"p95_ns",s.p95_ns},{"p99_ns",s.p99_ns}};
+}
+} // namespace
+
+std::vector<std::string> AudioStats() {
+    std::vector<std::string> rows;
+    auto append = [&](const char *label, const ::audio::OutputStats &s) {
+        rows.push_back(std::format("{}    {} callbacks    {} frames last",label,s.callbacks,s.last_frames));
+        rows.push_back(std::format("ms   p50 {:.2f}   p95 {:.2f}   p99 {:.2f}",s.p50_ns*1e-6,s.p95_ns*1e-6,s.p99_ns*1e-6));
+        rows.push_back(std::format("Over budget {}    Busy locks {}    Stalls {}",s.late,s.lock_misses,s.stalls));
+        rows.push_back(std::format("Starts {}    Removed {}    Errors {}",s.starts,s.removals,
+            s.open_failures+s.pause_failures+s.resume_failures+s.submissions_failed));
+    };
+    const auto spatial = game_audio::SpatialAudioStats();
+    const auto label = std::format("{}  {}", AudioMode(), spatial.active == 2 ? "HRTF" :
+        spatial.active == 1 ? "OpenAL" : spatial.requested ? "Stereo fallback" : "Stereo");
+    append(label.c_str(),AudioOutputStats());
+    append("Controller",ControllerSpeakerStats());
+    uint64_t dropped = 0;
+    for (const auto &count : ::audio::voice_drops) dropped += count.load();
+    rows.push_back(std::format("Synth {}/{}   Stolen {} / {}   Dropped {}", ::audio::DefaultMixer().ActiveVoices(),
+        ::audio::kVoices, ::audio::voice_steals[0].load(), ::audio::voice_steals[1].load(), dropped));
+    return rows;
+}
+
 void Export() {
     Json timings=Json::array(), history=Json::array();
     for (uint64_t i=frames-std::min<uint64_t>(frames,samples.size());i<frames;++i) {
@@ -267,8 +312,23 @@ void Export() {
         plugins_report.push_back({{"id",plugin.id},{"runtime",plugin.wasm ? "wasm" : "native"},
             {"status",plugin.detail},{"events",plugin.events},{"total_ns",plugin.total_ns},{"peak_ns",plugin.peak_ns}});
     }
+    const auto spatial = game_audio::SpatialAudioStats();
+    Json audio_report = {{"state",AudioMode()},{"main",EndpointReport(AudioOutputStats())},
+        {"spatial",{{"requested",spatial.requested},{"active",spatial.active},{"frames",spatial.frames},{"faults",spatial.faults}}},
+        {"acoustics",{{"walls",game_audio::Acoustics().walls},{"doors",game_audio::Acoustics().doors},
+                      {"traces",game_audio::Acoustics().traces},{"blocked",game_audio::Acoustics().blocked},
+                      {"limited",game_audio::Acoustics().limited}}},
+        {"controller",EndpointReport(ControllerSpeakerStats())},
+        {"voice_steals_by_core",Json::array({::audio::voice_steals[0].load(),::audio::voice_steals[1].load()})}};
+    constexpr std::array names{"music", "dialogue", "effects", "ambience", "menu", "movie"};
+    const auto voices = ::audio::DefaultMixer().VoiceCounts();
+    static_assert(names.size() == static_cast<size_t>(::audio::Bus::Count));
+    for (size_t i = 0; i < names.size(); ++i) {
+        audio_report["synth"][names[i]] = {{"active_main", voices[i]},
+            {"stolen", ::audio::voice_victims[i].load()}, {"dropped", ::audio::voice_drops[i].load()}};
+    }
     if (!profile::WriteObject(Root() / "Reports" / (Stamp()+".json"),
-        {{"events",history},{"work_and_interval_ms",timings},{"summary",Stats()},{"plugins",plugins_report}}))
+        {{"events",history},{"work_and_interval_ms",timings},{"summary",Stats()},{"plugins",plugins_report},{"audio",audio_report}}))
         throw std::runtime_error("Could not write the report");
     std::fprintf(stderr,"developer: exported events=%zu samples=%zu\n",history.size(),timings.size());
 }

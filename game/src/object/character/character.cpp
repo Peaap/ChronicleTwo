@@ -1005,15 +1005,14 @@ void CCharacter2::SePlay() {
         return;
     }
 
+    audio::Direction direction{};
     sound_info.se_volume = 1.0f;
     sound_info.se_pan = 0.0f;
     i = 0;
 
     if (sound_info.se_positional == CHARA_SE_POSITIONAL_HEAD) {
         GetEntryObjectPos(0, pos);
-        float far_dist = 1200.0f;
-        float near_dist = 160.0f;
-        sndGetVolPan(&sound_info.se_volume, &sound_info.se_pan, pos, 160.0f, 1200.0f);
+        sndGetVolPan(&sound_info.se_volume, &sound_info.se_pan, pos, 160.0f, 1200.0f, &direction);
     }
 
     for (i = 0; i < se_num[now_set]; key++, i++) {
@@ -1022,14 +1021,14 @@ void CCharacter2::SePlay() {
                 if (key->kind == CHRINFO_SE_SOUND) {
                     if (sound_info.loop_se != nullptr) {
                         sound_info.loop_se->SeLoopPlayStop(sound_info.se_bank, key->se_no, key->loop_slot,
-                                                           13);
+                                                           sound_info.se_volume, sound_info.se_pan, 13, direction);
                     }
                 }
 
                 if (key->kind == CHRINFO_SE_SOUND_2) {
                     if (sound_info.loop_se != nullptr) {
                         sound_info.loop_se->SeLoopPlayStop(sound_info.se_bank_2, key->se_no, key->loop_slot,
-                                                           13);
+                                                           sound_info.se_volume, sound_info.se_pan, 13, direction);
                     }
                 }
             }
@@ -1038,7 +1037,7 @@ void CCharacter2::SePlay() {
         } else if (low < key->frame && !(high <= key->frame) && key->wait == 0) {
             if (key->kind < CHRINFO_SE_SOUND && sound_info.foot_sound_enable) {
                 if (sound_info.foot_sound_id >= 0) {
-                    sndSePlayVPf(sound_info.foot_se_bank, key->kind + sound_info.foot_sound_id * 2, sound_info.se_volume, sound_info.se_pan, 0);
+                    sndSePlayVPf(sound_info.foot_se_bank, key->kind + sound_info.foot_sound_id * 2, sound_info.se_volume, sound_info.se_pan, 0, direction);
                 }
 
                 sound_info.foot_effect_wait = 0.0f;
@@ -1047,19 +1046,19 @@ void CCharacter2::SePlay() {
             }
 
             if (key->kind == CHRINFO_SE_SOUND) {
-                sndSePlayVPf(sound_info.se_bank, key->se_no, sound_info.se_volume, sound_info.se_pan, 0);
+                sndSePlayVPf(sound_info.se_bank, key->se_no, sound_info.se_volume, sound_info.se_pan, 0, direction);
                 key->wait = 6;
             }
 
             if (key->kind == CHRINFO_SE_SOUND_FOOT) {
-                sndSePlayVPf(sound_info.se_bank, key->se_no, sound_info.se_volume, sound_info.se_pan, 0);
+                sndSePlayVPf(sound_info.se_bank, key->se_no, sound_info.se_volume, sound_info.se_pan, 0, direction);
                 key->wait = 6;
                 sound_info.foot_effect_wait = 0.0f;
                 sound_info.foot_effect_pulse = true;
             }
 
             if (key->kind == CHRINFO_SE_SOUND_2) {
-                sndSePlayVPf(sound_info.se_bank_2, key->se_no, sound_info.se_volume, sound_info.se_pan, 0);
+                sndSePlayVPf(sound_info.se_bank_2, key->se_no, sound_info.se_volume, sound_info.se_pan, 0, direction);
                 key->wait = 6;
             }
         }

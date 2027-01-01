@@ -519,6 +519,9 @@ void CEditGrid::GetRiverPos(int x, int y, float *pos) {
 }
 
 int CEditGrid::GetRiverPoly(CCPoly *poly, const mgVu0FBOX &box, int poly_max, float margin) {
+    constexpr int per_cell = 8;
+    if (!poly || poly_max < per_cell || !data || num_x <= 0 || num_z <= 0 ||
+        !(step_x > 0.f && step_z > 0.f)) return 0;
     int upper[2];
     int lower[2];
     GetLPos(upper, box.max[0], box.max[2]);
@@ -537,7 +540,9 @@ int CEditGrid::GetRiverPoly(CCPoly *poly, const mgVu0FBOX &box, int poly_max, fl
     for (int x = lower[0]; x <= upper[0]; x++) {
         for (int z = lower[1]; z <= upper[1]; z++) {
             if (River(x, z)) {
-                if (poly_max < 8) {
+                // Each river cell emits four pairs of triangles. Reserve the
+                // whole cell before touching a caller's fixed-size buffer.
+                if (poly_max - count < per_cell) {
                     return count;
                 }
 
@@ -604,7 +609,7 @@ int CEditGrid::GetRiverPoly(CCPoly *poly, const mgVu0FBOX &box, int poly_max, fl
                     poly += 2;
                 }
 
-                count += 8;
+                count += per_cell;
             }
         }
     }

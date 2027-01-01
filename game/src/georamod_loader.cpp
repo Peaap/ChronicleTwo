@@ -28,8 +28,8 @@ using dc2::ui::Rect;
 namespace plugins = dc2::plugins;
 namespace {
 constexpr int shown = 7, controls = 5;
-enum Tab { Mods, Plugins, Textures, Settings, Browser, Count };
-constexpr const char *titles[] = {"Mods","Plugins","Textures","Mod Settings","Mod Browser"};
+enum Tab { Mods, Plugins, Assets, Settings, Browser, Count };
+constexpr const char *titles[] = {"Mods","Plugins","Assets","Mod Settings","Mod Browser"};
 constexpr const char *filters[] = {"All","On","Off","Issues"};
 enum class Focus { List, Actions, Config, Search, Discard };
 struct Item {
@@ -98,7 +98,7 @@ Scan scan;
 bool Matches(const Item &it,int tab) {
     switch (tab) {
     case Plugins: return it.plugin >= 0;
-    case Textures: return it.data.textures != 0;
+    case Assets: return it.data.textures || it.data.recordings;
     case Settings: return it.Editable();
     case Browser: return true;
     default: return it.plugin < 0;
@@ -452,7 +452,7 @@ Action Run(Draft &draft, Review &review, bool importable, std::string &status) {
     if (down & PAD_START) return Action::Review;
     if (hit(l.utility) || (down & PAD_SELECT)) {
         if (importable) return Action::Import;
-        if (ui.tab == Textures) return Action::Uploads;
+        if (ui.tab == Assets) return Action::Uploads;
         return Action::DisableAll;
     }
     if (ui.visible.empty()) return Action::None;
@@ -657,6 +657,7 @@ void Config(Rect b,const Layout &l, const Item *it) {
     if (!ui.Fields()) {
         Wrap({b.x+12,b.y+46,b.w-24,80},it && it->plugin>=0 ?
             "Code permissions are managed in native-plugins.json. Restart after reviewing the file." :
+            it && it->data.recordings ? "Enable this pack, then choose Validate & Review to listen to audio samples." :
             it && it->data.textures ? "Validate and review to compare original and replacement textures." :
             "Select a configurable mod or plugin to see its settings here.",5,14,muted);
         return;
@@ -754,7 +755,8 @@ void Draw(const Draft &draft,const Review &review,bool importable,const std::str
         Label(box(24,18),author,13,muted);
         std::string tags;
         for(auto &tag:p.tags) tags+=(tags.empty()?"":"    /    ")+tag;
-        if (tags.empty()) tags=it->data.textures?"Textures":p.rules.empty()?"Content":"Gameplay";
+        if (tags.empty()) tags=it->data.recordings?(it->data.textures?"Textures + Audio":"Audio"):
+                               it->data.textures?"Textures":p.rules.empty()?"Content":"Gameplay";
         Label(box(46,18),tags,12,gold);
         Wrap(box(70,59),p.description.empty()?"Local content package. Validate to inspect files and replacements.":p.description,3,14,ivory);
         auto issue=Issue(*it,review);
@@ -776,7 +778,7 @@ void Draw(const Draft &draft,const Review &review,bool importable,const std::str
         }
         Wrap({card.x+6,card.y+22,card.w-12,38},issue,2,13,warn?amber:muted);
         Label(box(201,17),p.id.empty()?p.source:p.id,13,muted);
-        Label(box(219,17),it->External()?std::format("{} file{}     /     {} PNG     /     {} KB",it->data.files,it->data.files==1?"":"s",it->data.textures,(it->data.bytes+1023)/1024):
+        Label(box(219,17),it->External()?std::format("{} files   /   {} PNG   /   {} WAV   /   {} KB",it->data.files,it->data.textures,it->data.recordings,(it->data.bytes+1023)/1024):
             std::format("{} setting{}",ui.Fields(),ui.Fields()==1?"":"s"),13,muted);
         Label(box(237,17),it->plugin>=0?"Permissions require manual approval":p.bundled?"Profile settings apply immediately":"Changes apply after restart",12,gold);
         const char *names[]={"Validate & Review",it->plugin>=0?"Permissions":p.enabled?"Disable Mod":"Enable Mod",
@@ -784,12 +786,12 @@ void Draw(const Draft &draft,const Review &review,bool importable,const std::str
         for (int i=0;i<3;++i) Button(l.actions[i],names[i],ui.focus==Focus::Actions&&ui.action==i);
     } else {
         Label(In(l.entries[0],6),ui.loading?"Reading packages...":"No matches",15,muted,true);
-        Wrap(b,ui.tab==Plugins?"No matching code modules. Native DLLs and WebAssembly require explicit approval.":ui.tab==Textures?"No matching PNG packs. Uploaded textures lists images used this session.":"Try another tab or clear the search and filter.",4,15,muted);
+        Wrap(b,ui.tab==Plugins?"No matching code modules. Native DLLs and WebAssembly require explicit approval.":ui.tab==Assets?"No matching texture or audio packs.":"Try another tab or clear the search and filter.",4,15,muted);
     }
     Config(l.config,l,it);
     Fill(l.footer,0x0c0a07,86);
     Button(l.back,"Back    "+options::ButtonName(LanguageCode?"circle":"cross",ConfigGet()));
-    Button(l.utility,importable?"Import legacy":ui.tab==Textures?"Uploaded textures":"Disable packs");
+    Button(l.utility,importable?"Import legacy":ui.tab==Assets?"Uploaded textures":"Disable packs");
     std::string line=status.empty()?ui.notice:status;
     if (line.empty()) {
         line=std::format("{} shown    /    {} enabled",ui.visible.size(),

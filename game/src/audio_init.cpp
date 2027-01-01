@@ -1,12 +1,17 @@
 #include "audio_init.hpp"
 
+#include <SDL3/SDL_events.h>
+
 #include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstring>
 
 #include "audio/mixer.hpp"
+#include "audio/openal.hpp"
 #include "controller_speaker.hpp"
+#include "dualsense_haptics.hpp"
+#include "ezbgm.hpp"
 #include "log/log.hpp"
 #include "platform/audio.hpp"
 #include "platform/clock.hpp"
@@ -14,14 +19,27 @@
 
 namespace {
 
-bool         g_tick_audio = false;
-std::int64_t g_last_tick = 0;
-double       g_fraction = 0.0;
-double       g_span_fraction = 0.0;
-double       g_tick_rate = 0.0;
-std::int64_t g_span_start = 0;
-std::int64_t g_span_frames = 0;
+bool                         g_tick_audio = false;
+bool                         g_interactive = false;
+const audio::PlaybackDriver *g_driver = nullptr;
+std::int64_t                 g_last_tick = 0;
+double                       g_fraction = 0.0;
+double                       g_span_fraction = 0.0;
+double                       g_tick_rate = 0.0;
+std::int64_t                 g_span_start = 0;
+std::int64_t                 g_span_frames = 0;
 
+void BeginTicks() {
+    g_tick_audio = true;
+    g_last_tick = ClockTickCount();
+    g_fraction = g_span_fraction = 0.0;
+    g_tick_rate = ClockTickRate();
+    g_span_start = g_last_tick;
+    g_span_frames = 0;
+}
+
+// Keep the callback and tick clocks mutually exclusive, including when a
+// device disappears and later reopens. Never catch up across a deliberate pause.
 void RenderTicks() {
     const auto   tick = ClockTickCount();
     const double rate = ClockTickRate();
@@ -45,6 +63,28 @@ void RenderTicks() {
         const int count = static_cast<int>(std::min<std::int64_t>(frames, samples.size() / 2));
         mixer.Render(samples.data(), count);
         frames -= count;
+    }
+}
+
+void PumpInteractive() {
+    if (AudioOutputPaused()) {
+        ControllerSpeakerPoll(true);
+        g_tick_audio = false;
+        return;
+    }
+    if (g_tick_audio) {
+        RenderTicks();
+    }
+    AudioOutputPoll();
+    if (AudioOutputRunning()) {
+        g_tick_audio = false;
+        ControllerSpeakerStartSession(g_driver);
+        ControllerSpeakerPoll(false);
+    } else {
+        ControllerSpeakerShutdown();
+        if (!g_tick_audio) {
+            BeginTicks();
+        }
     }
 }
 
@@ -73,20 +113,31 @@ bool AudioUsesTickClock() {
     return g_tick_audio;
 }
 
-bool AudioInit(bool headless) {
+bool AudioOwnsStreamClock() {
+    return g_interactive || g_tick_audio || AudioOutputRunning() || AudioOutputPaused();
+}
+
+void AudioDeviceEvent(const SDL_Event &event) {
+    if (g_interactive && event.type == SDL_EVENT_AUDIO_DEVICE_REMOVED && !event.adevice.recording) {
+        AudioOutputRemoved(event.adevice.which);
+        ControllerSpeakerRemoved(event.adevice.which);
+    }
+}
+
+bool AudioInit(bool headless, const audio::PlaybackDriver *driver) {
+    if (g_interactive) {
+        return AudioOutputRunning() || AudioOutputPaused();
+    }
+    if (g_tick_audio || AudioOutputRunning()) {
+        return true;
+    }
     if (headless) {
         // Stream levels and completion are game inputs (voice animation and script waits).
         // Device callbacks run in real time, while headless VSyncs run as fast as possible.
         // A requested WAV capture already renders from VSyncs in the platform layer.
         const char *wav = SettingsEnv("AUDIO_WAV");
         if (wav == nullptr || *wav == '\0') {
-            g_tick_audio = true;
-            g_last_tick = ClockTickCount();
-            g_fraction = 0.0;
-            g_span_fraction = 0.0;
-            g_tick_rate = ClockTickRate();
-            g_span_start = g_last_tick;
-            g_span_frames = 0;
+            BeginTicks();
             ClockAddPumpHook(RenderTicks);
             return true;
         }
@@ -94,17 +145,37 @@ bool AudioInit(bool headless) {
     if (OutputDisabled()) {
         return true;
     }
+    // These function-local statics must outlive the host audio exit handler,
+    // even when a device first becomes available during a later retry.
+    ezBgmInit();
+    if (!headless) {
+        (void) ControllerSpeakerMixer();
+        (void) HapticsMixer();
+    }
     audio::Mixer &mixer = audio::DefaultMixer();
-    const bool started = AudioOutputStart(mixer.Rate(), RenderMixer, &mixer);
-    const char *capture = SettingsEnv("AUDIO_WAV");
-    if (started && !headless && (!capture || !*capture)) ControllerSpeakerStartSession();
+    const bool    started = AudioOutputStart(mixer.Rate(), RenderMixer, &mixer, driver);
+    const char   *capture = SettingsEnv("AUDIO_WAV");
+    if (!headless && (!capture || !*capture)) {
+        g_driver = driver;
+        g_interactive = true;
+        if (started) {
+            ControllerSpeakerStartSession(driver);
+        } else {
+            BeginTicks();
+        }
+        ClockAddPumpHook(PumpInteractive);
+    }
     return started;
 }
 
 void AudioShutdown() {
+    ClockRemovePumpHook(PumpInteractive);
+    g_interactive = false;
+    g_driver = nullptr;
     ControllerSpeakerShutdown();
     ClockRemovePumpHook(RenderTicks);
     g_tick_audio = false;
     g_fraction = 0.0;
     AudioOutputStop();
+    game_audio::ConfigureSpatialAudio(0);
 }

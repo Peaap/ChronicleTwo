@@ -1,6 +1,7 @@
 #include "georamod_loader.hpp"
 #include "desktop_ui.hpp"
 #include "mod_menu.hpp"
+#include "audio/mod_cues.hpp"
 #include "platform/pack_manager.hpp"
 #include "platform/native_plugins.hpp"
 #include <chrono>
@@ -15,7 +16,7 @@ namespace desktop_ui::mods {
 namespace {
 using namespace datapacks::manager;
 enum class Page { Main, Disable, Scanning, Results, Conflicts, Issues, Uploads, Detail, Discard, Error,
-                  Dependencies, Assets, Items, LoadingPreview, PreviewPair, Import, Importing };
+                  Dependencies, Assets, Recordings, Listen, Items, LoadingPreview, PreviewPair, Import, Importing };
 
 struct Menu {
     Draft draft;
@@ -26,6 +27,21 @@ struct Menu {
     int result_row = 0, asset_row = 0, restart_row = -1;
     bool restart = false;
     std::array<Thumbnail,2> images;
+    std::vector<int> recordings;
+    int audio_row = -1, audio_result = -1, dependency_result = -1;
+    Page audio_parent = Page::Assets;
+    audio::StreamChannel preview;
+    std::future<std::shared_ptr<audio::PcmTrack>> reading;
+    bool play_when_ready = false, original = false, playing = false;
+    void StopPreview() {
+        play_when_ready = false;
+        if (playing) {
+            audio::DefaultMixer().RemoveStreamChannel(&preview);
+            preview.Close();
+            playing = false;
+            std::fprintf(stderr, "GeoraMod: audio preview stopped\n");
+        }
+    }
     std::future<std::array<Thumbnail,2>> decoding;
     std::future<void> importing;
     bool importable = false;
@@ -37,10 +53,12 @@ struct Menu {
     std::atomic_bool cancel = false;
     std::future<Review> worker;
     ~Menu() {
+        StopPreview();
         cancel = true;
         if (worker.valid()) worker.wait();
         if (importing.valid()) importing.wait();
         if (decoding.valid()) decoding.wait();
+        if (reading.valid()) reading.wait();
     }
     bool Dirty() const { return draft.priority != draft.original; }
 };
@@ -93,7 +111,13 @@ void Show(Page page, HomeFocus &focus, Order &labels, int row = 0) {
             m.restart_row = int(labels.size());
             labels.push_back("Apply and restart");
         }
+        m.dependency_result = int(labels.size());
         labels.push_back(std::format("Dependencies     {}", review.dependencies.size()));
+        m.audio_result = -1;
+        if (review.recordings) {
+            m.audio_result = int(labels.size());
+            labels.push_back(std::format("Audio previews     {}", review.recordings));
+        }
         labels.push_back(std::format("Asset previews     {}",review.assets.size()));
         labels.push_back(std::format("Item changes     {}",review.items.size()));
         labels.push_back("Back");
@@ -107,10 +131,25 @@ void Show(Page page, HomeFocus &focus, Order &labels, int row = 0) {
         }
         labels.push_back("Back");
         break;
+    case Page::Listen: {
+        const auto &asset = review.assets[m.asset_row];
+        labels = {"Play pack"};
+        if (asset.original) labels.push_back("Play original");
+        labels.insert(labels.end(), {"Stop", "File details", "Back"});
+        m.details.assign(labels.size(), asset.pack + " / " + asset.summary);
+        break;
+    }
+    case Page::Recordings:
     case Page::Assets:
-        for (const auto &asset : review.assets) {
+        m.recordings.clear();
+        for (size_t i = 0; i < review.assets.size(); ++i) {
+            const auto &asset = review.assets[i];
+            if (page == Page::Recordings) {
+                if (!vfs::FoldKey(asset.path).ends_with(".wav")) continue;
+                m.recordings.push_back(int(i));
+            }
             labels.push_back(Short(asset.path));
-            m.details.push_back(asset.pack + "   /   " + asset.summary);
+            m.details.push_back(asset.pack + " / " + asset.summary);
             m.full.push_back(asset.pack + "\n" + asset.path + "\n" + asset.summary +
                              (asset.original ? "\nOverrides base file" : "\nNo base file"));
         }
@@ -183,8 +222,11 @@ void ShowDetail(HomeFocus &focus,Order &labels,int row,std::string text) {
 }
 } // namespace
 
+void StopAudioPreview() { State().StopPreview(); }
+
 void Open(HomeFocus &focus, std::vector<std::string> &labels) {
     auto &m = State();
+    m.StopPreview();
     m.review = {};
     m.restart = false;
     loader::Close();
@@ -215,6 +257,26 @@ bool Step(HomeFocus &focus, std::vector<std::string> &labels, bool back, bool co
     const int row = focus.row;
     const bool last = row == int(labels.size()) - 1;
     try {
+        if (m.reading.valid() && m.reading.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+            auto track = m.reading.get();
+            if (m.play_when_ready && m.page == Page::Listen) {
+                m.play_when_ready = false;
+                if (track) {
+                    m.preview.Open(std::move(track));
+                    m.preview.SetLoop(false);
+                    m.preview.SetVolume(.65f, .65f);
+                    m.preview.Play();
+                    audio::DefaultMixer().AddStreamChannel(&m.preview, audio::Bus::Menu);
+                    m.playing = true;
+                    m.status = m.original ? "Playing original" : "Playing pack";
+                    std::fprintf(stderr, "GeoraMod: audio preview %s\n", m.original ? "original" : "pack");
+                } else m.status = "Cannot play this recording.";
+            }
+        }
+        if (m.playing && m.preview.State() == audio::StreamState::Ended) {
+            m.StopPreview();
+            m.status.clear();
+        }
         if (m.page == Page::Importing || m.page == Page::LoadingPreview) {
             if (back || confirm) m.cancel = true;
             if (m.page == Page::Importing) {
@@ -277,6 +339,31 @@ bool Step(HomeFocus &focus, std::vector<std::string> &labels, bool back, bool co
             return true;
         }
         if (!back && !confirm) return true;
+        if (m.page == Page::Listen) {
+            m.StopPreview();
+            const auto &asset = m.review.assets[m.asset_row];
+            if (back || last) Show(m.audio_parent, focus, labels, m.audio_row);
+            else if (row == int(labels.size()) - 2)
+                ShowDetail(focus, labels, row, asset.pack + "\n" + asset.path + "\n" + asset.summary);
+            else if (row == int(labels.size()) - 3) m.status.clear();
+            else if (m.reading.valid()) m.status = "Finishing previous read. Try again shortly.";
+            else {
+                m.original = row == 1;
+                m.reading = std::async(std::launch::async, game_audio::DecodePreview,
+                                       m.original ? asset.original : asset.file);
+                m.play_when_ready = true;
+                m.status = "Loading audio...";
+            }
+            return true;
+        }
+        if ((m.page == Page::Recordings || m.page == Page::Assets) && !back && !last &&
+            (m.page == Page::Recordings || vfs::FoldKey(m.review.assets[row].path).ends_with(".wav"))) {
+            m.audio_parent = m.page;
+            m.audio_row = row;
+            m.asset_row = m.page == Page::Recordings ? m.recordings.at(row) : row;
+            Show(Page::Listen, focus, labels);
+            return true;
+        }
         if (m.page == Page::Import) {
             if (back || !row) Show(Page::Main,focus,labels,6);
             else {
@@ -319,6 +406,7 @@ bool Step(HomeFocus &focus, std::vector<std::string> &labels, bool back, bool co
             case Page::Uploads: Show(Page::Main, focus, labels, 2); break;
             case Page::Items:
             case Page::Dependencies:
+            case Page::Recordings:
             case Page::Assets: Show(Page::Results,focus,labels,m.result_row); break;
             case Page::PreviewPair:
                 m.images = {};
@@ -334,7 +422,8 @@ bool Step(HomeFocus &focus, std::vector<std::string> &labels, bool back, bool co
             m.result_row = row;
             if (row == 0) Show(Page::Issues, focus, labels);
             else if (row == 1) Show(Page::Conflicts, focus, labels);
-            else if (row == int(labels.size())-4) Show(Page::Dependencies,focus,labels);
+            else if (row == m.audio_result) Show(Page::Recordings,focus,labels);
+            else if (row == m.dependency_result) Show(Page::Dependencies,focus,labels);
             else if (row == int(labels.size())-3) Show(Page::Assets,focus,labels);
             else if (row == int(labels.size())-2) Show(Page::Items,focus,labels);
             else {
@@ -364,6 +453,8 @@ std::string Heading() {
     case Page::Importing: return "Copying content...";
     case Page::Dependencies: return "Dependencies";
     case Page::Assets: return "Asset previews";
+    case Page::Recordings: return "Audio previews";
+    case Page::Listen: return Short(m.review.assets[m.asset_row].path);
     case Page::Items: return "Item changes";
     case Page::LoadingPreview: return "Loading preview...";
     case Page::PreviewPair: return Short(m.review.assets[m.asset_row].path);
@@ -390,11 +481,13 @@ std::string Hint() {
     case Page::Import: return "Keep originals. Copy folders and ZIPs once.";
     case Page::Importing: return m.cancel ? "Cancelling..." : "The original files stay in place.";
     case Page::Items: return m.full.empty() ? "No item table changes." : "Base values first. Select to inspect changes.";
-    case Page::Assets: return m.full.empty() ? "No assets." : "Select a PNG to compare or inspect file details.";
+    case Page::Assets: return m.full.empty() ? "No assets." : "Select a PNG or WAV to preview.";
+    case Page::Recordings: return "Select a recording to listen.";
+    case Page::Listen: return "Up to 12 seconds at menu volume.";
     case Page::Dependencies: return m.full.empty() ? "No declared dependencies." : "Select a requirement for details.";
     case Page::Main: return m.Dirty() ? "Unsaved. Validate and review to save." : "Changes take effect after restart.";
     case Page::Results: return m.review.errors.empty() ? "Higher priority files take precedence." : "Fix or disable invalid packs before saving.";
-    case Page::Scanning: return m.cancel ? "Cancelling..." : "Checking dependencies and decoding textures.";
+    case Page::Scanning: return m.cancel ? "Cancelling..." : "Checking dependencies, textures and audio.";
     case Page::Conflicts: return m.details.empty() ? "No overlapping files." : "Priority preview. Texture decode can fall back.";
     case Page::Uploads: return m.details.empty() ? "No replacements uploaded yet." : "Source confirmed by the renderer.";
     case Page::Issues: return m.review.errors.empty() && m.review.warnings.empty() ? "All checks passed." : "Select an issue for details. Errors block saving.";

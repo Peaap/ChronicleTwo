@@ -10,6 +10,7 @@
 #include <optional>
 #include <string>
 
+#include "audio/manager.hpp"
 #include "audio/mixer.hpp"
 #include "audio_assets.hpp"
 #include "gfx/gfx.hpp"
@@ -38,7 +39,7 @@ struct MovieState {
     bool                                  started = false;
     bool                                  loop = false;
     bool                                  with_audio = false;
-    bool                                  audio_on = false;
+    game_audio::Playback                  audio_handle;
     int64_t                               start_tick = 0;
     std::chrono::steady_clock::time_point start_time;  /**< Host time when playback starts. */
     int64_t                               elapsed = 0; /**< Last playback time in 90 kHz units. */
@@ -58,11 +59,7 @@ std::chrono::steady_clock::time_point Now() {
 }
 
 void MovieStartAudio() {
-    audio::Mixer &mixer = audio::DefaultMixer();
-    mixer.SetStream(kMoviePortAudioPort, g_movie.player.Audio());
-    mixer.SetVolume(kMoviePortAudioPort, audio::kFullPortVolume);
-    mixer.Play(kMoviePortAudioPort);
-    g_movie.audio_on = true;
+    g_movie.audio_handle = game_audio::Movie(kMoviePortAudioPort, g_movie.player.Audio());
 }
 
 /**
@@ -132,10 +129,7 @@ void MovieUpload() {
 }
 
 void MovieReset() {
-    if (g_movie.audio_on) {
-        audio::DefaultMixer().Stop(kMoviePortAudioPort);
-        audio::DefaultMixer().SetStream(kMoviePortAudioPort, nullptr);
-    }
+    game_audio::Stop(g_movie.audio_handle);
     g_movie.player.Close();
     g_movie.path.clear();
     g_movie.texture.clear();
@@ -145,7 +139,7 @@ void MovieReset() {
     g_movie.started = false;
     g_movie.loop = false;
     g_movie.with_audio = false;
-    g_movie.audio_on = false;
+    g_movie.audio_handle = {};
     g_movie.start_tick = 0;
     g_movie.start_time = {};
     g_movie.elapsed = 0;

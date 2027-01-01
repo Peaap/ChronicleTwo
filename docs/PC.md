@@ -408,7 +408,7 @@ Environment, with the `DC2` prefix that `GameSetIdentity` sets:
 - `DC2_DATA`, `DC2_SAVE`: the data and save roots, as above.
 - `DC2_AUDIO=off`: no audio device. `DC2_AUDIO_WAV` outranks it.
 - `DC2_AUDIO_WAV=PATH`: write the mix to a WAV file in place of the device.
-- `DC2_AUDIO_TRACE`: any value other than empty or `0` traces the audio calls on stderr.
+- Set `DC2_AUDIO_TRACE=1` and launch with `--log-level info,kazarov=debug` to include audio calls in release logs.
 - `DC2_LOG=SPEC`: the log level, as `--log-level` takes it; `--log-level` outranks it, and it outranks `config.json`. An invalid value is logged and ignored.
 - `DC2_LOG_FILE=0`: no session log file, whatever `log.file` says.
 - `DC2_CRASH_TEST=MODE[:early]`: as `--crash-test` (see "Test hooks"); the option outranks it.
@@ -563,6 +563,12 @@ Writes are atomic: the file is written as `config.json.tmp` and renamed over `co
 | `video.show_fps` | bool | true | | FPS counter (windowed runs; `--show-fps` forces it headless) |
 | `video.fps_detail` | string | all | fps, ticks, all | FPS counter text |
 | `audio.master_volume` | number | 1 | 0 to 1 | final mixer gain, independent of the game's fades and core volumes; applies live |
+| `audio.music_volume` | number | 1 | 0 to 1 | synthesized scores, custom recordings and the Home playlist |
+| `audio.dialogue_volume` | number | 1 | 0 to 1 | spoken lines including Ridepod voice on either output |
+| `audio.effects_volume` | number | 1 | 0 to 1 | combat, movement, chests, lock-on, traps and level-up cues |
+| `audio.ambience_volume` | number | 1 | 0 to 1 | environmental sequences, positional map sources and the Home cave |
+| `audio.menu_volume` | number | 1 | 0 to 1 | navigation, prompts and shop sounds |
+| `audio.movie_volume` | number | 1 | 0 to 1 | complete movie soundtrack including its dialogue |
 | `audio.sound` | string | stereo | stereo, surround | output layout; read and saved, not yet applied (the output is stereo) |
 | `audio.soundtrack` | string | ps2 | ps2, custom | `custom` plays recordings from `soundtrack/` beside the save root, as named by its `soundtrack.json` |
 | `audio.dualsense_speaker` | bool | true | | plays the Ridepod's voice lines, the treasure chests' opening and the menus' sound effects on a DualSense speaker; see "Controller speaker" |
@@ -636,7 +642,7 @@ The **PC SETTINGS** entry and the page are drawn at the UI scale, or smaller whe
 | Page | Settings |
 |---|---|
 | Display | Windowed/fullscreen, resolution, FIFO/mailbox/immediate, frame cap, interpolation, auto/4:3 aspect, UI scale, original/sharp text font, FPS counter |
-| Audio | Master volume and PS2/custom soundtrack |
+| Audio | Master volume, six mix controls, soundtrack selection and DualSense speaker settings |
 | Controls | Mouse sensitivity, Y inversion and capture; stick sensitivity and X/Y inversion; button symbols and glyph style |
 | Game | Autosave, quick loadout title, skip intro, auto-use event items, floor monster list, monster density, transformation stats, transformation EXP, shared badge EXP and debug mode |
 | Keyboard | Keyboard and mouse bindings for pad buttons, movement, look, walking, FPS, developer and mode debug menus, and quick loadout |
@@ -1541,6 +1547,14 @@ The shadow draw reads retail's `mgCShadowMDT::CreateFace` layout: triangles of t
 
 `audio.dualsense_speaker` sends the Ridepod's voice lines (the `8520xx.wav` streams the dungeon robot opens) the treasure chests' opening (sound effects 110 to 112 of the base bank, the wood, iron and stone chests' sequences) and the menus' sound effects (the system bank `SY_000`: cursor, decide, windows, items, equipment, inventions, Georama, message advance; its trap, level-up and lock-on effects stay on the TV) to a second playback device: the first one whose name contains "DualSense" or "Wireless Controller". Windows exposes that endpoint for a DualSense on USB, and for a Bluetooth pad through a DualSense emulation driver that creates one. Menu sounds remain in the main mix even when the controller is muted. Ridepod voices and routed chest sounds leave the main mix while they play. Controller sounds are summed to mono and the effects play there without reverb. Without such a device they stay on the main output and stderr reports it once. Turning it off keeps every sound on the main output, as on the PS2. The choice applies from the next line or effect; `audio.controller_volume` applies live. The older `audio.robot_voice` key still loads and is no longer written.
 
+### Audio device recovery and profiling
+
+Interactive playback retries a failed main device every three seconds. A failed submission, a matching device removal event or 1.5 seconds without callback progress triggers recovery. The game closes the affected stream on the game thread. While the main device is unavailable, game ticks advance the mixer so dialogue and cutscene waits can finish. Intentional pauses freeze playback. A lost controller endpoint returns routed speech to the main mixer at its current position. The next eligible cue can reopen the controller after the retry interval.
+
+Open **Developer → Profiler → Audio timings** and use **Refresh** to inspect both devices. Times cover the most recent 512 callbacks per device. Counters accumulate since launch. The developer report in `Developer/Reports` includes the same measurements under `audio`, with durations in nanoseconds. The frame profiler's capture toggle and reset apply to frame timings only.
+
+An over-budget callback took longer than its requested frame count divided by the source sample rate. Device buffering affects whether that causes an audible gap. A busy lock means the live callback skipped a contribution after bounded attempts to acquire its lock, which can briefly mute that contribution. Capture and tick-driven rendering retain deterministic locking. Voice steals count allocations that replaced an active synth voice across the mixers, grouped by synth core.
+
 ### Rumble and DualSense haptics
 
 The game vibrates only when the player takes a hit (the small motor for a stagger, the large one for a knockdown) and while fishing. `CGamePad::Step` sends those motors to every gamepad SDL has open, not only pad 0: DSX and Steam Input show one DualSense as two devices, and only one of them shakes. stderr logs each pad once, with its type, connection and rumble support.
@@ -1853,6 +1867,61 @@ These differ from retail:
 A game model's frame holds its whole authored transform in its matrix with unit scale, so a scale set by gameplay or a script (`_SET_SCALE`, `_EOH_SET_SCALE`, `_OBJS_SET_SCALE`, `_CHR_SET_SCALE`, a monster's `_SET_SCALE`) keeps the retail order: after the frame's rotation, in the parent's axes. Only a frame whose node an animation scales to a value other than one composes rotation before scale, as glTF does, because its rebaked keys are in that order (see [the model format](PORT_MODEL_FORMAT.md#native-runtime)); while such a clip plays its scale keys overwrite the frame's scale, as retail's did. Replacement and third-party glTFs use glTF's order on every node. `CopyFrame` keeps a frame's convention through a retail bridge.
 
 ## Audio
+
+### Independent volume controls
+
+Open **PC Settings → Audio** to change each category in 5% steps. Changes take effect during playback. Existing profiles start each new control at 100% and retain their previous master and controller volumes. The settings live in `config.json` outside the campaign save.
+
+The game thread owns the playback handles in `game/include/audio/manager.hpp` and the routing policy in `game/src/audio/sound.cpp`. Keep a playback handle for deferred commands. Replacing or retiring a port invalidates earlier handles, drops pending effect messages and stops its mirrored outputs. Returning to Home also closes session dialogue streams. The movie player owns its own handle on port 5.
+
+Kazarov applies the category gain before summing recordings, stream channels and synth voices. Each synthesized note carries its route into both the dry signal and reverb send. Existing reverb tails decay naturally. Muting keeps the playhead moving, including the ten-second Home crossfade, script completion and the raw speech level used by facial animation. Controller trim follows master volume. Haptics have their own strength control.
+
+The cold campaign replay logs `campaign-audio` at field control. The soak report compares active ports, voices and queued effect messages for repeated visits to the same location. A leftover Home track or dialogue stream fails the check.
+
+### Voice priority and spatial audio
+
+The synth has two banks of 24 voices. Unpinned samples can use either bank. At capacity, the synth skips paused voices, then prefers to reclaim muted voices, release tails, and quiet notes above their category's share. Equal scores retire the oldest note first. A weaker request can be dropped. Each bank protects up to eight music voices, six effects, two each for menu, ambience and dialogue, and one for movies. Idle shares stay available to other sounds. Recorded streams play outside this budget.
+
+The developer report under `audio.synth` lists the current main output voice count by category. The stolen and dropped counters cover all synth outputs since process start. A stolen voice was interrupted by another sound. A dropped request never started.
+
+Town and dungeon cameras set the listener in `game/include/audio/spatial.hpp`. Point sounds and the closest point on each line use the same linear near-to-far attenuation. Horizontal camera direction controls stereo pan. A vertical view retains the previous yaw. Session exit clears the listener. Nonpositional cues stay centered.
+
+Map emitters from the same bank share a loop with volume-weighted pan. The four strongest groups play, with a 5% preference for an existing loop to reduce switching near a tie. Scene teardown stops these loops even if the last frame's request list has already been cleared.
+
+### Spatial audio
+
+Choose **PC Settings → Audio → Spatial audio**. Off preserves the existing stereo path. Speakers uses the OpenAL Soft stereo speaker mix. Headphones enables binaural HRTF. Changes apply during playback. The profile key `audio.spatial_audio` stores 0, 1 or 2 respectively. Missing or invalid settings default to Off.
+
+OpenAL Soft renders positional mono effects into the main mix through a loopback device. Town and dungeon cameras supply the horizontal listener basis. One-shots sample their direction and surroundings at key-on. Active character and map loops refresh them as they move. The game controls volume falloff, envelopes and pitch. Nonpositional sounds, one-sided authored channels, music, recorded dialogue, menu cues and movies keep their original paths. SDL owns device recovery and output timing. Controller speaker and haptics stay separate.
+
+Both spatial modes include environmental acoustics. Positional effects and ambience use a single OpenAL EFX reverb return with two alternating slots. Interior rooms use the scene sound table's reverb type and depth. Outdoor areas, train cars and each of the seven dungeons have their own settings in `game/src/audio/acoustics.cpp`. Audible returns crossfade over half a second. Returning to Home clears the room history.
+
+Distance gradually softens treble from 160 to 1,200 world units. A wall or closed dungeon gate also muffles the direct sound. Panning follows the camera. Obstruction checks start at the player's head so a camera behind a wall cannot muffle the player's footsteps. Remote camera shots use the camera position. This is a line-of-sight approximation. The game samples nearby collision geometry and the dungeon's door flags every six listener updates, or sooner after a large listener move or a map change. Dense maps retry smaller neighborhoods, so distant barriers can be missed. The developer report's `audio.acoustics` counters track nearby walls, door candidates, traces, blocked paths and capacity limits. The mixer receives numbers only.
+
+The Windows build stages the Win64 DLL and notices from [OpenAL Soft 1.25.2](https://github.com/kcat/openal-soft/releases/tag/1.25.2). The Docker dependency exporter uses the URL and SHA-256 in `game/CMakeLists.txt`. Refresh older offline bundles to include `sources/ct_openal` and reconfigure. Only the DLL beside the executable is loaded. If initialization fails, stereo remains available. Switch Off and reselect a mode to retry. Developer audio reports include requested and active mode, processed frames and rendering faults under `audio.spatial`.
+
+Run `Sound.OpenAL*` and `SceneAudioSpatial.*` for speaker, HRTF, signal, geometry and stress checks. Set `DC2_TEST_SPATIAL_AUDIO=2` when running `test_cold_campaigns.py --home` to require HRTF across campaign changes. Use `DC2_TEST_SPATIAL_AUDIO=1` with `--acoustics` for a speaker replay in every dungeon.
+
+### GeoraMod audio packs (A7)
+
+Use **Home → GeoraMod → Assets** to enable and order audio packs. Open **Validate & Review → Audio previews** to listen to up to 12 seconds of each WAV at menu volume. If the game has a WAV at the same path, **Play original** lets you compare them. Synthesized sequences have no corresponding WAV. Back stops playback. Review checks sample lengths against the sound bank in the draft order and warns about missing sequence targets. Apply and restart when ready.
+
+Use a folder or stored ZIP. For dialogue and sound bank samples, match the original WAV path and preserve enough frames for the bank's loop range. For music and ambience, set `DC2_AUDIO_TRACE=1` and launch with `--log-level info,kazarov=debug`. Find the `SQ_Play` path, replace `.json` with `.wav` and add the appropriate prefix.
+
+| Sequence | Example file in the pack |
+| --- | --- |
+| Music | `audio/music/snd2/bgm/bg_016.sound/sequences/bg_016_000.wav` |
+| Ambience | `audio/ambience/snd2/env/sr_120.sound/sequences/sr_120_002.wav` |
+
+These replacements loop and follow their respective mixing buses. Use mono or stereo PCM16 WAV at 8–96 kHz, up to ten minutes and 64 MiB both on disk and after stereo conversion. Look for `GeoraMod sequence` in the log to verify the selected pack.
+
+The highest valid pack wins. An unreadable recording falls through to lower packs, then the player's enabled soundtrack mapping, then the game sequence. The original sequence runs while the worker decodes the replacement. The Home playlist is independent.
+
+Plugins can use [the cue interface](../game/include/georamod_audio.h) with a separate enabled content pack. [Field Tone](../examples/native-plugins/field_tone.c) uses `audio/field_tone/cues.json` containing `{"schema_version":1,"cues":[{"id":1,"file":"loop.wav","bus":"ambience","loop":true}]}` and a short PCM16 file beside it. Each bank contains up to 32 cues. The host limits concurrent voices to four per plugin and 16 total. Scene exit stops all voices. The public GeoraMod SDK documents the full schema and playback rules in `docs/audio.md`.
+
+Run `tools/pc-build/test_mod_audio.py --build <staged build> --clang <WSL Clang with wasm-ld>` for the native and Wasm folder and ZIP checks. Add `--data <data.zip> --sdk <GeoraMod checkout>` to exercise the Home preview, SDK ZIP builder, dungeon music, ambience, sound bank, fallback and safe mode in disposable profiles. The data archive must be on the build volume for the test hard link. Use `AudioAssetsTest.GeoraMod*` for mixer, priority and validation tests. The external plugin case needs the Python fixture.
+
+### Playback and device clocks
 
 The sound driver runs on Kazarov's shared audio stack. `CSound` in `game/src/audio/sound.cpp`, with `snd_mngr.cpp`, `ezmidi.cpp` and `ezbgm.cpp`, plays through `audio::DefaultMixer()` (`tools/kazarov/include/audio/mixer.hpp`). The port has no IOP, no SIF RPC and no SPU2 path. The mixer's 48-voice synth stands in for the SPU2.
 

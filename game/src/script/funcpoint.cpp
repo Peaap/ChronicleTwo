@@ -1256,7 +1256,7 @@ void DrawFireRaster(float (*lw_matrix)[4], CFuncPointMngr *mngr, CFuncPointCheck
 }
 
 int GetSeSrcVolPan(
-    float (*mat)[4], CFuncPointMngr *mgr, CFuncPointCheck *chk, int *kinds, float *vols, float *pans, int max) {
+    float (*mat)[4], CFuncPointMngr *mgr, CFuncPointCheck *chk, int *kinds, float *vols, float *pans, int max, audio::Direction *directions) {
     struct {
         float        v[3];
         unsigned int w;
@@ -1282,7 +1282,7 @@ int GetSeSrcVolPan(
                 std::memmove(q90.v, p->position, sizeof(float) * 4);
                 q90.w = 0x3F800000;
                 sceVu0ApplyMatrix(q90.v, mat, q90.v);
-                sndGetVolPan(vols, pans, q90.v, 10.0f, 1200.0f);
+                sndGetVolPan(vols, pans, q90.v, 10.0f, 1200.0f, directions ? directions + n : nullptr);
 
                 if (*vols > 0.01f) {
                     vols++;
@@ -1314,12 +1314,12 @@ int GetSeSrcVolPan(
                         mgMulMatrix(m_b0, m_b0, mat);
                         sceVu0ApplyMatrix(q90.v, m_b0, p->sound.start);
                         sceVu0ApplyMatrix(v_a0, m_b0, p->sound.end);
-                        sndGetVolPan(vols, pans, q90.v, v_a0, p->sound.near_dist, p->sound.far_dist);
+                        sndGetVolPan(vols, pans, q90.v, v_a0, p->sound.near_dist, p->sound.far_dist, directions ? directions + n : nullptr);
                     } else {
                         std::memmove(q90.v, p->position, sizeof(float) * 4);
                         q90.w = 0x3F800000;
                         sceVu0ApplyMatrix(q90.v, mat, q90.v);
-                        sndGetVolPan(vols, pans, q90.v, p->sound.near_dist, p->sound.far_dist);
+                        sndGetVolPan(vols, pans, q90.v, p->sound.near_dist, p->sound.far_dist, directions ? directions + n : nullptr);
                     }
 
                     if (*vols > 0.01f) {

@@ -6,7 +6,7 @@ Open **Home → GeoraMod**. The loader uses the running title scene, the game's 
 | --- | --- |
 | Mods | Enabled folders and ZIPs first, disabled packages, then the current profile defaults |
 | Plugins | Native and Wasm reports, permission failures and settings from approved modules |
-| Textures | Packages with PNG files and the renderer's uploaded texture report |
+| Assets | Texture and [audio packs](../PC.md#georamod-audio-packs-a7), WAV previews through Validate & Review, and the uploaded texture report |
 | Mod Settings | Configurable packages and active plugins |
 | Mod Browser | Searchable local catalog sorted by name. No online listing or downloader |
 
@@ -26,7 +26,7 @@ Search by name, author, ID, description or tag. **All** cycles through enabled, 
 | Back | Cancel edits, clear filtering or return to Home |
 | L3 / R3 | Type a search with the keyboard or cycle filters |
 | Start | Validate and review |
-| Select | Import legacy data when available, view uploads in Textures, or request disabling external packages |
+| Select | Import legacy data when available, view uploads in Assets, or request disabling external packages |
 
 The Windows pointer controls all three panels. Hover to highlight a control, scroll over the settings panel to reveal more fields, or drag the list scrollbar. Drag a numbered row by its grip. Click switches to toggle, click a slider to set a value, or click either side of a setting to step it. Use **Save config** to persist edits. The browser never authorizes code. Approve DLLs and Wasm modules separately in the profile.
 

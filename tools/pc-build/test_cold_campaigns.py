@@ -72,13 +72,21 @@ def launch(root, data, name, jump, slots=None, selected=None, shutdown=None, hom
         (saves / "close.fixture").touch()
     if shutdown == "close-return":
         (saves / "close-return.fixture").touch()
+    spatial = int(os.getenv("DC2_TEST_SPATIAL_AUDIO", "0"))
+    require(spatial in (0, 1, 2), "Use 0, 1 or 2 for DC2_TEST_SPATIAL_AUDIO")
     (profile / "config.json").write_text(json.dumps({
+        "audio": {"spatial_audio": spatial},
         "input": {"bindings": {"triangle": ["Mouse4"]}} if name == "mouse" else {},
         "game": {"autosave": False, "skip_intro": True},
         "video": {"interpolation": False, "vsync": False},
     }))
     schedule = profile / "idle.input"
     schedule.write_text("0\n")
+    if name.startswith("acoustic-"):
+        # Cold fixture creation uses the presentation clock. Keep moving
+        # through the initial fade and strike once field control is active.
+        schedule.write_text("0\n" + "".join(f"{t} 128 0 128 128\n{t+8} cross 128 0 128 128\n"
+                                             for t in range(12, 540, 16)))
     if shutdown == "quit":
         # Enter the title menu, move to its last row, open Quit and confirm Yes.
         schedule.write_text("300 start\n306\n700 start\n706\n" +
@@ -126,6 +134,17 @@ def launch(root, data, name, jump, slots=None, selected=None, shutdown=None, hom
                        check=True, timeout=max(180, count*35))
         duration = round(1000 * (time.perf_counter() - start))
     log = path.read_text(errors="replace")
+    if spatial and not shutdown:
+        modes = re.findall(r"campaign-spatial requested=(\d+) active=(\d+) frames=\d+ faults=(\d+)", log)
+        require(modes and all(tuple(map(int, m)) == (spatial, spatial, 0) for m in modes),
+                f"{name} spatial renderer unavailable or failed: {modes}")
+        rooms = [record(line, "campaign-acoustics ") for line in log.splitlines()
+                 if line.startswith("campaign-acoustics ")]
+        require(len(rooms) == len(modes) and all(r["updates"] > 0 and r["blocked"] <= r["traces"]
+                                               for r in rooms), f"{name} missing acoustic updates: {rooms}")
+        if name.startswith("acoustic-"):
+            probe = record(log, "campaign-spatial ")
+            require(probe["frames"] > 0 and rooms[0]["traces"] > 0, f"{name} silent replay: {probe}, {rooms}")
     if shutdown:
         trigger = {"quit": "title quit confirmed", "close": "close during gameplay",
                    "close-return": "close during return",
@@ -194,11 +213,31 @@ def launch(root, data, name, jump, slots=None, selected=None, shutdown=None, hom
     return play, files
 
 
+def verify_audio(log, visits):
+    audio = [record(line, "campaign-audio ") for line in log.splitlines() if line.startswith("campaign-audio ")]
+    require(len(audio) == len(visits) and not any(a["home"] or a["dialogue"] for a in audio),
+            "Missing audio probes or stale Home or dialogue streams")
+    # Music can be at a different note. Compare the same destination after warm-up
+    # and allow variation in polyphony, but not accumulating streams or messages.
+    for offset in (2, 3):
+        rows = audio[offset::2]
+        for key in ("ports", "voices", "queued"):
+            values = [a[key] for a in rows]
+            if key == "voices":
+                require(not all(a < b for a, b in zip(values, values[1:])), "Steady growth in audio voices")
+            else:
+                require(len(set(values)) == 1, f"Audio {key} changed after warm-up")
+            print(visits[offset]["loop"], "audio", key, min(values), max(values))
+    print("PASS campaign audio", len(audio), "visits", flush=True)
+    return audio
+
+
 def summarize_soak(profile, log, visits, resources):
     def records(prefix):
         return [record(line, prefix) for line in log.splitlines() if line.startswith(prefix)]
 
     states, memory = records("campaign-state "), records("campaign-memory ")
+    audio = verify_audio(log, visits)
     playing, retired = records("campaign-events "), records("campaign-retired ")
     returns = [int(t) for t in re.findall(r"home: confirmed frame=\d+ ms=(\d+)", log)]
     menus = [int(t) for t in re.findall(r"home: page=main frame=\d+ ms=(\d+)", log)][2:]
@@ -216,7 +255,7 @@ def summarize_soak(profile, log, visits, resources):
             require(retired[i] == dict(actors=0, errors=0, enters=dungeon, exits=dungeon), "Unbalanced retirement")
     elapsed = [end-start for start, end in zip(returns, menus)]
     report = dict(warmup=2, measured=n-2, return_ms=elapsed, visits=visits, states=states, memory=memory,
-                  arenas=resources, events=playing, retired=retired)
+                  arenas=resources, audio=audio, events=playing, retired=retired)
     (profile/"soak.json").write_text(json.dumps(report, indent=2))
     print("Return to Home ms", statistics.median(elapsed[1:]), max(elapsed[1:]))
     for offset in (2, 3):
@@ -244,6 +283,7 @@ def summarize_soak(profile, log, visits, resources):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--home", action="store_true")
+    parser.add_argument("--acoustics", action="store_true", help="Also probe every dungeon with spatial audio")
     parser.add_argument("--soak", action="store_true", help="Warm up both saves and alternate campaigns in one process")
     parser.add_argument("--loads", type=int, default=75,
                         help="Measured visits, minimum 25. Use at least 60 for the late growth checks.")
@@ -275,6 +315,14 @@ def main():
                 require(play[key] == expected[filename][key], f"{label} {key} differs from fixture")
             expected[filename] = play
         print("PASS cold A and B")
+        if args.acoustics:
+            require(os.getenv("DC2_TEST_SPATIAL_AUDIO") in {"1", "2"}, "Choose spatial mode 1 or 2")
+            # Use ordinary floors that reach field control without a story trigger.
+            for stage, floor in enumerate((2, 4, 4, 4, 3, 4, 4)):
+                play, _ = launch(root, data, f"acoustic-{stage}", f"dungeon:{stage}:{floor}")
+                require((play["loop"], play["map"], play["floor"]) == (2, stage, floor),
+                        f"Wrong acoustic destination {stage}")
+            print("PASS all seven dungeon environments")
         if args.soak:
             require(args.loads >= 25, "Use at least 25 measured visits")
             launch(root, data, "soak", "title", slots, home=expected, count=args.loads + 2)

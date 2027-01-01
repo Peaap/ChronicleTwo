@@ -1,6 +1,7 @@
 #pragma once
 
 #include "common.h"
+#include "audio/spatializer.hpp"
 
 #include <libvu0.h>
 
@@ -467,7 +468,7 @@ void CancelFireGrab();
  * @address 0x2A29B0
  * @size 0x2A0
  */
-int GetSeSrcVolPan(float (*mat)[4], CFuncPointMngr *mgr, CFuncPointCheck *chk, int *kinds, float *vols, float *pans, int max);
+int GetSeSrcVolPan(float (*mat)[4], CFuncPointMngr *mgr, CFuncPointCheck *chk, int *kinds, float *vols, float *pans, int max, audio::Direction *directions = nullptr);
 
 /**
  *

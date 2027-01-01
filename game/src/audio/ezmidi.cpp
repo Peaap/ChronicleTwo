@@ -1,5 +1,6 @@
 #include "common.h"
 
+#include "audio/manager.hpp"
 #include "audio/mixer.hpp"
 #include "audio/trace.hpp"
 #include "ezmidi.hpp"
@@ -29,10 +30,10 @@ int ezMidi(int command, int argument) {
 
     switch (static_cast<EzMidiCommand>(command & ~0x0F)) {
         case EzMidiCommand::Play:
-            mixer.Play(port);
+            game_audio::Play(game_audio::Current(port));
             return 0;
         case EzMidiCommand::Stop:
-            mixer.Stop(port);
+            game_audio::Stop(game_audio::Current(port));
             return 0;
         case EzMidiCommand::Rewind:
             mixer.Rewind(port, argument);
@@ -41,7 +42,7 @@ int ezMidi(int command, int argument) {
             mixer.SetAttribute(port, argument);
             return 0;
         case EzMidiCommand::SetVolume:
-            mixer.SetVolume(port, argument);
+            game_audio::Volume(game_audio::Current(port), argument);
             return 0;
         case EzMidiCommand::SetStereo:
             mixer.SetStereo(argument != 0);

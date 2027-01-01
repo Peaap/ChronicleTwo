@@ -6,7 +6,6 @@
 #include <atomic>
 #include <cmath>
 #include <cstdint>
-#include <vector>
 
 #include "audio/mixer.hpp"
 #include "audio/synth.hpp"
@@ -52,7 +51,6 @@ float              g_quake_value = 0.0f;
 float              g_quake_target = 0.0f;
 float              g_quake_timer = 0.0f;
 std::uint32_t      g_noise = 0x12345678u;
-std::vector<float> g_effects;
 
 // A two-pole low-pass (RBJ biquad), run twice per side for a steeper slope.
 struct Biquad {
@@ -158,18 +156,21 @@ audio::Mixer &HapticsMixer() {
     return mixer;
 }
 
-void HapticsRender(float *out, int frames) {
-    const float gain = ConfigGet().haptics_strength;
+void HapticsResetOutput() {
+    g_large_phase = g_small_phase = g_large_level = g_small_level = 0.0f;
+    g_quake_level = g_quake_timer = g_quake_value = g_quake_target = 0.0f;
+    for (auto &pair : g_filters) {
+        for (auto &filter : pair) filter = Biquad::LowPass(kEffectCutoffHz);
+    }
+    g_dc[0] = g_dc[1] = 0.0f;
+}
+
+void HapticsRender(float *out, int frames, float gain, bool effects) {
     const float large = g_large.load(std::memory_order_relaxed);
     const float small = g_small.load(std::memory_order_relaxed);
-    const float quake = g_quake.load(std::memory_order_relaxed);
-    const bool  effects = ConfigGet().dualsense_haptics == ConfigHaptics::Full;
-
-    if (g_effects.size() < static_cast<std::size_t>(frames) * 2) {
-        g_effects.resize(static_cast<std::size_t>(frames) * 2);
-    }
-    // Rendered even when off, so effects keyed on earlier do not resume later.
-    HapticsMixer().Render(g_effects.data(), frames);
+    const float quake = effects ? g_quake.load(std::memory_order_relaxed) : 0.0f;
+    // Use the endpoint's preallocated buffer in place. Drain even when muted.
+    HapticsMixer().Render(out, frames);
 
     for (int i = 0; i < frames; i++) {
         g_large_level += (large - g_large_level) * kSmoothing;
@@ -195,7 +196,7 @@ void HapticsRender(float *out, int frames) {
         for (int c = 0; c < 2; c++) {
             float effect = 0.0f;
             if (effects) {
-                float x = g_effects[i * 2 + c];
+                float x = out[i * 2 + c];
                 // Drops the offset a voice can leave, which the actuators would only hold.
                 g_dc[c] += (x - g_dc[c]) * 0.001f;
                 x -= g_dc[c];

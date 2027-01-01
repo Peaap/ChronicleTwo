@@ -436,6 +436,18 @@ bool Apply(Config &config, std::string_view name, const Json &value) {
     if (name == "audio.master_volume") {
         return ReadNumber(value, s.master_volume, kUnit);
     }
+    if (name == "audio.music_volume") return ReadNumber(value, config.music_volume, kUnit);
+    if (name == "audio.spatial_audio") {
+        int mode = 0;
+        if (!ReadInt(value, mode) || mode < 0 || mode > 2) return false;
+        config.spatial_audio = mode;
+        return true;
+    }
+    if (name == "audio.dialogue_volume") return ReadNumber(value, config.dialogue_volume, kUnit);
+    if (name == "audio.effects_volume") return ReadNumber(value, config.effects_volume, kUnit);
+    if (name == "audio.ambience_volume") return ReadNumber(value, config.ambience_volume, kUnit);
+    if (name == "audio.menu_volume") return ReadNumber(value, config.menu_volume, kUnit);
+    if (name == "audio.movie_volume") return ReadNumber(value, config.movie_volume, kUnit);
     if (name == "audio.sound") {
         return ReadChoice(value, "stereo", "surround", s.surround);
     }
@@ -716,6 +728,13 @@ std::string ConfigSerialize(const Config &config) {
     root["video"]["show_fps"] = s.show_fps;
     root["video"]["fps_detail"] = kFpsDetailNames[static_cast<std::size_t>(s.fps_detail)];
     root["audio"]["master_volume"] = Shortest(s.master_volume);
+    root["audio"]["music_volume"] = Shortest(config.music_volume);
+    root["audio"]["spatial_audio"] = config.spatial_audio;
+    root["audio"]["dialogue_volume"] = Shortest(config.dialogue_volume);
+    root["audio"]["effects_volume"] = Shortest(config.effects_volume);
+    root["audio"]["ambience_volume"] = Shortest(config.ambience_volume);
+    root["audio"]["menu_volume"] = Shortest(config.menu_volume);
+    root["audio"]["movie_volume"] = Shortest(config.movie_volume);
     root["audio"]["sound"] = s.surround ? "surround" : "stereo";
     root["audio"]["soundtrack"] = s.soundtrack ? "custom" : "ps2";
     root["audio"]["dualsense_speaker"] = config.dualsense_speaker;

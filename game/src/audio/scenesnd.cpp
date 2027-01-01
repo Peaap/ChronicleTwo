@@ -4,6 +4,8 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <array>
+#include <type_traits>
 #include <cstdint>
 #include <cstdio>
 #include <limits>
@@ -15,6 +17,8 @@
 #include "arena_root.hpp"
 #include "assets/data_registry.hpp"
 #include "audio_assets.hpp"
+#include "audio/spatial.hpp"
+#include "audio/acoustics.hpp"
 #include "dataread.hpp"
 #include "log/game_output.hpp"
 #include "log/log.hpp"
@@ -542,6 +546,7 @@ int LoadSoundBanks(CScene *scene, int snd_file_id, std::span<u8> buff) {
     }
 
     sndSetReverb(1, static_cast<int>(entry->reverb_type), static_cast<int>(entry->reverb_depth));
+    game_audio::RoomHint(entry->reverb_type, entry->reverb_depth);
     dc2::log::PrintGame("Reverb %d %d\n", entry->reverb_type, entry->reverb_depth);
     scene->snd_file_id = snd_file_id;
     scene->PlayEnvBgm();
@@ -735,11 +740,11 @@ void CScene::PrePlaySeSrc() {
     se_src_play[3].num = 0;
 }
 
-void CScene::PlaySeSrc(int no, float vol, float pan) {
+void CScene::PlaySeSrc(int no, float vol, float pan, audio::Direction direction) {
     SE_SRC_PLAY_INFO *slot = {};
     int               i = {};
 
-    if (!(vol <= 0.0)) {
+    if (no >= 0 && vol > 0 && std::isfinite(vol) && std::isfinite(pan)) {
         slot = nullptr;
 
         for (i = 0; i < 4; i++) {
@@ -764,6 +769,7 @@ void CScene::PlaySeSrc(int no, float vol, float pan) {
             if (slot->num < 16) {
                 slot->vol[slot->num] = vol;
                 slot->pan[slot->num] = pan;
+                slot->direction[slot->num] = direction;
                 slot->num++;
             }
         }
@@ -861,60 +867,30 @@ void CScene::StepSnd(float elapsed_steps) {
 
     SetEnvBGMVol(env_bgm_volf);
 
-    for (int i = 0; i < 4; i++) {
+    // Release stale sources before admitting replacements. With four active
+    // loops a new source otherwise waits a frame for its predecessor's slot.
+    for (int i = 0; i < 4; ++i) {
         se_src_play_flag[i] = 0;
-    }
-
-    for (int i = 0; i < 4; i++) {
-        int se_no = se_src_play[i].se_no;
-
-        if (se_no >= 0) {
-            int playing = check_se_play(se_no);
-
-            if (playing >= 0) {
-                u32 snd_id = GetSeSrcID(se_no);
-
-                if (playing == 0) {
-                    sndSePlayV(snd_id, 0, 0, se_no);
-                }
-
-                int   n = {};
-                float volume = 0.0f;
-
-                for (n = 0; n < se_src_play[i].num; n++) {
-                    volume += se_src_play[i].vol[n];
-                }
-
-                float pan = 0.0f;
-
-                for (n = 0; n < se_src_play[i].num; n++) {
-                    pan += se_src_play[i].pan[n] * se_src_play[i].vol[n] / volume;
-                }
-
-                if (!(volume <= 1.0f)) {
-                    volume = 1.0f;
-                }
-
-                sndSetSeVolf(snd_id, 0, volume, se_no);
-
-                if (!(pan <= 1.0f)) {
-                    pan = 1.0f;
-                }
-
-                if (pan < -1.0f) {
-                    pan = -1.0f;
-                }
-
-                sndSetSePanf(snd_id, 0, pan, se_no);
-            }
+        const int id = se_src_play_no[i];
+        if (id >= 0 && std::ranges::none_of(se_src_play, [id](const auto &s) { return s.se_no == id; })) {
+            sndSeStop(GetSeSrcID(id), 0, id);
+            se_src_play_no[i] = -1;
         }
     }
-
-    for (int i = 0; i < 4; i++) {
-        if (se_src_play_flag[i] == 0 && se_src_play_no[i] >= 0) {
-            u32 snd_id = GetSeSrcID(se_src_play_no[i]);
-            sndSeStop(snd_id, 0, se_src_play_no[i]);
-            se_src_play_no[i] = -1;
+    for (const auto &request : se_src_play) {
+        const int id = request.se_no;
+        if (id < 0) continue;
+        const auto bank = GetSeSrcID(id);
+        if (bank == -1) continue;
+        game_audio::MapSource source;
+        for (int n = 0; n < request.num; ++n) source.Add(request.vol[n], request.pan[n], request.direction[n]);
+        const auto mix = source.Mix();
+        const int playing = check_se_play(id);
+        if (playing == 0) {
+            sndSePlayVPf(bank, 0, mix.volume, mix.pan, id, mix.direction);
+        } else if (playing > 0) {
+            sndSetSeVolf(bank, 0, mix.volume, id);
+            sndSetSePanf(bank, 0, mix.pan, id, mix.direction);
         }
     }
 
@@ -922,22 +898,13 @@ void CScene::StepSnd(float elapsed_steps) {
 }
 
 void CScene::StopSeSrc() {
-    for (int i = 0; i < 4; i++) {
-        int id = se_src_play[i].se_no;
-
-        if (id >= 0) {
-            int playing = check_se_play(id);
-
-            if (playing >= 0) {
-                u32 snd_id = GetSeSrcID(id);
-
-                if (playing != 0) {
-                    sndSeStop(snd_id, 0, id);
-                }
-            }
-        }
+    // The frame request list can already be empty when a scene is unloaded.
+    for (int i = 0; i < 4; ++i) {
+        const int id = se_src_play_no[i];
+        if (id >= 0) sndSeStop(GetSeSrcID(id), 0, id);
+        se_src_play_no[i] = -1;
+        se_src_play_flag[i] = 0;
     }
-
     PrePlaySeSrc();
 }
 
@@ -946,29 +913,48 @@ void CScene::PlayMapSeSrc() {
     int   keys[0x40];
     float volumes[0x40];
     float pans[0x40];
+    audio::Direction directions[0x40]{};
     int   active_map_count = GetActiveMap(active_maps, 4);
+    std::array<game_audio::MapSource, std::extent_v<decltype(se_src_no)>> sources{};
+    for (size_t i = 0; i < sources.size(); ++i) {
+        auto &source = sources[i];
+        source.id = se_src_no[i];
+        source.playing = std::ranges::find(se_src_play_no, source.id) != std::end(se_src_play_no);
+    }
 
     for (int i = 0; i < active_map_count; i++) {
         CMap *map = active_maps[i];
 
         if (map != nullptr) {
-            int count = map->GetSeSrcVolPan(keys, volumes, pans, 0x40);
+            int count = map->GetSeSrcVolPan(keys, volumes, pans, 0x40, directions);
 
             for (int j = 0; j < count; j++) {
-                PlaySeSrc(keys[j], volumes[j], pans[j]);
+                const auto it = std::ranges::find(sources, keys[j], &game_audio::MapSource::id);
+                if (it != sources.end() && it->id >= 0) it->Add(volumes[j], pans[j], directions[j]);
             }
         }
+    }
+    std::ranges::partial_sort(sources, sources.begin() + std::size(se_src_play), game_audio::MapSource::Stronger);
+    for (size_t i = 0; i < std::size(se_src_play); ++i) {
+        const auto mix = sources[i].Mix();
+        PlaySeSrc(sources[i].id, mix.volume, mix.pan, mix.direction);
     }
 }
 
 void CScene::SePlayOpenDoor(int door_type, float *pos) {
     door_type = door_type * 2 + 0x3C;
-    sndSePlay(se_base_id, door_type, 0);
+    float volume = 1.f, pan = 0.f;
+    audio::Direction direction{};
+    if (pos) sndGetVolPan(&volume, &pan, pos, 160.f, 1200.f, &direction);
+    sndSePlayVPf(se_base_id, door_type, volume, pan, 0, direction);
 }
 
 void CScene::SePlayCloseDoor(int door_type, float *pos) {
     door_type = door_type * 2 + 0x3D;
-    sndSePlay(se_base_id, door_type, 0);
+    float volume = 1.f, pan = 0.f;
+    audio::Direction direction{};
+    if (pos) sndGetVolPan(&volume, &pan, pos, 160.f, 1200.f, &direction);
+    sndSePlayVPf(se_base_id, door_type, volume, pan, 0, direction);
 }
 
 void CScene::SePlayFoot(int ground, int foot, float *position) {
@@ -976,8 +962,9 @@ void CScene::SePlayFoot(int ground, int foot, float *position) {
     float pan = {};
     float far_distance = 1200.0f;
     float near_distance = 160.0f;
-    sndGetVolPan(&volume, &pan, position, near_distance, far_distance);
-    sndSePlayVPf(se_base_id, foot + ground * 2, volume, pan, 0);
+    audio::Direction direction{};
+    sndGetVolPan(&volume, &pan, position, near_distance, far_distance, &direction);
+    sndSePlayVPf(se_base_id, foot + ground * 2, volume, pan, 0, direction);
 }
 
 namespace {

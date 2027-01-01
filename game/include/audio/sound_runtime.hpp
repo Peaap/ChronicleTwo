@@ -27,6 +27,7 @@ int SoundBindBank(int port, const std::shared_ptr<audio::Bank> &bank, bool add =
 int SoundLoadSequenceJson(int port, std::string_view document, const char *name = nullptr);
 // Config volume is a final gain, independent of retail fades and core volumes.
 void SoundApplySettings();
+void SoundResetControllerOutputs();
 
 // ezBgm's open commands carry the name's address in int; these take it as a pointer.
 int EzBgmOpen(int channel, const char *name);

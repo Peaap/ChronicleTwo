@@ -229,7 +229,7 @@ public:
      * @address 0x2F46D0
      * @size 0x2E0
      */
-    int GetSeSrcVolPan(int *ids, float *vol, float *pan, int max) override;
+    int GetSeSrcVolPan(int *ids, float *vol, float *pan, int max, audio::Direction *directions = nullptr) override;
 
     /**
      *

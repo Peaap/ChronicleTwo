@@ -471,6 +471,19 @@ ct_link_game(darkchronicle)
     endif()
 
 include(GNUInstallDirs)
+# Docker reads the same URL and hash to prepare offline Windows and WSL builds.
+include(FetchContent)
+FetchContent_Declare(ct_openal
+    URL https://openal-soft.org/openal-binaries/openal-soft-1.25.2-bin.zip
+    URL_HASH SHA256=67a0c4b800bd860c93c04f38caf8cbe4875f9c84700ac430efc451f70e265434
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+FetchContent_MakeAvailable(ct_openal)
+set_source_files_properties(src/audio/openal.cpp PROPERTIES INCLUDE_DIRECTORIES "${ct_openal_SOURCE_DIR}/include")
+configure_file("${ct_openal_SOURCE_DIR}/bin/Win64/soft_oal.dll" "${CMAKE_BINARY_DIR}/soft_oal.dll" COPYONLY)
+configure_file("${ct_openal_SOURCE_DIR}/COPYING" "${CMAKE_BINARY_DIR}/OpenAL-Soft-LICENSE.txt" COPYONLY)
+configure_file("${ct_openal_SOURCE_DIR}/LICENSE-pffft" "${CMAKE_BINARY_DIR}/PFFFT-LICENSE.txt" COPYONLY)
+install(FILES "${CMAKE_BINARY_DIR}/soft_oal.dll" "${CMAKE_BINARY_DIR}/OpenAL-Soft-LICENSE.txt"
+    "${CMAKE_BINARY_DIR}/PFFFT-LICENSE.txt" DESTINATION ${CMAKE_INSTALL_BINDIR})
 if(TARGET yogacore)
     install(FILES "${yoga_SOURCE_DIR}/LICENSE" DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/chronicletwo RENAME Yoga-LICENSE)
 endif()

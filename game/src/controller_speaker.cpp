@@ -9,12 +9,14 @@
 #include <string>
 #include <vector>
 
+#include "audio/manager.hpp"
 #include "audio/mixer.hpp"
+#include "audio/sound_runtime.hpp"
 #include "audio/stream.hpp"
 #include "dualsense_haptics.hpp"
 #include "log/log.hpp"
+#include "platform/audio_device.hpp"
 #include "platform/config.hpp"
-#include "platform/settings.hpp"
 
 namespace {
 
@@ -27,14 +29,23 @@ constexpr const char *kDeviceNames[] = {"dualsense", "wireless controller"};
 
 std::mutex                          g_mutex;
 std::vector<audio::StreamChannel *> g_channels;
-SDL_AudioStream                    *g_stream = nullptr;
-bool                                g_session_active = false;
-bool                                g_tried = false;
-Uint64                              g_last_try = 0;
-std::vector<float>                  g_chunk;
-std::vector<float>                  g_mix;
-std::vector<float>                  g_effects;
-std::vector<float>                  g_haptics;
+audio::PlaybackDevice               g_device;
+SpeakerFinder                       g_finder = nullptr;
+bool                                g_paused = false;
+
+struct SpeakerMix {
+    float gain{}, dialogue{}, strength{};
+    bool  effects{};
+};
+
+SpeakerMix         g_settings;
+bool               g_session_active = false;
+bool               g_tried = false;
+Uint64             g_last_try = 0;
+std::vector<float> g_chunk;
+std::vector<float> g_mix;
+std::vector<float> g_effects;
+std::vector<float> g_haptics;
 // 4 when the device has the DualSense's actuator channels behind its speaker pair, else 2.
 int g_channels_out = 2;
 
@@ -47,22 +58,31 @@ std::string Lower(const char *text) {
 }
 
 void SDLCALL Feed(void * /*unused*/, SDL_AudioStream *stream, int additional_amount, int /*unused*/) {
-    const int        stride = g_channels_out;
-    int              frames = additional_amount / static_cast<int>(sizeof(float) * stride);
-    std::scoped_lock lock(g_mutex);
-    const float      gain = SettingsGet().master_volume * ConfigGet().controller_volume;
+    const int stride = g_channels_out;
+    int       frames = additional_amount / static_cast<int>(sizeof(float) * stride);
+    if (frames <= 0 || g_device.Failed()) {
+        return;
+    }
+    audio::CallbackTimer timer(g_device.metrics, frames, audio::kSpuRate);
     while (frames > 0) {
         const int count = std::min(frames, kChunkFrames);
         std::fill_n(g_mix.begin(), count * 2, 0.0f);
-        for (audio::StreamChannel *channel : g_channels) {
-            channel->Render(g_mix.data(), count, audio::kSpuRate, gain);
+        SpeakerMix mix;
+        {
+            auto lock = audio::RenderLock(g_mutex);
+            if (lock) {
+                mix = g_settings;
+                for (audio::StreamChannel *channel : g_channels) {
+                    channel->Render(g_mix.data(), count, audio::kSpuRate, mix.gain * mix.dialogue);
+                }
+            }
         }
         ControllerSpeakerMixer().Render(g_effects.data(), count);
         for (int i = 0; i < count * 2; i++) {
-            g_mix[i] += g_effects[i] * gain;
+            g_mix[i] += g_effects[i] * mix.gain;
         }
         if (stride == 4) {
-            HapticsRender(g_haptics.data(), count);
+            HapticsRender(g_haptics.data(), count, mix.strength, mix.effects);
         }
         // The pad has one small speaker; both sides carry the mono sum.
         for (int i = 0; i < count; i++) {
@@ -73,7 +93,9 @@ void SDLCALL Feed(void * /*unused*/, SDL_AudioStream *stream, int additional_amo
                 g_chunk[i * 4 + 3] = g_haptics[i * 2 + 1];
             }
         }
-        SDL_PutAudioStreamData(stream, g_chunk.data(), count * static_cast<int>(sizeof(float) * stride));
+        if (!g_device.Put(stream, g_chunk.data(), count * static_cast<int>(sizeof(float) * stride))) {
+            return;
+        }
         frames -= count;
     }
 }
@@ -110,25 +132,29 @@ SDL_AudioDeviceID FindDevice(int &channels) {
 bool EnsureOpen() {
     // MIDI resets also run during static construction and teardown. They
     // must never start an SDL callback outside the host audio lifetime.
-    if (!g_session_active) return false;
-    if (g_stream != nullptr) {
-        return true;
+    if (!g_session_active || g_paused) {
+        return false;
     }
-    const Uint64 now = SDL_GetTicks();
+    if (g_device.Stream()) {
+        return !g_device.Failed();
+    }
+    const Uint64 now = g_device.driver->ticks();
     if (g_tried && now - g_last_try < kRetryMs) {
         return false;
     }
+    const bool first = !g_tried;
+    g_tried = true;
     g_last_try = now;
     if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) {
+        ++g_device.metrics.open_failures;
         return false;
     }
     int                     channels = 0;
-    const SDL_AudioDeviceID device = FindDevice(channels);
+    const SDL_AudioDeviceID device = g_finder(channels);
     if (device == 0) {
-        if (!g_tried) {
+        if (first) {
             CT_LOG_INFO(Audio, "controller speaker: no DualSense audio device; sounds stay on the main output");
         }
-        g_tried = true;
         SDL_QuitSubSystem(SDL_INIT_AUDIO);
         return false;
     }
@@ -139,48 +165,84 @@ bool EnsureOpen() {
     g_mix.assign(kChunkFrames * 2, 0.0f);
     g_effects.assign(kChunkFrames * 2, 0.0f);
     const SDL_AudioSpec spec{.format = SDL_AUDIO_F32, .channels = g_channels_out, .freq = audio::kSpuRate};
-    g_stream = SDL_OpenAudioDeviceStream(device, &spec, Feed, nullptr);
-    if (g_stream == nullptr) {
-        CT_LOG_WARN(Audio, "controller speaker: cannot open the device: {}", SDL_GetError());
-        SDL_QuitSubSystem(SDL_INIT_AUDIO);
-        return false;
-    }
-    if (!SDL_ResumeAudioStreamDevice(g_stream)) {
-        SDL_DestroyAudioStream(g_stream);
-        g_stream = nullptr;
+    if (!g_device.Start(device, spec, Feed)) {
+        CT_LOG_WARN(Audio, "controller speaker: cannot start device: {}", SDL_GetError());
         SDL_QuitSubSystem(SDL_INIT_AUDIO);
         return false;
     }
     return true;
 }
 
-} // namespace
-
-void ControllerSpeakerStartSession() {
-    // Construct both callback mixers before the host registers its exit handler.
-    (void)ControllerSpeakerMixer();
-    (void)HapticsMixer();
-    g_session_active = true;
-}
-
-bool ControllerSpeakerOpen() {
-    return EnsureOpen();
-}
-
-void ControllerSpeakerShutdown() {
-    g_session_active = false;
-    g_tried = false;
-    if (!g_stream) return;
-    // Destroy waits for Feed. Holding its mutex here would deadlock.
-    SDL_DestroyAudioStream(g_stream);
-    g_stream = nullptr;
+// Destroy joins Feed. Never hold the routing lock while closing. Only then can
+// the main mixer resume advancing the same StreamChannels at their current positions.
+void ReturnRoutes() {
+    g_device.Close();
+    for (auto *channel : g_channels) {
+        game_audio::AttachDialogue(*channel);
+    }
     g_channels.clear();
     g_channels_out = 2;
+    SoundResetControllerOutputs();
+    HapticsResetOutput();
     SDL_QuitSubSystem(SDL_INIT_AUDIO);
+    g_last_try = g_device.driver->ticks();
+}
+
+} // namespace
+
+void ControllerSpeakerApplySettings(const Config &config) {
+    if (!g_session_active) {
+        return;
+    }
+    const auto       mode = config.dualsense_haptics;
+    std::scoped_lock lock(g_mutex);
+    g_settings = {config.master_volume * config.controller_volume, config.dialogue_volume,
+                  mode == ConfigHaptics::Off ? 0.0f : config.haptics_strength,
+                  mode == ConfigHaptics::Full};
+}
+
+void ControllerSpeakerStartSession(const audio::PlaybackDriver *driver, SpeakerFinder finder) {
+    if (g_session_active) {
+        return;
+    }
+    g_device.driver = driver ? driver : &audio::sdl_playback;
+    g_finder = finder ? finder : FindDevice;
+    g_session_active = true;
+    ControllerSpeakerApplySettings(ConfigGet());
+}
+
+void ControllerSpeakerPoll(bool paused) {
+    if (!g_session_active) {
+        return;
+    }
+    if (g_paused != paused) {
+        g_paused = paused;
+        if (g_device.Stream() && !g_device.Pause(paused)) {
+            ReturnRoutes();
+        }
+    }
+    if (g_device.Stream() && !paused && !g_device.Healthy()) {
+        CT_LOG_WARN(Audio, "controller speaker: lost playback, returning voices to main mixer");
+        ReturnRoutes();
+    }
+}
+
+audio::OutputStats ControllerSpeakerStats() { return g_device.metrics.Snapshot(); }
+
+void ControllerSpeakerRemoved(std::uint32_t id) { g_device.Removed(id); }
+
+bool ControllerSpeakerOpen() { return EnsureOpen(); }
+
+void ControllerSpeakerShutdown() {
+    if (g_device.Stream()) {
+        ReturnRoutes();
+    }
+    g_session_active = g_tried = g_paused = false;
+    g_device.driver = &audio::sdl_playback;
 }
 
 bool ControllerHapticsChannels() {
-    return g_stream != nullptr && g_channels_out == 4;
+    return g_device.Stream() && g_channels_out == 4;
 }
 
 audio::Mixer &ControllerSpeakerMixer() {
@@ -191,7 +253,7 @@ audio::Mixer &ControllerSpeakerMixer() {
 }
 
 bool ControllerSpeakerRoute(audio::StreamChannel *channel) {
-    if (!EnsureOpen()) {
+    if (!channel || !EnsureOpen()) {
         return false;
     }
     audio::DefaultMixer().RemoveStreamChannel(channel);
@@ -209,5 +271,5 @@ void ControllerSpeakerRelease(audio::StreamChannel *channel) {
             return;
         }
     }
-    audio::DefaultMixer().AddStreamChannel(channel);
+    game_audio::AttachDialogue(*channel);
 }

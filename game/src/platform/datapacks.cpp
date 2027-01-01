@@ -1,6 +1,7 @@
 #include "platform/georamod_rules.hpp"
 #include "party_module.hpp"
 #include "platform/datapacks.hpp"
+#include "audio/mod_cues.hpp"
 #include "platform/pack_manager.hpp"
 #include "platform/asset_catalog.hpp"
 #include "platform/gameplay_definitions.hpp"
@@ -762,6 +763,7 @@ void Clear() {
     ClearMemos();
     packs.clear();
     overrides.clear();
+    game_audio::MountMusic({});
     base.reset();
     retail_root.clear();
     vfs::SetBase(nullptr);
@@ -928,7 +930,9 @@ std::vector<manager::Listing> manager::Browse(const Draft &draft, const std::ato
                 row.files = pack->mount->Count();
                 for (size_t i=0; i<row.files; ++i) {
                     if (cancel) return {};
-                    row.textures += vfs::FoldKey(pack->mount->Name(i)).ends_with(".png");
+                    const auto key = vfs::FoldKey(pack->mount->Name(i));
+                    row.textures += key.ends_with(".png");
+                    row.recordings += key.ends_with(".wav");
                     row.bytes += vfs::Size(vfs::Ref(pack->mount,i)).value_or(0);
                 }
                 if (!row.files) row.issue = "Empty package";
@@ -950,6 +954,7 @@ manager::Review manager::Validate(const Draft &draft, std::shared_ptr<const vfs:
     };
     if (!draft.priority.empty() && std::filesystem::exists(draft.directory)) remember(draft.directory);
     const auto prepared = Prepare(draft.directory, draft.priority, &review);
+    game_audio::AudioReview audio_review;
     std::unordered_map<std::string, std::string> owners;
     std::unordered_set<std::string> locations;
     // Build provenance without touching the active override index or any decode cache.
@@ -980,7 +985,11 @@ manager::Review manager::Validate(const Draft &draft, std::shared_ptr<const vfs:
             const auto label = name + " / " + path;
             const auto original = vfs::Find(originals, path);
             review.assets.push_back({name, path, file, original, std::format("{} bytes", vfs::Size(file).value_or(0))});
-            if (key.ends_with(".png")) {
+            std::string audio_error;
+            review.recordings += key.ends_with(".wav");
+            if (audio_review.Inspect(key, file, review.assets.back().summary, audio_error)) {
+                if (!audio_error.empty()) review.errors.push_back(label + " - " + audio_error);
+            } else if (key.ends_with(".png")) {
                 CheckTexture(review, file, original, label);
             } else if (vfs::Size(file).value_or(0) > kMaxFileBytes) {
                 review.warnings.push_back(label + " - streaming asset exceeds scan limit");
@@ -1004,6 +1013,7 @@ manager::Review manager::Validate(const Draft &draft, std::shared_ptr<const vfs:
                 review.conflicts.push_back({path, owner->second, name});
         }
     }
+    audio_review.Finish(review, originals, cancel);
     CompareItems(review, originals, cancel);
     review.complete = !cancel;
     return review;
@@ -1038,6 +1048,7 @@ void Load(std::shared_ptr<const vfs::Mount> base_mount, const std::filesystem::p
         dc2::mods::modules = std::move(prepared.accepted);
         packs = std::move(prepared.configured);
         overrides = std::move(merged);
+        game_audio::MountMusic(overrides);
     } catch (const std::exception &exception) {
         Diagnostic(directory / "mods.json", std::string(exception.what()) + "; packs disabled");
     }

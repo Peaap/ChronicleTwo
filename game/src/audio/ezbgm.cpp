@@ -9,6 +9,7 @@
 #include <string>
 
 #include "assets/data_registry.hpp"
+#include "audio/manager.hpp"
 #include "audio/mixer.hpp"
 #include "audio/sound_runtime.hpp"
 #include "audio/stream.hpp"
@@ -17,7 +18,6 @@
 #include "controller_speaker.hpp"
 #include "ezbgm.hpp"
 #include "log/log.hpp"
-#include "platform/audio.hpp"
 #include "platform/clock.hpp"
 #include "platform/config.hpp"
 #include "platform/paths.hpp"
@@ -59,7 +59,7 @@ void AttachChannels() {
     static std::once_flag attached;
     std::call_once(attached, [] {
         for (StreamSlot &slot : Slots()) {
-            audio::DefaultMixer().AddStreamChannel(&slot.stream);
+            game_audio::AttachDialogue(slot.stream);
         }
     });
 }
@@ -71,6 +71,7 @@ StreamSlot &Slot(int channel) {
 
 void CloseSlot(StreamSlot &slot) {
     slot.stream.Close();
+    ControllerSpeakerRelease(&slot.stream);
     slot.mode = 0;
     slot.stereo = 0;
 }
@@ -82,7 +83,6 @@ bool IsRobotVoice(const char *name) {
 }
 
 void RouteSlot(StreamSlot &slot, const char *name) {
-    ControllerSpeakerRelease(&slot.stream);
     if (ConfigGet().dualsense_speaker && IsRobotVoice(name)) {
         ControllerSpeakerRoute(&slot.stream);
     }
@@ -120,6 +120,7 @@ int ezBgm(int command, int argument) {
             return 0;
         case kClose:
             stream.Close();
+            ControllerSpeakerRelease(&stream);
             return 0;
         case kQuit:
         case 0x90:
@@ -187,7 +188,7 @@ int EzBgmOpenFromPack(int channel, const char *name, const char *pack_name) {
 }
 
 void EzBgmStep() {
-    if (AudioOutputRunning() || AudioUsesTickClock()) {
+    if (AudioOwnsStreamClock()) {
         return;
     }
 

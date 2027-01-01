@@ -439,6 +439,7 @@ bool PcOnly(std::string_view key) {
 }
 
 std::vector<Page> MakePages() {
+    const std::vector<double> volumes{0, .05, .1, .15, .2, .25, .3, .35, .4, .45, .5, .55, .6, .65, .7, .75, .8, .85, .9, .95, 1};
 #ifdef KZ_PORT_RASTER_ONLY
     constexpr auto dlss_help = "RTX and restart required. DLAA uses full resolution.";
 #else
@@ -484,7 +485,14 @@ std::vector<Page> MakePages() {
 #endif
                             }  },
         {.name = "Audio",    .rows = {
-                              Number<&Config::master_volume>("audio.master_volume", "Master volume", "Adjusts all sound, including music and movies.", {0, .05, .1, .15, .2, .25, .3, .35, .4, .45, .5, .55, .6, .65, .7, .75, .8, .85, .9, .95, 1}, 100, "%"),
+                              Number<&Config::master_volume>("audio.master_volume", "Master volume", "Adjusts all sound, including music and movies.", volumes, 100, "%"),
+                              Number<&Config::music_volume>("audio.music_volume", "Music volume", "Background scores and the Home playlist.", volumes, 100, "%"),
+                              Number<&Config::dialogue_volume>("audio.dialogue_volume", "Dialogue volume", "Spoken lines, including Ridepod dialogue.", volumes, 100, "%"),
+                              Number<&Config::effects_volume>("audio.effects_volume", "Effects volume", "Combat, movement and world interactions.", volumes, 100, "%"),
+                              Number<&Config::ambience_volume>("audio.ambience_volume", "Ambience volume", "Environmental sounds and Home cave ambience.", volumes, 100, "%"),
+                              Number<&Config::menu_volume>("audio.menu_volume", "Menu volume", "Menus, prompts and navigation sounds.", volumes, 100, "%"),
+                              Number<&Config::movie_volume>("audio.movie_volume", "Movie volume", "Movie audio, including recorded dialogue.", volumes, 100, "%"),
+                              Choice<&Config::spatial_audio>("audio.spatial_audio", "Spatial audio", "OpenAL Soft positions world effects.\nUse Headphones for binaural HRTF.", {"Off", "Speakers", "Headphones"}),
                               Choice<&Config::soundtrack>("audio.soundtrack", "Soundtrack", "Applies when the next song starts; no restart needed.\nCustom needs soundtrack/soundtrack.json recordings.", {"PS2", "Custom"}),
                               Choice<&Config::dualsense_speaker>("audio.dualsense_speaker", "DualSense Speaker", "Plays effects on the DualSense speaker.\nMenu sounds also play through the main output.", {"Off", "On"}),
                               Number<&Config::controller_volume>("audio.controller_volume", "Controller volume", "DualSense speaker volume, after master volume.", {0, .1, .2, .3, .4, .5, .6, .7, .8, .9, 1, 1.25, 1.5, 1.75, 2}, 100, "%"),

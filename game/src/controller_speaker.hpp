@@ -1,8 +1,12 @@
 #pragma once
 
+#include <cstdint>
+
 namespace audio {
 class Mixer;
 class StreamChannel;
+struct PlaybackDriver;
+struct OutputStats;
 } // namespace audio
 
 // A second playback device for a few retail voice streams and sound effects: the speaker of a
@@ -17,7 +21,13 @@ bool ControllerSpeakerRoute(audio::StreamChannel *channel);
 void ControllerSpeakerRelease(audio::StreamChannel *channel);
 
 // Permit lazy device opens only during a live audio session.
-void ControllerSpeakerStartSession();
+using SpeakerFinder = std::uint32_t (*)(int &channels);
+void ControllerSpeakerStartSession(const audio::PlaybackDriver *driver = nullptr, SpeakerFinder finder = nullptr);
+struct Config;
+void ControllerSpeakerApplySettings(const Config &config);
+void ControllerSpeakerPoll(bool paused);
+void ControllerSpeakerRemoved(std::uint32_t id);
+audio::OutputStats ControllerSpeakerStats();
 // Opens the controller speaker if it is not open yet. False when there is none.
 bool ControllerSpeakerOpen();
 // Stop the SDL callback before the mixers, settings or audio subsystem retire.

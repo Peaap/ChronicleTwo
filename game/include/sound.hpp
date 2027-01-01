@@ -1,6 +1,7 @@
 #pragma once
 
 #include "common.h"
+#include "audio/spatializer.hpp"
 
 /**
  * @file
@@ -237,7 +238,8 @@ public:
      * @address 0x18B1C0
      * @size 0x1D0
      */
-    void SE_Play(int port, int bank, int program, int key, int pan, int velocity, int volume, int pitch, int id);
+    void SE_Play(int port, int bank, int program, int key, int pan, int velocity, int volume, int pitch, int id,
+                 audio::Direction direction = {});
 
     /**
      *
@@ -257,7 +259,7 @@ public:
      * @address 0x18B4A0
      * @size 0x110
      */
-    void SE_SetPan(int port, int bank, int program, int key, int pan, int id);
+    void SE_SetPan(int port, int bank, int program, int key, int pan, int id, audio::Direction direction = {});
 
     /**
      *

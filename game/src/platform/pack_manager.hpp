@@ -43,7 +43,7 @@ struct Review {
     std::vector<Asset> assets;
     // Discard a review when a ZIP, loose file or containing directory changes.
     std::map<std::filesystem::path, std::filesystem::file_time_type> modified;
-    std::size_t files = 0, textures = 0;
+    std::size_t files = 0, textures = 0, recordings = 0;
     bool complete = false;
 };
 
@@ -55,6 +55,7 @@ struct Listing {
     std::string issue;
     size_t files = 0, textures = 0;
     uint64_t bytes = 0;
+    size_t recordings = 0;
 };
 std::vector<Listing> Browse(const Draft &draft, const std::atomic_bool &cancel);
 Draft Discover(const std::filesystem::path &directory);

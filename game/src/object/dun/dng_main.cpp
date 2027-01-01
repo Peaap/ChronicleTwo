@@ -84,6 +84,7 @@
 #include "scenesnd.hpp"
 #include "screeneffect.hpp"
 #include "snd_mngr.hpp"
+#include "audio/acoustics.hpp"
 #include "snd_seseq.hpp"
 #include "sphida.hpp"
 #include "subgame.hpp"
@@ -1348,6 +1349,7 @@ void DngMainDraw() {
     auto scene_camera = mgPortSceneCamera();
     sceVu0SubVector(cam_ref, cam_ref, cam_pos);
     sndSetMicPos(cam_pos, cam_ref);
+    game_audio::UpdateDungeonAcoustics(*DngMainScene, cam_pos, DngStatus.dungeon_no, AutoMapGen);
     config = &DngSaveData->config;
 
     auto *main_map_slot = DngMainScene->GetSceneMap(DngMainScene->active_map);

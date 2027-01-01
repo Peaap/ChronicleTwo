@@ -102,6 +102,13 @@ struct Config : HostSettings {
     bool dualsense_speaker = true;
     // audio.controller_volume: gain on the controller speaker, on top of the master volume.
     float         controller_volume = 1.0f;
+    float music_volume = 1.0f;
+    float dialogue_volume = 1.0f;
+    float effects_volume = 1.0f;
+    float ambience_volume = 1.0f;
+    float menu_volume = 1.0f;
+    float movie_volume = 1.0f;
+    int spatial_audio = 0; // 0 = original stereo, 1 = OpenAL speakers, 2 = headphone HRTF
     ConfigHaptics dualsense_haptics = ConfigHaptics::Full;
     // input.haptics_strength: gain on the DualSense actuators.
     float haptics_strength = 1.0f;

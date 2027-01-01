@@ -1,6 +1,7 @@
 #pragma once
 
 #include "common.h"
+#include "audio/spatializer.hpp"
 
 #include <libvu0.h>
 
@@ -471,7 +472,7 @@ public:
      * @address 0x161370
      * @size 0x170
      */
-    virtual int GetSeSrcVolPan(int *ids, float *vol, float *pan, int max);
+    virtual int GetSeSrcVolPan(int *ids, float *vol, float *pan, int max, audio::Direction *directions = nullptr);
 
     /**
      *

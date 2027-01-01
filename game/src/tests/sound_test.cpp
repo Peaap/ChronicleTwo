@@ -19,6 +19,8 @@
 #include "audio/hdbank.hpp"
 #include "audio/hsmsg.hpp"
 #include "audio/mixer.hpp"
+#include "audio/openal.hpp"
+#include "audio/acoustics.hpp"
 #include "audio/sound_runtime.hpp"
 #include "audio/sq.hpp"
 #include "audio_bank_fixture.hpp"
@@ -357,6 +359,263 @@ int ReferenceCrossings(const std::vector<std::uint8_t> &hd) {
 }
 
 } // namespace
+
+TEST_F(Sound, OpenALHeadphoneMixSustainsAll48VoicesAndDrainsAfterReset) {
+    audio::Mixer mixer(48000);
+    auto renderer = game_audio::OpenSpatializer(mixer.Rate(), true);
+    ASSERT_NE(renderer, nullptr);
+    mixer.SetSpatializer(std::move(renderer));
+    mixer.SetRoom(game_audio::DungeonRoom(5));
+    mixer.BindBank(kSePort, FixtureBank(Hd()));
+    mixer.SetVolume(kSePort, audio::kFullPortVolume);
+    mixer.ShortMessage(kSePort, 0xC0);
+    for (int i = 0; i < audio::kVoices; ++i) {
+        const std::array<std::uint8_t, audio::kHsMsgBytes> key{0xFD, 0x10, 0, kKey, std::uint8_t(i), 16, 0};
+        const float angle = i * .13f;
+        mixer.HsMessage(kSePort, key, audio::Bus::Ambience,
+                        {std::sin(angle), 0, std::cos(angle), 25.f * i, float(i % 2)});
+    }
+    const auto before = game_audio::SpatialAudioStats();
+    const auto pcm = fx::RenderFrames(mixer, kOneSecond);
+    const auto after = game_audio::SpatialAudioStats();
+    EXPECT_EQ(mixer.ActiveVoices(), audio::kVoices);
+    EXPECT_EQ(after.frames - before.frames, kOneSecond);
+    EXPECT_EQ(after.faults, before.faults);
+    EXPECT_GT(fx::Rms(pcm), .001);
+    mixer.Reset();
+    EXPECT_EQ(fx::Rms(fx::RenderFrames(mixer, kFrames)), 0);
+}
+
+TEST_F(Sound, OpenALQueuedDirectionsReachTheMainMixerAndSurviveLiveModeChanges) {
+    CSnd.Init(4, 0, 40, 0);
+    constexpr int battle = 8; // SND_PORT_BATTLE, not the system/menu fixture port.
+    LoadBank(battle, Hd());
+    CSnd.SetVol(battle, 256);
+    const auto before = game_audio::SpatialAudioStats();
+    game_audio::ConfigureSpatialAudio(1);
+    CSnd.SE_Play(battle, 0, 0, kKey, 64, 127, 127, 0x2000, kId, {-1, 0, 0});
+    CSnd.Step();
+    Render(kFrames);
+    EXPECT_EQ(game_audio::SpatialAudioStats().frames - before.frames, kFrames);
+    for (int mode : {1, 2, 0, 2}) {
+        game_audio::ConfigureSpatialAudio(mode);
+        EXPECT_EQ(game_audio::SpatialAudioStats().active, mode);
+        for (int side : {-1, 1}) {
+            const auto start = game_audio::SpatialAudioStats();
+            CSnd.SE_SetPan(battle, 0, 0, kKey, 64, kId, {float(side), 0, 0});
+            CSnd.Step();
+            Render(kFrames);
+            const auto pcm = Render(kFrames);
+            EXPECT_EQ(audio::DefaultMixer().ActiveVoices(), 1);
+            EXPECT_GT(fx::Rms(pcm), .001);
+            const auto end = game_audio::SpatialAudioStats();
+            EXPECT_EQ(end.frames - start.frames, mode ? 2 * kFrames : 0);
+            EXPECT_EQ(end.faults, before.faults);
+        }
+    }
+    game_audio::ConfigureSpatialAudio(before.requested);
+}
+
+TEST_F(Sound, OpenALAcousticsFilterDistanceAndOcclusionWithoutDimmingNearBass) {
+    auto energy = [](int period, float distance, float obstruction) {
+        auto output = game_audio::OpenSpatializer(48000, false);
+        if (!output) return -1.;
+        double sum = 0;
+        for (int block = 0; block < 12; ++block) {
+            auto *input = output->Input(0, {0, 0, -1, distance, obstruction});
+            if (!input) return -1.;
+            for (int i = 0; i < 256; ++i)
+                input[i] = .25f * std::sin((i + block * 256) * 6.2831853f / period);
+            std::array<float, 512> samples{};
+            output->Mix(samples.data(), 256);
+            if (block >= 4) for (float s : samples) sum += s*s;
+        }
+        return sum;
+    };
+    const double low = energy(192, 100, 0), high = energy(6, 100, 0);
+    const double far_low = energy(192, 1100, 0), far_high = energy(6, 1100, 0);
+    const double blocked = energy(192, 100, 1), blocked_high = energy(6, 100, 1);
+    EXPECT_GT(low, 0);
+    EXPECT_GT(far_high, 0);
+    EXPECT_GT(blocked_high, 0);
+    EXPECT_GT(far_low, .85 * low);
+    EXPECT_LT(far_high, .6 * high);
+    EXPECT_LT(blocked, .35 * low);
+    EXPECT_LT(blocked_high / high, blocked / low);
+}
+
+TEST_F(Sound, OpenALAcousticsInteriorAndExteriorHaveDifferentDecay) {
+    auto energy = [](audio::Room room, bool cross) {
+        auto output = game_audio::OpenSpatializer(48000, false);
+        if (!output) return -1.;
+        output->SetRoom(room);
+        auto *input = output->Input(0, {0, 0, -1});
+        if (!input) return -1.;
+        input[36] = 1;
+        double result = 0;
+        for (int block = 0; block < 85; ++block) {
+            if (cross && block >= 15) output->SetRoom(game_audio::TownRoom(false, false, 0, 0));
+            std::array<float, 512> samples{};
+            output->Mix(samples.data(), 256);
+            if (block >= 40 && block < 65) for (float s : samples) result += s*s;
+        }
+        return result;
+    };
+    const auto hall = game_audio::TownRoom(true, false, 5, 60);
+    const auto field = game_audio::TownRoom(false, false, 0, 0);
+    const auto indoors = energy(hall, false), outdoors = energy(field, false), crossing = energy(hall, true);
+    EXPECT_GE(outdoors, 0);
+    EXPECT_GT(indoors, outdoors * 10);
+    EXPECT_GT(crossing, indoors * .15);
+    EXPECT_LT(crossing, indoors * .8);
+}
+
+TEST_F(Sound, OpenALAcousticsRoomTailSurvivesCrossingAndClearsOnReset) {
+    for (bool hrtf : {false, true}) {
+        auto output = game_audio::OpenSpatializer(48000, hrtf);
+        ASSERT_TRUE(output);
+        const auto room = game_audio::DungeonRoom(3);
+        const auto outside = game_audio::TownRoom(false, false, 0, 0);
+        output->SetRoom(room);
+        ASSERT_TRUE(output->UsesRoom());
+        auto *input = output->Input(0, {0, 0, -1});
+        ASSERT_NE(input, nullptr);
+        input[36] = 1;
+        double before = 0, during = 0;
+        for (int block = 0; block < 120; ++block) {
+            if (block == 24) output->SetRoom(outside);
+            if (block == 45) output->SetRoom(room);
+            std::array<float, 512> samples{};
+            output->Mix(samples.data(), 256);
+            for (float sample : samples) {
+                ASSERT_TRUE(std::isfinite(sample));
+                if (block >= 8 && block < 24) before += sample*sample;
+                if (block >= 25 && block < 65) during += sample*sample;
+            }
+        }
+        EXPECT_GT(before, 1.e-8);
+        EXPECT_GT(during, 1.e-8);
+        output->ResetRoom();
+        EXPECT_FALSE(output->UsesRoom());
+        for (int i = 0; i < 3; ++i) {
+            std::array<float, 512> discard{};
+            output->Mix(discard.data(), 256);
+        }
+        output->SetRoom(room);
+        for (int i = 0; i < 32; ++i) {
+            ASSERT_NE(output->Input(0, {0, 0, -1}), nullptr);
+            std::array<float, 512> samples{};
+            output->Mix(samples.data(), 256);
+            for (float sample : samples) ASSERT_NEAR(sample, 0.f, 1e-7f);
+        }
+    }
+}
+
+TEST_F(Sound, OpenALHeadphonesDistinguishFrontFromBackAndLeaveMenuUntouched) {
+    auto signal = [](audio::Direction direction, audio::Bus bus) {
+        audio::Mixer mixer(48000);
+        mixer.SetSpatializer(game_audio::OpenSpatializer(48000, true));
+        mixer.BindBank(kSePort, FixtureBank(Hd()));
+        mixer.SetVolume(kSePort, audio::kFullPortVolume);
+        mixer.ShortMessage(kSePort, 0xC0);
+        std::array<std::uint8_t, audio::kHsMsgBytes> key{0xFD, 0x10, 0, kKey, kId, 127, 0};
+        mixer.HsMessage(kSePort, key, bus, direction);
+        return fx::RenderFrames(mixer, kFrames);
+    };
+    const auto front = signal({0, 0, -1}, audio::Bus::Effects);
+    const auto rear = signal({0, 0, 1}, audio::Bus::Effects);
+    EXPECT_GT(fx::Rms(front), .001);
+    EXPECT_GT(fx::Rms(rear), .001);
+    EXPECT_NE(front, rear);
+    EXPECT_EQ(signal({1, 0, 0}, audio::Bus::Menu), signal({}, audio::Bus::Menu));
+}
+
+TEST_F(Sound, OpenALPerVoiceStereoAndHeadphonesFollowPositionAcrossOddBlockSizes) {
+    for (bool headphones : {false, true}) {
+        SCOPED_TRACE(headphones);
+        audio::Mixer mixer(48000);
+        auto renderer = game_audio::OpenSpatializer(mixer.Rate(), headphones);
+        ASSERT_NE(renderer, nullptr);
+        mixer.SetSpatializer(std::move(renderer));
+        mixer.BindBank(kSePort, FixtureBank(Hd()));
+        mixer.SetVolume(kSePort, audio::kFullPortVolume);
+        mixer.ShortMessage(kSePort, 0xC0);
+        std::array<std::uint8_t, audio::kHsMsgBytes> key{0xFD, 0x10, 0, kKey, kId, 127, 0};
+        for (float side : {-1.f, 1.f}) {
+            // Keep legacy pan centered. Only the spatial route can make this test pass.
+            mixer.HsMessage(kSePort, key, audio::Bus::Effects, {side, 0, 0});
+            key[1] = 1;
+            key[5] = 64;
+            for (int n : {1, 3, 17, 127, 255, 256, 783, 2048}) fx::RenderFrames(mixer, n);
+            const auto pcm = fx::RenderFrames(mixer, kFrames);
+            double left = 0, right = 0;
+            for (size_t i = 0; i < pcm.size(); i += 2) {
+                left += pcm[i] * pcm[i];
+                right += pcm[i + 1] * pcm[i + 1];
+            }
+            EXPECT_TRUE(std::isfinite(left + right));
+            EXPECT_GT((right - left) * side, 0) << left << " / " << right;
+            EXPECT_EQ(mixer.ActiveVoices(), 1);
+        }
+        mixer.SetSpatializer(nullptr);
+        EXPECT_GT(fx::Rms(fx::RenderFrames(mixer, kFrames)), .01);
+    }
+}
+
+TEST_F(Sound, FullSynthAdmitsAndProtectsQuietMenuCuesDuringAnEffectsBurst) {
+    audio::Mixer mixer(audio::DefaultMixer().Rate());
+    mixer.BindBank(kSePort, FixtureBank(Hd()));
+    mixer.SetVolume(kSePort, audio::kFullPortVolume);
+    mixer.ShortMessage(kSePort, 0xC0);
+    auto play = [&](int number, audio::Bus bus, int velocity) {
+        const std::array<std::uint8_t, audio::kHsMsgBytes> message{
+            0xFD, 0x10, 0, kKey, std::uint8_t(number), std::uint8_t(velocity), 0};
+        mixer.HsMessage(kSePort, message, bus);
+    };
+    for (int i = 0; i < audio::kVoices; ++i) play(i, audio::Bus::Effects, 127);
+    ASSERT_EQ(mixer.ActiveVoices(), audio::kVoices);
+    play(60, audio::Bus::Menu, 16);
+    for (int i = 61; i < 120; ++i) play(i, audio::Bus::Effects, 127);
+    const auto counts = mixer.VoiceCounts();
+    EXPECT_EQ(counts[static_cast<size_t>(audio::Bus::Menu)], 1);
+    EXPECT_EQ(counts[static_cast<size_t>(audio::Bus::Effects)], audio::kVoices - 1);
+    EXPECT_GT(fx::Rms(fx::RenderFrames(mixer, kFrames)), .01);
+    // Mute and play before the next render. A stale mix would still protect the menu cue.
+    audio::BusGains gains;
+    gains[audio::Bus::Menu] = 0;
+    mixer.SetMix(1, gains);
+    play(120, audio::Bus::Effects, 127);
+    EXPECT_EQ(mixer.VoiceCounts()[static_cast<size_t>(audio::Bus::Menu)], 0);
+    mixer.Stop(kSePort);
+    fx::RenderFrames(mixer, kOneSecond);
+    EXPECT_EQ(mixer.ActiveVoices(), 0);
+}
+
+TEST_F(Sound, PanUpdatesMoveALiveLoopAcrossTheStereoFieldWithoutRetriggeringIt) {
+    CSnd.Init(4, 0, 40, 0);
+    LoadBank(kSePort, Hd());
+    CSnd.SetVol(kSePort, 256);
+    Play(0);
+    CSnd.Step();
+    Render(kFrames);
+    for (int pan : {10, 118}) {
+        CSnd.SE_SetPan(kSePort, 0, 0, kKey, pan, kId);
+        CSnd.Step();
+        Render(kFrames);
+        const auto samples = Render(kFrames);
+        double left = 0, right = 0;
+        for (size_t i = 0; i < samples.size(); i += 2) {
+            left += samples[i] * samples[i];
+            right += samples[i + 1] * samples[i + 1];
+        }
+        EXPECT_EQ(audio::DefaultMixer().ActiveVoices(), 1);
+        if (pan < 64) {
+            EXPECT_GT(left, 4 * right);
+        } else {
+            EXPECT_GT(right, 4 * left);
+        }
+    }
+}
 
 TEST_F(Sound, SePlaysANoteAfterTheStep) {
     CSnd.Init(4, 0, 40, 0);

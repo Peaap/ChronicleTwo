@@ -178,6 +178,7 @@ static int EditModeChgFlag;
 #include "photo.hpp"
 #include "screeneffect.hpp"
 #include "snd_mngr.hpp"
+#include "audio/acoustics.hpp"
 
 /**
  *
@@ -2465,7 +2466,6 @@ int EditGotoInterior(int interior_no, int delete_villagers) {
     const auto *name = GetMapName(interior_no, nullptr);
     if (interior_no < 0 || !name || !*name) return 0;
     StepSubmap(true);
-    float      door_pos[4];
     mgCMemory *stack = {};
     CMap      *map = {};
     InitEditEvent();
@@ -2520,7 +2520,7 @@ int EditGotoInterior(int interior_no, int delete_villagers) {
     EditControlInit(MainScene);
 
     if (EditEvent.door_se >= 0) {
-        MainScene->SePlayCloseDoor(EditEvent.door_se, door_pos);
+        MainScene->SePlayCloseDoor(EditEvent.door_se, nullptr);
     }
 
     mgPlightEnable(0);
@@ -2530,7 +2530,6 @@ int EditGotoInterior(int interior_no, int delete_villagers) {
 
 int EditExitInterior(int interior_no) {
     int   exit_map_no = {};
-    float door_pos[4];
     int   villager_time = {};
     int   saved_time = {};
     InitEditEvent();
@@ -2557,7 +2556,7 @@ int EditExitInterior(int interior_no) {
     EditControlInit(MainScene);
 
     if (EditEvent.door_se >= 0) {
-        MainScene->SePlayCloseDoor(EditEvent.door_se, door_pos);
+        MainScene->SePlayCloseDoor(EditEvent.door_se, nullptr);
     }
 
     MainScene->LoadSound(GetMapSndDataID(GetMainMapNo()), ReadBufferBytes());
@@ -2824,6 +2823,7 @@ int EditDrawCore() {
         mgSetViewMatrix(view_matrix, camera_pos);
         scene_camera = mgPortSceneCamera();
         sndSetMicPos(camera_pos, camera_dir);
+        game_audio::UpdateTownAcoustics(*MainScene, camera_pos, GetMainMapNo(), InInterior() ? GetSubMapNo() : -1);
         MainScene->FixCameraPartsOnOff(camera_pos);
     }
 

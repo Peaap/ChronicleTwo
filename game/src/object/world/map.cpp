@@ -1738,6 +1738,7 @@ void CMap::DrawTrBox() {
 }
 
 int CMap::GetPoly(int kind, CCPoly *polys, mgVu0FBOX &box, int max) {
+    if (!polys || max <= 0) return 0;
     CMapParts *found[128];
     int        found_count = GetPlaceColParts(&box, found, 128);
     int        total = 0;
@@ -2154,7 +2155,7 @@ void CMap::Step() {
     }
 }
 
-int CMap::GetSeSrcVolPan(int *ids, float *vols, float *pans, int max) {
+int CMap::GetSeSrcVolPan(int *ids, float *vols, float *pans, int max, audio::Direction *directions) {
     CFuncPointCheck check;
     float           matrix[4][4];
     int             total = {};
@@ -2166,7 +2167,7 @@ int CMap::GetSeSrcVolPan(int *ids, float *vols, float *pans, int max) {
     total = 0;
     mgUnitMatrix(matrix);
 
-    got = ::GetSeSrcVolPan(matrix, &func_point, &check, ids, vols, pans, max);
+    got = ::GetSeSrcVolPan(matrix, &func_point, &check, ids, vols, pans, max, directions ? directions + total : nullptr);
     total += got;
     ids += got;
     max -= got;
@@ -2196,7 +2197,7 @@ int CMap::GetSeSrcVolPan(int *ids, float *vols, float *pans, int max) {
         }
 
         got = ::GetSeSrcVolPan(matrix, (&parts->func_point_mngr),
-                               &check, ids, vols, pans, max);
+                               &check, ids, vols, pans, max, directions ? directions + total : nullptr);
         total += got;
         ids += got;
         max -= got;

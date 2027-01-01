@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
@@ -11,6 +12,8 @@
 #include <vector>
 
 #include "audio/mixer.hpp"
+#include "audio/manager.hpp"
+#include "audio/stream.hpp"
 #include "controller_speaker.hpp"
 #include "audio/pcm.hpp"
 #include "audio/sound_runtime.hpp"
@@ -23,6 +26,9 @@
 #include "platform/paths.hpp"
 #include "platform_fixture.hpp"
 #include "sound.hpp"
+#include "snd_mngr.hpp"
+
+extern sndPortInfo PortInfo[SND_PORT_NUM];
 
 namespace {
 namespace fs = std::filesystem;
@@ -111,7 +117,20 @@ TEST_F(PcOptionsAudio, HomeRecordingLoopsOnlyInNativeTitleAndStopsWithItsPort) {
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     EXPECT_GT(fx::Rms(fx::RenderFrames(mixer, 8192)), .1);
+    Config mix = ConfigGet();
+    mix.music_volume = 0;
+    game_audio::Apply(mix);
+    EXPECT_EQ(fx::Rms(fx::RenderFrames(mixer, 128)), 0);
+    mix.music_volume = 1;
+    mix.ambience_volume = 0;
+    game_audio::Apply(mix);
+    const auto owner = game_audio::Current(1);
+    game_audio::Pause(owner, true);
+    CSnd.Step();
+    EXPECT_EQ(fx::Rms(fx::RenderFrames(mixer, 128)), 0);
+    game_audio::Pause(owner, false);
     EXPECT_GT(fx::Rms(fx::RenderFrames(mixer, 128)), .1);
+    SoundApplySettings();
     auto &selection = dc2::session::active.home_recording;
     ASSERT_EQ(PathsFromUtf8(selection).filename(), "home.wav");
     fs::create_directories(root / "soundtrack/home");
@@ -317,6 +336,141 @@ TEST_F(PcOptionsAudio, SoundtrackUsesTheLoadedSequenceNameOnTheNextPlay) {
     ConfigChange(config);
     CSnd.SQ_Play(0, 0, 256);
     EXPECT_EQ(fx::Rms(fx::RenderFrames(audio::DefaultMixer(), 128)), 0);
+}
+
+TEST_F(PcOptionsAudio, SixBusMixSurvivesSaveAndEachMuteLeavesTheOtherFiveAlone) {
+    CSnd.Exit();
+    CSnd.Init(0, 0, 0, 0);
+    auto &mixer = audio::DefaultMixer();
+    constexpr std::array controls{
+        &Config::music_volume, &Config::dialogue_volume, &Config::effects_volume,
+        &Config::ambience_volume, &Config::menu_volume, &Config::movie_volume};
+    static_assert(controls.size() == static_cast<size_t>(audio::Bus::Count));
+    auto config = ConfigParse(R"({"audio":{"master_volume":0.5}})");
+    EXPECT_EQ(config.master_volume, .5f);
+    for (int i = 0; i < int(controls.size()); ++i) {
+        EXPECT_EQ(config.*controls[i], 1.f);
+        auto track = std::make_shared<audio::PcmTrack>();
+        track->samples.assign(512, 256 << i);
+        mixer.SetStream(i, track, static_cast<audio::Bus>(i));
+        mixer.SetVolume(i, 256);
+        mixer.Play(i);
+    }
+    for (int i = 0; i < int(controls.size()); ++i) {
+        config.*controls[i] = 0.f;
+        ASSERT_TRUE(ConfigChange(config));
+        ASSERT_TRUE(ConfigLoad());
+        EXPECT_EQ(ConfigGet(), config);
+        SoundApplySettings();
+        const float expected = float(63 - (1 << i)) / 256;
+        for (float sample : fx::RenderFrames(mixer, 256)) EXPECT_FLOAT_EQ(sample, expected);
+        config.*controls[i] = 1.f;
+    }
+    CSnd.Exit();
+}
+
+TEST_F(PcOptionsAudio, SystemBankRoutesMenuAndFieldVoicesIndependentlyAtKeyOn) {
+    auto &entry = PortInfo[SND_PORT_SYSTEM].seseq[0];
+    const auto saved = entry;
+    for (int muted : {0, 1, 2}) {
+        CSnd.Exit();
+        CSnd.Init(0, 0, 0, 0);
+        Config mix = ConfigGet();
+        mix.menu_volume = muted == 0 ? 1.f : 0.f;
+        mix.effects_volume = muted == 1 ? 1.f : 0.f;
+        game_audio::Apply(mix);
+        SoundBindBank(12, fx::CreateBankFixture({}));
+        CSnd.SetVol(12, 256);
+        entry.seseq_no = 1;
+        entry.se_no = 30; // Level up, tracks 8–15.
+        CSnd.SE_Play(12, 0, 0, 60, 0, 127, 127, 0, 1);
+        CSnd.SE_Play(12, 0, 0, 60, 127, 127, 127, 0, 9);
+        entry = saved;
+        CSnd.Step();
+        const auto samples = fx::RenderFrames(audio::DefaultMixer(), 2048);
+        double sum[2]{};
+        for (size_t i = 0; i < samples.size(); ++i) sum[i % 2] += std::abs(samples[i]);
+        EXPECT_EQ(sum[0] > 1, muted == 0);
+        EXPECT_EQ(sum[1] > 1, muted == 1);
+    }
+    CSnd.Exit();
+}
+
+TEST_F(PcOptionsAudio, MutedDialogueKeepsRawLevelAndFinishes) {
+    CSnd.Exit();
+    CSnd.Init(0, 0, 0, 0);
+    Config config = ConfigGet();
+    config.dialogue_volume = 0.f;
+    game_audio::Apply(config);
+    auto line = std::make_shared<audio::PcmTrack>();
+    line->samples.assign(512, 8192);
+    audio::StreamChannel voice;
+    voice.Open(line);
+    voice.Play();
+    game_audio::AttachDialogue(voice);
+    auto &mixer = audio::DefaultMixer();
+    EXPECT_EQ(fx::Rms(fx::RenderFrames(mixer, 128)), 0);
+    EXPECT_EQ(voice.Level(), 0x20002000u);
+    EXPECT_EQ(voice.Position(), 128);
+    EXPECT_EQ(fx::Rms(fx::RenderFrames(mixer, 256)), 0);
+    EXPECT_EQ(voice.State(), audio::StreamState::Ended);
+    mixer.RemoveStreamChannel(&voice);
+    CSnd.Exit();
+}
+
+TEST_F(PcOptionsAudio, MovieReuseRejectsStaleCommandsAndPauseFreezesOnlyItsOwner) {
+    CSnd.Exit();
+    CSnd.Init(0, 0, 0, 0);
+    auto track = std::make_shared<audio::PcmTrack>();
+    track->samples.assign(512, 8192);
+    track->loop = false;
+    auto &mixer = audio::DefaultMixer();
+    auto old = game_audio::Movie(5, track);
+    for (int cycle = 0; cycle < 64; ++cycle) {
+        auto current = game_audio::Movie(5, track);
+        EXPECT_FALSE(game_audio::Valid(old));
+        game_audio::Volume(old, 0);
+        game_audio::Stop(old);
+        game_audio::Pause(old, true);
+        EXPECT_FLOAT_EQ(fx::RenderFrames(mixer, 128).front(), .25f);
+        game_audio::Pause(current, true);
+        EXPECT_EQ(fx::Rms(fx::RenderFrames(mixer, 512)), 0);
+        game_audio::Pause(current, false);
+        game_audio::Volume(current, 128);
+        EXPECT_FLOAT_EQ(fx::RenderFrames(mixer, 64).front(), .125f);
+        Config mix = ConfigGet();
+        mix.movie_volume = 0;
+        game_audio::Apply(mix);
+        EXPECT_EQ(fx::Rms(fx::RenderFrames(mixer, 128)), 0);
+        EXPECT_FALSE(mixer.IsPlaying(5));
+        SoundApplySettings();
+        old = current;
+    }
+    CSnd.Exit();
+    EXPECT_FALSE(game_audio::Valid(old));
+    EXPECT_EQ(track.use_count(), 1);
+}
+
+TEST_F(PcOptionsAudio, SceneTeardownDropsQueuedEffectsAndRetiresSynthVoices) {
+    CSnd.Exit();
+    const auto bank = fx::CreateBankFixture({});
+    auto &mixer = audio::DefaultMixer();
+    for (int i = 0; i < 32; ++i) {
+        CSnd.Init(0, 0, 0, 0);
+        SoundBindBank(10, bank);
+        CSnd.SetVol(10, 256);
+        CSnd.SE_Play(10, 0, 0, 60, 64, 127, 127, 0, 1);
+        CSnd.DEL_PORT(10);
+        CSnd.Step();
+        EXPECT_EQ(mixer.ActiveVoices(), 0);
+        CSnd.SE_Play(10, 0, 0, 60, 64, 127, 127, 0, 2);
+        CSnd.Step();
+        EXPECT_GT(fx::Rms(fx::RenderFrames(mixer, 256)), .01);
+        CSnd.DEL_PORT(10);
+        fx::RenderFrames(mixer, mixer.Rate());
+        EXPECT_EQ(mixer.ActiveVoices(), 0);
+        CSnd.Exit();
+    }
 }
 
 TEST_F(PcOptionsAudio, MissingCustomTrackFallsBackToThePs2Sequence) {

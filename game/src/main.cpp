@@ -720,6 +720,8 @@ int Run(int argc, const char **argv) {
     std::atexit(ShutdownRenderer);
     PresentSetSettings(PresentSettingsFor(ConfigGet(), g_options));
     AudioInit(options.headless);
+    SoundApplySettings();
+    if (!options.headless) WindowAddEventHook(AudioDeviceEvent);
     // Frame-limited exits stop the mixer before its static storage is destroyed.
     host_audio_initialized = true;
     std::atexit(ShutdownAudio);

@@ -9,6 +9,7 @@ namespace datapacks::manager { struct Thumbnail; }
 
 namespace desktop_ui::mods {
 void Open(HomeFocus &focus, std::vector<std::string> &labels);
+void StopAudioPreview();
 bool IsLoader();
 void DrawLoader(gfx::TextureHandle logo);
 bool Step(HomeFocus &focus, std::vector<std::string> &labels, bool back, bool confirm);

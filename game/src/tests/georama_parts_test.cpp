@@ -11,16 +11,74 @@
 #include <utility>
 #include <vector>
 
+#include "camera_mouse.hpp"
 #include "collision.hpp"
 #include "editdata.hpp"
 #include "editinfo.hpp"
 #include "editmap.hpp"
 #include "editparts.hpp"
+#include "editriver.hpp"
 #include "mg_memory.hpp"
 #include "save_json.hpp"
+#include "scenesnd.hpp"
 #include "stubs/editmap.hpp"
 
 int CheckFenceChain(CEditParts *a, CEditParts *b);
+
+TEST(GeoramaCollision, DenseRiverRespectsAcousticSnapshotCapacity) {
+    CEditGrid grid{};
+    std::vector<CGridData> cells(144);
+    for (auto &cell : cells) cell.river = 1;
+    grid.num_x = grid.num_z = 12;
+    grid.step_x = grid.step_z = 50.f;
+    grid.data = cells.data();
+    mgVu0FBOX bounds{};
+    bounds.max[0] = bounds.max[2] = 900.f;
+    // Keep guard storage for every triangle, even on the old implementation.
+    std::vector<CCPoly> buffer(cells.size() * 8 + 1);
+    for (const int capacity : {0, 7, 8, 15, 1024}) {
+        buffer[capacity].attr = 42;
+        EXPECT_EQ(grid.GetRiverPoly(buffer.data(), bounds, capacity, 0), capacity / 8 * 8);
+        EXPECT_EQ(buffer[capacity].attr, 42);
+    }
+    auto map = std::make_unique<CEditMap>();
+    map->grid_max = 1;
+    map->grid[0] = &grid;
+    CScene scene;
+    char name[] = "g01";
+    scene.AssignMap(0, map.get(), name);
+    scene.map[0].status |= SCENE_DATA_ACTIVE;
+    EXPECT_EQ(MouseCameraCollectPolys(scene, bounds, buffer.data(), 1024, true), -1);
+    EXPECT_EQ(buffer[1024].attr, 42);
+    bounds.max[0] = bounds.max[2] = 225.f;
+    const int retry = MouseCameraCollectPolys(scene, bounds, buffer.data(), 1024, true);
+    EXPECT_GT(retry, 0);
+    EXPECT_LT(retry, 1024);
+}
+
+TEST(GeoramaCollision, ConsecutiveRiverGridsHaveNoGaps) {
+    CEditGrid grids[2]{};
+    CGridData cell{};
+    cell.river = 1;
+    auto map = std::make_unique<CEditMap>();
+    map->grid_max = 2;
+    for (int i = 0; i < 2; ++i) {
+        auto &grid = grids[i];
+        grid.num_x = grid.num_z = 1;
+        grid.step_x = grid.step_z = 50.f;
+        grid.origin[0] = 100.f * i;
+        grid.data = &cell;
+        map->grid[i] = &grid;
+    }
+    mgVu0FBOX bounds{};
+    bounds.max[0] = bounds.max[2] = 200.f;
+    CCPoly buffer[24]{};
+    buffer[16].attr = 42;
+    ASSERT_EQ(map->GetColPoly(buffer, bounds, 16), 16);
+    EXPECT_EQ(buffer[16].attr, 42);
+    EXPECT_EQ(buffer[8].vertex[0][0], 100.f);
+    EXPECT_EQ(buffer[8].ignore_mask, 0x10);
+}
 
 namespace {
 

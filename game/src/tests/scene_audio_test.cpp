@@ -13,6 +13,9 @@
 #include <string>
 
 #include "assets/data_registry.hpp"
+#include "audio/spatial.hpp"
+#include "audio/acoustics.hpp"
+#include "automap.hpp"
 #include "mainloop.hpp"
 #include "mg_memory.hpp"
 #include "platform/datapacks.hpp"
@@ -58,6 +61,128 @@ protected:
     }
 };
 } // namespace
+
+TEST(SceneAudioSpatial, StereoFollowsYawAndKeepsDistanceIndependentOfSide) {
+    game_audio::Listener listener;
+    const float eye[]{2, 1, 4}, forward[]{0, 0, -2}, backward[]{0, 0, 1}, up[]{0, 1, 0};
+    const float left[]{-4, 1, 4}, right[]{8, 1, 4}, front[]{2, 1, -2};
+    listener.Set(eye, forward);
+    const auto mix = listener.At(right, 2, 10);
+    EXPECT_FLOAT_EQ(mix.volume, .5f);
+    EXPECT_FLOAT_EQ(mix.pan, .85f);
+    EXPECT_FLOAT_EQ(mix.direction.x, 1);
+    EXPECT_FLOAT_EQ(listener.At(front, 2, 10).direction.z, -1);
+    EXPECT_FLOAT_EQ(listener.At(left, 2, 10).pan, -mix.pan);
+    EXPECT_FLOAT_EQ(listener.At(front, 2, 10).pan, 0);
+    EXPECT_FLOAT_EQ(listener.At(front, 2, 10).volume, mix.volume);
+    listener.Set(eye, backward);
+    EXPECT_FLOAT_EQ(listener.At(front, 2, 10).direction.z, 1);
+    EXPECT_FALSE(listener.At(eye, 2, 10).direction.Positioned());
+    EXPECT_FLOAT_EQ(listener.At(right, 2, 10).pan, -mix.pan);
+    listener.Set(eye, up);
+    EXPECT_FLOAT_EQ(listener.At(right, 2, 10).pan, -mix.pan);
+    listener.Set(nullptr, nullptr);
+    EXPECT_FLOAT_EQ(listener.At(right, 2, 10).pan, 0);
+    EXPECT_FLOAT_EQ(listener.At(right, 2, 10).volume, 1);
+}
+
+TEST(SceneAudioSpatial, LineUsesClosestPointAndHandlesInvalidOrCoincidentSources) {
+    game_audio::Listener listener;
+    const float eye[]{0, 0, 0}, forward[]{0, 0, -1};
+    const float a[]{-3, 0, -4}, b[]{3, 0, -4}, c[]{6, 0, -4};
+    const float invalid[]{0, std::numeric_limits<float>::quiet_NaN(), 0};
+    listener.Set(eye, forward);
+    EXPECT_FLOAT_EQ(listener.Along(a, b, 2, 6).volume, .5f);
+    EXPECT_FLOAT_EQ(listener.Along(a, b, 2, 6).pan, 0);
+    EXPECT_FLOAT_EQ(listener.Along(c, b, 2, 6).volume, .25f);
+    EXPECT_FLOAT_EQ(listener.Along(b, b, 2, 6).pan, listener.At(b, 2, 6).pan);
+    EXPECT_FLOAT_EQ(listener.At(eye, 0, 0).volume, 1);
+    EXPECT_FLOAT_EQ(listener.At(eye, 0, 0).pan, 0);
+    EXPECT_FLOAT_EQ(listener.At(a, 2, 5).volume, 0);
+    EXPECT_FLOAT_EQ(listener.At(a, 2, 1).volume, 0);
+    EXPECT_FLOAT_EQ(listener.At(invalid, 0, 8).volume, 0);
+    EXPECT_FLOAT_EQ(listener.At(nullptr, 0, 8).volume, 1);
+}
+
+TEST(SceneAudioSpatial, AcousticProfilesAndLoopAggregation) {
+    using namespace game_audio;
+    const auto outside = TownRoom(false, false, 4, 90);
+    const auto inside = TownRoom(true, false, 2, 40);
+    EXPECT_GT(inside.gain, outside.gain);
+    EXPECT_GT(TownRoom(true, false, 4, 40).decay, inside.decay);
+    EXPECT_NE(TownRoom(false, true, 0, 0), outside);
+    for (int i = 0; i < 7; ++i) {
+        EXPECT_GT(DungeonRoom(i).gain, 0);
+        for (int j = 0; j < i; ++j) EXPECT_NE(DungeonRoom(i), DungeonRoom(j));
+    }
+    EXPECT_EQ(DungeonRoom(-1), DungeonRoom(7));
+    MapSource loop;
+    loop.Add(.75f, 0, {0, 0, -1, 100, 0});
+    loop.Add(.25f, 0, {0, 0, -1, 900, 1});
+    EXPECT_FLOAT_EQ(loop.Mix().direction.distance, 300);
+    EXPECT_FLOAT_EQ(loop.Mix().direction.occlusion, .25f);
+}
+
+TEST(SceneAudioSpatial, WallRayIsTwoSidedAndExcludesEmitterSurface) {
+    CCPoly wall{};
+    wall.vertex[0][1] = -50;
+    wall.vertex[0][2] = -50;
+    wall.vertex[1][1] = 50;
+    wall.vertex[1][2] = -50;
+    wall.vertex[2][2] = 50;
+    wall.normal[0] = 1;
+    const float a[]{-100, 0, 0}, b[]{100, 0, 0}, edge[]{0, 0, 0}, miss[]{100, 0, 200};
+    EXPECT_TRUE(game_audio::WallBlocks(&wall, 1, a, b));
+    EXPECT_TRUE(game_audio::WallBlocks(&wall, 1, b, a));
+    EXPECT_FALSE(game_audio::WallBlocks(&wall, 1, a, edge));
+    EXPECT_FALSE(game_audio::WallBlocks(&wall, 1, a, miss));
+}
+
+TEST(SceneAudioSpatial, OpeningDungeonDoorOnlyClearsTheLinkedEdge) {
+    struct Edge { unsigned link, wall; float source[3]; };
+    const Edge edges[] = {
+        {AUTOMAP_LINK_POS_X, AUTOMAP_WALL_POS_X, {150, 0, 0}},
+        {AUTOMAP_LINK_NEG_X, AUTOMAP_WALL_NEG_X, {-150, 0, 0}},
+        {AUTOMAP_LINK_POS_Z, AUTOMAP_WALL_POS_Z, {0, 0, 150}},
+        {AUTOMAP_LINK_NEG_Z, AUTOMAP_WALL_NEG_Z, {0, 0, -150}},
+    };
+    const float eye[]{0, 0, 0};
+    for (auto &e : edges) {
+        EXPECT_TRUE(game_audio::DoorBlocks(eye, e.source, 0, 0, 100, 120, e.link, 15));
+        EXPECT_FALSE(game_audio::DoorBlocks(eye, e.source, 0, 0, 100, 120, e.link, 15 & ~e.wall));
+        EXPECT_FALSE(game_audio::DoorBlocks(eye, e.source, 500, 500, 100, 120, e.link, 15));
+    }
+}
+
+TEST(SceneAudioSpatial, LoudLateSourcesWinAndSimilarLevelsKeepTheCurrentLoop) {
+    std::array<game_audio::MapSource, 6> sources{};
+    for (int i = 0; i < 6; ++i) sources[i].id = i;
+    sources[0].Add(.1f, 0);
+    sources[1].Add(.51f, 0);
+    sources[2].Add(.5f, 0);
+    sources[2].playing = true;
+    sources[3].Add(.6f, 0);
+    sources[4].Add(.6f, 0);
+    sources[5].Add(.5f, -1);
+    sources[5].Add(1, 1);
+    sources[5].Add(1, std::numeric_limits<float>::quiet_NaN());
+    std::ranges::partial_sort(sources, sources.begin() + 4, game_audio::MapSource::Stronger);
+    EXPECT_EQ(sources[0].id, 5);
+    EXPECT_FLOAT_EQ(sources[0].Mix().volume, 1);
+    EXPECT_FLOAT_EQ(sources[0].Mix().pan, 1.f / 3);
+    EXPECT_EQ(sources[1].id, 3);
+    EXPECT_EQ(sources[2].id, 4);
+    EXPECT_EQ(sources[3].id, 2);
+}
+
+TEST_F(SceneAudio, UnloadRetiresLoopsEvenAfterTheFrameRequestsWereCleared) {
+    scene->se_src_play_no[2] = 7;
+    scene->se_src_play_flag[2] = 1;
+    scene->PrePlaySeSrc();
+    scene->StopSeSrc();
+    EXPECT_EQ(scene->se_src_play_no[2], -1);
+    EXPECT_EQ(scene->se_src_play_flag[2], 0);
+}
 
 TEST_F(SceneAudio, DirectTablesPreserveMapRoutingAndResolveReverbOverrides) {
     Reverb(Reverbs());

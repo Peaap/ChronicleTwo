@@ -5,6 +5,8 @@
 #include "log/log.hpp"
 #define CT_HOST_BUILD
 #include "chronicle_plugin.h"
+#include "georamod_audio.h"
+#include "audio/mod_cues.hpp"
 #include "platform/wasm_guest.hpp"
 #include "developer.hpp"
 #include <chrono>
@@ -33,6 +35,8 @@ constexpr size_t max_plugins = 32;
 constexpr size_t max_pending = 64;
 
 struct Entry {
+    explicit Entry(game_audio::CueBudget &budget) : sounds(budget) {}
+    game_audio::CueBank sounds;
     std::unique_ptr<Guest> guest;
     gm_exchange exchange{};
     unsigned fuel = 10000; // initialization only, independent of gameplay
@@ -42,6 +46,7 @@ struct Entry {
     size_t row = 0;
     bool failed = false;
     ~Entry() {
+        sounds.StopAll();
         if (!dll) return;
         if (api.shutdown && !failed) {
             try { api.shutdown(); } catch (...) { std::fputs("plugins: shutdown failed\n", stderr); }
@@ -61,6 +66,7 @@ struct Runtime {
     fs::path preferences;
     std::optional<json> saved;
     std::vector<Status> rows;
+    game_audio::CueBudget audio_budget;
     std::vector<std::unique_ptr<Entry>> entries;
     std::array<Pending, max_pending> pending{};
     size_t count = 0;
@@ -313,9 +319,10 @@ void Load(const fs::path &dir, const json &spec, std::set<std::string> &seen) {
     if (Digest(locked.value, row.wasm ? &bytes : nullptr) != pin)
         throw std::runtime_error(row.wasm ? "Wasm changed. Check SHA-256" : "DLL changed. Check SHA-256");
     ReadSettings(row, spec);
-    auto entry = std::make_unique<Entry>();
+    auto entry = std::make_unique<Entry>(s.audio_budget);
     entry->row = s.rows.size()-1;
     entry->host = {sizeof(ct_host), CT_PLUGIN_ABI, reward ? uint32_t(CT_ALLOW_REWARD) : 0u, Log};
+    if (entry->sounds.Load(id)) entry->host.permissions |= CT_AUDIO_READY;
     if (row.wasm) {
 #ifdef CT_GEORAMOD_WASM
         const char *disabled = std::getenv("DC2_DISABLE_WASM");
@@ -323,6 +330,7 @@ void Load(const fs::path &dir, const json &spec, std::set<std::string> &seen) {
             throw std::runtime_error("Wasm disabled by environment");
         StartGuest(*entry, row, std::move(bytes));
         row.detail = reward ? "Wasm / Supply rewards" : "Wasm / Read only";
+        if (entry->host.permissions & CT_AUDIO_READY) row.detail = reward ? "Wasm / Rewards + audio" : "Wasm / Audio";
         s.entries.push_back(std::move(entry));
         row.loaded = true;
         return;
@@ -351,12 +359,14 @@ void Load(const fs::path &dir, const json &spec, std::set<std::string> &seen) {
         throw std::runtime_error("Wrong ABI, ID or callbacks");
     entry->api = result;
     row.detail = reward ? "Active   /   Supply rewards" : "Active   /   Read only";
+    if (entry->host.permissions & CT_AUDIO_READY) row.detail = reward ? "Active / Rewards + audio" : "Active / Audio";
     row.loaded = true;
     s.entries.push_back(std::move(entry));
 }
 
 void Fault(Entry &entry, const char *reason = "Callback failed") noexcept {
     entry.failed = true;
+    entry.sounds.StopAll();
     auto &row = State().rows[entry.row];
     row.loaded = false;
     row.detail = reason;
@@ -426,6 +436,14 @@ void Send(const ct_event &event) noexcept {
             row.peak_ns = std::max(row.peak_ns, ns);
         }
         if (cmd.kind == CT_NONE) continue;
+        if (cmd.kind >= CT_AUDIO_PLAY_V1 && cmd.kind <= CT_AUDIO_STOP_V1) {
+            uint32_t result = CT_DENIED;
+            try {
+                if (s.mode && !s.retiring) result = entry->sounds.Execute(cmd);
+            } catch (...) { result = CT_REJECTED; }
+            Result(*entry, cmd.request_id, result);
+            continue;
+        }
         if (const auto reason = Validate(*entry, event, cmd))
             Result(*entry, cmd.request_id, reason);
         else
@@ -584,7 +602,9 @@ void Start(const fs::path &root) {
 
 void BeginTick() noexcept {
     auto &s = State();
-    if (!s.guest_share || !s.mode) return;
+    if (!s.mode) return;
+    for (const auto &e : s.entries) e->sounds.Reap();
+    if (!s.guest_share) return;
     for (const auto &e : s.entries)
         if (e->guest) e->fuel = s.guest_share;
 }
@@ -629,6 +649,7 @@ void Retire() noexcept {
     auto &s = State();
     if (!s.mode || s.retiring) return;
     s.retiring = true;
+    for (const auto &e : s.entries) e->sounds.StopAll();
     for (size_t i=0; i<s.count; ++i)
         Result(*s.pending[i].owner, s.pending[i].command.request_id, CT_CANCELLED);
     s.count = 0;

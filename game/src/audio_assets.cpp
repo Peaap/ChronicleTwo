@@ -1,4 +1,5 @@
 #include "audio_assets.hpp"
+#include "audio/trace.hpp"
 
 #include "platform/datapacks.hpp"
 
@@ -34,6 +35,9 @@ std::shared_ptr<audio::PcmTrack> LoadAudioTrack(std::string_view path, std::stri
             continue;
         }
         if (auto track = audio::LoadPcmTrack(bytes, std::filesystem::path(candidate.Name()).extension().string(), error)) {
+            if (audio::TraceEnabled() && datapacks::IsReplacement(candidate))
+                audio::Trace("GeoraMod recording <- %s", candidate.Display().c_str());
+            error.clear();
             track->loop = false;
             return track;
         }

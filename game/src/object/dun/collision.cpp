@@ -500,6 +500,7 @@ float trance_matrix[4][4];
 } // namespace
 
 int CCollisionMDT::PickUpNearPoly(CCPoly *out, const mgVu0FBOX &box, int max) {
+    if (!out || max <= 0) return 0;
     sceVu0FVECTOR box_max;
     sceVu0FVECTOR box_min;
     sceVu0FVECTOR poly_max;

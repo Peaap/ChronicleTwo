@@ -521,7 +521,7 @@ void EditMoveChara(CScene *scene, sceVu0FVECTOR velocity, EditMoveCharaInfo *inf
     }
 
     if (info != nullptr && info->polys != nullptr) {
-        for (int copy_index = 0; copy_index < info->poly_num; copy_index++) {
+        for (int copy_index = 0; copy_index < info->poly_num && remaining > 0; copy_index++) {
             mgVec4 *source = reinterpret_cast<mgVec4 *>(&info->polys[copy_index]);
             mgVec4 *dest = reinterpret_cast<mgVec4 *>(next_poly++);
 

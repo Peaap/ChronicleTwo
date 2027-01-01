@@ -1342,8 +1342,11 @@ int _MY_SE_PLAY(dc2::script::RunArguments stack, int argc) {
 
     float far = 1200.0f;
     float near = 160.0f;
-    sndGetVolPan(&volume, &pan, pos, near, far);
-    sndSePlayVPf(se_handle, se_id, volume, pan, 0);
+    {
+        audio::Direction sound_direction{};
+        sndGetVolPan(&volume, &pan, pos, near, far, &sound_direction);
+        sndSePlayVPf(se_handle, se_id, volume, pan, 0, sound_direction);
+    }
     return 1;
 }
 

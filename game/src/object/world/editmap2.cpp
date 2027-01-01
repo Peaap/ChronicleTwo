@@ -828,7 +828,7 @@ void CEditMap::DrawScreenFunc(mgCFrame *frame) {
     }
 }
 
-int CEditMap::GetSeSrcVolPan(int *se_no, float *vol, float *pan, int max) {
+int CEditMap::GetSeSrcVolPan(int *se_no, float *vol, float *pan, int max, audio::Direction *directions) {
     CFuncPointCheck check;
     float           matrix[4][4];
     int             count = {};
@@ -842,7 +842,7 @@ int CEditMap::GetSeSrcVolPan(int *se_no, float *vol, float *pan, int max) {
     CreateFuncCheck(&check);
     count = 0;
     mgUnitMatrix(matrix);
-    added = CMap::GetSeSrcVolPan(se_no, vol, pan, max);
+    added = CMap::GetSeSrcVolPan(se_no, vol, pan, max, directions);
     max -= added;
     count += added;
     se_no += added;
@@ -859,7 +859,7 @@ int CEditMap::GetSeSrcVolPan(int *se_no, float *vol, float *pan, int max) {
                 return count;
             }
 
-            added = ::GetSeSrcVolPan(matrix, &part->func_point_mngr, &check, se_no, vol, pan, max);
+            added = ::GetSeSrcVolPan(matrix, &part->func_point_mngr, &check, se_no, vol, pan, max, directions ? directions + count : nullptr);
             max -= added;
             count += added;
             se_no += added;
@@ -876,6 +876,7 @@ int CEditMap::GetSeSrcVolPan(int *se_no, float *vol, float *pan, int max) {
     float      far_dist = 2000.0f;
     float      max_vol = 0.0f;
     int        river_count = 0;
+    float      nearest_river[4]{};
     float      pan_sum = 0.0f;
     CEditGrid *grid = {};
 
@@ -898,6 +899,7 @@ int CEditMap::GetSeSrcVolPan(int *se_no, float *vol, float *pan, int max) {
 
                             if (max_vol < vol) {
                                 max_vol = vol;
+                                sceVu0CopyVector(nearest_river, pos);
                             }
 
                             pan_sum += pan * vol;
@@ -909,6 +911,11 @@ int CEditMap::GetSeSrcVolPan(int *se_no, float *vol, float *pan, int max) {
     }
 
     if (river_count > 0) {
+        // Trace only the winning emitter, not every tile in the river.
+        if (directions) {
+            float volume{}, side{};
+            sndGetVolPan(&volume, &side, nearest_river, near_dist, far_dist, directions + count);
+        }
         count++;
         *se_no = 6;
         *vol = max_vol;

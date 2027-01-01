@@ -6,6 +6,7 @@
 #include "platform/replay_timing.hpp"
 #include "common.h"
 #include "desktop_ui.hpp"
+#include "audio/manager.hpp"
 
 #include <libgraph.h>
 
@@ -1719,6 +1720,7 @@ struct ColdBaseline {
                      "display=%llu native=%d interpolation=%d\n",int(live),dc2::events::Subscription::ListenerCount(),
                      int(SoundHomeActive()),stats.ticks-initial.ticks,stats.presented-initial.presented,
                      stats.display_frames-initial.display_frames,int(native60::Enabled()),int(PresentGetSettings().interpolation));
+        game_audio::LogPlayback();
         dc2::session::LogProcessMemory();
     }
 };
@@ -2553,6 +2555,7 @@ dc2::session::Outcome MainLoop() {
             DebugFlag = 0;
             PlayTimeCount(0);
             sndSeAllStop(-1);
+            game_audio::EndSession();
             sndStopVoice(0);
             sndStopVoice(1);
             dc2::world::Session().actors.Sync(nullptr);

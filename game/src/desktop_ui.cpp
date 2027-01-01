@@ -637,6 +637,7 @@ void EditChoice(int direction, bool confirm) {
 } // namespace
 
 void ResetHome(int unlocks, bool return_to_extras) {
+    mods::StopAudioPreview();
     title_unlocks = unlocks;
     home_confirmed = false;
     save_notice = {};
@@ -1258,6 +1259,7 @@ void LoadAutosaveArt() {
 }
 
 void ReleaseAutosaveArt() {
+    mods::StopAudioPreview();
     if (home_logo != gfx::kNullTexture) gfx::DestroyTexture(std::exchange(home_logo,gfx::kNullTexture));
     if (loader_logo != gfx::kNullTexture) gfx::DestroyTexture(std::exchange(loader_logo,gfx::kNullTexture));
     ReleaseModPreview();

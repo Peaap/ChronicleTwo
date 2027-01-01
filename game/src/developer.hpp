@@ -43,5 +43,6 @@ void ResetTiming();
 void ClearTrace();
 std::vector<std::string> Events(bool actors);
 std::vector<std::string> Stats();
+std::vector<std::string> AudioStats();
 void Export();
 } // namespace dc2::dev

@@ -277,9 +277,10 @@ struct SE_SRC_PLAY_INFO {
     s32   num{};      /**< Number of requests made this frame. */
     float vol[16]{};  /**< Volume of each request. */
     float pan[16]{};  /**< Pan of each request. */
+    audio::Direction direction[16]{};
 };
 
-STATIC_ASSERT(sizeof(SE_SRC_PLAY_INFO) == 0x88);
+static_assert(sizeof(SE_SRC_PLAY_INFO) == 0x1c8);
 
 /**
  *
@@ -1744,7 +1745,7 @@ public:
      * @address 0x2ABB60
      * @size 0x138
      */
-    void PlaySeSrc(int se_no, float vol, float pan);
+    void PlaySeSrc(int se_no, float vol, float pan, audio::Direction direction = {});
 
     /**
      *

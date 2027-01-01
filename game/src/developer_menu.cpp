@@ -13,7 +13,7 @@ using namespace dc2::dev;
 namespace fs = std::filesystem;
 using Labels = std::vector<std::string>;
 using Pair = std::array<datapacks::manager::Thumbnail,2>;
-enum class Page { Main, Lab, Replays, Play, Browser, File, Loading, Preview, Trace, History, Timing, Statistics };
+enum class Page { Main, Lab, Replays, Play, Browser, File, Loading, Preview, Trace, History, Timing, Statistics, Audio };
 Page page;
 std::string heading, detail, hint, path, file, source;
 std::vector<vfs::Member> members;
@@ -134,9 +134,15 @@ void Show(Page next, HomeFocus &focus, Labels &labels, int row=0) {
         break;
     case Page::Timing:
         heading="Profiler";
-        choices={std::format("Capture     {}",On(profile_ticks)),"Frame timings","Reset timings"};
+        choices={std::format("Capture     {}",On(profile_ticks)),"Frame timings","Reset timings","Audio timings"};
         detail=Stats().front();
         hint="Rolling window of 1,800 gameplay ticks";
+        break;
+    case Page::Audio:
+        heading="Audio timings";
+        choices={"Refresh"};
+        body=AudioStats();
+        hint="Last 512 callbacks per device. Counts since launch.";
         break;
     case Page::Statistics:
         heading="Frame timings";
@@ -174,6 +180,7 @@ void Parent(HomeFocus &focus, Labels &labels) {
     case Page::History: return Show(Page::Trace,focus,labels,actors ? 2 : 1);
     case Page::Timing: return Show(Page::Main,focus,labels,5);
     case Page::Statistics: return Show(Page::Timing,focus,labels,1);
+    case Page::Audio: return Show(Page::Timing,focus,labels,3);
     default: return;
     }
 }
@@ -273,7 +280,11 @@ bool Step(HomeFocus &focus, Labels &labels, bool back, bool confirm, int horizon
             else if (!row && offset>=per_page) offset-=per_page;
             Show(Page::History,focus,labels,row);
             break;
+        case Page::Audio:
+            Show(Page::Audio,focus,labels);
+            break;
         case Page::Timing:
+            if (row==3) { Show(Page::Audio,focus,labels); break; }
             if (!row) { profile_ticks=!profile_ticks; BreakInterval(); }
             if (row==2) ResetTiming();
             Show(row==1 ? Page::Statistics : Page::Timing,focus,labels,row==2 ? 2 : 0);

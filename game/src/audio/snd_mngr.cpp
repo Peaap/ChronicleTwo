@@ -24,6 +24,8 @@
 
 #include "assets/data_registry.hpp"
 #include "audio/sound_runtime.hpp"
+#include "audio/spatial.hpp"
+#include "audio/acoustics.hpp"
 #include "audio/sq.hpp"
 #include "audio_assets.hpp"
 #include "dataread.hpp"
@@ -139,19 +141,7 @@ static sndCSeSeq SeSequencer[32];
  */
 static float PortVolf[SND_PORT_NUM];
 
-/**
- *
- * Listener position used by positional sound effects.
- *
- */
-static sceVu0FVECTOR MicPos;
-
-/**
- *
- * Listener forward direction used by positional sound effects.
- *
- */
-static sceVu0FVECTOR MicDir;
+static game_audio::Listener listener;
 
 static sndPortInfo             *GetPortInfo(int port);
 static std::optional<sndSeInfo> GetSeInfo(u32 snd_id, int se_no);
@@ -279,7 +269,7 @@ int CLoopSeMngr::SeLoopPlayStop(u32 handle, int sound, int flags, int loop) {
     return SeLoopPlayStop(handle, sound, flags, -1.0f, 0.0f, loop);
 }
 
-int CLoopSeMngr::SeLoopPlayStop(unsigned int snd_id, int se_no, int keep_time, float vol, float pan, int voice) {
+int CLoopSeMngr::SeLoopPlayStop(unsigned int snd_id, int se_no, int keep_time, float vol, float pan, int voice, audio::Direction direction) {
     SND_LOOP_SE_SEQ *entry = {};
     int              found = {};
 
@@ -299,6 +289,7 @@ int CLoopSeMngr::SeLoopPlayStop(unsigned int snd_id, int se_no, int keep_time, f
     entry->keep_time = static_cast<s16>(keep_time);
     entry->vol = vol;
     entry->pan = pan;
+    entry->direction = direction;
 
     if (found != 0) {
         entry->count = 1.0f;
@@ -330,13 +321,13 @@ void CLoopSeMngr::Step(float elapsed_steps) {
 
                 if (entry->count == 0.0f) {
                     if (entry->vol >= 0.0f) {
-                        sndSePlayVPf(entry->se_id, se_no, entry->vol, entry->pan, entry->voice);
+                        sndSePlayVPf(entry->se_id, se_no, entry->vol, entry->pan, entry->voice, entry->direction);
                     } else {
                         sndSePlay(entry->se_id, se_no, entry->voice);
                     }
                 } else if (entry->vol >= 0.0f) {
                     sndSetSeVolf(entry->se_id, se_no, entry->vol, entry->voice);
-                    sndSetSePanf(entry->se_id, se_no, entry->pan, entry->voice);
+                    sndSetSePanf(entry->se_id, se_no, entry->pan, entry->voice, entry->direction);
                 }
 
                 if (entry->count >= entry->keep_time) {
@@ -986,7 +977,7 @@ void sndSePlayVP(u32 snd_id, s32 se_no, s32 vol, s32 pan, s32 voice) {
     sndSePlaySeID(snd_id, se_no, -1, vol, pan, 0x2000, voice);
 }
 
-void sndSePlayVPf(unsigned int snd_id, int se_no, float vol, float pan, int voice) {
+void sndSePlayVPf(unsigned int snd_id, int se_no, float vol, float pan, int voice, audio::Direction direction) {
     int volume = {};
     int driver_pan = {};
 
@@ -1006,7 +997,7 @@ void sndSePlayVPf(unsigned int snd_id, int se_no, float vol, float pan, int voic
         driver_pan = 127;
     }
 
-    sndSePlaySeID(snd_id, se_no, -1, volume, driver_pan, SND_SE_PITCH_CENTER, voice);
+    sndSePlaySeID(snd_id, se_no, -1, volume, driver_pan, SND_SE_PITCH_CENTER, voice, direction);
 }
 
 void sndSePlayVf(unsigned int snd_id, int se_no, float vol, int voice) {
@@ -1149,7 +1140,7 @@ int sndSeCheck(unsigned int snd_id, int se_no) {
     return 1;
 }
 
-void sndSePlaySeID(unsigned int snd_id, int se_no, int velocity, int vol, int pan, int pitch, int voice) {
+void sndSePlaySeID(unsigned int snd_id, int se_no, int velocity, int vol, int pan, int pitch, int voice, audio::Direction direction) {
     int                          port_no = {};
     int                          bank_no = {};
     sndPortInfo                 *info = {};
@@ -1205,7 +1196,7 @@ void sndSePlaySeID(unsigned int snd_id, int se_no, int velocity, int vol, int pa
     }
 
     if (se->type == SND_SE_TYPE_KEYON) {
-        sndSePlayPrKr(snd_id, se->prog, se->key, velocity, vol, pan, pitch, voice);
+        sndSePlayPrKr(snd_id, se->prog, se->key, velocity, vol, pan, pitch, voice, direction);
     }
 
     if (se->type == SND_SE_TYPE_SESEQ) {
@@ -1337,7 +1328,7 @@ void sndSetSeVol(unsigned int snd_id, int se_no, int vol, int voice) {
     }
 }
 
-void sndSetSePan(unsigned int snd_id, int se_no, int pan, int voice) {
+void sndSetSePan(unsigned int snd_id, int se_no, int pan, int voice, audio::Direction direction) {
     sndPortInfo             *info = {};
     sndBankInfo             *bank = {};
     std::optional<sndSeInfo> se;
@@ -1373,7 +1364,7 @@ void sndSetSePan(unsigned int snd_id, int se_no, int pan, int voice) {
     }
 
     if (se->type == SND_SE_TYPE_KEYON) {
-        sndSetSePanPrKr(snd_id, se->prog, se->key, pan, voice);
+        sndSetSePanPrKr(snd_id, se->prog, se->key, pan, voice, direction);
     }
 }
 
@@ -1389,7 +1380,7 @@ void sndSetSeVolf(unsigned int snd_id, int se_no, float vol, int voice) {
     sndSetSeVol(snd_id, se_no, volume, voice);
 }
 
-void sndSetSePanf(unsigned int snd_id, int se_no, float pan, int voice) {
+void sndSetSePanf(unsigned int snd_id, int se_no, float pan, int voice, audio::Direction direction) {
     int driver_pan = {};
 
     driver_pan = (int) (64.0f * pan) + 64;
@@ -1402,7 +1393,7 @@ void sndSetSePanf(unsigned int snd_id, int se_no, float pan, int voice) {
         driver_pan = 127;
     }
 
-    sndSetSePan(snd_id, se_no, driver_pan, voice);
+    sndSetSePan(snd_id, se_no, driver_pan, voice, direction);
 }
 
 void sndSetSePitch(unsigned int snd_id, int se_no, int pitch, int voice) {
@@ -1446,71 +1437,22 @@ void sndSetSePitch(unsigned int snd_id, int se_no, int pitch, int voice) {
 }
 
 void sndSetMicPos(float *position, float *direction) {
-    std::memmove(MicPos, position, sizeof(float) * 4);
-    std::memmove(MicDir, direction, sizeof(float) * 4);
+    listener.Set(position, direction);
+    if (!position || !direction) game_audio::ResetAcoustics();
 }
 
-void sndGetVolPan(float *vol, float *pan, float *pos, float near_dist, float far_dist) {
-    sceVu0FVECTOR direction;
-    sceVu0FVECTOR side;
-    float         distance = {};
-    float         volume = {};
-    float         projection = {};
-    float         panning = {};
-    float         boost = {};
-    int           sign = {};
-
-    distance = mgDistVector(pos, MicPos);
-    volume = 1.0f - (distance - near_dist) / (far_dist - near_dist);
-
-    if (distance > far_dist) {
-        volume = 0.0f;
-    }
-
-    if (distance < near_dist) {
-        volume = 1.0f;
-    }
-
-    *vol = volume;
-    *pan = 0.0f;
-    sceVu0CopyVector(direction, MicDir);
-    direction[1] = 0.0f;
-    sceVu0Normalize(direction, direction);
-    side[1] = 0.0f;
-    side[0] = direction[2];
-    side[2] = -direction[0];
-    sceVu0SubVector(direction, pos, MicPos);
-    direction[1] = 0.0f;
-    sceVu0Normalize(direction, direction);
-    projection = -sceVu0InnerProduct(direction, side);
-    sign = 1;
-
-    if (projection < 0.0f) {
-        sign = -1;
-    }
-
-    if (projection < 0.0f) {
-        projection = -projection;
-    }
-
-    projection *= projection;
-    projection *= projection;
-    panning = 0.7f * (sign * projection);
-    *pan = panning;
-
-    if (panning < 0.0f) {
-        panning = -panning;
-    }
-
-    boost = 0.4f * panning;
-    *vol *= 1.0f + boost;
+void sndGetVolPan(float *vol, float *pan, float *pos, float near_dist, float far_dist, audio::Direction *direction) {
+    const auto mix = listener.At(pos, near_dist, far_dist);
+    *vol = mix.volume;
+    *pan = mix.pan;
+    if (direction) *direction = game_audio::TraceSound(mix);
 }
 
-void sndGetVolPan(float *vol, float *pan, float *start, float *end, float near_dist, float far_dist) {
-    sceVu0FVECTOR nearest;
-
-    mgDistLinePoint(MicPos, start, end, nearest);
-    sndGetVolPan(vol, pan, nearest, near_dist, far_dist);
+void sndGetVolPan(float *vol, float *pan, float *start, float *end, float near_dist, float far_dist, audio::Direction *direction) {
+    const auto mix = listener.Along(start, end, near_dist, far_dist);
+    *vol = mix.volume;
+    *pan = mix.pan;
+    if (direction) *direction = game_audio::TraceSound(mix);
 }
 
 int sndVolLimit(int vol) {
@@ -1521,12 +1463,12 @@ int sndVolLimit(int vol) {
     return vol > 127 ? 127 : vol;
 }
 
-void sndSePlayPrKr(unsigned int snd_id, int prog, int key, int velocity, int vol, int pan, int pitch, int voice) {
+void sndSePlayPrKr(unsigned int snd_id, int prog, int key, int velocity, int vol, int pan, int pitch, int voice, audio::Direction direction) {
     int port = {};
     int bank = {};
 
     if (snd_id != (unsigned int) -1 && GetPortBankNo(snd_id, &port, &bank) != 0) {
-        sndSePlayPBPrKr(port, bank, prog, key, velocity, vol, pan, pitch, voice);
+        sndSePlayPBPrKr(port, bank, prog, key, velocity, vol, pan, pitch, voice, direction);
     }
 }
 
@@ -1548,12 +1490,12 @@ void sndSetSeVolPrKr(unsigned int snd_id, int prog, int key, int vol, int voice)
     }
 }
 
-void sndSetSePanPrKr(unsigned int snd_id, int prog, int key, int pan, int voice) {
+void sndSetSePanPrKr(unsigned int snd_id, int prog, int key, int pan, int voice, audio::Direction direction) {
     int port = {};
     int bank = {};
 
     if (snd_id != (unsigned int) -1 && GetPortBankNo(snd_id, &port, &bank) != 0) {
-        sndSetSePanPBPrKr(port, bank, prog, key, pan, voice);
+        sndSetSePanPBPrKr(port, bank, prog, key, pan, voice, direction);
     }
 }
 
@@ -1566,7 +1508,7 @@ void sndSetSePitchPrKr(unsigned int snd_id, int prog, int key, int pitch, int vo
     }
 }
 
-void sndSePlayPBPrKr(int port, int bank, int prog, int key, int velocity, int vol, int pan, int pitch, int voice) {
+void sndSePlayPBPrKr(int port, int bank, int prog, int key, int velocity, int vol, int pan, int pitch, int voice, audio::Direction direction) {
     if (vol < 0) {
         vol = 127;
     }
@@ -1576,7 +1518,7 @@ void sndSePlayPBPrKr(int port, int bank, int prog, int key, int velocity, int vo
     }
 
     sndWaitSema();
-    CSnd.SE_Play(port, bank, prog, key, pan, velocity, vol, pitch, voice);
+    CSnd.SE_Play(port, bank, prog, key, pan, velocity, vol, pitch, voice, direction);
     sndSignalSema();
 }
 
@@ -1596,9 +1538,9 @@ void sndSetSeVolPBPrKr(int port, int bank, int prog, int key, int vol, int voice
     sndSignalSema();
 }
 
-void sndSetSePanPBPrKr(int a, int b, int c, int d, int e, int f) {
+void sndSetSePanPBPrKr(int a, int b, int c, int d, int e, int f, audio::Direction direction) {
     sndWaitSema();
-    CSnd.SE_SetPan(a, b, c, d, e, f);
+    CSnd.SE_SetPan(a, b, c, d, e, f, direction);
     sndSignalSema();
 }
 
@@ -1972,6 +1914,7 @@ void sndWaitSema() {}
 void sndSignalSema() {}
 
 void sndInitMngr() {
+    listener = {};
     if (host_initialized) {
         CSnd.Exit();
         host_initialized = false;
