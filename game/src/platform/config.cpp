@@ -340,6 +340,14 @@ bool Apply(Config &config, std::string_view name, const Json &value) {
         config.anisotropy = samples;
         return true;
     }
+    if (name == "video.render_distance_m") {
+        int meters = 0;
+        if (!ReadInt(value, meters) || meters < 0 || meters > 500) {
+            return false;
+        }
+        config.render_distance_m = meters;
+        return true;
+    }
     if (name == "video.shadows") {
         return ReadBool(value, config.shadows);
     }
@@ -654,6 +662,7 @@ std::string ConfigSerialize(const Config &config) {
     root["video"]["supersampling"] = config.supersampling;
     root["video"]["smooth_scaling"] = config.smooth_scaling;
     root["video"]["anisotropy"] = config.anisotropy;
+    root["video"]["render_distance_m"] = config.render_distance_m;
     root["video"]["shadows"] = config.shadows;
     root["video"]["max_fps"] = s.max_fps;
     root["video"]["width"] = s.window_width;

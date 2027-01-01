@@ -49,6 +49,7 @@ struct Config : HostSettings {
     bool               supersampling = false;
     bool               smooth_scaling = false;
     int                anisotropy = 0;
+    int                render_distance_m = 100; // Minimum draw range in meters. Zero keeps original distances.
     bool               shadows = true;
     bool               debug_mode = false;
     bool               autosave = true;

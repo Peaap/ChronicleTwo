@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "menu_mouse.hpp"
+#include "object.hpp"
 #include "options/rows.hpp"
 #include "options/screen.hpp"
 #include "platform/input.hpp"
@@ -24,6 +25,41 @@ const options::Row &Find(std::string_view key) {
     throw std::runtime_error("Missing settings row");
 }
 } // namespace
+
+TEST(PcOptions, RenderDistanceScalesBothVisibilityChecks) {
+    Config config;
+    EXPECT_EQ(config.render_distance_m, 100);
+    const auto &row = Find("video.render_distance_m");
+    EXPECT_EQ(row.value(config), "100 m");
+    config.render_distance_m = 0;
+    EXPECT_EQ(row.value(config), "Original");
+    EXPECT_EQ(ConfigParse(R"({"video":{"render_distance_m":999}})").render_distance_m, 100);
+    EXPECT_EQ(ConfigParse(R"({"video":{"render_distance_m":0}})").render_distance_m, 0);
+    struct Prop : CObject {
+        float distance = 0;
+        float GetCameraDist() override { return distance; }
+    } prop;
+    prop.SetFarDist(100);
+    prop.SetNearDist(10);
+    const float limit = 2000.0f;
+    float opacity = 0;
+    for (int fade : {0, 1}) {
+        prop.fade = fade;
+        prop.fade_speed = 1;
+        for (float d : {limit, limit + 1, 5.0f}) {
+            prop.distance = d;
+            EXPECT_EQ(prop.FarClip(d, &opacity), d == limit);
+            EXPECT_EQ(prop.CheckDraw(), d == limit);
+        }
+    }
+    EXPECT_EQ(prop.GetFarDist(), 100);
+    prop.SetFarDist(4000);
+    EXPECT_TRUE(prop.FarClip(3500, &opacity));
+    prop.SetFarDist(-1);
+    EXPECT_TRUE(prop.FarClip(5000, &opacity));
+    prop.draw_off = 1;
+    EXPECT_FALSE(prop.FarClip(5000, &opacity));
+}
 
 TEST(PcOptions, RequestedSettingsHaveUniqueRowsAndRoundTripTheirEdits) {
     const std::set<std::string> required{
@@ -42,6 +78,7 @@ TEST(PcOptions, RequestedSettingsHaveUniqueRowsAndRoundTripTheirEdits) {
         "video.supersampling",
         "video.smooth_scaling",
         "video.anisotropy",
+        "video.render_distance_m",
         "video.shadows",
         "video.render_thread",
         "video.dlss",

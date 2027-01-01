@@ -88,6 +88,15 @@ Row VSync() {
     return row;
 }
 
+Row RenderDistance() {
+    auto row = Number<&Config::render_distance_m>("video.render_distance_m", "Render distance",
+        "Minimum range for scenery and characters.\nLonger original ranges stay unchanged.", {0, 50, 75, 100, 150, 200, 300, 500});
+    row.value = [](const Config &c) {
+        return c.render_distance_m == 0 ? std::string("Original") : std::format("{} m", c.render_distance_m);
+    };
+    return row;
+}
+
 Row GraphicsPreset() {
     struct Preset {
         const char *name;
@@ -423,6 +432,7 @@ bool PcOnly(std::string_view key) {
         "video.supersampling",
         "video.smooth_scaling",
         "video.anisotropy",
+        "video.render_distance_m",
         "video.shadows",
         "video.render_thread",
         "audio.dualsense_speaker",
@@ -457,6 +467,7 @@ std::vector<Page> MakePages() {
                                 RenderResolution(),
                                 Choice<&Config::supersampling>("video.supersampling", "Anti-aliasing", "Supersampling doubles the raster dimensions,\nup to 2160p, then filters back to the display.", {"Off", "Supersample"}),
                                 TextureFiltering(),
+                                RenderDistance(),
                                 Choice<&Config::shadows>("video.shadows", "Projected shadows", "Toggles the projected shadows in towns and dungeons.", {"Off", "On"}),
                                 Choice<&Config::smooth_scaling>("video.smooth_scaling", "Output scaling filter", "Filters the final image when render and display sizes differ.\nSupersampling always uses the smooth filter.", {"Sharp", "Smooth"}),
                                 Choice<&Config::render_thread>("video.render_thread", "Render thread", "Async queues graphics work separately.\nChanges take effect after restarting the game.", {"Off", "Lockstep", "Async"}),

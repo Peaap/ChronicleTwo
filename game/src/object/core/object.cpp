@@ -2,12 +2,24 @@
 
 #include <libvu0.h>
 
+#include <algorithm>
 #include <cstring>
 
 #include "mg_frame.hpp"
 #include "mg_math.hpp"
 #include "mglib.hpp"
 #include "object.hpp"
+#include "platform/config.hpp"
+
+namespace {
+// Keep unlimited objects and longer authored ranges intact. Use the same
+// world scale as the Spheda distance display without rewriting script state.
+bool BeyondDrawDistance(float distance, float far_distance) {
+    if (far_distance <= 0.0f) return false;
+    constexpr float units_per_meter = 20.0f;
+    return distance > std::max(far_distance, ConfigGet().render_distance_m * units_per_meter);
+}
+} // namespace
 
 void CObject::GetMatrix(float (*out_matrix)[4]) {
     mgUnitMatrix(out_matrix);
@@ -40,7 +52,7 @@ int CObject::FarClip(float dist, float *out_alpha) {
     speed = fade_speed;
     in_range = 1;
 
-    if (far_dist > 0.0f && dist > far_dist) {
+    if (BeyondDrawDistance(dist, far_dist)) {
         in_range = 0;
     }
 
@@ -106,7 +118,7 @@ int CObject::CheckDraw() {
 
     dist = GetCameraDist();
 
-    if (far_dist > 0.0f && dist > far_dist) {
+    if (BeyondDrawDistance(dist, far_dist)) {
         return 0;
     }
 
