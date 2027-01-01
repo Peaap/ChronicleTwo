@@ -519,6 +519,16 @@ int Run(int argc, const char **argv) {
             return playtest::Supervise(base, options, ParseSeed(options.seed, argv[0]));
         playtest::root = base / PathsFromUtf8(options.worker);
         if (!std::filesystem::create_directory(playtest::root / "saves")) return EXIT_FAILURE;
+        // Only the explicitly requested gameplay settings enter this disposable
+        // worker. Never inherit saves, approved plugins or the regular config.
+        if (const char *use = std::getenv("DC2_PLAYTEST_USE_BALANCE"); use && std::string_view(use) == "1") {
+            std::error_code ec;
+            if (!std::filesystem::copy_file(base.parent_path() / "balance.json",
+                                            playtest::root / "balance.json", ec)) {
+                std::fprintf(stderr, "playtest: could not copy requested balance.json\n");
+                return EXIT_FAILURE;
+            }
+        }
         PathsSetSaveRoot(playtest::root / "saves");
         playtest::scale = options.timescale;
         playtest::vision = options.vision;

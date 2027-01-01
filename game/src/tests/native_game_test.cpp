@@ -213,6 +213,40 @@ protected:
 
 } // namespace
 
+TEST_F(NativeGame, EssentialsRepairRequiresMatchingPowderAndLowDurability) {
+    WriteItemTables();
+    const auto path = directory / "data/menu/cfg7";
+    auto common = Json::parse(std::ifstream(path / "comdat.cfg.json"));
+    auto items = Json::parse(std::ifstream(path / "itemdat.cfg.json"));
+    common["records"][1]["item_no"] = ITEM_ID_MELEE_REPAIR;
+    items["items"][0]["item_no"] = ITEM_ID_MELEE_REPAIR;
+    Write("menu/cfg7/comdat.cfg.json", "item_common", common);
+    Write("menu/cfg7/itemdat.cfg.json", "items", items);
+    Index();
+    GameItemDataManage.LoadData();
+    ASSERT_NE(GetCommonItemData(ITEM_ID_MELEE_REPAIR), nullptr);
+    auto user = std::make_unique<CUserDataManager>();
+    CGameDataUsed weapon{};
+    weapon.used_type = USED_ITEM_TYPE_WEAPON;
+    weapon.item_no = 11;
+    weapon.item_type = ITEM_DATA_MAX_MELEE;
+    auto &whp = weapon.data.weapon.whp;
+    whp.max = 100;
+    whp.now = 15;
+    auto &bag = user->used_data[0];
+    bag.item_no = ITEM_ID_GUN_REPAIR;
+    bag.used_type = USED_ITEM_TYPE_ITEM;
+    bag.data.item.num = 2;
+    EXPECT_FALSE(dc2::gameplay::AutoRepair(*user, weapon, 15));
+    bag.item_no = ITEM_ID_MELEE_REPAIR;
+    EXPECT_FALSE(dc2::gameplay::AutoRepair(*user, weapon, 0));
+    EXPECT_FALSE(dc2::gameplay::AutoRepair(*user, weapon, 10));
+    EXPECT_TRUE(dc2::gameplay::AutoRepair(*user, weapon, 15));
+    EXPECT_EQ(whp.now, whp.max);
+    EXPECT_FALSE(dc2::gameplay::AutoRepair(*user, weapon, 15));
+    EXPECT_EQ(bag.GetNum(), 1);
+}
+
 TEST_F(NativeGame, RidepodCharacterSoundUsesConvertedArmAsset) {
     WriteItemTables();
     Index();

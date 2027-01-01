@@ -20,6 +20,8 @@
 #include "mglib.hpp"
 #include "platform/clock.hpp"
 #include "platform/input.hpp"
+#include "platform/gameplay_balance.hpp"
+#include <SDL3/SDL.h>
 #include "platform_fixture.hpp"
 #include "savedata.hpp"
 #include "ui/menu_layout.hpp"
@@ -363,6 +365,45 @@ TEST_F(ItemMouse, EquipmentRoundTripsRetainCharacterSlotAndExactBagItemAtEveryHe
     menu.view_mode = MENU_ITEM_VIEW_MAX;
     menu.sub_view = USER_CHARA_MAX;
     move(MENU_SELECT_KEY_LEFT, ITEM_MENU_PANEL_ACTIVE_ITEMS, 2);
+}
+
+TEST_F(ItemMouse, EssentialsFilterRespondsToPhysicalKeysAndClear) {
+    auto &rules = const_cast<balance::Rules &>(balance::Get());
+    const bool previous = rules.qol_inventory;
+    auto &menu = class_menu_item_info;
+    items[0].item_no = 1;
+    OpenBag(0);
+    CMenuMoveItem move{};
+    MenuMoveItemPtr = &move;
+    keys.key_enable = true;
+    rules.qol_inventory = true;
+    auto current = GamePad__2.pad[0].button;
+    auto old = GamePad__2.previous_pad[0].button;
+    GamePad__2.previous_pad[0].button = 0;
+    GamePad__2.pad[0].button = PAD_L3;
+    menu.KeyStepLocal(0, 0, 1);
+    GamePad__2.pad[0].button = 0;
+    auto press = [&](SDL_Scancode key) {
+        SDL_Event event{};
+        event.type = SDL_EVENT_KEY_DOWN;
+        event.key.scancode = key;
+        event.key.down = true;
+        InputHandleEvent(event);
+        event.type = SDL_EVENT_KEY_UP;
+        event.key.down = false;
+        InputHandleEvent(event);
+        menu.KeyStepLocal(0, 0, 1);
+    };
+    press(SDL_SCANCODE_Z);
+    press(SDL_SCANCODE_Z);
+    EXPECT_EQ(keys.cursor, -1);
+    press(SDL_SCANCODE_DELETE);
+    EXPECT_EQ(keys.cursor, 0);
+    press(SDL_SCANCODE_RETURN);
+    inventory_browser::OpenList();
+    GamePad__2.pad[0].button = current;
+    GamePad__2.previous_pad[0].button = old;
+    rules.qol_inventory = previous;
 }
 
 TEST_F(ItemMouse, BagPagesAndWheelKeepSparseSlotsAligned) {

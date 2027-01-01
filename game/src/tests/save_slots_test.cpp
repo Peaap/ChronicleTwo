@@ -54,6 +54,11 @@
 #include "object/dun/floor_snapshot.hpp"
 #include "platform/gameplay_stats.hpp"
 #include "platform/gameplay_balance.hpp"
+#include "platform/gameplay_services.hpp"
+#include "platform/qol.hpp"
+#include "platform/georamod_rules.hpp"
+#include "dng_object.hpp"
+#include "menudraw.hpp"
 #include "scene.hpp"
 #include "scoped_global_object.hpp"
 
@@ -914,6 +919,88 @@ TEST_F(SaveSlotTest, DungeonAutosaveRoundTripsTheTownsLayouts) {
     ASSERT_EQ(SaveSlotRead(SaveSlotPath(0), *document), SaveSlotState::Ready);
     ExpectSameTown(document->towns[1], first);
     ExpectSameTown(document->towns[3], second);
+}
+
+TEST_F(SaveSlotTest, EssentialsAreOptInAndUseRealPickupAndRecoveryPaths) {
+    struct Reset { fs::path root; ~Reset() { balance::Load(root / "defaults"); } } reset{root};
+    balance::Load(root);
+    int count = 0;
+    for (const auto &pkg : balance::Defaults()) {
+        if (!pkg.source.starts_with("qol-")) continue;
+        EXPECT_FALSE(pkg.enabled);
+        EXPECT_EQ(balance::Controls(pkg).size(), 1);
+        ++count;
+    }
+    EXPECT_EQ(count, 12);
+    EXPECT_EQ(balance::Get().wrench_speed_percent, 100);
+    EXPECT_FALSE(balance::Get().skip_chest_scene);
+    EXPECT_FALSE(balance::Get().qol_tracker);
+    EXPECT_EQ(balance::Get().qol_magnet, 0);
+    EXPECT_FALSE(qol::ToggleMark(10, true));
+    CPullItem drop{};
+    drop.state = PULL_ITEM_STATE_LAND;
+    drop.can_get = true;
+    drop.get_delay = 0;
+    drop.type = PULL_ITEM_MONEY;
+    drop.get_range = 1;
+    float player[4] = {75, 0, 0, 1};
+    drop.IsGet(player);
+    EXPECT_EQ(drop.state, PULL_ITEM_STATE_LAND);
+
+    nlohmann::json enabled;
+    for (auto id : {"planner", "repair", "tracker", "inventory", "magnet", "shopping",
+                    "photos", "backups", "history", "speed", "wrenches", "chests"})
+        enabled["disabled_packages"]["Enhanced"][std::string("qol-") + id] = false;
+    enabled["georamod"]["Enhanced"]["qol_backups"] = 2;
+    std::ofstream(root / "balance.json") << enabled;
+    balance::Load(root);
+    auto &rules = balance::Get();
+    EXPECT_TRUE(rules.qol_tracker && rules.qol_inventory && rules.qol_history &&
+                rules.qol_shopping && rules.qol_planner && rules.qol_photos);
+    EXPECT_EQ(rules.qol_magnet, 5);
+    EXPECT_EQ(rules.qol_speed, 2);
+    EXPECT_EQ(rules.wrench_speed_percent, 125);
+    EXPECT_TRUE(rules.skip_chest_scene);
+    EXPECT_EQ(rules.qol_repair, 15);
+    EXPECT_EQ(rules.qol_backups, 2);
+    auto form = std::make_unique<CMenuPosDataForm>();
+    form->FormFadeIn(8, 1);
+    EXPECT_EQ(form->rgba_add[3], 32);
+    form->FormFadeOut(8, 1);
+    EXPECT_EQ(form->rgba_add[3], -32);
+    form->FormFadeIn(2, 1);
+    EXPECT_GT(form->rgba_add[3], 0);
+    for (const auto &pkg : balance::Defaults())
+        if (pkg.source.starts_with("qol-")) EXPECT_TRUE(pkg.enabled);
+    drop.get_delay = 2;
+    drop.IsGet(player);
+    EXPECT_EQ(drop.state, PULL_ITEM_STATE_LAND);
+    drop.get_delay = 0;
+    drop.IsGet(player);
+    EXPECT_EQ(drop.state, PULL_ITEM_STATE_COLLECT);
+    EXPECT_FALSE(drop.can_get);
+    EXPECT_TRUE(qol::ToggleMark(10, true));
+    EXPECT_TRUE(qol::ToggleMark(10, false));
+    EXPECT_TRUE(qol::Locked(10));
+    EXPECT_TRUE(qol::Favorite(10));
+    EXPECT_TRUE(qol::ToggleMark(10, true));
+    EXPECT_FALSE(qol::Locked(10));
+    EXPECT_TRUE(qol::Favorite(10));
+    qol::PinRecipe(22, 3, {{10, 6}});
+    EXPECT_TRUE(qol::Pinned(22, 3));
+    qol::PinRecipe(22, 3, {{10, 6}});
+    EXPECT_FALSE(qol::Pinned(22, 3));
+
+    live->map_no = 12;
+    for (int i = 0; i < 4; ++i) ASSERT_TRUE(SaveSlotWriteAutosave(LOOP_EDIT));
+    const auto dir = root / "save-recovery/autosave-history";
+    ASSERT_TRUE(fs::is_directory(dir));
+    EXPECT_EQ(std::distance(fs::directory_iterator(dir), fs::directory_iterator{}), 2);
+    for (auto &entry : fs::directory_iterator(dir)) {
+        std::ifstream stream(entry.path(), std::ios::binary);
+        std::string bytes{std::istreambuf_iterator<char>(stream), {}};
+        EXPECT_EQ(dc2::save::ReadVerifiedCopy(bytes, *document), SaveJsonError::None);
+    }
 }
 
 TEST_F(SaveSlotTest, AutosaveIsOneFileListedFirstForLoadingOnly) {
