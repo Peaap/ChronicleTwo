@@ -99,10 +99,6 @@
 1461
 1470 down
 1471
-1480 down
-1481
-1490 down
-1491
 1494 right
 1495
 1500 r1
@@ -113,8 +109,31 @@
 1541
 1560 l1
 1561
+# The twelve gameplay actions precede the D-pad bindings.
+1564 down
+1565
+1567 down
+1568
+1570 down
+1571
+1573 down
+1574
+1576 down
+1577
+1579 down
 1580
-1581
+1582 down
+1583
+1585 down
+1586
+1588 down
+1589
+1591 down
+1592
+1594 down
+1595
+1597 down
+1598
 1600 cross
 1601
 1620 key:K

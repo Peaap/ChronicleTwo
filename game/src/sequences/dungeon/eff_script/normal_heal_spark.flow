@@ -1,0 +1,65 @@
+// dungeon/eff_script/normal_heal_spark
+/// A single sparkle that drifts upward and fades out above a healed character.
+
+let vm = import("@lib/vm")
+
+let script = {}
+
+/// Runs when the script is loaded and has nothing to set up.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Initialisation program that the engine never runs for this effect.
+fn script.init() { }
+
+/// Floats one rotating sparkle sprite upward until it has faded away.
+fn script.on_start() {
+	let alpha = 0
+	let spin_speed = 0
+	let work_vect1_x = 0
+	let work_vect1_y = 0
+	let work_vect1_z = 0
+	let value = 0
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		work_vect1_x = out1 || work_vect1_x
+		work_vect1_y = out2 || work_vect1_y
+		work_vect1_z = out3 || work_vect1_z
+	}
+	effect.set_sprite_texture("n_heal")
+	effect.set_sprite_blend_mode(2)
+	effect.allocate_sprites_1(1)
+	effect.reset_sprites(0)
+	effect.set_sprite_visible(0, 1)
+	effect.set_sprite_position(0, work_vect1_x, work_vect1_y, work_vect1_z)
+	effect.set_sprite_size(0, 6.0, 6.0)
+	effect.set_sprite_texture_rect(0, 0.0, 64.0, 32.0, 32.0)
+	effect.set_sprite_color(0, 128.0, 128.0, 128.0, 128.0)
+	alpha = 128.0
+	value = effect.get_random_number(40.0) || value
+	value = vm.f32(value - 20.0)
+	value = vm.f32(vm.f32(value / 360.0) * vm.f32(3.1415927))
+	spin_speed = value
+	let step = vm.step_fraction()
+	let frame = 0
+	let duration = math.ceil(alpha / 4.0) - 1
+	while frame <= duration {
+		effect.offset_sprite_position(0, 0.0, -0.1 * step, 0.0)
+		effect.set_sprite_color(0, 128.0, 128.0, 128.0, alpha)
+		effect.offset_sprite_rotation(0, spin_speed * step)
+		if frame == duration {
+			break
+		}
+		alpha = vm.f32(alpha - 4.0 * step)
+		frame += step
+		vm.wait(null, true)
+	}
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Runs when the effect ends; the effect has nothing to clean up.
+fn script.on_finish() { }
+
+return script

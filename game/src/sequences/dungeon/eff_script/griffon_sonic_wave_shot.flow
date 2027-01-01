@@ -1,0 +1,279 @@
+// dungeon/eff_script/griffon_sonic_wave_shot
+/// Sends a sonic wave toward the player, accelerating and optionally homing, and damages what it hits.
+
+let vm = import("@lib/vm")
+
+let script = {}
+
+/// Does nothing; the effect needs no load-time setup.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing; the engine never runs this program.
+fn script.init() { }
+
+/// Flies the wave toward the player with optional homing and random offset, ending on a hit, wall or timeout, then fades it out.
+fn script.on_start() {
+	let wave_x = 0
+	let wave_y = 0
+	let wave_z = 0
+	let rotation_x = 0
+	let rotation_y = 0
+	let rotation_z = 0
+	let previous_x = 0
+	let previous_y = 0
+	let previous_z = 0
+	let step_x = 0
+	let step_y = 0
+	let step_z = 0
+	let target_x = 0
+	let target_y = 0
+	let target_z = 0
+	let speed = 0
+	let to_target_x = 0
+	let to_target_y = 0
+	let to_target_z = 0
+	let heading_x = 0
+	let heading_y = 0
+	let heading_z = 0
+	let distance = 0
+	let offset_angle = 0
+	let turn_angle = 0
+	let step = vm.step_fraction()
+	let frame = 0
+	let damage = 0
+	let homing_weight = 0
+	let retargets_player = 0
+	let uses_exact_aim = 0
+	let side_roll = 0
+	let hit_result = 0
+	speed = 8.0
+	uses_exact_aim = 0
+	damage = 0
+	homing_weight = 0.0
+	retargets_player = 0
+	uses_exact_aim = 0
+	turn_angle = 0.0
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		wave_x = out1 || wave_x
+		wave_y = out2 || wave_y
+		wave_z = out3 || wave_z
+	}
+	scope {
+		let out1, out2, out3 = effect.get_second_work_vector()
+		rotation_x = out1 || rotation_x
+		rotation_y = out2 || rotation_y
+		rotation_z = out3 || rotation_z
+	}
+	damage = effect.get_script_value(0) || damage
+	homing_weight = effect.get_script_value_float(1) || homing_weight
+	retargets_player = effect.get_script_value(2) || retargets_player
+	uses_exact_aim = effect.get_script_value(3) || uses_exact_aim
+	turn_angle = effect.get_script_value_float(4) || turn_angle
+	effect.set_effect_character_position(wave_x, wave_y, wave_z)
+	effect.set_effect_character_motion("ループ")
+	scope {
+		let out1, out2, out3 = effect.get_scene_character_position(0)
+		target_x = out1 || target_x
+		target_y = out2 || target_y
+		target_z = out3 || target_z
+	}
+	target_y = 0.0
+	scope {
+		let out1, out2, out3 = effect.get_scene_character_position(0)
+		to_target_x = out1 || to_target_x
+		to_target_y = out2 || to_target_y
+		to_target_z = out3 || to_target_z
+	}
+	scope {
+		let out1, out2, out3 = effect.subtract_vectors(to_target_x, to_target_y, to_target_z, wave_x, wave_y, wave_z)
+		to_target_x = out1 || to_target_x
+		to_target_y = out2 || to_target_y
+		to_target_z = out3 || to_target_z
+	}
+	scope {
+		let out1, out2, out3 = effect.normalize_vector(to_target_x, to_target_y, to_target_z)
+		to_target_x = out1 || to_target_x
+		to_target_y = out2 || to_target_y
+		to_target_z = out3 || to_target_z
+	}
+	distance = effect.get_distance_between(target_x, target_y, target_z, wave_x, wave_y, wave_z) || distance
+	if distance < 150.0 {
+		homing_weight = 1.0
+	} else {
+		if retargets_player == 0 {
+			scope {
+				let out1, out2, out3 = effect.copy_vector(to_target_x, to_target_y, to_target_z)
+				target_x = out1 || target_x
+				target_y = out2 || target_y
+				target_z = out3 || target_z
+			}
+			target_y = 0.0
+			scope {
+				let out1, out2, out3 = effect.scale_vector(target_x, target_y, target_z, 2000.0)
+				target_x = out1 || target_x
+				target_y = out2 || target_y
+				target_z = out3 || target_z
+			}
+		}
+		if uses_exact_aim == 0 {
+			distance = 0.0
+			offset_angle = 0.0
+			offset_angle = effect.get_random_number(1.5707964) || offset_angle
+			distance = effect.get_random_number(50.0) || distance
+			distance = vm.f32(distance + 100.0)
+			side_roll = 0
+			side_roll = effect.get_random_number_int(100) || side_roll
+			if side_roll < 50 {
+				offset_angle = vm.f32(offset_angle * -1.0)
+			}
+			scope {
+				let out1, out2, out3 = effect.get_scene_character_position(0)
+				target_x = out1 || target_x
+				target_y = out2 || target_y
+				target_z = out3 || target_z
+			}
+			target_x = vm.f32(target_x + vm.f32(vm.sin(offset_angle) * distance))
+			target_y = 0.0
+			target_z = vm.f32(target_z + vm.f32(vm.cos(offset_angle) * distance))
+		}
+	}
+	effect.create_collision_primitive("グリソニック")
+	effect.set_collision_primitive_damage(damage)
+	heading_x = vm.f32(vm.f32(to_target_x * vm.cos(turn_angle)) + vm.f32(to_target_z * vm.sin(turn_angle)))
+	heading_y = to_target_y
+	heading_z = vm.f32(vm.f32(to_target_x * -vm.sin(turn_angle)) + vm.f32(to_target_z * vm.cos(turn_angle)))
+	scope {
+		let out1, out2, out3 = effect.normalize_vector(heading_x, heading_y, heading_z)
+		heading_x = out1 || heading_x
+		heading_y = out2 || heading_y
+		heading_z = out3 || heading_z
+	}
+	scope {
+		let out1, out2, out3 = effect.copy_vector(wave_x, wave_y, wave_z)
+		previous_x = out1 || previous_x
+		previous_y = out2 || previous_y
+		previous_z = out3 || previous_z
+	}
+	frame = 0
+	let steering_weight = pick_if step == 1 ? homing_weight : 1.0 - (1.0 - math.clamp(homing_weight, 0.0, 1.0)) ^ step
+	while frame < 25 {
+		if retargets_player != 0 {
+			if frame < 13 && frame >= 7 {
+				scope {
+					let out1, out2, out3 = effect.get_scene_character_position(0)
+					target_x = out1 || target_x
+					target_y = out2 || target_y
+					target_z = out3 || target_z
+				}
+				target_y = 0.0
+			}
+		}
+		if frame < 18 {
+			let velocity = speed + (1.0 + step) * 0.5
+			speed = vm.f32(speed + step)
+			to_target_x = vm.f32(target_x - wave_x)
+			to_target_y = vm.f32(target_y - wave_y)
+			to_target_z = vm.f32(target_z - wave_z)
+			scope {
+				let out1, out2, out3 = effect.normalize_vector(to_target_x, to_target_y, to_target_z)
+				to_target_x = out1 || to_target_x
+				to_target_y = out2 || to_target_y
+				to_target_z = out3 || to_target_z
+			}
+			scope {
+				let out1, out2, out3 = effect.scale_vector(to_target_x, to_target_y, to_target_z, steering_weight)
+				to_target_x = out1 || to_target_x
+				to_target_y = out2 || to_target_y
+				to_target_z = out3 || to_target_z
+			}
+			scope {
+				let out1, out2, out3 = effect.scale_vector(heading_x, heading_y, heading_z, 1.0 - steering_weight)
+				heading_x = out1 || heading_x
+				heading_y = out2 || heading_y
+				heading_z = out3 || heading_z
+			}
+			scope {
+				let out1, out2, out3 = effect.add_vectors(heading_x, heading_y, heading_z, to_target_x, to_target_y, to_target_z)
+				heading_x = out1 || heading_x
+				heading_y = out2 || heading_y
+				heading_z = out3 || heading_z
+			}
+			scope {
+				let out1, out2, out3 = effect.normalize_vector(heading_x, heading_y, heading_z)
+				heading_x = out1 || heading_x
+				heading_y = out2 || heading_y
+				heading_z = out3 || heading_z
+			}
+			scope {
+				let out1, out2, out3 = effect.copy_vector(heading_x, heading_y, heading_z)
+				step_x = out1 || step_x
+				step_y = out2 || step_y
+				step_z = out3 || step_z
+			}
+			scope {
+				let out1, out2, out3 = effect.scale_vector(step_x, step_y, step_z, velocity)
+				step_x = out1 || step_x
+				step_y = out2 || step_y
+				step_z = out3 || step_z
+			}
+		}
+		scope {
+			let out1, out2, out3 = effect.add_vectors(wave_x, wave_y, wave_z, step_x * step, step_y * step, step_z * step)
+			wave_x = out1 || wave_x
+			wave_y = out2 || wave_y
+			wave_z = out3 || wave_z
+		}
+		scope {
+			let out1, out2, out3 = effect.get_effect_character_rotation_toward(wave_x, wave_y, wave_z)
+			rotation_x = out1 || rotation_x
+			rotation_y = out2 || rotation_y
+			rotation_z = out3 || rotation_z
+		}
+		effect.set_effect_character_position(wave_x, wave_y, wave_z)
+		effect.rotate_effect_character_toward(rotation_x, rotation_y, rotation_z)
+		effect.set_collision_primitive_shape(wave_x, wave_y, wave_z, 15.0)
+		hit_result = effect.get_collision_primitive_hit_count() || hit_result
+		if hit_result > 0 {
+			break
+		} else {
+			scope {
+				let _, _, _, out4 = effect.get_intersection_point_11(4, previous_x, previous_y, previous_z, wave_x, wave_y, wave_z)
+				hit_result = out4 || hit_result
+			}
+			if hit_result >= 0 {
+				break
+			} else {
+				scope {
+					let out1, out2, out3 = effect.copy_vector(wave_x, wave_y, wave_z)
+					previous_x = out1 || previous_x
+					previous_y = out2 || previous_y
+					previous_z = out3 || previous_z
+				}
+				if speed > 50.0 {
+					break
+				} else {
+					vm.wait(null, true)
+					frame += step
+				}
+			}
+		}
+	}
+	effect.delete_collision_primitive(-1)
+	effect.set_effect_character_visible(0, 1, -0.9)
+	frame = 0
+	while frame < 15 {
+		vm.wait(null, true)
+		frame += step
+	}
+	effect.set_effect_character_visible(0, 0)
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing; the effect has no finish handling.
+fn script.on_finish() { }
+
+return script

@@ -1,0 +1,61 @@
+// dungeon/eff_script/final_bomb_explosion
+/// Explosion of the final bomb that damages anything nearby.
+
+let vm = import("@lib/vm")
+let motion = import("@lib/effect/motion")
+
+let script = {}
+
+/// Does nothing when the effect script is loaded.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing because this effect needs no initialisation.
+fn script.init() { }
+
+/// Plays the explosion and damages targets in the blast until it fades.
+fn script.on_start() {
+	let damage = 0
+	let blast_x = 0
+	let blast_y = 0
+	let blast_z = 0
+	let step = vm.step_fraction()
+	let frame = 0
+	let hit_count = 0
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		blast_x = out1 || blast_x
+		blast_y = out2 || blast_y
+		blast_z = out3 || blast_z
+	}
+	damage = effect.get_script_value(0) || damage
+	effect.set_effect_character_position(blast_x, blast_y, blast_z)
+	effect.set_effect_character_motion("爆発", -1, 6)
+	effect.set_effect_character_scale(2.0, 2.0, 2.0)
+	effect.play_battle_sound(11, blast_x, blast_y, blast_z)
+	hit_count = 0
+	frame = 0
+	effect.create_collision_primitive("通常ＢＧＣ")
+	effect.set_collision_primitive_shape(blast_x, blast_y, blast_z, 24.0)
+	effect.set_collision_primitive_damage(damage)
+	while frame < 20 {
+		if hit_count <= 0 {
+			hit_count = effect.get_collision_primitive_hit_count() || hit_count
+			if hit_count > 0 || frame == 15 {
+				hit_count = 1
+				effect.delete_collision_primitive(-1)
+			}
+		}
+		frame += step
+		vm.wait(null, true)
+	}
+	motion.wait_until_finished()
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing when the effect ends.
+fn script.on_finish() { }
+
+return script

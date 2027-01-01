@@ -1,0 +1,1435 @@
+// lib/event/inventory
+/// Handles items, weapons and treasure boxes.
+
+let vm = import("@lib/vm")
+let camera = vm.module("@lib/event/camera")
+let character = vm.module("@lib/event/character")
+let cutscene = vm.module("@lib/event/cutscene")
+let dungeon = vm.module("@lib/event/dungeon")
+let flag = vm.module("@lib/event/flag")
+let message = vm.module("@lib/event/message")
+let object = vm.module("@lib/event/object")
+let sound = vm.module("@lib/event/sound")
+let wait = vm.module("@lib/event/wait")
+
+let inventory = {}
+
+/// Frames the chest with headroom for the reward above the open lid.
+fn inventory.set_chest_reward_camera() {
+	event.clear_camera_sequence()
+	event.set_camera_sequence_position(0.0, 32.0, 68.0)
+	event.set_camera_sequence_look_at(0.0, 13.0, 0.0)
+	event.move_camera_sequence(0.0, 34.0, 62.0, 0.0, 19.5, 0.0, 80)
+}
+
+/// Raises the reward above the lid and slightly forward of the latch.
+fn inventory.queue_chest_reward_hop(start_height) {
+	event.set_object_sequence_position(0, 0.0, start_height, 0.0)
+	event.set_object_sequence_rotation(0, 0.0, 0.0, 0.0)
+	event.delay_object_sequence_position_track(0, 4)
+	event.jump_object_sequence(0, 0.0, 31.0, 6.0, -0.3, 20)
+	event.jump_object_sequence(0, 0.0, 31.0, 6.0, -0.4, 8)
+	event.jump_object_sequence(0, 0.0, 31.0, 6.0, -0.2, 5)
+}
+
+/// Shows the item-received message for an item and count after playing the system sound, doing nothing for a count below one.
+fn inventory.announce_received(item_id, count) {
+	let message_id = 0
+	let sound_id = 0
+	event.apply_message_window_preset(1, 4)
+	message.set_window_mode(1, 4)
+	message_id = -1
+	if count <= 0 {
+		return
+	}
+	if count == 1 {
+		message_id = 10
+		event.set_message_item_name(1, 1, item_id)
+	}
+	if 1 < count {
+		message_id = 11
+		event.set_message_item_name(1, 1, item_id)
+		event.set_message_number(1, 2, count)
+	}
+	if message_id == -1 {
+		return
+	}
+	sound_id = event.get_system_sound_id() || sound_id
+	event.play_sound_effect(sound_id, 18)
+	message.show(1, message_id, 8, 0, 0)
+}
+
+/// Slowly raises the nearest chest lid, plays the chest-opening sound and lets the lid sink back slightly.
+fn inventory.creak_chest_lid_open(unused) {
+	let step = 0
+	let frame = vm.step_fraction()
+	let lid_open = 0
+	let sound_id = 0
+	let voice_number = 0
+	step = 0
+	lid_open = 0.0
+	while step < 6 {
+		event.set_nearest_treasure_box_lid_open(lid_open)
+		lid_open = vm.f32(lid_open + vm.f32(0.01) * frame)
+		step += frame
+		vm.wait(1, true)
+	}
+	voice_number = sound.get_chest_open_voice()
+	sound_id = event.get_sound_id(3) || sound_id
+	event.play_sound_effect(sound_id, voice_number)
+	step = 0
+	while step < 5 {
+		event.set_nearest_treasure_box_lid_open(lid_open)
+		lid_open = vm.f32(lid_open - vm.f32(0.004) * frame)
+		step += frame
+		vm.wait(2, true)
+	}
+}
+
+/// Swings the nearest treasure chest lid open in eleven frames and returns the final openness.
+fn inventory.fling_chest_lid_open(lid_open) {
+	let step = 0
+	let frame = vm.step_fraction()
+	let resume_point = 0
+	return vm.guard(fn() {
+		step = 0
+		lid_open = vm.f32(0.04)
+		while step < 11 {
+			event.set_nearest_treasure_box_lid_open(lid_open)
+			lid_open = vm.f32(lid_open + vm.f32(0.13) * frame)
+			step += frame
+			resume_point = 1
+			vm.wait(1, true)
+		}
+		return lid_open
+	}, fn(received) {
+		if resume_point <= 1 {
+			return 0, lid_open
+		}
+		return null, lid_open
+	})
+}
+
+/// Returns the scale that fits an item model to a character.
+fn inventory.get_model_fit_scale(character_slot, item_id, scale) {
+	let fit_scale = 0
+	event.get_item_weapon_category(item_id)
+	fit_scale = event.get_character_fit_scale(character_slot, 4.0) || fit_scale
+	scale = fit_scale
+	return scale
+}
+
+/// Returns the scale that fits a character to a size of 6, halved when the weapon's category is 0, 2 or 4.
+fn inventory.get_weapon_display_scale(character_id, item_id, scale) {
+	let weapon_category = 0
+	let fit_scale = 0
+	weapon_category = event.get_item_weapon_category(item_id) || weapon_category
+	fit_scale = event.get_character_fit_scale(character_id, 6.0) || fit_scale
+	if weapon_category == 0 {
+		fit_scale = vm.f32(fit_scale / 2.0)
+	}
+	if weapon_category == 2 {
+		fit_scale = vm.f32(fit_scale / 2.0)
+	}
+	if weapon_category == 4 {
+		fit_scale = vm.f32(fit_scale / 2.0)
+	}
+	scale = fit_scale
+	return scale
+}
+
+/// Adds the inventory items granted up to the given story stage and, from stage 3, adds party member 1 with character switching enabled.
+fn inventory.grant_stage_supplies(stage) {
+	if stage >= 2 {
+		event.add_inventory_item(296, 2)
+		event.add_inventory_item(388, 1)
+	}
+	if stage >= 3 {
+		event.set_party_member(1, 1)
+		event.set_character_change_enabled(1, 1)
+		event.set_character_change_unmasked(1, 1)
+		event.add_inventory_item(296, 4)
+		event.add_inventory_item(388, 2)
+		event.add_inventory_item(389, 2)
+	}
+	if stage >= 4 {
+		event.add_inventory_item(296, 8)
+		event.add_inventory_item(388, 3)
+		event.add_inventory_item(389, 3)
+	}
+	if stage >= 5 {
+		event.add_inventory_item(296, 8)
+		event.add_inventory_item(388, 3)
+		event.add_inventory_item(389, 3)
+	}
+	if stage >= 6 {
+		event.add_inventory_item(296, 8)
+		event.add_inventory_item(388, 4)
+		event.add_inventory_item(389, 4)
+	}
+	if stage >= 7 {
+		event.add_inventory_item(296, 10)
+		event.add_inventory_item(388, 5)
+		event.add_inventory_item(389, 5)
+	}
+}
+
+/// Opens the item overflow event menu for the current main loop mode when the item limit is reached or items have overflowed.
+fn inventory.open_overflow_menu() {
+	let limit_status = 0
+	let overflow_count = 0
+	let main_loop_mode = 0
+	limit_status = event.get_item_limit_status() || limit_status
+	overflow_count = event.get_overflow_item_count() || overflow_count
+	if limit_status >= 1 || overflow_count >= 1 {
+		main_loop_mode = event.get_main_loop_mode() || main_loop_mode
+		if main_loop_mode == 1 {
+			event.open_event_menu(16)
+			vm.wait(1)
+			return
+		}
+		if main_loop_mode == 2 {
+			event.open_event_menu(17)
+			vm.wait(2)
+			return
+		}
+	}
+}
+
+/// Opens the nearest treasure box, running the mimic warning and pre-open checks before the reward scene.
+fn inventory.open_treasure_box() {
+	let box_flags = 0
+	let first_item = 0
+	let second_item = 0
+	let first_count = 0
+	let second_count = 0
+	let party_npc_id = 0
+	let confirm_choice = 0
+	let reward_shown = 0
+	let progress_stage = 0
+	return vm.guard(fn() {
+		event.initialize_event()
+		scope {
+			let out1, out2, out3, out4, out5 = event.get_nearest_treasure_box_contents()
+			box_flags = out1 || box_flags
+			first_item = out2 || first_item
+			second_item = out3 || second_item
+			first_count = out4 || first_count
+			second_count = out5 || second_count
+		}
+		print("-----------------------------------------------------------------------------------------\n")
+		print("tbox type = ", box_flags, "\n")
+		print("item1 = ", first_item, ", ", first_count, "\n")
+		print("item2 = ", second_item, ", ", second_count, "\n")
+		print("-----------------------------------------------------------------------------------------\n")
+		if bit32.band(box_flags, 256) != 0 {
+			party_npc_id = event.get_party_npc() || party_npc_id
+			if party_npc_id == 9 {
+				event.set_dungeon_pause_flags(513, 1)
+				character.reset_action_motion()
+				event.set_message_window_mode(0, 1)
+				event.set_message_bubble_tail(0, 0)
+				event.open_message_window_2(
+					0,
+					"パウ「ん？ちょっとまて！なんか匂うぞ。\n　　　ミミックかも知れないな、気をつけろ！」"
+				)
+				progress_stage = 1
+				message.show_and_wait(0, -1, 5, 0, 0)
+				event.set_message_selection_top_line(0, 1)
+				event.set_message_bubble_tail(0, 0)
+				event.set_message_window_option(0, 0, 1)
+				event.set_message_window_option(0, 1, 1)
+				event.open_message_window_2(0, "パウ「それでも開けるのか？」\nはい\nいいえ")
+				message.open(0, -1, 5, 0, 0)
+				progress_stage = 2
+				confirm_choice = message.choose_option(0, 2, 2, 0)
+				event.set_message_selection_top_line(0, 0)
+				event.set_message_bubble_tail(0, 1)
+				event.set_message_window_option(0, 0, 0)
+				event.set_message_window_option(0, 1, 0)
+				event.set_dungeon_pause_flags(513, 0)
+				if confirm_choice == 1 {
+				} else {
+					return 0
+				}
+			}
+			progress_stage = 3
+			dungeon.spawn_monster_from_chest_with_extra_frames(first_item, first_count)
+			return 0
+		}
+		event.set_dungeon_pause_flags(513, 1)
+		character.reset_action_motion()
+		event.set_message_window_mode(0, 1)
+		event.set_message_selection_top_line(0, 1)
+		event.set_message_bubble_tail(0, 0)
+		event.set_message_window_option(0, 0, 1)
+		event.set_message_window_option(0, 1, 1)
+		if bit32.band(box_flags, 2) != 0 {
+			progress_stage = 4
+			let t0
+			t0, box_flags = inventory.try_open_locked_chest(box_flags)
+			if t0 != 0 {
+				event.set_dungeon_pause_flags(513, 0)
+				event.finish_event()
+				return 0
+			}
+		}
+		if bit32.band(box_flags, 4) != 0 {
+			progress_stage = 5
+			let t1
+			t1, box_flags = inventory.try_open_trapped_chest(box_flags)
+			if t1 != 0 {
+				event.set_dungeon_pause_flags(513, 0)
+				event.finish_event()
+				return 0
+			}
+		}
+		event.set_message_selection_top_line(0, 0)
+		event.set_message_bubble_tail(0, 1)
+		event.set_message_window_option(0, 0, 0)
+		event.set_message_window_option(0, 1, 0)
+		event.set_dungeon_pause_flags(513, 0)
+		event.start_crossfade(30)
+		event.show_dungeon_status_bar(0, 0.16666667)
+		event.set_character_active(0, 0)
+		reward_shown = 0
+		if bit32.band(box_flags, 512) != 0 {
+			progress_stage = 6
+			inventory.show_treasure_obtained(-1, -1)
+			reward_shown = 1
+		}
+		if bit32.band(box_flags, 128) != 0 {
+			progress_stage = 7
+			inventory.play_choice_treasure_box(first_item, first_count, second_item, second_count)
+			reward_shown = 1
+		}
+		if reward_shown == 0 {
+			progress_stage = 8
+			inventory.show_treasure_obtained(first_item, first_count)
+			reward_shown = 1
+		}
+		event.show_dungeon_status_bar(1, 0.16666667)
+		return first_item
+	}, fn(received) {
+		if progress_stage <= 2 {
+			if progress_stage == 2 {
+				confirm_choice = received[1] @one
+			}
+			if progress_stage <= 1 {
+				message.open_skipping(0, -1, 5, 0, 0)
+				confirm_choice = message.resume_choice(0, 2, 2, 0)
+			}
+			return 0
+		}
+		if progress_stage <= 3 {
+			return 0
+		}
+		if progress_stage <= 4 {
+			if progress_stage == 4 {
+				let _ = received[1] @one
+				box_flags = received[2] @one
+			}
+			return 0
+		}
+		if progress_stage <= 5 {
+			if progress_stage == 5 {
+				let _ = received[1] @one
+				box_flags = received[2] @one
+			}
+			return 0
+		}
+		if progress_stage <= 8 {
+			if progress_stage <= 6 {
+				reward_shown = 1
+				inventory.resume_choice_treasure_box(first_item, first_count, second_item, second_count)
+			}
+			if progress_stage <= 7 {
+				reward_shown = 1
+				inventory.resume_obtained_sequence(first_item, first_count)
+			}
+			let _ = reward_shown == 0
+			reward_shown = 1
+			return first_item
+		}
+		return null
+	})
+}
+
+/// Lets the lid rebound and settle at the same open angle used after the event.
+fn inventory.open_treasure_box_lid(lid_open) {
+	let step = vm.step_fraction()
+	let fn move_lid(target, duration, site) {
+		let start = lid_open
+		let elapsed = 0
+		while elapsed < duration {
+			elapsed += step
+			let progress = elapsed / duration
+			let eased = progress * progress * (3.0 - 2.0 * progress)
+			lid_open = start + (target - start) * eased
+			event.set_nearest_treasure_box_lid_open(lid_open)
+			vm.wait(site, true)
+		}
+	}
+	return vm.guard(fn() {
+		move_lid(math.max(lid_open, 1.65), 10, 1)
+		move_lid(0.96, 12, 2)
+		move_lid(1.03, 7, 3)
+		move_lid(1.0, 9, 4)
+		return 1.0
+	}, fn(_received) {
+		return 0, 1.0
+	})
+}
+
+/// Plays the clown treasure box scene in which the player picks the large or small box holding one of two items, then grants the chosen item.
+fn inventory.play_choice_treasure_box(first_item, first_count, second_item, second_count) {
+	let sound_bank = 0
+	let point_x = 0
+	let point_y = 0
+	let point_z = 0
+	let point_rotation_y = 0
+	let scratch_value = 0
+	let chosen_box_size = 0
+	let random_value = 0
+	let swap_temp = 0
+	let model_scale = 0
+	let granted_item = 0
+	let overflow_item_count = 0
+	let granted_count = 0
+	event.set_dungeon_pause_flags(529, 1)
+	sound_bank = event.load_sound_effect_file_3(8, "snd2/sp/sp_010.sound.json") || sound_bank
+	event.assign_memory_stack(5)
+	event.clear_memory_stack(5)
+	event.start_background_file_loads_10(
+		first_item,
+		1,
+		second_item,
+		1,
+		"event/tbox/p00_27a_ex.gltf",
+		"event/tbox/l_box.gltf",
+		"event/tbox/r_box.gltf",
+		"event/tbox/p00_27a.gltf",
+		"event/tbox/p00_27a_ex_l.gltf",
+		"event/tbox/p00_27a_ex_r.gltf"
+	)
+	scope {
+		let out1, out2, out3, out4 = event.get_dungeon_event_point(1)
+		point_x = out1 || point_x
+		point_y = out2 || point_y
+		point_z = out3 || point_z
+		point_rotation_y = out4 || point_rotation_y
+	}
+	event.set_event_world_coordinate(point_x, point_y, point_z, point_rotation_y)
+	vm.wait(1)
+	event.set_nearest_treasure_box_lid_open(0.0)
+	event.set_nearest_treasure_box_state(2)
+	event.clear_camera_sequence()
+	event.set_camera_sequence_position(0.0, 29.0, 57.0)
+	event.set_camera_sequence_look_at(0.0, 10.0, 0.0)
+	event.move_camera_sequence(0.0, 22.27, 41.0, 0.0, 14.27, 0.0, 80)
+	wait.for_frame_count(15)
+	inventory.creak_chest_lid_open(0)
+	wait.for_frame_count(5)
+	wait.background_load()
+	event.load_character(5, "event/tbox/p00_27a_ex.gltf", "info", 12)
+	event.set_character_active(0, 12)
+	event.attach_object_handle_to_character(0, 12)
+	event.set_object_handle_position(0, 0.0, 0.0, 0.0)
+	event.set_object_handle_rotation(0, 0.0, 0.0, 0.0)
+	event.set_object_handle_motion(0, "宝箱ピエロ出現", 5)
+	event.load_character(5, "event/tbox/p00_27a.gltf", "info", 13)
+	event.set_character_active(0, 13)
+	event.attach_object_handle_to_character(1, 13)
+	event.clear_object_sequence(1)
+	event.set_object_sequence_object(1, 1)
+	event.set_object_sequence_position(1, 0.0, 0.0, 0.0)
+	event.set_object_sequence_rotation(1, 0.0, 0.0, 0.0)
+	event.set_object_sequence_motion(1, "出現", 5)
+	scratch_value = inventory.fling_chest_lid_open(scratch_value)
+	event.play_sound_effect(sound_bank, 0)
+	event.play_sound_effect(sound_bank, 1)
+	event.set_character_active(12)
+	event.set_object_handle_motion(0, "宝箱ピエロ出現", 6)
+	event.set_character_active(13)
+	event.set_object_sequence_motion(1, "出現", 6)
+	event.queue_object_sequence_next_motion(1, "立ち", 4)
+	event.clear_camera_sequence()
+	event.delay_camera_sequence_position_track(4)
+	event.move_camera_sequence_eased(0.14, 22.84, 83.75, 0.0, 60.0, 0.0, 16, 2, 1.0)
+	event.move_camera_sequence_eased(0.21, 18.87, 93.0, 0.0, 36.0, 0.0, 20, 0, 1.0)
+	scratch_value = inventory.open_treasure_box_lid(scratch_value)
+	wait.for_frame_count(10)
+	event.set_character_active(0, 12)
+	event.load_character(5, "event/tbox/p00_27a_ex_r.gltf", "info", 14)
+	event.set_character_active(14)
+	event.set_character_position(14, 0.0, 0.0, 0.0)
+	event.set_character_rotation(14, 0.0, 0.0, 0.0)
+	event.set_character_motion(14, "宝箱発生（右手）", 6)
+	event.attach_character_to_frame(13, "s_pre", 14)
+	event.load_character(5, "event/tbox/p00_27a_ex_l.gltf", "info", 15)
+	event.set_character_active(15)
+	event.set_character_position(15, 0.0, 0.0, 0.0)
+	event.set_character_rotation(15, 0.0, 0.0, 0.0)
+	event.set_character_motion(15, "宝箱出現（左手）", 6)
+	event.attach_character_to_frame(13, "b_pre", 15)
+	event.load_character(5, "event/tbox/r_box.gltf", "info", 18)
+	event.set_character_active(18)
+	event.set_character_position(18, 0.0, 0.0, 0.0)
+	event.set_character_rotation(18, 0.0, 0.0, 0.0)
+	event.attach_character_to_frame(13, "s_pre", 18)
+	event.set_scene_character_type(18, 4)
+	event.load_character(5, "event/tbox/l_box.gltf", "info", 19)
+	event.set_character_active(19)
+	event.set_character_position(19, 0.0, 0.0, 0.0)
+	event.set_character_rotation(19, 0.0, 0.0, 0.0)
+	event.attach_character_to_frame(13, "b_pre", 19)
+	event.set_scene_character_type(19, 4)
+	event.play_sound_effect(sound_bank, 2)
+	event.set_character_visible(18, 0)
+	event.set_character_visible(19, 0)
+	wait.for_frame_count(8)
+	event.set_character_visible(18, 1, 1, 0.08)
+	event.set_character_visible(19, 1, 1, 0.08)
+	wait.for_frame_count(10)
+	event.set_character_active(0, 14)
+	event.set_character_active(0, 15)
+	event.set_message_window_mode(0, 1)
+	event.set_message_draw_speed(0, 0)
+	message.show_and_wait(0, 2230, 8, 256, 208)
+	message.show_and_wait(0, 2231, 8, 256, 208)
+	event.set_message_bubble_tail(0, 0)
+	event.set_message_selection_top_line(0, 0)
+	event.play_sound_effect(sound_bank, 3)
+	let _ = message.open(0, 2232, 8, 0, 0)
+	chosen_box_size = message.choose_option(0, 2, 0, 1)
+	event.set_message_bubble_screen_slot(0, 0)
+	random_value = event.get_random_number_int(100) || random_value
+	if vm.imod(random_value, 2) == 0 {
+		swap_temp = first_item
+		first_item = second_item
+		second_item = swap_temp
+		swap_temp = first_count
+		first_count = second_count
+		second_count = swap_temp
+	}
+	event.load_item_model(5, first_item, "info", 16, 1)
+	event.set_character_active(0, 16)
+	event.set_character_position(16, 0.0, 0.0, 0.0)
+	event.set_character_rotation(16, 0.0, 0.0, 0.0)
+	event.attach_object_handle_to_character(6, 16)
+	model_scale = inventory.get_model_fit_scale(16, first_item, model_scale)
+	event.set_object_handle_scale(6, model_scale, model_scale, model_scale)
+	event.load_item_model(5, second_item, "info", 17, 1)
+	event.set_character_active(0, 17)
+	event.set_character_position(17, 0.0, 0.0, 0.0)
+	event.set_character_rotation(17, 0.0, 0.0, 0.0)
+	event.attach_object_handle_to_character(6, 17)
+	model_scale = inventory.get_model_fit_scale(17, second_item, model_scale)
+	event.set_object_handle_scale(6, model_scale, model_scale, model_scale)
+	event.set_character_active(1, 16)
+	event.attach_character_to_frame(13, "s_pre", 16)
+	event.set_character_active(1, 17)
+	event.attach_character_to_frame(13, "b_pre", 17)
+	event.set_object_sequence_motion(1, "中身公開", 2)
+	if chosen_box_size == 0 {
+		event.queue_object_sequence_next_motion(1, "大きい宝箱", 2)
+		event.queue_object_sequence_next_motion(1, "大きい宝箱L", 4)
+	} else {
+		event.queue_object_sequence_next_motion(1, "小さい宝箱", 2)
+		event.queue_object_sequence_next_motion(1, "小さい宝箱L", 4)
+	}
+	wait.for_frame_count(10)
+	event.set_character_visible(18, 0, 1, 0.04)
+	event.set_character_visible(19, 0, 1, 0.04)
+	event.play_sound_effect(sound_bank, 4)
+	event.play_sound_effect(sound_bank, 5)
+	wait.for_frame_count(60)
+	event.play_sound_effect(sound_bank, 7)
+	wait.for_frame_count(6)
+	event.play_sound_effect(sound_bank, 6)
+	object.wait_until_done(1)
+	if chosen_box_size == 0 {
+		granted_count = event.get_item_limit_status(second_item, second_count) || granted_count
+		if granted_count >= 1 {
+			inventory.show_obtained_message(second_item, granted_count)
+		} else {
+			event.set_message_window_mode(0, 4)
+			event.set_message_draw_speed(0, 1)
+			event.set_message_item_name(0, 1, second_item)
+			event.open_message_window_2(
+				0,
+				"『[アイテム１]』をもらったが、\nこれ以上このアイテムは持てなかった。"
+			)
+			message.show_and_wait(0, -1, 8, 0, 0)
+		}
+		granted_item = second_item
+	} else {
+		granted_count = event.get_item_limit_status(first_item, first_count) || granted_count
+		if granted_count >= 1 {
+			inventory.show_obtained_message(first_item, granted_count)
+		} else {
+			event.set_message_window_mode(0, 4)
+			event.set_message_draw_speed(0, 1)
+			event.set_message_item_name(0, 1, first_item)
+			event.open_message_window_2(
+				0,
+				"『[アイテム１]』をもらったが、\nこれ以上このアイテムは持てなかった。"
+			)
+			message.show_and_wait(0, -1, 8, 0, 0)
+		}
+		granted_item = first_item
+	}
+	event.set_message_draw_speed(0, 0)
+	event.add_inventory_item(granted_item, granted_count)
+	overflow_item_count = event.get_overflow_item_count() || overflow_item_count
+	if overflow_item_count >= 1 {
+		event.fade_out_screen(10)
+		wait.for_frame_count(10)
+		event.open_event_menu(17)
+		vm.wait(23)
+	}
+	event.set_character_active(0)
+	event.set_dungeon_pause_flags(529, 0)
+	for index = 0, 7 {
+		event.delete_character(12 + index)
+	}
+	event.set_nearest_treasure_box_lid_open(1.0)
+	event.start_crossfade(10)
+	event.finish_event()
+}
+
+/// Replays the second half of the choice treasure box scene with skip-mode frame waits.
+fn inventory.play_choice_treasure_box_skipping(first_item, first_count, second_item, second_count) {
+	let index = 0
+	let scratch_value = 0
+	let swap_temp = 0
+	let model_scale = 0
+	let granted_count = 0
+	wait.frames_skipping(15)
+	inventory.resume_chest_lid_creak(0)
+	wait.frames_skipping(5)
+	wait.background_load_skipping()
+	scratch_value = inventory.resume_chest_lid_fling(scratch_value)
+	scratch_value = inventory.resume_chest_lid_wobble(scratch_value)
+	wait.frames_skipping(10)
+	wait.frames_skipping(8)
+	wait.frames_skipping(10)
+	message.show_and_wait_skipping(0, 2230, 8, 256, 208)
+	message.show_and_wait_skipping(0, 2231, 8, 256, 208)
+	let _ = message.open_skipping(0, 2232, 8, 0, 0)
+	let _ = message.resume_choice(0, 2, 0, 1)
+	swap_temp = first_item
+	first_item = second_item
+	second_item = swap_temp
+	swap_temp = first_count
+	first_count = second_count
+	second_count = swap_temp
+	model_scale = inventory.resume_model_fit_scale(16, first_item, model_scale)
+	model_scale = inventory.resume_model_fit_scale(17, second_item, model_scale)
+	wait.frames_skipping(10)
+	wait.frames_skipping(60)
+	wait.frames_skipping(6)
+	cutscene.skip_command(1)
+	inventory.resume_obtained_message(second_item, granted_count)
+	message.show_and_wait_skipping(0, -1, 8, 0, 0)
+	inventory.resume_obtained_message(first_item, granted_count)
+	message.show_and_wait_skipping(0, -1, 8, 0, 0)
+	wait.frames_skipping(10)
+	index = 0
+	let _ = index <= 7
+	index = index + 1
+}
+
+/// Opens the item-limit or overflow menu for the current loop mode when the inventory is over its limit, optionally fading around it.
+fn inventory.resolve_overflow(fade_screen) {
+	let item_limit_status = 0
+	let overflow_count = 0
+	let loop_mode = 0
+	item_limit_status = event.get_item_limit_status() || item_limit_status
+	overflow_count = event.get_overflow_item_count() || overflow_count
+	if item_limit_status >= 1 || overflow_count >= 1 {
+		if fade_screen == 1 {
+			event.fade_out_screen(10)
+			wait.for_frame_count(10)
+		}
+		loop_mode = event.get_main_loop_mode() || loop_mode
+		if loop_mode == 1 {
+			event.open_event_menu(16)
+			vm.wait(2)
+		}
+		if loop_mode == 2 {
+			event.open_event_menu(17)
+			vm.wait(3)
+		}
+		if fade_screen == 1 {
+			event.fade_in_screen(10)
+		}
+	}
+}
+
+/// Opens the item-limit or overflow menu for the current loop mode when the inventory is over its limit, optionally fading around it using the standard frame wait.
+fn inventory.resolve_overflow_alt(fade_screen) {
+	let item_limit_status = 0
+	let overflow_count = 0
+	let loop_mode = 0
+	item_limit_status = event.get_item_limit_status() || item_limit_status
+	overflow_count = event.get_overflow_item_count() || overflow_count
+	if item_limit_status >= 1 || overflow_count >= 1 {
+		if fade_screen == 1 {
+			event.fade_out_screen(10)
+			wait.frames(10)
+		}
+		loop_mode = event.get_main_loop_mode() || loop_mode
+		if loop_mode == 1 {
+			event.open_event_menu(16)
+			vm.wait(2)
+		}
+		if loop_mode == 2 {
+			event.open_event_menu(17)
+			vm.wait(3)
+		}
+		if fade_screen == 1 {
+			event.fade_in_screen(10)
+		}
+	}
+}
+
+/// Resume-path counterpart of creak_chest_lid_open.
+fn inventory.resume_chest_lid_creak(unused) {
+	let step = 0
+	let lid_open = 0
+	step = 0
+	lid_open = 0.0
+	lid_open = vm.f32(lid_open + vm.f32(0.01))
+	let _ = step <= 5
+	step = step + 1
+	let _ = cutscene.get_fixed_value_skipping()
+	step = 0
+	lid_open = vm.f32(lid_open - vm.f32(0.004))
+	let _ = step <= 4
+	step = step + 1
+}
+
+/// Resume-path counterpart of fling_chest_lid_open; returns the final lid openness.
+fn inventory.resume_chest_lid_fling(lid_open) {
+	let step = 0
+	step = 0
+	lid_open = vm.f32(0.04)
+	lid_open = vm.f32(lid_open + vm.f32(0.13))
+	let _ = step <= 10
+	step = step + 1
+	return lid_open
+}
+
+/// Returns the settled lid position when the opening sequence is skipped.
+fn inventory.resume_chest_lid_wobble(_lid_open) {
+	return 1.0
+}
+
+/// Replays the second half of the choice treasure box scene on the resume path, without waiting.
+fn inventory.resume_choice_treasure_box(first_item, first_count, second_item, second_count) {
+	let index = 0
+	let scratch_value = 0
+	let swap_temp = 0
+	let model_scale = 0
+	let granted_count = 0
+	wait.skip_frame_count(15)
+	inventory.resume_chest_lid_creak(0)
+	wait.skip_frame_count(5)
+	wait.background_load_skipping()
+	scratch_value = inventory.resume_chest_lid_fling(scratch_value)
+	scratch_value = inventory.resume_chest_lid_wobble(scratch_value)
+	wait.skip_frame_count(10)
+	wait.skip_frame_count(8)
+	wait.skip_frame_count(10)
+	message.show_and_wait_skipping(0, 2230, 8, 256, 208)
+	message.show_and_wait_skipping(0, 2231, 8, 256, 208)
+	let _ = message.open_skipping(0, 2232, 8, 0, 0)
+	let _ = message.resume_choice(0, 2, 0, 1)
+	swap_temp = first_item
+	first_item = second_item
+	second_item = swap_temp
+	swap_temp = first_count
+	first_count = second_count
+	second_count = swap_temp
+	model_scale = inventory.resume_model_fit_scale(16, first_item, model_scale)
+	model_scale = inventory.resume_model_fit_scale(17, second_item, model_scale)
+	wait.skip_frame_count(10)
+	wait.skip_frame_count(60)
+	wait.skip_frame_count(6)
+	cutscene.skip_command(1)
+	inventory.resume_obtained_message(second_item, granted_count)
+	message.show_and_wait_skipping(0, -1, 8, 0, 0)
+	inventory.resume_obtained_message(first_item, granted_count)
+	message.show_and_wait_skipping(0, -1, 8, 0, 0)
+	wait.skip_frame_count(10)
+	index = 0
+	let _ = index <= 7
+	index = index + 1
+}
+
+/// Resume-path version of an item exchange sequence of two items using skippable frame waits.
+fn inventory.resume_exchange_skipping(item_a, count_a, item_b, count_b) {
+	let i = 0
+	let lid_open = 0
+	let swap_temp = 0
+	let model_scale = 0
+	let obtained_count = 0
+	wait.frames_skipping(15)
+	inventory.resume_chest_lid_creak(0)
+	wait.frames_skipping(5)
+	wait.background_load_skipping()
+	lid_open = inventory.resume_chest_lid_fling(lid_open)
+	lid_open = inventory.resume_chest_lid_wobble(lid_open)
+	wait.frames_skipping(10)
+	wait.frames_skipping(8)
+	wait.frames_skipping(10)
+	message.show_and_wait_skipping(0, 2230, 8, 256, 208)
+	message.show_and_wait_skipping(0, 2231, 8, 256, 208)
+	let _ = message.open_skipping(0, 2232, 8, 0, 0)
+	let _ = message.resume_choice(0, 2, 0, 1)
+	swap_temp = item_a
+	item_a = item_b
+	item_b = swap_temp
+	swap_temp = count_a
+	count_a = count_b
+	count_b = swap_temp
+	model_scale = inventory.resume_model_fit_scale(16, item_a, model_scale)
+	model_scale = inventory.resume_model_fit_scale(17, item_b, model_scale)
+	wait.frames_skipping(10)
+	wait.frames_skipping(60)
+	wait.frames_skipping(6)
+	cutscene.skip_command(1)
+	inventory.resume_obtained_message(item_b, obtained_count)
+	message.show_and_wait_skipping(0, -1, 8, 0, 0)
+	inventory.resume_obtained_message(item_a, obtained_count)
+	message.show_and_wait_skipping(0, -1, 8, 0, 0)
+	wait.frames_skipping(10)
+	i = 0
+	let _ = i <= 7
+	i = i + 1
+}
+
+/// Resume-path counterpart of get_model_fit_scale.
+fn inventory.resume_model_fit_scale(character_slot, item_id, scale) {
+	let fit_scale = 0
+	scale = fit_scale
+	return scale
+}
+
+/// Resume-path counterpart of the item model fit scale computation.
+fn inventory.resume_model_scale(character_slot, item_id, scale) {
+	let fit_scale = 0
+	fit_scale = vm.f32(fit_scale / 2.0)
+	fit_scale = vm.f32(fit_scale / 2.0)
+	fit_scale = vm.f32(fit_scale / 2.0)
+	scale = fit_scale
+	return scale
+}
+
+/// Resume-path counterpart of show_obtained_message that only sets up the item window.
+fn inventory.resume_obtained_message(item_id, count) {
+	message.set_window_mode_skipping(1, 4)
+}
+
+/// Resume-path version of the treasure pickup sequence with its waits expressed as plain frame waits.
+fn inventory.resume_obtained_sequence(item_id, count) {
+	let lid_open = 0
+	let model_scale = 0
+	let limit_status = 0
+	let overflow_count = 0
+	let obtained_count = 0
+	wait.skip_frame_count(15)
+	inventory.resume_chest_lid_creak(0)
+	wait.skip_frame_count(5)
+	wait.background_load_skipping()
+	wait.skip_frame_count(5)
+	lid_open = inventory.resume_chest_lid_fling(lid_open)
+	model_scale = inventory.resume_model_scale(13, item_id, model_scale)
+	lid_open = inventory.resume_chest_lid_wobble(lid_open)
+	wait.background_load_skipping()
+	limit_status = 0
+	overflow_count = 0
+	inventory.resume_obtained_message(item_id, obtained_count)
+	message.show_and_wait_skipping(0, -1, 8, 0, 0)
+	print("CHECK_GET_ITEM_LIMIT = ", limit_status, "\n")
+	print("CHECK_ITEM_OVER      = ", overflow_count, "\n")
+	wait.skip_frame_count(10)
+	message.show_and_wait_skipping(0, 2240, 8, 0, 0)
+	message.show_and_wait_skipping(0, 2250, 8, 0, 0)
+}
+
+/// Resume-path version of the treasure pickup sequence using skippable frame waits.
+fn inventory.resume_obtained_sequence_skipping(item_id, count) {
+	let lid_open = 0
+	let model_scale = 0
+	let limit_status = 0
+	let overflow_count = 0
+	let obtained_count = 0
+	wait.frames_skipping(15)
+	inventory.resume_chest_lid_creak(0)
+	wait.frames_skipping(5)
+	wait.background_load_skipping()
+	wait.frames_skipping(5)
+	lid_open = inventory.resume_chest_lid_fling(lid_open)
+	model_scale = inventory.resume_model_scale(13, item_id, model_scale)
+	lid_open = inventory.resume_chest_lid_wobble(lid_open)
+	wait.background_load_skipping()
+	limit_status = 0
+	overflow_count = 0
+	inventory.resume_obtained_message(item_id, obtained_count)
+	message.show_and_wait_skipping(0, -1, 8, 0, 0)
+	print("CHECK_GET_ITEM_LIMIT = ", limit_status, "\n")
+	print("CHECK_ITEM_OVER      = ", overflow_count, "\n")
+	wait.frames_skipping(10)
+	message.show_and_wait_skipping(0, 2240, 8, 0, 0)
+	message.show_and_wait_skipping(0, 2250, 8, 0, 0)
+}
+
+/// Shows the message that an item (with a count) was obtained, with a sound effect.
+fn inventory.show_obtained_message(item_id, count) {
+	let text_id = 0
+	let sound_id = 0
+	event.apply_message_window_preset(1, 4)
+	message.set_window_mode(1, 4)
+	text_id = -1
+	if count <= 0 {
+		return
+	}
+	if count == 1 {
+		text_id = 10
+		event.set_message_item_name(1, 1, item_id)
+	}
+	if 1 < count {
+		text_id = 11
+		event.set_message_item_name(1, 1, item_id)
+		event.set_message_number(1, 2, count)
+	}
+	if text_id == -1 {
+		return
+	}
+	sound_id = event.get_system_sound_id() || sound_id
+	event.play_sound_effect(sound_id, 18)
+	message.show_and_wait(1, text_id, 8, 0, 0)
+}
+
+/// Shows the obtained message for an item, with its count when above one, and plays the system sound. Takes the item as an integer id.
+fn inventory.show_obtained_message_for_item_id(item_id, count) {
+	let message_id = 0
+	let system_sound_id = 0
+	event.apply_message_window_preset(1, 4)
+	message.set_window_mode(1, 4)
+	message_id = -1
+	if count <= 0 {
+		return
+	}
+	if count == 1 {
+		message_id = 10
+		event.set_message_item_name(1, 1, item_id)
+	}
+	if 1 < count {
+		message_id = 11
+		event.set_message_item_name(1, 1, item_id)
+		event.set_message_number(1, 2, count)
+	}
+	if message_id == -1 {
+		return
+	}
+	system_sound_id = event.get_system_sound_id() || system_sound_id
+	event.play_sound_effect(system_sound_id, 18)
+	message.show_and_wait(1, message_id, 8, 0, 0)
+}
+
+/// Plays the chest-opening sequence, adds the item to the inventory and shows the obtained or inventory-full messages.
+fn inventory.show_treasure_obtained(item_id, count) {
+	let event_point_x = 0
+	let event_point_y = 0
+	let event_point_z = 0
+	let event_point_angle = 0
+	let lid_open = 0
+	let model_scale = 0
+	let limit_status = 0
+	let overflow_count = 0
+	let obtainable_count = 0
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let is_trial_version = 0
+	let stage_id = 0
+	let resume_point = 0
+	return vm.guard(fn() {
+		event.set_dungeon_pause_flags(535, 1)
+		event.assign_memory_stack(5)
+		event.clear_memory_stack(5)
+		scope {
+			let out1, out2, out3, out4 = event.get_dungeon_event_point(1)
+			event_point_x = out1 || event_point_x
+			event_point_y = out2 || event_point_y
+			event_point_z = out3 || event_point_z
+			event_point_angle = out4 || event_point_angle
+		}
+		event.set_event_world_coordinate(event_point_x, event_point_y, event_point_z, event_point_angle)
+		resume_point = 1
+		vm.wait(1)
+		if item_id >= 0 {
+			event.start_background_file_loads_3(item_id, 1, "effect/itemget.gltf")
+		} else {
+			event.start_background_file_loads_1("effect/itemget.gltf")
+		}
+		event.set_nearest_treasure_box_lid_open(0.0)
+		event.set_nearest_treasure_box_state(2)
+		inventory.set_chest_reward_camera()
+		resume_point = 2
+		wait.for_frame_count(15)
+		resume_point = 3
+		inventory.creak_chest_lid_open(0)
+		resume_point = 4
+		wait.for_frame_count(5)
+		resume_point = 5
+		wait.background_load()
+		event.load_character(5, "effect/itemget.gltf", "info", 12)
+		event.set_character_active(12)
+		event.attach_object_handle_to_character(1, 12)
+		event.clear_object_sequence(1)
+		event.set_object_sequence_object(1, 1)
+		event.set_object_sequence_position(1, 0.0, 0.0, 0.0)
+		event.set_object_sequence_rotation(1, 0.0, 0.0, 0.0)
+		event.set_object_sequence_motion(1, "ゲット", 6)
+		resume_point = 6
+		wait.for_frame_count(5)
+		resume_point = 7
+		lid_open = inventory.fling_chest_lid_open(lid_open)
+		if item_id >= 0 {
+			event.load_item_model(5, item_id, "info", 13, 1)
+			event.set_character_active(1, 13)
+			event.attach_object_handle_to_character(0, 13)
+			model_scale = inventory.get_weapon_display_scale(13, item_id, model_scale)
+			event.set_object_handle_scale(0, model_scale, model_scale, model_scale)
+			event.set_character_visible(13, 1, 1, 0.1)
+			event.clear_object_sequence(0)
+			event.set_object_sequence_object(0, 0)
+			inventory.queue_chest_reward_hop(-2.5)
+		}
+		resume_point = 8
+		lid_open = inventory.open_treasure_box_lid(lid_open)
+		resume_point = 9
+		camera.wait_until_done()
+		if item_id >= 0 {
+			limit_status = 0
+			overflow_count = 0
+			obtainable_count = event.get_item_limit_status(item_id, count) || obtainable_count
+			if obtainable_count >= 1 {
+				event.add_inventory_item(item_id, obtainable_count)
+				resume_point = 10
+				inventory.show_obtained_message(item_id, obtainable_count)
+			} else {
+				event.set_message_window_mode(0, 4)
+				event.set_message_draw_speed(0, 1)
+				event.set_message_item_name(0, 1, item_id)
+				event.open_message_window_2(
+					0,
+					"『[アイテム１]』を見つけたが、\nこれ以上このアイテムは持てなかった。"
+				)
+				resume_point = 11
+				message.show_and_wait(0, -1, 8, 0, 0)
+				event.set_message_draw_speed(0, 0)
+			}
+			limit_status = event.get_item_limit_status() || limit_status
+			overflow_count = event.get_overflow_item_count() || overflow_count
+			print("CHECK_GET_ITEM_LIMIT = ", limit_status, "\n")
+			print("CHECK_ITEM_OVER      = ", overflow_count, "\n")
+			if overflow_count >= 1 {
+				event.fade_out_screen(10)
+				resume_point = 12
+				wait.for_frame_count(10)
+				event.open_event_menu(17)
+				resume_point = 13
+				vm.wait(13)
+			}
+		} else {
+			event.set_message_window_mode(0, 4)
+			event.set_message_draw_speed(0, 1)
+			resume_point = 14
+			message.show_and_wait(0, 2240, 8, 0, 0)
+			event.set_message_draw_speed(0, 0)
+		}
+		event.set_character_active(1, 0)
+		event.delete_character(12)
+		event.delete_character(13)
+		event.set_nearest_treasure_box_lid_open(1.0)
+		event.start_crossfade(10)
+		event.set_event_world_coordinate(0.0, 0.0, 0.0, 0.0)
+		scope {
+			let out1, out2, out3 = event.get_previous_camera_next_position()
+			position_x = out1 || position_x
+			position_y = out2 || position_y
+			position_z = out3 || position_z
+		}
+		event.set_camera_position(position_x, position_y, position_z)
+		scope {
+			let out1, out2, out3 = event.get_previous_camera_next_look_at()
+			position_x = out1 || position_x
+			position_y = out2 || position_y
+			position_z = out3 || position_z
+		}
+		event.set_camera_look_at(position_x, position_y, position_z)
+		event.reset_follow_camera(0)
+		is_trial_version = event.is_trial_version() || is_trial_version
+		stage_id = event.get_dungeon_stage_id() || stage_id
+		if item_id == 306 && (stage_id == 0 || is_trial_version == 1) {
+			event.set_message_window_mode(0, 4)
+			resume_point = 15
+			message.show_and_wait(0, 2250, 8, 0, 0)
+		}
+		event.set_dungeon_pause_flags(535, 0)
+		event.finish_event()
+		return
+	}, fn(received) {
+		if resume_point <= 15 {
+			if resume_point == 7 {
+				lid_open = received[2] @one
+			}
+			if resume_point == 8 {
+				lid_open = received[2] @one
+			}
+			if resume_point <= 1 {
+				wait.skip_frame_count(15)
+			}
+			if resume_point <= 2 {
+				inventory.resume_chest_lid_creak(0)
+			}
+			if resume_point <= 3 {
+				wait.skip_frame_count(5)
+			}
+			if resume_point <= 4 {
+				wait.background_load_skipping()
+			}
+			if resume_point <= 5 {
+				wait.skip_frame_count(5)
+			}
+			if resume_point <= 6 {
+				lid_open = inventory.resume_chest_lid_fling(lid_open)
+			}
+			if resume_point <= 7 {
+				model_scale = inventory.resume_model_scale(13, item_id, model_scale)
+				lid_open = inventory.resume_chest_lid_wobble(lid_open)
+			}
+			if resume_point <= 8 {
+				wait.background_load_skipping()
+			}
+			if resume_point <= 9 {
+				limit_status = 0
+				overflow_count = 0
+				inventory.resume_obtained_message(item_id, obtainable_count)
+			}
+			if resume_point <= 10 {
+				message.show_and_wait_skipping(0, -1, 8, 0, 0)
+			}
+			if resume_point <= 11 {
+				print("CHECK_GET_ITEM_LIMIT = ", limit_status, "\n")
+				print("CHECK_ITEM_OVER      = ", overflow_count, "\n")
+				wait.skip_frame_count(10)
+			}
+			if resume_point <= 13 {
+				message.show_and_wait_skipping(0, 2240, 8, 0, 0)
+			}
+			if resume_point <= 14 {
+				message.show_and_wait_skipping(0, 2250, 8, 0, 0)
+			}
+			return 0
+		}
+		return null
+	})
+}
+
+/// Stands in for announce_received when events are skipped, only setting up the item message window and ignoring the item and count.
+fn inventory.skip_announce_received(item_id, count) {
+	message.set_window_mode_stub(1, 4)
+}
+
+/// Offers the ways of opening a locked treasure chest and applies the outcome of the chosen one.
+fn inventory.try_open_locked_chest(trap_flags) {
+	let choice = 0
+	let outcome = 0
+	let party_npc = 0
+	let used_item_id = 0
+	let playable_character = 0
+	let event_point_x = 0
+	let event_point_y = 0
+	let event_point_z = 0
+	let sound_id = 0
+	let resume_point = 0
+	return vm.guard(fn() {
+		party_npc = event.get_party_npc() || party_npc
+		if party_npc == 4 {
+			event.open_message_window_2(
+				0,
+				"宝箱にはカギがかかっているようだ。\nドニーに開けてもらう。\n強引に開けてみる。\nあきらめる。"
+			)
+			message.open(0, -1, 5, 0, 0)
+		} else {
+			message.open(0, 2220, 5, 0, 0)
+		}
+		resume_point = 1
+		choice = message.choose_option(0, 3, 3, 0)
+		if choice == 1 {
+			if party_npc == 4 {
+				event.open_message_window_2(0, "ドニー「よし！まかせろ！！」")
+				resume_point = 2
+				message.show_and_wait(0, -1, 5, 0, 0)
+				trap_flags = flag.clear_bits(trap_flags, 2)
+				outcome = 0
+			} else {
+				event.show_dungeon_status_bar(0, 0.16666667)
+				resume_point = 3
+				wait.for_frame_count(6)
+				event.open_use_item_menu(297)
+				resume_point = 4
+				vm.wait(4)
+				used_item_id = vmhost.used_item() || used_item_id
+				if used_item_id == 297 {
+					trap_flags = flag.clear_bits(trap_flags, 2)
+					outcome = 0
+				} elif used_item_id <= 0 {
+					outcome = 1
+				} else {
+					resume_point = 5
+					character.shake_head()
+					outcome = 1
+				}
+				event.show_dungeon_status_bar(1, 0.16666667)
+			}
+		}
+		if choice == 2 {
+			event.play_system_sound_effect(24)
+			event.set_message_selection_top_line(0, 0)
+			if bit32.band(trap_flags, 8) != 0 {
+				playable_character = event.get_playable_character() || playable_character
+				if playable_character == 0 || playable_character == 2 {
+					resume_point = 6
+					message.show_and_wait(0, 2215, 5, 0, 0)
+					event.set_character_status(0, 1, 0)
+					event.add_character_hp_by_rate(0, -0.7)
+				} else {
+					resume_point = 7
+					message.show_and_wait(0, 2216, 5, 0, 0)
+					event.set_character_status(1, 1, 0)
+					event.add_character_hp_by_rate(1, -0.7)
+				}
+				outcome = 0
+			}
+			if bit32.band(trap_flags, 16) != 0 {
+				resume_point = 8
+				message.show_and_wait(0, 2211, 5, 0, 0)
+				event.set_nearest_treasure_box_state(0)
+				scope {
+					let out1, out2, out3, _ = event.get_dungeon_event_point(1)
+					event_point_x = out1 || event_point_x
+					event_point_y = out2 || event_point_y
+					event_point_z = out3 || event_point_z
+				}
+				sound_id = event.get_sound_id(4) || sound_id
+				event.play_sound_effect(sound_id, 11)
+				event.create_dungeon_effect("爆発", event_point_x, event_point_y + 4.0, event_point_z, 5)
+				outcome = 1
+			}
+			if bit32.band(trap_flags, 32) != 0 {
+				resume_point = 9
+				message.show_and_wait(0, 2212, 5, 0, 0)
+				event.add_battle_weapon_durability(0, -999)
+				event.add_battle_weapon_durability(1, -999)
+				outcome = 0
+			}
+			trap_flags = flag.clear_bits(trap_flags, 2)
+		}
+		if choice == -1 || choice == 3 {
+			outcome = 1
+		}
+		return outcome, trap_flags
+	}, fn(received) {
+		if resume_point <= 9 {
+			if resume_point == 1 {
+				choice = received[1] @one
+			}
+			if resume_point <= 1 {
+				message.show_and_wait_skipping(0, -1, 5, 0, 0)
+			}
+			if resume_point <= 2 {
+				trap_flags = flag.resume_clear_bits(trap_flags, 2)
+				outcome = 0
+				wait.skip_frame_count(6)
+			}
+			if resume_point <= 4 {
+				trap_flags = flag.resume_clear_bits(trap_flags, 2)
+				outcome = 0
+				outcome = 1
+				character.resume_shake_head()
+			}
+			if resume_point <= 5 {
+				outcome = 1
+				message.show_and_wait_skipping(0, 2215, 5, 0, 0)
+			}
+			if resume_point <= 6 {
+				message.show_and_wait_skipping(0, 2216, 5, 0, 0)
+			}
+			if resume_point <= 7 {
+				outcome = 0
+				message.show_and_wait_skipping(0, 2211, 5, 0, 0)
+			}
+			if resume_point <= 8 {
+				outcome = 1
+				message.show_and_wait_skipping(0, 2212, 5, 0, 0)
+			}
+			outcome = 0
+			let _ = bit32.band(trap_flags, 8)
+			let _ = bit32.band(trap_flags, 16)
+			let _ = bit32.band(trap_flags, 32)
+			trap_flags = flag.resume_clear_bits(trap_flags, 2)
+			outcome = 1
+			return outcome, trap_flags
+		}
+		return null, trap_flags
+	})
+}
+
+/// Offers three ways of opening a trapped treasure chest and applies the trap or the damage the chosen way causes.
+fn inventory.try_open_trapped_chest(trap_flags) {
+	let choice = 0
+	let outcome = 0
+	let choice_mask = 0
+	let index = 0
+	let playable_character = 0
+	let event_point_x = 0
+	let event_point_y = 0
+	let event_point_z = 0
+	let sound_id = 0
+	let weapon_owner = 0
+	let weapon_absorption = 0
+	let resume_point = 0
+	return vm.guard(fn() {
+		message.open(0, 2200, 5, 0, 0)
+		resume_point = 1
+		choice = message.choose_option(0, 4, 4, 0)
+		if choice == 1 {
+			outcome = 0
+		}
+		if choice == 2 {
+			outcome = 0
+		}
+		if choice == 3 {
+			outcome = 0
+		}
+		if choice == -1 || choice == 4 {
+			outcome = 1
+		}
+		if outcome != 1 {
+			choice_mask = 8
+			index = 1
+			while index < choice {
+				choice_mask = vm.i32(choice_mask * 2)
+				index = vm.i32(index + 1)
+			}
+			event.set_message_selection_top_line(0, 0)
+			if vm.i32(bit32.band(trap_flags, choice_mask)) != 0 {
+				resume_point = 2
+				message.show_and_wait(0, 2213, 5, 0, 0)
+				outcome = 0
+			} else {
+				event.play_system_sound_effect(24)
+				if bit32.band(trap_flags, 8) != 0 {
+					playable_character = event.get_playable_character() || playable_character
+					if playable_character == 0 || playable_character == 2 {
+						resume_point = 3
+						message.show_and_wait(0, 2215, 5, 0, 0)
+						event.set_character_status(0, 1, 0)
+						event.add_character_hp_by_rate(0, -0.7)
+					} else {
+						resume_point = 4
+						message.show_and_wait(0, 2216, 5, 0, 0)
+						event.set_character_status(1, 1, 0)
+						event.add_character_hp_by_rate(1, -0.7)
+					}
+					outcome = 1
+				}
+				if bit32.band(trap_flags, 16) != 0 {
+					resume_point = 5
+					message.show_and_wait(0, 2211, 5, 0, 0)
+					event.set_nearest_treasure_box_state(0)
+					scope {
+						let out1, out2, out3, _ = event.get_dungeon_event_point(1)
+						event_point_x = out1 || event_point_x
+						event_point_y = out2 || event_point_y
+						event_point_z = out3 || event_point_z
+					}
+					sound_id = event.get_sound_id(4) || sound_id
+					event.play_sound_effect(sound_id, 11)
+					event.create_dungeon_effect("爆発", event_point_x, event_point_y + 4.0, event_point_z, 5)
+					outcome = 1
+				}
+				if bit32.band(trap_flags, 32) != 0 {
+					weapon_owner = event.get_playable_character() || weapon_owner
+					if weapon_owner == 3 {
+						weapon_owner = 1
+					}
+					event.add_weapon_durability(weapon_owner, 0, -999)
+					event.add_weapon_durability(weapon_owner, 1, -999)
+					scope {
+						let _, out2 = event.get_weapon_absorption(weapon_owner, 0)
+						weapon_absorption = out2 || weapon_absorption
+					}
+					event.add_weapon_absorption(weapon_owner, 0, vm.idiv(vm.i32(-weapon_absorption), 10))
+					scope {
+						let _, out2 = event.get_weapon_absorption(weapon_owner, 1)
+						weapon_absorption = out2 || weapon_absorption
+					}
+					event.add_weapon_absorption(weapon_owner, 1, vm.idiv(vm.i32(-weapon_absorption), 10))
+					resume_point = 6
+					message.show_and_wait(0, 2212, 5, 0, 0)
+					outcome = 1
+				}
+			}
+		}
+		return outcome, trap_flags
+	}, fn(received) {
+		if resume_point <= 6 {
+			if resume_point == 1 {
+				choice = received[1] @one
+			}
+			if resume_point <= 1 {
+				outcome = 0
+				outcome = 0
+				outcome = 0
+				outcome = 1
+				choice_mask = 8
+				index = 1
+				choice_mask = choice_mask * 2
+				let _ = index < choice
+				index = index + 1
+				message.show_and_wait_skipping(0, 2213, 5, 0, 0)
+			}
+			if resume_point <= 2 {
+				let _ = outcome != 1
+				outcome = 0
+				message.show_and_wait_skipping(0, 2215, 5, 0, 0)
+			}
+			if resume_point <= 3 {
+				message.show_and_wait_skipping(0, 2216, 5, 0, 0)
+			}
+			if resume_point <= 4 {
+				outcome = 1
+				message.show_and_wait_skipping(0, 2211, 5, 0, 0)
+			}
+			if resume_point <= 5 {
+				outcome = 1
+				let _ = weapon_owner == 3
+				weapon_owner = 1
+				message.show_and_wait_skipping(0, 2212, 5, 0, 0)
+			}
+			outcome = 1
+			return outcome, trap_flags
+		}
+		return null, trap_flags
+	})
+}
+
+return inventory

@@ -1,0 +1,217 @@
+// dungeon/monster/gaja_zwei
+/// Controls Gaja Zwei, one of two twin swordsman bosses.
+
+let vm = import("@lib/vm")
+let behavior = import("@lib/monster/behavior")
+let camera = import("@lib/monster/camera")
+let combat = import("@lib/monster/combat")
+let death = import("@lib/monster/death")
+let motion = import("@lib/monster/motion")
+let movement = import("@lib/monster/movement")
+let reaction = import("@lib/monster/reaction")
+let state = import("@lib/monster/state")
+let timer = import("@lib/monster/timer")
+
+/// Sets a short clip distance for ordinary monsters and an effectively unlimited one for bosses.
+let fn apply_boss_clip_distance() {
+	let boss = 0
+	boss = monster.is_boss() || boss
+	if boss == 0 {
+		monster.get_position_3()
+		monster.set_clip_distance(35.0)
+	} else {
+		monster.set_clip_distance(999999.0)
+	}
+}
+
+let script = {}
+
+/// Runs once when the script loads.
+fn script.setup() { }
+
+/// Registers the attack hit windows and sword trails and loads the shockwave effect.
+fn script.init() {
+	monster.register_damage_hit("通常攻撃", 2.5, "攻撃１", 0.5, 0.75, 0)
+	monster.register_damage_hit("吹っ飛び攻撃", 3.0, "攻撃１", 0.5, 0.75, 1)
+	monster.register_damage_hit("通常攻撃", 2.5, "攻撃２", 0.5, 0.8, 0)
+	monster.register_damage_hit("吹っ飛び攻撃", 3.0, "攻撃２", 0.5, 0.8, 1)
+	monster.register_damage_hit("通常攻撃", 6.0, "攻撃２", 0.15, 0.8, 2)
+	monster.add_sword_trail(0, "攻撃１", 0.32, 0.37, "dcol1", "dcol0", 77, 20, 20)
+	monster.add_sword_trail(0, "攻撃２", 0.5, 0.53, "dcol1", "dcol0", 77, 20, 20)
+	monster.set_variable(64, 0)
+	monster.load_effect_script("ＳウェーブＬ")
+	apply_boss_clip_distance()
+}
+
+/// Fights the target when near and chases it otherwise.
+fn script.loop() {
+	let target_distance = 0
+	monster.set_mask_flags(1, 0)
+	monster.set_mask_flags(2, 0)
+	monster.set_action_status(0)
+	while true {
+		vm.wait(null, true)
+		target_distance = monster.get_target_distance() || target_distance
+		if target_distance < 240.0 {
+			behavior.run_combat_loop()
+		} else {
+			monster.set_motion("歩き", 0.65, 0)
+			movement.turn_toward_target_and_wait(4.0)
+			monster.set_motion("歩き", 0.6, 0)
+			movement.chase_target(vm.f32(2.4), 4.0, 49.0, 90)
+			monster.set_motion("立ち", -1, 0)
+		}
+	}
+}
+
+/// Stays staggered while a status ailment lasts.
+fn script.on_status_hit() {
+	let has_status_ailment = 0
+	state.stop_and_clear_action()
+	print("damage stop action-------------\n")
+	monster.set_motion("ダメージ", -1, 6)
+	monster.start_knockback(0.0, 0.0, 0)
+	has_status_ailment = 1
+	while has_status_ailment != 0 {
+		has_status_ailment = monster.get_status_ailments(40) || has_status_ailment
+		vm.wait(null, true)
+	}
+	monster.set_motion("立ち")
+	state.do_nothing()
+}
+
+/// Staggers back from a hit and recovers.
+fn script.on_damage() {
+	state.stop_and_clear_action()
+	monster.set_motion("ダメージ", -1, 6)
+	monster.start_knockback(4.0, 0.0, 3)
+	motion.wait_until_finished()
+	timer.wait_frames(12)
+	monster.set_motion("立ち")
+	state.do_nothing()
+}
+
+/// Is thrown back, lies down and gets up.
+fn script.on_knockdown() {
+	state.lock_and_face_target()
+	monster.set_motion("吹っ飛び", -1, 6)
+	monster.start_knockback(3.0, 0.05, 20)
+	motion.wait_until_finished()
+	monster.set_action_status(1)
+	timer.wait_frames(3)
+	monster.set_action_status(0)
+	monster.set_motion("起き上がり", -1, 6)
+	motion.wait_until_finished()
+	monster.set_motion("立ち")
+	state.unlock_and_clear_action()
+}
+
+/// Guards the hit and recovers.
+fn script.on_guard() {
+	state.lock_and_stop_moving()
+	monster.set_motion("ガードin", -1, 6)
+	motion.wait_until_finished()
+	monster.set_motion("ガード", -1, 0)
+	monster.start_knockback(3.0, 0.0, 2)
+	timer.wait_frames(8)
+	monster.set_motion("ガードout", -1, 2)
+	motion.wait_until_finished()
+	monster.set_motion("立ち")
+	state.unlock()
+}
+
+/// Sidesteps or steps back to dodge.
+fn script.on_dodge_1() {
+	let target_angle = 0
+	let roll = 0
+	state.lock_and_reset_motion()
+	target_angle = monster.get_target_angle() || target_angle
+	monster.set_rotation(0.0, target_angle, 0.0)
+	timer.wait_frames(1)
+	roll = monster.get_random(20) || roll
+	if roll < 20 {
+		monster.set_motion("歩き", 0.65, 0)
+		movement.turn_toward_target_and_wait(4.0)
+		movement.sidestep()
+		monster.set_motion("歩き", 0.65, 0)
+		movement.turn_toward_target_and_wait(4.0)
+		monster.set_motion("立ち", -1, 0)
+	} else {
+		target_angle = monster.get_target_angle() || target_angle
+		monster.set_rotation(0.0, target_angle, 0.0)
+		timer.wait_frames(1)
+		movement.step_backward_by_progress()
+		monster.set_motion("歩き", 0.65, 0)
+		movement.turn_toward_target_and_wait(4.0)
+		monster.set_motion("立ち", -1, 0)
+	}
+	state.unlock()
+}
+
+/// Guards in place to avoid the attack.
+fn script.on_dodge_2() {
+	state.lock_and_reset_motion()
+	monster.set_motion("ガードin", -1, 6)
+	motion.wait_until_finished()
+	monster.set_motion("ガード", -1, 0)
+	monster.start_knockback(3.0, 0.0, 2)
+	timer.wait_frames(8)
+	monster.set_motion("ガードout", -1, 2)
+	motion.wait_until_finished()
+	monster.set_motion("立ち")
+	state.unlock()
+}
+
+/// Plays its death and starts the ending cutscene once both twins are dead.
+fn script.on_death() {
+	let dead_twin_count = 0
+	dead_twin_count = monster.get_variable(64) || dead_twin_count
+	monster.set_variable(64, vm.i32(dead_twin_count + 1))
+	death.begin()
+	monster.set_motion("死に", -1, 2)
+	motion.wait_until_finished()
+	monster.spawn_death_effects()
+	timer.wait_frames(30)
+	dead_twin_count = monster.get_variable(64) || dead_twin_count
+	if dead_twin_count == 2 {
+		camera.reset_mode()
+		monster.request_event_script(504)
+	}
+	while true {
+		vm.wait(null, true)
+	}
+	death.play_effects()
+}
+
+/// Struggles forever while caught.
+fn script.on_caught() {
+	monster.set_motion("じたばた", -1, 4)
+	while true {
+		vm.wait(null, true)
+	}
+}
+
+/// Recovers from a throw and gets up.
+fn script.on_land() {
+	combat.finish_throw_delayed()
+	monster.stop_moving()
+	monster.end_throw()
+	timer.wait_frames(10)
+	monster.reset_motion()
+	monster.set_motion("起き上がり", -1, 6)
+	motion.wait_until_finished()
+	state.do_nothing_hook()
+	return 1
+}
+
+/// Falls over, gets up and waits out the stun.
+fn script.on_stun() {
+	state.clear_attribute_and_lock()
+	monster.set_motion("吹っ飛び", -1, 6)
+	motion.wait_until_finished()
+	monster.set_motion("起き上がり", -1, 6)
+	motion.wait_until_finished()
+	reaction.stun_until_recovered()
+}
+
+return script

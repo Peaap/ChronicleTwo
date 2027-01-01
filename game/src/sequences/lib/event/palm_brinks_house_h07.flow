@@ -1,0 +1,78 @@
+// lib/event/palm_brinks_house_h07
+/// Helpers for the grid puzzle of the Palm Brinks house.
+
+let vm = import("@lib/vm")
+let wait = vm.module("@lib/event/wait")
+
+let palm_brinks_house_h07 = {}
+
+/// Flips the grid cell and its four neighbours with the camera overhead.
+fn palm_brinks_house_h07.toggle_cell_and_neighbors(row, column) {
+	event.set_character_motion(0, "立ち")
+	event.clear_camera_sequence()
+	event.set_camera_sequence_position(-5.74, 133.71, 0.0)
+	event.set_camera_sequence_look_at(-143.54, 66.02, 0.0)
+	wait.frames(45)
+	palm_brinks_house_h07.toggle_grid_cell(row, column)
+	palm_brinks_house_h07.toggle_grid_cell(vm.i32(row + 1), column)
+	palm_brinks_house_h07.toggle_grid_cell(vm.i32(row - 1), column)
+	palm_brinks_house_h07.toggle_grid_cell(row, vm.i32(column + 1))
+	palm_brinks_house_h07.toggle_grid_cell(row, vm.i32(column - 1))
+	wait.frames(45)
+}
+
+/// Flips the visibility of the map part at the given grid cell.
+fn palm_brinks_house_h07.toggle_grid_cell(row, column) {
+	let cell_index = 0
+	let visible = 0
+	if row < 0 || 1 < row || column < 0 || 6 < column {
+		return
+	}
+	cell_index = row * 7 + column
+	if cell_index == 0 {
+		event.attach_object_handle_to_map_part_3(0, "p08_i01h07", "i01h07_13-m7")
+	}
+	if cell_index == 7 {
+		event.attach_object_handle_to_map_part_3(0, "p08_i01h07", "i01h07_13-m21")
+	}
+	if cell_index == 1 {
+		event.attach_object_handle_to_map_part_3(0, "p08_i01h07", "i01h07_13-m8")
+	}
+	if cell_index == 8 {
+		event.attach_object_handle_to_map_part_3(0, "p08_i01h07", "i01h07_13-m20")
+	}
+	if cell_index == 2 {
+		event.attach_object_handle_to_map_part_3(0, "p08_i01h07", "i01h07_13-m9")
+	}
+	if cell_index == 9 {
+		event.attach_object_handle_to_map_part_3(0, "p08_i01h07", "i01h07_13-m19")
+	}
+	if cell_index == 3 {
+		event.attach_object_handle_to_map_part_3(0, "p08_i01h07", "i01h07_13-m10")
+	}
+	if cell_index == 10 {
+		event.attach_object_handle_to_map_part_3(0, "p08_i01h07", "i01h07_13-m18")
+	}
+	if cell_index == 4 {
+		event.attach_object_handle_to_map_part_3(0, "p08_i01h07", "i01h07_13-m11")
+	}
+	if cell_index == 11 {
+		event.attach_object_handle_to_map_part_3(0, "p08_i01h07", "i01h07_13-m17")
+	}
+	if cell_index == 5 {
+		event.attach_object_handle_to_map_part_3(0, "p08_i01h07", "i01h07_13-m12")
+	}
+	if cell_index == 12 {
+		event.attach_object_handle_to_map_part_3(0, "p08_i01h07", "i01h07_13-m16")
+	}
+	if cell_index == 6 {
+		event.attach_object_handle_to_map_part_3(0, "p08_i01h07", "i01h07_13-m14")
+	}
+	if cell_index == 13 {
+		event.attach_object_handle_to_map_part_3(0, "p08_i01h07", "i01h07_13-m15")
+	}
+	visible = event.is_object_handle_visible(0) || visible
+	event.set_object_handle_visible(0, pick_if visible == 0 ? 1 : 0)
+}
+
+return palm_brinks_house_h07

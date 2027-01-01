@@ -1,0 +1,125 @@
+// dungeon/eff_script/menu_flame.pac/monica_fire_hit
+/// Effect shown where Monica's fire magic hits, with flame puffs and flying sparks.
+
+let vm = import("@lib/vm")
+
+let script = {}
+
+/// Performs no setup for the fire hit effect.
+fn script.setup() { }
+
+/// Spawns randomly placed flame puffs and bursts of sparks around the impact point over sixty frames.
+fn script.on_start() {
+	let hit_x = 0
+	let hit_y = 0
+	let hit_z = 0
+	let charge_level = 0
+	let puff_x = 0
+	let puff_y = 0
+	let puff_z = 0
+	let rotation = 0
+	let step = vm.step_fraction()
+	let frame = 0
+	let puff_count = 0
+	let spark_sprite_index = 0
+	let spawn_roll = 0
+	let puff_sprite_index = 0
+	let spark_velocity_x = 0
+	let spark_velocity_y = 0
+	let spark_velocity_z = 0
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		hit_x = out1 || hit_x
+		hit_y = out2 || hit_y
+		hit_z = out3 || hit_z
+	}
+	charge_level = effect.get_script_value_float(0) || charge_level
+	effect.set_sprite_texture("c02flame")
+	effect.allocate_sprites_1(36)
+	effect.reset_sprites(0, 36)
+	effect.set_sprite_size(0, 10.0, 10.0, 36)
+	effect.set_sprite_visible(0, 0, 36)
+	spawn_roll = 3
+	spark_sprite_index = 6
+	puff_count = 0
+	while frame < 60 {
+		if frame % 1 == 0 {
+			if puff_count < 3 && vm.imod(spawn_roll, 3) == 0 {
+				puff_x = effect.get_random_number(6.0 + vm.f32(6.0 * charge_level)) || puff_x
+				puff_x = vm.f32(vm.f32(puff_x - vm.f32(vm.f32(6.0 + vm.f32(6.0 * charge_level)) / 2.0)) + hit_x)
+				puff_y = effect.get_random_number(6.0 + vm.f32(6.0 * charge_level)) || puff_y
+				puff_y = vm.f32(vm.f32(puff_y - vm.f32(vm.f32(6.0 + vm.f32(6.0 * charge_level)) / 2.0)) + hit_y)
+				puff_z = effect.get_random_number(6.0 + vm.f32(6.0 * charge_level)) || puff_z
+				puff_z = vm.f32(vm.f32(puff_z - vm.f32(vm.f32(6.0 + vm.f32(6.0 * charge_level)) / 2.0)) + hit_z)
+				rotation = effect.get_random_number(6.2831855) || rotation
+				rotation = vm.f32(rotation - vm.f32(3.1415927))
+				rotation = effect.wrap_angle(rotation) || rotation
+				puff_sprite_index = puff_count * 2
+				effect.set_sprite_visible(puff_sprite_index, 1)
+				effect.set_sprite_blend_mode(puff_sprite_index, 3)
+				effect.set_sprite_texture_rect(puff_sprite_index, 64.0, 64.0, 64.0, 64.0)
+				effect.set_sprite_position(puff_sprite_index, puff_x, puff_y, puff_z)
+				effect.set_sprite_rotation(puff_sprite_index, rotation)
+				effect.set_sprite_color(puff_sprite_index, 128.0, 128.0, 128.0, 16.0)
+				effect.set_sprite_color_velocity(puff_sprite_index, 0.0, 0.0, 0.0, 2.56)
+				effect.set_sprite_color_acceleration(puff_sprite_index, 0.0, 0.0, 0.0, -0.4)
+				effect.set_sprite_scale(
+					puff_sprite_index,
+					vm.f32(0.1) + vm.f32(vm.f32(0.1) * charge_level),
+					vm.f32(0.1) + vm.f32(vm.f32(0.1) * charge_level)
+				)
+				effect.ease_sprite_scale(puff_sprite_index, 6.0 + vm.f32(6.0 * charge_level), 6.0 + vm.f32(6.0 * charge_level), 6.0)
+				puff_sprite_index = puff_sprite_index + 1
+				effect.set_sprite_visible(puff_sprite_index, 1)
+				effect.set_sprite_blend_mode(puff_sprite_index, 2)
+				effect.set_sprite_texture_rect(puff_sprite_index, 0.0, 0.0, 64.0, 64.0)
+				effect.set_sprite_position(puff_sprite_index, puff_x, puff_y, puff_z)
+				effect.set_sprite_rotation(puff_sprite_index, rotation)
+				effect.set_sprite_color(puff_sprite_index, 128.0, 128.0, 128.0, 92.0)
+				effect.set_sprite_color_velocity(puff_sprite_index, 0.0, 0.0, 0.0, 2.56)
+				effect.set_sprite_color_acceleration(puff_sprite_index, 0.0, 0.0, 0.0, -0.4)
+				effect.set_sprite_scale(
+					puff_sprite_index,
+					vm.f32(0.1) + vm.f32(vm.f32(0.1) * charge_level),
+					vm.f32(0.1) + vm.f32(vm.f32(0.1) * charge_level)
+				)
+				effect.ease_sprite_scale(puff_sprite_index, 6.0 + vm.f32(6.0 * charge_level), 6.0 + vm.f32(6.0 * charge_level), 6.0)
+				for index = 0, 9 {
+					effect.set_sprite_visible(spark_sprite_index, 1)
+					effect.set_sprite_blend_mode(spark_sprite_index, 2)
+					effect.set_sprite_size(spark_sprite_index, 4.0, 4.0)
+					effect.set_sprite_texture_rect(spark_sprite_index, 91.0, 0.0, 18.0, 6.0)
+					effect.set_sprite_position(spark_sprite_index, puff_x, puff_y, puff_z)
+					effect.set_sprite_color(spark_sprite_index, 128.0, 128.0, 128.0, 128.0)
+					effect.set_sprite_scale(spark_sprite_index, 1.0 + vm.f32(1.0 * charge_level), 1.0 + vm.f32(1.0 * charge_level))
+					rotation = effect.get_random_number(6.2831855) || rotation
+					rotation = vm.f32(rotation - vm.f32(3.1415927))
+					rotation = effect.wrap_angle(rotation) || rotation
+					effect.set_sprite_rotation(spark_sprite_index, rotation)
+					spark_velocity_x = effect.get_random_number(5.0 + vm.f32(5.0 * charge_level)) || spark_velocity_x
+					spark_velocity_x = vm.f32(spark_velocity_x - vm.f32(vm.f32(5.0 + vm.f32(5.0 * charge_level)) / 2.0))
+					spark_velocity_y = effect.get_random_number(5.0 + vm.f32(5.0 * charge_level)) || spark_velocity_y
+					spark_velocity_y = vm.f32(spark_velocity_y - vm.f32(vm.f32(5.0 + vm.f32(5.0 * charge_level)) / 2.0))
+					spark_velocity_z = effect.get_random_number(5.0 + vm.f32(5.0 * charge_level)) || spark_velocity_z
+					spark_velocity_z = vm.f32(spark_velocity_z - vm.f32(vm.f32(5.0 + vm.f32(5.0 * charge_level)) / 2.0))
+					effect.set_sprite_velocity(spark_sprite_index, spark_velocity_x, spark_velocity_y, spark_velocity_z)
+					effect.set_sprite_acceleration(spark_sprite_index, -spark_velocity_x * vm.f32(0.05), -spark_velocity_y * vm.f32(0.05), -spark_velocity_z * vm.f32(0.05))
+					effect.set_sprite_color_velocity(spark_sprite_index, 0.0, 0.0, 0.0, 0.0)
+					effect.set_sprite_color_acceleration(spark_sprite_index, 0.0, 0.0, 0.0, -0.8)
+					spark_sprite_index = vm.i32(spark_sprite_index + 1)
+				}
+				puff_count = puff_count + 1
+			}
+			spawn_roll = effect.get_random_number_int(100) || spawn_roll
+		}
+		frame += step
+		vm.wait(null, true)
+	}
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Performs no cleanup when the fire hit effect ends.
+fn script.on_finish() { }
+
+return script

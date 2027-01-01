@@ -1,0 +1,85 @@
+// dungeon/articles/eff01.assets/footstep_ripple
+/// Shows a ripple spreading out from a footstep in shallow water.
+
+let vm = import("@lib/vm")
+
+let script = {}
+
+/// Does nothing; the effect needs no load-time setup.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing; the effect needs no initialisation.
+fn script.init() { }
+
+/// Places the ripple model at the footstep with a random yaw, then grows it with decaying speed and fades it out.
+fn script.on_start() {
+	let footstep_x = 0
+	let footstep_y = 0
+	let footstep_z = 0
+	let scale_x = 0
+	let scale_y = 0
+	let scale_z = 0
+	let growth_x = 0
+	let growth_y = 0
+	let growth_z = 0
+	let random_yaw = 0
+	let step = vm.step_fraction()
+	let decay = 0.96 ^ step
+	let growth_step = pick_if step == 1 ? 1.0 : (1.0 - decay) / 0.04
+	let frame = 0
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		footstep_x = out1 || footstep_x
+		footstep_y = out2 || footstep_y
+		footstep_z = out3 || footstep_z
+	}
+	scope {
+		let out1, out2, out3 = effect.get_second_work_vector()
+		scale_x = out1 || scale_x
+		scale_y = out2 || scale_y
+		scale_z = out3 || scale_z
+	}
+	effect.set_effect_character_position(footstep_x, footstep_y, footstep_z)
+	effect.set_effect_character_scale(scale_x, scale_y, scale_z)
+	random_yaw = effect.get_random_number(6.2831855) || random_yaw
+	random_yaw = vm.f32(random_yaw - vm.f32(3.1415927))
+	random_yaw = effect.wrap_angle(random_yaw) || random_yaw
+	effect.rotate_effect_character_toward(0.0, random_yaw, 0.0)
+	scope {
+		let out1, out2, out3 = effect.copy_vector(0.06, 0.06, 0.06)
+		growth_x = out1 || growth_x
+		growth_y = out2 || growth_y
+		growth_z = out3 || growth_z
+	}
+	effect.set_effect_character_visible(1, 1, 0.04)
+	frame = 0
+	while frame < 55 {
+		effect.set_effect_character_scale(scale_x, scale_y, scale_z)
+		scope {
+			let out1, out2, out3 = effect.add_vectors(scale_x, scale_y, scale_z, growth_x * growth_step, growth_y * growth_step, growth_z * growth_step)
+			scale_x = out1 || scale_x
+			scale_y = out2 || scale_y
+			scale_z = out3 || scale_z
+		}
+		scope {
+			let out1, out2, out3 = effect.scale_vector(growth_x, growth_y, growth_z, decay)
+			growth_x = out1 || growth_x
+			growth_y = out2 || growth_y
+			growth_z = out3 || growth_z
+		}
+		if frame == 30 {
+			effect.set_effect_character_visible(0, 1, 0.04)
+		}
+		frame += step
+		vm.wait(null, true)
+	}
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing; the effect needs no finish handling.
+fn script.on_finish() { }
+
+return script

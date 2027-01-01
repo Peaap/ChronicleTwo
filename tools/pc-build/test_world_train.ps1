@@ -25,7 +25,7 @@ try {
         ) -Encoding ascii
         & ./darkchronicle-raster-build.exe --offscreen --window 800x450 --jump "town:$($case.town)" --fast-load --run-dir $dir --save "$dir/saves" --data $Data --input "$dir/route.input" --seed 1234 --frames 1370 --skip-events --invincible --screenshot "$dir/platform.png" 2>&1 | Out-File "$dir/log"
         $log = Get-Content "$dir/log" -Raw
-        $board = $log.IndexOf("$($case.car)_1.luau")
+        $board = $log.IndexOf("$($case.car)_1.seq")
         if ($LASTEXITCODE -ne 0 -or $board -lt 0 -or
             $log.LastIndexOf("$($case.platform).json") -le $board -or
             !$log.Contains("station_id=$($case.station),train_id=1,lr_id=1")) {

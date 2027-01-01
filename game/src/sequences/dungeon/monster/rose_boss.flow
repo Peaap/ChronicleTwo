@@ -1,0 +1,495 @@
+// dungeon/monster/rose_boss
+/// Controls the rose boss that moves around a ring, casts tornadoes and commands six roses.
+
+let vm = import("@lib/vm")
+let motion = import("@lib/monster/motion")
+let timer = import("@lib/monster/timer")
+
+let current_slot = 0
+let remaining_rounds = 0
+
+/// Computes the position and facing of one of the boss's seven slots, the centre and six around a ring.
+let fn get_slot_transform(slot, out_x, out_y, out_z, out_yaw) {
+	let slot_x = 0
+	let slot_y = 0
+	let slot_z = 0
+	let slot_yaw = 0
+	if slot == 0 {
+		slot_x = 250.0
+		slot_y = 300.0
+		slot_z = 250.0
+		slot_yaw = 0.0
+	}
+	if slot == 1 {
+		slot_x = vm.f32(vm.f32(vm.sin(vm.f32(-2.617994)) * 150.0) + 250.0)
+		slot_y = 100.0
+		slot_z = vm.f32(vm.f32(vm.cos(vm.f32(-2.617994)) * 150.0) + 250.0)
+		slot_yaw = vm.f32(0.5235988)
+	}
+	if slot == 2 {
+		slot_x = vm.f32(vm.f32(vm.sin(vm.f32(-1.5707964)) * 150.0) + 250.0)
+		slot_y = 100.0
+		slot_z = vm.f32(vm.f32(vm.cos(vm.f32(-1.5707964)) * 150.0) + 250.0)
+		slot_yaw = vm.f32(1.5707964)
+	}
+	if slot == 3 {
+		slot_x = vm.f32(vm.f32(vm.sin(vm.f32(-0.5235988)) * 150.0) + 250.0)
+		slot_y = 100.0
+		slot_z = vm.f32(vm.f32(vm.cos(vm.f32(-0.5235988)) * 150.0) + 250.0)
+		slot_yaw = vm.f32(2.617994)
+	}
+	if slot == 4 {
+		slot_x = vm.f32(vm.f32(vm.sin(vm.f32(0.5235988)) * 150.0) + 250.0)
+		slot_y = 100.0
+		slot_z = vm.f32(vm.f32(vm.cos(vm.f32(0.5235988)) * 150.0) + 250.0)
+		slot_yaw = vm.f32(-2.617994)
+	}
+	if slot == 5 {
+		slot_x = vm.f32(vm.f32(vm.sin(vm.f32(1.5707964)) * 150.0) + 250.0)
+		slot_y = 100.0
+		slot_z = vm.f32(vm.f32(vm.cos(vm.f32(1.5707964)) * 150.0) + 250.0)
+		slot_yaw = vm.f32(-1.5707964)
+	}
+	if slot == 6 {
+		slot_x = vm.f32(vm.f32(vm.sin(vm.f32(2.617994)) * 150.0) + 250.0)
+		slot_y = 100.0
+		slot_z = vm.f32(vm.f32(vm.cos(vm.f32(2.617994)) * 150.0) + 250.0)
+		slot_yaw = vm.f32(-0.5235988)
+	}
+	out_x = slot_x
+	out_y = slot_y
+	out_z = slot_z
+	out_yaw = slot_yaw
+	return out_x, out_y, out_z, out_yaw
+}
+
+/// Places the boss at a slot instantly.
+let fn move_to_slot(slot) {
+	let x = 0
+	let y = 0
+	let z = 0
+	let y_2 = 0
+	x, y, z, y_2 = get_slot_transform(slot, x, y, z, y_2)
+	monster.set_position(x, y, z)
+	monster.set_rotation(0.0, y_2, 0.0)
+	current_slot = slot
+}
+
+/// Reads the state of one of the six roses.
+let fn get_rose_state(rose_index) {
+	let value = 0
+	value = monster.get_variable(vm.wrap(14 + rose_index)) || value
+	return value
+}
+
+/// Returns 1 when all six roses are in the given state.
+let fn is_every_rose_in_state(state) {
+	for rose_index = 0, 5 {
+		if state != get_rose_state(rose_index) {
+			return 0
+		}
+	}
+	return 1
+}
+
+/// Waits some frames and then until every rose is idle, returning the next state.
+let fn wait_for_roses_idle(delay_frames) {
+	timer.wait_frames(delay_frames)
+	while true {
+		if is_every_rose_in_state(0) != 0 {
+			break
+		} else {
+			vm.wait(null, true)
+		}
+	}
+	return 2
+}
+
+/// Plays the attack motion and spawns a tornado effect at the boss.
+let fn cast_tornado() {
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	motion.wait_until_ended()
+	monster.set_motion("攻撃２", -1, 2)
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		pos_x = out1 || pos_x
+		pos_y = out2 || pos_y
+		pos_z = out3 || pos_z
+	}
+	monster.create_effect_1("サンの竜巻")
+	monster.set_effect_first_vector(-1, pos_x, pos_y, pos_z)
+	motion.wait_until_finished()
+	monster.set_motion("立ち", -1, 4)
+}
+
+/// Frames the boss with the camera while it casts a tornado, then restores the camera.
+let fn cast_tornado_with_camera() {
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	monster.set_camera_follow(0)
+	monster.set_pause_flags(6, 1)
+	monster.set_camera_speed(16.0)
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		pos_x = out1 || pos_x
+		pos_y = out2 || pos_y
+		pos_z = out3 || pos_z
+	}
+	monster.set_camera_position(pos_x, pos_y + 25.0, pos_z + 100.0)
+	monster.set_camera_look_at(pos_x, pos_y + 25.0, pos_z)
+	cast_tornado()
+	monster.set_camera_follow(1)
+	monster.set_camera_speed(8.0)
+	monster.set_pause_flags(6, 0)
+}
+
+/// Sends a command to one of the six roses.
+let fn set_rose_command(rose_index, value) {
+	monster.set_variable(vm.i32(8 + rose_index), value)
+}
+
+/// Raises the roses in one of six random orders, with pauses between groups.
+let fn command_roses_randomly() {
+	let pattern = 0
+	pattern = monster.get_random(6) || pattern
+	if pattern == 0 {
+		set_rose_command(1, 2)
+		set_rose_command(3, 2)
+		set_rose_command(5, 2)
+		timer.wait_frames(90)
+		set_rose_command(0, 2)
+		set_rose_command(2, 2)
+		set_rose_command(4, 2)
+		timer.wait_frames(90)
+	}
+	if pattern == 1 {
+		set_rose_command(0, 2)
+		set_rose_command(2, 2)
+		set_rose_command(4, 2)
+		timer.wait_frames(90)
+		set_rose_command(1, 2)
+		set_rose_command(3, 2)
+		set_rose_command(5, 2)
+		timer.wait_frames(90)
+	}
+	if pattern == 2 {
+		set_rose_command(3, 2)
+		set_rose_command(4, 2)
+		set_rose_command(5, 2)
+		timer.wait_frames(90)
+		set_rose_command(0, 2)
+		set_rose_command(1, 2)
+		set_rose_command(2, 2)
+		timer.wait_frames(90)
+	}
+	if pattern == 3 {
+		set_rose_command(0, 2)
+		set_rose_command(1, 2)
+		set_rose_command(2, 2)
+		timer.wait_frames(90)
+		set_rose_command(3, 2)
+		set_rose_command(4, 2)
+		set_rose_command(5, 2)
+		timer.wait_frames(90)
+	}
+	if pattern == 4 {
+		set_rose_command(5, 2)
+		timer.wait_frames(30)
+		set_rose_command(4, 2)
+		timer.wait_frames(30)
+		set_rose_command(3, 2)
+		timer.wait_frames(30)
+		set_rose_command(2, 2)
+		timer.wait_frames(30)
+		set_rose_command(1, 2)
+		timer.wait_frames(30)
+		set_rose_command(0, 2)
+		timer.wait_frames(90)
+	}
+	if pattern == 5 {
+		set_rose_command(0, 2)
+		timer.wait_frames(30)
+		set_rose_command(1, 2)
+		timer.wait_frames(30)
+		set_rose_command(2, 2)
+		timer.wait_frames(30)
+		set_rose_command(3, 2)
+		timer.wait_frames(30)
+		set_rose_command(4, 2)
+		timer.wait_frames(30)
+		set_rose_command(5, 2)
+		timer.wait_frames(90)
+	}
+}
+
+/// Returns the linear interpolation between two values at an elapsed time of a duration.
+let fn interpolate(start, finish, elapsed, duration) {
+	return vm.f32(vm.f32(vm.fdiv(vm.f32(vm.f32(finish - start) * elapsed), duration)) + start)
+}
+
+/// Slides and turns the boss to a slot over a number of frames.
+let fn slide_to_slot(slot, duration) {
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	let start_yaw = 0
+	let x = 0
+	let y = 0
+	let z = 0
+	let y_2 = 0
+	let yaw_difference = 0
+	let x_2 = 0
+	let y_3 = 0
+	let z_2 = 0
+	let y_4 = 0
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		pos_x = out1 || pos_x
+		pos_y = out2 || pos_y
+		pos_z = out3 || pos_z
+	}
+	scope {
+		let _, out2, _ = monster.get_rotation()
+		start_yaw = out2 || start_yaw
+	}
+	x, y, z, y_2 = get_slot_transform(slot, x, y, z, y_2)
+	yaw_difference = vm.f32(y_2 - start_yaw)
+	if yaw_difference < vm.f32(-3.1415927) {
+		yaw_difference = vm.f32(yaw_difference + vm.f32(6.2831855))
+	}
+	if vm.f32(3.1415927) < yaw_difference {
+		yaw_difference = vm.f32(yaw_difference - vm.f32(6.2831855))
+	}
+	let step = vm.step_fraction()
+	// The authored loop holds the last pose for one full frame before it returns.
+	for elapsed = 0, duration + 1 - step, step {
+		let time = math.min(elapsed, duration)
+		x_2 = interpolate(pos_x, x, time, duration)
+		y_3 = interpolate(pos_y, y, time, duration)
+		z_2 = interpolate(pos_z, z, time, duration)
+		monster.set_position(x_2, y_3, z_2)
+		y_4 = interpolate(0.0, yaw_difference, time, duration)
+		y_4 = vm.f32(y_4 + start_yaw)
+		monster.set_rotation(0.0, y_4, 0.0)
+		vm.wait(null, true)
+	}
+	monster.set_position(x, y, z)
+	monster.set_rotation(0.0, y_2, 0.0)
+	current_slot = slot
+}
+
+/// Casts a tornado, commands the roses, waits for them and moves to a random ring slot.
+let fn run_attack_round() {
+	let slot_roll = 0
+	cast_tornado_with_camera()
+	command_roses_randomly()
+	while true {
+		if is_every_rose_in_state(2) != 0 {
+			break
+		} else {
+			vm.wait(null, true)
+		}
+	}
+	slot_roll = monster.get_random(6) || slot_roll
+	current_slot = vm.i32(slot_roll + 1)
+	slide_to_slot(current_slot, 90)
+	return 3
+}
+
+/// Moves between ring slots at a fixed interval until a rose is hit or the rounds run out.
+let fn rotate_around_ring(frames_per_step) {
+	let step_count = 0
+	let rose_state = 0
+	let direction_roll = 0
+	step_count = 0
+	let step = vm.step_fraction()
+	while true {
+		for elapsed = 0, frames_per_step - step, step {
+			rose_state = get_rose_state(vm.wrap(current_slot - 1))
+			if rose_state == 3 {
+				return 4
+			}
+			vm.wait(null, true)
+		}
+		if 5 <= step_count {
+			break
+		} else {
+			direction_roll = monster.get_random(2) || direction_roll
+			if direction_roll != 0 {
+				current_slot = vm.wrap(current_slot + 1)
+			} else {
+				current_slot = vm.wrap(current_slot - 1)
+			}
+			if current_slot < 1 {
+				current_slot = 6
+			}
+			if 6 < current_slot {
+				current_slot = 1
+			}
+			slide_to_slot(current_slot, 90)
+			step_count = step_count + 1
+		}
+	}
+	slide_to_slot(0, 90)
+	return 5
+}
+
+/// Plays the knockdown motion and optionally gets back up.
+let fn play_knockdown(gets_up) {
+	monster.set_motion("吹っ飛び", -1, 2)
+	timer.wait_frames(150)
+	if gets_up != 0 {
+		monster.set_motion("起き上がり", -1, 6)
+		motion.wait_until_finished()
+		monster.set_motion("立ち", -1, 4)
+	}
+}
+
+/// Consumes a round and either ends the fight or returns to the centre.
+let fn lose_round() {
+	remaining_rounds = vm.i32(remaining_rounds - 1)
+	if remaining_rounds <= 0 {
+		play_knockdown(0)
+		return 0
+	}
+	play_knockdown(1)
+	slide_to_slot(0, 90)
+	return 5
+}
+
+/// Commands every rose into the raised state.
+let fn raise_all_roses() {
+	set_rose_command(0, 1)
+	set_rose_command(1, 1)
+	set_rose_command(2, 1)
+	set_rose_command(3, 1)
+	set_rose_command(4, 1)
+	set_rose_command(5, 1)
+}
+
+/// Casts a tornado, raises all roses and waits for them to settle.
+let fn recover_roses() {
+	cast_tornado_with_camera()
+	raise_all_roses()
+	while true {
+		if is_every_rose_in_state(0) != 0 {
+			break
+		} else {
+			vm.wait(null, true)
+		}
+	}
+	return 1
+}
+
+let script = {}
+
+/// Does nothing at load time.
+fn script.setup() { }
+
+/// Configures the boss attributes, position and effect scripts.
+fn script.init() {
+	monster.set_monster_attributes(8, 1)
+	monster.set_monster_attributes(16, 1)
+	monster.set_monster_attributes(1, 1)
+	monster.set_mask_flags(1, 0)
+	monster.set_mask_flags(2, 0)
+	monster.set_action_status(0)
+	monster.set_clip_distance(999)
+	monster.set_monster_attributes(4, 1)
+	monster.set_position(250.0, 300.0, 250.0)
+	monster.load_effect_script("バラ")
+	monster.load_effect_script("バラヒット")
+	monster.load_effect_script("サンの竜巻")
+}
+
+/// Runs the state machine of waiting, attacking, rotating and recovering until the rounds are used up.
+fn script.loop() {
+	let state = 0
+	monster.set_motion("立ち")
+	current_slot = 0
+	move_to_slot(current_slot)
+	remaining_rounds = 3
+	state = 1
+	while true {
+		if state == 1 {
+			state = wait_for_roses_idle(90)
+		}
+		if state == 2 {
+			state = run_attack_round()
+		}
+		if state == 3 {
+			state = rotate_around_ring(90)
+		}
+		if state == 4 {
+			state = lose_round()
+		}
+		if state == 5 {
+			state = recover_roses()
+		}
+		if state == 0 {
+			break
+		}
+	}
+	monster.request_event_script(501)
+	while true {
+		vm.wait(null, true)
+	}
+}
+
+/// Reacts to a hit that staggers it.
+// Defined empty, so the engine runs this instead of its default.
+/// Ignores staggering hits.
+fn script.on_damage() { }
+
+/// Reacts to a hit that knocks it over.
+// Defined empty, so the engine runs this instead of its default.
+/// Ignores knockdown hits.
+fn script.on_knockdown() { }
+
+/// Guards against a hit.
+// Defined empty, so the engine runs this instead of its default.
+/// Ignores guarding.
+fn script.on_guard() { }
+
+/// Dodges the target's first kind of attack.
+// Defined empty, so the engine runs this instead of its default.
+/// Ignores the first dodge.
+fn script.on_dodge_1() { }
+
+/// Dodges the target's second kind of attack.
+// Defined empty, so the engine runs this instead of its default.
+/// Ignores the second dodge.
+fn script.on_dodge_2() { }
+
+/// Runs the monster's death.
+// Defined empty, so the engine runs this instead of its default.
+/// Ignores the default death handling.
+fn script.on_death() { }
+
+/// Holds the boss still while it is caught.
+fn script.on_caught() {
+	while true {
+		vm.wait(null, true)
+	}
+}
+
+/// Waits for the boss to touch the ground after a throw and then resets its movement.
+fn script.on_land() {
+	let height = 0
+	while true {
+		height = monster.get_height_above_ground() || height
+		if height < vm.f32(0.1) {
+			timer.wait_frames(3)
+			monster.end_throw()
+			monster.stop_moving()
+			timer.wait_frames(30)
+			return 1
+		}
+		vm.wait(null, true)
+	}
+}
+
+return script

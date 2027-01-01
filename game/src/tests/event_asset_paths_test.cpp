@@ -728,11 +728,11 @@ protected:
      * Writes the Luau module that an event script path loads as, with one program that returns 0.
      */
     void WriteProgram(const std::string &name, int entry) {
-        auto file = (root / "scripts" / name).replace_extension(".luau").lexically_normal();
+        auto file = (root / "scripts" / name).replace_extension(".flow").lexically_normal();
         auto absolute = std::filesystem::absolute(file);
         file = std::filesystem::path(L"\\\\?\\" + absolute.make_preferred().native());
         std::filesystem::create_directories(file.parent_path());
-        std::ofstream(file) << "local function run() return 0 end\nreturn { [" << entry << "] = run, event_" << entry << " = run }\n";
+        std::ofstream(file) << "let fn run() { return 0 }\nreturn { [" << entry << "] = run, event_" << entry << " = run }\n";
         luau_runtime::SetScriptsRoot(root / "scripts");
     }
 };

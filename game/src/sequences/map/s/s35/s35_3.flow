@@ -1,0 +1,35 @@
+// map/s/s35/s35_3
+/// Moon Flower Palace surfacing scenes leading into the dungeon.
+
+let vm = import("@lib/vm")
+let moon_flower_palace_surfacing = import("@lib/event/moon_flower_palace_surfacing")
+
+let script = {}
+
+/// Does nothing at load time.
+fn script.setup() { }
+
+/// The event the town walk runs when the square button is pressed, after reloading the map script.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing.
+fn script.key_open() { }
+
+/// Plays the ring cutscene and loads d06e01.
+fn script.cutscene_ring() {
+	moon_flower_palace_surfacing.play_e612_ring_cutscene()
+	event.load_dungeon_map("d06e01")
+	event.load_event_script("d06e01/d06e01.stb", 506)
+	vm.wait(2)
+}
+script[500] = script.cutscene_ring
+
+/// Plays the warp cutscene and loads d06e01.
+fn script.cutscene_warp() {
+	moon_flower_palace_surfacing.play_e612_warp_cutscene()
+	event.load_dungeon_map("d06e01")
+	event.load_event_script("d06e01/d06e01.stb", 508)
+	vm.wait(2)
+}
+script[502] = script.cutscene_warp
+
+return script

@@ -1,0 +1,17 @@
+// lib/effect/timing
+/// Frame-based waiting for effect scripts.
+
+let vm = import("@lib/vm")
+
+let timing = {}
+
+/// Waits for the given number of frames.
+fn timing.wait_frames(frames) {
+	let elapsed = 0
+	while elapsed < frames {
+		vm.wait(null, true)
+		elapsed += vm.step_fraction()
+	}
+}
+
+return timing

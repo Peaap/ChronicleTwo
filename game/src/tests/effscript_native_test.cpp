@@ -99,10 +99,10 @@ protected:
     }
 
     /**
-     * Writes the Luau module that the effect script at a data path loads as.
+     * Writes the sequence module that the effect script at a data path loads as.
      */
     void Module(const std::string &path) {
-        const auto file = (root / "scripts" / path).replace_extension(".luau");
+        const auto file = (root / "scripts" / path).replace_extension(".flow");
         std::filesystem::create_directories(file.parent_path());
         std::ofstream(file) << "return {}\n";
     }
@@ -243,13 +243,13 @@ TEST_F(NativeEffectBase, ScriptOnlyEffectsKeepTheirUnmodeledSemanticsAndMissingS
 }
 
 TEST_F(NativeEffectBase, DeletingAnAlreadyRemovedCollisionPrimitiveSucceeds) {
-    const auto module = root / "scripts/dungeon/articles/eff01.assets/thrown_item.luau";
+    const auto module = root / "scripts/dungeon/articles/eff01.assets/thrown_item.flow";
     std::ofstream(module) << R"(
         return {
-            on_start = function()
+            on_start = fn() {
                 effect.delete_collision_primitive(-1)
                 effect.delete_collision_primitive(-1)
-            end,
+            },
         }
     )";
     ASSERT_EQ(manager.BuildPack(26, Bundle(), nullptr, -1), 1);

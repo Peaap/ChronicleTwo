@@ -6,6 +6,8 @@
 #include <vector>
 
 class CUserDataManager;
+class CSaveData;
+class CScene;
 namespace dc2::plugins {
 struct Setting {
     std::string key, label;
@@ -30,8 +32,12 @@ void ResetTiming();
 void SaveSettings(size_t row, const std::vector<Setting> &settings);
 void Start(const std::filesystem::path &profile);
 void Shutdown() noexcept;
+void RestoreCampaign(const std::string &progress);
+std::string SnapshotCampaign(const std::string &progress);
 void Enter(bool dungeon) noexcept;
 void BeginTick() noexcept;
+bool StateRequested() noexcept;
+void PublishState(CSaveData &save, const CScene &scene, bool back_room, bool trial) noexcept;
 void Observe(const events::Event &event) noexcept;
 bool PendingRewards() noexcept;
 void Flush(CUserDataManager &user) noexcept;

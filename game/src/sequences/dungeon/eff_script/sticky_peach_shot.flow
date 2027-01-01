@@ -1,0 +1,270 @@
+// dungeon/eff_script/sticky_peach_shot
+/// Sticky peach projectile that sticks to a wall on impact and can be reflected.
+
+let vm = import("@lib/vm")
+let timing = import("@lib/effect/timing")
+
+let script = {}
+
+/// Does nothing when the effect script is loaded.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing because this effect needs no initialisation.
+fn script.init() { }
+
+/// Flies the projectile, sticks it in place on impact, and sends it back when reflected.
+fn script.on_start() {
+	let projectile_x = 0
+	let projectile_y = 0
+	let projectile_z = 0
+	let rotation_x = 0
+	let rotation_y = 0
+	let rotation_z = 0
+	let direction_x = 0
+	let direction_y = 0
+	let direction_z = 0
+	let velocity_x = 0
+	let velocity_y = 0
+	let velocity_z = 0
+	let previous_x = 0
+	let previous_y = 0
+	let previous_z = 0
+	let reflect_x = 0
+	let reflect_y = 0
+	let reflect_z = 0
+	let step = vm.step_fraction()
+	let frame = 0
+	let damage = 0
+	let reflect_result = 0
+	let has_stuck = 0
+	let forward_distance = 0
+	let arc_height = 0
+	let scratch_y = 0
+	let hit_result = 0
+	let intersection_x = 0
+	let intersection_y = 0
+	let intersection_z = 0
+	let return_hit_result = 0
+	let reflect_intersection_x = 0
+	let reflect_intersection_y = 0
+	let reflect_intersection_z = 0
+	has_stuck = 0
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		projectile_x = out1 || projectile_x
+		projectile_y = out2 || projectile_y
+		projectile_z = out3 || projectile_z
+	}
+	scope {
+		let out1, out2, out3 = effect.get_second_work_vector()
+		rotation_x = out1 || rotation_x
+		rotation_y = out2 || rotation_y
+		rotation_z = out3 || rotation_z
+	}
+	damage = effect.get_script_value(0) || damage
+	scope {
+		let out1, out2, out3 = effect.get_direction_vector(rotation_x, rotation_y, rotation_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = effect.normalize_vector(direction_x, direction_y, direction_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = effect.copy_vector(direction_x, direction_y, direction_z)
+		velocity_x = out1 || velocity_x
+		velocity_y = out2 || velocity_y
+		velocity_z = out3 || velocity_z
+	}
+	scope {
+		let out1, out2, out3 = effect.scale_vector(velocity_x, velocity_y, velocity_z, 8.0)
+		velocity_x = out1 || velocity_x
+		velocity_y = out2 || velocity_y
+		velocity_z = out3 || velocity_z
+	}
+	effect.set_effect_character_position(projectile_x, projectile_y, projectile_z)
+	effect.rotate_effect_character_toward(rotation_x, rotation_y, rotation_z)
+	effect.set_effect_character_motion("ループ")
+	effect.set_effect_character_visible(1, 1, 0.1)
+	effect.create_collision_primitive("ねば攻撃")
+	effect.set_collision_primitive_damage(damage)
+	frame = 0
+	while frame < 90 {
+		// Split each authored displacement across native updates.
+		let authored_frame = math.floor(frame)
+		forward_distance = vm.f32(vm.f32(0.5 * vm.cos(0.0)) * authored_frame)
+		arc_height = vm.f32(
+			vm.f32(vm.f32(0.5 * vm.sin(0.0)) * authored_frame) - vm.f32(vm.f32(vm.f32(vm.f32(0.005) * authored_frame) * authored_frame) / 2)
+		)
+		scope {
+			let out1, out2, out3 = effect.copy_vector(direction_x, direction_y, direction_z)
+			velocity_x = out1 || velocity_x
+			velocity_y = out2 || velocity_y
+			velocity_z = out3 || velocity_z
+		}
+		scope {
+			let out1, out2, out3 = effect.scale_vector(velocity_x, scratch_y, velocity_z, forward_distance)
+			velocity_x = out1 || velocity_x
+			scratch_y = out2 || scratch_y
+			velocity_z = out3 || velocity_z
+		}
+		velocity_y = 1.0
+		scope {
+			let out1, out2, out3 = effect.scale_vector(scratch_y, velocity_y, vm.bits_float(hit_result) @one, arc_height)
+			scratch_y = out1 || scratch_y
+			velocity_y = out2 || velocity_y
+			hit_result = vm.float_bits(out3) || hit_result
+		}
+		scope {
+			let out1, out2, out3 = effect.copy_vector(projectile_x, projectile_y, projectile_z)
+			previous_x = out1 || previous_x
+			previous_y = out2 || previous_y
+			previous_z = out3 || previous_z
+		}
+		scope {
+			let out1, out2, out3 = effect.add_vectors(projectile_x, projectile_y, projectile_z, velocity_x * step, velocity_y * step, velocity_z * step)
+			projectile_x = out1 || projectile_x
+			projectile_y = out2 || projectile_y
+			projectile_z = out3 || projectile_z
+		}
+		effect.set_effect_character_position(projectile_x, projectile_y, projectile_z)
+		effect.set_collision_primitive_shape(projectile_x, projectile_y, projectile_z, 9.0)
+		scope {
+			let out1, out2, out3, out4 = effect.get_collision_primitive_knockback()
+			reflect_result = out1 || reflect_result
+			reflect_x = out2 || reflect_x
+			reflect_y = out3 || reflect_y
+			reflect_z = out4 || reflect_z
+		}
+		if reflect_result > 0 {
+			effect.create_effect_1("ガードエフェクトＡ")
+			effect.set_effect_first_work_vector(projectile_x, projectile_y, projectile_z)
+			break
+		} else {
+			hit_result = effect.get_collision_primitive_hit_count() || hit_result
+			if hit_result > 0 {
+				break
+			} else {
+				scope {
+					let out1, out2, out3, out4 =
+						effect.get_intersection_point_11(4, previous_x, previous_y, previous_z, projectile_x, projectile_y, projectile_z)
+					intersection_x = out1 || intersection_x
+					intersection_y = out2 || intersection_y
+					intersection_z = out3 || intersection_z
+					hit_result = out4 || hit_result
+				}
+				if hit_result >= 0 {
+					effect.set_effect_character_position(intersection_x, intersection_y, intersection_z)
+					has_stuck = 1
+					break
+				} else {
+					vm.wait(null, true)
+					frame += step
+				}
+			}
+		}
+	}
+	effect.delete_collision_primitive(-1)
+	if reflect_result > 0 {
+		if reflect_x == 0.0 && reflect_y == 0.0 && reflect_z == 0.0 {
+			print("reverse zero vector-----------\n")
+			reflect_result = 0
+		}
+	}
+	timing.wait_frames(1)
+	if reflect_result > 0 {
+		effect.create_collision_primitive("ねば攻撃", 0)
+		effect.set_collision_primitive_damage(damage)
+		scope {
+			let out1, out2, out3 = effect.copy_vector(reflect_x, reflect_y, reflect_z)
+			velocity_x = out1 || velocity_x
+			velocity_y = out2 || velocity_y
+			velocity_z = out3 || velocity_z
+		}
+		scope {
+			let out1, out2, out3 = effect.normalize_vector(velocity_x, velocity_y, velocity_z)
+			velocity_x = out1 || velocity_x
+			velocity_y = out2 || velocity_y
+			velocity_z = out3 || velocity_z
+		}
+		scope {
+			let out1, out2, out3 = effect.scale_vector(velocity_x, velocity_y, velocity_z, 10.0)
+			velocity_x = out1 || velocity_x
+			velocity_y = out2 || velocity_y
+			velocity_z = out3 || velocity_z
+		}
+		frame = 0
+		while frame < 60 {
+			scope {
+				let out1, out2, out3 = effect.get_effect_character_position()
+				projectile_x = out1 || projectile_x
+				projectile_y = out2 || projectile_y
+				projectile_z = out3 || projectile_z
+			}
+			scope {
+				let out1, out2, out3 = effect.add_vectors(projectile_x, projectile_y, projectile_z, velocity_x * step, velocity_y * step, velocity_z * step)
+				projectile_x = out1 || projectile_x
+				projectile_y = out2 || projectile_y
+				projectile_z = out3 || projectile_z
+			}
+			scope {
+				let out1, out2, out3 = effect.get_effect_character_rotation_toward(projectile_x, projectile_y, projectile_z)
+				rotation_x = out1 || rotation_x
+				rotation_y = out2 || rotation_y
+				rotation_z = out3 || rotation_z
+			}
+			effect.set_effect_character_position(projectile_x, projectile_y, projectile_z)
+			effect.rotate_effect_character_toward(rotation_x, rotation_y, rotation_z)
+			effect.set_collision_primitive_shape(projectile_x, projectile_y, projectile_z, 5.0)
+			return_hit_result = effect.get_collision_primitive_hit_count() || return_hit_result
+			if return_hit_result > 0 {
+				break
+			} else {
+				scope {
+					let out1, out2, out3, out4 =
+						effect.get_intersection_point_11(4, previous_x, previous_y, previous_z, projectile_x, projectile_y, projectile_z)
+					reflect_intersection_x = out1 || reflect_intersection_x
+					reflect_intersection_y = out2 || reflect_intersection_y
+					reflect_intersection_z = out3 || reflect_intersection_z
+					return_hit_result = out4 || return_hit_result
+				}
+				if return_hit_result >= 0 {
+					effect.set_effect_character_position(reflect_intersection_x, reflect_intersection_y, reflect_intersection_z)
+					has_stuck = 1
+					break
+				} else {
+					scope {
+						let out1, out2, out3 = effect.copy_vector(projectile_x, projectile_y, projectile_z)
+						previous_x = out1 || previous_x
+						previous_y = out2 || previous_y
+						previous_z = out3 || previous_z
+					}
+					vm.wait(null, true)
+					frame += step
+				}
+			}
+		}
+		effect.delete_collision_primitive(-1)
+	}
+	if has_stuck != 0 {
+		effect.set_effect_character_visible(0, 1, -3.0)
+		frame = 0
+		while frame < 30 {
+			vm.wait(null, true)
+			frame += step
+		}
+	}
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing when the effect ends.
+fn script.on_finish() { }
+
+return script

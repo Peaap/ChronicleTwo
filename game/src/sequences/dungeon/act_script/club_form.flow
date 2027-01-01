@@ -1,0 +1,77 @@
+// dungeon/act_script/club_form
+/// Drives the actions of the Club monster form: sword attacks.
+
+let vm = import("@lib/vm")
+let attack = import("@lib/action/attack")
+let reaction = import("@lib/action/reaction")
+
+let script = {}
+
+/// Does nothing at load time.
+fn script.setup() { }
+
+/// Registers the attack damage of each Club variant.
+fn script.init() {
+	let monster_id = 0
+	monster_id = action.get_monster_form_id() || monster_id
+	if monster_id == 224 {
+		action.add_motion_damage("dcol0", "dcol1", "モンスター剣", 2.5, 1.0, "攻撃１", 0.2, 0.25)
+		action.add_motion_damage("dcol0", "dcol1", "モンスター剣", 2.5, 1.0, "攻撃１", 0.4, 0.5)
+	}
+	if monster_id == 228 {
+		action.add_motion_damage("dcol0", "", "モンスター攻撃", 3.0, 1.0, "攻撃１", 0.28, 0.35)
+	}
+	if monster_id == 232 {
+		action.add_motion_damage("dcol0", "dcol1", "モンスター剣", 3.0, 1.0, "攻撃１", 0.45, 0.7)
+	}
+	if monster_id == 236 {
+		action.add_motion_damage("dcol0", "dcol1", "モンスター剣", 2.5, 1.0, "攻撃１", 0.48, 0.56)
+	}
+	if monster_id == 240 {
+		action.add_motion_damage("dcol0", "", "モンスター攻撃", 3.0, 1.0, "攻撃１", 0.3, 0.5)
+	}
+	print("MONS_ID = ", monster_id)
+}
+
+/// Starts the Club form's attacks when the attack or special button is pressed.
+fn script.loop() {
+	let prog = 0
+	let attack_button = 0
+	action.set_program_value(0)
+	while true {
+		prog = action.get_program_value() || prog
+		if prog >= 100 && prog < 199 {
+			action.turn_toward_target(40.0, 5.0)
+			attack.run_first_attack()
+		}
+		prog = action.get_program_value() || prog
+		if prog == 0 {
+			action.run_movement()
+			attack_button = action.get_button_state_2(50) || attack_button
+			if attack_button != 0 {
+				prog = 100
+			}
+			action.set_program_value(prog)
+		}
+		vm.wait()
+	}
+}
+
+/// Reacts to a small hit.
+script.on_small_damage = reaction.take_damage
+
+/// Holds the character in place.
+script.on_hold = reaction.take_damage
+
+/// Reacts to a large hit.
+script.on_large_damage = reaction.get_blown_away
+
+/// Follows up a melee hit that the character has landed.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing, replacing the engine's default melee hit reaction.
+fn script.on_melee_hit() { }
+
+/// Runs the character's death.
+script.on_death = reaction.die
+
+return script

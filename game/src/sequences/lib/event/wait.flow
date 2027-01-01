@@ -1,0 +1,230 @@
+// lib/event/wait
+/// Waits on frames, input and background loads.
+
+let vm = import("@lib/vm")
+let cutscene = vm.module("@lib/event/cutscene")
+
+let wait = {}
+
+/// Waits until no background file load is pending.
+fn wait.background_load() {
+	let pending = 0
+	while true {
+		pending = event.is_background_load_pending() || pending
+		if pending == 0 {
+			break
+		} else {
+			vm.wait(1, true)
+		}
+	}
+}
+
+/// Returns 0 without waiting; this stands in for wait.background_load when events are skipped.
+fn wait.background_load_skipping() {
+	return 0
+}
+
+/// Waits one authored frame more than the integral part of the given count.
+fn wait.frames(frames) {
+	let remaining = math.floor(frames) + 1
+	while remaining > 0 {
+		vm.wait(1, true)
+		remaining -= vm.step_fraction()
+	}
+}
+
+wait.for_frame_count = wait.frames
+
+/// Counts a frame count down once without waiting; this is what skip mode runs in place of wait.frames.
+fn wait.frames_skipping(frames) {
+	let _ = frames > 0
+	let _ = frames >= 0
+	frames = vm.wrap(frames - 1)
+}
+
+/// Returns the state of a pad button.
+fn wait.get_button_state(button) {
+	let state = 0
+	state = event.get_pad_button_state(button) || state
+	return state
+}
+
+/// Returns the buttons of a mask that were pressed this frame.
+fn wait.is_button_pressed(mask) {
+	let buttons = 0
+	buttons = event.get_buttons_pressed() || buttons
+	return vm.i32(bit32.band(buttons, mask))
+}
+
+/// Returns 0 whatever the mask is; this stands in for wait.is_button_pressed when events are skipped.
+fn wait.is_button_pressed_skipping(mask) {
+	let buttons = 0
+	return vm.i32(bit32.band(buttons, mask))
+}
+
+/// Runs the skip-mode wait for 15 frames and then for 36 frames.
+fn wait.pause_15_then_36_frames_skipping(first_unused, second_unused) {
+	wait.frames_skipping(15)
+	wait.frames_skipping(36)
+}
+
+/// Runs the skip-mode wait for 60 frames and then for 2 frames.
+fn wait.pause_60_then_2_frames_skipping() {
+	wait.frames_skipping(60)
+	wait.frames_skipping(2)
+}
+
+/// Runs the skip-mode wait for four frames.
+fn wait.pause_four_frames_skipping() {
+	wait.frames_skipping(4)
+}
+
+/// Runs the skip-mode wait for four frames and then the skip-mode background load wait.
+fn wait.pause_four_frames_then_background_load_skipping() {
+	wait.frames_skipping(4)
+	wait.background_load_skipping()
+}
+
+/// Runs the skip-mode wait for 60 frames.
+fn wait.pause_one_second_skipping() {
+	wait.frames_skipping(60)
+}
+
+/// Runs the skip-mode wait for 60 frames.
+fn wait.pause_one_second_skipping_2() {
+	wait.frames_skipping(60)
+}
+
+/// Waits fifteen skippable frames regardless of the requested count.
+fn wait.pause_skippable(requested_frames) {
+	wait.frames_skipping(15)
+}
+
+/// Counts down 15 frames and then 36 frames without waiting.
+fn wait.resume_pause_15_then_36_frames(first_unused, second_unused) {
+	wait.skip_frame_count(15)
+	wait.skip_frame_count(36)
+}
+
+/// Counts down four frames without waiting and then runs the skip-mode background load wait.
+fn wait.resume_pause_four_frames_then_background_load() {
+	wait.skip_frame_count(4)
+	wait.background_load_skipping()
+}
+
+/// Counts down 60 frames without waiting.
+fn wait.resume_pause_one_second() {
+	wait.skip_frame_count(60)
+}
+
+/// Calls the skip-mode background load wait.
+fn wait.skip_background_load() {
+	wait.background_load_skipping()
+}
+
+/// Counts a frame count down once without waiting; this stands in for waiting on frames when events are skipped.
+fn wait.skip_frame_count(frames) {
+	let _ = frames >= 0
+	frames = vm.wrap(frames - 1)
+}
+
+/// Stands in for a long pause when events are skipped: toggles an unknown state on, runs the 10, 30 and 20 frame skip-mode waits, toggles it off and runs a further 10.
+fn wait.skip_long_pause() {
+	cutscene.skip_command(1)
+	wait.frames_skipping(10)
+	wait.frames_skipping(30)
+	wait.frames_skipping(20)
+	cutscene.skip_command(0)
+	wait.frames_skipping(10)
+}
+
+/// Stands in for a long pause when events are skipped in the main map scripts: toggles an unknown state on, counts down 10, 30 and 20 frames without waiting, toggles it off and counts down 10 more.
+fn wait.skip_long_pause_primary() {
+	cutscene.skip_command(1)
+	wait.skip_frame_count(10)
+	wait.skip_frame_count(30)
+	wait.skip_frame_count(20)
+	cutscene.skip_command(0)
+	wait.skip_frame_count(10)
+}
+
+/// Stands in for a short pause when events are skipped: toggles an unknown state on, runs the 10 and 15 frame skip-mode waits, toggles it off and runs a further 10.
+fn wait.skip_short_pause() {
+	cutscene.skip_command(1)
+	wait.frames_skipping(10)
+	wait.frames_skipping(15)
+	cutscene.skip_command(0)
+	wait.frames_skipping(10)
+}
+
+/// Stands in for a short pause when events are skipped in the main map scripts: toggles an unknown state on, counts down 10 and 15 frames without waiting, toggles it off and counts down 10 more.
+fn wait.skip_short_pause_primary() {
+	cutscene.skip_command(1)
+	wait.skip_frame_count(10)
+	wait.skip_frame_count(15)
+	cutscene.skip_command(0)
+	wait.skip_frame_count(10)
+}
+
+/// Counts a ten frame wait down once without waiting and ignores its argument; this stands in for a ten frame wait when events are skipped.
+fn wait.skip_ten_frames(unused_value) {
+	wait.skip_frame_count(10)
+}
+
+/// Runs one pass of a ten frame skippable wait without waiting and ignores its argument; this stands in for a ten frame wait when events are skipped.
+fn wait.skip_ten_frames_variant(unused_value) {
+	wait.frames_skipping(10)
+}
+
+/// Waits until any button of a mask is pressed.
+fn wait.until_button_pressed(mask) {
+	while true {
+		if wait.is_button_pressed(mask) != 0 {
+			break
+		} else {
+			vm.wait(1, true)
+		}
+	}
+}
+
+/// Checks a button mask twice without waiting; this stands in for waiting on a button press when events are skipped.
+fn wait.until_button_pressed_skipping(mask) {
+	let _ = wait.is_button_pressed_skipping(mask)
+	let _ = wait.is_button_pressed_skipping(mask)
+}
+
+/// Waits until the current motion of a character has finished.
+fn wait.until_motion_finished(character_slot) {
+	let is_finished = 0
+	while true {
+		vm.wait(1, true)
+		is_finished = event.is_character_motion_finished(character_slot) || is_finished
+		if is_finished != 0 {
+			break
+		}
+	}
+}
+
+/// Waits until the motion of a character reaches a progress value within a tolerance, giving up after a number of frames.
+fn wait.until_motion_progress(character_slot, target_progress, tolerance, max_frames) {
+	wait.until_motion_progress_counted(character_slot, target_progress, tolerance, max_frames)
+}
+
+/// Waits until the motion of a character reaches a progress value within a tolerance, giving up after a number of frames.
+fn wait.until_motion_progress_counted(character_slot, target_progress, tolerance, max_frames) {
+	let elapsed = 0
+	let current_progress = 0
+	if tolerance == -1.0 {
+		tolerance = vm.f32(0.01)
+	}
+	while elapsed < max_frames {
+		current_progress = event.get_character_motion_wait(character_slot) || current_progress
+		if current_progress < vm.f32(target_progress + tolerance) && current_progress > vm.f32(target_progress - tolerance) {
+			return
+		}
+		vm.wait(1, true)
+		elapsed += vm.step_fraction()
+	}
+}
+
+return wait

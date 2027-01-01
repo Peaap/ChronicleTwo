@@ -1,4 +1,4 @@
-"""Transpiles the published scripts into Luau modules under game/src/luau, formatted and strictly checked.
+"""Transpiles the published scripts into Luau modules under build/historical-luau, formatted and strictly checked.
 
 Each script of the selected kinds becomes `<out>/<module>.luau`. The module is the data-relative path without its
 extension: "dungeon/act_script/f03a.stb" becomes "dungeon/act_script/f03a". The ".stb_" variant drops ".stb_" and
@@ -68,7 +68,7 @@ from stb2luau.timing import TimingError  # noqa: E402
 from stb2luau.toolchain import executable  # noqa: E402
 from survey import resolve_data  # noqa: E402
 
-OUTPUT = REPO / "game/src/luau"
+OUTPUT = REPO / "build/historical-luau"
 CHECK = REPO / "game/build/luau-harness" / ("luau-check.exe" if os.name == "nt" else "luau-check")
 CATALOG = TOOLS / "commands.json"
 LUAURC = '{"aliases": {"lib": "./lib"}}\n'
@@ -1008,7 +1008,7 @@ def main(argv: list[str] | None = None) -> int:
         choices=[kind.value for kind in Kind],
         help="kind to transpile, repeatable (default: action)",
     )
-    parser.add_argument("--out", type=Path, default=OUTPUT, help="output directory (default: game/src/luau)")
+    parser.add_argument("--out", type=Path, default=OUTPUT, help="output directory (default: build/historical-luau)")
     parser.add_argument(
         "--only",
         action="append",

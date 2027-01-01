@@ -376,19 +376,6 @@ void CBPot::Init() {
     offset = nullptr;
 }
 
-bool CBPot::HasOpaqueFragments() const {
-    if (timer < static_cast<float>(BPOT_FADE_TIME)) {
-        return false;
-    }
-    for (int i = 0; i < fragment_num; ++i) {
-        const auto &shard = fragment[i];
-        if (shard.active != 0 && shard.frame && shard.frame->attr && shard.frame->attr->obj_alpha >= 1.0f) {
-            return true;
-        }
-    }
-    return false;
-}
-
 void CPot::HoldStep() {
     if (parts != nullptr) {
 

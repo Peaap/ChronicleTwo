@@ -1,0 +1,55 @@
+// dungeon/eff_script/max_charge_attack
+/// Shows the charge-up activation motion over the character while a charge attack is held.
+
+let vm = import("@lib/vm")
+
+let script = {}
+
+/// Does nothing; the effect needs no load-time setup.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing; the engine never runs this program.
+fn script.init() { }
+
+/// Keeps the activation motion on the owner for a fixed time.
+fn script.on_start() {
+	let owner_x = 0
+	let owner_y = 0
+	let owner_z = 0
+	let owner_rotation_x = 0
+	let owner_rotation_y = 0
+	let owner_rotation_z = 0
+	let step = vm.step_fraction()
+	let frame = 0
+	let owner_id = 0
+	effect.set_effect_character_motion("発動", -1, 6)
+	owner_id = effect.get_owner_character() || owner_id
+	frame = 0
+	while frame < 48 {
+		scope {
+			let out1, out2, out3 = effect.get_scene_character_position(owner_id)
+			owner_x = out1 || owner_x
+			owner_y = out2 || owner_y
+			owner_z = out3 || owner_z
+		}
+		scope {
+			let out1, out2, out3 = effect.get_scene_character_rotation_4(owner_id)
+			owner_rotation_x = out1 || owner_rotation_x
+			owner_rotation_y = out2 || owner_rotation_y
+			owner_rotation_z = out3 || owner_rotation_z
+		}
+		effect.set_effect_character_position(owner_x, owner_y, owner_z)
+		effect.rotate_effect_character_toward(owner_rotation_x, owner_rotation_y, owner_rotation_z)
+		frame += step
+		vm.wait(null, true)
+	}
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing; the effect has no finish handling.
+fn script.on_finish() { }
+
+return script

@@ -1,0 +1,13 @@
+// lib/monster/camera
+/// Camera helpers for monster scripts.
+
+
+let camera = {}
+
+/// Resets the camera mode and camera limits.
+fn camera.reset_mode() {
+	monster.set_camera_mode(0)
+	monster.reset_camera_limits()
+}
+
+return camera

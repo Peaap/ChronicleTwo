@@ -1,0 +1,44 @@
+// dungeon/eff_script/sun_rose_hit
+/// Plays the rose impact motion and its hit sound.
+
+let timing = import("@lib/effect/timing")
+let motion = import("@lib/effect/motion")
+
+let script = {}
+
+/// Does nothing; the effect needs no load-time setup.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing; the engine never runs this program.
+fn script.init() { }
+
+/// Plays the hit motion at the target position, plays the hit sound and waits for the motion to finish.
+fn script.on_start() {
+	let hit_x = 0
+	let hit_y = 0
+	let hit_z = 0
+	let owner_id = 0
+	effect.get_script_value(0)
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		hit_x = out1 || hit_x
+		hit_y = out2 || hit_y
+		hit_z = out3 || hit_z
+	}
+	effect.set_effect_character_position(hit_x, hit_y, hit_z)
+	effect.rotate_effect_character_toward(0.0, 0.0, 0.0)
+	effect.set_effect_character_motion("薔薇ヒット", -1, 6)
+	owner_id = effect.get_script_value(1) || owner_id
+	effect.play_character_sound(owner_id, 8)
+	timing.wait_frames(1)
+	motion.wait_until_finished()
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing; the effect has no finish handling.
+fn script.on_finish() { }
+
+return script

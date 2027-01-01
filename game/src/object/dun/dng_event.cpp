@@ -1968,8 +1968,14 @@ bool SpawnWave() {
         const int id = roster[cursor];
         const int ref = ActiveMonster->SearchBaseIndex(id);
         if (ref < 0) break;
-        auto *monster = ActiveMonster->SetActiveMonster(ref, position, direction, -1);
+        const auto spawningScene = DngMainScene->GetSceneView();
+        const auto variant = dc2::content::FloorEnemy(stage, DngSaveDataDungeon->floor_id[stage], id, 0);
+        auto *monster = ActiveMonster->SetActiveMonster(ref, position, direction, -1, variant ? &*variant : nullptr);
+        if (!DngMainScene || spawningScene.Get() != DngMainScene) return false;
         if (!monster) break;
+        // Replays may explicitly exercise the roster outside camera range.
+        const auto *simulate = std::getenv("DC2_LAB_SIMULATE_ROSTER");
+        if (simulate && std::string_view(simulate) == "1") monster->attrib |= MONSTER_ATTRIB_ALWAYS_VIEW;
         monster->locate_param = placed;
         if (cursor == 0) {
             key = GetGateKeyIndex(stage, DngSaveDataDungeon->floor_id[stage]);

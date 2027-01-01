@@ -21,7 +21,9 @@
 #include "dng_main.hpp"
 #include "event.hpp"
 #include "event_func.hpp"
-#include "luau_bytecode.hpp"
+#include "../../../tools/sequences/flow.hpp"
+#include <sstream>
+namespace { const auto fixture_parser = sequence::fixture_import = sequence::Compiler::compile; }
 #include "luau_runtime.hpp"
 #include "menumain.hpp"
 #include "monster.hpp"
@@ -34,6 +36,22 @@
 #include "scoped_global_object.hpp"
 
 namespace {
+
+TEST(SequenceCompiler, RejectsLegacySyntaxAndBrokenBlocks) {
+    EXPECT_THROW(sequence::Compiler::compile("local x = 1"), std::runtime_error);
+    EXPECT_THROW(sequence::Compiler::compile("fn broken() { return 1"), std::runtime_error);
+    EXPECT_THROW(sequence::Compiler::compile("let x = 1 /* missing close"), std::runtime_error);
+    EXPECT_THROW(sequence::Compiler::compile("x == 2"), std::runtime_error);
+}
+
+TEST(SequenceCompiler, CommentsAndStringsStaySeparate) {
+    auto program = sequence::Compiler::compile(R"(// ignore this
+        let greeting = "https://example.test/*literal*/"
+        /* block */ return greeting
+    )");
+    ASSERT_EQ(program->names.size(), 1u);
+    EXPECT_EQ(program->names.front(), "https://example.test/*literal*/");
+}
 
 // Native commands the test modules call, numbered as tools/luau/commands.json lists them.
 enum class NativeCommand : int {
@@ -221,7 +239,7 @@ protected:
     // WSL cross-builds embed Linux source paths that the Windows test executable cannot open.
     static std::filesystem::path ScriptSource(bool fixtures = false) {
         if (const char *src = std::getenv("DC2_GAME_SRC"); src && *src)
-            return std::filesystem::path(src) / (fixtures ? "tests/luau" : "luau");
+            return std::filesystem::path(src) / (fixtures ? "tests/sequences" : "sequences");
         return fixtures ? CT_TEST_LUAU_DIR : CT_LUAU_SOURCE_DIR;
     }
 
@@ -233,7 +251,7 @@ protected:
         ASSERT_FALSE(ec);
         std::filesystem::copy(ScriptSource(true), root, std::filesystem::copy_options::recursive, ec);
         ASSERT_FALSE(ec) << ScriptSource(true) << ": " << ec.message();
-        std::filesystem::copy_file(ScriptSource() / "lib" / "vm.luau", root / "lib" / "vm.luau",
+        std::filesystem::copy_file(ScriptSource() / "lib" / "vm.flow", root / "lib" / "vm.flow",
                                    std::filesystem::copy_options::overwrite_existing, ec);
         ASSERT_FALSE(ec);
 
@@ -363,17 +381,17 @@ TEST_F(LuauRuntime, BytecodeCallbackInvalidationStopsBeforeTheFollowingResultIns
 }
 
 TEST_F(LuauRuntime, NativeCallbacksRejectSameControllerReentryWithoutReplacingTheOuterCoroutine) {
-    std::ofstream(root / "facade/reentry.luau") << R"(
+    std::ofstream(root / "facade/reentry.flow") << R"(
 return {
-    [200] = function()
+    [200] = fn() {
         action.set_program_value(1)
         action.set_program_value(2)
         return 37
-    end,
-    [201] = function()
+    },
+    [201] = fn() {
         action.set_program_value(99)
         return 99
-    end,
+    },
 }
 )";
     Loaded loaded("facade/reentry");
@@ -396,21 +414,21 @@ return {
 }
 
 TEST_F(LuauRuntime, DifferentControllerCallbacksRejectReentryOfAnyActiveAncestor) {
-    std::ofstream(root / "facade/reentry_outer.luau") << R"(
+    std::ofstream(root / "facade/reentry_outer.flow") << R"(
 return {
-    [200] = function()
+    [200] = fn() {
         action.set_program_value(1)
         action.set_program_value(3)
         return 11
-    end,
-    [201] = function()
+    },
+    [201] = fn() {
         action.set_program_value(99)
         return 99
-    end,
+    },
 }
 )";
-    std::ofstream(root / "facade/reentry_inner.luau") << R"(
-return {[200] = function() action.set_program_value(2); return 22 end}
+    std::ofstream(root / "facade/reentry_inner.flow") << R"(
+return {[200] = fn() { action.set_program_value(2); return 22 }}
 )";
     Loaded outer("facade/reentry_outer");
     Loaded inner("facade/reentry_inner");
@@ -441,8 +459,8 @@ TEST_F(LuauRuntime, ExpiredExecutionCancelsTypedAndGenericCallbacksEvenWhenLuaCa
     for (const bool generic : {false, true}) {
         const auto command = generic ? "action.call_command(1, 1)" : "action.set_program_value(1)";
         const auto module = generic ? "facade/expired_generic" : "facade/expired_typed";
-        std::ofstream(root / (std::string(module) + ".luau"))
-            << "return {[200]=function() pcall(function() " << command << " end); " << command << " end}";
+        std::ofstream(root / (std::string(module) + ".flow"))
+            << "return {[200]=fn() { pcall(fn() { " << command << " }); " << command << " }}";
     }
     for (const bool generic : {false, true}) {
         calls.clear();
@@ -561,15 +579,15 @@ TEST_F(LuauRuntime, RunWaitResumeEnd) {
 
 TEST_F(LuauRuntime, OnlyFieldWaitsResumeBetweenAuthoredTicks) {
     {
-        std::ofstream output(root / "facade" / "field_wait.luau");
+        std::ofstream output(root / "facade" / "field_wait.flow");
         output << R"(
-            local vm = require("@lib/vm")
+            let vm = import("@lib/vm")
             return {
-                [200] = function()
+                [200] = fn() {
                     vm.wait(1, true)
                     vm.wait(2)
                     return 42
-                end,
+                },
             }
         )";
     }
@@ -587,21 +605,21 @@ TEST_F(LuauRuntime, OnlyFieldWaitsResumeBetweenAuthoredTicks) {
 }
 
 TEST_F(LuauRuntime, FieldSchedulingKeepsLegacyDurationsAndExplicitCueTicks) {
-    std::ofstream(root / "facade" / "mixed_timing.luau") << R"(
-        local vm = require("@lib/vm")
+    std::ofstream(root / "facade" / "mixed_timing.flow") << R"(
+        let vm = import("@lib/vm")
         return {
-            [200] = function()
-                vm.wait(nil, true)
-                if vm.authored_tick_due() then
+            [200] = fn() {
+                vm.wait(null, true)
+                if vm.authored_tick_due() {
                     return -1
-                end
+                }
                 vm.wait()
-                if not vm.authored_tick_due() then
+                if ! vm.authored_tick_due() {
                     return -2
-                end
+                }
                 vm.wait_authored_tick()
                 return 42
-            end,
+            },
         }
     )";
     Loaded loaded("facade/mixed_timing");
@@ -617,21 +635,21 @@ TEST_F(LuauRuntime, FieldSchedulingKeepsLegacyDurationsAndExplicitCueTicks) {
 }
 
 TEST_F(LuauRuntime, MonsterDurationWaitsUseSimulationFieldsAndKeepTheirLength) {
-    const auto module = root / "lib" / "monster" / "timer.luau";
+    const auto module = root / "lib" / "monster" / "timer.flow";
     std::filesystem::create_directories(module.parent_path());
-    std::filesystem::copy_file(ScriptSource() / "lib" / "monster" / "timer.luau", module,
+    std::filesystem::copy_file(ScriptSource() / "lib" / "monster" / "timer.flow", module,
                                std::filesystem::copy_options::overwrite_existing);
     {
-        std::ofstream output(root / "facade" / "monster_duration.luau");
+        std::ofstream output(root / "facade" / "monster_duration.flow");
         output << R"(
-            local timer = require("@lib/monster/timer")
+            let timer = import("@lib/monster/timer")
             return {
-                [200] = function()
+                [200] = fn() {
                     timer.wait_for_frames(1)
                     timer.wait_frames_countdown(1.5)
                     timer.wait_frames_counted(1)
                     return 42
-                end,
+                },
             }
         )";
     }
@@ -653,23 +671,23 @@ TEST_F(LuauRuntime, MonsterDurationWaitsUseSimulationFieldsAndKeepTheirLength) {
 
 TEST_F(LuauRuntime, SphedaGravityIntegratesTheSameImpulseAtBothCadences) {
     std::filesystem::create_directories(root / "lib" / "event");
-    std::filesystem::copy_file(ScriptSource() / "lib" / "event" / "minigame.luau",
-                               root / "lib" / "event" / "minigame.luau");
+    std::filesystem::copy_file(ScriptSource() / "lib" / "event" / "minigame.flow",
+                               root / "lib" / "event" / "minigame.flow");
     {
-        std::ofstream output(root / "facade" / "spheda_step.luau");
+        std::ofstream output(root / "facade" / "spheda_step.flow");
         output << R"(
-            local minigame = require("@lib/event/minigame")
-            local function impulse(step)
-                local velocity = 0
-                for elapsed = 0, 30 - step, step do
+            let minigame = import("@lib/event/minigame")
+            let fn impulse(step) {
+                let velocity = 0
+                for elapsed = 0, 30 - step, step {
                     velocity += minigame.sphida_gravity_delta(-0.0045, elapsed, step)
-                end
+                }
                 return velocity
-            end
+            }
             return {
-                [200] = function()
-                    return math.abs(impulse(0.5) - impulse(1.0)) < 0.00001 and 42 or -1
-                end,
+                [200] = fn() {
+                    return math.abs(impulse(0.5) - impulse(1.0)) < 0.00001 && 42 || -1
+                },
             }
         )";
     }
@@ -969,7 +987,7 @@ TEST_F(LuauRuntime, ModuleForScriptMapsTheKindsLuauRuns) {
     }
     for (const char *module : {"mainchr/c01", "map/x", "dungeon/eff_script/menu_ice.pac/c02cold", "dungeon/monster/b08a",
                                "event/tbox/bomb.pack/tbox_exp", "event/tbox/ntbox_arg"}) {
-        std::ofstream(root / (std::string(module) + ".luau")) << "return {}\n";
+        std::ofstream(root / (std::string(module) + ".flow")) << "return {}\n";
     }
     luau_runtime::SetScriptsRoot(root);
 
@@ -1004,34 +1022,97 @@ TEST_F(LuauRuntime, InterpreterKeepsRetailPrograms) {
     EXPECT_EQ(script.check_program(1), 0);
 }
 
-TEST_F(LuauRuntime, PrecompiledModulesFallBackWhenStaleOrIncompatible) {
-    const std::string source = "return {[100] = function() return 7 end}\r\n";
-    const auto        module = root / "facade/precompiled.luau";
-    std::ofstream(module, std::ios::binary) << source;
-    auto                                          options = luau_bytecode::RuntimeOptions();
-    std::size_t                                   size = 0;
-    const std::unique_ptr<char, void (*)(void *)> code(luau_compile(source.data(), source.size(), &options, &size), std::free);
-    ASSERT_NE(code, nullptr);
-    const std::string valid = luau_bytecode::Header(source) + std::string(code.get(), size);
-    const std::string stale = luau_bytecode::Header("old source") + std::string(code.get(), size);
-    const std::string incompatible = luau_bytecode::Header(source) + "invalid bytecode";
-    for (const auto &contents : {valid, stale, incompatible}) {
-        luau_runtime::Shutdown();
-        luau_runtime::SetScriptsRoot(root);
-        std::ofstream(module.string() + "c", std::ios::binary) << contents;
-        Loaded loaded("facade/precompiled");
-        ASSERT_EQ(loaded.script.run(100), 0);
-        EXPECT_EQ(loaded.script.result, 7);
-    }
+TEST_F(LuauRuntime, CompiledSequenceRunsWithoutSource) {
+    auto          tape = sequence::Compiler::compile("return {[100] = fn() { return 7 }}");
+    std::ofstream out(root / "facade/precompiled.seq", std::ios::binary);
+    tape->save(out);
+    out.close();
+    luau_runtime::SetScriptsRoot(root);
+    Loaded loaded("facade/precompiled");
+    ASSERT_EQ(loaded.script.run(100), 0);
+    EXPECT_EQ(loaded.script.result, 7);
 }
 
-TEST(LuauBytecode, HeaderRejectsChangedSourceAndTruncatedPayloads) {
-    const std::string contents = luau_bytecode::Header("source") + "code";
-    const auto        bytecode = luau_bytecode::Bytecode(contents, "source");
-    EXPECT_EQ(bytecode, std::optional<std::string_view>{"code"});
-    EXPECT_FALSE(luau_bytecode::Bytecode(contents, "changed"));
-    EXPECT_FALSE(luau_bytecode::Bytecode(luau_bytecode::Header("source"), "source"));
-    EXPECT_FALSE(luau_bytecode::Bytecode("CTLB", "source"));
+TEST_F(LuauRuntime, MaterialPassVisitsAllTwelveSlotsInOrderOnEveryIteration) {
+    std::ofstream(root / "facade/materials.flow") << R"(
+        let materials = {1,2,3,4,5,6,7,8,9,10,11,12}
+        return {[100] = fn() {
+            let count = 0
+            for pass = 1, 2 {
+                for _, id in materials {
+                    if id != (count % 12) + 1 { return -1 }
+                    count += 1
+                }
+            }
+            return count
+        }}
+    )";
+    luau_runtime::SetScriptsRoot(root);
+    Loaded loaded("facade/materials");
+    ASSERT_EQ(loaded.script.run(100), 0);
+    EXPECT_EQ(loaded.script.result, 24);
+}
+
+TEST_F(LuauRuntime, MultiResultCallsExpandOnlyAtDirectTailPositions) {
+    std::ofstream(root / "facade/multi.flow") << R"(
+        let fn pair() { return 1, 2 }
+        return {[100] = fn() {
+            let a, b = (pair())
+            let c, d = false || pair()
+            let e, f = pick_if true ? pair() : pair()
+            let g, h = pair()
+            if b || d || f { return -1 }
+            return a + c + e + g + h
+        }}
+    )";
+    luau_runtime::SetScriptsRoot(root);
+    Loaded loaded("facade/multi");
+    ASSERT_EQ(loaded.script.run(100), 0);
+    EXPECT_EQ(loaded.script.result, 6);
+}
+
+TEST_F(LuauRuntime, CapturedValuesSurviveWaitsAndCollectionOfRetiredFrames) {
+    std::ofstream(root / "facade/collect.flow") << R"(
+        let fn capture(value) {
+            let state = {value}
+            return fn() { return state[1] }
+        }
+        return {[100] = fn() {
+            let kept = capture(77)
+            for i = 1, 700 {
+                let t = capture(i)
+                if i == 350 { coroutine.yield() }
+                if t() != i { return -1 }
+            }
+            return kept()
+        }}
+    )";
+    luau_runtime::SetScriptsRoot(root);
+    Loaded loaded("facade/collect");
+    ASSERT_EQ(loaded.script.run(100), 1);
+    luau_runtime::Resume(&loaded.script);
+    EXPECT_EQ(loaded.script.result, 77);
+}
+
+TEST_F(LuauRuntime, DungeonFourInitializesItsExportTable) {
+    luau_runtime::SetScriptsRoot(ScriptSource());
+    Loaded loaded("dungeon/sys_script/d04");
+    EXPECT_EQ(loaded.script.run(-1), 0);
+    EXPECT_TRUE(luau_runtime::HasProgram(&loaded.script, 100));
+}
+
+TEST(SequenceFormat, RejectsIncompatibleOrTruncatedTapes) {
+    std::ostringstream out;
+    sequence::Compiler::compile("return {}")->save(out);
+    auto valid = out.str();
+    auto malformed = sequence::Compiler::compile("return {}");
+    malformed->code.at(1) = {sequence::Op::jump, 99999};
+    std::ostringstream invalid_jump;
+    malformed->save(invalid_jump);
+    for (auto bad : {valid.substr(0, valid.size() - 1), "CTLB" + valid, valid + "bad", invalid_jump.str()}) {
+        std::istringstream in(bad);
+        EXPECT_THROW(sequence::Program::read(in), std::exception);
+    }
 }
 
 TEST_F(LuauRuntime, EventKindPrefixesMapToModules) {
@@ -1040,7 +1121,7 @@ TEST_F(LuauRuntime, EventKindPrefixesMapToModules) {
     }
     for (const char *module : {"map/d/d01/d01_sfida_0", "dungeon/sys_script/d06", "event/e200/e209/e209_arg_1", "event/tbox/ntbox_arg",
                                "event/e200/e209/e209_arg", "event/tbox/bomb.pack/tbox_exp"}) {
-        std::ofstream(root / (std::string(module) + ".luau")) << "return {}\n";
+        std::ofstream(root / (std::string(module) + ".flow")) << "return {}\n";
     }
     luau_runtime::SetScriptsRoot(root);
 
@@ -1201,20 +1282,20 @@ TEST_F(LuauRuntime, NativeOutputsAreNilWhileSkipping) {
 }
 
 TEST_F(LuauRuntime, NativeMonsterDecisionsAreAvailableInTheScriptSandbox) {
-    std::ofstream(root / "facade/monster_native.luau") << R"(
-return {[200] = function()
-    assert(vmhost.delivery(301,301) == "accept" and vmhost.delivery(0,301) == "cancel")
+    std::ofstream(root / "facade/monster_native.flow") << R"(
+return {[200] = fn() {
+    assert(vmhost.delivery(301,301) == "accept" && vmhost.delivery(0,301) == "cancel")
     assert(vmhost.delivery(376,301) == "wrong")
     assert(vmhost.swing_window(0.5,0.125,0.25,0.75,4) == 4)
     assert(vmhost.swing_window(0.5,0.125,0.25,0.75))
-    local x,z = vmhost.camera_behind(2,3,0)
-    assert(x == 2 and z == 103)
+    let x,z = vmhost.camera_behind(2,3,0)
+    assert(x == 2 && z == 103)
     assert(vmhost.armor_intent(1, 224) == "engage")
     assert(vmhost.armor_intent(0, 225) == "enraged")
     assert(vmhost.flight_clearance(5, 10, 20, 21) == -1)
-    assert(not vmhost.monster_chase(2, 0.1, 30))
+    assert(! vmhost.monster_chase(2, 0.1, 30))
     action.set_program_value(12)
-end}
+}}
 )";
     Loaded loaded("facade/monster_native");
     ASSERT_EQ(loaded.script.run(200), 0);
@@ -1223,23 +1304,23 @@ end}
 }
 
 TEST_F(LuauRuntime, NestedHelpersLoadNativeCommandsAndResumeInTheInstanceSandbox) {
-    std::ofstream(root / "lib/boss_command.luau") << R"(
-local set_program = action.set_program_value
-return function(value) set_program(value) end
+    std::ofstream(root / "lib/boss_command.flow") << R"(
+let set_program = action.set_program_value
+return fn(value) { set_program(value) }
 )";
-    std::ofstream(root / "lib/boss_setup.luau") << R"(
-local vm = require("@lib/vm")
-local set_program = require("@lib/boss_command")
-return function()
+    std::ofstream(root / "lib/boss_setup.flow") << R"(
+let vm = import("@lib/vm")
+let set_program = import("@lib/boss_command")
+return fn() {
     set_program(1)
     vm.wait()
     set_program(2)
-end
+}
 )";
-    const auto module = root / "dungeon/monster/boss_sandbox.luau";
+    const auto module = root / "dungeon/monster/boss_sandbox.flow";
     std::filesystem::create_directories(module.parent_path());
     std::ofstream(module) << R"(
-local setup = require("@lib/boss_setup")
+let setup = import("@lib/boss_setup")
 return { setup = setup }
 )";
 
@@ -1258,26 +1339,26 @@ return { setup = setup }
 }
 
 TEST_F(LuauRuntime, LibraryModulesCallIntoEachOtherThroughLazyModules) {
-    std::ofstream(root / "lib/ping.luau") << R"(
-local vm = require("@lib/vm")
-local pong = vm.module("@lib/pong")
-local ping = {}
-function ping.start(count) action.set_program_value(count) if count > 1 then pong.answer(count - 1) end end
+    std::ofstream(root / "lib/ping.flow") << R"(
+let vm = import("@lib/vm")
+let pong = vm.module("@lib/pong")
+let ping = {}
+fn ping.start(count) { action.set_program_value(count) if count > 1 { pong.answer(count - 1) } }
 return ping
 )";
-    std::ofstream(root / "lib/pong.luau") << R"(
-local vm = require("@lib/vm")
-local ping = vm.module("@lib/ping")
-local pong = {}
-function pong.answer(count) action.set_program_value(-count) ping.start(count - 1) end
+    std::ofstream(root / "lib/pong.flow") << R"(
+let vm = import("@lib/vm")
+let ping = vm.module("@lib/ping")
+let pong = {}
+fn pong.answer(count) { action.set_program_value(-count) ping.start(count - 1) }
 return pong
 )";
-    const auto module = root / "dungeon/monster/ping_pong.luau";
+    const auto module = root / "dungeon/monster/ping_pong.flow";
     std::filesystem::create_directories(module.parent_path());
     std::ofstream(module) << R"(
-local ping = require("@lib/ping")
-local pong = require("@lib/pong")
-return { setup = function() ping.start(3) pong.answer(1) end }
+let ping = import("@lib/ping")
+let pong = import("@lib/pong")
+return { setup = fn() { ping.start(3) pong.answer(1) } }
 )";
 
     Loaded loaded("dungeon/monster/ping_pong");
@@ -1290,11 +1371,11 @@ return { setup = function() ping.start(3) pong.answer(1) end }
 }
 
 TEST_F(LuauRuntime, BoardingTriggerReturnsPlatformPositionAndFacing) {
-    std::ofstream(root / "map" / "boarding_trigger.luau") << R"(
-return { event_3 = function()
-    local x, y, z, yaw = event.get_triggered_event_data_5(8)
-    return x == -302.5 and y == 19.75 and z == 4750 and math.abs(yaw + math.pi / 2) < 0.00001 and 1 or 0
-end }
+    std::ofstream(root / "map" / "boarding_trigger.flow") << R"(
+return { event_3 = fn() {
+    let x, y, z, yaw = event.get_triggered_event_data_5(8)
+    return x == -302.5 && y == 19.75 && z == 4750 && math.abs(yaw + math.pi / 2) < 0.00001 && 1 || 0
+} }
 )";
     Loaded loaded("map/boarding_trigger");
     SetEventFunc(&loaded.script);
@@ -1314,14 +1395,14 @@ end }
 
 TEST_F(LuauRuntime, WebCutsceneUsesRotatedWorldTrigger) {
     std::filesystem::create_directories(root / "lib" / "event");
-    const auto module = std::filesystem::path("lib/event/rainbow_butterfly_wood.luau");
+    const auto module = std::filesystem::path("lib/event/rainbow_butterfly_wood.flow");
     std::filesystem::copy_file(ScriptSource() / module, root / module);
-    std::ofstream(root / "map" / "web_trigger.luau") << R"(
-local wood = require("@lib/event/rainbow_butterfly_wood")
-return { event_3 = function()
-    local x, y, z, yaw = wood.web_transform()
-    return x == 1280 and y == 12 and z == 3520 and math.abs(yaw - math.pi / 2) < 0.00001 and 1 or 0
-end }
+    std::ofstream(root / "map" / "web_trigger.flow") << R"(
+let wood = import("@lib/event/rainbow_butterfly_wood")
+return { event_3 = fn() {
+    let x, y, z, yaw = wood.web_transform()
+    return x == 1280 && y == 12 && z == 3520 && math.abs(yaw - math.pi / 2) < 0.00001 && 1 || 0
+} }
 )";
     Loaded loaded("map/web_trigger");
     SetEventFunc(&loaded.script);
@@ -1340,13 +1421,13 @@ end }
 }
 
 TEST_F(LuauRuntime, ItemMenuResultReachesTheScriptAfterTheMenuExits) {
-    std::ofstream(root / "map" / "deferred_menu.luau") << R"(
-local script = {}
-function script.event_3()
+    std::ofstream(root / "map" / "deferred_menu.flow") << R"(
+let script = {}
+fn script.event_3() {
     event.open_use_item_menu(376)
     coroutine.yield()
-    return vmhost.used_item() or -1
-end
+    return vmhost.used_item() || -1
+}
 return script
 )";
     Loaded loaded("map/deferred_menu");
@@ -1365,11 +1446,11 @@ return script
 }
 
 TEST_F(LuauRuntime, ItemMenuOfARetiredScriptWritesNothing) {
-    std::ofstream(root / "map" / "cancelled_menu.luau") << R"(
-return { event_3 = function() event.open_use_item_menu(376) coroutine.yield() end }
+    std::ofstream(root / "map" / "cancelled_menu.flow") << R"(
+return { event_3 = fn() { event.open_use_item_menu(376) coroutine.yield() } }
 )";
-    std::ofstream(root / "map" / "used_item_probe.luau") << R"(
-return { event_3 = function() return vmhost.used_item() or -1 end }
+    std::ofstream(root / "map" / "used_item_probe.flow") << R"(
+return { event_3 = fn() { return vmhost.used_item() || -1 } }
 )";
     Loaded loaded("map/cancelled_menu");
     SetEventFunc(&loaded.script);
@@ -1416,10 +1497,10 @@ TEST_F(LuauRuntime, RetiredArenaStorageDropsTheInstanceBeforeReadingItsPoisonedC
 
 TEST_F(LuauRuntime, NativeTextRemainsBoundedAcrossNestedCallsAndRetainedCopiesOutliveCallFrames) {
     {
-        std::ofstream output(root / "facade" / "text_lifetime.luau");
-        output << "return {[200]=function() action.start_palette_flash(4,'outer');"
-                  "action.start_palette_flash(4,'replacement') end,"
-                  "[201]=function() action.call_command(200,'inner') end}";
+        std::ofstream output(root / "facade" / "text_lifetime.flow");
+        output << "return {[200]=fn() { action.start_palette_flash(4,'outer');"
+                  "action.start_palette_flash(4,'replacement') },"
+                  "[201]=fn() { action.call_command(200,'inner') }}";
     }
     static char key;
     auto       *storage = reinterpret_cast<u_long128 *>(ArenaBlock(&key, 1024 * sizeof(u_long128)));
@@ -1498,28 +1579,28 @@ TEST_F(LuauRuntime, AReusedControllerCannotReviveItsInstanceWhileTheSeparateStac
 }
 
 TEST_F(LuauRuntime, EventDurationWaitsPreserveLengthAndSkipBoundaries) {
-    const auto module = root / "lib" / "event" / "wait.luau";
+    const auto module = root / "lib" / "event" / "wait.flow";
     std::filesystem::create_directories(module.parent_path());
-    std::filesystem::copy_file(ScriptSource() / "lib" / "event" / "wait.luau", module,
+    std::filesystem::copy_file(ScriptSource() / "lib" / "event" / "wait.flow", module,
                                std::filesystem::copy_options::overwrite_existing);
     {
-        std::ofstream output(root / "facade" / "event_duration.luau");
+        std::ofstream output(root / "facade" / "event_duration.flow");
         output << R"(
-            local vm = require("@lib/vm")
-            local wait = require("@lib/event/wait")
+            let vm = import("@lib/vm")
+            let wait = import("@lib/event/wait")
             return {
-                [200] = function()
+                [200] = fn() {
                     wait.frames(2.5)
                     wait.for_frame_count(0)
                     wait.frames(-0.25)
                     return 42
-                end,
-                [201] = function()
-                    vm.section(function()
+                },
+                [201] = fn() {
+                    vm.section(fn() {
                         wait.frames(1000)
-                    end)
+                    })
                     return 17
-                end,
+                },
             }
         )";
     }

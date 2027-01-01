@@ -424,8 +424,6 @@ bool PcOnly(std::string_view key) {
         "video.smooth_scaling",
         "video.anisotropy",
         "video.shadows",
-        "video.ray_traced_shadows",
-        "video.ray_traced_gi",
         "video.render_thread",
         "audio.dualsense_speaker",
         "audio.controller_volume",
@@ -435,17 +433,12 @@ bool PcOnly(std::string_view key) {
         "input.mouse_zoom",
         "input.mouse_fixed_look",
     };
-    return key.starts_with("video.ray_gi_") || std::ranges::find(keys, key) != std::end(keys);
+    return std::ranges::find(keys, key) != std::end(keys);
 }
 
 std::vector<Page> MakePages() {
     const std::vector<double> volumes{0, .05, .1, .15, .2, .25, .3, .35, .4, .45, .5, .55, .6, .65, .7, .75, .8, .85, .9, .95, 1};
-#ifdef KZ_PORT_RASTER_ONLY
     constexpr auto dlss_help = "RTX and restart required. DLAA uses full resolution.";
-#else
-    constexpr auto dlss_help = "RTX and restart required. DLAA uses full resolution.\n"
-                               "Quality/Balanced/Performance skip GI on outlined actors.";
-#endif
     std::vector<Page> pages{
         {.name = "Graphics", .rows = {
                                 Choice<&Config::fullscreen>("video.fullscreen", "Window mode", "Applies immediately. Fullscreen uses the desktop.", {"Windowed", "Fullscreen"}),
@@ -468,21 +461,6 @@ std::vector<Page> MakePages() {
                                 Choice<&Config::smooth_scaling>("video.smooth_scaling", "Output scaling filter", "Filters the final image when render and display sizes differ.\nSupersampling always uses the smooth filter.", {"Sharp", "Smooth"}),
                                 Choice<&Config::render_thread>("video.render_thread", "Render thread", "Async queues graphics work separately.\nChanges take effect after restarting the game.", {"Off", "Lockstep", "Async"}),
                                 Choice<&Config::dlss>("video.dlss", "NVIDIA DLSS", dlss_help, {"Off", "Quality", "Balanced", "Performance", "DLAA"}),
-#ifndef KZ_PORT_RASTER_ONLY
-                                Choice<&Config::ray_traced_shadows>("video.ray_traced_shadows", "Ray-traced ambient occlusion", "Adds contact darkening in towns and dungeons.\nRequires Vulkan ray queries and a game restart.", {"Off", "On"}),
-                                Choice<&Config::ray_traced_gi>("video.ray_traced_gi", "Ray-traced GI", "Denoised diffuse bounce lighting.\nRequires Vulkan ray queries and a game restart.", {"Off", "Low", "Medium", "High"}),
-                                Choice<&Config::ray_gi_auto_quality>("video.ray_gi_auto_quality", "Automatic GI quality", "Adapts GI quality up to the selected preset.\nRequires a game restart.", {"Off", "On"}),
-                                Number<&ConfigRayGiStyle::strength, &Config::ray_gi_style>("video.ray_gi_strength", "GI strength", "Scales indirect lighting.", {0, 0.16, 0.25, 0.32, 0.5, 0.75, 1, 1.5, 2}, 100, "%"),
-                                Number<&ConfigRayGiStyle::saturation, &Config::ray_gi_style>("video.ray_gi_saturation", "GI saturation", "Controls the color intensity of bounced light.", {0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2}, 100, "%"),
-                                Number<&ConfigRayGiStyle::tint_red, &Config::ray_gi_style>("video.ray_gi_tint_red", "GI red tint", "Adjusts the red channel of bounced light.", {0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2}, 100, "%"),
-                                Number<&ConfigRayGiStyle::tint_green, &Config::ray_gi_style>("video.ray_gi_tint_green", "GI green tint", "Adjusts the green channel of bounced light.", {0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2}, 100, "%"),
-                                Number<&ConfigRayGiStyle::tint_blue, &Config::ray_gi_style>("video.ray_gi_tint_blue", "GI blue tint", "Adjusts the blue channel of bounced light.", {0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2}, 100, "%"),
-                                Number<&ConfigRayGiStyle::bands, &Config::ray_gi_style>("video.ray_gi_bands", "GI brightness bands", "Sets the number of brightness steps in bounced light.", {2, 3, 4, 5, 6}),
-                                Number<&ConfigRayGiStyle::softness, &Config::ray_gi_style>("video.ray_gi_softness", "GI band softness", "Softens the transitions between brightness bands.", {0, 0.07, 0.15, 0.25, 0.35, 0.49}, 100, "%"),
-                                Number<&ConfigRayGiStyle::contribution_cap, &Config::ray_gi_style>("video.ray_gi_contribution_cap", "GI brightness cap", "Limits how much bounced light can brighten the scene.", {0, 0.03, 0.06, 0.09, 0.12, 0.18, 0.25, 0.35, 0.5}, 100, "%"),
-                                Number<&ConfigRayGiStyle::emitter_strength, &Config::ray_gi_style>("video.ray_gi_emitter_strength", "GI light source strength", "Scales light from lamps, fires, lit windows and point lights.", {0, 0.5, 1, 1.5, 2, 3, 4, 6, 8}, 100, "%"),
-                                Number<&ConfigRayGiStyle::emitter_cap, &Config::ray_gi_style>("video.ray_gi_emitter_cap", "GI light source cap", "Limits how bright a scaled light source can get.", {1, 1.5, 2, 3, 4, 6, 8}, 100, "%"),
-#endif
                             }  },
         {.name = "Audio",    .rows = {
                               Number<&Config::master_volume>("audio.master_volume", "Master volume", "Adjusts all sound, including music and movies.", volumes, 100, "%"),

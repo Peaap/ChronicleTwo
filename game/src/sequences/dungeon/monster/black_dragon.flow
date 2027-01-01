@@ -1,0 +1,609 @@
+// dungeon/monster/black_dragon
+/// Controls the Black Dragon boss: it chases and circles the player, swipes, taunts and spits fireballs.
+
+let vm = import("@lib/vm")
+let calc = import("@lib/monster/calc")
+let camera = import("@lib/monster/camera")
+let combat = import("@lib/monster/combat")
+let death = import("@lib/monster/death")
+let motion = import("@lib/monster/motion")
+let movement = import("@lib/monster/movement")
+let reaction = import("@lib/monster/reaction")
+let sense = import("@lib/monster/sense")
+let state = import("@lib/monster/state")
+let timer = import("@lib/monster/timer")
+
+/// Gives bosses an unlimited clip distance and other monsters a short one.
+let fn set_clip_distance_for_boss() {
+	let boss = 0
+	boss = monster.is_boss() || boss
+	if boss == 0 {
+		monster.get_position_3()
+		monster.set_clip_distance(35.0)
+	} else {
+		monster.set_clip_distance(999999.0)
+	}
+}
+
+/// Walks to a point around the player, stopping early when blocked, and returns whether it arrived.
+let fn walk_around_target(move_speed, turn_speed_degrees, angle_offset, circle_distance, stop_distance, max_frames) {
+	let destination_x = 0
+	let destination_y = 0
+	let destination_z = 0
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	let direction_x = 0
+	let direction_y = 0
+	let direction_z = 0
+	let clear_distance = 0
+	let arrived = 0
+	destination_x, destination_y, destination_z = movement.get_approach_point(angle_offset, circle_distance, destination_x, destination_y, destination_z)
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		pos_x = out1 || pos_x
+		pos_y = out2 || pos_y
+		pos_z = out3 || pos_z
+	}
+	angle_offset = monster.get_angle_to_position(destination_x, destination_y, destination_z) || angle_offset
+	if angle_offset > vm.f32(3.1415927) {
+		angle_offset = vm.f32(angle_offset - vm.f32(6.2831855))
+	}
+	if angle_offset <= vm.f32(-3.1415927) {
+		angle_offset = vm.f32(angle_offset + vm.f32(6.2831855))
+	}
+	movement.turn_to_angle(calc.radians_to_degrees(angle_offset), turn_speed_degrees)
+	movement.stop_turning()
+	scope {
+		let out1, out2, out3 = monster.copy_vector(destination_x, destination_y, destination_z) // retail: argument 5 passes a reference where the handler reads a value, the low bits of the variable's address; the variable's value is passed; argument 6 passes a reference where the handler reads a value, the low bits of the variable's address; the variable's value is passed
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = monster.subtract_vectors(direction_x, direction_y, direction_z, pos_x, pos_y, pos_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = monster.normalize_vector(direction_x, direction_y, direction_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	clear_distance = monster.get_clear_distance(100.0, 0.0) || clear_distance
+	if clear_distance < 100.0 {
+		destination_x = vm.f32(pos_x + vm.f32(vm.sin(angle_offset) * clear_distance))
+		destination_y = pos_y
+		destination_z = vm.f32(pos_z + vm.f32(vm.cos(angle_offset) * clear_distance))
+		clear_distance = vm.f32(clear_distance - stop_distance)
+		if clear_distance < stop_distance {
+			return -1
+		}
+	}
+	monster.move_toward_position(destination_x, pos_y - 20.0, destination_z, move_speed, move_speed)
+	arrived = movement.wait_until_arrived_unguarded(stop_distance, max_frames)
+	monster.stop_moving()
+	return arrived
+}
+
+/// Waits until the current motion ends or the player is within the front arc.
+let fn wait_until_finished_or_target_in_front(distance, arc_degrees) {
+	let is_finished = 0
+	while true {
+		vm.wait(null, true)
+		is_finished = monster.is_motion_finished() || is_finished
+		if is_finished != 0 {
+			return
+		}
+		if sense.is_target_in_front(distance, arc_degrees) == 1 {
+			return
+		}
+	}
+}
+
+/// Plays the idle play motion until it ends or the player comes in front.
+let fn play_idle_animation() {
+	let result = 0
+	monster.set_variable(1, 32)
+	monster.set_motion("遊び", -1, 6)
+	wait_until_finished_or_target_in_front(49.0, 45.0)
+	return result
+}
+
+/// Randomly strafes around the player, stands waiting, or plays the idle animation.
+let fn strafe_or_idle() {
+	let roll = 0
+	let angle_offset_degrees = 0
+	let circle_distance = 0
+	roll = monster.get_random(100) || roll
+	if roll < 50 {
+		roll = monster.get_random(100) || roll
+		if roll < 50 {
+			roll = monster.get_random(100) || roll
+			angle_offset_degrees = monster.get_random_whole_number(30.0) || angle_offset_degrees
+			circle_distance = monster.get_random_whole_number(30.0) || circle_distance
+			circle_distance = vm.f32(circle_distance + 130.0)
+			if roll < 50 {
+				angle_offset_degrees = vm.f32(-angle_offset_degrees - 30.0)
+			} else {
+				angle_offset_degrees = vm.f32(angle_offset_degrees + 30.0)
+			}
+			monster.set_motion("歩き", -1, 0)
+			let _ = walk_around_target(vm.f32(1.9), 3.0, angle_offset_degrees, circle_distance, 49.0, 30)
+			movement.turn_toward_target_and_wait(3.0)
+			monster.set_motion("立ち", -1, 0)
+		} else {
+			monster.set_motion("立ち", -1, 0)
+			sense.wait_until_target_in_arc(49.0, 45.0, 30)
+		}
+	} else {
+		play_idle_animation()
+	}
+}
+
+/// Moves toward the player until within the stop distance or the frame limit is reached.
+let fn approach_target(move_speed, rot_speed, stop_distance, max_frames) {
+	let target_x = 0
+	let target_z = 0
+	let pos_y = 0
+	let target_distance = 0
+	let target_angle = 0
+	let elapsed = 0
+	movement.turn_toward_target_and_wait(rot_speed)
+	rot_speed = calc.degrees_to_radians(rot_speed)
+	if rot_speed > vm.f32(3.1415927) {
+		rot_speed = vm.f32(rot_speed - vm.f32(6.2831855))
+	}
+	if rot_speed <= vm.f32(-3.1415927) {
+		rot_speed = vm.f32(rot_speed + vm.f32(6.2831855))
+	}
+	while elapsed < max_frames {
+		target_distance = monster.get_target_distance() || target_distance
+		if target_distance < stop_distance {
+			movement.stop_turning()
+			monster.stop_moving()
+			return
+		}
+		target_angle = monster.get_target_angle() || target_angle
+		monster.turn_toward_angle(target_angle, rot_speed)
+		scope {
+			let out1, _, out3 = monster.get_target_position()
+			target_x = out1 || target_x
+			target_z = out3 || target_z
+		}
+		scope {
+			let _, out2, _ = monster.get_position_3()
+			pos_y = out2 || pos_y
+		}
+		monster.get_rotation()
+		monster.move_toward_position(target_x, pos_y - 20.0, target_z, move_speed, move_speed)
+		vm.wait(null, true)
+		elapsed += vm.step_fraction()
+		monster.stop_moving()
+		movement.stop_turning()
+	}
+}
+
+/// Turns to the player and performs the sword-trail swipe attack.
+let fn attack_swipe() {
+	monster.set_variable(1, 1)
+	monster.set_motion("歩き", -1, 0)
+	movement.turn_toward_target_and_wait(3.0)
+	monster.set_motion("攻撃１", -1, 2)
+	motion.wait_until_progress_facing_target(3.0, vm.f32(0.267), -1.0)
+	motion.wait_until_finished()
+	monster.set_motion("立ち", -1, 0)
+	timer.wait_frames(9)
+}
+
+/// Spits a fireball and a fire trail toward the player.
+let fn attack_fireball() {
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	let rotation_x = 0
+	let rotation_y = 0
+	let rotation_z = 0
+	let direction_x = 0
+	let direction_y = 0
+	let direction_z = 0
+	let fireball_speed = 0
+	let attack = 0
+	monster.set_variable(1, 2)
+	fireball_speed = 10.0
+	monster.set_motion("歩き", -1, 0)
+	movement.turn_toward_target_and_wait(3.0)
+	monster.set_motion("攻撃２", -1, 6)
+	motion.wait_until_progress_facing_target(3.0, vm.f32(0.431), vm.f32(0.02))
+	attack = monster.get_attack_power_1() || attack
+	scope {
+		let out1, out2, out3 = monster.get_frame_position("dcol_00")
+		pos_x = out1 || pos_x
+		pos_y = out2 || pos_y
+		pos_z = out3 || pos_z
+	}
+	scope {
+		let out1, out2, out3 = monster.get_target_position()
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = monster.subtract_vectors(direction_x, direction_y, direction_z, pos_x, pos_y, pos_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = monster.get_rotation()
+		rotation_x = out1 || rotation_x
+		rotation_y = out2 || rotation_y
+		rotation_z = out3 || rotation_z
+	}
+	monster.create_effect_1("ドラゴン火弾Ｆ")
+	monster.set_effect_first_vector(-1, pos_x, pos_y - 10.0, pos_z)
+	monster.set_effect_second_vector(-1, rotation_x, rotation_y, rotation_z)
+	monster.create_effect_1("ドラゴン火弾Ｌ")
+	monster.set_effect_first_vector(-1, pos_x, pos_y - 5.0, pos_z)
+	monster.set_effect_second_vector(-1, direction_x, direction_y, direction_z)
+	monster.set_effect_value(-1, 0, attack)
+	monster.set_effect_value_float(-1, 1, fireball_speed)
+	motion.wait_until_complete()
+	monster.set_motion("立ち", -1, 0)
+	timer.wait_frames_counted(9)
+}
+
+/// Runs or walks at the player, circles, plays the idle animation or breathes fire.
+let fn act_at_long_range() {
+	let roll = 0
+	let idle_result = 0
+	let target_distance = 0
+	let life = 0
+	let strafe_angle_degrees = 0
+	life = 0.0
+	target_distance = monster.get_target_distance() || target_distance
+	roll = monster.get_random(100) || roll
+	if roll < 85 {
+		roll = monster.get_random(100) || roll
+		if roll < 80 {
+			roll = monster.get_random(100) || roll
+			if roll < 95 {
+				life = monster.get_life() || life
+				if life < 0.5 {
+					monster.set_motion("走り", -1, 0)
+					approach_target(4.5, 6.0, 130.0, 75)
+					monster.set_motion("立ち", -1, 0)
+				} else {
+					monster.set_motion("歩き", -1, 0)
+					approach_target(vm.f32(1.9), 3.0, 130.0, 90)
+					monster.set_motion("立ち", -1, 0)
+				}
+			} else {
+				monster.set_motion("立ち", -1, 0)
+				sense.wait_until_target_in_arc(49.0, 45.0, 75)
+			}
+		} else {
+			roll = monster.get_random(100) || roll
+			if roll < 50 {
+				roll = monster.get_random(100) || roll
+				if roll < 50 {
+					strafe_angle_degrees = -30.0
+				} else {
+					strafe_angle_degrees = 30.0
+				}
+				monster.set_motion("歩き", -1, 0)
+				movement.turn_toward_target_and_wait(3.0)
+				monster.set_motion("歩き", -1, 0)
+				walk_around_target(vm.f32(1.9), 3.0, strafe_angle_degrees, target_distance, 130.0, 45)
+				monster.set_motion("歩き", -1, 0)
+				movement.turn_toward_target_and_wait(3.0)
+				monster.set_motion("立ち", -1, 0)
+				sense.wait_until_target_in_arc(49.0, 45.0, 30)
+			} else {
+				idle_result = play_idle_animation()
+				if idle_result == 1 {
+					attack_swipe()
+				}
+			}
+		}
+	} else {
+		monster.set_motion("歩き", -1, 0)
+		movement.turn_toward_target_and_wait(3.0)
+		attack_fireball()
+		monster.set_motion("立ち", -1, 0)
+	}
+}
+
+/// Breathes fire, approaches, circles or plays the idle animation.
+let fn act_at_mid_range() {
+	let roll = 0
+	let idle_result = 0
+	let target_distance = 0
+	let life = 0
+	let strafe_angle_degrees = 0
+	life = 0.0
+	target_distance = monster.get_target_distance() || target_distance
+	roll = monster.get_random(100) || roll
+	if roll < 70 {
+		monster.get_random(100, roll)
+		if roll < 75 {
+			attack_fireball()
+		} else {
+			idle_result = play_idle_animation()
+			if idle_result == 1 {
+				attack_swipe()
+			} else {
+				attack_fireball()
+			}
+		}
+	} else {
+		roll = monster.get_random(100) || roll
+		if roll < 80 {
+			life = monster.get_life() || life
+			if life < vm.f32(0.3) {
+				monster.set_motion("歩き", -1, 0)
+				movement.turn_toward_target_and_wait(3.0)
+				monster.set_motion("走り", -1, 0)
+				approach_target(4.5, 6.0, 49.0, 60)
+				monster.set_motion("立ち", -1, 0)
+			} else {
+				monster.set_motion("歩き", -1, 0)
+				approach_target(vm.f32(1.9), 3.0, 49.0, 90)
+				monster.set_motion("立ち", -1, 0)
+			}
+		} else {
+			roll = monster.get_random(100) || roll
+			if roll < 50 {
+				roll = monster.get_random(100) || roll
+				if roll < 50 {
+					strafe_angle_degrees = -30.0
+				} else {
+					strafe_angle_degrees = 30.0
+				}
+				monster.set_motion("歩き", -1, 0)
+				movement.turn_toward_target_and_wait(3.0)
+				monster.set_motion("歩き", -1, 0)
+				walk_around_target(vm.f32(1.9), 3.0, strafe_angle_degrees, target_distance, 1.0, 45)
+				monster.set_motion("歩き", -1, 0)
+				movement.turn_toward_target_and_wait(3.0)
+				monster.set_motion("立ち", -1, 0)
+				sense.wait_until_target_in_arc(49.0, 45.0, 30)
+			} else {
+				play_idle_animation()
+			}
+		}
+	}
+}
+
+/// Swipes or breathes fire at a nearby player, or runs in and circles.
+let fn act_at_close_range() {
+	let roll = 0
+	let target_distance = 0
+	let strafe_angle_degrees = 0
+	monster.get_life()
+	roll = monster.get_random(100) || roll
+	if roll < 80 {
+		roll = monster.get_random(100) || roll
+		if roll < 40 {
+			monster.set_motion("歩き", -1, 0)
+			movement.turn_toward_target_and_wait(3.0)
+			monster.set_motion("走り", -1, 0)
+			approach_target(4.5, 6.0, 49.0, 60)
+			monster.set_motion("立ち", -1, 0)
+		}
+		target_distance = monster.get_target_distance() || target_distance
+		roll = monster.get_random(100) || roll
+		if target_distance < 70.0 {
+			attack_swipe()
+		} else {
+			attack_fireball()
+		}
+	} else {
+		roll = monster.get_random(100) || roll
+		if roll < 80 {
+			monster.set_motion("歩き", -1, 0)
+			movement.turn_toward_target_and_wait(3.0)
+			monster.set_motion("走り", -1, 0)
+			approach_target(4.5, 6.0, 49.0, 60)
+			monster.set_motion("立ち", -1, 0)
+		} else {
+			roll = monster.get_random(100) || roll
+			strafe_angle_degrees = monster.get_random_whole_number(60.0) || strafe_angle_degrees
+			if roll < 50 {
+				strafe_angle_degrees = vm.f32(-strafe_angle_degrees - 30.0)
+			} else {
+				strafe_angle_degrees = vm.f32(strafe_angle_degrees + 30.0)
+			}
+			monster.set_motion("歩き", -1, 0)
+			walk_around_target(vm.f32(1.9), 3.0, strafe_angle_degrees, 98.0, 1.0, 25)
+			movement.turn_toward_target_and_wait(3.0)
+			monster.set_motion("立ち", -1, 0)
+			timer.wait_frames(9)
+		}
+	}
+}
+
+/// Chooses an action by distance to the player until the player leaves range or the rage hits run out.
+let fn fight_target_in_range() {
+	let target_distance = 0
+	let priority = 0
+	let gekirin = 0
+	while true {
+		vm.wait(null, true)
+		monster.get_life()
+		target_distance = monster.get_target_distance() || target_distance
+		if target_distance > 280.0 {
+			vm.wait(null, true)
+			return
+		}
+		gekirin = vm.float_bits(monster.get_rage_hits_left()) || gekirin
+		if gekirin == 0 {
+			vm.wait(null, true)
+			return
+		}
+		if ! vm.authored_tick_due() {
+			continue
+		}
+		priority = monster.get_priority() || priority
+		if priority > 1 {
+			strafe_or_idle()
+			continue
+		}
+		if target_distance < 280.0 && target_distance >= 210.0 {
+			act_at_long_range()
+		} elif target_distance < 210.0 && target_distance >= 130.0 {
+			act_at_mid_range()
+		} else {
+			act_at_close_range()
+		}
+	}
+}
+
+let script = {}
+
+/// Does nothing at load time.
+fn script.setup() { }
+
+/// Registers the swipe hit windows, loads the fireball effects and adds the sword trails.
+fn script.init() {
+	let texture_block = 0
+	let loaded_fireball_front = 0
+	let loaded_fireball_light = 0
+	let loaded_fireball_heavy = 0
+	monster.register_damage_hit("Ｍ連撃２", 3.5, "攻撃１", 0.267, 0.333, 1, 2)
+	monster.register_damage_hit("Ｍ連撃２", 3.5, "攻撃１", 0.644, 0.689, 3, 4)
+	texture_block = monster.get_free_texture_block() || texture_block
+	if texture_block != -1 {
+		loaded_fireball_front = monster.load_effect_script("ドラゴン火弾Ｆ", texture_block) || loaded_fireball_front
+		loaded_fireball_light = monster.load_effect_script("ドラゴン火弾Ｌ", texture_block) || loaded_fireball_light
+		loaded_fireball_heavy = monster.load_effect_script("ドラゴン火弾Ｈ", texture_block) || loaded_fireball_heavy
+		if (pick_if (pick_if loaded_fireball_front != 0 ? 1 : loaded_fireball_light) != 0 ? 1 : loaded_fireball_heavy) != 0 {
+			monster.reserve_texture_block()
+		}
+	}
+	monster.add_sword_trail(0, "攻撃１", 0.222, 0.226, "kiseki0", "kiseki1", 45, 20, 45)
+	monster.add_sword_trail(1, "攻撃１", 0.622, 0.626, "kiseki2", "kiseki3", 45, 20, 45)
+	monster.set_variable(1, 0)
+	set_clip_distance_for_boss()
+	monster.set_clip_distance(999999.9)
+}
+
+/// Chases the player and fights while the player is within range.
+fn script.loop() {
+	let target_distance = 0
+	monster.set_mask_flags(1, 0)
+	monster.set_mask_flags(2, 0)
+	monster.set_action_status(0)
+	monster.set_motion("立ち", -1, 0)
+	while true {
+		vm.wait(null, true)
+		target_distance = monster.get_target_distance() || target_distance
+		if target_distance < 280.0 {
+			fight_target_in_range()
+		} else {
+			monster.set_motion("歩き", -1, 0)
+			movement.turn_toward_target_and_wait(3.0)
+			monster.set_motion("走り", -1, 0)
+			approach_target(4.5, 6.0, 49.0, 60)
+			monster.set_motion("立ち", -1, 0)
+		}
+	}
+}
+
+/// Staggers in place until the status ailment wears off.
+fn script.on_status_hit() {
+	let ailments = 0
+	state.stop_and_clear_action()
+	print("damage stop action-------------\n")
+	monster.set_motion("ダメージ", -1, 6)
+	monster.start_knockback(0.0, 0.0, 0)
+	ailments = 1
+	while ailments != 0 {
+		ailments = monster.get_status_ailments(40) || ailments
+		vm.wait(null, true)
+	}
+	monster.set_motion("立ち")
+	state.do_nothing()
+}
+
+/// Plays a short flinch and returns to standing.
+fn script.on_damage() {
+	state.stop_and_clear_action()
+	monster.set_motion("ダメージ後", -1, 6)
+	monster.start_knockback(4.0, 0.0, 3)
+	motion.wait_until_finished()
+	timer.wait_frames(12)
+	monster.set_motion("立ち")
+	state.do_nothing()
+}
+
+/// Faces the player, flinches back and returns to standing.
+fn script.on_knockdown() {
+	state.lock_and_face_target()
+	monster.set_motion("ダメージ後", -1, 6)
+	monster.start_knockback(4.0, 0.0, 3)
+	motion.wait_until_finished()
+	timer.wait_frames(12)
+	monster.set_motion("立ち")
+	state.unlock_and_clear_action()
+}
+
+/// Guards with a short knockback.
+fn script.on_guard() {
+	state.lock_and_stop_moving()
+	monster.set_motion("ガード", -1, 0)
+	monster.start_knockback(3.0, 0.0, 2)
+	timer.wait_frames(8)
+	state.unlock()
+}
+
+/// Resets the motion for the first dodge.
+fn script.on_dodge_1() {
+	state.lock_and_reset_motion()
+	state.unlock()
+}
+
+/// Resets the motion for the second dodge.
+fn script.on_dodge_2() {
+	state.lock_and_reset_motion()
+	state.unlock()
+}
+
+/// Plays the death motion and effects, then requests the boss defeat event.
+fn script.on_death() {
+	death.begin()
+	monster.set_motion("死に", -1, 2)
+	motion.wait_until_finished()
+	monster.spawn_death_effects()
+	timer.wait_frames(30)
+	camera.reset_mode()
+	monster.request_event_script(502)
+	while true {
+		vm.wait(null, true)
+	}
+	death.play_effects()
+}
+
+/// Reacts to being caught by a frame that lifts it.
+// Defined empty, so the engine runs this instead of its default.
+/// Leaves being caught to the engine default by defining nothing.
+fn script.on_caught() { }
+
+/// Finishes the throw after landing.
+fn script.on_land() {
+	combat.finish_throw()
+	state.do_nothing_hook()
+	return 1
+}
+
+/// Flinches and stays stunned until recovered.
+fn script.on_stun() {
+	state.clear_attribute_and_lock()
+	monster.set_motion("ダメージ後", -1, 6)
+	motion.wait_until_finished()
+	reaction.stun_until_recovered()
+}
+
+return script

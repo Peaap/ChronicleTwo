@@ -1,0 +1,147 @@
+// dungeon/eff_script/inferno_red_shockwave
+/// Inferno's red shockwave that travels forward, damages on contact and fades out.
+
+let vm = import("@lib/vm")
+
+let script = {}
+
+/// Does nothing when the effect script is loaded.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing because this effect needs no initialisation.
+fn script.init() { }
+
+/// Moves the wave forward until it hits something and then fades it out.
+fn script.on_start() {
+	let wave_x = 0
+	let wave_y = 0
+	let wave_z = 0
+	let rotation_x = 0
+	let rotation_y = 0
+	let rotation_z = 0
+	let previous_x = 0
+	let previous_y = 0
+	let previous_z = 0
+	let velocity_x = 0
+	let velocity_y = 0
+	let velocity_z = 0
+	let step = vm.step_fraction()
+	let frame = 0
+	let damage = 0
+	let hit_count = 0
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		wave_x = out1 || wave_x
+		wave_y = out2 || wave_y
+		wave_z = out3 || wave_z
+	}
+	scope {
+		let out1, out2, out3 = effect.get_second_work_vector()
+		rotation_x = out1 || rotation_x
+		rotation_y = out2 || rotation_y
+		rotation_z = out3 || rotation_z
+	}
+	damage = effect.get_script_value(0) || damage
+	effect.set_effect_character_position(wave_x, wave_y, wave_z)
+	effect.rotate_effect_character_toward(rotation_x, rotation_y, rotation_z)
+	effect.set_effect_character_motion("ループ")
+	scope {
+		let out1, out2, out3 = effect.get_direction_vector(rotation_x, rotation_y, rotation_z)
+		velocity_x = out1 || velocity_x
+		velocity_y = out2 || velocity_y
+		velocity_z = out3 || velocity_z
+	}
+	scope {
+		let out1, out2, out3 = effect.normalize_vector(velocity_x, velocity_y, velocity_z)
+		velocity_x = out1 || velocity_x
+		velocity_y = out2 || velocity_y
+		velocity_z = out3 || velocity_z
+	}
+	scope {
+		let out1, out2, out3 = effect.scale_vector(velocity_x, velocity_y, velocity_z, 15.0)
+		velocity_x = out1 || velocity_x
+		velocity_y = out2 || velocity_y
+		velocity_z = out3 || velocity_z
+	}
+	effect.create_collision_primitive("インフェ攻撃")
+	effect.set_collision_primitive_damage(damage)
+	scope {
+		let out1, out2, out3 = effect.copy_vector(wave_x, wave_y, wave_z)
+		previous_x = out1 || previous_x
+		previous_y = out2 || previous_y
+		previous_z = out3 || previous_z
+	}
+	frame = 0
+	while frame < 115 {
+		vm.wait(null, true)
+		scope {
+			let out1, out2, out3 = effect.add_vectors(wave_x, wave_y, wave_z, velocity_x * step, velocity_y * step, velocity_z * step)
+			wave_x = out1 || wave_x
+			wave_y = out2 || wave_y
+			wave_z = out3 || wave_z
+		}
+		scope {
+			let out1, out2, out3 = effect.get_effect_character_rotation_toward(wave_x, wave_y, wave_z)
+			rotation_x = out1 || rotation_x
+			rotation_y = out2 || rotation_y
+			rotation_z = out3 || rotation_z
+		}
+		effect.set_effect_character_position(wave_x, wave_y, wave_z)
+		effect.set_collision_primitive_shape(wave_x, wave_y, wave_z, 25.0)
+		hit_count = effect.get_collision_primitive_hit_count() || hit_count
+		if hit_count > 0 {
+			break
+		} else {
+			scope {
+				let _, _, _, out4 = effect.get_intersection_point_11(4, previous_x, previous_y, previous_z, wave_x, wave_y, wave_z)
+				hit_count = out4 || hit_count
+			}
+			if hit_count >= 0 {
+				break
+			} else {
+				scope {
+					let out1, out2, out3 = effect.copy_vector(wave_x, wave_y, wave_z)
+					previous_x = out1 || previous_x
+					previous_y = out2 || previous_y
+					previous_z = out3 || previous_z
+				}
+				frame += step
+			}
+		}
+	}
+	effect.delete_collision_primitive(-1)
+	effect.set_effect_character_visible(0, 1, -0.9)
+	frame = 0
+	while frame < 15 {
+		scope {
+			let out1, out2, out3 = effect.add_vectors(wave_x, wave_y, wave_z, velocity_x * step, velocity_y * step, velocity_z * step)
+			wave_x = out1 || wave_x
+			wave_y = out2 || wave_y
+			wave_z = out3 || wave_z
+		}
+		scope {
+			let out1, out2, out3 = effect.get_effect_character_rotation_toward(wave_x, wave_y, wave_z)
+			rotation_x = out1 || rotation_x
+			rotation_y = out2 || rotation_y
+			rotation_z = out3 || rotation_z
+		}
+		effect.set_effect_character_position(wave_x, wave_y, wave_z)
+		scope {
+			let out1, out2, out3 = effect.copy_vector(wave_x, wave_y, wave_z)
+			previous_x = out1 || previous_x
+			previous_y = out2 || previous_y
+			previous_z = out3 || previous_z
+		}
+		vm.wait(null, true)
+		frame += step
+	}
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing when the effect ends.
+fn script.on_finish() { }
+
+return script

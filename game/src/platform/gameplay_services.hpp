@@ -15,6 +15,9 @@ std::map<int, int> CarriedCounts(CUserDataManager &user);
 int Capacity(CUserDataManager &user, int item, int requested);
 int AddToBag(CUserDataManager &user, int item, int requested);
 int Remove(CUserDataManager &user, int item, int requested);
+int MainBagSize();
+bool RemoveFromBagExact(CUserDataManager &user, int item, int quantity);
+bool EquipFromBag(CUserDataManager &user, int character, int slot, int expected);
 
 // Claimable inventory rewards never spill into overflow or pay a partial stack.
 bool GrantReward(CUserDataManager &user, int item, int quantity);

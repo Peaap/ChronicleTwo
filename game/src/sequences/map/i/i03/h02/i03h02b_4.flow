@@ -1,0 +1,42 @@
+// map/i/i03/h02/i03h02b_4
+/// Fishing Town house interior script that plays the Pierrot raid and clown chase scenes.
+
+let vm = import("@lib/vm")
+let fishing_town_house_h02 = import("@lib/event/fishing_town_house_h02")
+
+let script = {}
+
+/// Runs once when the script loads and needs no setup.
+fn script.setup() { }
+
+/// The event the town walk runs when the square button is pressed, after reloading the map script.
+script.key_open = fishing_town_house_h02.play_opening_clown_chase
+
+/// Plays the Pierrot raid and the clown chase and jumps to the next map.
+fn script.cutscene_pierrot_raid() {
+	let resume_step = 0
+	return vm.guard(fn() {
+		resume_step = 1
+		fishing_town_house_h02.play_pierrot_raid_scene()
+		resume_step = 2
+		fishing_town_house_h02.play_opening_clown_chase()
+		event.jump_to_map_3(-1, "m06", 153)
+		return
+	}, fn(received) {
+		if resume_step <= 2 {
+			if resume_step <= 1 {
+				resume_step = 2
+				fishing_town_house_h02.play_opening_clown_chase()
+				return vm.continue_with(fn() {
+					event.jump_to_map_3(-1, "m06", 153)
+					return
+				})
+			}
+			return 0
+		}
+		return null
+	})
+}
+script[151] = script.cutscene_pierrot_raid
+
+return script

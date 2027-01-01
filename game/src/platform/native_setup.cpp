@@ -82,8 +82,6 @@ Config SafeDisplay(Config value) {
     value.render_height = 0;
     value.supersampling = false;
     value.dlss = gfx::DlssMode::Off;
-    value.ray_traced_shadows = false;
-    value.ray_traced_gi = {};
     value.render_thread = ConfigRenderThread::Off;
     value.present_mode = ConfigPresentMode::Fifo;
     return value;

@@ -1,5 +1,30 @@
 [
   {
+    "version": "0.2.5-preview.6",
+    "highlights": [
+      "Manage mods, load order and settings in GeoraMod on Home.",
+      "Preview replacement textures and sounds before applying changes.",
+      "Try the new audio mix and test boarding the train at each station."
+    ],
+    "sections": {
+      "GeoraMod": [
+        "Playtest mods now live under playtest/GeoraMod. Put texture-only packs in playtest/TexturePacks. Copy existing packs and mods.json to the new profile before loading a modded save.",
+        "Search your installed mods, check dependencies and change the load order. Choose Validate & Review before applying changes.",
+        "Select a mod and use the config panel on the right. Texture, model, movie and sound packs appear under Assets.",
+        "Open Mod Browser and choose Available to install gameplay mods from GeoraModDB. Enable a mod in Mods, then choose Apply & Restart. Native and WebAssembly plugins still require manual installation.",
+        "Balance is now in the Mods footer. Fast Fishing and Guaranteed Spheda are in Fishing Assistant and Spheda Encore."
+      ],
+      "World and party": [
+        "Mods can add characters, quests, weapons, enemies, dungeon layouts, panels and lighting.",
+        "Disabling an expedition provider pauses trips and keeps pending rewards. Rosé's custom model textures now pass review without a matching base image.",
+        "Train boarding now uses the passenger door at the selected station."
+      ],
+      "Sound": [
+        "Check menu clicks, environmental sound and the balance between music, voices and effects. Audio packs can replace sounds through GeoraMod."
+      ]
+    }
+  },
+  {
     "version": "0.2.5-preview.5",
     "highlights": [
       "Launch straight into Home with your existing profile.",

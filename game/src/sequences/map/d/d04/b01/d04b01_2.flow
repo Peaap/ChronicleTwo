@@ -1,0 +1,603 @@
+// map/d/d04/b01/d04b01_2
+/// Event script for the Shigura village boss room in Ocean's Roar Cave, covering the entrance scenes, the villager conversations, the boss battle setup and the exit to the georama editor after the boss is defeated.
+
+let vm = import("@lib/vm")
+let calc = import("@lib/event/calc")
+let character = import("@lib/event/character")
+let dungeon = import("@lib/event/dungeon")
+let menu = import("@lib/event/menu")
+let message = import("@lib/event/message")
+let object = import("@lib/event/object")
+let oceans_roar_cave_boss = import("@lib/event/oceans_roar_cave_boss")
+let wait = import("@lib/event/wait")
+
+/// Stops the music, places the townspeople and shows the battleship map part only between the boss introduction and the boss defeat.
+let fn place_townspeople_and_battleship() {
+	let boss_introduced = 0
+	let boss_defeated = 0
+	event.stop_music(0)
+	oceans_roar_cave_boss.place_townspeople()
+	boss_introduced = event.get_save_flag(438) || boss_introduced
+	boss_defeated = event.get_save_flag(444) || boss_defeated
+	event.attach_object_handle_to_map_part_2(0, "p01_battleship")
+	if boss_introduced == 1 && boss_defeated == 0 {
+		event.set_object_handle_visible(0, 1)
+	} else {
+		event.set_object_handle_visible(0, 0)
+	}
+}
+
+/// Turns the player and a villager to face each other, frames them with the camera and shows the villager's line of dialogue.
+let fn converse_with_villager(villager_slot) {
+	let camera_x = 0
+	let camera_y = 0
+	let camera_z = 0
+	let look_at_x = 0
+	let look_at_y = 0
+	let look_at_z = 0
+	let player_slot = 0
+	let player_x = 0
+	let player_y = 0
+	let player_z = 0
+	let villager_x = 0
+	let villager_z = 0
+	let player_yaw = 0
+	let player_target_yaw = 0
+	let player_turn = 0
+	let villager_yaw = 0
+	let villager_target_yaw = 0
+	let villager_turn = 0
+	let camera_angle_near = 0
+	let camera_angle_far = 0
+	let turn_step = 0
+	let turn_step_total = 0
+	let player_step_yaw = 0
+	let villager_step_yaw = 0
+	let random_roll = 0
+	scope {
+		let out1, out2, out3 = event.get_camera_position()
+		camera_x = out1 || camera_x
+		camera_y = out2 || camera_y
+		camera_z = out3 || camera_z
+	}
+	scope {
+		let out1, out2, out3 = event.get_camera_look_at()
+		look_at_x = out1 || look_at_x
+		look_at_y = out2 || look_at_y
+		look_at_z = out3 || look_at_z
+	}
+	player_slot = event.get_player_character_slot() || player_slot
+	scope {
+		let out1, out2, out3 = event.get_character_position(player_slot)
+		player_x = out1 || player_x
+		player_y = out2 || player_y
+		player_z = out3 || player_z
+	}
+	scope {
+		let out1, _, out3 = event.get_character_position(villager_slot)
+		villager_x = out1 || villager_x
+		villager_z = out3 || villager_z
+	}
+	scope {
+		let _, out2, _ = event.get_character_rotation(player_slot)
+		player_yaw = out2 || player_yaw
+	}
+	player_target_yaw = event.get_look_angle(villager_x - player_x, villager_z - player_z) || player_target_yaw
+	player_turn = vm.f32(player_target_yaw - player_yaw)
+	player_turn = event.wrap_angle(player_turn) || player_turn
+	scope {
+		let _, out2, _ = event.get_character_rotation(villager_slot)
+		villager_yaw = out2 || villager_yaw
+	}
+	villager_target_yaw = event.get_look_angle(player_x - villager_x, player_z - villager_z) || villager_target_yaw
+	villager_turn = vm.f32(villager_target_yaw - villager_yaw)
+	villager_turn = event.wrap_angle(villager_turn) || villager_turn
+	if -0.5 < player_turn && player_turn < 0.5 {
+		event.set_character_motion(player_slot, "立ち")
+	} else {
+		event.set_character_motion(player_slot, "歩き")
+	}
+	if -0.5 < villager_turn && villager_turn < 0.5 {
+	} else {
+		event.set_character_motion(villager_slot, "歩き")
+	}
+	event.clear_camera_sequence()
+	if villager_slot == 13 || villager_slot == 14 || villager_slot == 15 {
+		event.set_camera_sequence_look_at(player_x, player_y + 63.0, player_z)
+		camera_angle_near = vm.f32(villager_target_yaw - vm.f32(0.73))
+		camera_angle_near = event.wrap_angle(camera_angle_near) || camera_angle_near
+		event.set_camera_sequence_angle_height_distance(camera_angle_near, 41.5, 179.0)
+	} else {
+		event.set_camera_sequence_look_at(player_x, player_y + 130.0, player_z)
+		camera_angle_far = vm.f32(villager_target_yaw - vm.f32(0.73))
+		camera_angle_far = event.wrap_angle(camera_angle_far) || camera_angle_far
+		event.set_camera_sequence_angle_height_distance(camera_angle_far, 45.0, 468.0)
+	}
+	turn_step = 0.0
+	turn_step_total = vm.f32(calc.max(calc.absolute(player_turn), calc.absolute(villager_turn)) * 8.0)
+	while turn_step < turn_step_total {
+		player_step_yaw = calc.interpolate(0.0, player_turn, turn_step, turn_step_total)
+		player_step_yaw = vm.f32(player_step_yaw + player_yaw)
+		event.set_character_rotation(player_slot, 0.0, player_step_yaw, 0.0)
+		villager_step_yaw = calc.interpolate(0.0, villager_turn, turn_step, turn_step_total)
+		villager_step_yaw = vm.f32(villager_step_yaw + villager_yaw)
+		event.set_character_rotation(villager_slot, 0.0, villager_step_yaw, 0.0)
+		turn_step = turn_step + vm.step_fraction()
+		vm.wait(1, true)
+	}
+	event.set_character_rotation(player_slot, 0.0, player_target_yaw, 0.0)
+	event.set_character_motion(player_slot, "立ち")
+	event.attach_object_handle_to_character(0, villager_slot)
+	event.clear_object_sequence(0)
+	event.set_object_sequence_object(0, 0)
+	event.set_object_sequence_rotation(0, 0.0, villager_target_yaw, 0.0)
+	event.set_object_sequence_motion(0, "会話入り", 6)
+	event.queue_object_sequence_next_motion(0, "会話L", 4)
+	object.wait_until_done(0)
+	event.set_message_bubble_tail(0, 1)
+	event.apply_message_window_preset(0, 0)
+	event.open_message_window_2(0, "Bonjouuuur.\nBeau temps, non ?")
+	if villager_slot == 8 {
+		event.open_message_window_2(
+			0,
+			"On dirait que [UNI00e7]a pourrait aussi \nmarcher sur mes blessures.\nVas-y, gu[UNI00e9]ris-moi !"
+		)
+	}
+	if villager_slot == 9 {
+		event.open_message_window_2(0, "Bienvenue au village des Shiguras. \nJe vous souhaite un bon s[UNI00e9]jour.")
+	}
+	if villager_slot == 10 {
+		event.open_message_window_2(0, "C'est le chef de notre village.\nAlors soyez polis, je vous prie.")
+	}
+	if villager_slot == 11 {
+		event.open_message_window_2(
+			0,
+			"Nous sommes un peuple migrateur,\net chaque ann[UNI00e9]e, nous faisons un\nlong voyage pour venir jusqu'ici."
+		)
+	}
+	if villager_slot == 12 {
+		event.open_message_window_2(0, "C'est ici que nous nous reposons\nde notre long voyage. Alors ne\nfaites pas de bruit...")
+	}
+	if villager_slot == 13 || villager_slot == 14 || villager_slot == 15 {
+		random_roll = event.get_random_number_int(10) || random_roll
+		if random_roll == 0 {
+			event.open_message_window_2(0, "Aiaa[UNI00ef][UNI00ef][UNI00ef] !")
+		}
+		if random_roll == 1 {
+			event.open_message_window_2(0, "Aa[UNI00ef][UNI00ef][UNI00ef][UNI00ef][UNI00ef][UNI00ef]")
+		}
+		if random_roll == 2 {
+			event.open_message_window_2(0, "Erraaah")
+		}
+		if random_roll == 3 {
+			event.open_message_window_2(0, "Aaaa[UNI00ef] !")
+		}
+		if random_roll == 4 {
+			event.open_message_window_2(0, "Ooh oh ooohhhhh !")
+		}
+		if random_roll == 5 {
+			event.open_message_window_2(0, "Raaaaargh")
+		}
+		if random_roll == 6 {
+			event.open_message_window_2(0, "Rouuwwwouuu")
+		}
+		if random_roll == 7 {
+			event.open_message_window_2(0, "Rouuwwww")
+		}
+		if random_roll == 8 {
+			event.open_message_window_2(0, "Raaaahr ?")
+		}
+		if random_roll == 9 {
+			event.open_message_window_2(0, "Raaaahr !")
+		}
+	}
+	message.show_and_wait(0, -1, 6, 170, 0)
+	event.set_object_sequence_motion(0, "会話戻り", 2)
+	event.queue_object_sequence_next_motion(0, "立ち", 4)
+	object.wait_until_done(0)
+	event.finish_event()
+	event.set_camera_position(camera_x, camera_y, camera_z)
+	event.set_camera_look_at(look_at_x, look_at_y, look_at_z)
+	event.start_crossfade(10)
+}
+
+let script = {}
+
+/// Runs when the script is loaded and does nothing.
+fn script.setup() { }
+
+script.place_townspeople_and_battleship = place_townspeople_and_battleship
+script[99] = script.place_townspeople_and_battleship
+
+/// Chooses the scene played on entering the boss room from the story flags and the memory card load state.
+fn script.default_event() {
+	let memory_card_loaded = 0
+	let flag_400 = 0
+	let boss_introduced = 0
+	let flag_432 = 0
+	let flag_436 = 0
+	let boss_defeated = 0
+	let item_count = 0
+	place_townspeople_and_battleship()
+	event.fade_out_screen(0)
+	event.set_save_control_bits(16, 1)
+	memory_card_loaded = event.take_memory_card_load_state() || memory_card_loaded
+	if memory_card_loaded == 1 {
+		character.place_standing(1900.0, 0.0, -330.0, 0.0)
+		event.reset_follow_camera(1, 3.14, 10.0)
+		event.fade_in_screen(30)
+		return
+	}
+	flag_400 = event.get_save_flag(400) || flag_400
+	if flag_400 == 1 {
+		boss_introduced = event.get_save_flag(438) || boss_introduced
+		flag_432 = event.get_save_flag(432) || flag_432
+		flag_436 = event.get_save_flag(436) || flag_436
+		boss_defeated = event.get_save_flag(444) || boss_defeated
+		if boss_introduced == 0 && (flag_432 == 0 && flag_436 == 0) {
+			item_count = event.get_owned_item_count(373) || item_count
+			if item_count >= 1 {
+				oceans_roar_cave_boss.play_event_432()
+				return
+			} else {
+				oceans_roar_cave_boss.play_event_436()
+				return
+			}
+		}
+		if boss_introduced == 1 && boss_defeated == 0 {
+			event.set_save_control_bits(16, 0)
+			oceans_roar_cave_boss.play_boss_introduction_scene()
+			vm.wait(4)
+			event.set_save_control_bits(1, 1)
+			event.load_dungeon_monster(514, 1)
+			event.load_dungeon_monster(522, 0)
+			event.place_dungeon_monster(
+				514,
+				250.0 + vm.f32(vm.sin(vm.f32(-2.617994)) * 450.0),
+				0.0,
+				250.0 + vm.f32(vm.cos(vm.f32(-2.617994)) * 450.0),
+				0.0,
+				0.5235988,
+				0.0
+			)
+			event.place_dungeon_monster(
+				514,
+				250.0 + vm.f32(vm.sin(vm.f32(-1.5707964)) * 450.0),
+				0.0,
+				250.0 + vm.f32(vm.cos(vm.f32(-1.5707964)) * 450.0),
+				0.0,
+				1.5707964,
+				0.0
+			)
+			event.place_dungeon_monster(
+				514,
+				250.0 + vm.f32(vm.sin(vm.f32(-0.5235988)) * 450.0),
+				0.0,
+				250.0 + vm.f32(vm.cos(vm.f32(-0.5235988)) * 450.0),
+				0.0,
+				2.617994,
+				0.0
+			)
+			event.place_dungeon_monster(
+				514,
+				250.0 + vm.f32(vm.sin(vm.f32(0.5235988)) * 450.0),
+				0.0,
+				250.0 + vm.f32(vm.cos(vm.f32(0.5235988)) * 450.0),
+				0.0,
+				-2.617994,
+				0.0
+			)
+			event.place_dungeon_monster(
+				514,
+				250.0 + vm.f32(vm.sin(vm.f32(1.5707964)) * 450.0),
+				0.0,
+				250.0 + vm.f32(vm.cos(vm.f32(1.5707964)) * 450.0),
+				0.0,
+				-1.5707964,
+				0.0
+			)
+			event.place_dungeon_monster(
+				514,
+				250.0 + vm.f32(vm.sin(vm.f32(2.617994)) * 450.0),
+				0.0,
+				250.0 + vm.f32(vm.cos(vm.f32(2.617994)) * 450.0),
+				0.0,
+				-0.5235988,
+				0.0
+			)
+			event.place_dungeon_monster(522, 186.17, 130.0, 141.45)
+			character.place_standing_and_reset_cloth(250.0, 0.0, 250.0, 0.0)
+			event.set_camera_look_at(250.0, 30.0, 250.0)
+			event.set_camera_position(250.0, 40.0, 130.0)
+			event.reset_follow_camera(0)
+			event.fade_in_screen(30)
+			event.finish_event()
+			return
+		}
+	}
+	oceans_roar_cave_boss.play_room_entrance()
+}
+
+/// The event the town walk runs when the square button is pressed, after reloading the map script.
+script.key_open = oceans_roar_cave_boss.play_event_432
+
+/// Waits a frame and then until the player presses the button.
+fn script.wait_for_button_press() {
+	vm.wait(1)
+	wait.until_button_pressed(64)
+}
+script[170] = script.wait_for_button_press
+
+/// Asks for confirmation, opens the dungeon floor menu and leaves for the chosen floor or the overworld map.
+fn script.confirm_leave_to_dungeon() {
+	let selected_floor = 0
+	if oceans_roar_cave_boss.confirm_exit() != 0 {
+		event.set_dungeon_stage_id(3)
+		event.open_event_menu(3, 3)
+		vm.wait(2)
+		scope {
+			let _, _, out3, _ = event.get_menu_results_4()
+			selected_floor = out3 || selected_floor
+		}
+		if selected_floor == 20 {
+			event.fade_in_screen(30)
+			return
+		}
+		oceans_roar_cave_boss.unload_event_characters()
+		event.set_save_control_bits(16, 0)
+		if selected_floor == 0 {
+			event.jump_to_map_3(-1, "g03", 100)
+		} else {
+			event.go_to_dungeon(3, selected_floor, 1010)
+		}
+		vm.wait(3)
+		return
+	}
+}
+script[200] = script.confirm_leave_to_dungeon
+
+/// Event 400, which map data, a script or the engine runs by number.
+script[400] = menu.open_with_fade
+
+/// Fades out, records the dungeon floor as cleared and sends the player to the georama editor after the boss battle.
+fn script.start_georama_after_boss() {
+	let stage_id = 0
+	let floor_number = 0
+	let progress_step = 0
+	return vm.guard(fn() {
+		event.initialize_event()
+		event.reset_action_character_motion(0)
+		event.fade_out_music(30)
+		event.fade_out_screen(30)
+		progress_step = 1
+		wait.frames(30)
+		event.clear_event_battle_monsters(-1)
+		stage_id = event.get_dungeon_stage_id() || stage_id
+		floor_number = event.get_dungeon_floor() || floor_number
+		event.set_dungeon_floor_info(stage_id, floor_number, 5, 2)
+		progress_step = 2
+		oceans_roar_cave_boss.play_event_444()
+		event.remove_item(373)
+		event.set_save_control_bits(16, 0)
+		event.set_save_control_bits(1, 0)
+		event.go_to_georama_edit(2, 520)
+		progress_step = 3
+		vm.wait(3)
+		return
+	}, fn(received) {
+		if progress_step <= 3 {
+			if progress_step <= 1 {
+				progress_step = 2
+				oceans_roar_cave_boss.play_event_444()
+				return vm.continue_with(fn() {
+					event.remove_item(373)
+					event.set_save_control_bits(16, 0)
+					event.set_save_control_bits(1, 0)
+					event.go_to_georama_edit(2, 520)
+					progress_step = 3
+					vm.wait(3)
+					return
+				})
+			}
+			return 0
+		}
+		return null
+	})
+}
+script[501] = script.start_georama_after_boss
+
+/// Spawns the boss room monsters, places the player and resets the follow camera.
+fn script.enter_boss_room() {
+	oceans_roar_cave_boss.spawn_boss_room_monsters()
+	event.set_character_position(0, 400.0, 0.0, 30.0)
+	event.fade_in_screen(30)
+	event.reset_follow_camera(0)
+}
+script[502] = script.enter_boss_room
+
+/// Identifies which villager the player is talking to and plays the matching conversation, or the dejected scene when the player lacks the required item.
+fn script.talk_to_villager() {
+	let villager_slot = 0
+	let map_part = 0
+	let compare_result = 0
+	let item_count = 0
+	let flag_434 = 0
+	villager_slot = 0
+	map_part = event.get_triggered_event_data_2(9) || map_part
+	compare_result = event.compare_map_parts_place_name(map_part, "p01_otona") || compare_result
+	if compare_result == 0 {
+		villager_slot = 8
+	}
+	compare_result = event.compare_map_parts_place_name(map_part, "p01_otona-1") || compare_result
+	if compare_result == 0 {
+		villager_slot = 9
+	}
+	compare_result = event.compare_map_parts_place_name(map_part, "p01_otona-2") || compare_result
+	if compare_result == 0 {
+		villager_slot = 10
+	}
+	compare_result = event.compare_map_parts_place_name(map_part, "p01_otona-3") || compare_result
+	if compare_result == 0 {
+		villager_slot = 11
+	}
+	compare_result = event.compare_map_parts_place_name(map_part, "p01_otona-4") || compare_result
+	if compare_result == 0 {
+		villager_slot = 12
+	}
+	compare_result = event.compare_map_parts_place_name(map_part, "p01_kodomo") || compare_result
+	if compare_result == 0 {
+		villager_slot = 13
+	}
+	compare_result = event.compare_map_parts_place_name(map_part, "p01_kodomo-1") || compare_result
+	if compare_result == 0 {
+		villager_slot = 14
+	}
+	compare_result = event.compare_map_parts_place_name(map_part, "p01_kodomo-2") || compare_result
+	if compare_result == 0 {
+		villager_slot = 15
+	}
+	if villager_slot == 0 {
+		return
+	}
+	item_count = event.get_owned_item_count(373) || item_count
+	if item_count <= 0 {
+		oceans_roar_cave_boss.play_dejected_scene(villager_slot)
+		return
+	}
+	if villager_slot == 8 {
+		flag_434 = event.get_save_flag(434) || flag_434
+		if flag_434 == 0 {
+			event.add_inventory_item(375)
+			oceans_roar_cave_boss.play_event_434()
+			return
+		}
+	}
+	converse_with_villager(villager_slot)
+}
+script[1000] = script.talk_to_villager
+
+/// Plays the defeat dialogue, voiced at random while the boss fight is under way and silent otherwise.
+fn script.on_player_defeated() {
+	let flag_440 = 0
+	let boss_defeated = 0
+	let random_roll = 0
+	let progress_step = 0
+	return vm.guard(fn() {
+		flag_440 = event.get_save_flag(440) || flag_440
+		boss_defeated = event.get_save_flag(444) || boss_defeated
+		if flag_440 != 0 && boss_defeated == 0 {
+			random_roll = event.get_random_number_int(100) || random_roll
+			if random_roll < 50 {
+				progress_step = 1
+				dungeon.handle_defeat_with_dialogue_voiced(0, 8620060)
+			} else {
+				progress_step = 2
+				dungeon.handle_defeat_with_dialogue_voiced(0, 8620070)
+			}
+			return
+		}
+		progress_step = 3
+		dungeon.handle_defeat_with_dialogue_silent(0)
+		return
+	}, fn(received) {
+		if progress_step <= 2 {
+			if progress_step <= 1 {
+				dungeon.skip_defeat_dialogue_sequence_voiced(0, 8620070)
+			}
+			return 0
+		}
+		if progress_step <= 3 {
+			return 0
+		}
+		return null
+	})
+}
+script[1200] = script.on_player_defeated
+
+/// Marks the boss as introduced, refreshes the room and plays the boss introduction scene.
+fn script.cutscene_boss_introduction() {
+	event.set_save_flag(438, 1)
+	place_townspeople_and_battleship()
+	oceans_roar_cave_boss.play_boss_introduction_scene()
+}
+script[14400] = script.cutscene_boss_introduction
+
+/// Plays the boss defeat scene and moves on to the georama editor.
+fn script.cutscene_boss_defeated() {
+	oceans_roar_cave_boss.play_event_444()
+	event.go_to_georama_edit(2, 520)
+	vm.wait(2)
+}
+script[14440] = script.cutscene_boss_defeated
+
+/// Starts the battle music and places the ring of guard monsters and the boss.
+fn script.load_boss_battle() {
+	event.initialize_event()
+	vm.wait(1)
+	event.stop_music(0)
+	wait.frames(4)
+	event.load_music(34)
+	event.play_music(0)
+	event.load_dungeon_monster(514, 1)
+	event.load_dungeon_monster(522, 0)
+	event.place_dungeon_monster(
+		514,
+		250.0 + vm.f32(vm.sin(vm.f32(-2.617994)) * 450.0),
+		0.0,
+		250.0 + vm.f32(vm.cos(vm.f32(-2.617994)) * 450.0),
+		0.0,
+		0.5235988,
+		0.0
+	)
+	event.place_dungeon_monster(
+		514,
+		250.0 + vm.f32(vm.sin(vm.f32(-1.5707964)) * 450.0),
+		0.0,
+		250.0 + vm.f32(vm.cos(vm.f32(-1.5707964)) * 450.0),
+		0.0,
+		1.5707964,
+		0.0
+	)
+	event.place_dungeon_monster(
+		514,
+		250.0 + vm.f32(vm.sin(vm.f32(-0.5235988)) * 450.0),
+		0.0,
+		250.0 + vm.f32(vm.cos(vm.f32(-0.5235988)) * 450.0),
+		0.0,
+		2.617994,
+		0.0
+	)
+	event.place_dungeon_monster(
+		514,
+		250.0 + vm.f32(vm.sin(vm.f32(0.5235988)) * 450.0),
+		0.0,
+		250.0 + vm.f32(vm.cos(vm.f32(0.5235988)) * 450.0),
+		0.0,
+		-2.617994,
+		0.0
+	)
+	event.place_dungeon_monster(
+		514,
+		250.0 + vm.f32(vm.sin(vm.f32(1.5707964)) * 450.0),
+		0.0,
+		250.0 + vm.f32(vm.cos(vm.f32(1.5707964)) * 450.0),
+		0.0,
+		-1.5707964,
+		0.0
+	)
+	event.place_dungeon_monster(
+		514,
+		250.0 + vm.f32(vm.sin(vm.f32(2.617994)) * 450.0),
+		0.0,
+		250.0 + vm.f32(vm.cos(vm.f32(2.617994)) * 450.0),
+		0.0,
+		-0.5235988,
+		0.0
+	)
+	event.place_dungeon_monster(522, 186.17, 130.0, 141.45)
+	vm.wait(3)
+	event.finish_event()
+}
+script[24020] = script.load_boss_battle
+
+return script

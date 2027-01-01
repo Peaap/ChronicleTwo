@@ -53,7 +53,6 @@
 #include "render/renderer.hpp"
 #include "audio/sound_runtime.hpp"
 #include "platform/paths.hpp"
-#include "platform/ray_gi_areas.hpp"
 #include "platform/settings.hpp"
 #include "platform/window.hpp"
 #include "present.hpp"
@@ -264,83 +263,6 @@ gfx::RasterOptions RasterSettings(const Config &config) {
 gfx::RasterOptions applied_raster;
 int applied_anisotropy = 0;
 gfx::DlssMode startup_dlss = gfx::DlssMode::Off;
-bool startup_ray_shadows = false;
-gfx::RayGiOptions startup_ray_gi;
-
-#ifndef KZ_PORT_RASTER_ONLY
-gfx::RayGiOptions ResolveRayGi(const Config &config) {
-    gfx::RayGiOptions options;
-    options.quality = config.ray_traced_gi;
-    if (const char *value = SettingsEnv("RTGI")) {
-        const std::string_view tier(value);
-        if (tier == "off" || tier == "0") {
-            options.quality = gfx::RayGiQuality::Off;
-        } else if (tier == "low") {
-            options.quality = gfx::RayGiQuality::Low;
-        } else if (tier == "medium" || tier == "1") {
-            options.quality = gfx::RayGiQuality::Medium;
-        } else if (tier == "high") {
-            options.quality = gfx::RayGiQuality::High;
-        }
-    }
-    constexpr float distances[] = {0.0f, 32.0f, 48.0f, 64.0f};
-    constexpr uint32_t phase4_samples[] = {0, 1, 1, 2};
-    constexpr uint32_t phase5_samples[] = {0, 1, 2, 3};
-    const auto tier = static_cast<size_t>(options.quality);
-    options.enabled = options.quality != gfx::RayGiQuality::Off;
-    const char *phase5 = SettingsEnv("RTGI_PHASE5");
-    options.phase5 = options.enabled && (!phase5 || std::string_view(phase5) != "0");
-    options.auto_quality = options.phase5 && config.ray_gi_auto_quality;
-    const char *dynamic = SettingsEnv("RTGI_DYNAMIC");
-    options.dynamic_scene = options.enabled && (!dynamic || std::string_view(dynamic) != "0");
-    options.distance = distances[tier];
-    options.samples = options.phase5 ? phase5_samples[tier] : phase4_samples[tier];
-    const auto &style = config.ray_gi_style;
-    options.strength = style.strength;
-    options.saturation = style.saturation;
-    options.tint = {style.tint_red, style.tint_green, style.tint_blue};
-    options.bands = static_cast<uint32_t>(style.bands);
-    options.softness = style.softness;
-    options.contribution_cap = style.contribution_cap;
-    options.emitter_strength = style.emitter_strength;
-    options.emitter_cap = style.emitter_cap;
-    if (const char *value = SettingsEnv("RTGI_VIEW")) {
-        constexpr std::pair<std::string_view, gfx::RayGiView> views[] = {
-            {"composite", gfx::RayGiView::Composite}, {"indirect", gfx::RayGiView::Indirect},
-            {"normal", gfx::RayGiView::Normal}, {"albedo", gfx::RayGiView::Albedo},
-            {"instance", gfx::RayGiView::Instance}, {"distance", gfx::RayGiView::Distance},
-            {"invalid", gfx::RayGiView::Invalid}, {"accumulated", gfx::RayGiView::Accumulated},
-            {"hit", gfx::RayGiView::HitRadiance}, {"depth-match", gfx::RayGiView::DepthMatch},
-            {"denoised", gfx::RayGiView::Denoised}, {"reprojected", gfx::RayGiView::Reprojected},
-            {"stylization", gfx::RayGiView::Stylization}, {"outline-mask", gfx::RayGiView::OutlineMask},
-            {"caster-class", gfx::RayGiView::CasterClass}, {"skin-pose", gfx::RayGiView::SkinPose},
-            {"light-sources", gfx::RayGiView::LightSources},
-            {"second-bounce", gfx::RayGiView::SecondBounce},
-        };
-        for (const auto &[name, view] : views) {
-            if (name == value) {
-                options.view = view;
-                break;
-            }
-        }
-    }
-    if (const char *value = SettingsEnv("RTGI_DISTANCE")) {
-        char *end = nullptr;
-        const float distance = std::strtof(value, &end);
-        if (end != value && *end == '\0' && distance >= 1.0f && distance <= 256.0f) {
-            options.distance = options.phase5 ? std::min(distance, options.distance) : distance;
-        }
-    }
-    if (const char *value = SettingsEnv("RTGI_STRENGTH")) {
-        char *end = nullptr;
-        const float strength = std::strtof(value, &end);
-        if (end != value && *end == '\0' && strength >= 0.0f && strength <= 2.0f) {
-            options.strength = strength;
-        }
-    }
-    return options;
-}
-#endif
 
 bool GraphicsFlag([[maybe_unused]] std::string_view name) {
     const char *setting = SettingsEnv(name);
@@ -363,7 +285,7 @@ gfx::DlssMode ResolveDlssMode([[maybe_unused]] gfx::DlssMode saved) {
 PresentSettings PresentSettingsFor(const Config &config, const Options &options) {
     PresentSettings settings{
         .interpolation = config.interpolation && !native60::Enabled() && !GraphicsFlag("DLSS_INPUTS") &&
-                         startup_dlss == gfx::DlssMode::Off && !startup_ray_shadows && !startup_ray_gi.enabled,
+                         startup_dlss == gfx::DlssMode::Off,
         .max_fps = config.max_fps,
         .display_per_tick = options.display_per_tick,
         .show_fps = options.show_fps || (config.show_fps && !options.headless),
@@ -445,10 +367,6 @@ void RelaunchIfRequested() {
                        L" --save " + QuoteRestartPath(PathsSaveRoot().native());
         // An in-game restart uses the saved graphics selections, even after launching a diagnostic override.
         SetEnvironmentVariableW(L"DC2_DLSS", nullptr);
-        SetEnvironmentVariableW(L"DC2_RTGI", nullptr);
-        SetEnvironmentVariableW(L"DC2_RTGI_DISTANCE", nullptr);
-        SetEnvironmentVariableW(L"DC2_RTGI_STRENGTH", nullptr);
-        SetEnvironmentVariableW(L"DC2_RTGI_VIEW", nullptr);
         SetEnvironmentVariableW(L"DC2_RENDER_THREAD", nullptr);
         SetEnvironmentVariableW(L"KZ_RENDER_THREAD", nullptr);
         SetEnvironmentVariableW(L"DC2_JUMP", nullptr);
@@ -605,15 +523,8 @@ int Run(int argc, const char **argv) {
     ConfigLoad();
     balance::Load(dc2::profile::Root());
     startup_dlss = ResolveDlssMode(ConfigGet().dlss);
-#ifndef KZ_PORT_RASTER_ONLY
-    startup_ray_shadows = ConfigGet().ray_traced_shadows;
-    startup_ray_gi = ResolveRayGi(ConfigGet());
-#endif
     CT_PROFILE_REFRESH();
     LogAttachFile(PathsSaveRoot(), ConfigGet().log);
-#ifndef KZ_PORT_RASTER_ONLY
-    dc2::render::InitRayGiAreas(startup_ray_gi);
-#endif
     CrashSetBundleRoot(PathsSaveRoot());
     if (crash_test) {
         CrashTestArm(*crash_test, CrashTestWhen::Early);
@@ -679,11 +590,7 @@ int Run(int argc, const char **argv) {
     renderer.layout = Layout(ConfigGet());
     renderer.raster = RasterSettings(ConfigGet());
     renderer.dlss = startup_dlss;
-    renderer.ray_traced_shadows = startup_ray_shadows;
-    renderer.ray_gi = startup_ray_gi;
-    const bool streamline_inputs = renderer.dlss != gfx::DlssMode::Off || GraphicsFlag("DLSS_INPUTS");
-    renderer.scene_motion_inputs = streamline_inputs || renderer.ray_gi.enabled;
-    renderer.scene_motion_only_for_ray_gi = renderer.ray_gi.enabled && !streamline_inputs;
+    renderer.scene_motion_inputs = renderer.dlss != gfx::DlssMode::Off || GraphicsFlag("DLSS_INPUTS");
     renderer.prog0_meshes = true;
     renderer.validation = renderer.validation || SettingsEnv("VULKAN_VALIDATION") != nullptr;
     // DC2_RENDER_SCALE: pixels per PS2 line of the render targets, 0 for the window's height over 480.

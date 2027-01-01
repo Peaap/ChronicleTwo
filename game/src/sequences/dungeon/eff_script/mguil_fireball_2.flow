@@ -1,0 +1,353 @@
+// dungeon/eff_script/mguil_fireball_2
+/// Mguil's second fire bolt, which homes toward the player trailing embers and erupts into a fire pillar on impact.
+
+let vm = import("@lib/vm")
+
+/// Spawns a batch of ember sprites around the midpoint between two positions and returns the next free sprite index.
+let fn spawn_ember_sprites(first_sprite, start_x, start_y, start_z, end_x, end_y, end_z) {
+	let ember_x = 0
+	let ember_y = 0
+	let ember_z = 0
+	let value = 0
+	let value_2 = 0
+	let value_3 = 0
+	let value_4 = 0
+	for index = 0, 7 {
+		value = 1.0
+		value_2 = 1.0
+		value_3 = 1.0
+		value = effect.get_random_number(360.0) || value
+		value_2 = effect.get_random_number(15.0) || value_2
+		value_3 = effect.get_random_number(8.0) || value_3
+		value_4 = effect.get_random_number(400.0) || value_4
+		effect.get_random_number(800.0)
+		value = vm.f32(vm.f32(value / 180.0) * vm.f32(3.1415927))
+		value_4 = vm.f32(value_4 / 100.0)
+		value_4 = vm.f32(value_4 + 2.0)
+		ember_x = vm.f32(vm.f32(vm.f32(start_x + end_x) / 2.0) + vm.f32(vm.sin(value) * value_2))
+		ember_y = vm.f32(vm.f32(vm.f32(vm.f32(start_y + end_y) / 2.0) - value_3) + 4.0)
+		ember_z = vm.f32(vm.f32(vm.f32(start_z + end_z) / 2.0) + vm.f32(vm.cos(value) * value_2))
+		effect.set_sprite_visible(vm.wrap(index + first_sprite), 1)
+		effect.set_sprite_color(vm.wrap(index + first_sprite), 128.0, 128.0, 128.0, 128.0)
+		effect.set_sprite_scale(vm.wrap(index + first_sprite), value_4, value_4)
+		effect.set_sprite_position(vm.wrap(index + first_sprite), ember_x, ember_y, ember_z)
+		effect.set_sprite_color_velocity(vm.wrap(index + first_sprite), 0.0, 0.0, 0.0, -7.0)
+	}
+	first_sprite = vm.wrap(first_sprite + 8)
+	if first_sprite >= 160 {
+		first_sprite = 0
+	}
+	return first_sprite
+}
+
+let script = {}
+
+/// Runs when the script is loaded and has nothing to set up.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Initialisation program that the engine never runs for this effect.
+fn script.init() { }
+
+/// Flies a damaging homing fire bolt that sheds ember sprites until it hits something or burns out.
+fn script.on_start() {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	let step_x = 0
+	let step_y = 0
+	let step_z = 0
+	let target_direction_x = 0
+	let target_direction_y = 0
+	let target_direction_z = 0
+	let heading_x = 0
+	let heading_y = 0
+	let heading_z = 0
+	let rotation_x = 0
+	let rotation_y = 0
+	let rotation_z = 0
+	let previous_x = 0
+	let previous_y = 0
+	let previous_z = 0
+	let work_vect2_x = 0
+	let work_vect2_y = 0
+	let work_vect2_z = 0
+	let cos_angle = 0
+	let sin_angle = 0
+	let one_minus_cos = 0
+	let step = vm.step_fraction()
+	let frame = 0
+	let result = 0
+	let target_id = 0
+	let value = 0
+	let sprite_cursor = 0
+	let hitbox_deleted = 0
+	let value_2 = 0
+	let color_w = 0
+	hitbox_deleted = 0
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	scope {
+		let out1, out2, out3 = effect.get_second_work_vector()
+		work_vect2_x = out1 || work_vect2_x
+		work_vect2_y = out2 || work_vect2_y
+		work_vect2_z = out3 || work_vect2_z
+	}
+	target_id = effect.get_target_character() || target_id
+	value_2 = effect.get_script_value(1) || value_2
+	scope {
+		let out1, out2, out3 = effect.get_scene_character_position(0)
+		pos_x = out1 || pos_x
+		pos_y = out2 || pos_y
+		pos_z = out3 || pos_z
+	}
+	scope {
+		let out1, out2, out3 = effect.copy_vector(pos_x, pos_y, pos_z)
+		target_direction_x = out1 || target_direction_x
+		target_direction_y = out2 || target_direction_y
+		target_direction_z = out3 || target_direction_z
+	}
+	scope {
+		let out1, out2, out3 = effect.subtract_vectors(target_direction_x, target_direction_y, target_direction_z, position_x, position_y, position_z)
+		target_direction_x = out1 || target_direction_x
+		target_direction_y = out2 || target_direction_y
+		target_direction_z = out3 || target_direction_z
+	}
+	scope {
+		let out1, out2, out3 = effect.normalize_vector(target_direction_x, target_direction_y, target_direction_z)
+		target_direction_x = out1 || target_direction_x
+		target_direction_y = out2 || target_direction_y
+		target_direction_z = out3 || target_direction_z
+	}
+	value = effect.get_script_value(0) || value
+	effect.create_collision_primitive("Ｍギル火柱１")
+	effect.set_collision_primitive_damage(value)
+	effect.set_effect_character_scale(2.0, 2.0, 2.0)
+	one_minus_cos = vm.f32(1.5707964)
+	cos_angle = vm.cos(one_minus_cos)
+	sin_angle = vm.sin(one_minus_cos)
+	heading_x = vm.f32(vm.f32(target_direction_x * cos_angle) + vm.f32(target_direction_z * sin_angle))
+	heading_y = target_direction_y
+	heading_z = vm.f32(vm.f32(target_direction_x * -sin_angle) + vm.f32(target_direction_z * cos_angle))
+	scope {
+		let out1, out2, out3 = effect.normalize_vector(heading_x, heading_y, heading_z)
+		heading_x = out1 || heading_x
+		heading_y = out2 || heading_y
+		heading_z = out3 || heading_z
+	}
+	work_vect2_z = vm.f32(vm.f32(work_vect2_z / 180.0) * vm.f32(3.1415927))
+	cos_angle = vm.cos(work_vect2_z)
+	sin_angle = vm.sin(work_vect2_z)
+	one_minus_cos = vm.f32(1.0 - cos_angle)
+	rotation_x = vm.f32(
+		vm.f32(
+			vm.f32(heading_x * vm.f32(cos_angle + vm.f32(vm.f32(one_minus_cos * target_direction_x) * target_direction_x)))
+				+ vm.f32(heading_y * vm.f32(vm.f32(vm.f32(one_minus_cos * target_direction_x) * target_direction_y) + vm.f32(target_direction_z * sin_angle)))
+		) + vm.f32(heading_z * vm.f32(vm.f32(vm.f32(one_minus_cos * target_direction_x) * target_direction_z) + vm.f32(target_direction_y * sin_angle)))
+	)
+	rotation_y = vm.f32(
+		vm.f32(
+			vm.f32(heading_x * vm.f32(vm.f32(vm.f32(one_minus_cos * target_direction_x) * target_direction_y) - vm.f32(target_direction_z * sin_angle)))
+				+ vm.f32(heading_y * vm.f32(cos_angle + vm.f32(vm.f32(one_minus_cos * target_direction_y) * target_direction_y)))
+		) + vm.f32(heading_z * vm.f32(vm.f32(vm.f32(one_minus_cos * target_direction_y) * target_direction_z) + vm.f32(target_direction_x * sin_angle)))
+	)
+	rotation_z = vm.f32(
+		vm.f32(
+			vm.f32(heading_x * vm.f32(vm.f32(vm.f32(one_minus_cos * target_direction_z) * target_direction_x) + vm.f32(target_direction_y * sin_angle)))
+				+ vm.f32(heading_y * vm.f32(vm.f32(vm.f32(one_minus_cos * target_direction_y) * target_direction_z) - vm.f32(target_direction_x * sin_angle)))
+		) + vm.f32(heading_z * vm.f32(cos_angle + vm.f32(vm.f32(one_minus_cos * target_direction_z) * target_direction_z)))
+	)
+	scope {
+		let out1, out2, out3 = effect.copy_vector(rotation_x, rotation_y, rotation_z)
+		heading_x = out1 || heading_x
+		heading_y = out2 || heading_y
+		heading_z = out3 || heading_z
+	}
+	scope {
+		let out1, out2, out3 = effect.normalize_vector(heading_x, heading_y, heading_z)
+		heading_x = out1 || heading_x
+		heading_y = out2 || heading_y
+		heading_z = out3 || heading_z
+	}
+	scope {
+		let out1, out2, out3 = effect.copy_vector(position_x, position_y, position_z)
+		previous_x = out1 || previous_x
+		previous_y = out2 || previous_y
+		previous_z = out3 || previous_z
+	}
+	result = effect.allocate_sprites_2(160) || result
+	if result == 0 {
+		return
+	}
+	effect.set_sprite_texture("hinoko2")
+	effect.reset_sprites(0, 160)
+	effect.set_sprite_blend_mode(0, 2, 160)
+	effect.set_sprite_texture_rect(0, 64.0, 64.0, 128.0, 128.0, 160)
+	effect.set_sprite_size(0, 1.2, 1.2, 160)
+	effect.set_sprite_color(0, 128.0, 128.0, 128.0, 128.0, 160)
+	effect.set_sprite_visible(0, 0, 160)
+	effect.set_sprite_position(0, 0.0, 0.0, 0.0, 160)
+	sprite_cursor = 0
+	frame = 0
+	let ember_previous_x, ember_previous_y, ember_previous_z = position_x, position_y, position_z
+	let steering_weight = pick_if step == 1 ? work_vect2_y : 1.0 - (1.0 - math.clamp(work_vect2_y, 0.0, 1.0)) ^ step
+	while frame < 90 {
+		if target_id == 1 {
+			scope {
+				let out1, out2, out3 = effect.get_scene_character_position(0)
+				pos_x = out1 || pos_x
+				pos_y = out2 || pos_y
+				pos_z = out3 || pos_z
+			}
+		}
+		target_direction_x = vm.f32(pos_x - position_x)
+		target_direction_y = vm.f32(pos_y - position_y)
+		target_direction_z = vm.f32(pos_z - position_z)
+		scope {
+			let out1, out2, out3 = effect.normalize_vector(target_direction_x, target_direction_y, target_direction_z)
+			target_direction_x = out1 || target_direction_x
+			target_direction_y = out2 || target_direction_y
+			target_direction_z = out3 || target_direction_z
+		}
+		scope {
+			let out1, out2, out3 = effect.scale_vector(target_direction_x, target_direction_y, target_direction_z, steering_weight * 100.0)
+			target_direction_x = out1 || target_direction_x
+			target_direction_y = out2 || target_direction_y
+			target_direction_z = out3 || target_direction_z
+		}
+		scope {
+			let out1, out2, out3 = effect.scale_vector(heading_x, heading_y, heading_z, vm.f32(1.0 - steering_weight) * 100.0)
+			heading_x = out1 || heading_x
+			heading_y = out2 || heading_y
+			heading_z = out3 || heading_z
+		}
+		scope {
+			let out1, out2, out3 = effect.add_vectors(heading_x, heading_y, heading_z, target_direction_x, target_direction_y, target_direction_z)
+			heading_x = out1 || heading_x
+			heading_y = out2 || heading_y
+			heading_z = out3 || heading_z
+		}
+		scope {
+			let out1, out2, out3 = effect.normalize_vector(heading_x, heading_y, heading_z)
+			heading_x = out1 || heading_x
+			heading_y = out2 || heading_y
+			heading_z = out3 || heading_z
+		}
+		scope {
+			let out1, out2, out3 = effect.copy_vector(heading_x, heading_y, heading_z)
+			step_x = out1 || step_x
+			step_y = out2 || step_y
+			step_z = out3 || step_z
+		}
+		scope {
+			let out1, out2, out3 = effect.scale_vector(step_x, step_y, step_z, work_vect2_x)
+			step_x = out1 || step_x
+			step_y = out2 || step_y
+			step_z = out3 || step_z
+		}
+		scope {
+			let out1, out2, out3 = effect.add_vectors(position_x, position_y, position_z, step_x * step, step_y * step, step_z * step)
+			position_x = out1 || position_x
+			position_y = out2 || position_y
+			position_z = out3 || position_z
+		}
+		if frame >= 11 {
+			scope {
+				let out1, out2, out3, out4 = effect.get_intersection_point_11(4, previous_x, previous_y, previous_z, position_x, position_y, position_z)
+				rotation_x = out1 || rotation_x
+				rotation_y = out2 || rotation_y
+				rotation_z = out3 || rotation_z
+				result = out4 || result
+			}
+			if result >= 0 && frame < 83 {
+				scope {
+					let out1, out2, out3 = effect.get_effect_character_rotation_toward(position_x, position_y, position_z)
+					previous_x = out1 || previous_x
+					previous_y = out2 || previous_y
+					previous_z = out3 || previous_z
+				}
+				effect.create_effect_1("Ｍギル火柱１")
+				effect.set_effect_first_work_vector(rotation_x, rotation_y, rotation_z)
+				effect.set_effect_second_work_vector(previous_x, previous_y, previous_z)
+				effect.set_effect_value(0, value)
+				effect.set_effect_value(1, value_2)
+				break
+			}
+		}
+		scope {
+			let out1, out2, out3 = effect.get_effect_character_rotation_toward(position_x, position_y, position_z)
+			rotation_x = out1 || rotation_x
+			rotation_y = out2 || rotation_y
+			rotation_z = out3 || rotation_z
+		}
+		effect.set_effect_character_position(position_x, position_y, position_z)
+		effect.rotate_effect_character_toward(rotation_x, rotation_y, rotation_z)
+		if hitbox_deleted == 0 {
+			effect.set_collision_primitive_shape(position_x, position_y, position_z, 10.0)
+		}
+		for sprite_index = 0, 159 {
+			result = effect.is_sprite_visible(sprite_index) || result
+			if result == 1 {
+				scope {
+					let out1, out2, out3, out4 = effect.get_sprite_color(sprite_index)
+					rotation_x = out1 || rotation_x
+					rotation_y = out2 || rotation_y
+					rotation_z = out3 || rotation_z
+					color_w = out4 || color_w
+				}
+				if color_w <= 0.0 {
+					effect.set_sprite_visible(sprite_index, 0)
+				} else {
+					scope {
+						let out1, out2, out3 = effect.get_sprite_position(sprite_index)
+						rotation_x = out1 || rotation_x
+						rotation_y = out2 || rotation_y
+						rotation_z = out3 || rotation_z
+					}
+					rotation_y = vm.f32(rotation_y - vm.f32(-0.8 * step))
+					effect.set_sprite_position(sprite_index, rotation_x, rotation_y, rotation_z)
+				}
+			}
+		}
+		if (frame + step) % 1 == 0 {
+			sprite_cursor = spawn_ember_sprites(sprite_cursor, position_x, position_y, position_z, ember_previous_x, ember_previous_y, ember_previous_z)
+			ember_previous_x, ember_previous_y, ember_previous_z = position_x, position_y, position_z
+		}
+		if frame == 77 {
+			effect.set_effect_character_visible(0, 1, -10.0)
+			hitbox_deleted = 1
+			effect.delete_collision_primitive(-1)
+		}
+		scope {
+			let out1, out2, out3 = effect.copy_vector(position_x, position_y, position_z)
+			previous_x = out1 || previous_x
+			previous_y = out2 || previous_y
+			previous_z = out3 || previous_z
+		}
+		frame += step
+		vm.wait(null, true)
+	}
+	frame = 0
+	while frame < 16 {
+		vm.wait(null, true)
+		frame += step
+	}
+	if hitbox_deleted == 0 {
+		effect.delete_collision_primitive(-1)
+	}
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Runs when the effect ends; the effect has nothing to clean up.
+fn script.on_finish() { }
+
+return script

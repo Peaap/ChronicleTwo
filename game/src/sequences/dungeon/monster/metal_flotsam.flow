@@ -1,0 +1,1795 @@
+// dungeon/monster/metal_flotsam
+/// Metal Flotsam boss that flies with jets, drills at the player, drops bombs and takes passages when the player is out of reach.
+
+let vm = import("@lib/vm")
+let calc = import("@lib/monster/calc")
+let death = import("@lib/monster/death")
+let motion = import("@lib/monster/motion")
+let movement = import("@lib/monster/movement")
+let sense = import("@lib/monster/sense")
+let state = import("@lib/monster/state")
+let timer = import("@lib/monster/timer")
+
+/// Stores the behaviour mode.
+let fn set_mode(mode) {
+	monster.set_variable(0, mode)
+}
+
+/// Stores the secondary behaviour mode.
+let fn set_secondary_mode(secondary_mode) {
+	monster.set_variable(16, secondary_mode)
+}
+
+/// Sets the flight ceiling, clearance, clip distance and flying attributes.
+let fn configure_flight() {
+	state.set_max_flight_height(vm.f32(999.9))
+	state.set_flight_clearance(45.0)
+	monster.set_clip_distance(600.0)
+	state.set_flying_attributes(1)
+}
+
+/// Uses a short clip distance for ordinary monsters and an unlimited one for bosses.
+let fn configure_clip_distance() {
+	let boss = 0
+	boss = monster.is_boss() || boss
+	if boss == 0 {
+		monster.get_position_3()
+		monster.set_clip_distance(35.0)
+	} else {
+		monster.set_clip_distance(999999.0)
+	}
+}
+
+/// Returns the stored behaviour mode.
+let fn get_mode(mode) {
+	let value = 0
+	value = monster.get_variable(0) || value
+	mode = value
+	return mode
+}
+
+/// Creates the two jet effects when enabled and shuts them down and stops their sound when disabled.
+let fn set_jets_enabled(enabled) {
+	let jet_effect = 0
+	let chara_type = 0
+	if enabled != 0 {
+		jet_effect = 0
+		chara_type = monster.get_character_number() || chara_type
+		jet_effect = monster.create_effect_2("ポルＪＥＴ") || jet_effect
+		monster.set_effect_owner(jet_effect, chara_type)
+		monster.set_effect_value(jet_effect, 0, 0)
+		monster.set_effect_value(jet_effect, 1, 0)
+		monster.set_variable(4, jet_effect)
+		jet_effect = 0
+		jet_effect = monster.create_effect_2("ポルＪＥＴ") || jet_effect
+		monster.set_effect_owner(jet_effect, chara_type)
+		monster.set_effect_value(jet_effect, 0, 0)
+		monster.set_effect_value(jet_effect, 1, 1)
+		monster.set_variable(3, jet_effect)
+	} else {
+		jet_effect = 0
+		jet_effect = monster.get_variable(4) || jet_effect
+		if jet_effect != -99999 {
+			monster.set_effect_value(jet_effect, 0, 1)
+		}
+		jet_effect = monster.get_variable(3) || jet_effect
+		if jet_effect != -99999 {
+			monster.set_effect_value(jet_effect, 0, 1)
+		}
+		monster.stop_sound(5)
+	}
+}
+
+/// Yields until the next simulation update.
+let fn wait_frame() {
+	vm.wait(null, true)
+}
+
+/// One-shot cues fire on the first update at or after their authored timestamp.
+let fn reached_time(elapsed, step, cue) {
+	return elapsed >= cue && elapsed - step < cue
+}
+
+/// Runs along the waypoints of the passage nearest the target until the target is close or the path ends.
+let fn run_through_nearest_passage() {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let target_x = 0
+	let target_y = 0
+	let target_z = 0
+	let distance = 0
+	let nearest_distance = 0
+	let entrance_x = 0
+	let entrance_y = 0
+	let entrance_z = 0
+	let waypoint_1_x = 0
+	let waypoint_1_y = 0
+	let waypoint_1_z = 0
+	let waypoint_2_x = 0
+	let waypoint_2_y = 0
+	let waypoint_2_z = 0
+	let waypoint_3_x = 0
+	let waypoint_3_y = 0
+	let waypoint_3_z = 0
+	let goal_x = 0
+	let goal_z = 0
+	let passage_index = 0
+	let index = 0
+	let direction_x = 0
+	let direction_y = 0
+	let direction_z = 0
+	let speed = 0
+	let heading_angle = 0
+	scope {
+		let out1, out2, out3 = monster.get_target_position()
+		target_x = out1 || target_x
+		target_y = out2 || target_y
+		target_z = out3 || target_z
+	}
+	nearest_distance = 10000000.0
+	index = 0
+	while index < 4 {
+		if index == 0 {
+			position_x = -101.5
+			position_y = 0.0
+			position_z = vm.f32(964.72)
+		}
+		if index == 1 {
+			position_x = vm.f32(-86.02)
+			position_y = 0.0
+			position_z = vm.f32(3.4)
+		}
+		if index == 2 {
+			position_x = vm.f32(85.15)
+			position_y = 0.0
+			position_z = vm.f32(958.98)
+		}
+		if index == 3 {
+			position_x = vm.f32(128.03)
+			position_y = 0.0
+			position_z = vm.f32(2.48)
+		}
+		distance = monster.get_distance_between(target_x, target_y, target_z, position_x, position_y, position_z) || distance
+		if distance < nearest_distance {
+			nearest_distance = distance
+			passage_index = index
+		}
+		index = index + 1
+	}
+	print("pas_no=", passage_index, "--------------\n")
+	if passage_index == 0 {
+		entrance_x = -101.5
+		entrance_y = 0.0
+		entrance_z = vm.f32(964.72)
+		waypoint_1_x = vm.f32(-484.28)
+		waypoint_1_y = 40.0
+		waypoint_1_z = vm.f32(978.59)
+		waypoint_2_x = vm.f32(-632.77)
+		waypoint_2_y = 40.0
+		waypoint_2_z = vm.f32(857.39)
+		waypoint_3_x = vm.f32(-635.56)
+		waypoint_3_y = 40.0
+		waypoint_3_z = vm.f32(532.18)
+	}
+	if passage_index == 1 {
+		entrance_x = vm.f32(-86.02)
+		entrance_y = 0.0
+		entrance_z = vm.f32(3.4)
+		waypoint_1_x = vm.f32(-444.91)
+		waypoint_1_y = 40.0
+		waypoint_1_z = vm.f32(-13.92)
+		waypoint_2_x = vm.f32(-640.01)
+		waypoint_2_y = 40.0
+		waypoint_2_z = vm.f32(71.46)
+		waypoint_3_x = vm.f32(-630.83)
+		waypoint_3_y = 40.0
+		waypoint_3_z = vm.f32(532.54)
+	}
+	if passage_index == 2 {
+		entrance_x = vm.f32(85.15)
+		entrance_y = 0.0
+		entrance_z = vm.f32(958.98)
+		waypoint_1_x = vm.f32(481.66)
+		waypoint_1_y = 40.0
+		waypoint_1_z = vm.f32(965.4)
+		waypoint_2_x = vm.f32(635.23)
+		waypoint_2_y = 40.0
+		waypoint_2_z = vm.f32(875.85)
+		waypoint_3_x = vm.f32(634.95)
+		waypoint_3_y = 40.0
+		waypoint_3_z = vm.f32(413.07)
+	}
+	if passage_index == 3 {
+		entrance_x = vm.f32(128.03)
+		entrance_y = 0.0
+		entrance_z = vm.f32(2.48)
+		waypoint_1_x = vm.f32(453.76)
+		waypoint_1_y = 40.0
+		waypoint_1_z = vm.f32(-22.55)
+		waypoint_2_x = vm.f32(619.7)
+		waypoint_2_y = 40.0
+		waypoint_2_z = vm.f32(-79.51)
+		waypoint_3_x = vm.f32(637.02)
+		waypoint_3_y = 40.0
+		waypoint_3_z = vm.f32(426.33)
+	}
+	monster.set_motion("走り", -1, 0)
+	speed = 8.0
+	index = 0
+	passage_index = 0
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	scope {
+		let out1, _, out3 = monster.copy_vector(entrance_x, entrance_y, entrance_z)
+		goal_x = out1 || goal_x
+		goal_z = out3 || goal_z
+	}
+	scope {
+		let out1, out2, out3 = monster.copy_vector(entrance_x, entrance_y, entrance_z)
+		target_x = out1 || target_x
+		target_y = out2 || target_y
+		target_z = out3 || target_z
+	}
+	scope {
+		let out1, out2, out3 = monster.copy_vector(entrance_x, entrance_y, entrance_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = monster.subtract_vectors(direction_x, direction_y, direction_z, position_x, position_y, position_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = monster.normalize_vector(direction_x, direction_y, direction_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = monster.scale_vector(direction_x, direction_y, direction_z, speed)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	let step = vm.step_fraction()
+	let elapsed = 0.0
+	while true {
+		if elapsed >= 301.0 {
+			break
+		} else {
+			scope {
+				let out1, out2, out3 = monster.add_vectors(position_x, position_y, position_z, direction_x * step, direction_y * step, direction_z * step)
+				position_x = out1 || position_x
+				position_y = out2 || position_y
+				position_z = out3 || position_z
+			}
+			heading_angle = monster.get_angle_to_position(position_x, position_y, position_z) || heading_angle
+			scope {
+				let out1, out2, out3 = monster.get_target_position()
+				target_x = out1 || target_x
+				target_y = out2 || target_y
+				target_z = out3 || target_z
+			}
+			distance = monster.get_target_distance() || distance
+			if distance < 120.0 {
+				break
+			} else {
+				distance = monster.get_distance_between(goal_x, 0.0, goal_z, position_x, 0.0, position_z) || distance
+				print("dist=", vm.float(distance), "-----------------------------\n")
+				if distance < vm.f32(speed + 10.0) {
+					elapsed = 0.0
+					passage_index = passage_index + 1
+					if passage_index > 3 {
+						break
+					}
+					if passage_index == 1 {
+						scope {
+							let out1, out2, out3 = monster.copy_vector(waypoint_1_x, waypoint_1_y, waypoint_1_z)
+							target_x = out1 || target_x
+							target_y = out2 || target_y
+							target_z = out3 || target_z
+						}
+						scope {
+							let out1, out2, out3 = monster.copy_vector(waypoint_1_x, waypoint_1_y, waypoint_1_z)
+							direction_x = out1 || direction_x
+							direction_y = out2 || direction_y
+							direction_z = out3 || direction_z
+						}
+						scope {
+							let out1, _, out3 = monster.copy_vector(waypoint_1_x, waypoint_1_y, waypoint_1_z)
+							goal_x = out1 || goal_x
+							goal_z = out3 || goal_z
+						}
+					}
+					if passage_index == 2 {
+						scope {
+							let out1, out2, out3 = monster.copy_vector(waypoint_2_x, waypoint_2_y, waypoint_2_z)
+							target_x = out1 || target_x
+							target_y = out2 || target_y
+							target_z = out3 || target_z
+						}
+						scope {
+							let out1, out2, out3 = monster.copy_vector(waypoint_2_x, waypoint_2_y, waypoint_2_z)
+							direction_x = out1 || direction_x
+							direction_y = out2 || direction_y
+							direction_z = out3 || direction_z
+						}
+						scope {
+							let out1, _, out3 = monster.copy_vector(waypoint_2_x, waypoint_2_y, waypoint_2_z)
+							goal_x = out1 || goal_x
+							goal_z = out3 || goal_z
+						}
+					}
+					if passage_index == 3 {
+						scope {
+							let out1, out2, out3 = monster.copy_vector(waypoint_3_x, waypoint_3_y, waypoint_3_z)
+							target_x = out1 || target_x
+							target_y = out2 || target_y
+							target_z = out3 || target_z
+						}
+						scope {
+							let out1, out2, out3 = monster.copy_vector(waypoint_3_x, waypoint_3_y, waypoint_3_z)
+							direction_x = out1 || direction_x
+							direction_y = out2 || direction_y
+							direction_z = out3 || direction_z
+						}
+						scope {
+							let out1, _, out3 = monster.copy_vector(waypoint_3_x, waypoint_3_y, waypoint_3_z)
+							goal_x = out1 || goal_x
+							goal_z = out3 || goal_z
+						}
+					}
+					scope {
+						let out1, out2, out3 = monster.subtract_vectors(direction_x, direction_y, direction_z, position_x, position_y, position_z)
+						direction_x = out1 || direction_x
+						direction_y = out2 || direction_y
+						direction_z = out3 || direction_z
+					}
+					scope {
+						let out1, out2, out3 = monster.normalize_vector(direction_x, direction_y, direction_z)
+						direction_x = out1 || direction_x
+						direction_y = out2 || direction_y
+						direction_z = out3 || direction_z
+					}
+					scope {
+						let out1, out2, out3 = monster.scale_vector(direction_x, direction_y, direction_z, speed)
+						direction_x = out1 || direction_x
+						direction_y = out2 || direction_y
+						direction_z = out3 || direction_z
+					}
+				}
+				monster.move_toward_position(position_x, position_y - 20.0, position_z, speed, speed + 10.0)
+				monster.turn_toward_angle(heading_angle, calc.degrees_to_radians(4.0))
+				wait_frame()
+				elapsed += step
+			}
+		}
+	}
+	monster.stop_moving()
+	movement.stop_turning()
+}
+
+/// Waits until the monster faces an angle within a tolerance or a frame limit passes, and returns the frames waited.
+let fn wait_until_facing(target_degrees, tolerance_degrees, max_frames) {
+	let step = vm.step_fraction()
+	let rotation_y = 0
+	let elapsed_frames = 0
+	let frame_limit = 0
+	let tolerance_radians = 0
+	target_degrees = calc.degrees_to_radians(target_degrees)
+	if target_degrees > vm.f32(3.1415927) {
+		target_degrees = vm.f32(target_degrees - vm.f32(6.2831855))
+	}
+	if target_degrees <= vm.f32(-3.1415927) {
+		target_degrees = vm.f32(target_degrees + vm.f32(6.2831855))
+	}
+	tolerance_degrees = calc.degrees_to_radians(tolerance_degrees)
+	frame_limit = max_frames
+	if tolerance_degrees < 3.0 {
+		tolerance_radians = calc.degrees_to_radians(3.0)
+	} else {
+		tolerance_radians = tolerance_degrees
+	}
+	elapsed_frames = 0.0
+	while elapsed_frames < frame_limit {
+		scope {
+			let _, out2, _ = monster.get_rotation()
+			rotation_y = out2 || rotation_y
+		}
+		if rotation_y > vm.f32(target_degrees - tolerance_radians) && rotation_y < vm.f32(target_degrees + tolerance_radians) {
+			movement.stop_turning()
+			break
+		} elif calc.compare_angles(target_degrees, rotation_y, tolerance_degrees) == 0 {
+			movement.stop_turning()
+			break
+		} elif elapsed_frames >= max_frames {
+			movement.stop_turning()
+			break
+		} else {
+			wait_frame()
+			elapsed_frames += step
+		}
+	}
+	movement.stop_turning()
+	return elapsed_frames
+}
+
+/// Turns toward the target at the given speed and waits until facing it.
+let fn face_target(turn_speed_degrees) {
+	let target_angle = 0
+	movement.turn_toward_target(calc.degrees_to_radians(turn_speed_degrees))
+	target_angle = monster.get_target_angle() || target_angle
+	let _ = wait_until_facing(calc.radians_to_degrees(target_angle), turn_speed_degrees, 360.0)
+	movement.stop_turning()
+}
+
+/// Runs at the target until within a stop distance or out of frames; returns -1 when it got close and the frames used otherwise.
+let fn chase_target(speed, rot_speed, stop_distance, max_frames) {
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	let target_distance = 0
+	let target_angle = 0
+	let approach_x = 0
+	let approach_y = 0
+	let approach_z = 0
+	let step = vm.step_fraction()
+	let frame = 0.0
+	face_target(rot_speed)
+	rot_speed = calc.degrees_to_radians(rot_speed)
+	if rot_speed > vm.f32(3.1415927) {
+		rot_speed = vm.f32(rot_speed - vm.f32(6.2831855))
+	}
+	if rot_speed <= vm.f32(-3.1415927) {
+		rot_speed = vm.f32(rot_speed + vm.f32(6.2831855))
+	}
+	while frame < max_frames {
+		target_distance = monster.get_target_distance() || target_distance
+		if target_distance < stop_distance {
+			movement.stop_turning()
+			monster.stop_moving()
+			return -1
+		}
+		target_angle = monster.get_target_angle() || target_angle
+		monster.turn_toward_angle(target_angle, rot_speed)
+		monster.get_target_position()
+		scope {
+			let out1, out2, out3 = monster.get_position_3()
+			pos_x = out1 || pos_x
+			pos_y = out2 || pos_y
+			pos_z = out3 || pos_z
+		}
+		monster.get_rotation()
+		monster.get_target_position()
+		scope {
+			let out1, out2, out3 = monster.get_target_position()
+			approach_x = out1 || approach_x
+			approach_y = out2 || approach_y
+			approach_z = out3 || approach_z
+		}
+		scope {
+			let out1, out2, out3 = monster.subtract_vectors(approach_x, approach_y, approach_z, pos_x, pos_y, pos_z)
+			approach_x = out1 || approach_x
+			approach_y = out2 || approach_y
+			approach_z = out3 || approach_z
+		}
+		scope {
+			let out1, out2, out3 = monster.normalize_vector(approach_x, approach_y, approach_z)
+			approach_x = out1 || approach_x
+			approach_y = out2 || approach_y
+			approach_z = out3 || approach_z
+		}
+		scope {
+			let out1, out2, out3 = monster.scale_vector(approach_x, approach_y, approach_z, speed + stop_distance)
+			approach_x = out1 || approach_x
+			approach_y = out2 || approach_y
+			approach_z = out3 || approach_z
+		}
+		scope {
+			let out1, out2, out3 = monster.add_vectors(approach_x, approach_y, approach_z, pos_x, pos_y, pos_z)
+			approach_x = out1 || approach_x
+			approach_y = out2 || approach_y
+			approach_z = out3 || approach_z
+		}
+		monster.move_toward_position(approach_x, pos_y - 20.0, approach_z, speed, speed)
+		wait_frame()
+		frame += step
+		monster.stop_moving()
+		movement.stop_turning()
+	}
+	return frame
+}
+
+/// Waits the given number of frames.
+let fn wait_frames(frames) {
+	timer.wait_frames(frames)
+}
+
+/// Takes a passage if the target is up high, runs at the target, and catches its breath when the chase was long.
+let fn rush_target_long_range() {
+	let target_height = 0
+	let frames_chased = 0
+	scope {
+		let _, out2, _ = monster.get_target_position()
+		target_height = out2 || target_height
+	}
+	if target_height > 1.0 {
+		run_through_nearest_passage()
+	}
+	monster.set_motion("走り", -1, 0)
+	frames_chased = chase_target(8.0, 4.0, 45.0, 90)
+	monster.set_motion("立ち", -1, 0)
+	if frames_chased > 60 {
+		monster.set_motion("息切れ", -1, 0)
+		wait_frames(90)
+	}
+}
+
+/// Returns 1 when the flight path to a position is clear and the ground at the position is valid.
+let fn can_move_to(x, y, z, leaving_ground) {
+	let distance = 0
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	let angle = 0
+	let ground_height = 0
+	let clear_distance = 0
+	let destination_distance = 0
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		pos_x = out1 || pos_x
+		pos_y = out2 || pos_y
+		pos_z = out3 || pos_z
+	}
+	distance = monster.get_distance_between(pos_x, pos_y, pos_z, x, y, z) || distance
+	angle = monster.get_angle_to_position(x, y, z) || angle
+	ground_height = monster.get_height_above_ground() || ground_height
+	if ground_height > 20.0 {
+		if sense.check_flight_destination(x, vm.f32(y + 1.0), z, distance, angle) != 0 {
+			return 0
+		}
+	}
+	destination_distance = monster.get_distance_between(pos_x, pos_y, pos_z, x, y, z) || destination_distance
+	clear_distance = monster.get_clear_distance_between(pos_x, pos_y + 1.0, pos_z, x, y + 1.0, z) || clear_distance
+	if clear_distance < vm.f32(destination_distance - 1.0) {
+		return 0
+	}
+	// Half-steps during takeoff can still be below the travel clearance.
+	if y < 3.0 && ! (leaving_ground && pos_y >= 0.0 && y > pos_y) {
+		return 0
+	}
+	ground_height = monster.get_height_above_ground_at(x, y, z) || ground_height
+	if ground_height < 0.0 || ground_height <= -100000000.0 {
+		return 0
+	}
+	return 1
+}
+
+/// Moves toward a position with constant acceleration until it arrives, is blocked or runs out of frames.
+let fn glide_to_position(target_x, target_y, target_z, start_speed, distance_padding, duration_scale, max_frames) {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let direction_x = 0
+	let direction_y = 0
+	let direction_z = 0
+	let step_x = 0
+	let step_y = 0
+	let step_z = 0
+	let acceleration = 0
+	let distance = 0
+	let speed = 0
+	let step = vm.step_fraction()
+	let frame = 0.0
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	scope {
+		let out1, out2, out3 = monster.copy_vector(target_x, target_y, target_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = monster.subtract_vectors(direction_x, direction_y, direction_z, position_x, position_y, position_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = monster.normalize_vector(direction_x, direction_y, direction_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	distance = monster.get_distance_between(target_x, target_y, target_z, position_x, position_y, position_z) || distance
+	acceleration = movement.get_acceleration(distance, start_speed, vm.f32(vm.f32(vm.fdiv(vm.f32(distance + distance_padding), start_speed)) * duration_scale), acceleration)
+	speed = start_speed
+	let leaving_ground = direction_y > 0.0 && position_y >= 0.0 && position_y < 3.0
+	while frame < max_frames {
+		// Integrate the authored update ordering at fractional steps.
+		let displacement = step * (speed + acceleration * (1.0 + step) * 0.5)
+		speed = vm.f32(speed + acceleration * step)
+		scope {
+			let out1, out2, out3 = monster.get_position_3()
+			// The ground snap can consume the first half-step. Keep the projected
+			// path until the live pose clears it, testing collision on each move.
+			if ! leaving_ground || (out2 || 0.0) >= 3.0 {
+				leaving_ground = false
+				position_x = out1 || position_x
+				position_y = out2 || position_y
+				position_z = out3 || position_z
+			}
+		}
+		scope {
+			let out1, out2, out3 = monster.copy_vector(direction_x, direction_y, direction_z)
+			step_x = out1 || step_x
+			step_y = out2 || step_y
+			step_z = out3 || step_z
+		}
+		scope {
+			let out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, displacement)
+			step_x = out1 || step_x
+			step_y = out2 || step_y
+			step_z = out3 || step_z
+		}
+		scope {
+			let out1, out2, out3 = monster.add_vectors(position_x, position_y, position_z, step_x, step_y, step_z)
+			position_x = out1 || position_x
+			position_y = out2 || position_y
+			position_z = out3 || position_z
+		}
+		if can_move_to(position_x, position_y, position_z, leaving_ground) == 0 {
+			return
+		}
+		if speed <= 0.0 {
+			break
+		} else {
+			distance = monster.get_distance_between(target_x, target_y, target_z, position_x, position_y, position_z) || distance
+			if distance < speed {
+				break
+			} elif position_y < 0.0 {
+				monster.set_position(position_x, 0.0, position_z)
+				break
+			} else {
+				monster.set_position(position_x, position_y, position_z)
+				wait_frame()
+				frame += step
+			}
+		}
+	}
+	movement.stop_turning()
+}
+
+/// Flies toward a position along a curve that bends gradually from a side heading toward the destination.
+let fn fly_curved_toward(
+	target_x,
+	target_y,
+	target_z,
+	start_speed,
+	arrival_distance,
+	heading_angle,
+	homing_strength,
+	tracks_target,
+	max_frames
+) {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let direction_x = 0
+	let direction_y = 0
+	let direction_z = 0
+	let heading_x = 0
+	let heading_y = 0
+	let heading_z = 0
+	let step_x = 0
+	let step_y = 0
+	let step_z = 0
+	let rotation_x = 0
+	let rotation_y = 0
+	let rotation_z = 0
+	let distance = 0
+	let speed = 0
+	let step = vm.step_fraction()
+	let frame = 0.0
+	let homing = 1.0 - (1.0 - homing_strength) ^ step
+	monster.set_mask_flags(1, 1)
+	monster.set_mask_flags(2, 1)
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	scope {
+		let out1, out2, out3 = monster.copy_vector(target_x, target_y, target_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = monster.subtract_vectors(direction_x, direction_y, direction_z, position_x, position_y, position_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = monster.normalize_vector(direction_x, direction_y, direction_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	heading_x = vm.f32(vm.f32(direction_x * vm.cos(heading_angle)) + vm.f32(direction_z * vm.sin(heading_angle)))
+	heading_y = direction_y
+	heading_z = vm.f32(vm.f32(direction_x * -vm.sin(heading_angle)) + vm.f32(direction_z * vm.cos(heading_angle)))
+	scope {
+		let out1, out2, out3 = monster.normalize_vector(heading_x, heading_y, heading_z)
+		heading_x = out1 || heading_x
+		heading_y = out2 || heading_y
+		heading_z = out3 || heading_z
+	}
+	speed = start_speed
+	while frame < max_frames {
+		if tracks_target != 0 {
+			scope {
+				let out1, out2, out3 = monster.get_target_position()
+				target_x = out1 || target_x
+				target_y = out2 || target_y
+				target_z = out3 || target_z
+			}
+		}
+		direction_x = vm.f32(target_x - position_x)
+		direction_y = vm.f32(target_y - position_y)
+		direction_z = vm.f32(target_z - position_z)
+		scope {
+			let out1, out2, out3 = monster.normalize_vector(direction_x, direction_y, direction_z)
+			direction_x = out1 || direction_x
+			direction_y = out2 || direction_y
+			direction_z = out3 || direction_z
+		}
+		scope {
+			let out1, out2, out3 = monster.scale_vector(direction_x, direction_y, direction_z, homing)
+			direction_x = out1 || direction_x
+			direction_y = out2 || direction_y
+			direction_z = out3 || direction_z
+		}
+		scope {
+			let out1, out2, out3 = monster.scale_vector(heading_x, heading_y, heading_z, 1.0 - homing)
+			heading_x = out1 || heading_x
+			heading_y = out2 || heading_y
+			heading_z = out3 || heading_z
+		}
+		scope {
+			let out1, out2, out3 = monster.add_vectors(heading_x, heading_y, heading_z, direction_x, direction_y, direction_z)
+			heading_x = out1 || heading_x
+			heading_y = out2 || heading_y
+			heading_z = out3 || heading_z
+		}
+		scope {
+			let out1, out2, out3 = monster.normalize_vector(heading_x, heading_y, heading_z)
+			heading_x = out1 || heading_x
+			heading_y = out2 || heading_y
+			heading_z = out3 || heading_z
+		}
+		scope {
+			let out1, out2, out3 = monster.copy_vector(heading_x, heading_y, heading_z)
+			step_x = out1 || step_x
+			step_y = out2 || step_y
+			step_z = out3 || step_z
+		}
+		scope {
+			let out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, speed * step)
+			step_x = out1 || step_x
+			step_y = out2 || step_y
+			step_z = out3 || step_z
+		}
+		scope {
+			let out1, out2, out3 = monster.add_vectors(position_x, position_y, position_z, step_x, step_y, step_z)
+			position_x = out1 || position_x
+			position_y = out2 || position_y
+			position_z = out3 || position_z
+		}
+		scope {
+			let out1, out2, out3 = monster.get_rotation_toward_6(position_x, position_y, position_z)
+			rotation_x = out1 || rotation_x
+			rotation_y = out2 || rotation_y
+			rotation_z = out3 || rotation_z
+		}
+		if speed <= 0.0 {
+			break
+		} else {
+			if can_move_to(position_x, position_y, position_z) == 0 {
+				return
+			}
+			distance = monster.get_distance_between(target_x, target_y, target_z, position_x, position_y, position_z) || distance
+			if distance < arrival_distance || distance < speed {
+				break
+			} elif position_y <= 0.0 {
+				break
+			} else {
+				monster.stop_moving()
+				monster.set_position(position_x, position_y, position_z)
+				monster.set_rotation(rotation_x, rotation_y, rotation_z)
+				wait_frame()
+				frame += step
+			}
+		}
+	}
+	monster.set_rotation(0.0, rotation_y, 0.0)
+	movement.stop_turning()
+	monster.set_mask_flags(1, 0)
+	monster.set_mask_flags(2, 0)
+}
+
+/// Moves in a straight line toward a position in fixed steps, optionally turning to face the way it moves.
+let fn move_linearly_to(target_x, target_y, target_z, step_length, arrival_distance, faces_movement, max_frames) {
+	let step = vm.step_fraction()
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let step_x = 0
+	let step_y = 0
+	let step_z = 0
+	let rotation_x = 0
+	let rotation_y = 0
+	let rotation_z = 0
+	let distance = 0
+	monster.stop_moving()
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	scope {
+		let out1, out2, out3 = monster.copy_vector(target_x, target_y, target_z)
+		step_x = out1 || step_x
+		step_y = out2 || step_y
+		step_z = out3 || step_z
+	}
+	scope {
+		let out1, out2, out3 = monster.subtract_vectors(step_x, step_y, step_z, position_x, position_y, position_z)
+		step_x = out1 || step_x
+		step_y = out2 || step_y
+		step_z = out3 || step_z
+	}
+	scope {
+		let out1, out2, out3 = monster.normalize_vector(step_x, step_y, step_z)
+		step_x = out1 || step_x
+		step_y = out2 || step_y
+		step_z = out3 || step_z
+	}
+	scope {
+		let out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, step_length * step)
+		step_x = out1 || step_x
+		step_y = out2 || step_y
+		step_z = out3 || step_z
+	}
+	let elapsed = 0.0
+	while elapsed < max_frames {
+		scope {
+			let out1, out2, out3 = monster.add_vectors(position_x, position_y, position_z, step_x, step_y, step_z)
+			position_x = out1 || position_x
+			position_y = out2 || position_y
+			position_z = out3 || position_z
+		}
+		distance = monster.get_distance_between(position_x, position_y, position_z, target_x, target_y, target_z) || distance
+		if distance < arrival_distance {
+			return
+		}
+		scope {
+			let out1, out2, out3 = monster.get_rotation_toward_6(position_x, position_y, position_z)
+			rotation_x = out1 || rotation_x
+			rotation_y = out2 || rotation_y
+			rotation_z = out3 || rotation_z
+		}
+		monster.set_position(position_x, position_y, position_z)
+		if faces_movement != 0 {
+			monster.set_rotation(rotation_x, rotation_y, rotation_z)
+		}
+		wait_frame()
+		elapsed += step
+	}
+}
+
+/// Rises, flies at the target while spinning like a drill, then returns to the ground.
+let fn perform_drill_attack() {
+	let distance = 0
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	let target_x = 0
+	let target_y = 0
+	let target_z = 0
+	let height = 0
+	let rotation_y = 0
+	distance = sense.get_horizontal_target_distance(distance)
+	if distance < 110.0 {
+		return
+	}
+	monster.set_variable(15, 1)
+	monster.set_monster_attributes(4, 1)
+	monster.set_monster_attributes(16, 1)
+	set_jets_enabled(1)
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		pos_x = out1 || pos_x
+		pos_y = out2 || pos_y
+		pos_z = out3 || pos_z
+	}
+	monster.set_monster_attributes(32, 1)
+	monster.set_motion("ドリル攻撃（入り）", -1, 6)
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		pos_x = out1 || pos_x
+		pos_y = out2 || pos_y
+		pos_z = out3 || pos_z
+	}
+	height = monster.get_height_above_ground() || height
+	height = vm.f32(pos_y - height)
+	glide_to_position(pos_x, vm.f32(height + 60.0), pos_z, vm.f32(7.7), 0.0, vm.f32(2.3), 25)
+	monster.set_monster_attributes(32, 0)
+	monster.set_motion("ドリル攻撃（ループ）", -1, 0)
+	scope {
+		let out1, out2, out3 = monster.get_target_position()
+		target_x = out1 || target_x
+		target_y = out2 || target_y
+		target_z = out3 || target_z
+	}
+	fly_curved_toward(target_x, target_y, target_z, vm.f32(9.9), 15.0, vm.f32(0.7853982), vm.f32(0.2), 1, 90)
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		pos_x = out1 || pos_x
+		pos_y = out2 || pos_y
+		pos_z = out3 || pos_z
+	}
+	height = monster.get_height_above_ground() || height
+	height = vm.f32(pos_y - height)
+	monster.set_motion("ドリル攻撃（戻り）", -1, 6)
+	set_jets_enabled(0)
+	move_linearly_to(pos_x, height, pos_z, vm.f32(0.6), 0.0, 0, 25)
+	scope {
+		let _, out2, _ = monster.get_rotation()
+		rotation_y = out2 || rotation_y
+	}
+	monster.set_rotation(0.0, rotation_y, 0.0)
+	monster.set_motion("立ち", -1, 0)
+	timer.wait_frames(1)
+	monster.set_monster_attributes(16, 0)
+	monster.set_monster_attributes(4, 0)
+	monster.set_variable(15, 0)
+}
+
+/// Takes a passage if the target is up high or drills at it, then runs at the target and catches its breath when the chase was long.
+let fn approach_medium_range() {
+	let target_height = 0
+	let frames_chased = 0
+	scope {
+		let _, out2, _ = monster.get_target_position()
+		target_height = out2 || target_height
+	}
+	if target_height > 1.0 {
+		run_through_nearest_passage()
+	} else {
+		perform_drill_attack()
+	}
+	monster.set_motion("走り", -1, 0)
+	frames_chased = chase_target(8.0, 4.0, 45.0, 150)
+	monster.set_motion("立ち", -1, 0)
+	if frames_chased > 60 {
+		monster.set_motion("息切れ", -1, 0)
+		wait_frames(90)
+	}
+}
+
+/// Turns toward the target until the current motion finishes.
+let fn track_target_until_motion_finished(rot_speed) {
+	let target_angle = 0
+	let is_finished = 0
+	rot_speed = calc.degrees_to_radians(rot_speed)
+	while true {
+		target_angle = monster.get_target_angle() || target_angle
+		monster.turn_toward_angle(target_angle, rot_speed)
+		wait_frame()
+		is_finished = monster.is_motion_finished() || is_finished
+		if is_finished != 0 {
+			movement.stop_turning()
+			break
+		}
+	}
+}
+
+/// Plays the attack motion while turning toward the target, then stands.
+let fn perform_melee_attack() {
+	monster.set_motion("攻撃", -1, 2)
+	track_target_until_motion_finished(4.0)
+	monster.set_motion("立ち", -1, 0)
+	timer.wait_frames(1)
+}
+
+/// Takes off to the flying height and returns 0, or returns -2 when too close to the exit point.
+let fn take_off() {
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	let ground_height = 0
+	let takeoff_height = 0
+	let exit_distance = 0
+	let exit_x = 0
+	let exit_z = 0
+	let target_height = 0
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		pos_x = out1 || pos_x
+		pos_y = out2 || pos_y
+		pos_z = out3 || pos_z
+	}
+	exit_x = vm.f32(-467.95)
+	exit_z = vm.f32(842.14)
+	exit_distance = monster.get_distance_between(pos_x, 0.0, pos_z, exit_x, 0.0, exit_z) || exit_distance
+	if exit_distance < 100.0 {
+		return -2
+	}
+	monster.set_mask_flags(1, 1)
+	monster.set_mask_flags(2, 1)
+	monster.set_monster_attributes(32, 1)
+	set_jets_enabled(1)
+	monster.set_motion("離陸", -1, 6)
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		pos_x = out1 || pos_x
+		pos_y = out2 || pos_y
+		pos_z = out3 || pos_z
+	}
+	ground_height = monster.get_height_above_ground() || ground_height
+	ground_height = vm.f32(pos_y - ground_height)
+	scope {
+		let _, out2, _ = monster.get_target_position()
+		target_height = out2 || target_height
+	}
+	takeoff_height = 60.0
+	if target_height > 2.0 {
+		takeoff_height = 80.0
+	}
+	glide_to_position(pos_x, takeoff_height, pos_z, vm.f32(7.7), 0.0, vm.f32(2.3), calc.pass_through(37))
+	monster.set_monster_attributes(8, 0)
+	monster.set_monster_attributes(32, 0)
+	monster.set_mask_flags(1, 0)
+	monster.set_mask_flags(2, 0)
+	return 0
+}
+
+/// Turns toward an angle at the given speed and waits until facing it.
+let fn turn_toward_angle_and_wait(next_rot, rot_speed) {
+	next_rot = calc.degrees_to_radians(next_rot)
+	if next_rot > vm.f32(3.1415927) {
+		next_rot = vm.f32(next_rot - vm.f32(6.2831855))
+	}
+	if next_rot <= vm.f32(-3.1415927) {
+		next_rot = vm.f32(next_rot + vm.f32(6.2831855))
+	}
+	rot_speed = calc.degrees_to_radians(rot_speed)
+	if rot_speed > vm.f32(3.1415927) {
+		rot_speed = vm.f32(rot_speed - vm.f32(6.2831855))
+	}
+	if rot_speed <= vm.f32(-3.1415927) {
+		rot_speed = vm.f32(rot_speed + vm.f32(6.2831855))
+	}
+	monster.turn_toward_angle(next_rot, rot_speed)
+	let _ = wait_until_facing(
+		calc.radians_to_degrees(next_rot),
+		calc.radians_to_degrees(rot_speed),
+		vm.f32(vm.fdiv(360.0, calc.radians_to_degrees(rot_speed)))
+	)
+	movement.stop_turning()
+}
+
+/// Flies in a circle above the arena center and drops bombs at intervals for a number of frames.
+let fn circle_and_drop_bombs(frames) {
+	let height = 0
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	let rotation_y = 0
+	let start_angle = 0
+	let radius = 0
+	let orbit_angle = 0
+	let center_x = 0
+	let center_height = 0
+	let center_z = 0
+	let bomb_timer = 0
+	let travelled_frames = 0
+	let step = vm.step_fraction()
+	let frame = 0.0
+	let monster_count = 0
+	let bomb_x = 0
+	let bomb_y = 0
+	let bomb_z = 0
+	height = monster.get_height_above_ground() || height
+	if height < 30.0 {
+		return
+	}
+	monster.set_mask_flags(1, 1)
+	monster.set_mask_flags(2, 1)
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		pos_x = out1 || pos_x
+		pos_y = out2 || pos_y
+		pos_z = out3 || pos_z
+	}
+	scope {
+		let _, out2, _ = monster.get_rotation()
+		rotation_y = out2 || rotation_y
+	}
+	start_angle = monster.get_random_whole_number(6.2831855) || start_angle
+	radius = monster.get_random_whole_number(50.0) || radius
+	radius = vm.f32(radius + 350.0)
+	center_x = 0.0
+	center_height = 0.0
+	center_z = 450.0
+	pos_x = vm.f32(center_x + vm.f32(vm.sin(start_angle) * radius))
+	pos_y = vm.f32(center_height + pos_y)
+	pos_z = vm.f32(center_z + vm.f32(vm.cos(start_angle) * radius))
+	monster.set_motion("飛びループ", -1, 0)
+	monster.get_angle_to_position(pos_x, pos_y, pos_z)
+	turn_toward_angle_and_wait(calc.radians_to_degrees(start_angle), 4.0)
+	move_linearly_to(pos_x, pos_y, pos_z, 5.5, 5.5, 0, 300)
+	if travelled_frames >= 299 {
+		return
+	}
+	orbit_angle = start_angle
+	bomb_timer = 1.4e-42 // retail: integer bits read as a float
+	monster.stop_moving()
+	while frame < frames {
+		pos_x = vm.f32(center_x + vm.f32(vm.sin(orbit_angle) * radius))
+		pos_y = vm.f32(center_height + pos_y)
+		pos_z = vm.f32(center_z + vm.f32(vm.cos(orbit_angle) * radius))
+		rotation_y = monster.get_angle_to_position(pos_x, pos_y, pos_z) || rotation_y
+		monster.set_position(pos_x, pos_y, pos_z)
+		monster.set_rotation(0.0, rotation_y, 0.0)
+		monster_count = monster.get_monster_count() || monster_count
+		if monster_count < 20 {
+			if reached_time(frame, step, math.floor(frame / 60.0) * 60.0) {
+				monster.set_motion("爆弾攻撃", -1, 6)
+				bomb_timer = 0
+			}
+			if reached_time(bomb_timer, step, 35.0) {
+				scope {
+					let out1, out2, out3 = monster.get_frame_position("dco2")
+					bomb_x = out1 || bomb_x
+					bomb_y = out2 || bomb_y
+					bomb_z = out3 || bomb_z
+				}
+				monster.create_monster(1006, bomb_x, bomb_y, bomb_z, 0.0)
+			}
+			if reached_time(bomb_timer, step, 50.0) {
+				monster.set_motion("飛びループ", -1, 0)
+			}
+		}
+		orbit_angle = vm.f32(orbit_angle + vm.f32(0.032724924) * step)
+		wait_frame()
+		frame += step
+		bomb_timer += step
+	}
+	monster.set_mask_flags(1, 0)
+	monster.set_mask_flags(2, 0)
+}
+
+/// Flies toward the target at a fixed height, slowing down once close.
+let fn hover_toward_target(speed, turn_speed_degrees, hover_height, frames) {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let target_x = 0
+	let target_y = 0
+	let target_z = 0
+	let direction_x = 0
+	let direction_y = 0
+	let direction_z = 0
+	let pos_y = 0
+	let ground_height = 0
+	let heading_angle = 0
+	let distance = 0
+	let acceleration = 0
+	let step = vm.step_fraction()
+	let frame = 0.0
+	acceleration = 0.0
+	monster.stop_moving()
+	monster.set_monster_attributes(16, 1)
+	while frame < frames {
+		// Integrate the authored update ordering at fractional steps.
+		let displacement = step * (speed + acceleration * (1.0 + step) * 0.5)
+		speed = vm.f32(speed + acceleration * step)
+		monster.get_target_angle()
+		scope {
+			let out1, out2, out3 = monster.get_position_3()
+			position_x = out1 || position_x
+			position_y = out2 || position_y
+			position_z = out3 || position_z
+		}
+		scope {
+			let out1, out2, out3 = monster.get_target_position()
+			target_x = out1 || target_x
+			target_y = out2 || target_y
+			target_z = out3 || target_z
+		}
+		scope {
+			let out1, out2, out3 = monster.copy_vector(target_x, target_y, target_z)
+			direction_x = out1 || direction_x
+			direction_y = out2 || direction_y
+			direction_z = out3 || direction_z
+		}
+		scope {
+			let out1, out2, out3 = monster.subtract_vectors(direction_x, direction_y, direction_z, position_x, position_y, position_z)
+			direction_x = out1 || direction_x
+			direction_y = out2 || direction_y
+			direction_z = out3 || direction_z
+		}
+		scope {
+			let out1, out2, out3 = monster.normalize_vector(direction_x, direction_y, direction_z)
+			direction_x = out1 || direction_x
+			direction_y = out2 || direction_y
+			direction_z = out3 || direction_z
+		}
+		scope {
+			let out1, out2, out3 = monster.scale_vector(direction_x, direction_y, direction_z, displacement)
+			direction_x = out1 || direction_x
+			direction_y = out2 || direction_y
+			direction_z = out3 || direction_z
+		}
+		scope {
+			let out1, out2, out3 = monster.add_vectors(position_x, position_y, position_z, direction_x, direction_y, direction_z)
+			position_x = out1 || position_x
+			position_y = out2 || position_y
+			position_z = out3 || position_z
+		}
+		scope {
+			let _, out2, _ = monster.get_rotation_toward_6(position_x, position_y, position_z)
+			heading_angle = out2 || heading_angle
+		}
+		if can_move_to(position_x, position_y, position_z) == 0 {
+			return
+		}
+		distance = monster.get_distance_between(position_x, 0.0, position_z, target_x, 0.0, target_z) || distance
+		if distance < 135.0 {
+			acceleration = vm.f32(-0.4)
+		}
+		if speed <= 0.0 {
+			break
+		} else {
+			scope {
+				let _, out2, _ = monster.get_position_3()
+				pos_y = out2 || pos_y
+			}
+			ground_height = monster.get_height_above_ground() || ground_height
+			ground_height = vm.f32(pos_y - ground_height)
+			monster.set_position(position_x, hover_height, position_z)
+			monster.turn_toward_angle(heading_angle, calc.degrees_to_radians(turn_speed_degrees))
+			wait_frame()
+			frame += step
+		}
+	}
+	monster.set_monster_attributes(16, 0)
+}
+
+/// Turns toward the target for a number of frames.
+let fn track_target_for_frames(rot_speed, frames) {
+	let target_angle = 0
+	let _ = calc.degrees_to_radians(rot_speed)
+	let step = vm.step_fraction()
+	let elapsed = 0.0
+	while elapsed < frames {
+		target_angle = monster.get_target_angle() || target_angle
+		monster.turn_toward_angle(target_angle, rot_speed)
+		wait_frame()
+		elapsed += step
+	}
+	movement.stop_turning()
+}
+
+/// Waits frame by frame until the current motion finishes.
+let fn wait_until_motion_finished() {
+	let is_finished = 0
+	while true {
+		wait_frame()
+		is_finished = monster.is_motion_finished() || is_finished
+		if is_finished != 0 {
+			return
+		}
+	}
+}
+
+/// Drops a bomb monster from the bomb frame while airborne and fewer than twenty monsters exist.
+let fn drop_bomb() {
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	let rotation_y = 0
+	let height = 0
+	let monster_count = 0
+	monster_count = monster.get_monster_count() || monster_count
+	height = monster.get_height_above_ground() || height
+	if height > 5.0 && monster_count < 20 {
+		monster.set_motion("爆弾攻撃", -1, 6)
+		track_target_for_frames(4.0, calc.pass_through(35))
+		scope {
+			let out1, out2, out3 = monster.get_frame_position("dco2")
+			pos_x = out1 || pos_x
+			pos_y = out2 || pos_y
+			pos_z = out3 || pos_z
+		}
+		scope {
+			let _, out2, _ = monster.get_rotation()
+			rotation_y = out2 || rotation_y
+		}
+		monster.create_monster(1006, pos_x, pos_y, pos_z, rotation_y)
+		wait_until_motion_finished()
+	}
+}
+
+/// Flies around the target at a fixed distance and drops bombs periodically; returns -2 when aborted and 0 when finished.
+let fn circle_target_dropping_bombs(speed, unused_option, frames) {
+	let height = 0
+	let step = vm.step_fraction()
+	let frame = 0.0
+	let bomb_timer = 999.0
+	let monster_count = 0
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let rotation_x = 0
+	let rotation_y = 0
+	let rotation_z = 0
+	let move_x = 0
+	let move_y = 0
+	let move_z = 0
+	let orbit_angle = 0
+	let target_distance = 0
+	let target_height = 0
+	let bomb_x = 0
+	let bomb_y = 0
+	let bomb_z = 0
+	height = monster.get_height_above_ground() || height
+	if height < 20.0 {
+		return -2
+	}
+	monster.set_mask_flags(1, 1)
+	monster.set_mask_flags(2, 1)
+	monster.set_motion("飛びループ", -1, 0)
+	monster.stop_moving()
+	orbit_angle = 0.0
+	while frame < frames {
+		scope {
+			let out1, out2, out3 = monster.get_position_3()
+			position_x = out1 || position_x
+			position_y = out2 || position_y
+			position_z = out3 || position_z
+		}
+		target_distance = sense.get_horizontal_target_distance(target_distance)
+		if target_distance > 120.0 || frame < 10 {
+			move_x, move_y, move_z = movement.get_point_around_target(orbit_angle, 120.0, move_x, move_y, move_z)
+			scope {
+				let out1, out2, out3 = monster.subtract_vectors(move_x, move_y, move_z, position_x, position_y, position_z)
+				move_x = out1 || move_x
+				move_y = out2 || move_y
+				move_z = out3 || move_z
+			}
+			scope {
+				let out1, out2, out3 = monster.normalize_vector(move_x, move_y, move_z)
+				move_x = out1 || move_x
+				move_y = out2 || move_y
+				move_z = out3 || move_z
+			}
+			move_y = 0.0
+			scope {
+				let out1, out2, out3 = monster.scale_vector(move_x, move_y, move_z, speed)
+				move_x = out1 || move_x
+				move_y = out2 || move_y
+				move_z = out3 || move_z
+			}
+		}
+		scope {
+			let out1, out2, out3 = monster.add_vectors(position_x, position_y, position_z, move_x * step, move_y * step, move_z * step)
+			position_x = out1 || position_x
+			position_y = out2 || position_y
+			position_z = out3 || position_z
+		}
+		scope {
+			let out1, out2, out3 = monster.get_rotation_toward_6(position_x, position_y, position_z)
+			rotation_x = out1 || rotation_x
+			rotation_y = out2 || rotation_y
+			rotation_z = out3 || rotation_z
+		}
+		if can_move_to(position_x, position_y, position_z) == 0 {
+			return -2
+		}
+		if position_z < 0.0 {
+			return -2
+		}
+		if position_y <= 0.0 {
+			break
+		} else {
+			scope {
+				let _, out2, _ = monster.get_target_position()
+				target_height = out2 || target_height
+			}
+			if target_height > 3.0 {
+				return -2
+			}
+			target_distance = sense.get_horizontal_target_distance(target_distance)
+			if target_distance > 120.0 {
+				orbit_angle = vm.f32(orbit_angle + 3.0 * step)
+			}
+			monster.stop_moving()
+			monster.set_position(position_x, position_y, position_z)
+			monster.set_rotation(rotation_x, rotation_y, rotation_z)
+			monster_count = monster.get_monster_count() || monster_count
+			if monster_count < 20 {
+				if reached_time(frame, step, math.floor(frame / 60.0) * 60.0) {
+					monster.reset_motion()
+					monster.set_motion("爆弾攻撃", -1, 6)
+					bomb_timer = 0
+				}
+				if reached_time(bomb_timer, step, 35.0) {
+					rotation_y = monster.get_target_angle() || rotation_y
+					scope {
+						let out1, out2, out3 = monster.get_frame_position("dco2")
+						bomb_x = out1 || bomb_x
+						bomb_y = out2 || bomb_y
+						bomb_z = out3 || bomb_z
+					}
+					monster.create_monster(1006, bomb_x, bomb_y, bomb_z, rotation_y)
+				}
+				if reached_time(bomb_timer, step, 50.0) {
+					monster.set_motion("飛びループ", -1, 0)
+				}
+			}
+			wait_frame()
+			frame += step
+			bomb_timer += step
+		}
+	}
+	monster.stop_moving()
+	monster.set_mask_flags(1, 0)
+	monster.set_mask_flags(2, 0)
+	return 0
+}
+
+/// Shuts off the jets and descends to the ground with the drill landing motion.
+let fn land() {
+	let pos_x = 0
+	let pos_z = 0
+	set_jets_enabled(0)
+	monster.stop_sound(5)
+	scope {
+		let out1, _, out3 = monster.get_position_3()
+		pos_x = out1 || pos_x
+		pos_z = out3 || pos_z
+	}
+	monster.set_monster_attributes(32, 1)
+	monster.set_motion("ドリル攻撃（入り）", -1, 6)
+	scope {
+		let out1, _, out3 = monster.get_position_3()
+		pos_x = out1 || pos_x
+		pos_z = out3 || pos_z
+	}
+	monster.get_height_above_ground()
+	glide_to_position(pos_x, 0.0, pos_z, vm.f32(7.7), 0.0, vm.f32(2.3), 37)
+	monster.set_monster_attributes(32, 0)
+}
+
+/// Strikes, optionally drills, takes off, circles the target dropping bombs, then lands and chases the target.
+let fn perform_close_range_attack() {
+	let life = 0
+	let current_y = 0
+	let current_z = 0
+	let target_height = 0
+	let roll = 0
+	let result = 0
+	life = 0.0
+	scope {
+		let _, out2, out3 = monster.get_target_position()
+		target_height = out2 || target_height
+		current_z = out3 || current_z
+	}
+	if target_height > 2.0 {
+		run_through_nearest_passage()
+	}
+	perform_melee_attack()
+	scope {
+		let _, out2, out3 = monster.get_target_position()
+		current_y = out2 || current_y
+		current_z = out3 || current_z
+	}
+	if current_y < 1.0 {
+		roll = monster.get_random(100) || roll
+		if roll < 85 {
+			perform_drill_attack()
+		}
+	}
+	monster.set_monster_attributes(4, 1)
+	monster.set_monster_attributes(16, 1)
+	monster.play_sound(5)
+	result = take_off()
+	life = 0.0
+	life = monster.get_life() || life
+	if life < vm.f32(0.2) {
+		scope {
+			let _, out2, out3 = monster.get_position_3()
+			current_y = out2 || current_y
+			current_z = out3 || current_z
+		}
+		scope {
+			let _, out2, _ = monster.get_target_position()
+			target_height = out2 || target_height
+		}
+		if target_height < 3.0 && current_z >= 0.0 {
+			circle_and_drop_bombs(300)
+		}
+	}
+	monster.set_motion("飛びループ", -1, 0)
+	scope {
+		let _, out2, out3 = monster.get_position_3()
+		current_y = out2 || current_y
+		current_z = out3 || current_z
+	}
+	hover_toward_target(5.5, 4.0, current_y, 90)
+	drop_bomb()
+	roll = monster.get_random(100) || roll
+	if roll < 50 {
+		result = circle_target_dropping_bombs(5.5, 60, 300)
+	} else {
+		result = -2
+	}
+	land()
+	monster.stop_sound(5)
+	monster.set_monster_attributes(4, 0)
+	monster.set_monster_attributes(16, 0)
+	if result != -2 {
+		monster.set_motion("息切れ", -1, 0)
+		wait_frames(90)
+	}
+	monster.set_motion("走り", -1, 0)
+	result = chase_target(8.0, 4.0, 45.0, 90)
+	monster.set_motion("立ち", -1, 0)
+	if result > 30 {
+		monster.set_motion("息切れ", -1, 0)
+		wait_frames(90)
+	}
+}
+
+/// Picks an attack by the distance to the target.
+let fn choose_attack() {
+	let distance = 0
+	distance = monster.get_target_distance() || distance
+	if distance > 450.0 {
+		rush_target_long_range()
+	} elif distance > 250.0 {
+		approach_medium_range()
+	} else {
+		perform_close_range_attack()
+	}
+}
+
+/// Stops all movement and turning, faces the target and marks the action as being recovered.
+let fn prepare_knockdown_recovery() {
+	monster.set_mask_flags(1, 1)
+	monster.set_mask_flags(2, 1)
+	monster.reset_motion()
+	monster.stop_moving()
+	movement.stop_turning()
+	movement.face_target_instantly()
+	timer.wait_frames(1)
+	monster.set_action_status(1)
+}
+
+let script = {}
+
+/// Does nothing for this monster.
+fn script.setup() { }
+
+/// Registers the damage hits, loads the bomb explosion and jet effects, and sets the flight and starting state.
+fn script.init() {
+	let get_not_used_texb = 0
+	let explosion_loaded = 0
+	let jet_loaded = 0
+	let pos_x = 0
+	let pos_z = 0
+	monster.set_clip_distance(999999.9)
+	monster.register_damage_hit("中攻撃", 5.0, "攻撃", 0.587, 0.667, 1)
+	monster.register_damage_hit("通常攻撃", 5.0, "ドリル攻撃（入り）", 0.84, 1.0, 0)
+	monster.register_damage_hit("弱攻撃", 5.0, "ドリル攻撃（ループ）", 0.0, 0.5, 0)
+	monster.register_damage_hit("弱攻撃", 5.0, "ドリル攻撃（ループ）", 0.5, 1.0, 0)
+	get_not_used_texb = monster.get_free_texture_block() || get_not_used_texb
+	if get_not_used_texb != -1 {
+		explosion_loaded = monster.load_effect_script("海賊爆弾爆発", get_not_used_texb) || explosion_loaded
+		jet_loaded = monster.load_effect_script("ポルＪＥＴ", get_not_used_texb) || jet_loaded
+		if (pick_if explosion_loaded != 0 ? 1 : jet_loaded) != 0 {
+			monster.reserve_texture_block()
+		}
+	}
+	monster.set_camera_mode(0)
+	set_mode(2)
+	state.set_float_state(0.0)
+	set_secondary_mode(2)
+	configure_flight()
+	monster.set_monster_attributes(256, 0)
+	monster.set_monster_attributes(8, 0)
+	monster.set_variable(15, 0)
+	monster.set_variable(3, -99999)
+	monster.set_variable(4, -99999)
+	configure_clip_distance()
+	scope {
+		let out1, _, out3 = monster.get_position_3()
+		pos_x = out1 || pos_x
+		pos_z = out3 || pos_z
+	}
+	monster.set_position(pos_x, 0.0, pos_z)
+	state.set_max_flight_height(80.0)
+	monster.set_photo_opportunity(1024)
+}
+
+/// Sets up the state for the current mode, then attacks by distance while in the aggressive mode.
+fn script.loop() {
+	let rotation_y = 0
+	let mode = 0
+	monster.set_variable(15, 0)
+	scope {
+		let _, out2, _ = monster.get_rotation()
+		rotation_y = out2 || rotation_y
+	}
+	monster.set_rotation(0.0, rotation_y, 0.0)
+	mode = get_mode(mode)
+	if mode == 2 {
+		monster.set_mask_flags(1, 0)
+		monster.set_mask_flags(2, 0)
+		monster.set_action_status(0)
+		monster.set_monster_attributes(4, 0)
+		monster.set_monster_attributes(16, 0)
+		monster.set_monster_attributes(32, 0)
+		set_jets_enabled(0)
+	}
+	if mode == 1 {
+		monster.set_mask_flags(1, 0)
+		monster.set_mask_flags(2, 0)
+		monster.set_action_status(0)
+		monster.set_monster_attributes(4, 1)
+		monster.set_monster_attributes(16, 0)
+		monster.set_monster_attributes(32, 0)
+		set_jets_enabled(0)
+	}
+	while true {
+		wait_frame()
+		mode = get_mode(mode)
+		if mode == 2 {
+			choose_attack()
+		} else {
+			state.do_nothing()
+		}
+	}
+}
+
+/// Plays the directional damage motion while drilling, knocks the monster back and recovers to the ground.
+fn script.on_damage() {
+	let value = 0
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	let rotation_y = 0
+	let target_angle = 0
+	value = monster.get_variable(15) || value
+	if value == 1 {
+		state.stop_and_clear_action()
+		target_angle = monster.get_target_angle() || target_angle
+		if target_angle > vm.f32(3.1415927) {
+			target_angle = vm.f32(target_angle - vm.f32(6.2831855))
+		}
+		if target_angle <= vm.f32(-3.1415927) {
+			target_angle = vm.f32(target_angle + vm.f32(6.2831855))
+		}
+		monster.set_motion("ダメージ", -1, 6)
+		if target_angle < vm.f32(0.7853982) && target_angle >= vm.f32(-0.7853982) {
+			monster.set_motion("ダメージ", -1, 6)
+		}
+		if target_angle < vm.f32(2.3561945) && target_angle >= vm.f32(0.7853982) {
+			monster.set_motion("ダメージ右", -1, 6)
+		}
+		if target_angle >= vm.f32(-2.3561945) && target_angle < vm.f32(0.7853982) {
+			monster.set_motion("ダメージ左", -1, 6)
+		}
+		if target_angle >= vm.f32(2.3561945) && target_angle < vm.f32(-2.3561945) {
+			monster.set_motion("ダメージ後", -1, 6)
+		}
+		monster.start_knockback(4.0, 0.0, 3)
+		wait_until_motion_finished()
+		wait_frames(12)
+		monster.set_motion("立ち")
+		scope {
+			let out1, out2, out3 = monster.get_position_3()
+			pos_x = out1 || pos_x
+			pos_y = out2 || pos_y
+			pos_z = out3 || pos_z
+		}
+		scope {
+			let _, out2, _ = monster.get_rotation()
+			rotation_y = out2 || rotation_y
+		}
+		if pos_y > 2.0 {
+			perform_melee_attack()
+			monster.set_rotation(0.0, rotation_y, 0.0)
+		}
+		if pos_y < 0.0 {
+			monster.set_position(pos_x, 0.0, pos_z)
+			monster.set_rotation(0.0, rotation_y, 0.0)
+		}
+		state.do_nothing()
+	}
+}
+
+/// Recovers in place after a knockdown and releases the action.
+fn script.on_knockdown() {
+	prepare_knockdown_recovery()
+	state.unlock_and_clear_action()
+}
+
+/// Stops moving while guarding.
+fn script.on_guard() {
+	state.lock_and_stop_moving()
+	state.unlock()
+}
+
+/// Dodges the target's first kind of attack.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing when dodging.
+fn script.on_dodge_1() { }
+
+/// Dodges the target's second kind of attack.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing when dodging.
+fn script.on_dodge_2() { }
+
+/// Shuts off the jets, plays the death motion, requests the defeat event and waits.
+fn script.on_death() {
+	death.begin()
+	set_jets_enabled(0)
+	monster.stop_sound(5)
+	monster.set_monster_attributes(2, 1)
+	monster.set_monster_attributes(64, 1)
+	monster.set_monster_attributes(4, 0)
+	monster.set_motion("死に", 6)
+	motion.wait_until_finished()
+	monster.set_motion("死に（ループ）", 0)
+	monster.request_event_script(500)
+	while true {
+		wait_frame()
+	}
+	death.play_effects()
+}
+
+/// Reacts to being caught by a frame that lifts it.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing when caught.
+fn script.on_caught() { }
+
+/// Lands the monster after it has been thrown.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing when landing.
+fn script.on_land() { }
+
+/// Stuns the monster.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing when stunned.
+fn script.on_stun() { }
+
+return script

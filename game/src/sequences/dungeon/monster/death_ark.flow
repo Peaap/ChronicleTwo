@@ -1,0 +1,524 @@
+// dungeon/monster/death_ark
+/// Controls the Death Ark battleship boss, which sails between corners of the arena while its turrets fire and ends the fight when its hull is destroyed.
+
+let vm = import("@lib/vm")
+let calc = import("@lib/monster/calc")
+let movement = import("@lib/monster/movement")
+let timer = import("@lib/monster/timer")
+
+/// Limits how far away the monster stays active unless it is a boss.
+let fn set_clip_distance_for_boss() {
+	let boss = 0
+	boss = monster.is_boss() || boss
+	if boss == 0 {
+		monster.get_position_3()
+		monster.set_clip_distance(35.0)
+	} else {
+		monster.set_clip_distance(999999.0)
+	}
+}
+
+/// Stops the ship sound, requests the defeat event once and idles forever.
+let fn on_death() {
+	let character_type = 0
+	let defeat_requested = 0
+	monster.set_camera_mode(0)
+	monster.reset_camera_limits()
+	character_type = monster.get_character_number() || character_type
+	monster.set_variable(68, 1)
+	defeat_requested = monster.get_variable(66) || defeat_requested
+	if defeat_requested == 0 {
+		monster.stop_monster_sound(character_type, 2)
+		monster.set_lock_on_mode(0)
+		monster.request_event_script(503)
+		monster.set_variable(66, 1)
+	}
+	timer.wait_frames(30)
+	while true {
+		vm.wait(null, true)
+	}
+}
+
+/// Updates the shared hull life pool from the damage taken and starts the death sequence when the ship life reaches zero.
+let fn track_damage_and_check_death() {
+	let previous_life = 0
+	let life = 0
+	let damage_taken = 0
+	previous_life = monster.get_variable(4) || previous_life
+	life = monster.get_monster_life(-1) || life
+	monster.set_variable(4, life)
+	damage_taken = vm.i32(previous_life - life)
+	life = monster.get_monster_life(-1) || life
+	if life <= 0 {
+		print("dead-------------\n")
+		on_death()
+	}
+	life = monster.get_variable(64) || life
+	life = vm.i32(life - damage_taken)
+	monster.set_variable(64, life)
+	if life <= 6000 {
+		monster.get_variable(66)
+	}
+	monster.get_variable(65)
+	life = monster.get_variable(64) || life
+}
+
+/// Checks hull damage and waits for the next simulation field.
+let fn update_and_wait_frame() {
+	track_damage_and_check_death()
+	vm.wait(null, true)
+}
+
+/// Counts the turrets still alive on each side of the ship.
+let fn count_living_turrets_per_side(side_b_count, side_a_count) {
+	let life_fraction = 0
+	let side_b_alive = 0
+	let side_a_alive = 0
+	side_b_count = 0
+	side_a_count = 0
+	life_fraction = monster.get_monster_life_fraction(25) || life_fraction
+	if life_fraction > 0.0 {
+		side_a_alive = side_a_alive + 1
+	}
+	life_fraction = monster.get_monster_life_fraction(27) || life_fraction
+	if life_fraction > 0.0 {
+		side_a_alive = side_a_alive + 1
+	}
+	life_fraction = monster.get_monster_life_fraction(28) || life_fraction
+	if life_fraction > 0.0 {
+		side_a_alive = side_a_alive + 1
+	}
+	life_fraction = monster.get_monster_life_fraction(29) || life_fraction
+	if life_fraction > 0.0 {
+		side_a_alive = side_a_alive + 1
+	}
+	life_fraction = monster.get_monster_life_fraction(30) || life_fraction
+	if life_fraction > 0.0 {
+		side_a_alive = side_a_alive + 1
+	}
+	life_fraction = monster.get_monster_life_fraction(26) || life_fraction
+	if life_fraction > 0.0 {
+		side_b_alive = side_b_alive + 1
+	}
+	life_fraction = monster.get_monster_life_fraction(31) || life_fraction
+	if life_fraction > 0.0 {
+		side_b_alive = side_b_alive + 1
+	}
+	life_fraction = monster.get_monster_life_fraction(32) || life_fraction
+	if life_fraction > 0.0 {
+		side_b_alive = side_b_alive + 1
+	}
+	life_fraction = monster.get_monster_life_fraction(33) || life_fraction
+	if life_fraction > 0.0 {
+		side_b_alive = side_b_alive + 1
+	}
+	life_fraction = monster.get_monster_life_fraction(34) || life_fraction
+	if life_fraction > 0.0 {
+		side_b_alive = side_b_alive + 1
+	}
+	side_b_count = side_b_alive
+	side_a_count = side_a_alive
+	return side_b_count, side_a_count
+}
+
+/// Returns the angle perpendicular to the target, turning toward the side with fewer living turrets.
+let fn get_circling_angle() {
+	let angle = 0
+	let side_b_alive = 0
+	let side_a_alive = 0
+	side_b_alive, side_a_alive = count_living_turrets_per_side(side_b_alive, side_a_alive)
+	angle = monster.get_target_angle() || angle
+	if side_b_alive < side_a_alive {
+		angle = vm.f32(angle + vm.f32(1.5707964))
+	} else {
+		angle = vm.f32(angle - vm.f32(1.5707964))
+	}
+	return angle
+}
+
+/// Moves the ship to a point with a speed that decays toward the end, then turns it to a final angle.
+let fn sail_to_point_and_turn(destination_x, destination_y, destination_z, start_speed, max_frames, final_angle) {
+	let step = vm.step_fraction()
+	let current_x = 0
+	let current_y = 0
+	let current_z = 0
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let direction_x = 0
+	let direction_y = 0
+	let direction_z = 0
+	let step_x = 0
+	let step_y = 0
+	let step_z = 0
+	let distance_to_destination = 0
+	let deceleration = 0
+	let speed = 0
+	let current_rotation = 0
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		current_x = out1 || current_x
+		current_y = out2 || current_y
+		current_z = out3 || current_z
+	}
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	scope {
+		let out1, out2, out3 = monster.copy_vector(destination_x, destination_y, destination_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = monster.subtract_vectors(direction_x, direction_y, direction_z, position_x, position_y, position_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = monster.normalize_vector(direction_x, direction_y, direction_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	speed = start_speed
+	distance_to_destination = monster.get_distance_between(destination_x, destination_y, destination_z, position_x, position_y, position_z) || distance_to_destination
+	deceleration = calc.get_acceleration(distance_to_destination, speed, vm.f32(vm.fdiv(vm.f32(distance_to_destination * vm.f32(1.9)), speed)), deceleration)
+	for _ = 0, max_frames - step, step {
+		speed = vm.f32(speed + deceleration * step)
+		// Subdivide the authored movement while keeping its end-of-step deceleration.
+		let step_speed = vm.f32(speed + deceleration * (1.0 - step) * 0.5)
+		if step_speed < 0.0 {
+			break
+		}
+		scope {
+			let out1, out2, out3 = monster.get_position_3()
+			current_x = out1 || current_x
+			current_y = out2 || current_y
+			current_z = out3 || current_z
+		}
+		scope {
+			let out1, out2, out3 = monster.get_position_3()
+			position_x = out1 || position_x
+			position_y = out2 || position_y
+			position_z = out3 || position_z
+		}
+		distance_to_destination = monster.get_distance_between(destination_x, destination_y, destination_z, position_x, position_y, position_z) || distance_to_destination
+		if distance_to_destination < step_speed {
+			break
+		}
+		scope {
+			let out1, out2, out3 = monster.copy_vector(direction_x, direction_y, direction_z)
+			step_x = out1 || step_x
+			step_y = out2 || step_y
+			step_z = out3 || step_z
+		}
+		scope {
+			let out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, step_speed * step)
+			step_x = out1 || step_x
+			step_y = out2 || step_y
+			step_z = out3 || step_z
+		}
+		scope {
+			let out1, out2, out3 = monster.add_vectors(current_x, current_y, current_z, step_x, step_y, step_z)
+			current_x = out1 || current_x
+			current_y = out2 || current_y
+			current_z = out3 || current_z
+		}
+		monster.set_position(current_x, current_y, current_z)
+		monster.turn_toward_angle(final_angle, 0.004363323)
+		update_and_wait_frame()
+		movement.stop_turning()
+	}
+	while true {
+		scope {
+			let _, out2, _ = monster.get_rotation()
+			current_rotation = out2 || current_rotation
+		}
+		monster.turn_toward_angle(final_angle, 0.004363323)
+		if calc.compare_angles(current_rotation, final_angle, vm.f32(0.004363323)) == 0 {
+			break
+		} else {
+			update_and_wait_frame()
+		}
+	}
+	movement.stop_turning()
+}
+
+/// Sails the ship out to a point far from the arena centre in the direction of the target and turns it broadside.
+let fn sail_to_far_point() {
+	let destination_x = 0
+	let destination_y = 0
+	let destination_z = 0
+	let final_angle = 0
+	final_angle = get_circling_angle()
+	scope {
+		let out1, out2, out3 = monster.get_target_position()
+		destination_x = out1 || destination_x
+		destination_y = out2 || destination_y
+		destination_z = out3 || destination_z
+	}
+	scope {
+		let out1, out2, out3 = monster.normalize_vector(destination_x, destination_y, destination_z)
+		destination_x = out1 || destination_x
+		destination_y = out2 || destination_y
+		destination_z = out3 || destination_z
+	}
+	scope {
+		let out1, out2, out3 = monster.scale_vector(destination_x, destination_y, destination_z, 1000.0)
+		destination_x = out1 || destination_x
+		destination_y = out2 || destination_y
+		destination_z = out3 || destination_z
+	}
+	destination_y = 300.0
+	sail_to_point_and_turn(destination_x, destination_y, destination_z, 9.0, 180, final_angle)
+}
+
+/// Waits until the ship faces a target angle or the frame limit passes, and returns the frames waited.
+let fn wait_until_facing(target_angle, turn_speed, max_frames) {
+	let current_angle = 0
+	let elapsed_frames = 0
+	let frame_limit = 0
+	let angle_tolerance = 0
+	target_angle = calc.degrees_to_radians(target_angle)
+	if target_angle > vm.f32(3.1415927) {
+		target_angle = vm.f32(target_angle - vm.f32(6.2831855))
+	}
+	if target_angle <= vm.f32(-3.1415927) {
+		target_angle = vm.f32(target_angle + vm.f32(6.2831855))
+	}
+	turn_speed = calc.degrees_to_radians(turn_speed)
+	frame_limit = math.ceil(max_frames)
+	if turn_speed < 3.0 {
+		angle_tolerance = calc.degrees_to_radians(3.0)
+	} else {
+		angle_tolerance = turn_speed
+	}
+	elapsed_frames = 0.0
+	while elapsed_frames < frame_limit {
+		scope {
+			let _, out2, _ = monster.get_rotation()
+			current_angle = out2 || current_angle
+		}
+		if current_angle > vm.f32(target_angle - angle_tolerance) && current_angle < vm.f32(target_angle + angle_tolerance) {
+			movement.stop_turning()
+			break
+		} elif calc.compare_angles(target_angle, current_angle, turn_speed) == 0 {
+			movement.stop_turning()
+			break
+		} elif elapsed_frames >= max_frames {
+			movement.stop_turning()
+			break
+		} else {
+			update_and_wait_frame()
+			elapsed_frames = vm.f32(elapsed_frames + vm.step_fraction())
+		}
+	}
+	movement.stop_turning()
+	return elapsed_frames
+}
+
+/// Turns the ship toward an angle at a given speed and waits until it faces it.
+let fn turn_to_angle_and_wait(target_angle, turn_speed) {
+	target_angle = calc.degrees_to_radians(target_angle)
+	if target_angle > vm.f32(3.1415927) {
+		target_angle = vm.f32(target_angle - vm.f32(6.2831855))
+	}
+	if target_angle <= vm.f32(-3.1415927) {
+		target_angle = vm.f32(target_angle + vm.f32(6.2831855))
+	}
+	turn_speed = calc.degrees_to_radians(turn_speed)
+	if turn_speed > vm.f32(3.1415927) {
+		turn_speed = vm.f32(turn_speed - vm.f32(6.2831855))
+	}
+	if turn_speed <= vm.f32(-3.1415927) {
+		turn_speed = vm.f32(turn_speed + vm.f32(6.2831855))
+	}
+	monster.turn_toward_angle(target_angle, turn_speed)
+	let _ = wait_until_facing(
+		calc.radians_to_degrees(target_angle),
+		calc.radians_to_degrees(turn_speed),
+		vm.f32(vm.fdiv(360.0, calc.radians_to_degrees(turn_speed)))
+	)
+	movement.stop_turning()
+}
+
+/// Turns the ship broadside to the target, choosing the side by which has more living turrets.
+let fn turn_broadside(turn_speed) {
+	let angle = 0
+	let side_b_alive = 0
+	let side_a_alive = 0
+	side_b_alive, side_a_alive = count_living_turrets_per_side(side_b_alive, side_a_alive)
+	angle = monster.get_target_angle() || angle
+	if side_b_alive > side_a_alive {
+		angle = vm.f32(angle + vm.f32(1.5707964))
+	} else {
+		angle = vm.f32(angle - vm.f32(1.5707964))
+	}
+	turn_to_angle_and_wait(calc.radians_to_degrees(angle), calc.radians_to_degrees(turn_speed))
+}
+
+/// Waits for a number of frames.
+let fn wait_frames(frame_count) {
+	let step = vm.step_fraction()
+	for _ = 0, math.ceil(frame_count) - step, step {
+		update_and_wait_frame()
+	}
+}
+
+/// Sails out, turns broadside and then moves along two random corner routes of the arena.
+let fn sail_between_corners() {
+	let destination_x = 0
+	let destination_y = 0
+	let destination_z = 0
+	let look_x = 0
+	let look_y = 0
+	let look_z = 0
+	let facing_angle = 0
+	let route = 0
+	wait_frames(1)
+	sail_to_far_point()
+	monster.set_variable(8, 1)
+	turn_broadside(vm.f32(0.004363323))
+	wait_frames(240)
+	monster.set_variable(8, 0)
+	for i = 0, 1 {
+		route = monster.get_random(4) || route
+		if route == 0 {
+			destination_x = vm.f32(vm.sin(0.0) * 600.0)
+			destination_z = vm.f32(vm.cos(0.0) * 600.0)
+			destination_y = 150.0
+			look_x = vm.f32(vm.sin(vm.f32(1.5707964)) * 600.0)
+			look_z = vm.f32(vm.cos(vm.f32(1.5707964)) * 600.0)
+			look_y = 0.0
+			facing_angle = monster.get_angle_to_position(look_x, look_y, look_z) || facing_angle
+			sail_to_point_and_turn(destination_x, destination_y, destination_z, 9.0, 180, facing_angle)
+		}
+		if route == 1 {
+			destination_x = vm.f32(vm.sin(vm.f32(1.5707964)) * 600.0)
+			destination_z = vm.f32(vm.cos(vm.f32(1.5707964)) * 600.0)
+			destination_y = 250.0
+			look_x = vm.f32(vm.sin(vm.f32(3.1415927)) * 600.0)
+			look_z = vm.f32(vm.cos(vm.f32(3.1415927)) * 600.0)
+			look_y = 0.0
+			facing_angle = monster.get_angle_to_position(look_x, look_y, look_z) || facing_angle
+			sail_to_point_and_turn(destination_x, destination_y, destination_z, 9.0, 180, facing_angle)
+		}
+		if route == 2 {
+			destination_x = vm.f32(vm.sin(vm.f32(3.1415927)) * 600.0)
+			destination_z = vm.f32(vm.cos(vm.f32(3.1415927)) * 600.0)
+			destination_y = 300.0
+			look_x = vm.f32(vm.sin(vm.f32(4.712389)) * 600.0)
+			look_z = vm.f32(vm.cos(vm.f32(4.712389)) * 600.0)
+			look_y = 100.0
+			facing_angle = monster.get_angle_to_position(look_x, look_y, look_z) || facing_angle
+			sail_to_point_and_turn(destination_x, destination_y, destination_z, 9.0, 180, facing_angle)
+		}
+		if route == 3 {
+			destination_x = vm.f32(vm.sin(vm.f32(4.712389)) * 600.0)
+			destination_z = vm.f32(vm.cos(vm.f32(4.712389)) * 600.0)
+			destination_y = 250.0
+			look_x = vm.f32(vm.sin(0.0) * 600.0)
+			look_z = vm.f32(vm.cos(0.0) * 600.0)
+			look_y = 200.0
+			facing_angle = monster.get_angle_to_position(look_x, look_y, look_z) || facing_angle
+			sail_to_point_and_turn(destination_x, destination_y, destination_z, 9.0, 180, facing_angle)
+		}
+	}
+}
+
+let script = {}
+
+/// Does nothing.
+fn script.setup() { }
+
+/// Attaches the ship to the battleship map piece, loads its effects and sets the shared life pool.
+fn script.init() {
+	let free_texture_block = 0
+	let first_script_loaded = 0
+	let second_script_loaded = 0
+	let third_script_loaded = 0
+	let life = 0
+	let character_type = 0
+	monster.set_monster_attributes(4, 1)
+	monster.set_monster_attributes(8, 1)
+	monster.link_map_part("p01_battleship")
+	monster.set_position(0.0, 200.0, 0.0)
+	monster.set_rotation(0.0, 0.0, 0.0)
+	free_texture_block = monster.get_free_texture_block() || free_texture_block
+	if free_texture_block != -1 {
+		first_script_loaded = monster.load_effect_script("Ｍ汎用煙", free_texture_block) || first_script_loaded
+		second_script_loaded = monster.load_effect_script("軍艦ダメージ", free_texture_block) || second_script_loaded
+		if (pick_if first_script_loaded != 0 ? 1 : second_script_loaded) != 0 {
+			monster.reserve_texture_block()
+		}
+	}
+	free_texture_block = monster.get_free_texture_block() || free_texture_block
+	if free_texture_block != -1 {
+		first_script_loaded = monster.load_effect_script("機関銃（小）", free_texture_block) || first_script_loaded
+		if first_script_loaded != 0 {
+			monster.reserve_texture_block()
+		}
+	}
+	free_texture_block = monster.get_free_texture_block() || free_texture_block
+	if free_texture_block != -1 {
+		first_script_loaded = monster.load_effect_script("Ｍ爆発大", free_texture_block) || first_script_loaded
+		second_script_loaded = monster.load_effect_script("砲弾", free_texture_block) || second_script_loaded
+		third_script_loaded = monster.load_effect_script("マズルフラッシュ", free_texture_block) || third_script_loaded
+		if (pick_if (pick_if first_script_loaded != 0 ? 1 : second_script_loaded) != 0 ? 1 : third_script_loaded) != 0 {
+			monster.reserve_texture_block()
+		}
+	}
+	monster.set_variable(8, 0)
+	monster.set_lock_on_mode(2)
+	monster.set_variable(64, 0)
+	monster.set_variable(65, 0)
+	life = monster.get_monster_life(-1) || life
+	monster.set_variable(4, life)
+	monster.set_variable(64, life)
+	monster.set_variable(65, life)
+	monster.set_variable(66, 0)
+	character_type = monster.get_character_number() || character_type
+	monster.set_variable(67, character_type)
+	monster.set_variable(68, 0)
+	monster.play_monster_sound(character_type, 2)
+	set_clip_distance_for_boss()
+	monster.set_visible_monster_limit(15)
+	monster.set_monster_attributes(512, 1)
+	monster.set_clip_distance(999999.0)
+	monster.set_camera_mode(4)
+}
+
+/// Repeatedly updates the ship and sails to new positions.
+fn script.loop() {
+	monster.set_mask_flags(1, 0)
+	monster.set_mask_flags(2, 0)
+	monster.set_action_status(0)
+	while true {
+		wait_frames(1)
+		sail_between_corners()
+	}
+}
+
+/// Reacts to a hit that staggers it.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing, which suppresses the default damage reaction.
+fn script.on_damage() { }
+
+/// Reacts to a hit that knocks it over.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing, which suppresses the default knockdown reaction.
+fn script.on_knockdown() { }
+
+/// Guards against a hit.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing, which suppresses the default guard reaction.
+fn script.on_guard() { }
+
+script.on_death = on_death
+
+return script

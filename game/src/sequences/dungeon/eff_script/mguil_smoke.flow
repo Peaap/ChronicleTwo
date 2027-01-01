@@ -1,0 +1,211 @@
+// dungeon/eff_script/mguil_smoke
+/// Smoke that Mguil exhales from three body points while it breathes fire.
+
+let vm = import("@lib/vm")
+
+/// Launches a large smoke puff sprite from a random point around a position.
+let fn spawn_large_smoke_puff(sprite_index, origin_x, origin_y, origin_z, heading_angle, range) {
+	let puff_x = 0
+	let puff_y = 0
+	let puff_z = 0
+	let velocity_x = 0
+	let velocity_y = 0
+	let velocity_z = 0
+	let value = 0
+	let value_2 = 0
+	let value_3 = 0
+	let value_4 = 0
+	value = effect.get_random_number(range) || value
+	value_2 = effect.get_random_number(360.0) || value_2
+	value_3 = effect.get_random_number(0.01) || value_3
+	value_4 = effect.get_random_number(1.0) || value_4
+	value_4 = vm.f32(value_4 + 1.0)
+	value_2 = vm.f32(vm.f32(value_2 / 180.0) * vm.f32(3.1415927))
+	puff_x = vm.f32(origin_x + vm.f32(vm.sin(value_2) * value))
+	puff_y = origin_y
+	puff_z = vm.f32(origin_z + vm.f32(vm.cos(value_2) * value))
+	velocity_x = vm.f32(vm.f32(0.8) * vm.sin(heading_angle))
+	velocity_y = value_4
+	velocity_z = vm.f32(vm.f32(0.8) * vm.cos(heading_angle))
+	effect.set_sprite_visible(sprite_index, 1)
+	effect.set_sprite_position(sprite_index, puff_x, puff_y, puff_z)
+	effect.set_sprite_color(sprite_index, 128.0, 128.0, 128.0, 0.0)
+	effect.set_sprite_velocity(sprite_index, velocity_x, velocity_y, velocity_z)
+	effect.set_sprite_color_velocity(sprite_index, 0.0, 0.0, 0.0, 0.2)
+	effect.set_sprite_angular_velocity(sprite_index, value_3)
+}
+
+/// Launches a small smoke puff sprite from a random point around a position.
+let fn spawn_small_smoke_puff(sprite_index, origin_x, origin_y, origin_z, heading_angle, range) {
+	let puff_x = 0
+	let puff_y = 0
+	let puff_z = 0
+	let velocity_x = 0
+	let velocity_y = 0
+	let velocity_z = 0
+	let sin_heading = 0
+	let value = 0
+	let value_2 = 0
+	let value_3 = 0
+	let value_4 = 0
+	value = effect.get_random_number(range) || value
+	value_2 = effect.get_random_number(360.0) || value_2
+	value_3 = effect.get_random_number(0.01) || value_3
+	value_4 = effect.get_random_number(1.0) || value_4
+	value_4 = vm.f32(value_4 + 0.5)
+	value_2 = vm.f32(vm.f32(value_2 / 180.0) * vm.f32(3.1415927))
+	sin_heading = vm.sin(heading_angle)
+	puff_x = vm.f32(origin_x + vm.f32(vm.sin(value_2) * value))
+	puff_y = origin_y
+	puff_z = vm.f32(origin_z + vm.f32(vm.cos(value_2) * value))
+	velocity_x = vm.f32(vm.f32(0.4) * sin_heading)
+	velocity_y = value_4
+	velocity_z = vm.f32(vm.f32(0.4) * sin_heading)
+	effect.set_sprite_visible(sprite_index, 1)
+	effect.set_sprite_position(sprite_index, puff_x, puff_y, puff_z)
+	effect.set_sprite_color(sprite_index, 128.0, 128.0, 128.0, 0.0)
+	effect.set_sprite_velocity(sprite_index, velocity_x, velocity_y, velocity_z)
+	effect.set_sprite_color_velocity(sprite_index, 0.0, 0.0, 0.0, 0.1)
+	effect.set_sprite_angular_velocity(sprite_index, value_3)
+}
+
+let script = {}
+
+/// Runs when the script is loaded and has nothing to set up.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Initialisation program that the engine never runs for this effect.
+fn script.init() { }
+
+/// Emits drifting smoke puffs from the owner's emitter frames and fades them out until the effect is stopped.
+fn script.on_start() {
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	let color_w = 0
+	let spawn_range = 0
+	let heading_angle = 0
+	let user_id = 0
+	let large_cursor = 0
+	let small_cursor = 0
+	let allocation_result = 0
+	let emit_count = 0
+	let value = 0
+	user_id = effect.get_owner_character() || user_id
+	allocation_result = effect.allocate_sprites_2(540) || allocation_result
+	if allocation_result == 0 {
+		return
+	}
+	effect.set_sprite_texture("effect00")
+	effect.reset_sprites(0, 450)
+	effect.set_sprite_blend_mode(0, 2, 450)
+	effect.set_sprite_texture_rect(0, 0.1, 161.0, 95.0, 95.0, 450)
+	effect.set_sprite_size(0, 32.0, 32.0, 450)
+	effect.set_sprite_visible(0, 0, 450)
+	effect.set_sprite_position(0, 0.0, 0.0, 0.0, 450)
+	effect.reset_sprites(450, 90)
+	effect.set_sprite_blend_mode(450, 2, 90)
+	effect.set_sprite_texture_rect(450, 161.0, 161.0, 95.0, 95.0, 90)
+	effect.set_sprite_size(450, 100.0, 100.0, 90)
+	effect.set_sprite_visible(450, 0, 90)
+	effect.set_sprite_position(450, 0.0, 0.0, 0.0, 90)
+	emit_count = 0
+	large_cursor = 0
+	small_cursor = 450
+	let step = vm.step_fraction()
+	let frame = 0
+	while true {
+		for sprite_index = 0, 539 {
+			scope {
+				let _, _, _, out4 = effect.get_sprite_color(sprite_index)
+				color_w = out4 || color_w
+			}
+			if sprite_index < 450 {
+				if color_w > 24.0 {
+					effect.set_sprite_color(sprite_index, 128.0, 128.0, 128.0, 48.0)
+					effect.set_sprite_color_velocity(sprite_index, 0.0, 0.0, 0.0, -0.3)
+				}
+				if color_w <= 0.0 {
+					effect.set_sprite_visible(sprite_index, 0)
+				}
+			} else {
+				if color_w > 24.0 {
+					effect.set_sprite_color(sprite_index, 128.0, 128.0, 128.0, 32.0)
+					effect.set_sprite_color_velocity(sprite_index, 0.0, 0.0, 0.0, -0.2)
+				}
+				if color_w <= 0.0 {
+					effect.set_sprite_visible(sprite_index, 0)
+				}
+			}
+		}
+		value = effect.get_script_value(2) || value
+		if frame % 1 == 0 && value == 0 {
+			for emitter_index = 0, 2 {
+				if emitter_index == 0 {
+					scope {
+						let out1, out2, out3 = effect.get_scene_character_frame_position(user_id, "eff0_03")
+						pos_x = out1 || pos_x
+						pos_y = out2 || pos_y
+						pos_z = out3 || pos_z
+					}
+					spawn_range = 200.0
+					heading_angle = 0.0
+				}
+				if emitter_index == 1 {
+					scope {
+						let out1, out2, out3 = effect.get_scene_character_frame_position(user_id, "eff0_01")
+						pos_x = out1 || pos_x
+						pos_y = out2 || pos_y
+						pos_z = out3 || pos_z
+					}
+					spawn_range = 100.0
+					heading_angle = vm.f32(1.5707964)
+				}
+				if emitter_index == 2 {
+					scope {
+						let out1, out2, out3 = effect.get_scene_character_frame_position(user_id, "eff0_02")
+						pos_x = out1 || pos_x
+						pos_y = out2 || pos_y
+						pos_z = out3 || pos_z
+					}
+					spawn_range = 100.0
+					heading_angle = vm.f32(-1.5707964)
+				}
+				for burst_index = 0, 1 {
+					spawn_large_smoke_puff(large_cursor, pos_x, pos_y, pos_z, spawn_range, heading_angle)
+					if large_cursor < 450 {
+						large_cursor = large_cursor + 1
+					} else {
+						large_cursor = 0
+					}
+				}
+				if vm.imod(emit_count, 4) == 0 {
+					spawn_small_smoke_puff(small_cursor, pos_x, pos_y, pos_z, spawn_range, heading_angle)
+				}
+				if vm.imod(emit_count, 4) == 0 {
+					if small_cursor < 540 {
+						small_cursor = small_cursor + 1
+					} else {
+						small_cursor = 450
+						emit_count = 0
+					}
+				}
+			}
+		}
+		if frame % 1 == 0 {
+			emit_count = vm.i32(emit_count + 1)
+		}
+		frame += step
+		vm.wait(null, true)
+	}
+	effect.set_sprite_visible(0, 0, 540)
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Runs when the effect ends; the effect has nothing to clean up.
+fn script.on_finish() { }
+
+return script

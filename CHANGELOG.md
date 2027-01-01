@@ -2,6 +2,14 @@
 
 ## Unreleased · windows-native
 
+### v0.2.5-preview.6 candidate
+
+- **Playtest profiles** keep GeoraMod packages and texture packs separate from the development build. Copy previous packs and mods.json into the playtest profile before continuing a modded campaign.
+
+- **GeoraMod world packages** can add NPCs, quests, models, dungeon layouts, UI panels, effects and lighting. The local catalog lists versions and dependencies.
+- **Model textures** such as Rosé's no longer trigger missing-original warnings when a model in the same package references them. Damaged images and invalid replacement sizes still appear in review.
+- **Audio** adds independent mixing, environmental acoustics and GeoraMod sound packs with WAV previews.
+
 - **[GeoraMod Loader](docs/port/georamod-loader.md)** brings load order, search, plugin settings and texture reports into Home. Menus use the system cursor.
 - **[Gameplay packages](docs/port/official-mods.md)** let you adjust town sprint, fishing, Spheda, photography and other assists through the same manifest format available to mod authors.
 - **[Expeditions and Party](docs/port/official-mods.md#expeditions-and-party)** combines Rosé and companion rules in one provider. Disabling a registered provider pauses trips and preserves pending rewards.

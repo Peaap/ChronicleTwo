@@ -20,7 +20,7 @@ def main():
     gallery = Path(tempfile.mkdtemp(prefix="official-menus-", dir=build))
     print(gallery, flush=True)
     down, ok = ["down"], ["cross"]
-    menu = down * 6 + ok
+    menu = down * 5 + ok
     with tempfile.TemporaryDirectory(dir=build) as folder:
         data = Path(folder) / "data.zip"
         os.link(args.data.resolve(), data)
@@ -48,7 +48,17 @@ def main():
         play("04-town", menu + ["triangle", "right", "down", "down", "cross"], {"town_run_percent": 50})
         play("05-stick", menu + ["128 255 128 128", "square"], disabled="fishing")
         play("06-browser", menu + ["l1"])
-        play("07-settings", menu + ["l1", "l1", "r2", "down", "triangle"])
+        # Open the Fishing Assistant from the second card, then save via its actual panel.
+        play("07-settings", menu + ["l1", "right", "cross", "triangle", "down", "right"] + down*6 + ok,
+             {"easy_fishing": True})
+        play("07-spheda", menu + ["l1", "right", "right", "cross", "triangle", "right"] + down*3 + ok,
+             {"guaranteed_spheda": True})
+        browse = menu + ["l1", "right", "cross", "circle", "square", "cross", "circle", "square", "cross"]
+        activity = run(build, data, browse, "history", phase="r15", size=args.size)
+        history = json.loads((activity / "browser.json").read_text())
+        check(history["builtin/fishing"]["opens"] == 3 and len(history) == 1, "Browser ranking or return failed")
+        check(json.loads((activity / "balance.json").read_text()) == {"preset":"Enhanced","future":19},
+              "Browsing modified balance")
         play("08-filter", menu + ["square", "r3", "r3"], disabled="town-sprint")
         with zipfile.ZipFile(mods / "Travel.zip", "w", zipfile.ZIP_STORED) as archive:
             archive.writestr("chronicle.gameplay.json", json.dumps(
@@ -60,12 +70,15 @@ def main():
         play("11-safe", menu + ["square", "triangle", "right", "down", "down", "cross"], safe=True)
         # Ship our source packages unaltered via both public distribution formats.
         packages = Path(__file__).resolve().parents[2] / "game/official-mods"
+        counts = {}
         for package in sorted(packages.iterdir()):
             if not package.is_dir():
                 continue
-            docs = (package / "chronicle.gameplay.json").read_bytes()
+            files = [path for path in package.rglob("*") if path.is_file()]
+            counts[package.name] = len(files)
             with zipfile.ZipFile(mods / (package.name+".zip"), "w", zipfile.ZIP_STORED) as archive:
-                archive.writestr("chronicle.gameplay.json", docs)
+                for path in files:
+                    archive.write(path, path.relative_to(package).as_posix())
             shutil.copytree(package, mods / ("loose-"+package.name))
         sets = json.loads((packages.parent / "src/platform/balance-presets.json").read_bytes())["playsets"]
         for fmt, suffix, prefix in [("loose", "", "loose-"), ("zip", ".zip", "")]:
@@ -78,7 +91,8 @@ def main():
                 profile = run(build, data, menu + ["start"] + [""]*30 + ["circle"], case,
                               phase="r15", size=args.size)
                 log = (profile / "run.log").read_text(errors="replace")
-                check(f"reviewed files={len(order)} png=0 errors=0 conflicts=0" in log, case + " public mount failed")
+                file_count = sum(counts[name] for name in sets["shared"] + names)
+                check(f"reviewed files={file_count} png=0 errors=0 conflicts=0" in log, case + " public mount failed")
                 shutil.copyfile(profile / "screen.png", gallery / (case+".png"))
     print("GeoraMod packages passed", gallery)
 

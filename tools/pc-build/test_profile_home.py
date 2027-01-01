@@ -15,7 +15,7 @@ def check(condition, message):
 
 
 def run(build, data, actions, name, *, safe_mode=False, phase="r4", tour_frames=0, idle_frames=0,
-        size="640x360", invalid=False, update_session=None, plugin_fixture=None):
+        size="640x360", invalid=False, update_session=None, plugin_fixture=None, catalog=None):
     root = Path(tempfile.mkdtemp(prefix=f"{phase}-{name}-", dir=build))
     print(root, flush=True)
     saves = root / "saves"
@@ -45,6 +45,12 @@ def run(build, data, actions, name, *, safe_mode=False, phase="r4", tour_frames=
         (root / key).mkdir()
         env[key] = str(root / key)
     env.update(DC2_NATIVE_HOME="1", DC2_NATIVE_60="1", SDL_AUDIO_DRIVER="dummy")
+    if phase == "catalog":
+        env["DC2_TRACE_BALANCE"] = "1"
+    if catalog is None:
+        env["DC2_CATALOG_OFFLINE"] = "1"
+    elif catalog:
+        env["DC2_MOD_CATALOG"] = catalog
     if update_session:
         env["DC2_UPDATE_SESSION"] = update_session
     if safe_mode:
@@ -156,22 +162,21 @@ def main():
     check(doc["video"]["vsync"] and not doc["video"]["interpolation"], "Unexpected graphics settings")
     print("PASS Home graphics and audio", flush=True)
     # Four ticks per delta. Click Settings, the Audio tab and the left side of the volume control.
-    mouse = run(build, data, ["mouse:45,-6", "mouse1", "mouse:-81,-9", "mouse1",
+    mouse = run(build, data, ["mouse:45,-2", "mouse1", "mouse:-81,-13", "mouse1",
                               "mouse:47,-4", "mouse1"], "mouse")
     check(json.loads((mouse / "config.json").read_text())["audio"] == doc["audio"], "Audio settings differ")
     print("PASS mouse and controller saved identical audio settings", flush=True)
-    actions = (settings + ["circle", "down", "cross", "right", "down", "cross", "circle"]
-               + ["down", "cross", "right", "down", "cross"])
+    actions = settings + ["circle", "down", "cross", "right", "down", "cross"]
     root = run(build, data, actions, "profile")
     rules = json.loads((root / "balance.json").read_text())
-    check(rules == {"preset": "Original", "fast_fishing": True, "future": 19}, "Wrong gameplay preset")
+    check(rules == {"preset": "Enhanced", "future": 19}, "Profile changed balance")
     prefs = json.loads((root / "launcher.json").read_text())
     check(prefs == {"language": 2, "future": 42}, "Wrong language")
     archive, = (root / "backups").glob("*.zip")
     with zipfile.ZipFile(archive) as backup:
         check(backup.read("test.bin") == b"archive exactly as written", "Changed backup bytes")
-    print("PASS gameplay, language and backup")
-    presence = ["down"] * 5 + ["cross"] + ["down"] * 3 + ["cross"]
+    print("PASS preserved balance, language and backup")
+    presence = ["down"] * 4 + ["cross"] + ["down"] * 3 + ["cross"]
     for enabled in (True, False):
         # Re-enter Profile to read the persisted selection before switching it off.
         path = run(build, data, presence, "discord-" + str(enabled))
@@ -179,13 +184,17 @@ def main():
         check(saved == {"language": 1, "future": 42, "discord_enabled": enabled}, "Discord profile merge")
         presence += ["circle", "cross"] + ["down"] * 3 + ["cross"]
     print("PASS Discord preference on, reopen, off and preserve unknown fields")
-    custom = run(build, data, ["down"] * 4 + ["cross", "left"] + ["down"] * 3 +
-                 ["cross", "right", "down", "right", "down", "left", "down", "cross"], "custom")
-    rules = json.loads((custom / "balance.json").read_text())
-    check(rules["preset"] == "Custom" and rules["custom"] == {
-        "fp_percent": 120, "lure_multiplier": 3, "abs_growth_percent": 20, "abs_overflow": False
-    }, "Custom field edits failed")
-    print("PASS all four Custom controls")
+    menu = ["down"] * 5 + ["cross", "up"]
+    # Keep the deterministic input schedule independent of external package scan time.
+    with tempfile.TemporaryDirectory(dir=build) as local:
+        isolated = Path(local) / "data.zip"
+        os.link(data, isolated)
+        isolated.with_suffix(".json").write_bytes(data.with_suffix(".json").read_bytes())
+        for direction, preset in [("left", "Custom"), ("right", "Original")]:
+            changed = run(build, isolated, menu + [direction], preset)
+            rules = json.loads((changed / "balance.json").read_text())
+            check(rules["preset"] == preset and rules["future"] == 19, "GeoraMod preset change failed")
+    print("PASS GeoraMod balance presets")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,611 @@
+// dungeon/monster/statue
+/// Drives the Statue family: a sword-wielding guardian that fights by distance and rushes the target.
+
+let vm = import("@lib/vm")
+let behavior = import("@lib/monster/behavior")
+let calc = import("@lib/monster/calc")
+let death = import("@lib/monster/death")
+let motion = import("@lib/monster/motion")
+let movement = import("@lib/monster/movement")
+let reaction = import("@lib/monster/reaction")
+let sense = import("@lib/monster/sense")
+let state = import("@lib/monster/state")
+let timer = import("@lib/monster/timer")
+
+/// Sets the guard threshold, secondary parameters and clip distance shared by this monster's variants.
+let fn set_default_parameters() {
+	let boss = 0
+	state.set_unknown_float_8(500.0)
+	state.set_unknown_float_9(80.0)
+	reaction.set_guard_damage_threshold(0)
+	monster.set_secondary_variable(5, 0)
+	monster.set_secondary_variable(11, 150)
+	monster.set_secondary_variable(12, 0)
+	boss = monster.is_boss() || boss
+	if boss == 0 {
+		monster.get_position_3()
+		monster.set_clip_distance(35.0)
+	} else {
+		monster.set_clip_distance(999999.0)
+	}
+}
+
+/// Hovers near the target at a random offset or waits for it to face the monster while another monster holds the attack priority.
+let fn wait_for_turn() {
+	let roll = 0
+	let offset_angle = 0
+	let offset_distance = 0
+	roll = monster.get_random(100) || roll
+	if roll < 50 {
+		roll = monster.get_random(100) || roll
+		offset_angle = monster.get_random_whole_number(30.0) || offset_angle
+		offset_distance = monster.get_random_whole_number(30.0) || offset_distance
+		offset_distance = vm.f32(offset_distance + 95.0)
+		if roll < 50 {
+			offset_angle = vm.f32(-offset_angle - 30.0)
+		} else {
+			offset_angle = vm.f32(offset_angle + 30.0)
+		}
+		monster.set_motion("歩き", -1, 0)
+		let _ = movement.walk_to_point_near_target(vm.f32(1.3), vm.f32(2.8), offset_angle, offset_distance, 40.0, 30)
+		movement.turn_toward_target_and_wait_guarded(vm.f32(2.8))
+		monster.set_motion("立ち", -1, 0)
+	} else {
+		monster.set_motion("立ち", -1, 0)
+		sense.wait_until_target_in_front(40.0, 45.0, 30)
+	}
+}
+
+/// Picks a mid-range maneuver: waiting, turning, rushing forward or circling the target.
+let fn maneuver_at_mid_range() {
+	let roll = 0
+	let target_distance = 0
+	let life = 0
+	let side_angle = 0
+	life = 0.0
+	target_distance = monster.get_target_distance() || target_distance
+	roll = monster.get_random(100) || roll
+	if roll < 60 {
+		roll = monster.get_random(100) || roll
+		if roll < 50 {
+			monster.set_motion("立ち", -1, 0)
+			sense.wait_until_target_threatening_guarded(100.0, 60.0, 35.0, vm.f32(1.2), 30)
+		} else {
+			monster.set_motion("歩き", -1, 0)
+			movement.turn_toward_target_and_wait_guarded(vm.f32(2.8))
+			monster.set_motion("立ち", -1, 0)
+		}
+	} else {
+		roll = monster.get_random(100) || roll
+		if roll < 55 {
+			life = monster.get_life() || life
+			if life < vm.f32(0.3) {
+				monster.set_motion("歩き", -1, 0)
+				movement.rush_forward_guarded(vm.f32(1.3), vm.f32(5.6), 40.0, 60)
+				monster.set_motion("立ち", -1, 0)
+			} else {
+				monster.set_motion("歩き", -1, 0)
+				movement.rush_forward_guarded(vm.f32(1.3), vm.f32(2.8), 40.0, 90)
+				monster.set_motion("立ち", -1, 0)
+			}
+		} else {
+			roll = monster.get_random(100) || roll
+			if roll < 50 {
+				side_angle = -30.0
+			} else {
+				side_angle = 30.0
+			}
+			monster.set_motion("歩き", -1, 0)
+			movement.turn_toward_target_and_wait_guarded(vm.f32(2.8))
+			monster.set_motion("歩き", -1, 0)
+			movement.walk_to_point_near_target(vm.f32(1.3), vm.f32(2.8), side_angle, target_distance, 1.0, 45)
+			monster.set_motion("歩き", -1, 0)
+			movement.turn_toward_target_and_wait_guarded(vm.f32(2.8))
+			monster.set_motion("立ち", -1, 0)
+			sense.wait_until_target_in_front(40.0, 45.0, 30)
+		}
+	}
+}
+
+/// Turns to the target and plays the first attack while tracking it.
+let fn perform_attack_1() {
+	monster.set_variable(0, 1)
+	monster.set_motion("歩き", -1, 0)
+	movement.turn_toward_target_and_wait_guarded(vm.f32(5.6))
+	monster.set_motion("攻撃１", -1, 2)
+	movement.track_target_guarded(vm.f32(2.8), calc.pass_through(58))
+	monster.set_motion("立ち", -1, 0)
+	timer.wait_frames_with_guard_update(9)
+}
+
+/// Turns to the target and plays the wind-up and swing of the second attack.
+let fn perform_attack_2() {
+	monster.set_variable(0, 2)
+	monster.set_motion("歩き", -1, 0)
+	movement.turn_toward_target_and_wait_guarded(vm.f32(5.6))
+	monster.set_motion("攻撃２in", -1, 6)
+	motion.wait_until_finished_facing_target_guarded(vm.f32(2.8))
+	monster.set_motion("攻撃２", -1, 6)
+	movement.track_target_guarded(vm.f32(2.8), 15)
+	motion.wait_until_finished_guarded()
+	monster.set_motion("立ち", -1, 0)
+	timer.wait_frames_with_guard_update(9)
+}
+
+/// Picks a close-range action: one of the attacks, a rush forward or a flanking walk.
+let fn act_at_close_range() {
+	let roll = 0
+	let target_distance = 0
+	let side_angle = 0
+	monster.get_life()
+	target_distance = monster.get_target_distance() || target_distance
+	roll = monster.get_random(100) || roll
+	if roll < 65 {
+		if target_distance < 50.0 {
+			roll = monster.get_random(100) || roll
+			if roll < 50 {
+				perform_attack_1()
+			} else {
+				perform_attack_2()
+			}
+		} else {
+			monster.set_motion("歩き", -1, 0)
+			movement.rush_forward_guarded(vm.f32(1.3), vm.f32(5.6), 40.0, 60)
+			monster.set_motion("立ち", -1, 0)
+		}
+	} else {
+		roll = monster.get_random(100) || roll
+		if roll < 50 {
+			monster.set_motion("歩き", -1, 0)
+			movement.rush_forward_guarded(vm.f32(1.3), vm.f32(5.6), 40.0, 60)
+			monster.set_motion("立ち", -1, 0)
+		} else {
+			roll = monster.get_random(100) || roll
+			side_angle = monster.get_random_whole_number(60.0) || side_angle
+			if roll < 50 {
+				side_angle = vm.f32(-side_angle - 30.0)
+			} else {
+				side_angle = vm.f32(side_angle + 30.0)
+			}
+			monster.set_motion("歩き", -1, 0)
+			movement.walk_to_point_near_target(vm.f32(1.3), vm.f32(2.8), side_angle, 80.0, 1.0, 25)
+			movement.turn_toward_target_and_wait_guarded(vm.f32(2.8))
+			monster.set_motion("立ち", -1, 0)
+			timer.wait_frames_with_guard_update(9)
+		}
+	}
+}
+
+/// Fights the target by distance until it leaves range or the rage counter runs out.
+let fn fight_target_cautiously() {
+	let target_distance = 0
+	let priority = 0
+	let rage_hits_left = 0
+	while true {
+		reaction.update_and_wait_frame(0)
+		monster.get_life()
+		behavior.face_target_if_transformed_slow()
+		target_distance = monster.get_target_distance() || target_distance
+		if target_distance > 225.0 {
+			reaction.update_and_wait_frame()
+			return
+		}
+		rage_hits_left = vm.float_bits(monster.get_rage_hits_left()) || rage_hits_left
+		if rage_hits_left == 0 {
+			reaction.update_and_wait_frame()
+			return
+		}
+		priority = monster.get_priority() || priority
+		if priority > 3 {
+			wait_for_turn()
+			continue
+		}
+		if target_distance < 225.0 && target_distance >= 145.0 {
+			behavior.read_distance_and_roll()
+		} elif target_distance < 145.0 && target_distance >= 95.0 {
+			maneuver_at_mid_range()
+		} else {
+			act_at_close_range()
+		}
+	}
+}
+
+/// Roams around the placement position by circling it, wandering or waiting for the target to threaten.
+let fn roam() {
+	let roll = 0
+	let result = 0
+	let unused_state = 0
+	let distance = 0
+	let turn_angle = 0
+	let place_position_x = 0
+	let place_position_y = 0
+	let place_position_z = 0
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let rotation_y = 0
+	let clear_distance = 0
+	let circle_angle = 0
+	let turn_after_walk = 0
+	let offset_angle = 0
+	let offset_distance = 0
+	let target_distance = 0
+	let turn_after_approach = 0
+	reaction.update_and_wait_frame()
+	monster.set_variable(0, 0)
+	monster.get_target_distance()
+	scope {
+		let out1, out2, out3 = monster.get_place_position_3()
+		place_position_x = out1 || place_position_x
+		place_position_y = out2 || place_position_y
+		place_position_z = out3 || place_position_z
+	}
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	distance = monster.get_distance_between(position_x, position_y, position_z, place_position_x, place_position_y, place_position_z) || distance
+	scope {
+		let _, out2, _ = monster.get_rotation()
+		rotation_y = out2 || rotation_y
+	}
+	clear_distance = monster.get_clear_distance(100.0, 0.0) || clear_distance
+	if clear_distance < 40.0 {
+		turn_angle = monster.get_random_whole_number(360.0) || turn_angle
+		monster.set_motion("歩き", -1.0, 0)
+		movement.turn_to_angle_and_wait(turn_angle, vm.f32(2.8))
+		clear_distance = monster.get_clear_distance(100.0, 0.0) || clear_distance
+		clear_distance = vm.f32(clear_distance - 40.0)
+		if clear_distance > 0.0 {
+			movement.turn_and_move_in_direction_guarded(vm.f32(2.8), vm.f32(1.2), turn_angle, clear_distance, 40.0, 30)
+		}
+		monster.set_motion("立ち", -1, 0)
+	}
+	if distance > 250.0 {
+		roll = monster.get_random(100) || roll
+		if roll < 90 {
+			if distance > 550.0 {
+				scope {
+					let out1, out2, out3 = monster.get_position_3()
+					position_x = out1 || position_x
+					position_y = out2 || position_y
+					position_z = out3 || position_z
+				}
+				monster.set_place_position(position_x, position_y, position_z)
+			}
+			roll = monster.get_random(100) || roll
+			if roll < 30 {
+				monster.set_variable(0, 4)
+				roll = monster.get_random(100) || roll
+				circle_angle = monster.get_random_whole_number(360.0) || circle_angle
+				distance = monster.get_random_whole_number(150.0) || distance
+				if roll < 50 {
+					circle_angle = vm.f32(-circle_angle - 30.0)
+				} else {
+					circle_angle = vm.f32(circle_angle + 30.0)
+				}
+				monster.set_motion("歩き", -1.0, 0)
+				movement.walk_around_position_guarded(place_position_x, place_position_y, place_position_z, vm.f32(1.2), vm.f32(2.8), distance, circle_angle, 40.0, 60)
+				turn_after_walk = monster.get_random_whole_number(180.0) || turn_after_walk
+				roll = monster.get_random(100) || roll
+				if roll < 50 {
+					turn_after_walk = vm.f32(turn_after_walk * -1.0)
+				}
+				movement.turn_to_angle_and_wait(turn_after_walk, vm.f32(2.8))
+				monster.set_motion("立ち", -1, 0)
+			} else {
+				monster.set_variable(0, 8)
+				monster.set_motion("立ち", -1, 0)
+				result = sense.wait_until_target_threatening_guarded(100.0, 60.0, 35.0, vm.f32(1.2), 30)
+				if result == 1 {
+					return
+				}
+			}
+			monster.get_random(100, roll)
+			return
+		}
+	}
+	roll = monster.get_random(100) || roll
+	if roll < 93 {
+		roll = monster.get_random(100) || roll
+		if roll < 80 {
+			monster.set_variable(0, 8)
+			monster.set_motion("立ち", -1, 0)
+			sense.wait_until_target_threatening_guarded(100.0, 60.0, 35.0, vm.f32(1.2), 30)
+		} else {
+			monster.set_variable(0, 16)
+			turn_angle = monster.get_random_whole_number(180.0) || turn_angle
+			roll = monster.get_random(100) || roll
+			if roll < 50 {
+				turn_angle = vm.f32(turn_angle * -1.0)
+			}
+			monster.set_motion("歩き", -1.0, 0)
+			movement.turn_to_angle_and_wait(turn_angle, vm.f32(2.8))
+			monster.set_motion("立ち", -1, 0)
+		}
+	} else {
+		roll = monster.get_random(100) || roll
+		if roll < 50 {
+			roll = monster.get_random(100) || roll
+			if roll < 50 {
+				roll = monster.get_random(100) || roll
+				if roll < 50 {
+					monster.set_variable(0, 4)
+					roll = monster.get_random(100) || roll
+					offset_angle = monster.get_random_whole_number(180.0) || offset_angle
+					offset_distance = monster.get_random_whole_number(30.0) || offset_distance
+					target_distance = monster.get_target_distance() || target_distance
+					offset_distance = vm.f32(offset_distance + target_distance)
+					if roll < 50 {
+						offset_angle = vm.f32(offset_angle * -1.0)
+					}
+					roll = monster.get_random(100) || roll
+					if roll < 50 {
+						offset_angle = vm.f32(-offset_angle - 30.0)
+					} else {
+						offset_angle = vm.f32(offset_angle + 30.0)
+					}
+					monster.set_motion("歩き", -1.0, 0)
+					result = movement.walk_to_point_near_target(vm.f32(1.2), vm.f32(2.8), offset_angle, offset_distance, 40.0, 60)
+					turn_after_approach = monster.get_random_whole_number(360.0) || turn_after_approach
+					roll = monster.get_random(100) || roll
+					if roll < 50 {
+						turn_after_approach = vm.f32(turn_after_approach * -1.0)
+					}
+					movement.turn_to_angle_and_wait(turn_after_approach, vm.f32(2.8))
+					monster.set_motion("立ち", -1, 0)
+				} else {
+					monster.set_variable(0, 32)
+					monster.set_motion("歩き", -1.0, 0)
+					scope {
+						let _, out2, _ = monster.get_rotation()
+						rotation_y = out2 || rotation_y
+					}
+					turn_angle = calc.radians_to_degrees(rotation_y)
+					if turn_angle > vm.f32(3.1415927) {
+						turn_angle = vm.f32(turn_angle - vm.f32(6.2831855))
+					}
+					if turn_angle <= vm.f32(-3.1415927) {
+						turn_angle = vm.f32(turn_angle + vm.f32(6.2831855))
+					}
+					movement.move_in_direction_guarded(vm.f32(1.2), turn_angle, 1000.0, 40.0, 60)
+					monster.set_motion("立ち", -1, 0)
+				}
+			} else {
+				monster.set_variable(0, 8)
+				monster.set_motion("立ち", -1, 0)
+				result = sense.wait_until_target_threatening_guarded(100.0, 60.0, 35.0, vm.f32(1.2), 30)
+				if result == 1 {
+					return
+				}
+			}
+		} elif unused_state == 8 {
+			monster.set_variable(0, 1)
+			roll = monster.get_random(120) || roll
+			distance = monster.get_target_distance() || distance
+			roll = vm.i32(roll + 15)
+			monster.set_motion("歩き", -1.0, 0)
+			movement.wander(vm.f32(1.2), vm.f32(2.8), distance, 360.0, 40.0, 40.0, roll)
+			monster.set_motion("立ち", -1, 0)
+		}
+	}
+}
+
+/// Walks after the target for a while.
+let fn chase_target() {
+	monster.set_motion("歩き", -1, 0)
+	movement.chase_target_guarded(vm.f32(1.3), vm.f32(2.8), 40.0, 120)
+	monster.set_motion("立ち", -1, 0)
+}
+
+/// Fights the target aggressively once the rage counter has run out.
+let fn fight_target_enraged() {
+	let target_distance = 0
+	let priority = 0
+	let roll = 0
+	monster.get_life()
+	while true {
+		reaction.update_and_wait_frame(0)
+		target_distance = monster.get_target_distance() || target_distance
+		if target_distance > 225.0 {
+			reaction.update_and_wait_frame()
+			return
+		}
+		priority = monster.get_priority() || priority
+		if priority > 4 {
+			wait_for_turn()
+			continue
+		}
+		if target_distance < 95.0 {
+			roll = monster.get_random(100) || roll
+			if roll < 80 {
+				if target_distance < 75.0 {
+					perform_attack_1()
+				} else {
+					perform_attack_2()
+				}
+			} else {
+				monster.set_motion("歩き", -1, 0)
+				movement.rush_forward_guarded(vm.f32(1.3), vm.f32(5.6), 40.0, 60)
+				monster.set_motion("立ち", -1, 0)
+			}
+		} else {
+			roll = monster.get_random(100) || roll
+			if roll < 65 {
+				perform_attack_2()
+			} else {
+				roll = monster.get_random(100) || roll
+				if roll < 90 {
+					monster.set_motion("歩き", -1, 0)
+					movement.rush_forward_guarded(vm.f32(1.3), vm.f32(2.8), 40.0, 30)
+					monster.set_motion("立ち", -1, 0)
+				} else {
+					monster.set_motion("歩き", -1, 0)
+					movement.rush_forward_guarded(vm.f32(1.3), vm.f32(5.6), 40.0, 60)
+					monster.set_motion("立ち", -1, 0)
+				}
+			}
+		}
+	}
+}
+
+/// Chooses between fighting, roaming and chasing from the target distance, the guard state and the rage counter.
+let fn choose_behavior() {
+	let target_distance = 0
+	let guard_distance = 0
+	let rage_hits_left = 0
+	rage_hits_left = vm.float_bits(monster.get_rage_hits_left()) || rage_hits_left
+	if rage_hits_left > 0 {
+		behavior.face_target_if_transformed_slow()
+		target_distance = monster.get_target_distance() || target_distance
+		if reaction.is_guard_active() == 0 {
+			if target_distance < 225.0 {
+				fight_target_cautiously()
+			} else {
+				roam()
+			}
+		} else {
+			guard_distance = state.get_secondary_float(guard_distance)
+			if target_distance < guard_distance {
+				if target_distance < 95.0 {
+					monster.set_monster_guard_rate(-1, 1.0)
+					reaction.set_guard_active(0)
+					fight_target_cautiously()
+				} else {
+					monster.set_monster_guard_rate(-1, 30.0)
+					chase_target()
+				}
+			} else {
+				monster.set_monster_guard_rate(-1, 1.0)
+				reaction.set_guard_active(0)
+			}
+		}
+	} else {
+		fight_target_enraged()
+	}
+}
+
+let script = {}
+
+/// Runs once when the script is loaded and has nothing to set up.
+fn script.setup() { }
+
+/// Registers the monster's attack hits and applies its default parameters when it is placed.
+fn script.init() {
+	monster.register_damage_hit("通常攻撃", 3.0, "攻撃１", 0.397, 0.466, 0, 1)
+	monster.register_damage_hit("吹っ飛び弱", 3.0, "攻撃２", 0.15, 0.286, 0, 1)
+	monster.add_sword_trail(0, "攻撃１", 0.362, 0.366, "dcol0", "dcol1", 45, 10, 45)
+	monster.add_sword_trail(0, "攻撃２", 0.19, 0.196, "dcol0", "dcol1", 45, 10, 45)
+	monster.set_variable(0, 0)
+	set_default_parameters()
+}
+
+/// Runs the monster's main behaviour loop.
+fn script.loop() {
+	monster.set_mask_flags(1, 0)
+	monster.set_mask_flags(2, 0)
+	monster.set_action_status(0)
+	while true {
+		reaction.update_and_wait_frame()
+		choose_behavior()
+	}
+}
+
+/// Holds the monster in its damage pose until its status ailment ends.
+fn script.on_status_hit() {
+	let ailments = 0
+	state.stop_and_clear_action()
+	print("damage stop action-------------\n")
+	monster.set_motion("ダメージ", -1, 6)
+	monster.start_knockback(0.0, 0.0, 0)
+	ailments = 1
+	while ailments != 0 {
+		ailments = monster.get_status_ailments(40) || ailments
+		reaction.update_and_wait_frame(0)
+	}
+	monster.set_motion("立ち")
+	state.do_nothing()
+}
+
+/// Staggers the monster back and recovers when it takes a hit.
+fn script.on_damage() {
+	state.stop_and_clear_action()
+	monster.set_motion("ダメージ", -1, 6)
+	monster.start_knockback(4.0, 0.0, 3)
+	motion.wait_until_finished_guarded()
+	timer.wait_frames_with_guard_update(12)
+	monster.set_motion("立ち")
+	state.do_nothing()
+}
+
+/// Knocks the monster down, then lets it get back up.
+fn script.on_knockdown() {
+	state.lock_and_face_target_guarded()
+	monster.set_motion("吹っ飛び", -1, 6)
+	monster.start_knockback(4.0, 0.0, 3)
+	motion.wait_until_finished_guarded()
+	timer.wait_frames_with_guard_update(12)
+	monster.set_motion("起き上がり")
+	motion.wait_until_finished_guarded()
+	monster.set_motion("立ち", -1, 0)
+	state.unlock_and_clear_action()
+}
+
+/// Plays the guard motions when the monster blocks a hit.
+fn script.on_guard() {
+	state.lock_and_stop_moving()
+	monster.reset_motion()
+	monster.set_motion("ガード", -1, 0)
+	monster.start_knockback(3.0, 0.0, 2)
+	timer.wait_frames_with_guard_update(8)
+	monster.set_motion("ガードout", -1, 6)
+	motion.wait_until_finished_guarded()
+	monster.set_motion("立ち")
+	state.unlock()
+}
+
+/// Locks the monster and releases it again without dodging.
+fn script.on_dodge_1() {
+	state.lock_and_reset_motion()
+	state.unlock()
+}
+
+/// Locks the monster and releases it again without dodging.
+fn script.on_dodge_2() {
+	state.lock_and_reset_motion()
+	state.unlock()
+}
+
+/// Plays the monster's death.
+fn script.on_death() {
+	death.begin()
+	monster.set_motion("死に", -1, 6)
+	motion.wait_until_finished()
+	death.play_effects()
+}
+
+/// Reacts to being caught by a frame that lifts it.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing, so the monster stays inert while held.
+fn script.on_caught() { }
+
+/// Recovers from the throw and resumes normal behaviour.
+fn script.on_land() {
+	reaction.recover_from_throw()
+	state.do_nothing_hook()
+	return 1
+}
+
+/// Knocks the monster over and holds it until the stun ends.
+fn script.on_stun() {
+	state.clear_attribute_and_lock()
+	monster.set_motion("吹っ飛び", -1, 6)
+	motion.wait_until_finished_guarded()
+	monster.set_motion("起き上がり", -1, 6)
+	motion.wait_until_finished_guarded()
+	reaction.stun_until_recovered()
+}
+
+return script

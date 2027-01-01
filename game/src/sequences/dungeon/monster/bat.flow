@@ -1,0 +1,946 @@
+// dungeon/monster/bat
+/// Controls the Bat family of flying monsters: they hover, fly toward and around the player, dive at the player with a swoop attack and retreat, and change tactics once enraged.
+
+let vm = import("@lib/vm")
+let calc = import("@lib/monster/calc")
+let death = import("@lib/monster/death")
+let motion = import("@lib/monster/motion")
+let movement = import("@lib/monster/movement")
+let reaction = import("@lib/monster/reaction")
+let sense = import("@lib/monster/sense")
+let state = import("@lib/monster/state")
+let timer = import("@lib/monster/timer")
+
+/// Sets the clip distance, using an unlimited distance for bosses.
+let fn apply_default_clip_distance() {
+	let boss = 0
+	boss = monster.is_boss() || boss
+	if boss == 0 {
+		monster.get_position_3()
+		monster.set_clip_distance(35.0)
+	} else {
+		monster.set_clip_distance(999999.0)
+	}
+}
+
+/// Flies toward a position at a fixed speed, hovering above the ground, and reports arrival or obstruction.
+let fn fly_to_position(target_x, target_y, target_z, step_speed, arrival_margin, hover_height, max_frames) {
+	let step = vm.step_fraction()
+	let current_x = 0
+	let current_y = 0
+	let current_z = 0
+	let heading_radians = 0
+	let step_x = 0
+	let step_y = 0
+	let step_z = 0
+	let ground_height = 0
+	let distance_to_target = 0
+	let height_above_ground = 0
+	let blocked_result = 0
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		current_x = out1 || current_x
+		current_y = out2 || current_y
+		current_z = out3 || current_z
+	}
+	ground_height = sense.get_ground_height(ground_height)
+	target_y = vm.f32(ground_height + hover_height)
+	scope {
+		let out1, out2, out3 = monster.copy_vector(target_x, target_y, target_z)
+		step_x = out1 || step_x
+		step_y = out2 || step_y
+		step_z = out3 || step_z
+	}
+	scope {
+		let out1, out2, out3 = monster.subtract_vectors(step_x, step_y, step_z, current_x, current_y, current_z)
+		step_x = out1 || step_x
+		step_y = out2 || step_y
+		step_z = out3 || step_z
+	}
+	scope {
+		let out1, out2, out3 = monster.normalize_vector(step_x, step_y, step_z)
+		step_x = out1 || step_x
+		step_y = out2 || step_y
+		step_z = out3 || step_z
+	}
+	scope {
+		let out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, step_speed * step)
+		step_x = out1 || step_x
+		step_y = out2 || step_y
+		step_z = out3 || step_z
+	}
+	monster.copy_vector(target_x, target_y, target_z)
+	heading_radians = monster.get_angle_to_position(current_x + step_x, current_y + step_y, current_z + step_z) || heading_radians
+	for _ = 0, math.ceil(max_frames) - step, step {
+		scope {
+			let out1, out2, out3 = monster.add_vectors(current_x, current_y, current_z, step_x, step_y, step_z)
+			current_x = out1 || current_x
+			current_y = out2 || current_y
+			current_z = out3 || current_z
+		}
+		height_above_ground = monster.get_height_above_ground_at(current_x, current_y, current_z) || height_above_ground
+		if height_above_ground >= 50.0 || height_above_ground <= 0.0 {
+			current_y = vm.f32(current_y - step_y)
+			step_y = 0.0
+		}
+		distance_to_target = monster.get_distance_between(current_x, current_y, current_z, target_x, target_y, target_z) || distance_to_target
+		if distance_to_target < vm.f32(step_speed + arrival_margin) {
+			return 1
+		}
+		blocked_result = sense.check_flight_destination(current_x, current_y, current_z, step_speed, heading_radians)
+		if blocked_result != 0 {
+			return blocked_result
+		}
+		monster.set_position(current_x, current_y, current_z)
+		monster.copy_vector(current_x, current_y, current_z)
+		vm.wait(null, true)
+	}
+	return 0
+}
+
+/// Rises into the air and keeps facing the player until the player is no longer transformed.
+let fn hover_while_player_transformed(monster_kind) {
+	let position_x = 0
+	let position_z = 0
+	let player_transform_id = 0
+	monster.set_motion("立ち", -1, 4)
+	scope {
+		let out1, _, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_z = out3 || position_z
+	}
+	fly_to_position(position_x, 25.0, position_z, 0.875, 10.0, 5.0, 150)
+	while true {
+		vm.wait(null, true)
+		player_transform_id = monster.get_player_transform_id() || player_transform_id
+		if player_transform_id == -1 {
+			break
+		} else {
+			if sense.is_facing_target_within_angle(90.0) == 0 {
+				monster.set_motion("歩き", -1, 0)
+				movement.turn_toward_target_and_wait(vm.f32(4.8))
+			}
+			monster.set_motion("立ち", -1, 0)
+		}
+	}
+}
+
+/// Starts the hover routine when the player has transformed.
+let fn react_to_player_transformation() {
+	let player_transform_id = 0
+	let monster_id = 0
+	monster_id = monster.get_monster_kind() || monster_id
+	player_transform_id = monster.get_player_transform_id() || player_transform_id
+	if player_transform_id > -1 {
+		hover_while_player_transformed(monster_id)
+	}
+}
+
+/// Turns toward a point offset from the player by an angle and distance and flies to it, returning the flight result.
+let fn fly_to_point_near_target(step_speed, turn_speed, offset_degrees, offset_distance, arrival_margin, hover_height, max_frames) {
+	let approach_x = 0
+	let approach_y = 0
+	let approach_z = 0
+	let result = 0
+	approach_x, approach_y, approach_z = movement.get_approach_point(offset_degrees, offset_distance, approach_x, approach_y, approach_z)
+	offset_degrees = monster.get_angle_to_position(approach_x, approach_y, approach_z) || offset_degrees
+	if offset_degrees > vm.f32(3.1415927) {
+		offset_degrees = vm.f32(offset_degrees - vm.f32(6.2831855))
+	}
+	if offset_degrees <= vm.f32(-3.1415927) {
+		offset_degrees = vm.f32(offset_degrees + vm.f32(6.2831855))
+	}
+	movement.turn_to_angle(calc.radians_to_degrees(offset_degrees), turn_speed)
+	movement.stop_turning()
+	result = fly_to_position(approach_x, approach_y, approach_z, step_speed, arrival_margin, hover_height, max_frames)
+	return result
+}
+
+/// Flies to a random spot near the player or waits until the player is in front.
+let fn reposition_near_target() {
+	let roll = 0
+	let side_offset_degrees = 0
+	let distance_offset = 0
+	roll = monster.get_random(100) || roll
+	if roll < 50 {
+		roll = monster.get_random(100) || roll
+		side_offset_degrees = monster.get_random_whole_number(30.0) || side_offset_degrees
+		distance_offset = monster.get_random_whole_number(30.0) || distance_offset
+		distance_offset = vm.f32(distance_offset + 100.0)
+		if roll < 50 {
+			side_offset_degrees = vm.f32(-side_offset_degrees - 30.0)
+		} else {
+			side_offset_degrees = vm.f32(side_offset_degrees + 30.0)
+		}
+		monster.set_motion("歩き", -1, 0)
+		fly_to_point_near_target(1.75, vm.f32(4.8), side_offset_degrees, distance_offset, 50.0, 50.0, 30)
+		movement.turn_toward_target_and_wait(vm.f32(4.8))
+		monster.set_motion("立ち", -1, 0)
+	} else {
+		monster.set_motion("立ち", -1, 0)
+		sense.wait_until_target_in_arc(50.0, 45.0, 30)
+	}
+}
+
+/// Turns toward the player and flies straight at the player's position until close, blocked or out of frames.
+let fn fly_straight_at_target(step_speed, turn_speed, arrival_margin, hover_height, max_frames) {
+	let step = vm.step_fraction()
+	let target_x = 0
+	let target_y = 0
+	let target_z = 0
+	let current_x = 0
+	let current_y = 0
+	let current_z = 0
+	let yaw_radians = 0
+	let step_x = 0
+	let step_y = 0
+	let step_z = 0
+	let ground_height = 0
+	let distance_to_target = 0
+	let height_above_ground = 0
+	let blocked_result = 0
+	distance_to_target = monster.get_target_distance() || distance_to_target
+	movement.turn_toward_target_and_wait(turn_speed)
+	movement.stop_turning()
+	scope {
+		let out1, out2, out3 = monster.get_target_position()
+		target_x = out1 || target_x
+		target_y = out2 || target_y
+		target_z = out3 || target_z
+	}
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		current_x = out1 || current_x
+		current_y = out2 || current_y
+		current_y = out3 || current_y
+	}
+	ground_height = sense.get_ground_height(ground_height)
+	target_y = vm.f32(ground_height + hover_height)
+	scope {
+		let out1, out2, out3 = monster.copy_vector(target_x, target_y, target_z)
+		step_x = out1 || step_x
+		step_y = out2 || step_y
+		step_z = out3 || step_z
+	}
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		current_x = out1 || current_x
+		current_y = out2 || current_y
+		current_z = out3 || current_z
+	}
+	scope {
+		let out1, out2, out3 = monster.subtract_vectors(step_x, step_y, step_z, current_x, current_y, current_z)
+		step_x = out1 || step_x
+		step_y = out2 || step_y
+		step_z = out3 || step_z
+	}
+	scope {
+		let out1, out2, out3 = monster.normalize_vector(step_x, step_y, step_z)
+		step_x = out1 || step_x
+		step_y = out2 || step_y
+		step_z = out3 || step_z
+	}
+	scope {
+		let out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, step_speed * step)
+		step_x = out1 || step_x
+		step_y = out2 || step_y
+		step_z = out3 || step_z
+	}
+	scope {
+		let _, out2, _ = monster.get_rotation()
+		yaw_radians = out2 || yaw_radians
+	}
+	for _ = 0, max_frames - step, step {
+		scope {
+			let out1, out2, out3 = monster.add_vectors(current_x, current_y, current_z, step_x, step_y, step_z)
+			current_x = out1 || current_x
+			current_y = out2 || current_y
+			current_z = out3 || current_z
+		}
+		height_above_ground = monster.get_height_above_ground_at(current_x, current_y, current_z) || height_above_ground
+		if height_above_ground >= 50.0 || height_above_ground <= 0.0 {
+			current_y = vm.f32(current_y - step_y)
+			step_y = 0.0
+		}
+		distance_to_target = monster.get_distance_between(current_x, current_y, current_z, target_x, target_y, target_z) || distance_to_target
+		if distance_to_target < vm.f32(step_speed + arrival_margin) {
+			return
+		}
+		blocked_result = sense.check_flight_destination(current_x, current_y, current_z, step_speed, yaw_radians)
+		if blocked_result != 0 {
+			print("hit------------------\n")
+			return
+		}
+		monster.set_position(current_x, current_y, current_z)
+		vm.wait(null, true)
+	}
+}
+
+/// Waits for the player, circles the player or flies straight at the player at long range.
+let fn act_at_long_range() {
+	let random_angle_degrees = 0
+	let target_distance = 0
+	let roll = 0
+	roll = monster.get_random(100) || roll
+	if roll < 30 {
+		monster.set_motion("立ち", -1, 0)
+		sense.wait_until_target_in_arc(50.0, 45.0, 45)
+	} else {
+		roll = monster.get_random(100) || roll
+		if roll < 30 {
+			monster.set_motion("歩き", -1, 0)
+			target_distance = monster.get_target_distance() || target_distance
+			monster.get_random_whole_number(360.0, random_angle_degrees)
+			fly_to_point_near_target(1.75, vm.f32(4.8), random_angle_degrees, target_distance, 50.0, 50.0, 50)
+			monster.set_motion("立ち", -1, 0)
+		} else {
+			monster.set_motion("歩き", -1, 0)
+			fly_straight_at_target(4.0, vm.f32(4.8), 50.0, 50.0, 30)
+			monster.set_motion("立ち", -1, 0)
+		}
+	}
+}
+
+/// Flies toward the player, waits or circles the player at medium range.
+let fn act_at_mid_range() {
+	let random_angle_degrees = 0
+	let target_distance = 0
+	let roll = 0
+	roll = monster.get_random(100) || roll
+	if roll < 70 {
+		monster.set_motion("歩き", -1, 0)
+		movement.fly_toward_target(4.0, vm.f32(4.8), 50.0, 40.0, 0, 90)
+		monster.set_motion("立ち", -1, 0)
+	} else {
+		roll = monster.get_random(100) || roll
+		if roll < 50 {
+			monster.set_motion("立ち", -1, 0)
+			sense.wait_until_target_in_arc(50.0, 45.0, 45)
+		} else {
+			monster.set_motion("歩き", -1, 0)
+			target_distance = monster.get_target_distance() || target_distance
+			random_angle_degrees = monster.get_random_whole_number(360.0) || random_angle_degrees
+			fly_to_point_near_target(1.75, vm.f32(4.8), random_angle_degrees, target_distance, 50.0, 50.0, 50)
+			monster.set_motion("立ち", -1, 0)
+		}
+	}
+}
+
+/// Dives at the player, then flies back away from the player after the strike.
+let fn swoop_attack() {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let target_x = 0
+	let target_y = 0
+	let target_z = 0
+	let heading_radians = 0
+	let ground_offset = 0
+	monster.set_motion("歩き", -1, 0)
+	scope {
+		let out1, out2, out3 = monster.get_target_position()
+		target_x = out1 || target_x
+		target_y = out2 || target_y
+		target_z = out3 || target_z
+	}
+	movement.turn_toward_target_and_wait(vm.f32(9.6))
+	monster.reset_motion()
+	monster.set_motion("攻撃１in", -1, 6)
+	motion.wait_until_finished()
+	monster.set_motion("攻撃１", -1, 0)
+	ground_offset = sense.get_ground_offset_at(target_x, target_y, target_z, ground_offset)
+	fly_to_position(target_x, vm.f32(target_y + 10.0), target_z, 5.25, 5.0, 10.0, 60)
+	heading_radians = monster.get_target_angle() || heading_radians
+	scope {
+		let out1, out2, out3 = monster.get_target_position()
+		target_x = out1 || target_x
+		target_y = out2 || target_y
+		target_z = out3 || target_z
+	}
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	monster.set_rotation(0.0, heading_radians, 0.0)
+	vm.wait_authored_tick()
+	heading_radians = vm.f32(heading_radians + vm.f32(3.1415927))
+	if heading_radians > vm.f32(3.1415927) {
+		heading_radians = vm.f32(heading_radians - vm.f32(6.2831855))
+	}
+	if heading_radians <= vm.f32(-3.1415927) {
+		heading_radians = vm.f32(heading_radians + vm.f32(6.2831855))
+	}
+	position_x = vm.f32(position_x + vm.f32(vm.sin(heading_radians) * 150.0))
+	position_z = vm.f32(position_z + vm.f32(vm.cos(heading_radians) * 150.0))
+	monster.set_motion("攻撃１out", -1, 6)
+	fly_to_position(position_x, position_y, position_z, vm.f32(2.1000001), vm.f32(16.666666), 50.0, 30)
+}
+
+/// Flies backward away from the direction the monster is facing.
+let fn fly_backward(step_speed, arrival_margin, hover_height, max_frames) {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let yaw_radians = 0
+	let backward_yaw_radians = 0
+	let retreat_distance = 0
+	monster.get_target_position()
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	scope {
+		let _, out2, _ = monster.get_rotation()
+		yaw_radians = out2 || yaw_radians
+	}
+	backward_yaw_radians = vm.f32(yaw_radians + vm.f32(3.1415927))
+	if backward_yaw_radians > vm.f32(3.1415927) {
+		backward_yaw_radians = vm.f32(backward_yaw_radians - vm.f32(6.2831855))
+	}
+	if backward_yaw_radians <= vm.f32(-3.1415927) {
+		backward_yaw_radians = vm.f32(backward_yaw_radians + vm.f32(6.2831855))
+	}
+	position_x = vm.f32(position_x + vm.f32(vm.sin(backward_yaw_radians) * retreat_distance))
+	position_z = vm.f32(position_z + vm.f32(vm.cos(backward_yaw_radians) * retreat_distance))
+	fly_to_position(position_x, position_y, position_z, step_speed, arrival_margin, hover_height, max_frames)
+}
+
+/// Swoops at the player, circles the player or backs away at close range.
+let fn act_at_close_range() {
+	let target_distance = 0
+	let roll = 0
+	let random_angle_degrees = 0
+	roll = monster.get_random(100) || roll
+	if roll < 70 {
+		monster.set_motion("歩き", -1, 0)
+		fly_straight_at_target(1.75, vm.f32(4.8), 50.0, 50.0, 15)
+		swoop_attack()
+		monster.set_motion("立ち", -1, 0)
+	} else {
+		roll = monster.get_random(100) || roll
+		if roll < 80 {
+			monster.set_motion("歩き", -1, 0)
+			target_distance = monster.get_target_distance() || target_distance
+			random_angle_degrees = monster.get_random_whole_number(360.0) || random_angle_degrees
+			target_distance = vm.f32(target_distance + 30.0)
+			fly_to_point_near_target(1.75, vm.f32(4.8), random_angle_degrees, target_distance, 25.0, 40.0, 50)
+		} else {
+			monster.set_motion("歩き", -1, 0)
+			movement.turn_toward_target_and_wait(vm.f32(4.8))
+			fly_backward(1.75, 50.0, 46.0, 60)
+			movement.turn_toward_target_and_wait(vm.f32(4.8))
+			monster.set_motion("立ち", -1, 0)
+		}
+	}
+}
+
+/// Picks the flying approach or attack for the player's horizontal distance.
+let fn choose_attack_by_distance() {
+	let horizontal_distance = 0
+	let rage_hits_left = 0
+	let priority = 0
+	react_to_player_transformation()
+	rage_hits_left = vm.float_bits(monster.get_rage_hits_left()) || rage_hits_left
+	if rage_hits_left <= 0 {
+		return
+	}
+	priority = monster.get_priority() || priority
+	if priority > 6 {
+		reposition_near_target()
+		return
+	}
+	horizontal_distance = sense.get_horizontal_target_distance(horizontal_distance)
+	if horizontal_distance < 350.0 && horizontal_distance >= 180.0 {
+		act_at_long_range()
+	} elif horizontal_distance < 180.0 && horizontal_distance >= 100.0 {
+		act_at_mid_range()
+	} else {
+		act_at_close_range()
+	}
+}
+
+/// Turns to a direction and flies the given distance that way.
+let fn turn_and_fly_in_direction(turn_speed, step_speed, direction_degrees, distance, arrival_margin, hover_height, max_frames) {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	movement.turn_to_angle(direction_degrees, turn_speed)
+	movement.stop_turning()
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	position_x = vm.f32(position_x + vm.f32(vm.sin(vm.f32(direction_degrees * vm.f32(0.017453292))) * distance))
+	position_z = vm.f32(position_z + vm.f32(vm.cos(vm.f32(direction_degrees * vm.f32(0.017453292))) * distance))
+	let _ = fly_to_position(position_x, position_y, position_z, step_speed, arrival_margin, hover_height, max_frames)
+}
+
+/// Flies to a point on a circle around a position, turning toward it first.
+let fn fly_around_position(
+	center_x,
+	center_y,
+	center_z,
+	step_speed,
+	turn_speed,
+	radius,
+	orbit_degrees,
+	arrival_margin,
+	hover_height,
+	max_frames
+) {
+	let destination_x = 0
+	let destination_y = 0
+	let destination_z = 0
+	let orbit_offset_radians = 0
+	let orbit_angle_radians = 0
+	orbit_offset_radians = vm.f32(orbit_degrees * vm.f32(0.017453292))
+	orbit_angle_radians = monster.get_angle_to_position(center_x, center_y, center_z) || orbit_angle_radians
+	orbit_angle_radians = vm.f32(orbit_angle_radians - vm.f32(3.1415927))
+	orbit_angle_radians = vm.f32(orbit_angle_radians + orbit_offset_radians)
+	if orbit_angle_radians > vm.f32(3.1415927) {
+		orbit_angle_radians = vm.f32(orbit_angle_radians - vm.f32(6.2831855))
+	}
+	if orbit_angle_radians <= vm.f32(-3.1415927) {
+		orbit_angle_radians = vm.f32(orbit_angle_radians + vm.f32(6.2831855))
+	}
+	destination_x = vm.f32(center_x + vm.f32(radius * vm.sin(orbit_angle_radians)))
+	destination_y = 0.0
+	destination_z = vm.f32(center_z + vm.f32(radius * vm.cos(orbit_angle_radians)))
+	orbit_degrees = monster.get_angle_to_position(destination_x, destination_y, destination_z) || orbit_degrees
+	movement.turn_to_angle(calc.radians_to_degrees(orbit_degrees), turn_speed)
+	movement.stop_turning()
+	let _ = fly_to_position(destination_x, destination_y, destination_z, step_speed, arrival_margin, hover_height, max_frames)
+}
+
+/// Flies the given distance in a direction relative to the world.
+let fn fly_in_direction(step_speed, direction_degrees, distance, arrival_margin, hover_height, max_frames) {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	direction_degrees = calc.degrees_to_radians(direction_degrees)
+	if direction_degrees > vm.f32(3.1415927) {
+		direction_degrees = vm.f32(direction_degrees - vm.f32(6.2831855))
+	}
+	if direction_degrees <= vm.f32(-3.1415927) {
+		direction_degrees = vm.f32(direction_degrees + vm.f32(6.2831855))
+	}
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	position_x = vm.f32(position_x + vm.f32(vm.sin(direction_degrees) * distance))
+	position_z = vm.f32(position_z + vm.f32(vm.cos(direction_degrees) * distance))
+	let _ = fly_to_position(position_x, position_y, position_z, step_speed, arrival_margin, hover_height, max_frames)
+}
+
+/// Turns a random angle and flies a random distance forward.
+let fn wander_in_air(step_speed, turn_speed, base_distance, angle_range_degrees, distance_range, arrival_margin, hover_height, max_frames) {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let yaw_radians = 0
+	let travel_distance = 0
+	let turn_angle_degrees = 0
+	travel_distance = monster.get_random_whole_number(distance_range) || travel_distance
+	turn_angle_degrees = monster.get_random_whole_number(angle_range_degrees) || turn_angle_degrees
+	travel_distance = vm.f32(travel_distance + base_distance)
+	movement.turn_to_angle(turn_angle_degrees, turn_speed)
+	movement.stop_turning()
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	scope {
+		let _, out2, _ = monster.get_rotation()
+		yaw_radians = out2 || yaw_radians
+	}
+	position_x = vm.f32(position_x + vm.f32(vm.sin(yaw_radians) * travel_distance))
+	position_z = vm.f32(position_z + vm.f32(vm.cos(yaw_radians) * travel_distance))
+	let _ = fly_to_position(position_x, position_y, position_z, step_speed, arrival_margin, hover_height, max_frames)
+}
+
+/// Roams the air around the home position: turns away from walls, returns toward home when too far, and otherwise waits, turns, circles or wanders.
+let fn roam_around_home() {
+	let roll = 0
+	let threat_result = 0
+	let unused_mode = 0
+	let distance_from_home = 0
+	let turn_angle_degrees = 0
+	let home_x = 0
+	let home_y = 0
+	let home_z = 0
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let yaw_radians = 0
+	let clear_distance = 0
+	let target_y = 0
+	let orbit_angle_degrees = 0
+	let final_turn_degrees = 0
+	let approach_angle_degrees = 0
+	let approach_distance = 0
+	let target_distance = 0
+	let closing_turn_degrees = 0
+	timer.wait_one_frame()
+	roll = monster.get_random(100) || roll
+	if roll < 10 {
+	} else {
+	}
+	monster.set_secondary_variable(0, 0)
+	monster.get_target_distance()
+	scope {
+		let out1, out2, out3 = monster.get_place_position_3()
+		home_x = out1 || home_x
+		home_y = out2 || home_y
+		home_z = out3 || home_z
+	}
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	distance_from_home = monster.get_distance_between(position_x, position_y, position_z, home_x, home_y, home_z) || distance_from_home
+	scope {
+		let _, out2, _ = monster.get_rotation()
+		yaw_radians = out2 || yaw_radians
+	}
+	clear_distance = monster.get_clear_distance(100.0, 0.0) || clear_distance
+	if clear_distance < 50.0 {
+		print("1------------------------------------------------\n")
+		turn_angle_degrees = monster.get_random_whole_number(360.0) || turn_angle_degrees
+		monster.set_motion("歩き", -1, 0)
+		movement.turn_to_angle(turn_angle_degrees, vm.f32(4.8))
+		clear_distance = monster.get_clear_distance(100.0, 0.0) || clear_distance
+		clear_distance = vm.f32(clear_distance - 50.0)
+		if clear_distance > 0.0 {
+			turn_and_fly_in_direction(vm.f32(4.8), 1.75, turn_angle_degrees, clear_distance, 50.0, 50.0, 30)
+		}
+		monster.set_motion("立ち", -1, 0)
+	}
+	if distance_from_home > 300.0 {
+		roll = monster.get_random(100) || roll
+		if roll < 90 {
+			if distance_from_home > 800.0 {
+				scope {
+					let out1, out2, out3 = monster.get_position_3()
+					position_x = out1 || position_x
+					position_y = out2 || position_y
+					position_z = out3 || position_z
+				}
+				scope {
+					let _, out2, _ = monster.get_target_position()
+					target_y = out2 || target_y
+				}
+				monster.set_place_position(position_x, target_y + 50.0, position_z)
+			}
+			roll = monster.get_random(100) || roll
+			if roll < 30 {
+				print("2------------------------------------------------\n")
+				monster.set_secondary_variable(0, 4)
+				roll = monster.get_random(100) || roll
+				orbit_angle_degrees = monster.get_random_whole_number(360.0) || orbit_angle_degrees
+				distance_from_home = monster.get_random_whole_number(150.0) || distance_from_home
+				if roll < 50 {
+					orbit_angle_degrees = vm.f32(-orbit_angle_degrees - 30.0)
+				} else {
+					orbit_angle_degrees = vm.f32(orbit_angle_degrees + 30.0)
+				}
+				monster.set_motion("歩き", -1, 0)
+				fly_around_position(home_x, home_y, home_z, 1.75, vm.f32(4.8), distance_from_home, orbit_angle_degrees, 50.0, 50.0, 60)
+				final_turn_degrees = monster.get_random_whole_number(180.0) || final_turn_degrees
+				roll = monster.get_random(100) || roll
+				if roll < 50 {
+					final_turn_degrees = vm.f32(final_turn_degrees * -1.0)
+				}
+				movement.turn_to_angle(final_turn_degrees, vm.f32(4.8))
+				monster.set_motion("立ち", -1, 0)
+			} else {
+				print("3------------------------------------------------\n")
+				monster.set_secondary_variable(0, 8)
+				monster.set_motion("立ち", -1, 0)
+				threat_result = sense.wait_until_target_threatening(100.0, 50.0, 35.0, vm.f32(1.2), 30)
+				if threat_result == 1 {
+					return
+				}
+			}
+			monster.get_random(100, roll)
+			return
+		}
+	}
+	roll = monster.get_random(100) || roll
+	if roll < 30 {
+		roll = monster.get_random(100) || roll
+		if roll < 80 {
+			monster.set_secondary_variable(0, 8)
+			monster.set_motion("立ち", -1, 0)
+			sense.wait_until_target_threatening(100.0, 50.0, 35.0, vm.f32(1.2), 30)
+		} else {
+			print("4------------------------------------------------\n")
+			monster.set_secondary_variable(0, 16)
+			turn_angle_degrees = monster.get_random_whole_number(180.0) || turn_angle_degrees
+			roll = monster.get_random(100) || roll
+			if roll < 50 {
+				turn_angle_degrees = vm.f32(turn_angle_degrees * -1.0)
+			}
+			monster.set_motion("歩き", -1, 0)
+			movement.turn_to_angle(turn_angle_degrees, vm.f32(4.8))
+			monster.set_motion("立ち", -1, 0)
+		}
+	} else {
+		roll = monster.get_random(100) || roll
+		if roll < 50 {
+			roll = monster.get_random(100) || roll
+			if roll < 50 {
+				roll = monster.get_random(100) || roll
+				if roll < 50 {
+					print("5------------------------------------------------\n")
+					monster.set_secondary_variable(0, 4)
+					roll = monster.get_random(100) || roll
+					approach_angle_degrees = monster.get_random_whole_number(180.0) || approach_angle_degrees
+					approach_distance = monster.get_random_whole_number(30.0) || approach_distance
+					target_distance = monster.get_target_distance() || target_distance
+					approach_distance = vm.f32(approach_distance + target_distance)
+					if roll < 50 {
+						approach_angle_degrees = vm.f32(approach_angle_degrees * -1.0)
+					}
+					roll = monster.get_random(100) || roll
+					if roll < 50 {
+						approach_angle_degrees = vm.f32(-approach_angle_degrees - 30.0)
+					} else {
+						approach_angle_degrees = vm.f32(approach_angle_degrees + 30.0)
+					}
+					monster.set_motion("歩き", -1, 0)
+					threat_result = fly_to_point_near_target(1.75, vm.f32(4.8), approach_angle_degrees, approach_distance, 50.0, 50.0, 60)
+					closing_turn_degrees = monster.get_random_whole_number(360.0) || closing_turn_degrees
+					roll = monster.get_random(100) || roll
+					if roll < 50 {
+						closing_turn_degrees = vm.f32(closing_turn_degrees * -1.0)
+					}
+					movement.turn_to_angle(closing_turn_degrees, vm.f32(4.8))
+					monster.set_motion("立ち", -1, 0)
+				} else {
+					print("6------------------------------------------------\n")
+					monster.set_secondary_variable(0, 32)
+					monster.set_motion("歩き", -1, 0)
+					scope {
+						let _, out2, _ = monster.get_rotation()
+						yaw_radians = out2 || yaw_radians
+					}
+					turn_angle_degrees = calc.radians_to_degrees(yaw_radians)
+					if turn_angle_degrees > vm.f32(3.1415927) {
+						turn_angle_degrees = vm.f32(turn_angle_degrees - vm.f32(6.2831855))
+					}
+					if turn_angle_degrees <= vm.f32(-3.1415927) {
+						turn_angle_degrees = vm.f32(turn_angle_degrees + vm.f32(6.2831855))
+					}
+					fly_in_direction(1.75, turn_angle_degrees, 1000.0, 50.0, 50.0, 60)
+					monster.set_motion("立ち", -1, 0)
+				}
+			} else {
+				monster.set_secondary_variable(0, 8)
+				monster.set_motion("立ち", -1, 0)
+				threat_result = sense.wait_until_target_threatening(100.0, 50.0, 35.0, vm.f32(1.2), 30)
+				if threat_result == 1 {
+					return
+				}
+			}
+		} elif unused_mode == 8 {
+			print("7------------------------------------------------\n")
+			monster.set_variable(0, 1)
+			roll = monster.get_random(120) || roll
+			distance_from_home = monster.get_target_distance() || distance_from_home
+			roll = vm.i32(roll + 15)
+			monster.set_motion("歩き", -1, 0)
+			wander_in_air(1.75, vm.f32(4.8), distance_from_home, 360.0, 40.0, 50.0, 50.0, roll)
+			monster.set_motion("立ち", -1, 0)
+		}
+	}
+}
+
+/// Swoops at a nearby player or flies toward a distant one while enraged.
+let fn attack_while_enraged() {
+	let rage_hits_left = 0
+	let horizontal_distance = 0
+	rage_hits_left = vm.float_bits(monster.get_rage_hits_left()) || rage_hits_left
+	if rage_hits_left > 0 {
+		return
+	}
+	horizontal_distance = sense.get_horizontal_target_distance(horizontal_distance)
+	if horizontal_distance < 100.0 {
+		monster.set_motion("歩き", -1, 0)
+		fly_straight_at_target(1.75, vm.f32(4.8), 50.0, 50.0, 30)
+		swoop_attack()
+		monster.set_motion("立ち", -1, 0)
+	} else {
+		monster.set_motion("歩き", -1, 0)
+		movement.fly_toward_target(1.75, vm.f32(4.8), 50.0, 50.0, 0, 45)
+		monster.set_motion("立ち", -1, 0)
+	}
+}
+
+let script = {}
+
+/// Does nothing because the monster needs no load-time setup.
+fn script.setup() { }
+
+/// Sets the clip distance, registers the contact hit window by grade, and starts the monster hovering.
+fn script.init() {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let grade = 0
+	monster.set_clip_distance(500.0)
+	grade = monster.get_monster_grade_2(-1) || grade
+	if grade == 0 {
+		monster.register_damage_hit("通常攻撃", 4.0, "攻撃１", 0.0, 1.0, 0)
+	}
+	if grade == 1 {
+		monster.register_damage_hit("通常毒", 4.0, "攻撃１", 0.0, 1.0, 0)
+	}
+	if grade == 2 {
+		monster.register_damage_hit("通常毒", 4.0, "攻撃１", 0.0, 1.0, 0)
+	}
+	if grade == 3 {
+		monster.register_damage_hit("通常毒", 4.0, "攻撃１", 0.0, 1.0, 0)
+	}
+	monster.set_variable(0, 0)
+	apply_default_clip_distance()
+	monster.stop_moving()
+	monster.set_monster_attributes(4, 1)
+	monster.set_monster_attributes(256, 1)
+	state.setup_default_ranges()
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	monster.set_position(position_x, position_y + 10.0, position_z)
+	state.set_max_flight_height(55.0)
+}
+
+/// Clears the mask flags and repeatedly chooses between attacking, roaming and the enraged routine.
+fn script.loop() {
+	let horizontal_distance = 0
+	let rage_hits_left = 0
+	monster.set_mask_flags(1, 0)
+	monster.set_mask_flags(2, 0)
+	monster.set_action_status(0)
+	while true {
+		vm.wait(null, true)
+		rage_hits_left = vm.float_bits(monster.get_rage_hits_left()) || rage_hits_left
+		if rage_hits_left > 0 {
+			horizontal_distance = sense.get_horizontal_target_distance(horizontal_distance)
+			react_to_player_transformation()
+			if horizontal_distance < 350.0 {
+				choose_attack_by_distance()
+			} else {
+				roam_around_home()
+			}
+		} else {
+			attack_while_enraged()
+		}
+	}
+}
+
+/// Plays the damage motion and waits until the status ailment wears off.
+fn script.on_status_hit() {
+	let status_ailments = 0
+	state.stop_and_clear_action()
+	print("damage stop action-------------\n")
+	monster.set_motion("ダメージ", -1, 6)
+	monster.start_knockback(0.0, 0.0, 0)
+	status_ailments = 1
+	while status_ailments != 0 {
+		status_ailments = monster.get_status_ailments(40) || status_ailments
+		vm.wait(null, true)
+	}
+	monster.set_motion("立ち")
+	state.do_nothing()
+}
+
+/// Stops moving, plays the damage motion and stays staggered briefly.
+fn script.on_damage() {
+	movement.stop_and_reset_motion()
+	monster.set_motion("ダメージ", -1, 6)
+	motion.wait_until_finished()
+	timer.wait_frames(12)
+	monster.set_motion("立ち")
+	state.do_nothing()
+}
+
+/// Begins and ends a knockdown with no extra motion.
+fn script.on_knockdown() {
+	reaction.begin_knockdown()
+	reaction.end_knockdown()
+}
+
+/// Locks and unlocks the monster without guarding.
+fn script.on_guard() {
+	state.lock_and_stop_moving()
+	state.unlock()
+}
+
+/// Locks and unlocks the monster without dodging.
+fn script.on_dodge_1() {
+	state.lock_and_reset_motion()
+	state.unlock()
+}
+
+/// Locks and unlocks the monster without dodging.
+fn script.on_dodge_2() {
+	state.lock_and_reset_motion()
+	state.unlock()
+}
+
+/// Starts the death fall, plays the death motion and then the death effects.
+fn script.on_death() {
+	death.start_death_and_fall()
+	monster.set_motion("死に", -1, 6)
+	motion.wait_until_finished()
+	death.play_effects()
+}
+
+/// Plays the struggling motion forever while the bat is held.
+fn script.on_caught() {
+	monster.set_motion("じたばた", -1, 4)
+	while true {
+		vm.wait(null, true)
+	}
+}
+
+/// Recovers from a throw, plays the get-up motion and resumes flying.
+fn script.on_land() {
+	reaction.end_throw_and_resume_flying()
+	monster.stop_moving()
+	monster.end_throw()
+	timer.wait_frames(10)
+	monster.reset_motion()
+	monster.set_motion("起き上がり", -1, 6)
+	motion.wait_until_finished()
+	movement.raise_one_unit()
+	return 1
+}
+
+/// Plays the knocked-over and get-up motions and stays stunned until the stars fade.
+fn script.on_stun() {
+	reaction.begin_stun()
+	monster.set_motion("吹っ飛び", -1, 6)
+	motion.wait_until_finished()
+	monster.set_motion("起き上がり", -1, 6)
+	motion.wait_until_finished()
+	reaction.stun_until_stars_fade()
+}
+
+return script

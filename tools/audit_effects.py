@@ -12,7 +12,7 @@ from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "game/src"
-LUA = SRC / "luau"
+FLOW = SRC / "sequences"
 
 
 def read(path):
@@ -140,9 +140,9 @@ FLAGS = dict(sprite=r"sprite", model=r"effect_character|character_copy",
 
 def scripts(ids, folder):
     rows, callers, api = [], [], Counter()
-    for path in sorted(LUA.rglob("*.luau")):
-        module = path.relative_to(LUA).with_suffix("").as_posix()
-        text = re.sub(r"--[^\n]*", "", read(path))
+    for path in sorted(FLOW.rglob("*.flow")):
+        module = path.relative_to(FLOW).with_suffix("").as_posix()
+        text = re.sub(r"//[^\n]*", "", read(path))
         calls = set(re.findall(r"\beffect\.(\w+)\s*\(", text))
         spawn = Counter(re.findall(r"\b(\w+\.\w*effect\w*)\s*\(", text, re.I))
         for fn, n in sorted(spawn.items()):
@@ -159,7 +159,7 @@ def scripts(ids, folder):
         rows.append(dict(module=module, sha256=digest(path.read_bytes()), key=module + ".stb", bases=" ".join(ids.get(module, [])),
                          visual=kind, **flags, helpers=" ".join(helpers), calls=" ".join(sorted(calls))))
     save(folder, "scripts", rows)
-    save(folder, "luau-sites", callers)
+    save(folder, "sequence-sites", callers)
     return dict(total=len(rows), distinct_files=len({r["sha256"] for r in rows}), unregistered=sum(not r["bases"] for r in rows),
                 calls=api,
                 flags={k: sum(r[k] for r in rows) for k in FLAGS},
@@ -207,7 +207,7 @@ def main():
     parser.add_argument("--out", type=Path, default=ROOT / "docs/effects")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
-    modules = {p.relative_to(LUA).with_suffix("").as_posix() for p in LUA.rglob("*.luau")}
+    modules = {p.relative_to(FLOW).with_suffix("").as_posix() for p in FLOW.rglob("*.flow")}
     names, packs = scan_pack(args.data, args.out)
     ids, bases = registry(names, modules, args.out)
     result = dict(packs=packs, registry=bases, scripts=scripts(ids, args.out), native=native(args.out))

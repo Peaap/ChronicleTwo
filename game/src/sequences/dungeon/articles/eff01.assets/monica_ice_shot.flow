@@ -1,0 +1,298 @@
+// dungeon/articles/eff01.assets/monica_ice_shot
+/// Flies Monica's ice magic bolt from the owner toward the target, trailing frost sprites until it hits and spawns the ice hit effect.
+
+let vm = import("@lib/vm")
+
+let script = {}
+
+/// Does nothing; the effect needs no load-time setup.
+fn script.setup() { }
+
+/// Steers the ice bolt toward the target each frame, leaving frost sprites, and spawns the ice hit effect on impact.
+fn script.on_start() {
+	let owner_id = 0
+	let target_id = 0
+	let charge_ratio = 0
+	let speed = 0
+	let facing_angle = 0
+	let owner_x = 0
+	let owner_y = 0
+	let owner_z = 0
+	let aim_x = 0
+	let aim_y = 0
+	let aim_z = 0
+	let bolt_x = 0
+	let bolt_y = 0
+	let bolt_z = 0
+	let pitch = 0
+	let yaw = 0
+	let roll = 0
+	let velocity_x = 0
+	let velocity_y = 0
+	let velocity_z = 0
+	let spread = 0
+	let scratch_value = 0
+	let sprite_velocity_y = 0
+	let sprite_velocity_z = 0
+	let sprites_allocated = 0
+	let sprite_index = 0
+	let previous_x = 0
+	let previous_y = 0
+	let previous_z = 0
+	let step = vm.step_fraction()
+	let turn_fraction = pick_if step == 1 ? 1.0 / 6.0 : 1.0 - (5.0 / 6.0) ^ step
+	let frame = 0
+	let target_pitch = 0
+	let target_yaw = 0
+	let angle_mismatch = 0
+	let half_step_x = 0
+	let half_step_y = 0
+	let half_step_z = 0
+	let sprite_origin_x = 0
+	let sprite_origin_y = 0
+	let sprite_origin_z = 0
+	let hit_result = 0
+	owner_id = effect.get_owner_character() || owner_id
+	target_id = effect.get_target_character() || target_id
+	charge_ratio = 0.0
+	charge_ratio = effect.get_script_value_float(0) || charge_ratio
+	speed = vm.f32(8.0 + vm.f32(4.0 * charge_ratio))
+	scope {
+		let out1, out2, out3 = effect.get_scene_character_position(owner_id)
+		owner_x = out1 || owner_x
+		owner_y = out2 || owner_y
+		owner_z = out3 || owner_z
+	}
+	facing_angle = effect.get_scene_character_rotation_2(owner_id) || facing_angle
+	if target_id <= -1 {
+		aim_x = vm.f32(vm.f32(vm.sin(facing_angle) * 300.0) + owner_x)
+		aim_y = vm.f32(20.0 + owner_y)
+		aim_z = vm.f32(vm.f32(vm.cos(facing_angle) * 300.0) + owner_z)
+	} else {
+		scope {
+			let out1, out2, out3 = effect.get_scene_character_entry_object_position(target_id, 0)
+			aim_x = out1 || aim_x
+			aim_y = out2 || aim_y
+			aim_z = out3 || aim_z
+		}
+	}
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		bolt_x = out1 || bolt_x
+		bolt_y = out2 || bolt_y
+		bolt_z = out3 || bolt_z
+	}
+	scope {
+		let out1, out2, out3 = effect.get_second_work_vector()
+		pitch = out1 || pitch
+		yaw = out2 || yaw
+		roll = out3 || roll
+	}
+	pitch = 0.0
+	yaw = 0.0
+	roll = 0.0
+	if pitch == 0.0 && yaw == 0.0 && roll == 0.0 {
+		spread = vm.f32(0.4)
+		if target_id > 0 {
+			spread = effect.get_distance_between(owner_x, owner_y, owner_z, aim_x, aim_y, aim_z) || spread
+			spread = vm.f32(vm.f32(0.4) - vm.f32(vm.f32(vm.fdiv(vm.f32(0.4), spread)) * 10))
+		}
+		pitch = effect.get_random_number(vm.f32(-3.1415927) * spread) || pitch
+		yaw = effect.get_random_number(vm.f32(3.1415927) * spread) || yaw
+		yaw = vm.f32(vm.f32(yaw - vm.f32(0.5235988)) + facing_angle)
+		yaw = effect.wrap_angle(yaw) || yaw
+		roll = 0.0
+		scope {
+			let out1, out2, out3 = effect.get_direction_vector(pitch, yaw, roll)
+			velocity_x = out1 || velocity_x
+			velocity_y = out2 || velocity_y
+			velocity_z = out3 || velocity_z
+		}
+		scope {
+			let out1, out2, out3 = effect.normalize_vector(velocity_x, velocity_y, velocity_z)
+			velocity_x = out1 || velocity_x
+			velocity_y = out2 || velocity_y
+			velocity_z = out3 || velocity_z
+		}
+		scope {
+			let out1, out2, out3 = effect.scale_vector(velocity_x, velocity_y, velocity_z, speed)
+			velocity_x = out1 || velocity_x
+			velocity_y = out2 || velocity_y
+			velocity_z = out3 || velocity_z
+		}
+	} else {
+		scope {
+			let out1, out2, out3 = effect.copy_vector(pitch, yaw, roll)
+			velocity_x = out1 || velocity_x
+			velocity_y = out2 || velocity_y
+			velocity_z = out3 || velocity_z
+		}
+		scope {
+			let out1, out2, out3 = effect.normalize_vector(velocity_x, velocity_y, velocity_z)
+			velocity_x = out1 || velocity_x
+			velocity_y = out2 || velocity_y
+			velocity_z = out3 || velocity_z
+		}
+		scope {
+			let out1, out2, out3 = effect.scale_vector(velocity_x, velocity_y, velocity_z, speed)
+			velocity_x = out1 || velocity_x
+			velocity_y = out2 || velocity_y
+			velocity_z = out3 || velocity_z
+		}
+	}
+	scratch_value = vm.f32(vm.f32(1.0 + vm.f32(3.0 * charge_ratio)) + 1.0)
+	effect.set_effect_character_scale(scratch_value, scratch_value, scratch_value)
+	sprites_allocated = effect.allocate_sprites_2(28) || sprites_allocated
+	if sprites_allocated == 0 {
+		return
+	}
+	effect.set_sprite_texture("c02cold")
+	effect.reset_sprites(0, 28)
+	effect.set_sprite_visible(0, 1, 28)
+	effect.set_sprite_blend_mode(0, 2, 28)
+	effect.set_sprite_size(0, 6.0, 6.0, 28)
+	effect.set_sprite_texture_rect(0, 0.0, 64.0, 64.0, 64.0, 28)
+	effect.set_sprite_color(0, 128.0, 128.0, 128.0, 0.0, 28)
+	sprite_index = 0
+	frame = 0
+	while frame < 60 {
+		scope {
+			let out1, out2, out3 = effect.copy_vector(bolt_x, bolt_y, bolt_z)
+			previous_x = out1 || previous_x
+			previous_y = out2 || previous_y
+			previous_z = out3 || previous_z
+		}
+		scope {
+			let out1, out2, out3 = effect.add_vectors(bolt_x, bolt_y, bolt_z, velocity_x * step, velocity_y * step, velocity_z * step)
+			bolt_x = out1 || bolt_x
+			bolt_y = out2 || bolt_y
+			bolt_z = out3 || bolt_z
+		}
+		if target_id >= 0 {
+			scope {
+				let out1, out2, out3 = effect.get_scene_character_entry_object_position(target_id, 0)
+				aim_x = out1 || aim_x
+				aim_y = out2 || aim_y
+				aim_z = out3 || aim_z
+			}
+		}
+		scope {
+			let out1, out2, _ = effect.get_rotation_toward_9(bolt_x, bolt_y, bolt_z, aim_x, aim_y, aim_z)
+			target_pitch = out1 || target_pitch
+			target_yaw = out2 || target_yaw
+		}
+		angle_mismatch = effect.compare_angles(yaw, target_yaw, 1.6) || angle_mismatch
+		if angle_mismatch == 0 {
+			target_pitch = vm.f32(target_pitch - pitch)
+			target_pitch = effect.wrap_angle(target_pitch) || target_pitch
+			target_pitch = vm.f32(target_pitch * turn_fraction)
+			pitch = vm.f32(pitch + target_pitch)
+			pitch = effect.wrap_angle(pitch) || pitch
+			target_yaw = vm.f32(target_yaw - yaw)
+			target_yaw = effect.wrap_angle(target_yaw) || target_yaw
+			target_yaw = vm.f32(target_yaw * turn_fraction)
+			yaw = vm.f32(yaw + target_yaw)
+			yaw = effect.wrap_angle(yaw) || yaw
+		}
+		scope {
+			let out1, out2, out3 = effect.get_direction_vector(pitch, yaw, roll)
+			velocity_x = out1 || velocity_x
+			velocity_y = out2 || velocity_y
+			velocity_z = out3 || velocity_z
+		}
+		scope {
+			let out1, out2, out3 = effect.scale_vector(velocity_x, velocity_y, velocity_z, speed)
+			velocity_x = out1 || velocity_x
+			velocity_y = out2 || velocity_y
+			velocity_z = out3 || velocity_z
+		}
+		effect.set_effect_character_position(bolt_x, bolt_y, bolt_z)
+		effect.rotate_effect_character_toward(pitch + vm.f32(1.5707964), yaw, roll)
+		scope {
+			let out1, out2, out3 = effect.copy_vector(bolt_x, bolt_y, bolt_z)
+			sprite_origin_x = out1 || sprite_origin_x
+			sprite_origin_y = out2 || sprite_origin_y
+			sprite_origin_z = out3 || sprite_origin_z
+		}
+		scope {
+			let out1, out2, out3 = effect.copy_vector(previous_x, previous_y, previous_z)
+			half_step_x = out1 || half_step_x
+			half_step_y = out2 || half_step_y
+			half_step_z = out3 || half_step_z
+		}
+		scope {
+			let out1, out2, out3 = effect.subtract_vectors(half_step_x, half_step_y, half_step_z, bolt_x, bolt_y, bolt_z)
+			half_step_x = out1 || half_step_x
+			half_step_y = out2 || half_step_y
+			half_step_z = out3 || half_step_z
+		}
+		scope {
+			let out1, out2, out3 = effect.divide_vector(half_step_x, half_step_y, half_step_z, 2)
+			half_step_x = out1 || half_step_x
+			half_step_y = out2 || half_step_y
+			half_step_z = out3 || half_step_z
+		}
+		// Keep the same number of frost sprites per authored frame.
+		let particles_per_step = 2 * step
+		effect.spread_sprite_positions(sprite_index, sprite_origin_x, sprite_origin_y, sprite_origin_z, half_step_x, half_step_y, half_step_z, 0.0, 0.0, 0.0, particles_per_step)
+		effect.set_sprite_color(sprite_index, 128.0, 128.0, 128.0, 92.0, particles_per_step)
+		effect.ease_sprite_color(sprite_index, 128.0, 128.0, 128.0, 0.0, 5.0, particles_per_step)
+		scratch_value = vm.f32(1.0 + vm.f32(3.0 * charge_ratio))
+		effect.set_sprite_scale(sprite_index, scratch_value, scratch_value, particles_per_step)
+		for i = 0, particles_per_step - 1 {
+			scratch_value = effect.get_random_number(1.0) || scratch_value
+			scratch_value = vm.f32(vm.f32(scratch_value + 3.0) + vm.f32(5.0 * charge_ratio))
+			effect.ease_sprite_scale(sprite_index + i, scratch_value, scratch_value, 4.0)
+			scratch_value = effect.get_random_number(6.2831855) || scratch_value
+			scratch_value = vm.f32(scratch_value - vm.f32(3.1415927))
+			effect.set_sprite_rotation(sprite_index + i, scratch_value)
+			scratch_value = effect.get_random_number(1.0 + vm.f32(1.0 * charge_ratio)) || scratch_value
+			scratch_value = vm.f32(scratch_value - vm.f32(vm.f32(1.0 + vm.f32(1.0 * charge_ratio)) / 2.0))
+			sprite_velocity_y = effect.get_random_number(1.0 + vm.f32(1.0 * charge_ratio)) || sprite_velocity_y
+			sprite_velocity_y = vm.f32(sprite_velocity_y - vm.f32(vm.f32(1.0 + vm.f32(1.0 * charge_ratio)) / 2.0))
+			sprite_velocity_z = effect.get_random_number(1.0 + vm.f32(1.0 * charge_ratio)) || sprite_velocity_z
+			sprite_velocity_z = vm.f32(sprite_velocity_z - vm.f32(vm.f32(1.0 + vm.f32(1.0 * charge_ratio)) / 2.0))
+			effect.set_sprite_velocity(sprite_index + i, scratch_value, sprite_velocity_y, sprite_velocity_z)
+		}
+		sprite_index = sprite_index + particles_per_step
+		if sprite_index >= 28 {
+			sprite_index = 0
+		}
+		scope {
+			let _, _, _, out4 = effect.get_intersection_point_11(4, previous_x, previous_y, previous_z, bolt_x, bolt_y, bolt_z)
+			hit_result = out4 || hit_result
+		}
+		if hit_result >= 0 {
+			effect.create_effect_1("モニカ魔法－氷ヒット")
+			effect.set_effect_first_work_vector(previous_x, previous_y, previous_z)
+			effect.set_effect_value_float(0, charge_ratio)
+			break
+		} else {
+			effect.set_collision_primitive_shape(bolt_x, bolt_y, bolt_z, 10.0)
+			hit_result = effect.get_collision_primitive_hit_count() || hit_result
+			if hit_result > 0 {
+				effect.create_effect_1("モニカ魔法－氷ヒット")
+				effect.set_effect_first_work_vector(previous_x, previous_y, previous_z)
+				effect.set_effect_value_float(0, charge_ratio)
+				break
+			} else {
+				frame += step
+				vm.wait(null, true)
+			}
+		}
+	}
+	effect.delete_collision_primitive(-1)
+	effect.set_effect_character_visible(0, 1, 0.06)
+	frame = 0
+	while frame < 20 {
+		frame += step
+		vm.wait(null, true)
+	}
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing; the effect needs no finish handling.
+fn script.on_finish() { }
+
+return script

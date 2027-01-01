@@ -1,0 +1,266 @@
+// dungeon/eff_script/mguil_fireball_3
+/// Mguil's third fire bolt, which lobs an arcing ball of fire that lands on a point near the player and erupts into a fire pillar.
+
+let vm = import("@lib/vm")
+
+let script = {}
+
+/// Runs when the script is loaded and has nothing to set up.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Initialisation program that the engine never runs for this effect.
+fn script.init() { }
+
+/// Lobs a spark-trailing fire ball along an arc, then drops a second bolt onto a point near the player until it hits the ground.
+fn script.on_start() {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	let direction_x = 0
+	let direction_y = 0
+	let direction_z = 0
+	let velocity_x = 0
+	let velocity_y = 0
+	let velocity_z = 0
+	let pitch = 0
+	let yaw = 0
+	let roll = 0
+	let vector_x = 0
+	let vector_y = 0
+	let vector_z = 0
+	let hit_x = 0
+	let hit_y = 0
+	let hit_z = 0
+	let cos_elevation = 0
+	let sin_elevation = 0
+	let work_vect2_x = 0
+	let step = vm.step_fraction()
+	let frame = 0
+	let work_vect2_y = 0
+	let work_vect2_z = 0
+	let value = 0
+	let value_2 = 0
+	let hit_result = 0
+	let value_3 = 0
+	let value_4 = 0
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	scope {
+		let out1, out2, out3 = effect.get_second_work_vector()
+		work_vect2_x = out1 || work_vect2_x
+		work_vect2_y = out2 || work_vect2_y
+		work_vect2_z = out3 || work_vect2_z
+	}
+	value_3 = effect.get_script_value(0) || value_3
+	value = effect.get_script_value_float(1) || value
+	value_2 = effect.get_script_value_float(2) || value_2
+	value_4 = effect.get_script_value(3) || value_4
+	effect.set_effect_character_scale(2.0, 2.0, 2.0)
+	scope {
+		let out1, out2, out3 = effect.get_scene_character_position(0)
+		pos_x = out1 || pos_x
+		pos_y = out2 || pos_y
+		pos_z = out3 || pos_z
+	}
+	scope {
+		let out1, out2, out3 = effect.copy_vector(pos_x, pos_y, pos_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = effect.subtract_vectors(direction_x, direction_y, direction_z, position_x, position_y, position_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	direction_y = 0.0
+	scope {
+		let out1, out2, out3 = effect.normalize_vector(direction_x, direction_y, direction_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	cos_elevation = vm.cos(vm.f32(1.0471976))
+	sin_elevation = vm.sin(vm.f32(1.0471976))
+	velocity_x = vm.f32(direction_x * cos_elevation)
+	velocity_y = vm.f32(1.0 * sin_elevation)
+	velocity_z = vm.f32(direction_z * cos_elevation)
+	scope {
+		let out1, out2, out3 = effect.normalize_vector(velocity_x, velocity_y, velocity_z)
+		velocity_x = out1 || velocity_x
+		velocity_y = out2 || velocity_y
+		velocity_z = out3 || velocity_z
+	}
+	scope {
+		let out1, out2, out3 = effect.scale_vector(velocity_x, velocity_y, velocity_z, value_2 * 2.0)
+		velocity_x = out1 || velocity_x
+		velocity_y = out2 || velocity_y
+		velocity_z = out3 || velocity_z
+	}
+	frame = 0
+	scope {
+		let out1, out2, out3 = effect.copy_vector(pos_x, pos_y, pos_z)
+		vector_x = out1 || vector_x
+		vector_y = out2 || vector_y
+		vector_z = out3 || vector_z
+	}
+	while frame < math.ceil(vm.f32(15.0 + work_vect2_x)) {
+		scope {
+			let out1, out2, out3 = effect.add_vectors(position_x, position_y, position_z, velocity_x * step, velocity_y * step, velocity_z * step)
+			position_x = out1 || position_x
+			position_y = out2 || position_y
+			position_z = out3 || position_z
+		}
+		scope {
+			let out1, out2, out3 = effect.get_effect_character_rotation_toward(position_x, position_y, position_z)
+			pitch = out1 || pitch
+			yaw = out2 || yaw
+			roll = out3 || roll
+		}
+		effect.set_effect_character_position(position_x, position_y, position_z)
+		effect.rotate_effect_character_toward(pitch, yaw, roll)
+		if frame + step >= 3 && (frame + step) % 1 == 0 {
+			effect.create_effect_1("Ｍギル火の粉")
+			effect.set_effect_first_work_vector(position_x, position_y, position_z)
+			effect.set_effect_second_work_vector(
+				vector_x - velocity_x * (1.0 - step),
+				vector_y - velocity_y * (1.0 - step),
+				vector_z - velocity_z * (1.0 - step)
+			)
+		}
+		scope {
+			let out1, out2, out3 = effect.copy_vector(position_x, position_y, position_z)
+			vector_x = out1 || vector_x
+			vector_y = out2 || vector_y
+			vector_z = out3 || vector_z
+		}
+		vm.wait(null, true)
+		frame += step
+	}
+	value_3 = effect.get_script_value(0) || value_3
+	effect.create_collision_primitive("Ｍギル火柱１")
+	effect.set_collision_primitive_damage(value_3)
+	scope {
+		let out1, out2, out3 = effect.get_scene_character_position(0)
+		pos_x = out1 || pos_x
+		pos_y = out2 || pos_y
+		pos_z = out3 || pos_z
+	}
+	work_vect2_y = vm.f32(vm.f32(work_vect2_y / 180.0) * vm.f32(3.1415927))
+	position_x = vm.f32(vm.sin(work_vect2_y) * work_vect2_z)
+	position_z = vm.f32(vm.cos(work_vect2_y) * work_vect2_z)
+	pos_x = vm.f32(pos_x + position_x)
+	pos_z = vm.f32(pos_z + position_z)
+	scope {
+		let out1, out2, out3 = effect.copy_vector(pos_x, pos_y + 200.0, pos_z)
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	scope {
+		let out1, out2, out3 = effect.copy_vector(pos_x, pos_y, pos_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = effect.subtract_vectors(direction_x, direction_y, direction_z, pos_x, pos_y + 200.0, pos_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = effect.normalize_vector(direction_x, direction_y, direction_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = effect.copy_vector(direction_x, direction_y, direction_z)
+		velocity_x = out1 || velocity_x
+		velocity_y = out2 || velocity_y
+		velocity_z = out3 || velocity_z
+	}
+	scope {
+		let out1, out2, out3 = effect.scale_vector(velocity_x, velocity_y, velocity_z, 20.0)
+		velocity_x = out1 || velocity_x
+		velocity_y = out2 || velocity_y
+		velocity_z = out3 || velocity_z
+	}
+	scope {
+		let out1, out2, out3 = effect.copy_vector(position_x, position_y, position_z)
+		vector_x = out1 || vector_x
+		vector_y = out2 || vector_y
+		vector_z = out3 || vector_z
+	}
+	frame = 0
+	while frame < 60.0 {
+		scope {
+			let out1, out2, out3 = effect.add_vectors(position_x, position_y, position_z, velocity_x * step, velocity_y * step, velocity_z * step)
+			position_x = out1 || position_x
+			position_y = out2 || position_y
+			position_z = out3 || position_z
+		}
+		scope {
+			let out1, out2, out3, out4 =
+				effect.get_intersection_point_11(4, vector_x, vector_y, vector_z, position_x, position_y, position_z)
+			hit_x = out1 || hit_x
+			hit_y = out2 || hit_y
+			hit_z = out3 || hit_z
+			hit_result = out4 || hit_result
+		}
+		if hit_result >= 0 {
+			effect.create_effect_1("Ｍギル火柱１")
+			effect.set_effect_first_work_vector(hit_x, hit_y, hit_z)
+			effect.set_effect_second_work_vector(pitch, yaw, roll)
+			effect.set_effect_value(0, value_3)
+			effect.set_effect_value(1, value_4)
+			break
+		} else {
+			scope {
+				let out1, out2, out3 = effect.get_effect_character_rotation_toward(position_x, position_y, position_z)
+				pitch = out1 || pitch
+				yaw = out2 || yaw
+				roll = out3 || roll
+			}
+			effect.set_effect_character_position(position_x, position_y, position_z)
+			effect.rotate_effect_character_toward(pitch, yaw, roll)
+			effect.set_collision_primitive_shape(position_x, position_y, position_z, value)
+			if (frame + step) % 1 == 0 {
+				effect.create_effect_1("Ｍギル火の粉")
+				effect.set_effect_first_work_vector(position_x, position_y, position_z)
+				effect.set_effect_second_work_vector(
+					vector_x - velocity_x * (1.0 - step),
+					vector_y - velocity_y * (1.0 - step),
+					vector_z - velocity_z * (1.0 - step)
+				)
+			}
+			scope {
+				let out1, out2, out3 = effect.copy_vector(position_x, position_y, position_z)
+				vector_x = out1 || vector_x
+				vector_y = out2 || vector_y
+				vector_z = out3 || vector_z
+			}
+			vm.wait(null, true)
+			frame += step
+		}
+	}
+	effect.delete_collision_primitive(-1)
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Runs when the effect ends; the effect has nothing to clean up.
+fn script.on_finish() { }
+
+return script

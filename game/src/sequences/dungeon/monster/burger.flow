@@ -1,0 +1,380 @@
+// dungeon/monster/burger
+/// Controls the Burger family, monsters that charge with a shockwave and fire nose bullets.
+
+let vm = import("@lib/vm")
+let behavior = import("@lib/monster/behavior")
+let calc = import("@lib/monster/calc")
+let combat = import("@lib/monster/combat")
+let death = import("@lib/monster/death")
+let motion = import("@lib/monster/motion")
+let movement = import("@lib/monster/movement")
+let reaction = import("@lib/monster/reaction")
+let sense = import("@lib/monster/sense")
+let state = import("@lib/monster/state")
+let timer = import("@lib/monster/timer")
+
+/// Sets how far away the monster stays visible, unlimited for bosses.
+let fn set_clip_distance() {
+	let boss = 0
+	boss = monster.is_boss() || boss
+	if boss == 0 {
+		monster.get_position_3()
+		monster.set_clip_distance(35.0)
+	} else {
+		monster.set_clip_distance(999999.0)
+	}
+}
+
+/// Picks an approach or repositioning move for when the target is far away.
+let fn act_at_far_range() {
+	let roll = 0
+	let target_distance = 0
+	let side_angle = 0
+	target_distance = monster.get_target_distance() || target_distance
+	roll = monster.get_random(100) || roll
+	if roll < 65 {
+		roll = monster.get_random(100) || roll
+		if roll < 50 {
+			roll = monster.get_random(100) || roll
+			if roll < 80 {
+				monster.set_variable(0, 8)
+				monster.set_motion("歩き", -1, 0)
+				movement.chase_target(vm.f32(1.8), 3.0, 64.0, 60)
+				monster.set_motion("立ち", -1, 0)
+			} else {
+				monster.set_variable(0, 16)
+				monster.set_motion("立ち", -1, 0)
+				sense.wait_until_target_in_arc(64.0, 45.0, 75)
+			}
+		} else {
+			monster.set_variable(0, 64)
+			roll = monster.get_random(100) || roll
+			if roll < 50 {
+				side_angle = -30.0
+			} else {
+				side_angle = 30.0
+			}
+			monster.set_motion("歩き", -1, 0)
+			movement.turn_toward_target_and_wait(3.0)
+			monster.set_motion("歩き", -1, 0)
+			movement.walk_around_target(vm.f32(1.8), 3.0, side_angle, target_distance, 200.0, 45)
+			monster.set_motion("歩き", -1, 0)
+			movement.turn_toward_target_and_wait(3.0)
+			monster.set_motion("立ち", -1, 0)
+			sense.wait_until_target_in_arc(64.0, 45.0, 30)
+		}
+	} else {
+		monster.set_variable(0, 32)
+		monster.set_motion("走り", -1, 0)
+		movement.chase_target(3.0, 3.0, 64.0, 120)
+		monster.set_motion("立ち", -1, 0)
+	}
+	print("far------------------------------------\n")
+}
+
+/// Charges toward the target and releases a shockwave at the end of the charge.
+let fn charge_with_shockwave() {
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	let target_angle = 0
+	let attack = 0
+	monster.set_mask_flags(2, 1)
+	monster.set_motion("歩き", -1, 0)
+	movement.turn_toward_target_and_wait(6.0)
+	monster.set_motion("攻撃１", -1, 6)
+	movement.track_target(3.0, 15)
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		pos_x = out1 || pos_x
+		pos_y = out2 || pos_y
+		pos_z = out3 || pos_z
+	}
+	target_angle = monster.get_target_angle() || target_angle
+	pos_x = vm.f32(pos_x + vm.f32(vm.sin(target_angle) * 100.0))
+	pos_z = vm.f32(pos_z + vm.f32(vm.cos(target_angle) * 100.0))
+	monster.move_toward_position(pos_x, pos_y, pos_z, 3.6000001, 3.6000001)
+	timer.wait_frames(calc.pass_through(17))
+	scope {
+		let out1, out2, out3 = monster.get_frame_position("chn76")
+		pos_x = out1 || pos_x
+		pos_y = out2 || pos_y
+		pos_z = out3 || pos_z
+	}
+	attack = monster.get_attack_power_1() || attack
+	monster.create_effect_1("ヴァンガード衝撃波")
+	monster.set_effect_first_vector(-1, pos_x, pos_y - 20.0, pos_z)
+	monster.set_effect_value(-1, 0, attack)
+	monster.stop_moving()
+	motion.wait_until_finished()
+	monster.set_motion("立ち", -1, 0)
+	timer.wait_frames(12)
+	monster.set_mask_flags(2, 0)
+}
+
+/// Picks an attack or approach for when the target is at middle distance.
+let fn act_at_middle_range() {
+	let roll = 0
+	let target_distance = 0
+	let side_angle = 0
+	target_distance = monster.get_target_distance() || target_distance
+	roll = monster.get_random(100) || roll
+	if roll < 60 {
+		roll = monster.get_random(100) || roll
+		if roll < 70 {
+			combat.shoot_nose_bullets()
+		} else {
+			monster.set_motion("歩き", -1, 0)
+			movement.turn_toward_target_and_wait(3.0)
+			monster.set_motion("走り", -1, 0)
+			movement.chase_target(3.0, 3.0, 64.0, 90)
+			charge_with_shockwave()
+		}
+	} else {
+		roll = monster.get_random(100) || roll
+		if roll < 55 {
+			roll = monster.get_random(100) || roll
+			if roll < 70 {
+				monster.set_variable(0, 8)
+				monster.set_motion("歩き", -1, 0)
+				movement.chase_target(vm.f32(1.8), 3.0, 64.0, 90)
+				monster.set_motion("立ち", -1, 0)
+			} else {
+				monster.set_variable(0, 32)
+				monster.set_motion("走り", -1, 0)
+				movement.chase_target(3.0, 3.0, 64.0, 60)
+				monster.set_motion("立ち", -1, 0)
+			}
+		} else {
+			monster.set_variable(0, 64)
+			roll = monster.get_random(100) || roll
+			if roll < 50 {
+				side_angle = -30.0
+			} else {
+				side_angle = 30.0
+			}
+			monster.set_motion("歩き", -1, 0)
+			movement.turn_toward_target_and_wait(3.0)
+			monster.set_motion("歩き", -1, 0)
+			movement.walk_around_target(vm.f32(1.8), 3.0, side_angle, target_distance, 1.0, 45)
+			monster.set_motion("歩き", -1, 0)
+			movement.turn_toward_target_and_wait(3.0)
+			monster.set_motion("立ち", -1, 0)
+			sense.wait_until_target_in_arc(64.0, 45.0, 30)
+		}
+	}
+	print("middle------------------------------------\n")
+}
+
+/// Picks an attack or repositioning move for when the target is near.
+let fn act_at_near_range() {
+	let roll = 0
+	let side_angle = 0
+	monster.get_life_int()
+	roll = monster.get_random(100) || roll
+	if roll < 75 {
+		monster.get_target_distance()
+		roll = monster.get_random(100) || roll
+		if roll < 50 {
+			monster.set_motion("歩き", -1, 0)
+			movement.turn_toward_target_and_wait(3.0)
+			monster.set_motion("走り", -1, 0)
+			movement.chase_target(3.0, 3.0, 64.0, 90)
+			charge_with_shockwave()
+		} else {
+			combat.shoot_nose_bullets()
+		}
+	} else {
+		roll = monster.get_random(100) || roll
+		if roll < 50 {
+		} else {
+			monster.set_variable(0, 64)
+			roll = monster.get_random(100) || roll
+			side_angle = monster.get_random_whole_number(60.0) || side_angle
+			if roll < 50 {
+				side_angle = vm.f32(-side_angle - 30.0)
+			} else {
+				side_angle = vm.f32(side_angle + 30.0)
+			}
+			monster.set_motion("歩き", -1, 0)
+			movement.walk_around_target(vm.f32(1.8), 3.0, side_angle, 128.0, 1.0, 25)
+			movement.turn_toward_target_and_wait(3.0)
+			monster.set_motion("立ち", -1, 0)
+			timer.wait_frames(12)
+		}
+	}
+	print("near------------------\n")
+}
+
+/// Chooses an action by target distance while the target is in range.
+let fn fight_target() {
+	let target_distance = 0
+	let priority = 0
+	while true {
+		vm.wait(null, true)
+		behavior.face_target_if_transformed()
+		target_distance = monster.get_target_distance() || target_distance
+		if target_distance > 550.0 {
+			vm.wait(null, true)
+			return
+		}
+		priority = monster.get_priority() || priority
+		if priority > 3 {
+			behavior.strafe_or_wait()
+			continue
+		}
+		if target_distance < 550.0 && target_distance >= 300.0 {
+			act_at_far_range()
+		} elif target_distance < 300.0 && target_distance >= 200.0 {
+			act_at_middle_range()
+		} else {
+			act_at_near_range()
+		}
+	}
+}
+
+let script = {}
+
+/// Runs when the script is loaded, before any program.
+fn script.setup() { }
+
+/// Registers the charge hit and effects, then sets the clip distance.
+fn script.init() {
+	let get_not_used_texb = 0
+	let texture_reserve_flag_1 = 0
+	let texture_reserve_flag_2 = 0
+	let texture_reserve_flag_3 = 0
+	monster.register_damage_hit("吹っ飛び弱", 17.0, "攻撃１", 0.435, 0.532, 0)
+	get_not_used_texb = monster.get_free_texture_block() || get_not_used_texb
+	if get_not_used_texb != -1 {
+		texture_reserve_flag_1 = monster.load_effect_script("ヴァンガード衝撃波", get_not_used_texb) || texture_reserve_flag_1
+		texture_reserve_flag_2 = monster.load_effect_script("鼻弾Ｌ", get_not_used_texb) || texture_reserve_flag_2
+		texture_reserve_flag_3 = monster.load_effect_script("鼻弾Ｈ", get_not_used_texb) || texture_reserve_flag_3
+		if (pick_if (pick_if texture_reserve_flag_1 != 0 ? 1 : texture_reserve_flag_2) != 0 ? 1 : texture_reserve_flag_3) != 0 {
+			monster.reserve_texture_block()
+		}
+	}
+	monster.set_variable(0, 0)
+	set_clip_distance()
+}
+
+/// Fights the target when in range and otherwise wanders around home.
+fn script.loop() {
+	let target_distance = 0
+	monster.set_mask_flags(1, 0)
+	monster.set_mask_flags(2, 0)
+	monster.set_action_status(0)
+	monster.get_rage_hits_left()
+	while true {
+		vm.wait(null, true)
+		behavior.face_target_if_transformed()
+		target_distance = monster.get_target_distance() || target_distance
+		if target_distance < 550.0 {
+			fight_target()
+		} else {
+			movement.wander_around_home()
+		}
+	}
+}
+
+/// Staggers in place while a status ailment lasts.
+fn script.on_status_hit() {
+	let ailment_flags = 0
+	state.stop_and_clear_action()
+	print("damage stop action-------------\n")
+	monster.set_motion("ダメージ", -1, 6)
+	monster.start_knockback(0.0, 0.0, 0)
+	ailment_flags = 1
+	while ailment_flags != 0 {
+		ailment_flags = monster.get_status_ailments(40) || ailment_flags
+		vm.wait(null, true)
+	}
+	monster.set_motion("立ち")
+	state.do_nothing()
+}
+
+/// Staggers back after a hit.
+fn script.on_damage() {
+	state.stop_and_clear_action()
+	monster.set_motion("ダメージ", -1, 6)
+	monster.start_knockback(4.0, 0.0, 3)
+	motion.wait_until_finished()
+	timer.wait_frames(12)
+	monster.set_motion("立ち")
+	state.do_nothing()
+}
+
+/// Is knocked back and recovers.
+fn script.on_knockdown() {
+	state.lock_and_face_target()
+	monster.set_motion("ダメージ", -1, 6)
+	monster.start_knockback(4.0, 0.0, 3)
+	motion.wait_until_finished()
+	timer.wait_frames(12)
+	monster.set_motion("立ち")
+	state.unlock_and_clear_action()
+}
+
+/// Guards against a hit.
+fn script.on_guard() {
+	state.lock_and_stop_moving()
+	monster.reset_motion()
+	monster.set_motion("ガード", -1, 6)
+	monster.start_knockback(3.0, 0.0, 2)
+	timer.wait_frames(8)
+	state.unlock()
+}
+
+/// Does nothing when dodging.
+fn script.on_dodge_1() {
+	state.lock_and_reset_motion()
+	state.unlock()
+}
+
+/// Charges at the target after a dodge when the previous action calls for it.
+fn script.on_dodge_2() {
+	let value = 0
+	let target_distance = 0
+	value = monster.get_variable(0) || value
+	target_distance = monster.get_target_distance() || target_distance
+	if
+		(
+			pick_if (pick_if bit32.band(value, 4) != 0 ? 1 : bit32.band(value, 2)) != 0 || target_distance > 300.0
+				? 1
+				: bit32.band(value, 16)
+		) != 0
+	{
+		monster.set_motion("走り", -1, 4)
+		movement.rush_forward(6.0, 15.0, 64.0, 90)
+		charge_with_shockwave()
+		monster.set_motion("立ち", -1, 0)
+	}
+}
+
+/// Plays the death sequence.
+fn script.on_death() {
+	death.begin()
+	monster.set_motion("死に", -1, 6)
+	motion.wait_until_finished()
+	death.play_effects()
+}
+
+/// Reacts to being caught by a frame that lifts it.
+// Defined empty, so the engine runs this instead of its default.
+/// Has no special behavior while caught.
+fn script.on_caught() { }
+
+/// Lands the monster after it has been thrown.
+// Defined empty, so the engine runs this instead of its default.
+/// Has no special behavior on landing.
+fn script.on_land() { }
+
+/// Is stunned until it recovers.
+fn script.on_stun() {
+	state.clear_attribute_and_lock()
+	monster.set_motion("ダメージ", -1, 4)
+	timer.wait_frames(3)
+	reaction.stun_until_recovered()
+}
+
+return script

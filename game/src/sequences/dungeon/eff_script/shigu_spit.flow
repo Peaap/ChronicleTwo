@@ -1,0 +1,203 @@
+// dungeon/eff_script/shigu_spit
+/// The stream of droplets that Shigu spits from its mouth.
+
+let vm = import("@lib/vm")
+let timing = import("@lib/effect/timing")
+
+/// Launches one spit sprite from a random point around the mouth along a direction.
+let fn spawn_spit_sprite(sprite_index, origin_x, origin_y, origin_z, direction_x, direction_y, direction_z) {
+	let spawn_x = 0
+	let spawn_y = 0
+	let spawn_z = 0
+	let velocity_x = 0
+	let velocity_y = 0
+	let velocity_z = 0
+	let value = 0
+	let value_2 = 0
+	let value_3 = 0
+	value = 0.0
+	value_2 = 0.0
+	value_3 = 0.0
+	scope {
+		let out1, out2, out3 = effect.normalize_vector(direction_x, direction_y, direction_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	value = effect.get_random_number(0.02) || value
+	value = vm.f32(value + vm.f32(0.01))
+	value_2 = effect.get_random_number(6.2831855) || value_2
+	value_3 = effect.get_random_number(5.0) || value_3
+	value_3 = vm.f32(value_3 + 5.0)
+	spawn_x = vm.f32(origin_x + vm.f32(vm.sin(value_2) * value_3))
+	spawn_y = origin_y
+	spawn_z = vm.f32(origin_z + vm.f32(vm.cos(value_2) * value_3))
+	scope {
+		let out1, out2, out3 = effect.copy_vector(direction_x, direction_y, direction_z)
+		velocity_x = out1 || velocity_x
+		velocity_y = out2 || velocity_y
+		velocity_z = out3 || velocity_z
+	}
+	scope {
+		let out1, out2, out3 = effect.scale_vector(velocity_x, velocity_y, velocity_z, 5.0)
+		velocity_x = out1 || velocity_x
+		velocity_y = out2 || velocity_y
+		velocity_z = out3 || velocity_z
+	}
+	effect.set_sprite_visible(sprite_index, 1)
+	effect.set_sprite_position(sprite_index, spawn_x, spawn_y, spawn_z)
+	effect.set_sprite_color(sprite_index, 128.0, 128.0, 128.0, 8.0)
+	effect.set_sprite_scale(sprite_index, 1.0, 1.0, 1.0)
+	effect.set_sprite_velocity(sprite_index, velocity_x, velocity_y, velocity_z)
+	effect.set_sprite_color_velocity(sprite_index, 0.0, 0.0, 0.0, 3.0)
+	effect.set_sprite_acceleration(sprite_index, 0.0, -0.05, 0.0)
+	effect.set_sprite_angular_velocity(sprite_index, value)
+	effect.set_sprite_scale_velocity(sprite_index, 0.04, 0.04)
+}
+
+let script = {}
+
+/// Runs when the script is loaded and has nothing to set up.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Initialisation program that the engine never runs for this effect.
+fn script.init() { }
+
+/// Streams spit sprites from the owner's mouth that fall, bounce on the ground and fade until the effect is stopped.
+fn script.on_start() {
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	let mouth_direction_x = 0
+	let mouth_direction_y = 0
+	let mouth_direction_z = 0
+	let color_w = 0
+	let value = 0
+	let index = 0
+	let user_id = 0
+	let sprite_cursor = 0
+	let state_flag = 0
+	let pos_y_3 = 0
+	let pos_y_4 = 0
+	let value_3 = 0
+	let value_4 = 0
+	value = 0.0
+	state_flag = effect.allocate_sprites_2(600) || state_flag
+	if state_flag == 0 {
+		return
+	}
+	effect.set_sprite_texture("Shigu_breath")
+	effect.reset_sprites(0, 600)
+	effect.set_sprite_blend_mode(0, 2, 600)
+	effect.set_sprite_texture_rect(0, 0.0, 0.0, 128.0, 128.0, 600)
+	effect.set_sprite_size(0, 32.0, 32.0, 600)
+	effect.set_sprite_visible(0, 0, 600)
+	effect.set_sprite_position(0, 0.0, -50.0, 0.0, 600)
+	effect.set_sprite_acceleration(0, 0.0, -0.005, 0.0, 600)
+	user_id = effect.get_owner_character() || user_id
+	effect.get_script_value(0)
+	value = effect.get_script_value_float(1) || value
+	sprite_cursor = 0
+	let step = vm.step_fraction()
+	let elapsed = 0
+	while true {
+		scope {
+			let out1, out2, out3 = effect.get_scene_character_frame_position(user_id, "sakana")
+			pos_x = out1 || pos_x
+			pos_y = out2 || pos_y
+			pos_z = out3 || pos_z
+		}
+		scope {
+			let out1, out2, out3 = effect.get_scene_character_frame_position(user_id, "ef_null")
+			mouth_direction_x = out1 || mouth_direction_x
+			mouth_direction_y = out2 || mouth_direction_y
+			mouth_direction_z = out3 || mouth_direction_z
+		}
+		scope {
+			let out1, out2, out3 = effect.subtract_vectors(mouth_direction_x, mouth_direction_y, mouth_direction_z, pos_x, pos_y, pos_z)
+			mouth_direction_x = out1 || mouth_direction_x
+			mouth_direction_y = out2 || mouth_direction_y
+			mouth_direction_z = out3 || mouth_direction_z
+		}
+		index = 0
+		while index < 600 {
+			state_flag = effect.is_sprite_visible(index) || state_flag
+			if state_flag != 0 {
+				scope {
+					let _, out2, _ = effect.get_sprite_position(index)
+					pos_y_3 = out2 || pos_y_3
+				}
+				scope {
+					let _, out2, _ = effect.get_scene_character_position(user_id)
+					pos_y_4 = out2 || pos_y_4
+				}
+				pos_y_4 = vm.f32(pos_y_4 - value)
+				if pos_y_3 < vm.f32(pos_y_4 + 2.0) {
+					pos_y_3 = vm.f32(pos_y_3 * vm.f32(-0.7))
+					pos_y_3 = vm.f32(0.7)
+					effect.set_sprite_velocity(index, 0.0, pos_y_3, 0.0)
+				}
+				scope {
+					let _, _, _, out4 = effect.get_sprite_color(index)
+					color_w = out4 || color_w
+				}
+				if color_w <= 0.0 {
+					effect.set_sprite_visible(index, 0)
+				}
+				if color_w >= 96.0 {
+					effect.set_sprite_color(index, 128.0, 128.0, 128.0, 31.0)
+					effect.set_sprite_color_velocity(index, 0.0, 0.0, 0.0, -1.2)
+				}
+			}
+			index = index + 1
+		}
+		if elapsed % 1 == 0 {
+			index = 0
+			while index < 2 {
+				value_4 = 0.0
+				value_3 = 0.0
+				value_4 = effect.get_random_number(5.0) || value_4
+				value_3 = effect.get_random_number(6.2831855) || value_3
+				value_4 = vm.f32(value_4 + 12.0)
+				spawn_spit_sprite(
+					sprite_cursor,
+					pos_x,
+					pos_y,
+					pos_z,
+					vm.f32(mouth_direction_x + vm.f32(vm.sin(value_3) * value_4)),
+					mouth_direction_y,
+					vm.f32(mouth_direction_z + vm.f32(vm.cos(value_3) * value_4))
+				)
+				sprite_cursor = sprite_cursor + 1
+				if sprite_cursor >= 600 {
+					sprite_cursor = 0
+				}
+				index = index + 1
+			}
+		}
+		state_flag = effect.get_script_value(3) || state_flag
+		if state_flag == 1 {
+			break
+		} else {
+			effect.get_scene_character_frame_position(user_id, "ef_null")
+			elapsed += step
+			vm.wait(null, true)
+		}
+	}
+	effect.set_sprite_color_velocity(0, 0.0, 0.0, 0.0, -1.4, 600)
+	effect.set_sprite_velocity(0, 0.0, -0.5, 0.0, 600)
+	effect.set_sprite_scale_velocity(0, -0.01, -0.01, -0.01, 600)
+	timing.wait_frames(90)
+}
+
+/// Slows down the remaining sprites and waits for them to fade out.
+fn script.on_finish() {
+	effect.set_sprite_color_velocity(0, 0.0, 0.0, 0.0, -0.2, 600)
+	effect.set_sprite_velocity(0, 0.0, 0.0, 0.0, 600)
+	effect.set_sprite_scale_velocity(0, 0.0, 0.0, 0.0, 600)
+	timing.wait_frames(90)
+}
+
+return script

@@ -1,0 +1,166 @@
+// lib/event/italian/town_villagers
+/// Holds the Italian conversations of the villagers living in the player's town.
+
+let vm = import("@lib/vm")
+let cutscene = vm.module("@lib/event/cutscene")
+let partner_talk = vm.module("@lib/event/italian/partner_talk")
+
+let town_villagers = {}
+
+/// Opens the message window with the line of the given villager type, using the standard lines before chapter 8 and a different set from chapter 8.
+fn town_villagers.say_villager_line(window, villager_type) {
+	let chapter = 0
+	let intro_seen_flag = 0
+	let villager_id = 0
+	chapter = event.get_chapter() || chapter
+	if chapter != 8 {
+		if villager_type == 1 {
+			intro_seen_flag = event.get_save_flag(57) || intro_seen_flag
+			if intro_seen_flag == 0 {
+				event.set_save_flag(57, 1)
+				event.open_message_window_2(
+					window,
+					"Ora vivo qui,\nma sono preoccupato\nper Carbonero Uno.<page>Sar[UNI00f2] io a far funzionare\nil treno, proprio come\nai vecchi tempi."
+				)
+				villager_id = event.get_triggered_event_data_2(13) || villager_id
+				cutscene.talk(villager_id, -1, 0, 0)
+				event.open_message_window_2(
+					window,
+					"Borneo [UNI00e8] un po' dispotico,\nmentre Erik [UNI00e8] solo un ragazzo.<page>Per quelli come me, non c'[UNI00e8] altro\nche casa, lavoro, casa e ancora\nlavoro, tutti i giorni.<page>Ma cos[UNI00ec] [UNI00e8] la vita, eh..."
+				)
+			} else {
+				event.open_message_window_2(window, "Come procede con Steve?")
+			}
+		}
+		if villager_type == 2 {
+			event.open_message_window_2(window, "Non sopporto di restare in\ncasa a rigirarmi i pollici!")
+		}
+		if villager_type == 3 {
+			event.open_message_window_2(
+				window,
+				"Fiori e piante crescono solo\nse ti prendi cura di loro. Non\ntrascurerei mai le mie piccole!"
+			)
+		}
+		if villager_type == 4 {
+			event.open_message_window_2(
+				window,
+				"Chiss[UNI00e0] se [UNI00e8] tutto a posto alla\nbase segreta. Vorrei chiedere\ndi controllare ma, sai, [UNI00e8] segreta."
+			)
+		}
+		if villager_type == 5 {
+			event.open_message_window_2(
+				window,
+				"Il viola [UNI00e8] un bel colore.\nHa un suo fascino avvolgente\ne un'oscurit[UNI00e0] brillante."
+			)
+		}
+		if villager_type == 6 {
+			event.open_message_window_2(window, "Andrei ovunque per\naiutare chi soffre!")
+		}
+		if villager_type == 7 {
+			event.open_message_window_2(window, "Solo un vero chef riesce a\npreparare qualcosa di delizioso\novunque si trovi.")
+		}
+		if villager_type == 8 {
+			event.open_message_window_2(window, "Quando si tratta di case: pi[UNI00f9]\nsolide sono, meglio [UNI00e8], vero?")
+		}
+		if villager_type == 9 {
+			event.open_message_window_2(
+				window,
+				"Le noci non sono niente male, ma\nquelle cose rosse erano ottime.\nMe ne porteresti ancora?"
+			)
+		}
+		if villager_type == 10 {
+			event.open_message_window_2(
+				window,
+				"L'umidit[UNI00e0] [UNI00e8] il peggior nemico dei\nlibri. Non potrei sopportare di\nvivere vicino all'acqua."
+			)
+		}
+		if villager_type == 11 {
+			event.open_message_window_2(
+				window,
+				"Non sono n[UNI00e9] belli n[UNI00e9] alla moda,\nma confeziono vestiti come\nnessun altro al mondo."
+			)
+		}
+		if villager_type == 12 {
+			event.open_message_window_2(window, "Posto nuovo, vita nuova.\nMi sento ringiovanita!")
+		}
+		if villager_type == 13 {
+			event.open_message_window_2(window, "Voglio rompere in mille\npezzi qualcosa...\nnon importa cosa!")
+		}
+		if villager_type == 14 {
+			event.open_message_window_2(window, "Se trovi un nuovo mostro,\nvedi di riferirlo immediatamente.")
+		}
+		if villager_type == 15 {
+			event.open_message_window_2(
+				window,
+				"Alcuni dicono che non [UNI00e8] cosa da\ndonne, ma alla spada non importa\nchi la impugna. Vinca il migliore!"
+			)
+		}
+		if villager_type == 16 {
+			event.open_message_window_2(window, "Questa casetta non [UNI00e8] niente male\nper tirar su una famiglia.")
+		}
+		if villager_type == 17 {
+			event.open_message_window_2(window, "Mi chiedo se Morton sia in gamba.\nMi fa stare sulle spine...")
+		}
+		if villager_type == 18 {
+			event.open_message_window_2(
+				window,
+				"Se c'[UNI00e8] una citt[UNI00e0] a cui serve una\nchiesa, sono il prete che fa per\nte. Devi solo farmelo sapere!"
+			)
+		}
+		if villager_type == 19 {
+			event.open_message_window_2(window, "Grazie ai miei nuovi amici,\nnon ho pi[UNI00f9] pensato alla\nluna ultimamente.")
+		}
+		if villager_type == 20 {
+			event.open_message_window_2(
+				window,
+				"Altro luogo, altro pesce.\nDevi cambiare il tuo modo di\npensare per adattarti alla zona."
+			)
+		}
+		if villager_type == 21 {
+			event.open_message_window_2(window, "Qui sembra perfetto per pescare.")
+		}
+		if villager_type == 22 {
+			event.open_message_window_2(
+				window,
+				"Parn ha iniziato un altro ritratto\ndi donna. Dice che sar[UNI00e0]\nancora pi[UNI00f9] bella di me."
+			)
+		}
+		if villager_type == 23 {
+			event.open_message_window_2(
+				window,
+				"Chiss[UNI00e0] perch[UNI00e9] gli insetti hanno\nun aspetto cos[UNI00ec] rivoltante..."
+			)
+		}
+		if villager_type == 24 {
+			event.open_message_window_2(
+				window,
+				"Puoi rendere la mia casa pi[UNI00f9]\ncarina? Sai, una casa non [UNI00e8] mai\nabbastanza carina!"
+			)
+		}
+		if villager_type == 25 {
+			event.open_message_window_2(window, "Non avrei mai immaginato di dover\ntraslocare alla mia et[UNI00e0]!")
+		}
+	} else {
+		partner_talk.show_npc_remark(window, villager_type)
+	}
+}
+
+/// Plays the conversation of the town villager that was talked to, choosing the line by villager type and chapter.
+fn town_villagers.talk_to_villager() {
+	let villager_id = 0
+	let villager_type = 0
+	event.get_player_character_slot()
+	villager_id = event.get_triggered_event_data_2(13) || villager_id
+	villager_type = event.get_triggered_event_data_2(14) || villager_type
+	print("talk_chara_id=", villager_id, "talk_chara=", villager_type, "\n")
+	event.stop_camera_control_movement()
+	event.set_villager_ai_enabled(0, villager_id)
+	event.set_message_bubble_tail(0, 1)
+	event.apply_message_window_preset(0, 0)
+	event.open_message_window_2(0, "Salve.\nTempo stupendo, vero?")
+	town_villagers.say_villager_line(0, villager_type)
+	cutscene.talk(villager_id, -1, 0, 0)
+	event.set_villager_ai_enabled(1, villager_id)
+}
+
+return town_villagers

@@ -1,0 +1,91 @@
+// dungeon/eff_script/sand_smoke_e107
+/// A long-lasting scalable puff of dust that rises and fades.
+
+let vm = import("@lib/vm")
+let timing = import("@lib/effect/timing")
+
+let script = {}
+
+/// Runs when the script is loaded and has nothing to set up.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Initialisation program that the engine never runs for this effect.
+fn script.init() { }
+
+/// Scatters rotating dust sprites around the position, sized by the second work vector, and waits for them to fade.
+fn script.on_start() {
+	let work_vect1_x = 0
+	let work_vect1_y = 0
+	let work_vect1_z = 0
+	let work_vect2_x = 0
+	let work_vect2_y = 0
+	let index = 0
+	let value = 0
+	let value_2 = 0
+	let value_3 = 0
+	let value_4 = 0
+	let value_5 = 0
+	let value_6 = 0
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		work_vect1_x = out1 || work_vect1_x
+		work_vect1_y = out2 || work_vect1_y
+		work_vect1_z = out3 || work_vect1_z
+	}
+	scope {
+		let out1, out2, _ = effect.get_second_work_vector()
+		work_vect2_x = out1 || work_vect2_x
+		work_vect2_y = out2 || work_vect2_y
+	}
+	effect.set_sprite_texture("base_eff2")
+	effect.allocate_sprites_1(8)
+	effect.reset_sprites(0, 8)
+	effect.set_sprite_blend_mode(0, 1, 8)
+	effect.set_sprite_visible(0, 1, 8)
+	effect.set_sprite_size(0, 10.24, 8.32, 8)
+	effect.set_sprite_texture_rect(0, 1.0, 1.0, 62.0, 62.0, 8)
+	effect.set_sprite_color(0, 128.0, 128.0, 128.0, 0.0, 8)
+	effect.set_sprite_scale(0, work_vect2_x, work_vect2_y, 8)
+	effect.set_sprite_scale_velocity(0, vm.f32(0.06) * work_vect2_x, vm.f32(0.06) * work_vect2_y, 8)
+	index = 0
+	while index < 8 {
+		value = effect.get_random_number(12.0 * work_vect2_x) || value
+		value = vm.f32(vm.f32(value - vm.f32(vm.f32(12.0 * work_vect2_x) / 2.0)) + work_vect1_x)
+		value_2 = effect.get_random_number(vm.f32(12.0 * work_vect2_y) / 4.0) || value_2
+		value_2 = vm.f32(value_2 + work_vect1_y)
+		value_3 = effect.get_random_number(12.0 * work_vect2_x) || value_3
+		value_3 = vm.f32(vm.f32(value_3 - vm.f32(vm.f32(12.0 * work_vect2_x) / 2.0)) + work_vect1_z)
+		effect.set_sprite_position(index, value, value_2, value_3)
+		effect.set_sprite_velocity(index, 0.0, vm.f32(0.2) * work_vect2_y, 0.0)
+		effect.set_sprite_acceleration(index, 0.0, vm.f32(-0.01) * work_vect2_y, 0.0)
+		value_4 = effect.get_random_number(6.2831855) || value_4
+		value_4 = vm.f32(value_4 - vm.f32(3.1415927))
+		effect.set_sprite_rotation(index, value_4)
+		value_5 = 0
+		value_5 = effect.get_random_number_int(100) || value_5
+		if vm.imod(value_5, 2) == 0 {
+			value_4 = vm.f32(0.06)
+		} else {
+			value_4 = vm.f32(-0.06)
+		}
+		effect.set_sprite_angular_velocity(index, value_4)
+		effect.set_sprite_angular_acceleration(index, -vm.f32(value_4 * vm.f32(0.02)))
+		value_6 = effect.get_random_number(4.0) || value_6
+		value_6 = vm.f32(value_6 + 20.0)
+		effect.set_sprite_color_velocity(index, 0.0, 0.0, 0.0, value_6)
+		value_6 = effect.get_random_number(2.0) || value_6
+		value_6 = vm.f32(value_6 + 1.5)
+		effect.set_sprite_color_acceleration(index, 0.0, 0.0, 0.0, -value_6)
+		index = index + 1
+	}
+	timing.wait_frames(150)
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Runs when the effect ends; the effect has nothing to clean up.
+fn script.on_finish() { }
+
+return script

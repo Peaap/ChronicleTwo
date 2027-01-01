@@ -1,0 +1,73 @@
+// dungeon/eff_script/monster_ultrasonic_wave
+/// Emits an ultrasonic wave in front of the caster that damages characters in a small area.
+
+let vm = import("@lib/vm")
+
+let script = {}
+
+/// Runs once when the script is loaded and has nothing to prepare.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Empty initialisation program that the engine never runs.
+fn script.init() { }
+
+/// Plays the wave motion, enables a damage area ahead of the caster at frame 8 and releases it at frame 18.
+fn script.on_start() {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let pitch = 0
+	let yaw = 0
+	let roll = 0
+	let radius = 0
+	let damage = 0
+	let has_released_collision = 0
+	radius = 0.0
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	scope {
+		let out1, out2, out3 = effect.get_second_work_vector()
+		pitch = out1 || pitch
+		yaw = out2 || yaw
+		roll = out3 || roll
+	}
+	damage = effect.get_script_value(0) || damage
+	radius = effect.get_script_value_float(1) || radius
+	effect.set_effect_character_position(position_x, position_y, position_z)
+	effect.rotate_effect_character_toward(pitch, yaw, roll)
+	effect.set_effect_character_motion("発射")
+	has_released_collision = 0
+	let step = vm.step_fraction()
+	let frame = 0
+	while frame < 30 {
+		if frame == 8 {
+			effect.create_collision_primitive("弱攻撃")
+			effect.set_collision_primitive_damage(damage)
+			position_x = vm.f32(position_x + vm.f32(vm.sin(yaw) * 75.0))
+			position_z = vm.f32(position_z + vm.f32(vm.cos(yaw) * 75.0))
+			effect.set_collision_primitive_shape(position_x, position_y, position_z, radius)
+		}
+		if frame == 18 {
+			has_released_collision = 1
+			effect.delete_collision_primitive(-1)
+		}
+		vm.wait(null, true)
+		frame += step
+	}
+	if has_released_collision == 0 {
+		effect.delete_collision_primitive(-1)
+	}
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing when the effect ends.
+fn script.on_finish() { }
+
+return script

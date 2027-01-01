@@ -1,0 +1,99 @@
+// dungeon/eff_script/ember_shower
+/// Continuous shower of bouncing embers.
+
+let vm = import("@lib/vm")
+let particles = import("@lib/effect/particles")
+
+let script = {}
+
+/// Does nothing when the effect script is loaded.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing because this effect needs no initialisation.
+fn script.init() { }
+
+/// Emits embers that fall and bounce on the ground until the effect is stopped.
+fn script.on_start() {
+	let emitter_x = 0
+	let emitter_y = 0
+	let emitter_z = 0
+	let sprite_y = 0
+	let sprite_alpha = 0
+	let spawn_range = 0
+	let sprites_allocated = 0
+	let next_sprite_index = 0
+	let stop_signal = 0
+	let is_visible = 0
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		emitter_x = out1 || emitter_x
+		emitter_y = out2 || emitter_y
+		emitter_z = out3 || emitter_z
+	}
+	sprites_allocated = effect.allocate_sprites_2(210) || sprites_allocated
+	if sprites_allocated == 0 {
+		return
+	}
+	effect.set_sprite_texture("hinoko")
+	effect.reset_sprites(0, 210)
+	effect.set_sprite_blend_mode(0, 2, 210)
+	effect.set_sprite_texture_rect(0, 64.0, 0.0, 64.0, 64.0, 210)
+	effect.set_sprite_size(0, 1.0, 1.0, 210)
+	effect.set_sprite_color(0, 128.0, 128.0, 128.0, 128.0, 210)
+	effect.set_sprite_visible(0, 0, 210)
+	effect.set_sprite_position(0, 0.0, 0.0, 0.0, 210)
+	effect.set_sprite_acceleration(0, 0.0, -0.3, 0.0, 210)
+	effect.get_owner_character()
+	next_sprite_index = 0
+	let step = vm.step_fraction()
+	let frame = 0
+	while true {
+		for index = 0, 209 {
+			scope {
+				let _, _, _, out4 = effect.get_sprite_color(index)
+				sprite_alpha = out4 || sprite_alpha
+			}
+			if sprite_alpha <= 0.0 {
+				effect.set_sprite_visible(index, 0)
+			}
+			is_visible = effect.is_sprite_visible(index) || is_visible
+			if is_visible != 0 {
+				scope {
+					let _, out2, _ = effect.get_sprite_position(index)
+					sprite_y = out2 || sprite_y
+				}
+				if sprite_y < 2.0 {
+					is_visible = effect.get_script_value(1) || is_visible
+					is_visible = 0
+					if is_visible == 0 {
+						sprite_y = vm.f32(sprite_y * vm.f32(-0.8))
+						effect.set_sprite_velocity(index, 0.0, sprite_y, 0.0)
+						effect.set_sprite_acceleration(index, 0.0, -0.3, 0.0)
+					}
+				}
+			}
+		}
+		stop_signal = effect.get_script_value(2) || stop_signal
+		if frame % 1 == 0 && stop_signal != 1 {
+			for i = 0, 1 {
+				spawn_range = 20.0
+				particles.spawn_spark(next_sprite_index, spawn_range, emitter_x, emitter_y, emitter_z)
+				next_sprite_index = next_sprite_index + 1
+				if next_sprite_index >= 210 {
+					next_sprite_index = 0
+				}
+			}
+		}
+		frame += step
+		vm.wait(null, true)
+	}
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing when the effect ends.
+fn script.on_finish() { }
+
+return script

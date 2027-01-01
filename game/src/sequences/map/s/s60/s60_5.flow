@@ -1,0 +1,57 @@
+// map/s/s60/s60_5
+/// Plays the evening speech scene and the ending movie with captions.
+
+let vm = import("@lib/vm")
+let palm_brinks_s60 = import("@lib/event/palm_brinks_s60")
+let wait = import("@lib/event/wait")
+
+let script = {}
+
+/// Does nothing at load time.
+fn script.setup() { }
+
+/// Event 99, which map data, a script or the engine runs by number.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing, so the engine runs it in place of its default.
+fn script.do_nothing() { }
+script[99] = script.do_nothing
+
+/// The event the engine runs on entering a town or interior, jumping to a map and leaving it, and the one an omitted event number means.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing; the engine runs it in place of its default.
+fn script.default_event() { }
+
+/// Sets the evening time of day and plays the speech scene.
+fn script.key_open() {
+	let checkpoint = 0
+	return vm.guard(fn() {
+		event.set_time_of_day(22.0)
+		event.set_time_of_day_advancing(0)
+		checkpoint = 1
+		wait.frames(30)
+		checkpoint = 2
+		palm_brinks_s60.play_e824_speech_scene()
+		return
+	}, fn(received) {
+		if checkpoint <= 2 {
+			if checkpoint <= 1 {
+				checkpoint = 2
+				palm_brinks_s60.play_e824_speech_scene()
+				return vm.continue_with(fn() {
+					return
+				})
+			}
+			return 0
+		}
+		return null
+	})
+}
+
+/// Plays the ending movie with captions and flags the scene to exit.
+fn script.cutscene_ending_movie() {
+	palm_brinks_s60.play_ending_movie_with_captions()
+	event.set_scene_exit_flag(1)
+}
+script[500] = script.cutscene_ending_movie
+
+return script

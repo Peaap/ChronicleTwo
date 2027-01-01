@@ -12,7 +12,6 @@
 #include "platform/config_io.hpp"
 #include "platform/display.hpp"
 #include "platform/paths.hpp"
-#include "platform/ray_gi_areas.hpp"
 #include "platform/settings.hpp"
 #include "platform_fixture.hpp"
 #include "scoped_global_object.hpp"
@@ -100,67 +99,18 @@ TEST_F(PlatformConfig, RejectedDisplayModeRestoresSavedGeometryButKeepsOtherEdit
     EXPECT_EQ(ConfigGet().master_volume, .5f);
 }
 
-TEST_F(PlatformConfig, RayGiAutoQualityIsOptInAndPersists) {
-    EXPECT_FALSE(ConfigParse(R"({})").ray_gi_auto_quality);
-    EXPECT_FALSE(ConfigParse(R"({"video":{"ray_gi_auto_quality":2}})").ray_gi_auto_quality);
-    Write(R"({"video":{"ray_gi_auto_quality":true}})");
-    ASSERT_TRUE(ConfigLoad());
-    ASSERT_TRUE(ConfigGet().ray_gi_auto_quality);
-    ASSERT_TRUE(ConfigSave());
-    EXPECT_TRUE(ConfigParse(Read()).ray_gi_auto_quality);
-}
-
-TEST_F(PlatformConfig, RayGiAreaRulesResolvePerFieldAndKeepPresetReach) {
-    const auto path = Path().parent_path() / "areas.json";
-    dc2::render::RayGiAreaTable table;
-    gfx::RayGiOptions options;
-    options.distance = 32.0f;
-    options.strength = 0.4f;
-    EXPECT_FLOAT_EQ(table.Resolve("town:m01", "", options).tuning.strength, 0.4f);
-
-    std::ofstream(path) << R"({"version":1,"default":{"strength":0.5,"cap":0.2},"areas":{
-      "town:m01":{"max_distance":29},
-      "dungeon:1":{"bands":4,"softness":0.25,"max_distance":48},
-      "dungeon:1:7":{"strength":0.6},
-      "boss:1:7":{"tint":[1,0.5,2]}}})";
-    ASSERT_TRUE(table.Load(path));
-    std::ofstream(path) << R"({"version":1,"default":{},"areas":{
-      "dungeon:1":{"softness":0.4,"bands":9},
-      "dungeon:1:7":{"strength":0.75,"emitter_strength":2,"emitter_cap":9},
-      "boss:1:7":{"tint":[1,-1,2],"cap":0.3}}})";
-    ASSERT_TRUE(table.Load(path));
-
-    const auto town = table.Resolve("town:m01", "", options);
-    EXPECT_EQ(town.rule_key, "town:m01");
-    EXPECT_FLOAT_EQ(town.tuning.distance, 29.0f);
-    EXPECT_FLOAT_EQ(town.tuning.strength, 0.5f);
-    EXPECT_FLOAT_EQ(town.tuning.emitter_strength, 1.0f);
-
-    const auto floor = table.Resolve("dungeon:1:7", "dungeon:1", options);
-    EXPECT_EQ(floor.rule_key, "dungeon:1:7");
-    EXPECT_FLOAT_EQ(floor.tuning.distance, 32.0f);
-    EXPECT_FLOAT_EQ(floor.tuning.strength, 0.75f);
-    EXPECT_FLOAT_EQ(floor.tuning.softness, 0.4f);
-    EXPECT_EQ(floor.tuning.bands, 4u);
-    EXPECT_FLOAT_EQ(floor.tuning.contribution_cap, 0.2f);
-    EXPECT_FLOAT_EQ(floor.tuning.emitter_strength, 2.0f);
-    // An out-of-range cap is ignored and the global value stays.
-    EXPECT_FLOAT_EQ(floor.tuning.emitter_cap, 4.0f);
-
-    const auto boss = table.Resolve("boss:1:7", "dungeon:1", options);
-    EXPECT_EQ(boss.rule_key, "boss:1:7");
-    EXPECT_FLOAT_EQ(boss.tuning.strength, 0.5f);
-    EXPECT_EQ(boss.tuning.tint, (std::array<float, 3>{1.0f, 0.5f, 2.0f}));
-    EXPECT_FLOAT_EQ(boss.tuning.contribution_cap, 0.3f);
-    EXPECT_EQ(table.Resolve("dungeon:1:8", "dungeon:1", options).rule_key, "dungeon:1");
-
-    std::ofstream(path) << R"({"version":2,"default":{"strength":1.5},"areas":{}})";
-    EXPECT_FALSE(table.Load(path));
-    std::ofstream(path) << R"({"version":1,"default":)";
-    EXPECT_FALSE(table.Load(path));
-    const auto missing = table.Resolve("interior:unknown", "", options);
-    EXPECT_EQ(missing.rule_key, "default");
-    EXPECT_FLOAT_EQ(missing.tuning.strength, 0.5f);
+TEST_F(PlatformConfig, LegacyLightingSettingsDoNotAffectRasterOrAudio) {
+    const auto config = ConfigParse(R"({
+        "video":{"dlss":"balanced","ray_traced_gi":"high","ray_traced_shadows":true,
+                 "ray_gi_auto_quality":true,"ray_gi_strength":0.75},
+        "audio":{"master_volume":0.5}
+    })");
+    EXPECT_EQ(config, ConfigParse(R"({"video":{"dlss":"balanced"},"audio":{"master_volume":0.5}})"));
+    const auto saved = ConfigSerialize(config);
+    EXPECT_EQ(saved.find("ray_"), std::string::npos);
+    EXPECT_EQ(nlohmann::json::parse(saved)["video"]["dlss"], "balanced");
+    EXPECT_EQ(config.master_volume, 0.5f);
+    EXPECT_EQ(ConfigParse(saved), config);
 }
 
 TEST_F(PlatformConfig, TinyFrameCapsClampButZeroRemainsUncapped) {

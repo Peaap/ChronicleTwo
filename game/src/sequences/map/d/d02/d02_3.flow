@@ -1,0 +1,3510 @@
+// map/d/d02/d02_3
+/// Floor script for the Rainbow Butterfly Wood dungeon covering floor loading, gates, seals, the random circle, the geostone, guide messages and the Sphida golf mini-game.
+
+let vm = import("@lib/vm")
+let calc = import("@lib/event/calc")
+let camera = import("@lib/event/camera")
+let character = import("@lib/event/character")
+let cutscene = import("@lib/event/cutscene")
+let dungeon = import("@lib/event/dungeon")
+let inventory = import("@lib/event/inventory")
+let message = import("@lib/event/message")
+let minigame = import("@lib/event/minigame")
+let object = import("@lib/event/object")
+let rainbow_butterfly_wood = import("@lib/event/rainbow_butterfly_wood")
+let sound = import("@lib/event/sound")
+let spheda = import("@lib/event/german/spheda")
+let sphida_hint = import("@lib/event/german/sphida_hint")
+let treasure_box = import("@lib/event/german/treasure_box")
+let wait = import("@lib/event/wait")
+
+/// Plays the walk-in cutscene on arriving at a floor and announces any seals placed on it.
+let fn play_floor_entry(show_map) {
+	let sound_bank = 0
+	let entry_x = 0
+	let entry_y = 0
+	let entry_z = 0
+	let entry_angle = 0
+	let floor_status = 0
+	let image_block = 0
+	let floor = 0
+	let previous_floor = 0
+	let playable_character = 0
+	let camera_angle = 0
+	let seal_sound_bank = 0
+	let resume_step = 0
+	vm.section(fn() {
+		resume_step = 1
+		vm.entry(1)
+		event.initialize_event()
+		event.enable_drama_skip()
+		event.set_dungeon_pause_flags(1, 1)
+		sound_bank = event.load_sound_effect_file_3(8, "snd2/sp/sp_031.sound.json") || sound_bank
+		event.assign_memory_stack(5)
+		event.clear_memory_stack(5)
+		scope {
+			let out1, out2, out3, out4 = event.get_dungeon_event_point(2)
+			entry_x = out1 || entry_x
+			entry_y = out2 || entry_y
+			entry_z = out3 || entry_z
+			entry_angle = out4 || entry_angle
+		}
+		entry_angle = vm.f32(entry_angle + vm.f32(1.5707964))
+		entry_angle = event.wrap_angle(entry_angle) || entry_angle
+		event.set_event_world_coordinate(entry_x, entry_y, entry_z, entry_angle)
+		floor_status = event.get_dungeon_floor_status() || floor_status
+		if floor_status != 0 {
+			if bit32.band(floor_status, 1) != 0 {
+				event.switch_dungeon_main_character(1)
+			}
+			if bit32.band(floor_status, 2) != 0 {
+				event.switch_dungeon_main_character(0)
+			}
+		}
+		if show_map != 0 {
+			floor = event.get_dungeon_floor() || floor
+			previous_floor = event.get_dungeon_previous_floor() || previous_floor
+			event.load_dungeon_map_display(5, 0, 1, floor, previous_floor)
+			event.fade_dungeon_map(1, 30)
+		} else {
+			event.load_event_image_3(5, "textures/dungeon/image/s_title/logo_d01_1.json", 0)
+			event.set_event_image_texture(0, "logo_d01")
+			event.set_event_image_source_rect(0, 0, 0, 384, 128)
+			event.set_event_image_screen_rect(0, -24, 300, 384, 128)
+			event.set_event_image_color(0, 128, 128, 128, 0)
+			event.set_event_image_visible(1, 0)
+			event.fade_event_image(0, 1, 60)
+		}
+		playable_character = event.get_playable_character() || playable_character
+		if playable_character == 0 {
+			event.load_character_motion_pack(5, "dungeon/chara/mints_01in.gltf", "info", 0)
+		}
+		if playable_character == 1 {
+			event.load_character_motion_pack(5, "dungeon/chara/monica_01in.gltf", "info", 0)
+		}
+		event.attach_object_handle_to_character(0, 0)
+		event.clear_object_sequence(0)
+		event.set_object_sequence_object(0, 0)
+		event.set_object_sequence_position(0, 116.96, 18.76, 19.22)
+		event.set_object_sequence_rotation(0, 0.0, -1.96, 0.0)
+		event.delay_object_sequence_sound_track(0, 1)
+		event.reset_object_sequence_dynamic_animation(0)
+		event.set_object_handle_footstep_sound(0, 3)
+		event.show_dungeon_status_bar(0, 1.0)
+		event.clear_camera_sequence()
+		event.set_camera_sequence_position(173.18, 55.5, 1.04)
+		event.set_camera_sequence_look_at(50.97, 32.07, 20.9)
+		event.mark_camera_sequence_fade_track()
+		event.fade_in_camera_sequence(30)
+		if playable_character == 0 {
+			event.move_camera_sequence_eased(137.93, 48.95, 6.77, 50.97, 32.07, 20.9, 160, 2, 0.4)
+			event.move_object_sequence(0, 23.61, 18.53, -17.13, 140)
+			event.set_object_sequence_motion(0, "丸太歩き", 4)
+			event.delay_object_sequence_rotation_track(0, 130)
+			event.rotate_object_sequence(0, 0.0, -1.0, 0.0, 10)
+			if show_map != 0 {
+				resume_step = 2
+				wait.frames(30)
+				event.set_dungeon_map_piece_moving(1)
+			}
+			resume_step = 3
+			object.wait_until_done(0)
+			event.set_object_sequence_motion(0, "ジャンプ", 2)
+			event.queue_object_sequence_next_motion(0, "ジャンプ中", 6, 0.3)
+			event.queue_object_sequence_next_motion(0, "着地", 6)
+		} else {
+			event.move_camera_sequence_eased(137.93, 48.95, 6.77, 50.97, 32.07, 20.9, 100, 2, 0.4)
+			event.move_object_sequence(0, 23.61, 18.53, -17.13, 60)
+			event.set_object_sequence_motion(0, "丸太歩き", 4)
+			event.delay_object_sequence_rotation_track(0, 50)
+			event.rotate_object_sequence(0, 0.0, -1.0, 0.0, 10)
+			if show_map != 0 {
+				resume_step = 4
+				wait.frames(30)
+				event.set_dungeon_map_piece_moving(1)
+			}
+			resume_step = 5
+			object.wait_until_done(0)
+			event.set_object_sequence_motion(0, "ジャンプ", 2)
+			event.queue_object_sequence_next_motion(0, "ジャンプ中", 6, 0.2)
+			event.queue_object_sequence_next_motion(0, "着地", 6)
+		}
+		event.set_object_handle_footstep_sound(0, 16)
+		resume_step = 6
+		wait.frames(14)
+		event.play_sound_effect(sound_bank, 2)
+		event.jump_object_sequence(0, -85.0, 0.0, 50.0, -0.25, 30)
+		event.delay_object_sequence_rotation_track(0, 10)
+		event.rotate_object_sequence(0, 0.0, -1.57, 0.0, 20)
+		resume_step = 7
+		wait.frames(16)
+		if show_map != 0 {
+			event.fade_dungeon_map(0, 60)
+		} else {
+			event.fade_event_image(0, 0, 60)
+		}
+		resume_step = 8
+		object.wait_until_done(0)
+		event.play_sound_effect(sound_bank, 4)
+		resume_step = 9
+		wait.frames(30)
+		event.set_object_sequence_motion(0, "歩き")
+		event.move_object_sequence(0, -170.0, 0.0, 50.0, 50)
+		resume_step = 10
+		camera.wait_until_done()
+		event.start_crossfade(30)
+		scope {
+			let _, out2, _ = event.get_object_handle_rotation(0)
+			camera_angle = out2 || camera_angle
+		}
+		event.set_camera_sequence_look_at(-170.0, 30.0, 50.0)
+		camera_angle = vm.f32(camera_angle - vm.f32(3.1415927))
+		camera_angle = event.wrap_angle(camera_angle) || camera_angle
+		event.set_camera_sequence_angle_height_distance(camera_angle, 5.0, 100.0)
+		event.show_dungeon_status_bar(1)
+		resume_step = 11
+		object.wait_until_done(0)
+		event.set_object_sequence_motion(0, "立ち")
+		resume_step = 12
+		wait.frames(15)
+	}, fn(received) {
+		if resume_step <= 1 {
+			entry_angle = vm.f32(entry_angle + vm.f32(1.5707964))
+			wait.frames_skipping(30)
+		}
+		if resume_step <= 2 {
+			cutscene.skip_command(0)
+		}
+		if resume_step <= 3 {
+			wait.frames_skipping(30)
+		}
+		if resume_step <= 4 {
+			cutscene.skip_command(0)
+		}
+		if resume_step <= 5 {
+			wait.frames_skipping(14)
+		}
+		if resume_step <= 6 {
+			wait.frames_skipping(16)
+		}
+		if resume_step <= 7 {
+			cutscene.skip_command(0)
+		}
+		if resume_step <= 8 {
+			wait.frames_skipping(30)
+		}
+		if resume_step <= 9 {
+			wait.background_load_skipping()
+		}
+		if resume_step <= 10 {
+			camera_angle = vm.f32(camera_angle - vm.f32(3.1415927))
+			cutscene.skip_command(0)
+		}
+		if resume_step <= 11 {
+			wait.frames_skipping(15)
+		}
+		return true
+	})
+	resume_step = 13
+	vm.entry(13)
+	event.cancel_drama_scene_skip()
+	event.fade_in_screen(0)
+	event.show_dungeon_status_bar(1, 1.0)
+	event.set_object_handle_motion(0, "立ち")
+	event.set_object_handle_position(0, -170.0, 0.0, 50.0)
+	event.set_object_handle_rotation(0, 0.0, -1.57, 0.0)
+	event.reset_object_handle_dynamic_animation(0)
+	event.set_camera_look_at(-170.0, 30.0, 50.0)
+	event.set_camera_position(-70.0, 35.0, 50.0)
+	event.reset_follow_camera(0)
+	event.delete_character_extension_packs(0)
+	if show_map != 0 {
+		event.set_dungeon_map_active(0)
+		event.delete_dungeon_map_textures()
+	}
+	event.delete_event_image(0)
+	event.initialize_event()
+	if floor_status != 0 {
+		event.reset_event_sprite(0)
+		event.set_event_sprite_type(0, 0)
+		if bit32.band(floor_status, 1) != 0 {
+			event.start_background_file_loads_2("textures/dungeon/image/seal/aka_fuuin_1.json", "snd2/sp/sp_050.sound.json")
+			resume_step = 14
+			vm.wait(14)
+			resume_step = 15
+			wait.background_load()
+			image_block = event.load_event_image_4(5, "textures/dungeon/image/seal/aka_fuuin_1.json", 0) || image_block
+			event.set_event_sprite_texture(0, "aka_fuuin", image_block)
+		}
+		if bit32.band(floor_status, 2) != 0 {
+			event.start_background_file_loads_2("textures/dungeon/image/seal/ao_fuuin_1.json", "snd2/sp/sp_050.sound.json")
+			resume_step = 16
+			vm.wait(16)
+			resume_step = 17
+			wait.background_load()
+			image_block = event.load_event_image_4(5, "textures/dungeon/image/seal/ao_fuuin_1.json", 0) || image_block
+			event.set_event_sprite_texture(0, "ao_fuuin", image_block)
+		}
+		if bit32.band(floor_status, 4) != 0 {
+			event.start_background_file_loads_2("textures/dungeon/image/seal/shiro_fuuin_1.json", "snd2/sp/sp_050.sound.json")
+			resume_step = 18
+			vm.wait(18)
+			resume_step = 19
+			wait.background_load()
+			image_block = event.load_event_image_4(5, "textures/dungeon/image/seal/shiro_fuuin_1.json", 0) || image_block
+			event.set_event_sprite_texture(0, "shiro_fuuin", image_block)
+		}
+		event.set_event_sprite_color(0, 128, 128, 128, 0)
+		event.set_event_sprite_texture_rect(0, 0, 0, 512, 128)
+		event.set_event_sprite_size(0, 512, 128)
+		event.set_event_sprite_position(0, 256, 156)
+		event.set_event_sprite_draw_pass(0, 1)
+		event.attach_object_handle_to_sprite(0, 0)
+		event.clear_object_sequence(0)
+		event.set_object_sequence_object(0, 0)
+		event.set_object_sequence_color(0, 128, 128, 128, 128, 30)
+		seal_sound_bank = event.load_sound_effect_file_3(8, "snd2/sp/sp_050.sound.json") || seal_sound_bank
+		event.play_sound_effect(seal_sound_bank, 0)
+		event.set_message_window_mode(0, 4)
+		if bit32.band(floor_status, 1) != 0 {
+			event.open_message_window_2(0, "Auf dieser Ebene scheint es\nein Rotes Siegel zu geben.")
+			resume_step = 20
+			message.show_and_wait(0, -1, 8, 0, 0)
+			event.open_message_window_2(0, "Max wurde vom Roten Atlamillia\nerw[UNI00e4]hlt. Du kannst ihn nicht anw[UNI00e4]hlen!")
+			resume_step = 21
+			message.show_and_wait(0, -1, 8, 0, 0)
+		}
+		if bit32.band(floor_status, 2) != 0 {
+			event.open_message_window_2(0, "Auf dieser Ebene scheint es\nein Blaues Siegel zu geben.")
+			resume_step = 22
+			message.show_and_wait(0, -1, 8, 0, 0)
+			event.open_message_window_2(
+				0,
+				"Monica wurde vom Blauen Atlamillia\nerw[UNI00e4]hlt. Du kannst sie nicht anw[UNI00e4]hlen!"
+			)
+			resume_step = 23
+			message.show_and_wait(0, -1, 8, 0, 0)
+		}
+		if bit32.band(floor_status, 4) != 0 {
+			event.open_message_window_2(0, "Auf dieser Ebene scheint es\nein Wei[UNI00df]es Siegel zu geben.")
+			resume_step = 24
+			message.show_and_wait(0, -1, 8, 0, 0)
+			event.open_message_window_2(
+				0,
+				"Du kannst nicht mehr heilen\noder ungew[UNI00f6]hnl. Zust[UNI00e4]nde ver[UNI00e4]ndern."
+			)
+			resume_step = 25
+			message.show_and_wait(0, -1, 8, 0, 0)
+		}
+		event.set_event_sprite_draw_pass(0, 0)
+		event.delete_event_image(0)
+	}
+	event.set_dungeon_pause_flags(1, 0)
+	event.finish_event()
+}
+
+/// Plays the scene in which Monica gives Max crystals and Synthesis Points and explains how to upgrade the Wrench.
+let fn play_monica_crystal_gift() {
+	let event_x = 0
+	let event_y = 0
+	let event_z = 0
+	let event_angle = 0
+	let playable_character = 0
+	let image_block = 0
+	let player_object_handle = 0
+	vm.section(fn() {
+		event.set_save_flag(212, 1)
+		event.initialize_event()
+		event.set_message_window_mode(0, 1)
+		scope {
+			let out1, out2, out3, out4 = event.get_dungeon_event_point(2)
+			event_x = out1 || event_x
+			event_y = out2 || event_y
+			event_z = out3 || event_z
+			event_angle = out4 || event_angle
+		}
+		event.set_event_world_coordinate(event_x, event_y, event_z, event_angle)
+		event.set_dungeon_pause_flags(17, 1)
+		event.assign_memory_stack(5)
+		event.clear_memory_stack(5)
+		event.stop_music(0)
+		wait.frames(4)
+		event.load_music(48)
+		event.play_music(0)
+		playable_character = event.get_playable_character() || playable_character
+		event.change_directory("event/e200/e212/")
+		if playable_character == 0 {
+			event.load_character_motion_pack(5, "e212_mints.gltf", "info", 0)
+			event.set_character_active(0)
+			event.attach_object_handle_to_character(0, 0)
+			event.clear_object_sequence(0)
+			event.set_object_sequence_object(0, 0)
+		}
+		if playable_character == 1 {
+			event.load_character_motion_pack(5, "e212_monica.gltf", "info", 0)
+			event.set_character_active(0)
+			event.attach_object_handle_to_character(1, 0)
+			event.clear_object_sequence(1)
+			event.set_object_sequence_object(1, 1)
+		}
+		event.load_character(5, "e212_crystal.gltf", "info", 11)
+		event.set_character_active(0, 11)
+		image_block = event.load_event_image_4(5, "e212_1.json", 0) || image_block
+		event.reset_event_sprite(0)
+		event.set_event_sprite_type(0, 0)
+		event.set_event_sprite_texture(0, "e21201", image_block)
+		event.set_event_sprite_color(0, 128, 128, 128, 128)
+		event.set_event_sprite_texture_rect(0, 0, 0, 512, 448)
+		event.set_event_sprite_size(0, 512, 448)
+		event.set_event_sprite_position(0, 256, 224)
+		event.set_event_sprite_draw_pass(0, 0)
+		event.reset_event_sprite(1)
+		event.set_event_sprite_type(1, 0)
+		event.set_event_sprite_texture(1, "e21202", image_block)
+		event.set_event_sprite_color(1, 128, 128, 128, 128)
+		event.set_event_sprite_texture_rect(1, 0, 0, 512, 448)
+		event.set_event_sprite_size(1, 512, 448)
+		event.set_event_sprite_position(1, 256, 224)
+		event.set_event_sprite_draw_pass(1, 0)
+		event.change_directory("")
+		if playable_character == 1 {
+			event.load_character(5, "chara/c01_base.gltf", "info", 8)
+			event.load_equipment_model(5, 0, 4, "info", 8)
+			event.load_equipment_model(5, 0, 3, "info", 8)
+			event.load_equipment_model(5, 0, 2, "info", 8, 9)
+			event.load_equipment_model(5, 0, 0, "info", 8, 10)
+			event.load_character_motion_pack(5, "event/e200/e212/e212_mints.gltf", "info", 8)
+			event.attach_object_handle_to_character(0, 8)
+			event.clear_object_sequence(0)
+			event.set_object_sequence_object(0, 0)
+		} else {
+			event.load_character(5, "chara/c02_base.gltf", "info", 8)
+			event.load_equipment_model(5, 1, 4, "info", 8)
+			event.load_equipment_model(5, 1, 3, "info", 8)
+			event.load_equipment_model(5, 1, 2, "info", 8, 9)
+			event.load_character_motion_pack(5, "event/e200/e212/e212_monica.gltf", "info", 8)
+			event.attach_object_handle_to_character(1, 8)
+			event.clear_object_sequence(1)
+			event.set_object_sequence_object(1, 1)
+		}
+		event.set_character_active(8)
+		event.set_character_active(9)
+		event.set_character_active(0, 10)
+		if playable_character == 0 {
+			event.attach_character_to_frame(8, "item", 11)
+		} else {
+			event.attach_character_to_frame(0, "item", 11)
+		}
+		event.attach_object_handle_to_character(2, 1)
+		event.set_object_handle_visible(2, 0)
+		event.attach_object_handle_to_character(3, 2)
+		event.set_object_handle_visible(3, 0)
+		event.set_object_handle_position(0, 67.73, 0.0, 94.65)
+		event.set_object_handle_rotation(0, 0.0, -2.74, 0.0)
+		event.call_command(706, 0, "立ち", 4, -1.0, 1) // retail: the handler rejects 5 arguments
+		event.set_object_handle_texture_animation(0, 0)
+		event.set_object_handle_texture_animation(0, 1, "デフォルト顔")
+		event.set_object_handle_texture_animation(0, 1, "通常目パチ")
+		event.set_object_handle_position(1, 49.9, 0.0, 78.02)
+		event.set_object_handle_rotation(1, 0.0, 0.86, 0.0)
+		event.call_command(706, 1, "立ち", 4, -1.0, 1) // retail: the handler rejects 5 arguments
+		event.set_object_handle_texture_animation(1, 0)
+		event.set_object_handle_texture_animation(1, 1, "デフォルト顔")
+		event.set_object_handle_texture_animation(1, 1, "通常目パチ")
+		event.enable_drama_skip()
+		event.show_dungeon_status_bar(0, 1.0)
+		event.clear_camera_sequence()
+		event.set_camera_sequence_position(67.03, 24.86, 49.63)
+		event.set_camera_sequence_look_at(59.75, 21.85, 81.53)
+		event.fade_in_screen(30)
+		wait.frames(30)
+		event.set_object_sequence_motion(1, "会話", 2)
+		event.queue_object_sequence_next_motion(1, "立ち", 4)
+		event.set_mouth_texture_animations(1, "通常口パク")
+		event.open_message_window_2(
+			0,
+			"Ich wei[UNI00df] nicht, Max. Wenn das alles\nist, womit du dich verteidigen kannst,\nwirst du mit den Monstern<page>in diesem Wald einige Probleme\nbekommen."
+		)
+		message.show_and_wait(0, -1, 8, 512, 0)
+		object.wait_until_done(1)
+		event.set_mouth_texture_animations(0, "通常口パク")
+		event.open_message_window_2(0, "Meinst du?")
+		message.show_and_wait(0, -1, 8, 0, 0)
+		event.set_mouth_texture_animations(1, "通常口パク")
+		event.open_message_window_2(0, "Na klar.")
+		message.show_and_wait(0, -1, 8, 512, 0)
+		event.set_character_active(1, 11)
+		event.set_character_visible(11, 1, 1, 0.1)
+		event.set_object_sequence_motion(1, "渡す", 6)
+		event.queue_object_sequence_next_motion(1, "渡すL", 4)
+		event.set_mouth_texture_animations(1, "わらい口パク")
+		event.open_message_window_2(0, "Hier. Nimm diese.")
+		message.show_and_wait(0, -1, 8, 512, 0)
+		object.wait_until_done(1)
+		event.set_camera_sequence_position(56.78, 23.01, 68.1)
+		event.set_camera_sequence_look_at(67.82, 21.85, 95.09)
+		event.detach_character_from_frame(11)
+		if playable_character == 0 {
+			event.attach_character_to_frame(0, "item", 11)
+		} else {
+			event.attach_character_to_frame(8, "item", 11)
+		}
+		event.set_object_sequence_motion(0, "クリスタルゲット", 4)
+		event.set_object_sequence_motion(1, "立ち", 4)
+		event.set_mouth_texture_animations(0, "通常口パク", "半口")
+		event.open_message_window_2(0, "Was ist das?")
+		message.show_and_wait(0, -1, 8, 256, 0)
+		event.set_object_sequence_motion(0, "モニカ見る", 6)
+		event.queue_object_sequence_next_motion(0, "モニカ見るL", 4)
+		event.set_message_window_mode(0, 4)
+		event.open_message_window_2(
+			0,
+			"Du hast zwei J[UNI00e4]ger-Kristalle,\nzwei Zerst[UNI00f6]rungs-Kristalle,\neinen Windkristall<page>und einen Seedrachen-Kristall erhalten."
+		)
+		message.show_and_wait(0, -1, 8, 0, 0)
+		object.wait_until_done(0)
+		event.set_object_handle_texture_animation(0, 0, "半口")
+		event.set_camera_sequence_position(97.82, 22.3, 89.1)
+		event.set_camera_sequence_look_at(34.74, 20.28, 87.84)
+		event.set_message_window_mode(0, 1)
+		event.set_object_sequence_rotation(0, 0.0, -2.38, 0.0)
+		event.reset_object_sequence_dynamic_animation(0)
+		event.set_mouth_texture_animations(0, "通常口パク")
+		event.open_message_window_2(0, "Wow! So viele?")
+		message.show_and_wait(0, -1, 8, 80, 0)
+		event.set_mouth_texture_animations(1, "わらい口パク")
+		event.open_message_window_2(
+			0,
+			"Ja. Du kannst deinen Schl[UNI00fc]ssel\nhochstufen und ihm mit diesen\nDingern richtig Wucht geben."
+		)
+		message.show_and_wait(0, -1, 8, 384, 0)
+		event.set_camera_sequence_position(84.11, 24.45, 108.87)
+		event.set_camera_sequence_look_at(53.38, 24.14, 80.91)
+		event.set_character_active(0, 11)
+		if playable_character == 0 {
+			event.set_character_active(0, 0)
+		} else {
+			event.set_character_active(0, 8)
+			event.set_character_active(0, 9)
+		}
+		event.set_dungeon_pause_flags(128, 1)
+		event.start_crossfade(10)
+		event.set_event_sprite_draw_pass(0, 2)
+		event.set_object_sequence_motion(1, "指立て", 6)
+		event.queue_object_sequence_next_motion(1, "指立て会話", 6)
+		event.queue_object_sequence_next_motion(1, "指立てL", 4)
+		event.set_mouth_texture_animations(1, "わらい口パク")
+		event.open_message_window_2(0, "W[UNI00e4]hle im Gegenst[UNI00e4]nde-Men[UNI00fc]\neinen Kristall und spektrumiere\nihn.")
+		message.show_and_wait(0, -1, 8, 256, 0)
+		event.set_mouth_texture_animations(1, "わらい口パク")
+		event.open_message_window_2(0, "Synthetisiere ihn mit der Waffe,\ndie du verbessern m[UNI00f6]chtest.")
+		message.show_and_wait(0, -1, 8, 256, 0)
+		object.wait_until_done(1)
+		event.start_crossfade(30)
+		event.set_event_sprite_draw_pass(1, 2)
+		event.set_object_sequence_motion(1, "戻り", 6)
+		event.queue_object_sequence_next_motion(1, "会話", 6)
+		event.queue_object_sequence_next_motion(1, "立ち", 4)
+		event.set_mouth_texture_animations(1, "わらい口パク")
+		event.open_message_window_2(
+			0,
+			'Wenn seine Fertigkeiten den n[UNI00e4]chsten\nRang erreichen, kannst du den\nBefehl "Hochstufen" benutzen.'
+		)
+		message.show_and_wait(0, -1, 8, 256, 0)
+		event.set_mouth_texture_animations(1, "わらい口パク")
+		event.open_message_window_2(0, "Das verwandelt deinen Schl[UNI00fc]ssel\nin eine echt tolle Waffe!")
+		message.show_and_wait(0, -1, 8, 256, 0)
+		object.wait_until_done(1)
+		event.set_event_sprite_draw_pass(0, 0)
+		event.set_event_sprite_draw_pass(1, 0)
+		event.set_dungeon_pause_flags(128, 0)
+		event.start_crossfade(10)
+		event.set_camera_sequence_position(91.98, 18.44, 61.76)
+		event.set_camera_sequence_look_at(51.13, 20.11, 92.81)
+		if playable_character == 0 {
+			event.set_character_active(0)
+			event.set_object_handle_visible(2, 1)
+		} else {
+			event.set_character_active(8)
+			event.set_character_active(9)
+			event.set_character_active(10)
+		}
+		event.set_object_sequence_motion(0, "武器持ち立ち", 4)
+		event.set_mouth_texture_animations(0, "通常口パク")
+		event.open_message_window_2(0, "Klingt gut.")
+		message.show_and_wait(0, -1, 8, 0, 0)
+		event.set_object_sequence_motion(1, "カチャカチャ", 6)
+		event.queue_object_sequence_next_motion(1, "立ち", 4)
+		event.set_mouth_texture_animations(1, "わらい口パク")
+		event.open_message_window_2(0, "Versuch's mal! Und hier ist ein\nkleines Geschenk von mir. [heart].")
+		message.show_and_wait(0, -1, 8, 512, 0)
+		object.wait_until_done(1)
+		event.set_message_window_mode(0, 4)
+		event.open_message_window_2(0, "Der Schl[UNI00fc]ssel hat 6 weitere\nSynthese-Punkte gewonnen.")
+		message.show_and_wait(0, -1, 8, 0, 0)
+		event.fade_out_music(30)
+		event.fade_out_screen(30)
+		wait.frames(30)
+	})
+	vm.entry(25)
+	event.cancel_drama_scene_skip()
+	event.set_dungeon_pause_flags(145, 0)
+	event.set_object_handle_visible(3, 1)
+	event.set_object_handle_visible(2, 1)
+	event.set_character_active(0)
+	event.detach_character_from_frame(11)
+	event.delete_character_extension_packs(0)
+	event.delete_character(8)
+	event.delete_character(9)
+	event.delete_character(10)
+	event.delete_character(11)
+	event.delete_event_image(0)
+	if playable_character == 0 {
+		player_object_handle = 0
+	} else {
+		player_object_handle = 1
+	}
+	event.set_object_handle_motion(player_object_handle, "立ち")
+	event.set_object_handle_position(player_object_handle, 50.0, 0.0, 170.0)
+	event.set_object_handle_rotation(player_object_handle, 0.0, 0.0, 0.0)
+	event.reset_object_handle_dynamic_animation(player_object_handle)
+	event.set_camera_look_at(50.0, 30.0, 170.0)
+	event.set_camera_position(50.0, 30.0, 70.0)
+	event.reset_follow_camera(0)
+	event.show_dungeon_status_bar(1, 1.0)
+	inventory.resolve_overflow_alt(0)
+	event.stop_music(0)
+	wait.frames(4)
+	event.load_music(16)
+	event.play_music(0)
+	event.load_dungeon_monster(0)
+	event.place_treasure_box_at_event_point(-1)
+	event.place_dungeon_monster(-1)
+	event.fade_in_screen(30)
+	event.finish_event()
+}
+
+/// Loads the map and monsters for the current floor, sends the player to special floors and plays the floor entry.
+let fn load_floor() {
+	let stage_id = 0
+	let floor = 0
+	let visit_count = 0
+	let save_flag_257 = 0
+	let save_flag_260 = 0
+	let has_received_crystals = 0
+	let random_value = 0
+	let previous_floor = 0
+	let resume_step = 0
+	return vm.guard(fn() {
+		event.initialize_event()
+		minigame.clear_sphida_state()
+		event.fade_out_screen(0)
+		resume_step = 1
+		vm.wait(1)
+		event.reset_action_character_motion(0)
+		stage_id = event.get_dungeon_stage_id() || stage_id
+		floor = event.get_dungeon_floor() || floor
+		visit_count = event.get_dungeon_floor_info(stage_id, floor, 7) || visit_count
+		dungeon.increment_floor_counter(stage_id, floor)
+		event.initialize_dungeon_floor()
+		if floor == 0 {
+			event.go_to_georama_edit(16)
+			resume_step = 2
+			vm.wait(2)
+			return
+		}
+		if floor == 6 {
+			event.skip_next_music_play()
+			event.go_to_georama_edit(65, 100)
+			resume_step = 3
+			vm.wait(3)
+			return
+		}
+		if floor == 12 {
+			event.skip_next_music_load()
+			event.load_dungeon_map("s13")
+			event.load_event_script("s13/s13.stb", 100)
+			return
+		}
+		if floor == 15 {
+			event.skip_next_music_load()
+			save_flag_257 = event.get_save_flag(257) || save_flag_257
+			save_flag_260 = event.get_save_flag(260) || save_flag_260
+			if save_flag_257 != 0 && save_flag_260 == 0 {
+				event.load_dungeon_map("d02b02")
+				event.load_event_script("d02b02/d02b02.stb", 200)
+			} else {
+				event.load_dungeon_map("d02b01")
+				event.load_event_script("d02b01/d02b01.stb", 200)
+			}
+			return
+		}
+		event.get_equipped_item(0, 0)
+		event.get_save_flag(49)
+		has_received_crystals = event.get_save_flag(212) || has_received_crystals
+		if floor == 2 && has_received_crystals == 0 {
+			event.skip_next_music_load()
+			event.load_dungeon_map("d02f01", "d02f01", 1)
+			event.add_inventory_item(178, 2)
+			event.add_inventory_item(180, 2)
+			event.add_inventory_item(181, 1)
+			event.add_inventory_item(182, 1)
+			event.add_weapon_synthesis_points(0, 0, 6)
+			resume_step = 4
+			play_monica_crystal_gift()
+		} else {
+			if floor == 14 {
+				event.allow_next_music_load()
+				event.stop_music(0)
+				resume_step = 5
+				wait.frames(6)
+				event.load_music(37)
+				event.skip_next_music_load()
+			}
+			if floor >= 9 && floor <= 11 {
+				event.load_dungeon_map("d02f01s", "d02f01", 1)
+			} else {
+				random_value = event.get_random_number_int(100) || random_value
+				if vm.imod(random_value, 8) == 0 {
+					event.load_dungeon_map("d02f01r", "d02f01", 1)
+					event.set_dungeon_weather(2)
+				} else {
+					event.load_dungeon_map("d02f01", "d02f01", 1)
+				}
+			}
+			event.load_dungeon_monster(0)
+			event.place_treasure_box_at_event_point(-1)
+			event.place_dungeon_monster(-1)
+			event.play_music(0)
+			if floor == 100 {
+				resume_step = 6
+				play_floor_entry(0)
+			} elif floor == 1 && visit_count <= 0 {
+				resume_step = 7
+				play_floor_entry(0)
+			} else {
+				previous_floor = event.get_dungeon_previous_floor() || previous_floor
+				if floor == previous_floor {
+					resume_step = 8
+					play_floor_entry(0)
+				} else {
+					resume_step = 9
+					play_floor_entry(1)
+				}
+			}
+		}
+		sound.load_event_sound_effects()
+		dungeon.show_floor_title()
+		return
+	}, fn(received) {
+		if resume_step <= 2 {
+			if resume_step <= 1 {
+				dungeon.increment_floor_counter_skipping(stage_id, floor)
+			}
+			return 0
+		}
+		if resume_step <= 3 {
+			return 0
+		}
+		if resume_step <= 9 {
+			if resume_step <= 4 {
+				wait.frames_skipping(6)
+			}
+			if resume_step <= 5 {
+				resume_step = 6
+				play_floor_entry(0)
+				return vm.continue_with(fn() {
+					sound.load_event_sound_effects()
+					dungeon.show_floor_title()
+					return
+				})
+			}
+			if resume_step <= 6 {
+				resume_step = 7
+				play_floor_entry(0)
+				return vm.continue_with(fn() {
+					sound.load_event_sound_effects()
+					dungeon.show_floor_title()
+					return
+				})
+			}
+			if resume_step <= 7 {
+				resume_step = 8
+				play_floor_entry(0)
+				return vm.continue_with(fn() {
+					sound.load_event_sound_effects()
+					dungeon.show_floor_title()
+					return
+				})
+			}
+			if resume_step <= 8 {
+				resume_step = 9
+				play_floor_entry(1)
+				return vm.continue_with(fn() {
+					sound.load_event_sound_effects()
+					dungeon.show_floor_title()
+					return
+				})
+			}
+			wait.background_load_skipping()
+			cutscene.noop()
+			return 0
+		}
+		return null
+	})
+}
+
+/// Opens the floor map menu, applies the chosen floor and previous floor, and loads the floor.
+let fn enter_floor_from_map_menu() {
+	let music_number = 0
+	let previous_floor = 0
+	let floor = 0
+	event.initialize_event()
+	event.initialize_sphida()
+	minigame.clear_sphida_state()
+	event.fade_out_screen(0)
+	music_number = event.get_active_music_number() || music_number
+	if music_number != 16 {
+		event.stop_music(0)
+		wait.frames(6)
+		event.load_music(16)
+	}
+	event.play_music(0)
+	event.load_map_sounds(2601)
+	event.set_local_event_flag(0, 0)
+	event.set_local_event_flag(1, 0)
+	event.set_local_event_flag(2, 0)
+	event.set_local_event_flag(3, 0)
+	event.set_local_event_flag(4, 0)
+	event.open_dungeon_floor_map(1)
+	vm.wait(2)
+	event.set_event_projection(524.9)
+	scope {
+		let _, out2, out3, _ = event.get_menu_results_4()
+		previous_floor = out2 || previous_floor
+		floor = out3 || floor
+	}
+	event.set_dungeon_floor(floor)
+	event.set_dungeon_previous_floor(previous_floor)
+	load_floor()
+}
+
+/// Handles the player using a gate by asking to use the key item or to jump into the next floor.
+let fn use_floor_gate(gate_index) {
+	let is_unlocked = 0
+	let interaction_state = 0
+	let confirmed = 0
+	let used_item = 0
+	let playable_character = 0
+	let choice = 0
+	let is_trial = 0
+	let practice_result = 0
+	let bonus_type = 0
+	let stage_id = 0
+	let floor = 0
+	let next_floor = 0
+	let is_trial_after_exit = 0
+	event.initialize_event()
+	character.reset_action_motion()
+	is_unlocked = event.get_local_event_flag(gate_index) || is_unlocked
+	event.set_dungeon_pause_flags(1, 1)
+	if is_unlocked == 0 {
+		interaction_state = event.get_triggered_event_data_2(6) || interaction_state
+		if interaction_state == 1 {
+			event.initialize_event()
+			event.set_message_window_mode(0, 1)
+			event.set_message_draw_speed(0, 1)
+			confirmed = message.ask_confirmation(0, 1, 5, 256, 208, confirmed)
+			event.set_message_bubble_tail(0, 1)
+			event.set_message_draw_speed(0, 0)
+			if confirmed == 1 {
+				interaction_state = 2
+			}
+			event.finish_event()
+		}
+		if interaction_state == 2 {
+			event.show_dungeon_status_bar(0, 0.16666667)
+			wait.frames(6)
+			event.open_use_item_menu(339)
+			vm.wait(3)
+			used_item = vmhost.used_item() || used_item
+			if used_item == 339 {
+				event.set_local_event_flag(gate_index, 1)
+				rainbow_butterfly_wood.topple_gate_with_key()
+			} elif used_item <= 0 {
+				event.finish_event()
+			} else {
+				character.shake_head()
+			}
+			event.show_dungeon_status_bar(1, 0.16666667)
+			wait.frames(6)
+		}
+	} else {
+		playable_character = event.get_playable_character() || playable_character
+		if playable_character == 2 || playable_character == 3 {
+			event.initialize_event()
+			character.reset_action_motion()
+			event.set_message_window_mode(0, 1)
+			event.set_message_draw_speed(0, 1)
+			if playable_character == 2 {
+				message.show_and_wait(0, 20, 5, 256, 208)
+			} else {
+				message.show_and_wait(0, 21, 5, 256, 208)
+			}
+			event.set_message_window_mode(0, 1)
+			event.set_message_draw_speed(0, 0)
+			event.set_dungeon_pause_flags(1, 0)
+			event.finish_event()
+			return
+		}
+		event.set_message_selection_top_line(0, 0)
+		event.set_message_window_mode(0, 5)
+		event.set_message_draw_speed(0, 1)
+		choice = message.ask_choice(0, 10, 8, 256, 208, 2, 1)
+		event.set_message_window_mode(0, 1)
+		event.set_message_draw_speed(0, 0)
+		if choice == 0 {
+			event.clear_event_battle_monsters(-1)
+			minigame.delete_sphida_objects()
+			rainbow_butterfly_wood.jump_into_room()
+			is_trial = event.is_trial_version() || is_trial
+			if is_trial != 1 {
+				scope {
+					let out1, out2 = event.get_floor_practice_result(1)
+					practice_result = out1 || practice_result
+					bonus_type = out2 || bonus_type
+				}
+				if practice_result == 2 || practice_result == 3 {
+					event.reset_event_sprite(0)
+					event.set_event_sprite_type(0, 0)
+					event.set_event_sprite_position(0, 256, 208)
+					event.set_event_sprite_size(0, 512, 416)
+					event.set_event_sprite_color(0, 0, 0, 0, 128)
+					event.set_event_sprite_draw_pass(0, 1)
+					event.fade_in_screen(0)
+					spheda.announce_medal_reward(-1, practice_result, bonus_type)
+					vm.wait(12)
+					event.fade_out_screen(0)
+					event.set_event_sprite_draw_pass(0, 0)
+				}
+			}
+			stage_id = event.get_dungeon_stage_id() || stage_id
+			floor = event.get_dungeon_floor() || floor
+			next_floor = event.get_dungeon_next_floor(floor, gate_index) || next_floor
+			event.set_dungeon_floor(next_floor)
+			event.set_dungeon_floor_info(stage_id, floor, 5, 2)
+			event.set_dungeon_floor_info(stage_id, next_floor, 5, 1)
+			event.finish_dungeon_floor()
+			is_trial_after_exit = event.is_trial_version() || is_trial_after_exit
+			if is_trial_after_exit == 1 {
+				event.set_scene_exit_flag(1)
+				return
+			} else {
+				event.finish_event()
+				enter_floor_from_map_menu()
+			}
+		} else {
+			event.finish_event()
+		}
+	}
+	event.set_dungeon_pause_flags(1, 0)
+}
+
+/// Plays a monster giving the player Sundrops during a conversation.
+let fn receive_sundrops_from_monster() {
+	let sound_bank = 0
+	let monster_slot = 0
+	let player_character_slot = 0
+	let player_x = 0
+	let player_y = 0
+	let player_z = 0
+	let monster_x = 0
+	let monster_y = 0
+	let monster_z = 0
+	let effect_handle = 0
+	let vector_x = 0
+	let vector_y = 0
+	let vector_z = 0
+	event.set_save_flag(290, 1)
+	event.set_dungeon_pause_flags(4096, 1)
+	sound_bank = event.load_sound_effect_file_3(8, "snd2/sp/sp_044.sound.json") || sound_bank
+	event.assign_memory_stack(5)
+	event.clear_memory_stack(5)
+	event.initialize_effect_manager(5)
+	event.load_effect_base("モニカ魔法－溜め")
+	event.create_effect_work_buffer(5)
+	scope {
+		let out1, _ = event.get_monster_talk_data_2()
+		monster_slot = out1 || monster_slot
+	}
+	event.set_character_active(monster_slot)
+	event.attach_object_handle_to_character(1, monster_slot)
+	event.clear_object_sequence(1)
+	event.set_object_sequence_object(1, 1)
+	player_character_slot = event.get_player_character_slot() || player_character_slot
+	event.set_character_active(player_character_slot)
+	event.attach_object_handle_to_character(2, player_character_slot)
+	event.clear_object_sequence(2)
+	event.set_object_sequence_object(2, 2)
+	scope {
+		let out1, out2, out3 = event.get_character_position(monster_slot)
+		monster_x = out1 || monster_x
+		monster_y = out2 || monster_y
+		monster_z = out3 || monster_z
+	}
+	scope {
+		let out1, out2, out3 = event.get_character_position(player_character_slot)
+		player_x = out1 || player_x
+		player_y = out2 || player_y
+		player_z = out3 || player_z
+	}
+	cutscene.begin_talk(monster_slot, 0, 0)
+	event.set_object_sequence_motion(1, "会話")
+	event.set_message_window_mode(0, 7)
+	event.open_message_window_2(
+		0,
+		"Ich hab so viel Sonnentau.\nEs h[UNI00e4]ngt mir langsam zum Hals raus.\nNimmst du mir etwas davon ab?"
+	)
+	rainbow_butterfly_wood.speak_voice_bubble(2900010, monster_slot, player_character_slot)
+	event.set_object_sequence_motion(1, "ガードin", 2)
+	event.queue_object_sequence_next_motion(1, "ガード", 4)
+	event.open_message_window_2(0, "Hier.")
+	rainbow_butterfly_wood.speak_voice_bubble(2900020, monster_slot, player_character_slot)
+	event.apply_message_window_preset(0, 0)
+	event.set_object_sequence_motion(1, "ガードout", 2)
+	event.queue_object_sequence_next_motion(1, "立ち", 4)
+	effect_handle = event.create_effect_3("モニカ魔法－溜め", monster_slot) || effect_handle
+	vector_x = vm.f32(vm.f32(monster_x + player_x) / 2.0)
+	vector_y = vm.f32(vm.f32(vm.f32(monster_y + player_y) / 2.0) + 10.0)
+	vector_z = vm.f32(vm.f32(monster_z + player_z) / 2.0)
+	event.set_effect_first_vector(vector_x, vector_y, vector_z)
+	event.set_effect_second_vector(128, 64, 64)
+	event.play_sound_effect(sound_bank, 0)
+	wait.frames(30)
+	event.set_object_sequence_motion(2, "ガードin", 2)
+	event.queue_object_sequence_next_motion(2, "ガード", 4)
+	wait.frames(30)
+	event.finish_effect(monster_slot, effect_handle)
+	inventory.show_obtained_message(356, 1)
+	event.set_object_sequence_motion(2, "ガードout", 2)
+	event.queue_object_sequence_next_motion(2, "立ち", 4)
+	wait.frames(30)
+	inventory.resolve_overflow_alt(1)
+	event.finish_event()
+	event.set_dungeon_pause_flags(4096, 0)
+}
+
+/// Plays the victory sequence when every monster is defeated and announces seals, rewards and Sphida messages.
+let fn clear_floor() {
+	let playable_character = 0
+	let stage_id = 0
+	let floor = 0
+	let unassigned_flag = 0
+	let is_sphida_enabled = 0
+	let sub_game_flags = 0
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let is_new_record = 0
+	let practice_result = 0
+	let bonus_type = 0
+	let is_trial = 0
+	let floor_status = 0
+	let resume_step = 0
+	return vm.guard(fn() {
+		playable_character = event.get_playable_character() || playable_character
+		character.reset_action_motion()
+		event.set_dungeon_pause_flags(512, 1)
+		event.show_dungeon_status_bar(0, 0.16666667)
+		resume_step = 1
+		wait.frames(10)
+		event.set_dungeon_pause_flags(16384, 1)
+		event.clear_event_battle_monsters(-1)
+		if playable_character == 0 {
+			resume_step = 2
+			dungeon.play_max_victory(1)
+		}
+		if playable_character == 1 {
+			resume_step = 3
+			dungeon.play_monica_victory(1)
+		}
+		if playable_character == 2 || playable_character == 3 {
+			resume_step = 4
+			dungeon.play_finish_banner(playable_character)
+		}
+		event.set_dungeon_pause_flags(16384, 0)
+		rainbow_butterfly_wood.restore_opened_key_door()
+		event.reset_action_character_motion(0, 4)
+		event.update_character_motion(0)
+		event.reset_character_cloth_and_hair(0)
+		event.show_dungeon_status_bar(1, 0.16666667)
+		stage_id = event.get_dungeon_stage_id() || stage_id
+		floor = event.get_dungeon_floor() || floor
+		event.set_dungeon_floor_info(stage_id, floor, 5, 2)
+		event.set_dungeon_floor_info(stage_id, floor, 5, 1024)
+		is_sphida_enabled = event.get_save_flag(220) || is_sphida_enabled
+		is_sphida_enabled = event.get_save_flag(317) || is_sphida_enabled
+		sub_game_flags = event.get_floor_sub_games() || sub_game_flags
+		if (pick_if is_sphida_enabled == 1 ? bit32.band(sub_game_flags, 1) : 0) != 0 {
+			event.clear_random_stones()
+			minigame.set_up_sphida_course_with_draw_distance(0, -1)
+		}
+		scope {
+			let out1, out2, out3 = event.get_previous_camera_next_position()
+			position_x = out1 || position_x
+			position_y = out2 || position_y
+			position_z = out3 || position_z
+		}
+		event.set_camera_position(position_x, position_y, position_z)
+		scope {
+			let out1, out2, out3 = event.get_previous_camera_next_look_at()
+			position_x = out1 || position_x
+			position_y = out2 || position_y
+			position_z = out3 || position_z
+		}
+		event.set_camera_look_at(position_x, position_y, position_z)
+		is_new_record = event.record_floor_clear_time() || is_new_record
+		scope {
+			let out1, out2 = event.get_floor_practice_result(0)
+			practice_result = out1 || practice_result
+			bonus_type = out2 || bonus_type
+		}
+		resume_step = 5
+		spheda.announce_medal_reward(is_new_record, practice_result, bonus_type)
+		event.set_message_window_mode(0, 4)
+		event.set_message_draw_speed(0, 1)
+		is_trial = event.is_trial_version() || is_trial
+		floor_status = event.get_dungeon_floor_status() || floor_status
+		if
+			(pick_if (pick_if bit32.band(floor_status, 1) != 0 ? 1 : bit32.band(floor_status, 2)) != 0 ? 1 : bit32.band(floor_status, 4))
+			!= 0
+		{
+			event.set_dungeon_floor_status_flags(7, 0)
+			if bit32.band(floor_status, 1) != 0 {
+				event.open_message_window_2(0, "Das Rote Siegel wurde ge[UNI00f6]ffnet.")
+			}
+			if bit32.band(floor_status, 2) != 0 {
+				event.open_message_window_2(0, "Das Blaue Siegel wurde ge[UNI00f6]ffnet.")
+			}
+			if bit32.band(floor_status, 4) != 0 {
+				event.open_message_window_2(0, "Das Wei[UNI00df]e Siegel wurde ge[UNI00f6]ffnet.")
+			}
+			resume_step = 6
+			message.show_and_wait(0, -1, 8, 0, 0)
+		}
+		resume_step = 7
+		message.show_and_wait(0, 2130, 8, 0, 0)
+		if is_trial != 1 {
+			if unassigned_flag == 1 && is_sphida_enabled == 1 && bit32.band(sub_game_flags, 3) == 3 {
+				resume_step = 8
+				message.show_and_wait(0, 2120, 8, 0, 0)
+				resume_step = 9
+				spheda.move_character_to_ball()
+			} else {
+				if (pick_if unassigned_flag == 1 ? bit32.band(sub_game_flags, 1) : 0) != 0 {
+					resume_step = 10
+					message.show_and_wait(0, 2110, 8, 0, 0)
+				}
+				if (pick_if is_sphida_enabled == 1 ? bit32.band(sub_game_flags, 1) : 0) != 0 {
+					resume_step = 11
+					message.show_and_wait(0, 2100, 8, 0, 0)
+					resume_step = 12
+					spheda.move_character_to_ball()
+				}
+			}
+		}
+		event.set_message_window_mode(0, 1)
+		event.set_message_draw_speed(0, 0)
+		event.set_dungeon_pause_flags(512, 0)
+		event.finish_event()
+		return
+	}, fn(received) {
+		if resume_step <= 12 {
+			if resume_step <= 1 {
+				resume_step = 2
+				dungeon.play_max_victory(1)
+				return vm.continue_with(fn() {
+					if playable_character == 1 {
+						resume_step = 3
+						dungeon.play_monica_victory(1)
+					}
+					if playable_character == 2 || playable_character == 3 {
+						resume_step = 4
+						dungeon.play_finish_banner(playable_character)
+					}
+					event.set_dungeon_pause_flags(16384, 0)
+					rainbow_butterfly_wood.restore_opened_key_door()
+					event.reset_action_character_motion(0, 4)
+					event.update_character_motion(0)
+					event.reset_character_cloth_and_hair(0)
+					event.show_dungeon_status_bar(1, 0.16666667)
+					stage_id = event.get_dungeon_stage_id() || stage_id
+					floor = event.get_dungeon_floor() || floor
+					event.set_dungeon_floor_info(stage_id, floor, 5, 2)
+					event.set_dungeon_floor_info(stage_id, floor, 5, 1024)
+					is_sphida_enabled = event.get_save_flag(220) || is_sphida_enabled
+					is_sphida_enabled = event.get_save_flag(317) || is_sphida_enabled
+					sub_game_flags = event.get_floor_sub_games() || sub_game_flags
+					if (pick_if is_sphida_enabled == 1 ? bit32.band(sub_game_flags, 1) : 0) != 0 {
+						event.clear_random_stones()
+						minigame.set_up_sphida_course_with_draw_distance(0, -1)
+					}
+					scope {
+						let out1, out2, out3 = event.get_previous_camera_next_position()
+						position_x = out1 || position_x
+						position_y = out2 || position_y
+						position_z = out3 || position_z
+					}
+					event.set_camera_position(position_x, position_y, position_z)
+					scope {
+						let out1, out2, out3 = event.get_previous_camera_next_look_at()
+						position_x = out1 || position_x
+						position_y = out2 || position_y
+						position_z = out3 || position_z
+					}
+					event.set_camera_look_at(position_x, position_y, position_z)
+					is_new_record = event.record_floor_clear_time() || is_new_record
+					scope {
+						let out1, out2 = event.get_floor_practice_result(0)
+						practice_result = out1 || practice_result
+						bonus_type = out2 || bonus_type
+					}
+					resume_step = 5
+					spheda.announce_medal_reward(is_new_record, practice_result, bonus_type)
+					event.set_message_window_mode(0, 4)
+					event.set_message_draw_speed(0, 1)
+					is_trial = event.is_trial_version() || is_trial
+					floor_status = event.get_dungeon_floor_status() || floor_status
+					if
+						(
+							pick_if (pick_if bit32.band(floor_status, 1) != 0 ? 1 : bit32.band(floor_status, 2)) != 0
+								? 1
+								: bit32.band(floor_status, 4)
+						) != 0
+					{
+						event.set_dungeon_floor_status_flags(7, 0)
+						if bit32.band(floor_status, 1) != 0 {
+							event.open_message_window_2(0, "Das Rote Siegel wurde ge[UNI00f6]ffnet.")
+						}
+						if bit32.band(floor_status, 2) != 0 {
+							event.open_message_window_2(0, "Das Blaue Siegel wurde ge[UNI00f6]ffnet.")
+						}
+						if bit32.band(floor_status, 4) != 0 {
+							event.open_message_window_2(0, "Das Wei[UNI00df]e Siegel wurde ge[UNI00f6]ffnet.")
+						}
+						resume_step = 6
+						message.show_and_wait(0, -1, 8, 0, 0)
+					}
+					resume_step = 7
+					message.show_and_wait(0, 2130, 8, 0, 0)
+					if is_trial != 1 {
+						if unassigned_flag == 1 && is_sphida_enabled == 1 && bit32.band(sub_game_flags, 3) == 3 {
+							resume_step = 8
+							message.show_and_wait(0, 2120, 8, 0, 0)
+							resume_step = 9
+							spheda.move_character_to_ball()
+						} else {
+							if (pick_if unassigned_flag == 1 ? bit32.band(sub_game_flags, 1) : 0) != 0 {
+								resume_step = 10
+								message.show_and_wait(0, 2110, 8, 0, 0)
+							}
+							if (pick_if is_sphida_enabled == 1 ? bit32.band(sub_game_flags, 1) : 0) != 0 {
+								resume_step = 11
+								message.show_and_wait(0, 2100, 8, 0, 0)
+								resume_step = 12
+								spheda.move_character_to_ball()
+							}
+						}
+					}
+					event.set_message_window_mode(0, 1)
+					event.set_message_draw_speed(0, 0)
+					event.set_dungeon_pause_flags(512, 0)
+					event.finish_event()
+					return
+				})
+			}
+			if resume_step <= 2 {
+				resume_step = 3
+				dungeon.play_monica_victory(1)
+				return vm.continue_with(fn() {
+					if playable_character == 2 || playable_character == 3 {
+						resume_step = 4
+						dungeon.play_finish_banner(playable_character)
+					}
+					event.set_dungeon_pause_flags(16384, 0)
+					rainbow_butterfly_wood.restore_opened_key_door()
+					event.reset_action_character_motion(0, 4)
+					event.update_character_motion(0)
+					event.reset_character_cloth_and_hair(0)
+					event.show_dungeon_status_bar(1, 0.16666667)
+					stage_id = event.get_dungeon_stage_id() || stage_id
+					floor = event.get_dungeon_floor() || floor
+					event.set_dungeon_floor_info(stage_id, floor, 5, 2)
+					event.set_dungeon_floor_info(stage_id, floor, 5, 1024)
+					is_sphida_enabled = event.get_save_flag(220) || is_sphida_enabled
+					is_sphida_enabled = event.get_save_flag(317) || is_sphida_enabled
+					sub_game_flags = event.get_floor_sub_games() || sub_game_flags
+					if (pick_if is_sphida_enabled == 1 ? bit32.band(sub_game_flags, 1) : 0) != 0 {
+						event.clear_random_stones()
+						minigame.set_up_sphida_course_with_draw_distance(0, -1)
+					}
+					scope {
+						let out1, out2, out3 = event.get_previous_camera_next_position()
+						position_x = out1 || position_x
+						position_y = out2 || position_y
+						position_z = out3 || position_z
+					}
+					event.set_camera_position(position_x, position_y, position_z)
+					scope {
+						let out1, out2, out3 = event.get_previous_camera_next_look_at()
+						position_x = out1 || position_x
+						position_y = out2 || position_y
+						position_z = out3 || position_z
+					}
+					event.set_camera_look_at(position_x, position_y, position_z)
+					is_new_record = event.record_floor_clear_time() || is_new_record
+					scope {
+						let out1, out2 = event.get_floor_practice_result(0)
+						practice_result = out1 || practice_result
+						bonus_type = out2 || bonus_type
+					}
+					resume_step = 5
+					spheda.announce_medal_reward(is_new_record, practice_result, bonus_type)
+					event.set_message_window_mode(0, 4)
+					event.set_message_draw_speed(0, 1)
+					is_trial = event.is_trial_version() || is_trial
+					floor_status = event.get_dungeon_floor_status() || floor_status
+					if
+						(
+							pick_if (pick_if bit32.band(floor_status, 1) != 0 ? 1 : bit32.band(floor_status, 2)) != 0
+								? 1
+								: bit32.band(floor_status, 4)
+						) != 0
+					{
+						event.set_dungeon_floor_status_flags(7, 0)
+						if bit32.band(floor_status, 1) != 0 {
+							event.open_message_window_2(0, "Das Rote Siegel wurde ge[UNI00f6]ffnet.")
+						}
+						if bit32.band(floor_status, 2) != 0 {
+							event.open_message_window_2(0, "Das Blaue Siegel wurde ge[UNI00f6]ffnet.")
+						}
+						if bit32.band(floor_status, 4) != 0 {
+							event.open_message_window_2(0, "Das Wei[UNI00df]e Siegel wurde ge[UNI00f6]ffnet.")
+						}
+						resume_step = 6
+						message.show_and_wait(0, -1, 8, 0, 0)
+					}
+					resume_step = 7
+					message.show_and_wait(0, 2130, 8, 0, 0)
+					if is_trial != 1 {
+						if unassigned_flag == 1 && is_sphida_enabled == 1 && bit32.band(sub_game_flags, 3) == 3 {
+							resume_step = 8
+							message.show_and_wait(0, 2120, 8, 0, 0)
+							resume_step = 9
+							spheda.move_character_to_ball()
+						} else {
+							if (pick_if unassigned_flag == 1 ? bit32.band(sub_game_flags, 1) : 0) != 0 {
+								resume_step = 10
+								message.show_and_wait(0, 2110, 8, 0, 0)
+							}
+							if (pick_if is_sphida_enabled == 1 ? bit32.band(sub_game_flags, 1) : 0) != 0 {
+								resume_step = 11
+								message.show_and_wait(0, 2100, 8, 0, 0)
+								resume_step = 12
+								spheda.move_character_to_ball()
+							}
+						}
+					}
+					event.set_message_window_mode(0, 1)
+					event.set_message_draw_speed(0, 0)
+					event.set_dungeon_pause_flags(512, 0)
+					event.finish_event()
+					return
+				})
+			}
+			if resume_step <= 3 {
+				resume_step = 4
+				dungeon.play_finish_banner(playable_character)
+				return vm.continue_with(fn() {
+					event.set_dungeon_pause_flags(16384, 0)
+					rainbow_butterfly_wood.restore_opened_key_door()
+					event.reset_action_character_motion(0, 4)
+					event.update_character_motion(0)
+					event.reset_character_cloth_and_hair(0)
+					event.show_dungeon_status_bar(1, 0.16666667)
+					stage_id = event.get_dungeon_stage_id() || stage_id
+					floor = event.get_dungeon_floor() || floor
+					event.set_dungeon_floor_info(stage_id, floor, 5, 2)
+					event.set_dungeon_floor_info(stage_id, floor, 5, 1024)
+					is_sphida_enabled = event.get_save_flag(220) || is_sphida_enabled
+					is_sphida_enabled = event.get_save_flag(317) || is_sphida_enabled
+					sub_game_flags = event.get_floor_sub_games() || sub_game_flags
+					if (pick_if is_sphida_enabled == 1 ? bit32.band(sub_game_flags, 1) : 0) != 0 {
+						event.clear_random_stones()
+						minigame.set_up_sphida_course_with_draw_distance(0, -1)
+					}
+					scope {
+						let out1, out2, out3 = event.get_previous_camera_next_position()
+						position_x = out1 || position_x
+						position_y = out2 || position_y
+						position_z = out3 || position_z
+					}
+					event.set_camera_position(position_x, position_y, position_z)
+					scope {
+						let out1, out2, out3 = event.get_previous_camera_next_look_at()
+						position_x = out1 || position_x
+						position_y = out2 || position_y
+						position_z = out3 || position_z
+					}
+					event.set_camera_look_at(position_x, position_y, position_z)
+					is_new_record = event.record_floor_clear_time() || is_new_record
+					scope {
+						let out1, out2 = event.get_floor_practice_result(0)
+						practice_result = out1 || practice_result
+						bonus_type = out2 || bonus_type
+					}
+					resume_step = 5
+					spheda.announce_medal_reward(is_new_record, practice_result, bonus_type)
+					event.set_message_window_mode(0, 4)
+					event.set_message_draw_speed(0, 1)
+					is_trial = event.is_trial_version() || is_trial
+					floor_status = event.get_dungeon_floor_status() || floor_status
+					if
+						(
+							pick_if (pick_if bit32.band(floor_status, 1) != 0 ? 1 : bit32.band(floor_status, 2)) != 0
+								? 1
+								: bit32.band(floor_status, 4)
+						) != 0
+					{
+						event.set_dungeon_floor_status_flags(7, 0)
+						if bit32.band(floor_status, 1) != 0 {
+							event.open_message_window_2(0, "Das Rote Siegel wurde ge[UNI00f6]ffnet.")
+						}
+						if bit32.band(floor_status, 2) != 0 {
+							event.open_message_window_2(0, "Das Blaue Siegel wurde ge[UNI00f6]ffnet.")
+						}
+						if bit32.band(floor_status, 4) != 0 {
+							event.open_message_window_2(0, "Das Wei[UNI00df]e Siegel wurde ge[UNI00f6]ffnet.")
+						}
+						resume_step = 6
+						message.show_and_wait(0, -1, 8, 0, 0)
+					}
+					resume_step = 7
+					message.show_and_wait(0, 2130, 8, 0, 0)
+					if is_trial != 1 {
+						if unassigned_flag == 1 && is_sphida_enabled == 1 && bit32.band(sub_game_flags, 3) == 3 {
+							resume_step = 8
+							message.show_and_wait(0, 2120, 8, 0, 0)
+							resume_step = 9
+							spheda.move_character_to_ball()
+						} else {
+							if (pick_if unassigned_flag == 1 ? bit32.band(sub_game_flags, 1) : 0) != 0 {
+								resume_step = 10
+								message.show_and_wait(0, 2110, 8, 0, 0)
+							}
+							if (pick_if is_sphida_enabled == 1 ? bit32.band(sub_game_flags, 1) : 0) != 0 {
+								resume_step = 11
+								message.show_and_wait(0, 2100, 8, 0, 0)
+								resume_step = 12
+								spheda.move_character_to_ball()
+							}
+						}
+					}
+					event.set_message_window_mode(0, 1)
+					event.set_message_draw_speed(0, 0)
+					event.set_dungeon_pause_flags(512, 0)
+					event.finish_event()
+					return
+				})
+			}
+			if resume_step <= 4 {
+				cutscene.noop_2()
+				cutscene.noop_with_arguments(0, -1)
+				message.resume_numbered_messages(is_new_record, practice_result, bonus_type)
+			}
+			if resume_step <= 5 {
+				message.show_and_wait_skipping(0, -1, 8, 0, 0)
+			}
+			if resume_step <= 6 {
+				message.show_and_wait_skipping(0, 2130, 8, 0, 0)
+			}
+			if resume_step <= 7 {
+				message.show_and_wait_skipping(0, 2120, 8, 0, 0)
+			}
+			if resume_step <= 8 {
+				message.open_choice_pair_skipping()
+			}
+			if resume_step <= 9 {
+				message.show_and_wait_skipping(0, 2110, 8, 0, 0)
+			}
+			if resume_step <= 10 {
+				message.show_and_wait_skipping(0, 2100, 8, 0, 0)
+			}
+			if resume_step <= 11 {
+				message.open_choice_pair_skipping()
+			}
+			return 0
+		}
+		return null
+	})
+}
+
+let script = {}
+
+/// Runs when the script is loaded and does nothing.
+fn script.setup() { }
+
+/// Plays the Monica victory pose as the default event.
+fn script.default_event() {
+	dungeon.play_monica_victory(0)
+}
+
+/// Reloads the first floor map with its monsters and treasure boxes and plays the floor entry.
+fn script.reload_floor() {
+	let resume_step = 0
+	return vm.guard(fn() {
+		event.initialize_event()
+		minigame.clear_sphida_state()
+		event.fade_out_screen(0)
+		resume_step = 1
+		vm.wait(1)
+		event.load_dungeon_map("d02f01", "d02f01", 1)
+		event.load_dungeon_monster(0)
+		event.place_treasure_box_at_event_point(-1)
+		event.place_dungeon_monster(-1)
+		resume_step = 2
+		play_floor_entry(0)
+		return
+	}, fn(received) {
+		if resume_step <= 2 {
+			if resume_step <= 1 {
+				resume_step = 2
+				play_floor_entry(0)
+				return vm.continue_with(fn() {
+					return
+				})
+			}
+			return 0
+		}
+		return null
+	})
+}
+script[101] = script.reload_floor
+
+/// Switches the main character to the third playable character at the current position.
+fn script.switch_to_third_character() {
+	let x = 0
+	let y = 0
+	let z = 0
+	event.initialize_event()
+	vm.wait(1)
+	scope {
+		let out1, out2, out3 = event.get_character_position(0)
+		x = out1 || x
+		y = out2 || y
+		z = out3 || z
+	}
+	event.switch_dungeon_main_character(2)
+	event.set_playable_character(2)
+	event.set_character_position(0, x, y, z)
+	vm.wait(2)
+	event.finish_event()
+}
+script[102] = script.switch_to_third_character
+
+/// Grants the starting key items, enables Sphida on the floor and clears battle monsters.
+fn script.grant_starting_items() {
+	let item_count = 0
+	event.initialize_event()
+	vm.wait(1)
+	event.add_inventory_item(305, 1)
+	event.add_inventory_item(306, 1)
+	item_count = event.get_owned_item_count(10) || item_count
+	if item_count <= 0 {
+		event.add_inventory_item(10, 1)
+	}
+	item_count = event.get_owned_item_count(302) || item_count
+	if item_count <= 0 {
+		event.add_inventory_item(302, 1)
+	}
+	event.set_save_flag(220, 1)
+	event.set_save_flag(317, 1)
+	event.clear_event_battle_monsters(-1)
+	event.finish_event()
+}
+script[200] = script.grant_starting_items
+
+/// Handles the first gate by running the shared gate routine.
+fn script.use_gate_0() {
+	use_floor_gate(0)
+}
+script[300] = script.use_gate_0
+
+/// Handles the second gate by running the shared gate routine.
+fn script.edit_analyze_changed() {
+	use_floor_gate(1)
+}
+
+/// Handles the third gate by running the shared gate routine.
+fn script.use_gate_2() {
+	use_floor_gate(2)
+}
+script[320] = script.use_gate_2
+
+/// Handles the fourth gate by running the shared gate routine.
+fn script.use_gate_3() {
+	use_floor_gate(3)
+}
+script[330] = script.use_gate_3
+
+/// Event 340, which map data, a script or the engine runs by number.
+script[340] = rainbow_butterfly_wood.unlock_star_gate
+
+/// Lets the player clear the spider web with a key item or through a party member.
+fn script.cut_spider_web() {
+	let party_npc = 0
+	let interaction_state = 0
+	let confirmed = 0
+	let item = 0
+	let playable_character = 0
+	event.initialize_event()
+	event.set_dungeon_pause_flags(1, 1)
+	character.reset_action_motion()
+	party_npc = event.get_party_npc() || party_npc
+	if party_npc == 4 {
+		event.set_message_window_mode(0, 1)
+		event.set_message_bubble_tail(0, 0)
+		event.open_message_window_2(0, "Du musst einfach hier durch,\nstimmt's?")
+		message.show_and_wait(0, -1, 5, 0, 0)
+		event.show_dungeon_status_bar(0, 0.16666667)
+		event.set_dungeon_pause_flags(16, 1)
+		rainbow_butterfly_wood.clear_spider_web()
+		event.set_dungeon_pause_flags(16, 0)
+		event.show_dungeon_status_bar(1, 0.16666667)
+		wait.frames(6)
+		event.set_dungeon_pause_flags(1, 0)
+		event.finish_event()
+		return
+	}
+	interaction_state = event.get_triggered_event_data_2(6) || interaction_state
+	if interaction_state == 1 {
+		event.set_message_window_mode(0, 1)
+		event.set_message_bubble_tail(0, 0)
+		event.set_message_draw_speed(0, 1)
+		confirmed = message.ask_confirmation(0, 2501, 5, 256, 208, confirmed)
+		event.set_message_bubble_tail(0, 1)
+		event.set_message_draw_speed(0, 0)
+		if confirmed == 1 {
+			interaction_state = 2
+		}
+	}
+	if interaction_state == 2 {
+		event.show_dungeon_status_bar(0, 0.16666667)
+		wait.frames(6)
+		event.open_use_item_menu(340)
+		vm.wait(6)
+		item = vmhost.used_item() || item
+		if item == 340 {
+			event.set_dungeon_pause_flags(16, 1)
+			playable_character = event.get_playable_character() || playable_character
+			if playable_character == 2 || playable_character == 3 {
+				rainbow_butterfly_wood.clear_spider_web()
+			} else {
+				rainbow_butterfly_wood.cut_spider_web_with_key()
+			}
+			event.set_dungeon_pause_flags(16, 0)
+		} elif item <= 0 {
+		} else {
+			character.shake_head()
+		}
+		event.show_dungeon_status_bar(1, 0.16666667)
+		wait.frames(6)
+	}
+	event.set_dungeon_pause_flags(1, 0)
+	event.finish_event()
+}
+script[348] = script.cut_spider_web
+
+script.enter_floor_from_map_menu = enter_floor_from_map_menu
+script[1000] = script.enter_floor_from_map_menu
+
+script.load_floor = load_floor
+script[1010] = script.load_floor
+
+/// The dungeon system event run when the player opens a treasure box.
+script.treasure_box = treasure_box.open_nearest
+
+/// Spins a ring and coin at a random circle, then applies a good or bad random circle effect.
+fn script.random_circle() {
+	let playable_character = 0
+	let player_x = 0
+	let player_y = 0
+	let player_z = 0
+	let circle_x = 0
+	let circle_y = 0
+	let circle_z = 0
+	let direction_angle = 0
+	let ring_x = 0
+	let ring_y = 0
+	let ring_z = 0
+	let sound_bank = 0
+	let motion_frame = 0
+	let coin_angle = 0
+	let party_npc = 0
+	let circle_kind = 0
+	let frame_count = 0
+	let spin_speed = 0
+	let camera_x = 0
+	let camera_y = 0
+	let camera_z = 0
+	let look_at_x = 0
+	let look_at_y = 0
+	let look_at_z = 0
+	let target_angle = 0
+	let min_spin_frames = 0
+	let angle = 0
+	let random_roll = 0
+	let chance_threshold = 0
+	let effect_id = 0
+	let effect_amount = 0
+	let restored_camera_x = 0
+	let restored_camera_y = 0
+	let restored_camera_z = 0
+	event.initialize_event()
+	event.set_dungeon_pause_flags(513, 1)
+	playable_character = event.get_playable_character() || playable_character
+	if playable_character == 2 || playable_character == 3 {
+		event.apply_message_window_preset(0, 4)
+		event.set_message_window_mode(0, 4)
+		event.set_message_draw_speed(0, 1)
+		character.reset_action_motion()
+		if playable_character == 2 {
+			message.show_and_wait(0, 22, 8, 0, 0)
+		} else {
+			message.show_and_wait(0, 23, 8, 0, 0)
+		}
+		event.set_message_window_mode(0, 1)
+		event.set_message_draw_speed(0, 0)
+		scope {
+			let out1, out2, out3 = event.get_character_position(0)
+			player_x = out1 || player_x
+			player_y = out2 || player_y
+			player_z = out3 || player_z
+		}
+		scope {
+			let out1, out2, out3 = event.get_random_circle_position(-1)
+			circle_x = out1 || circle_x
+			circle_y = out2 || circle_y
+			circle_z = out3 || circle_z
+		}
+		direction_angle = event.get_direction_angle(circle_x, circle_y, circle_z, player_x, player_y, player_z) || direction_angle
+		player_x = vm.f32(vm.f32(vm.sin(direction_angle) * 25.0) + circle_x)
+		player_y = circle_y
+		player_z = vm.f32(vm.f32(vm.cos(direction_angle) * 25.0) + circle_z)
+		event.set_character_position(0, player_x, player_y, player_z)
+		event.set_dungeon_pause_flags(513, 0)
+		event.finish_event()
+		return
+	}
+	event.start_background_file_loads_1("snd2/sp/sp_011.sound.json")
+	vm.wait(3)
+	character.reset_action_motion()
+	scope {
+		let out1, out2, out3 = event.get_random_circle_position(-1)
+		ring_x = out1 || ring_x
+		ring_y = out2 || ring_y
+		ring_z = out3 || ring_z
+	}
+	event.set_camera_control_enabled(0)
+	event.set_follow_camera_following(1)
+	event.set_follow_camera_target_alternate(ring_x, ring_y + 30.0, ring_z)
+	event.set_camera_speed(8.0)
+	event.set_follow_camera_offset(0.0, 0.0, 0.0)
+	event.set_follow_camera_height(0.0)
+	event.set_follow_camera_distance(80.0)
+	event.assign_memory_stack(5)
+	event.clear_memory_stack(5)
+	wait.background_load()
+	sound_bank = event.load_sound_effect_file_3(8, "snd2/sp/sp_011.sound.json") || sound_bank
+	event.change_directory("event/dng/")
+	event.start_background_file_loads_2("ring.gltf", "randomcoin.gltf")
+	vm.wait(5)
+	wait.background_load()
+	motion_frame = event.get_random_circle_motion_frame() || motion_frame
+	event.deactivate_random_circle(-1)
+	event.load_character(5, "ring.gltf", "info", 12)
+	event.set_character_active(1, 12)
+	event.set_character_position(12, ring_x, ring_y, ring_z)
+	event.set_character_motion(12, "ループ", 6)
+	event.update_character_motion(12)
+	event.set_character_motion_frame(12, motion_frame)
+	event.attach_object_handle_to_character(4, 12)
+	event.clear_object_sequence(4)
+	event.set_object_sequence_object(4, 4)
+	event.queue_object_sequence_next_motion(4, "消滅", 6)
+	event.load_character(5, "randomcoin.gltf", "info", 13)
+	event.set_character_active(1, 13)
+	event.set_character_position(13, ring_x, ring_y - 30.0, ring_z)
+	coin_angle = event.get_random_number(6.2831855) || coin_angle
+	coin_angle = vm.f32(coin_angle - vm.f32(3.1415927))
+	coin_angle = event.wrap_angle(coin_angle) || coin_angle
+	event.set_character_rotation(13, 0.0, coin_angle, 0.0)
+	event.change_directory("")
+	party_npc = event.get_party_npc() || party_npc
+	event.attach_object_handle_to_character(5, 13)
+	event.clear_object_sequence(5)
+	event.set_object_sequence_object(5, 5)
+	event.set_object_sequence_scale(5, 0.0, 0.0, 0.0)
+	event.set_object_sequence_scale(5, 1.0, 1.0, 1.0, 40)
+	event.move_object_sequence_eased(5, ring_x, ring_y + 40.0, ring_z, 30, 2, 0.5)
+	spin_speed = vm.f32(0.6)
+	coin_angle = minigame.spin_random_circle_until_stop(coin_angle, spin_speed, sound_bank, sphida_hint.show_stop_hint)
+	message.close_second_window()
+	event.attach_object_handle_to_character(5, 13)
+	event.clear_object_sequence(5)
+	event.set_object_sequence_object(5, 5)
+	scope {
+		let out1, out2, out3 = event.get_camera_position()
+		camera_x = out1 || camera_x
+		camera_y = out2 || camera_y
+		camera_z = out3 || camera_z
+	}
+	scope {
+		let out1, out2, out3 = event.get_camera_look_at()
+		look_at_x = out1 || look_at_x
+		look_at_y = out2 || look_at_y
+		look_at_z = out3 || look_at_z
+	}
+	target_angle = event.get_direction_angle(look_at_x, look_at_y, look_at_z, camera_x, camera_y, camera_z) || target_angle
+	min_spin_frames = 0
+	min_spin_frames = event.get_random_number_int(10) || min_spin_frames
+	min_spin_frames = vm.i32(min_spin_frames + 4)
+	frame_count = 0
+	while true {
+		coin_angle = minigame.spin_random_circle_step(coin_angle, spin_speed)
+		if frame_count >= min_spin_frames {
+			if spin_speed > vm.f32(0.08) {
+				spin_speed = vm.f32(spin_speed * vm.f32(0.9))
+			}
+			angle = target_angle
+			angle = event.wrap_angle(angle) || angle
+			if coin_angle < angle && calc.is_angle_within(coin_angle, angle, vm.f32(0.08)) == 0 {
+				event.set_character_rotation(13, 0.0, angle, 0.0)
+				circle_kind = 0
+				break
+			}
+			angle = vm.f32(target_angle - vm.f32(3.1415927))
+			angle = event.wrap_angle(angle) || angle
+			if coin_angle < angle && calc.is_angle_within(coin_angle, angle, vm.f32(0.08)) == 0 {
+				event.set_character_rotation(13, 0.0, angle, 0.0)
+				circle_kind = 1
+				break
+			}
+		}
+		frame_count = vm.i32(frame_count + 1)
+	}
+	target_angle = event.get_direction_angle(look_at_x, look_at_y, look_at_z, camera_x, camera_y, camera_z) || target_angle
+	scope {
+		let _, out2, _ = event.get_character_rotation(13)
+		coin_angle = out2 || coin_angle
+	}
+	if calc.is_angle_within(coin_angle, target_angle, 1.0) == 0 {
+		circle_kind = 0
+	} else {
+		circle_kind = 1
+	}
+	target_angle = coin_angle
+	wait.frames(20)
+	random_roll = event.get_random_number_int(10) || random_roll
+	if party_npc == 24 {
+		chance_threshold = 100
+	} else {
+		chance_threshold = 6
+	}
+	if random_roll < chance_threshold {
+		random_roll = event.get_random_number_int(10) || random_roll
+		if circle_kind == 0 {
+			if party_npc == 24 {
+				chance_threshold = 0
+			} else {
+				chance_threshold = 2
+			}
+		} elif party_npc == 24 {
+			chance_threshold = 100
+		} else {
+			chance_threshold = 4
+		}
+		if random_roll < chance_threshold {
+			target_angle = vm.f32(target_angle + vm.f32(3.14))
+			target_angle = event.wrap_angle(target_angle) || target_angle
+			event.rotate_object_sequence(5, 0.0, target_angle, 0.0, 8)
+			if circle_kind == 0 {
+				circle_kind = 1
+			} else {
+				circle_kind = 0
+			}
+			wait.frames(10)
+		} else {
+			random_roll = event.get_random_number_int(10) || random_roll
+			if random_roll < 1 {
+				target_angle = vm.f32(target_angle + vm.f32(3.14))
+				target_angle = event.wrap_angle(target_angle) || target_angle
+				event.rotate_object_sequence(5, 0.0, target_angle, 0.0, 6)
+				target_angle = vm.f32(target_angle + vm.f32(1.57))
+				target_angle = event.wrap_angle(target_angle) || target_angle
+				event.rotate_object_sequence(5, 0.0, target_angle, 0.0, 3)
+				target_angle = vm.f32(target_angle + vm.f32(1.57))
+				target_angle = event.wrap_angle(target_angle) || target_angle
+				event.rotate_object_sequence(5, 0.0, target_angle, 0.0, 3)
+				wait.frames(20)
+			}
+		}
+	}
+	target_angle = event.get_direction_angle(look_at_x, look_at_y, look_at_z, camera_x, camera_y, camera_z) || target_angle
+	scope {
+		let _, out2, _ = event.get_character_rotation(13)
+		coin_angle = out2 || coin_angle
+	}
+	if calc.is_angle_within(coin_angle, target_angle, 1.0) == 0 {
+		circle_kind = 0
+	} else {
+		circle_kind = 1
+	}
+	event.apply_message_window_preset(0, 4)
+	event.set_message_window_mode(0, 4)
+	event.set_message_draw_speed(0, 1)
+	effect_id = event.get_random_circle_effect(circle_kind) || effect_id
+	if circle_kind == 0 {
+		event.play_sound_effect(sound_bank, 1)
+		minigame.fade_random_circle(true)
+		message.show_and_wait(0, 2310, 8, 0, 0)
+		effect_amount = event.apply_random_circle_effect(effect_id) || effect_amount
+		if effect_id == 1 {
+			message.show_and_wait(0, 2311, 8, 0, 0)
+		}
+		if effect_id == 2 {
+			message.show_and_wait(0, 2312, 8, 0, 0)
+		}
+		if effect_id == 3 {
+			message.show_and_wait(0, 2313, 8, 0, 0)
+		}
+		if effect_id == 4 {
+			event.place_treasure_box(ring_x, ring_y, ring_z, target_angle, 294)
+			message.show_and_wait(0, 2314, 8, 0, 0)
+		}
+	} else {
+		event.play_sound_effect(sound_bank, 2)
+		minigame.fade_random_circle(false)
+		message.show_and_wait(0, 2320, 8, 0, 0)
+		effect_amount = event.apply_random_circle_effect(effect_id) || effect_amount
+		if effect_id == 5 {
+			if playable_character == 0 || playable_character == 2 {
+				message.show_and_wait(0, 2321, 8, 0, 0)
+			}
+			if playable_character == 1 || playable_character == 3 {
+				message.show_and_wait(0, 2322, 8, 0, 0)
+			}
+		}
+		if effect_id == 6 {
+			if playable_character == 0 {
+				message.show_and_wait(0, 2323, 8, 0, 0)
+			}
+			if playable_character == 1 || playable_character == 3 {
+				message.show_and_wait(0, 2324, 8, 0, 0)
+			}
+			if playable_character == 2 {
+				message.show_and_wait(0, 2325, 8, 0, 0)
+			}
+		}
+		if effect_id == 8 {
+			message.show_and_wait(0, 2328, 8, 0, 0)
+		}
+		if effect_id == 9 {
+			message.show_and_wait(0, 2326, 8, 0, 0)
+		}
+		if effect_id == 10 {
+			message.show_and_wait(0, 2329, 8, 0, 0)
+		}
+		if effect_id == 11 {
+			message.show_and_wait(0, 2327, 8, 0, 0)
+		}
+		if effect_id == 12 {
+			message.show_and_wait(0, 2330, 8, 0, 0)
+		}
+	}
+	event.set_message_window_mode(0, 1)
+	event.set_message_draw_speed(0, 0)
+	event.set_dungeon_brightness_rate(1.0)
+	if effect_id == 1 {
+		event.spawn_pull_items(ring_x, ring_y, ring_z, 1, 10, effect_amount / 10.0)
+	}
+	event.set_dungeon_pause_flags(513, 0)
+	event.set_camera_control_enabled(1)
+	scope {
+		let out1, out2, out3 = event.get_previous_camera_next_position()
+		restored_camera_x = out1 || restored_camera_x
+		restored_camera_y = out2 || restored_camera_y
+		restored_camera_z = out3 || restored_camera_z
+	}
+	event.set_camera_position(restored_camera_x, restored_camera_y, restored_camera_z)
+	scope {
+		let out1, out2, out3 = event.get_previous_camera_next_look_at()
+		restored_camera_x = out1 || restored_camera_x
+		restored_camera_y = out2 || restored_camera_y
+		restored_camera_z = out3 || restored_camera_z
+	}
+	event.set_camera_look_at(restored_camera_x, restored_camera_y, restored_camera_z)
+	event.delete_character(12)
+	event.delete_character(13)
+	event.start_crossfade(15)
+	event.finish_event()
+}
+
+/// Plays the scene of the character picking up and activating the geostone.
+fn script.geostone() {
+	let playable_character = 0
+	let start_x = 0
+	let start_y = 0
+	let start_z = 0
+	let sound_bank = 0
+	let camera_x = 0
+	let camera_y = 0
+	let camera_z = 0
+	let character_x = 0
+	let character_y = 0
+	let character_z = 0
+	let stone_x = 0
+	let stone_y = 0
+	let stone_z = 0
+	let facing_angle = 0
+	let effect_x = 0
+	let effect_y = 0
+	let effect_z = 0
+	let system_sound_bank = 0
+	let stage_id = 0
+	let floor = 0
+	event.initialize_event()
+	event.set_dungeon_pause_flags(513, 1)
+	playable_character = event.get_playable_character() || playable_character
+	if playable_character == 2 || playable_character == 3 {
+		event.apply_message_window_preset(0, 4)
+		event.set_message_window_mode(0, 4)
+		event.set_message_draw_speed(0, 1)
+		character.reset_action_motion()
+		if playable_character == 2 {
+			message.show_and_wait(0, 22, 8, 0, 0)
+		} else {
+			message.show_and_wait(0, 23, 8, 0, 0)
+		}
+		event.set_message_window_mode(0, 1)
+		event.set_message_draw_speed(0, 0)
+		event.set_dungeon_pause_flags(513, 0)
+		event.finish_event()
+		return
+	}
+	event.set_dungeon_pause_flags(16, 1)
+	event.assign_memory_stack(5)
+	event.clear_memory_stack(5)
+	event.set_save_flag(31, 1)
+	event.set_character_motion(0, "立ち")
+	scope {
+		let out1, out2, out3 = event.get_character_position(0)
+		start_x = out1 || start_x
+		start_y = out2 || start_y
+		start_z = out3 || start_z
+	}
+	if playable_character == 0 {
+		event.start_background_file_loads_3(
+			"dungeon/chara/c01_gio.gltf",
+			"event/itemget_ev/itemget_ev.gltf",
+			"snd2/sp/sp_012.sound.json"
+		)
+		vm.wait(3)
+		wait.background_load()
+		event.load_character_motion_pack(5, "dungeon/chara/c01_gio.gltf", "info", 0)
+	}
+	if playable_character == 1 {
+		event.start_background_file_loads_3(
+			"dungeon/chara/c02_gio.gltf",
+			"event/itemget_ev/itemget_ev.gltf",
+			"snd2/sp/sp_012.sound.json"
+		)
+		vm.wait(5)
+		wait.background_load()
+		event.load_character_motion_pack(5, "dungeon/chara/c02_gio.gltf", "info", 0)
+	}
+	sound_bank = event.load_sound_effect_file_3(8, "snd2/sp/sp_012.sound.json") || sound_bank
+	event.attach_object_handle_to_character(0, 0)
+	event.clear_object_sequence(0)
+	event.set_object_sequence_object(0, 0)
+	scope {
+		let out1, out2, out3 = event.get_camera_position()
+		camera_x = out1 || camera_x
+		camera_y = out2 || camera_y
+		camera_z = out3 || camera_z
+	}
+	scope {
+		let out1, out2, out3 = event.get_character_position(0)
+		character_x = out1 || character_x
+		character_y = out2 || character_y
+		character_z = out3 || character_z
+	}
+	event.copy_vector(character_x, character_y, character_z)
+	event.stop_geostone_animation()
+	event.attach_object_handle_to_geostone(1)
+	scope {
+		let out1, out2, out3 = event.get_object_handle_position(1)
+		stone_x = out1 || stone_x
+		stone_y = out2 || stone_y
+		stone_z = out3 || stone_z
+	}
+	stone_y = vm.f32(character_y + 18.0)
+	event.set_object_handle_position(1, stone_x, stone_y, stone_z)
+	event.clear_object_sequence(1)
+	event.set_object_sequence_object(1, 1)
+	facing_angle = event.get_direction_angle(stone_x, stone_y, stone_z, camera_x, camera_y, camera_z) || facing_angle
+	facing_angle = event.wrap_angle(facing_angle) || facing_angle
+	if playable_character == 0 {
+		facing_angle = vm.f32(facing_angle + vm.f32(2.9))
+	}
+	if playable_character == 1 {
+		facing_angle = vm.f32(facing_angle + vm.f32(2.4))
+	}
+	facing_angle = event.wrap_angle(facing_angle) || facing_angle
+	character_x = vm.f32(vm.f32(vm.sin(facing_angle) * 14.0) + stone_x)
+	character_z = vm.f32(vm.f32(vm.cos(facing_angle) * 14.0) + stone_z)
+	event.set_character_position(0, character_x, character_y, character_z)
+	facing_angle = vm.f32(facing_angle - vm.f32(3.1415927))
+	facing_angle = event.wrap_angle(facing_angle) || facing_angle
+	event.set_character_rotation(0, 0.0, facing_angle, 0.0)
+	event.reset_object_handle_dynamic_animation(0)
+	event.load_character(5, "event/itemget_ev/itemget_ev.gltf", "info", 12)
+	event.set_character_active(0, 12)
+	if playable_character == 0 {
+		event.set_camera_control_enabled(0)
+		event.set_follow_camera_following(1)
+		event.set_follow_camera_target_alternate(character_x, character_y + 18.0, character_z)
+		event.set_camera_speed(16.0)
+		event.set_follow_camera_offset(0.0, 6.0, 0.0)
+		event.set_follow_camera_height(-14.0)
+		event.set_follow_camera_distance(54.0)
+		event.set_character_position(12, character_x, character_y + 36.0, character_z)
+	}
+	if playable_character == 1 {
+		event.set_camera_control_enabled(0)
+		event.set_follow_camera_following(1)
+		event.set_follow_camera_target_alternate(character_x, character_y + 18.0, character_z)
+		event.set_camera_speed(16.0)
+		event.set_follow_camera_offset(0.0, 0.0, 0.0)
+		event.set_follow_camera_height(-5.0)
+		event.set_follow_camera_distance(34.0)
+		effect_x = vm.f32(vm.f32(vm.sin(facing_angle) * 8.0) + character_x)
+		effect_y = vm.f32(character_y + 18.0)
+		effect_z = vm.f32(vm.f32(vm.cos(facing_angle) * 8.0) + character_z)
+		event.set_character_position(12, effect_x, effect_y, effect_z)
+	}
+	event.attach_object_handle_to_character(2, 1)
+	event.set_object_handle_visible(2, 0)
+	event.attach_object_handle_to_character(3, 2)
+	event.set_object_handle_visible(3, 0)
+	event.start_crossfade(30)
+	event.set_object_sequence_motion(0, "取る", 6)
+	event.queue_object_sequence_next_motion(0, "取るL", 4)
+	wait.frames(16)
+	event.play_sound_effect(sound_bank, 0)
+	wait.frames(2)
+	event.set_object_handle_position(1, 0.0, 0.0, 0.0)
+	event.attach_geostone_to_character_frame(0, "item")
+	wait.frames(10)
+	scope {
+		let out1, out2, out3 = event.get_camera_position()
+		camera_x = out1 || camera_x
+		camera_y = out2 || camera_y
+		camera_z = out3 || camera_z
+	}
+	facing_angle = event.get_direction_angle(character_x, character_y, character_z, camera_x, camera_y, camera_z) || facing_angle
+	event.set_character_rotation(12, 0.0, facing_angle, 0.0)
+	event.set_character_active(1, 12)
+	event.attach_object_handle_to_character(4, 12)
+	event.clear_object_sequence(4)
+	event.set_object_sequence_object(4, 4)
+	event.set_object_sequence_motion(4, "発動", 6, 1.2)
+	event.wait_object_sequence_motion_end(4)
+	event.reset_object_sequence_motion(4)
+	event.set_object_sequence_motion(4, "発動", 5)
+	wait.frames(20)
+	event.play_sound_effect(sound_bank, 1)
+	object.wait_until_done(0)
+	event.apply_message_window_preset(0, 4)
+	event.set_message_window_mode(0, 4)
+	event.set_message_draw_speed(0, 1)
+	system_sound_bank = event.get_system_sound_id() || system_sound_bank
+	event.play_sound_effect(system_sound_bank, 18)
+	message.show_and_wait(0, 2400, 8, 0, 0)
+	event.set_message_window_mode(0, 1)
+	event.set_message_draw_speed(0, 0)
+	stage_id = event.get_dungeon_stage_id() || stage_id
+	floor = event.get_dungeon_floor() || floor
+	event.set_dungeon_floor_info(stage_id, floor, 5, 256)
+	event.start_crossfade(10)
+	if playable_character == 1 {
+		event.set_character_motion(0, "取る戻り", 6)
+		vm.wait(13)
+	}
+	event.set_dungeon_pause_flags(529, 0)
+	event.set_character_motion(0, "立ち", 4)
+	event.set_character_position(0, start_x, start_y, start_z)
+	event.reset_object_handle_dynamic_animation(0)
+	event.attach_object_handle_to_character(2, 1)
+	event.set_object_handle_visible(2, 1)
+	event.attach_object_handle_to_character(3, 2)
+	event.set_object_handle_visible(3, 1)
+	event.detach_geostone_from_character_frame()
+	event.set_geostone_placed(0)
+	event.set_object_handle_scale(1, 1.0, 1.0, 1.0)
+	event.delete_character_extension_packs(0)
+	event.delete_character(12)
+	event.set_camera_control_enabled(1)
+	event.finish_event()
+}
+
+/// Starts a monster conversation or the Sundrops gift scene.
+fn script.monster_talk() {
+	let save_value = 0
+	let monster_id = 0
+	let has_received_sundrops = 0
+	save_value = event.get_save_data_value(0) || save_value
+	if save_value == 100 {
+		dungeon.talk_to_monster()
+		return
+	}
+	scope {
+		let _, out2, _ = event.get_monster_talk_data_3()
+		monster_id = out2 || monster_id
+	}
+	has_received_sundrops = event.get_save_flag(290) || has_received_sundrops
+	if has_received_sundrops == 0 && monster_id == 52 {
+		event.add_inventory_item(356)
+		receive_sundrops_from_monster()
+	} else {
+		dungeon.talk_to_monster()
+	}
+}
+
+/// Runs the party defeat sequence without a voice line.
+fn script.play_defeat_without_voice() {
+	dungeon.run_defeat_sequence_with_message_silent(0)
+}
+script[1200] = script.play_defeat_without_voice
+
+/// The dungeon system event run when every monster on the floor has been defeated.
+script.floor_clear = clear_floor
+
+/// Shows the guide message for random stones.
+fn script.random_stone_guide() {
+	event.initialize_event()
+	event.reset_action_character_motion(0)
+	event.set_dungeon_pause_flags(513, 1)
+	event.set_save_flag(50, 1)
+	event.apply_message_window_preset(0, 4)
+	event.set_message_window_mode(0, 4)
+	event.set_message_draw_speed(0, 1)
+	message.show_and_wait(0, 2600, 8, 0, 0)
+	vm.wait(2)
+	event.set_message_window_mode(0, 1)
+	event.set_message_draw_speed(0, 0)
+	event.set_dungeon_pause_flags(513, 0)
+	event.finish_event()
+}
+
+/// Shows a tutorial message and waits for the player to dismiss it.
+fn script.show_tutorial_message() {
+	let answer = 0
+	event.initialize_event()
+	event.set_dungeon_pause_flags(515, 1)
+	event.apply_message_window_preset(0, 4)
+	event.set_message_window_mode(0, 4)
+	event.set_message_draw_speed(0, 1)
+	message.open(0, 2610, 8, 0, 0)
+	wait.frames(30)
+	scope {
+		let _
+		_, answer = message.wait_answer(0, 0, answer)
+	}
+	message.close(0)
+	event.set_message_window_mode(0, 1)
+	event.set_message_draw_speed(0, 0)
+	event.set_dungeon_pause_flags(515, 0)
+	event.finish_event()
+}
+script[2510] = script.show_tutorial_message
+
+/// Shows the level-up guide messages.
+fn script.level_up_guide() {
+	let answer = 0
+	event.initialize_event()
+	event.set_dungeon_pause_flags(515, 1)
+	event.apply_message_window_preset(0, 4)
+	event.set_message_window_mode(0, 4)
+	event.set_message_draw_speed(0, 1)
+	message.open(0, 2620, 8, 0, 0)
+	wait.frames(30)
+	scope {
+		let _
+		_, answer = message.wait_answer(0, 0, answer)
+	}
+	message.close(0)
+	message.show_and_wait(0, 2621, 8, 0, 0)
+	message.show_and_wait(0, 2622, 8, 0, 0)
+	message.show_and_wait(0, 2623, 8, 0, 0)
+	event.open_message_window_2(0, 'Mehr erf[UNI00e4]hrst du unter\n"Hilfe" im Hauptmen[UNI00fc].')
+	message.show_and_wait(0, -1, 8, 0, 0)
+	vm.wait(7)
+	event.set_message_window_mode(0, 1)
+	event.set_message_draw_speed(0, 0)
+	event.set_dungeon_pause_flags(515, 0)
+	event.finish_event()
+}
+
+/// Shows how to drive the buggy.
+fn script.robo_bike_guide() {
+	event.initialize_event()
+	event.reset_action_character_motion(0)
+	event.set_dungeon_pause_flags(513, 1)
+	event.apply_message_window_preset(0, 4)
+	event.set_message_window_mode(0, 4)
+	event.set_message_draw_speed(0, 1)
+	event.open_message_window_2(
+		0,
+		"[(!)]Lenken des Buggys\n   Beschleunige mit (L)↑, bremse mit (L)↓.\n   lenke mit (L) ← oder →.\n   Scharfe Kurven: [l1] + (L) ← oder →."
+	)
+	message.show_and_wait(0, -1, 8, 0, 0)
+	vm.wait(2)
+	event.set_message_window_mode(0, 1)
+	event.set_message_draw_speed(0, 0)
+	event.set_dungeon_pause_flags(513, 0)
+	event.finish_event()
+}
+
+/// Explains the magic-absorb blade.
+fn script.magic_sword_guide() {
+	event.initialize_event()
+	event.set_dungeon_pause_flags(515, 1)
+	event.apply_message_window_preset(0, 4)
+	event.set_message_window_mode(0, 4)
+	event.set_message_draw_speed(0, 1)
+	event.open_message_window_2(0, "[(!)]Du kannst die Magie-Raub-\nKlinge jetzt verwenden.")
+	message.show_and_wait(0, -1, 8, 0, 0)
+	event.open_message_window_2(
+		0,
+		"Die Fertigkeit Magie-Raub-Klinge\nerlaubt es dir, die Energie von\nElementarangriffen wie Feuer beim\nAbwehren aufzunehmen.<page>Beim Angriff verwandelt\nsie sich in Magie."
+	)
+	message.show_and_wait(0, -1, 8, 0, 0)
+	event.open_message_window_2(
+		0,
+		"Die Energie eines Elements kannst\ndu immer weiter aufladen.\nNimmst du aber einen anderen Elementar-\nTyp auf, verlierst du die ganze Ladung."
+	)
+	message.show_and_wait(0, -1, 8, 0, 0)
+	event.open_message_window_2(
+		0,
+		"Wie viel Elementarenergie du\nabsorbieren kannst, h[UNI00e4]ngt von der\nHaltbarkeit deiner Waffe ab."
+	)
+	message.show_and_wait(0, -1, 8, 0, 0)
+	event.open_message_window_2(
+		0,
+		"Um absorbierte Elementarenergie als\nMagie abzugeben, dr[UNI00fc]cke [l1]\n w[UNI00e4]hrend du mit [r1] abwehrst."
+	)
+	message.show_and_wait(0, -1, 8, 0, 0)
+	vm.wait(6)
+	event.set_message_window_mode(0, 1)
+	event.set_message_draw_speed(0, 0)
+	event.set_dungeon_pause_flags(515, 0)
+	event.finish_event()
+}
+
+/// Runs one Sphida shot: aiming, power gauge, ball physics, hazards and the cup-in or miss outcome.
+fn script.sphida_shot() {
+	let texture_bank = 0
+	let sound_bank = 0
+	let ball_x = 0
+	let ball_y = 0
+	let ball_z = 0
+	let rotation_x = 0
+	let aim_angle = 0
+	let rotation_z = 0
+	let origin_x = 0
+	let origin_y = 0
+	let origin_z = 0
+	let launch_angle = 0
+	let shot_power = 0
+	let club_curve = 0
+	let gauge_level = 0
+	let drift_x = 0
+	let curve_amount = 0
+	let drift_z = 0
+	let previous_x = 0
+	let previous_y = 0
+	let previous_z = 0
+	let is_cup_in = 0
+	let velocity_x = 0
+	let velocity_y = 0
+	let velocity_z = 0
+	let speed = 0
+	let pin_x = 0
+	let pin_y = 0
+	let pin_z = 0
+	let out_of_bounds_state = 0
+	let hit_x = 0
+	let hit_y = 0
+	let hit_z = 0
+	let normal_x = 0
+	let normal_y = 0
+	let normal_z = 0
+	let offset_x = 0
+	let offset_y = 0
+	let offset_z = 0
+	let remaining_distance = 0
+	let vector_length = 0
+	let collision_index = 0
+	let sound_cooldown = 0
+	let surface_type = 0
+	let pin_color = 0
+	let ball_color = 0
+	let frame_index = 0
+	let distance_to_pin = 0
+	let to_pin_x = 0
+	let to_pin_y = 0
+	let to_pin_z = 0
+	let pin_segment_distance = 0
+	let camera_x = 0
+	let camera_y = 0
+	let camera_z = 0
+	let camera_angle = 0
+	let par = 0
+	let choice = 0
+	vm.wait(1)
+	event.initialize_event()
+	character.reset_action_motion()
+	event.set_character_motion(0, "立ち")
+	if minigame.check_sphida_club() != 0 {
+		event.finish_event()
+		return
+	}
+	event.show_dungeon_status_bar(0, 0.1)
+	event.assign_memory_stack(5)
+	event.clear_memory_stack(5)
+	event.start_background_file_loads_4(
+		"dungeon/sphida/c01_golf.gltf",
+		"dungeon/chara/c01b_miss.gltf",
+		"dungeon/sphida/gool_end.gltf",
+		"dungeon/sphida/mizu_eff.gltf"
+	)
+	vm.wait(3)
+	wait.background_load()
+	event.load_character_motion_pack(5, "dungeon/sphida/c01_golf.gltf", "info", 0)
+	event.load_character_motion_pack(5, "dungeon/chara/c01b_miss.gltf", "info", 0)
+	texture_bank = event.get_sphida_texture_bank() || texture_bank
+	event.load_character(5, "dungeon/sphida/gool_end.gltf", "info", 12)
+	event.set_character_active(0, 12)
+	sound_bank = event.load_sound_effect_file_3(5, "snd2/mon/en_900.sound.json") || sound_bank
+	event.create_sword_afterimage(5, 64, 16)
+	event.set_sword_afterimage_color(128, 128, 128, 80, 128, 128, 128, 80)
+	event.initialize_effect_manager(5, 1)
+	event.load_effect_base_pack("足水パシャ", "dungeon/sphida/mizu_eff.gltf")
+	event.create_effect_work_buffer(5)
+	event.attach_object_handle_to_character(0, 2)
+	event.set_object_handle_visible(0, 0)
+	event.start_crossfade(15)
+	event.reset_sphida_power_gauge()
+	scope {
+		let out1, out2, out3 = event.get_sphida_ball_position()
+		origin_x = out1 || origin_x
+		origin_y = out2 || origin_y
+		origin_z = out3 || origin_z
+	}
+	ball_x, ball_y, ball_z, aim_angle = minigame.set_up_sphida_shot(ball_x, ball_y, ball_z, aim_angle)
+	camera.place_behind_player(aim_angle)
+	event.set_sphida_status_panel_visible(1)
+	launch_angle = 12.5
+	event.set_sphida_carry_angle(vm.f32(launch_angle * vm.f32(3.1415927)) / 180.0)
+	shot_power, club_curve, gauge_level = minigame.get_equipped_club_definition(shot_power, club_curve, gauge_level)
+	event.set_sphida_power_gauge_safe_level(gauge_level)
+	scope {
+		let out1, out2, out3 = event.zero_vector()
+		drift_x = out1 || drift_x
+		curve_amount = out2 || curve_amount
+		drift_z = out3 || drift_z
+	}
+	while true {
+		event.set_sphida_minimap_scroll_enabled(1)
+		event.set_sphida_minimap_shot_line_visible(1)
+		let was_aim_cancelled
+		was_aim_cancelled, aim_angle, launch_angle = minigame.aim_sphida_shot(aim_angle, launch_angle, texture_bank)
+		if was_aim_cancelled != 0 {
+			event.set_sphida_minimap_scroll_enabled(0)
+			event.set_sphida_minimap_shot_line_visible(0)
+			event.set_sphida_ball_position(origin_x, origin_y, origin_z)
+			event.set_character_position(8, origin_x, origin_y, origin_z)
+			event.set_character_position(9, origin_x, origin_y, origin_z)
+			minigame.finish_sphida_round(0)
+			return
+		}
+		event.set_sphida_minimap_scroll_enabled(0)
+		event.set_sphida_minimap_shot_line_visible(0)
+		let was_gauge_cancelled
+		was_gauge_cancelled, shot_power, aim_angle, curve_amount, drift_x, gauge_level = minigame.run_sphida_power_gauge(shot_power, texture_bank, aim_angle, curve_amount, drift_x, sound_bank, gauge_level)
+		if was_gauge_cancelled == 0 {
+			break
+		} else {
+			vm.wait(8)
+		}
+	}
+	scope {
+		let out1, out2, out3 = event.copy_vector(ball_x, ball_y, ball_z)
+		previous_x = out1 || previous_x
+		previous_y = out2 || previous_y
+		previous_z = out3 || previous_z
+	}
+	is_cup_in = 0
+	if gauge_level != 1 && gauge_level != -1 && gauge_level != 4 {
+		event.set_event_sprite_type(0, 1)
+		event.set_event_sprite_draw_pass(0, 1)
+		event.set_event_sprite_size(0, 10.8, 11.6)
+		event.set_event_sprite_position(0, ball_x, ball_y + 30.0, ball_z)
+		event.set_event_sprite_color(0, 128, 128, 128, 0)
+		if gauge_level == 0 {
+			event.set_event_sprite_texture_rect(0, 78, 198, 54, 58)
+		}
+		if gauge_level == 2 || gauge_level == -2 {
+			event.set_event_sprite_texture_rect(0, 186, 190, 70, 66)
+		}
+		if gauge_level == 3 || gauge_level == -3 {
+			event.set_event_sprite_texture_rect(0, 132, 198, 54, 58)
+		}
+		event.attach_object_handle_to_sprite(18, 0)
+		event.clear_object_sequence(18)
+		event.set_object_sequence_object(18, 18)
+		event.set_object_sequence_color(18, 128, 128, 128, 128, 4)
+		event.delay_object_sequence_color_track(18, 20)
+		event.set_object_sequence_color(18, 128, 128, 128, 0, 6)
+		wait.frames(10)
+	}
+	if shot_power <= vm.f32(0.3) {
+		event.set_character_motion(0, "小ショット", 2)
+		wait.frames(25)
+		if gauge_level != 4 {
+			event.play_sound_effect(sound_bank, 3)
+		}
+	} elif shot_power <= vm.f32(0.6) {
+		event.set_character_motion(0, "中ショット", 2)
+		wait.frames(34)
+		event.play_sound_effect(sound_bank, 2)
+	} else {
+		event.set_character_motion(0, "大ショット", 2)
+		wait.frames(39)
+		if gauge_level == 0 {
+			event.play_sound_effect(sound_bank, 12)
+		} else {
+			event.play_sound_effect(sound_bank, 1)
+		}
+	}
+	let guided = event.guaranteed_sphida_shot()
+	if gauge_level == 4 && ! guided {
+		wait.frames(50)
+		minigame.consume_sphida_shot(sound_bank)
+		event.set_sphida_ball_position(origin_x, origin_y, origin_z)
+		event.set_character_position(8, origin_x, origin_y, origin_z)
+		event.set_character_position(9, origin_x, origin_y, origin_z)
+		minigame.finish_sphida_round(0)
+		return
+	}
+	if gauge_level == 0 {
+		event.set_event_sprite_type(1, 0)
+		event.set_event_sprite_draw_pass(1, 1)
+		event.set_event_sprite_position(1, 256, 278)
+		event.set_event_sprite_texture_rect(1, 246, 104, 266, 42)
+		event.set_event_sprite_label(1, "spheda_nice_shot")
+		event.set_event_sprite_size(1, 266, 42)
+		event.set_event_sprite_color(1, 128, 128, 128, 0)
+		event.set_event_sprite_scale(1, 10, 10, 10)
+		event.attach_object_handle_to_sprite(19, 1)
+		event.clear_object_sequence(19)
+		event.set_object_sequence_object(19, 19)
+		event.jump_object_sequence(19, 256, 138, 0, 3.6, 20)
+		event.set_object_sequence_scale(19, 1, 1, 1, 18)
+		event.set_object_sequence_color(19, 128, 128, 128, 128, 12)
+		event.delay_object_sequence_color_track(19, 30)
+		event.set_object_sequence_color(19, 128, 128, 128, 0, 6)
+	}
+	shot_power = minigame.scale_by_club_power(shot_power)
+	launch_angle = vm.f32(vm.f32(launch_angle * vm.f32(3.1415927)) / 180.0)
+	shot_power = vm.f32(shot_power - vm.f32(shot_power * launch_angle))
+	velocity_x = vm.f32(vm.sin(aim_angle) * vm.f32(shot_power * vm.cos(launch_angle)))
+	velocity_y = vm.f32(shot_power * vm.sin(launch_angle))
+	velocity_z = vm.f32(vm.cos(aim_angle) * vm.f32(shot_power * vm.cos(launch_angle)))
+	curve_amount = vm.f32(vm.f32(curve_amount * vm.f32(3.1415927)) / 2.0)
+	drift_z = vm.f32(vm.f32(vm.f32(-velocity_z * club_curve) * drift_x) * vm.f32(0.4))
+	drift_x = vm.f32(vm.f32(vm.f32(-velocity_x * club_curve) * drift_x) * vm.f32(0.4))
+	scope {
+		let out1, out2, out3 = event.get_sphida_pin_position()
+		pin_x = out1 || pin_x
+		pin_y = out2 || pin_y
+		pin_z = out3 || pin_z
+	}
+	out_of_bounds_state = 0
+	gauge_level = 0
+	sound_cooldown = 0
+	scope {
+		let out1, out2, out3, out4, out5 =
+			event.get_segment_collision_13(0, ball_x, ball_y + 5.0, ball_z, ball_x, ball_y, ball_z, 0)
+		hit_x = out1 || hit_x
+		hit_y = out2 || hit_y
+		hit_z = out3 || hit_z
+		collision_index = out4 || collision_index
+		surface_type = out5 || surface_type
+	}
+	if collision_index >= 0 && (surface_type == 1 || surface_type == 7) {
+		print("----------------START_MIZU-------------------\n")
+		shot_power = 1.0
+	} else {
+		print("----------------START_SOTO-------------------\n")
+		shot_power = 0.0
+	}
+	frame_index = 0
+	let flight_step = vm.step_fraction()
+	let water_effect_cooldown = 0.0
+	let flight_camera_speed = minigame.sphida_camera_speed(8.0, flight_step)
+	if guided {
+		minigame.guide_sphida_ball(ball_x, ball_y, ball_z, pin_x, pin_y, pin_z)
+		ball_x, ball_y, ball_z = pin_x, pin_y, pin_z
+		is_cup_in = 1
+	}
+	while ! guided {
+		water_effect_cooldown = math.max(0.0, water_effect_cooldown - flight_step)
+		if ball_y >= 180.0 {
+			velocity_x = vm.f32(velocity_x * (vm.f32(0.999) ^ flight_step))
+			velocity_y = vm.f32(velocity_y + minigame.sphida_gravity_delta(vm.f32(-0.0098), frame_index, flight_step))
+			velocity_z = vm.f32(velocity_z * (vm.f32(0.999) ^ flight_step))
+		} else {
+			collision_index = event.get_segment_collision_9(12, ball_x, ball_y, ball_z, ball_x, vm.f32(ball_y - 3.0) - vm.f32(0.01), ball_z, 0)
+				|| collision_index
+			if gauge_level == 1 && collision_index >= 0 {
+				velocity_x = vm.f32(velocity_x * (vm.f32(0.94) ^ flight_step))
+				velocity_y = vm.f32(velocity_y + minigame.sphida_gravity_delta(vm.f32(-0.00045), frame_index, flight_step))
+				velocity_z = vm.f32(velocity_z * (vm.f32(0.94) ^ flight_step))
+				velocity_x = vm.f32(velocity_x + drift_x * flight_step)
+				velocity_z = vm.f32(velocity_z + drift_z * flight_step)
+				drift_x = vm.f32(drift_x * (vm.f32(0.8) ^ flight_step))
+				drift_z = vm.f32(drift_z * (vm.f32(0.8) ^ flight_step))
+			} else {
+				velocity_x = vm.f32(velocity_x * (vm.f32(0.999) ^ flight_step))
+				velocity_y = vm.f32(velocity_y + minigame.sphida_gravity_delta(vm.f32(-0.0045), frame_index, flight_step))
+				velocity_z = vm.f32(velocity_z * (vm.f32(0.999) ^ flight_step))
+			}
+		}
+		scope {
+			let out1, out2, out3 = event.add_vectors(ball_x, ball_y, ball_z, velocity_x * flight_step, velocity_y * flight_step, velocity_z * flight_step)
+			ball_x = out1 || ball_x
+			ball_y = out2 || ball_y
+			ball_z = out3 || ball_z
+		}
+		if curve_amount != 0.0 {
+			launch_angle = event.get_direction_angle(previous_x, previous_y, previous_z, ball_x, ball_y, ball_z) || launch_angle
+			launch_angle = vm.f32(launch_angle + curve_amount * flight_step)
+			launch_angle = event.wrap_angle(launch_angle) || launch_angle
+			velocity_x = vm.f32(velocity_x + vm.f32(vm.f32(vm.sin(launch_angle) / 10.0) * club_curve * flight_step))
+			velocity_z = vm.f32(velocity_z + vm.f32(vm.f32(vm.cos(launch_angle) / 10.0) * club_curve * flight_step))
+		}
+		vector_length = event.get_vector_length(drift_x, 0.0, drift_z) || vector_length
+		if vector_length > vm.f32(0.01) {
+			speed = event.get_vector_length(drift_x, 0.0, drift_z) || speed
+			launch_angle = event.get_direction_angle(previous_x, previous_y, previous_z, previous_x + drift_x, previous_y, previous_z + drift_z) || launch_angle
+			scope {
+				let out1, out2, out3 = event.get_character_rotation(8)
+				rotation_x = out1 || rotation_x
+				aim_angle = out2 || aim_angle
+				rotation_z = out3 || rotation_z
+			}
+			event.set_character_rotation(8, rotation_x, launch_angle, rotation_z)
+			event.offset_character_rotation(8, speed * 12.0 * flight_step, 0.0, 0.0)
+			event.set_character_rotation(9, rotation_x, launch_angle, rotation_z)
+			event.offset_character_rotation(9, speed * 12.0 * flight_step, 0.0, 0.0)
+		} else {
+			speed = event.get_vector_length(velocity_x, 0.0, velocity_z) || speed
+			launch_angle = event.get_direction_angle(previous_x, previous_y, previous_z, ball_x, ball_y, ball_z) || launch_angle
+			scope {
+				let out1, out2, out3 = event.get_character_rotation(8)
+				rotation_x = out1 || rotation_x
+				aim_angle = out2 || aim_angle
+				rotation_z = out3 || rotation_z
+			}
+			event.set_character_rotation(8, rotation_x, launch_angle, rotation_z)
+			event.offset_character_rotation(8, speed / 10.0 * flight_step, 0.0, 0.0)
+			event.set_character_rotation(9, rotation_x, launch_angle, rotation_z)
+			event.offset_character_rotation(9, speed / 10.0 * flight_step, 0.0, 0.0)
+		}
+		speed = event.get_vector_length(velocity_x, velocity_y, velocity_z) || speed
+		remaining_distance = speed * flight_step
+		launch_angle = event.get_direction_angle(previous_x, previous_y, previous_z, ball_x, ball_y, ball_z) || launch_angle
+		offset_x = vm.f32(vm.sin(vm.f32(launch_angle - vm.f32(1.5707964))) * 3.0)
+		offset_z = vm.f32(vm.cos(vm.f32(launch_angle - vm.f32(1.5707964))) * 3.0)
+		event.add_sword_afterimage_point(
+			ball_x - offset_x,
+			ball_y,
+			ball_z - offset_z,
+			vm.f32(ball_x + offset_x) + offset_x,
+			ball_y,
+			vm.f32(ball_z + offset_z) + offset_z
+		)
+		scope {
+			let out1, out2, out3 = event.copy_vector(velocity_x, velocity_y, velocity_z)
+			offset_x = out1 || offset_x
+			offset_y = out2 || offset_y
+			offset_z = out3 || offset_z
+		}
+		scope {
+			let out1, out2, out3 = event.normalize_vector(offset_x, offset_y, offset_z)
+			offset_x = out1 || offset_x
+			offset_y = out2 || offset_y
+			offset_z = out3 || offset_z
+		}
+		scope {
+			let out1, out2, out3 = event.scale_vector(offset_x, offset_y, offset_z, 3.0)
+			offset_x = out1 || offset_x
+			offset_y = out2 || offset_y
+			offset_z = out3 || offset_z
+		}
+		scope {
+			let out1, out2, out3, out4, out5 =
+				event.get_segment_collision_13(0, previous_x, previous_y, previous_z, ball_x + offset_x, ball_y + offset_y, ball_z + offset_z, 0)
+			hit_x = out1 || hit_x
+			hit_y = out2 || hit_y
+			hit_z = out3 || hit_z
+			collision_index = out4 || collision_index
+			surface_type = out5 || surface_type
+		}
+		if water_effect_cooldown <= 0.0 && collision_index >= 0 && (surface_type == 1 || surface_type == 7) {
+			water_effect_cooldown = 1.0
+			event.create_effect("足水パシャ")
+			event.set_effect_first_vector(hit_x, hit_y, hit_z)
+			if sound_cooldown <= 0 {
+				event.play_sound_effect(sound_bank, 11)
+				sound_cooldown = 10
+			}
+			if shot_power == 0.0 {
+				shot_power = 1.0
+				velocity_x = vm.f32(velocity_x * vm.f32(0.4))
+				velocity_y = vm.f32(velocity_y * vm.f32(0.4))
+				velocity_z = vm.f32(velocity_z * vm.f32(0.4))
+				drift_x = 0.0
+				drift_z = 0.0
+				event.delete_sword_afterimage()
+				print("----------------SE OFF-------------------\n")
+			} else {
+				shot_power = 0.0
+				print("----------------SE ON-------------------\n")
+			}
+		}
+		scope {
+			let out1, out2, out3, out4, out5, out6, out7 =
+				event.get_segment_collision_15(12, previous_x, previous_y, previous_z, ball_x + offset_x, ball_y + offset_y, ball_z + offset_z, 1)
+			hit_x = out1 || hit_x
+			hit_y = out2 || hit_y
+			hit_z = out3 || hit_z
+			normal_x = out4 || normal_x
+			normal_y = out5 || normal_y
+			normal_z = out6 || normal_z
+			collision_index = out7 || collision_index
+		}
+		if collision_index < 0 {
+			if ball_y >= 380.0 && velocity_y > 0.0 {
+				scope {
+					let out1, out2, out3 = event.copy_vector(ball_x, ball_y, ball_z)
+					hit_x = out1 || hit_x
+					hit_y = out2 || hit_y
+					hit_z = out3 || hit_z
+				}
+				scope {
+					let out1, out2, out3 = event.copy_vector(velocity_x, -velocity_y, velocity_z)
+					normal_x = out1 || normal_x
+					normal_y = out2 || normal_y
+					normal_z = out3 || normal_z
+				}
+				scope {
+					let out1, out2, out3 = event.normalize_vector(normal_x, normal_y, normal_z)
+					normal_x = out1 || normal_x
+					normal_y = out2 || normal_y
+					normal_z = out3 || normal_z
+				}
+				collision_index = 1
+			}
+		}
+		while collision_index >= 0 {
+			curve_amount = 0.0
+			if speed > 8.0 {
+				minigame.toggle_sphida_ball_color()
+			}
+			if shot_power != 1.0 && sound_cooldown <= 0 {
+				event.play_sound_effect(sound_bank, 6)
+				sound_cooldown = 10
+			}
+			scope {
+				let out1, out2, out3 = event.copy_vector(-velocity_x, -velocity_y, -velocity_z)
+				velocity_x = out1 || velocity_x
+				velocity_y = out2 || velocity_y
+				velocity_z = out3 || velocity_z
+			}
+			scope {
+				let out1, out2, out3 = event.normalize_vector(velocity_x, velocity_y, velocity_z)
+				velocity_x = out1 || velocity_x
+				velocity_y = out2 || velocity_y
+				velocity_z = out3 || velocity_z
+			}
+			scope {
+				let out1, out2, out3 = event.scale_vector(velocity_x, velocity_y, velocity_z, 3.0)
+				velocity_x = out1 || velocity_x
+				velocity_y = out2 || velocity_y
+				velocity_z = out3 || velocity_z
+			}
+			scope {
+				let out1, out2, out3 = event.add_vectors(hit_x, hit_y, hit_z, velocity_x, velocity_y, velocity_z)
+				hit_x = out1 || hit_x
+				hit_y = out2 || hit_y
+				hit_z = out3 || hit_z
+			}
+			scope {
+				let out1, out2, out3 = event.subtract_vectors(previous_x, previous_y, previous_z, hit_x, hit_y, hit_z)
+				previous_x = out1 || previous_x
+				previous_y = out2 || previous_y
+				previous_z = out3 || previous_z
+			}
+			vector_length = event.get_vector_length(previous_x, previous_y, previous_z) || vector_length
+			vector_length = vm.f32(remaining_distance - vector_length)
+			if vector_length <= 0.0 {
+				break
+			} else {
+				remaining_distance = vector_length
+				scope {
+					let out1, out2, out3 = event.copy_vector(-velocity_x, -velocity_y, -velocity_z)
+					velocity_x = out1 || velocity_x
+					velocity_y = out2 || velocity_y
+					velocity_z = out3 || velocity_z
+				}
+				if velocity_y < 0.0 && normal_y > 0.0 {
+					velocity_x = vm.f32(drift_x * 2.0)
+					velocity_y = 0.0
+					velocity_z = vm.f32(drift_z * 2.0)
+					drift_x = vm.f32(drift_x * vm.f32(0.2))
+					drift_z = vm.f32(drift_z * vm.f32(0.2))
+				} else {
+					if
+						velocity_x < 0.0 && normal_x > 0.0
+						|| velocity_x > 0.0 && normal_x < 0.0
+						|| velocity_z < 0.0 && normal_z > 0.0
+						|| velocity_z > 0.0 && normal_z < 0.0
+					{
+						drift_x = 0.0
+						drift_z = 0.0
+					}
+					velocity_x = 0.0
+					velocity_y = 0.0
+					velocity_z = 0.0
+				}
+				if shot_power == 0.0 {
+					velocity_x = vm.f32(vm.f32(vm.f32(normal_x * speed) * vm.f32(0.9)) + velocity_x)
+					velocity_y = vm.f32(vm.f32(vm.f32(normal_y * speed) * vm.f32(0.58)) + velocity_y)
+					velocity_z = vm.f32(vm.f32(vm.f32(normal_z * speed) * vm.f32(0.9)) + velocity_z)
+				} else {
+					print("MIZU______1--------------------------------------------------------------------\n")
+					velocity_x = vm.f32(vm.f32(vm.f32(normal_x * speed) * vm.f32(0.8)) + velocity_x)
+					velocity_y = vm.f32(vm.f32(vm.f32(normal_y * speed) * vm.f32(0.4)) + velocity_y)
+					velocity_z = vm.f32(vm.f32(vm.f32(normal_z * speed) * vm.f32(0.8)) + velocity_z)
+				}
+				scope {
+					let out1, out2, out3 = event.copy_vector(hit_x, hit_y, hit_z)
+					previous_x = out1 || previous_x
+					previous_y = out2 || previous_y
+					previous_z = out3 || previous_z
+				}
+				scope {
+					let out1, out2, out3 = event.copy_vector(velocity_x, velocity_y, velocity_z)
+					offset_x = out1 || offset_x
+					offset_y = out2 || offset_y
+					offset_z = out3 || offset_z
+				}
+				scope {
+					let out1, out2, out3 = event.normalize_vector(offset_x, offset_y, offset_z)
+					offset_x = out1 || offset_x
+					offset_y = out2 || offset_y
+					offset_z = out3 || offset_z
+				}
+				scope {
+					let out1, out2, out3 = event.scale_vector(offset_x, offset_y, offset_z, 3.0)
+					offset_x = out1 || offset_x
+					offset_y = out2 || offset_y
+					offset_z = out3 || offset_z
+				}
+				scope {
+					let out1, out2, out3 = event.scale_vector(normal_x, normal_y, normal_z, vector_length)
+					normal_x = out1 || normal_x
+					normal_y = out2 || normal_y
+					normal_z = out3 || normal_z
+				}
+				scope {
+					let out1, out2, out3 = event.copy_vector(hit_x, hit_y, hit_z)
+					ball_x = out1 || ball_x
+					ball_y = out2 || ball_y
+					ball_z = out3 || ball_z
+				}
+				scope {
+					let out1, out2, out3 = event.add_vectors(ball_x, ball_y, ball_z, normal_x, normal_y, normal_z)
+					ball_x = out1 || ball_x
+					ball_y = out2 || ball_y
+					ball_z = out3 || ball_z
+				}
+				scope {
+					let out1, out2, out3, out4, out5, out6, out7, out8 = event.get_segment_collision_16(
+						12,
+						previous_x,
+						previous_y,
+						previous_z,
+						ball_x + offset_x,
+						ball_y + offset_y,
+						ball_z + offset_z,
+						1
+					)
+					hit_x = out1 || hit_x
+					hit_y = out2 || hit_y
+					hit_z = out3 || hit_z
+					normal_x = out4 || normal_x
+					normal_y = out5 || normal_y
+					normal_z = out6 || normal_z
+					collision_index = out7 || collision_index
+					surface_type = out8 || surface_type
+				}
+			}
+		}
+		scope {
+			let out1, out2, out3, out4, out5, out6, out7, out8 =
+				event.get_segment_collision_16(12, ball_x, ball_y, ball_z, ball_x, ball_y - 3.0, ball_z, 1)
+			hit_x = out1 || hit_x
+			hit_y = out2 || hit_y
+			hit_z = out3 || hit_z
+			normal_x = out4 || normal_x
+			normal_y = out5 || normal_y
+			normal_z = out6 || normal_z
+			collision_index = out7 || collision_index
+			surface_type = out8 || surface_type
+		}
+		if collision_index >= 0 {
+			curve_amount = 0.0
+			ball_y = vm.f32(hit_y + 3.0)
+			vector_length = event.get_vector_length(velocity_x, 0.0, velocity_z) || vector_length
+			if vector_length < vm.f32(2.6) || velocity_y >= -1.0 && velocity_y <= 0.0 {
+				velocity_y = 0.0
+				gauge_level = 1
+			} else {
+				if shot_power == 0.0 {
+					velocity_x = vm.f32(velocity_x * vm.f32(0.9))
+					velocity_y = -vm.f32(velocity_y * vm.f32(0.58))
+					velocity_z = vm.f32(velocity_z * vm.f32(0.9))
+					velocity_x = vm.f32(velocity_x + vm.f32(drift_x * 2.0))
+					velocity_z = vm.f32(velocity_z + vm.f32(drift_z * 2.0))
+					drift_x = vm.f32(drift_x * vm.f32(0.2))
+					drift_z = vm.f32(drift_z * vm.f32(0.2))
+				} else {
+					print("MIZU______2--------------------------------------------------------------------\n")
+					velocity_x = vm.f32(velocity_x * vm.f32(0.8))
+					velocity_y = -vm.f32(velocity_y * vm.f32(0.4))
+					velocity_z = vm.f32(velocity_z * vm.f32(0.8))
+					drift_x = 0.0
+					drift_z = 0.0
+				}
+				if speed > 8.0 {
+					minigame.toggle_sphida_ball_color()
+				}
+				if shot_power != 1.0 && sound_cooldown <= 0 {
+					event.play_sound_effect(sound_bank, 5)
+					sound_cooldown = 10
+				}
+			}
+			vector_length = event.get_vector_length(drift_x, 0.0, drift_z) || vector_length
+			if velocity_y == 0.0 && speed < vm.f32(1.6) && vector_length < vm.f32(0.4) {
+				if surface_type == 6 {
+					out_of_bounds_state = 1
+					break
+				}
+				surface_type = event.get_automap_attribute_status(ball_x, ball_y, ball_z) || surface_type
+				if ! (surface_type == 1) {
+					break
+				}
+				out_of_bounds_state = 1
+				break
+			}
+		}
+		if ball_y < -500.0 {
+			out_of_bounds_state = 1
+			break
+		} elif frame_index >= 480 {
+			out_of_bounds_state = 1
+			break
+		} else {
+			pin_color = event.get_sphida_pin_color() || pin_color
+			ball_color = event.get_sphida_ball_color() || ball_color
+			to_pin_x = vm.f32(pin_x - ball_x)
+			to_pin_y = vm.f32(pin_y - ball_y)
+			to_pin_z = vm.f32(pin_z - ball_z)
+			distance_to_pin = event.get_vector_length(to_pin_x, to_pin_y, to_pin_z) || distance_to_pin
+			if ball_color != pin_color {
+				pin_segment_distance = event.get_point_to_segment_distance(previous_x, previous_y, previous_z, ball_x, ball_y, ball_z, pin_x, pin_y, pin_z) || pin_segment_distance
+				if pin_segment_distance >= 0.0 && pin_segment_distance <= 30.0 {
+					is_cup_in = 1
+					break
+				}
+				if distance_to_pin != 0.0 {
+					if distance_to_pin <= 120.0 {
+						scope {
+							let out1, out2, out3 = event.scale_vector(to_pin_x, to_pin_y, to_pin_z, vm.fdiv(vm.f32(0.6) * flight_step, distance_to_pin))
+							to_pin_x = out1 || to_pin_x
+							to_pin_y = out2 || to_pin_y
+							to_pin_z = out3 || to_pin_z
+						}
+						scope {
+							let out1, out2, out3 = event.add_vectors(ball_x, ball_y, ball_z, to_pin_x, to_pin_y, to_pin_z)
+							ball_x = out1 || ball_x
+							ball_y = out2 || ball_y
+							ball_z = out3 || ball_z
+						}
+						scope {
+							let out1, out2, out3 = event.add_vectors(velocity_x, velocity_y, velocity_z, to_pin_x, to_pin_y, to_pin_z)
+							velocity_x = out1 || velocity_x
+							velocity_y = out2 || velocity_y
+							velocity_z = out3 || velocity_z
+						}
+					}
+				} else {
+					is_cup_in = 1
+					break
+				}
+			} elif distance_to_pin != 0.0 {
+				if distance_to_pin <= 60.0 {
+					scope {
+						let out1, out2, out3 = event.scale_vector(to_pin_x, to_pin_y, to_pin_z, vm.fdiv(1.0 * flight_step, distance_to_pin))
+						to_pin_x = out1 || to_pin_x
+						to_pin_y = out2 || to_pin_y
+						to_pin_z = out3 || to_pin_z
+					}
+					scope {
+						let out1, out2, out3 = event.subtract_vectors(ball_x, ball_y, ball_z, to_pin_x, to_pin_y, to_pin_z)
+						ball_x = out1 || ball_x
+						ball_y = out2 || ball_y
+						ball_z = out3 || ball_z
+					}
+					scope {
+						let out1, out2, out3 = event.subtract_vectors(velocity_x, velocity_y, velocity_z, to_pin_x, to_pin_y, to_pin_z)
+						velocity_x = out1 || velocity_x
+						velocity_y = out2 || velocity_y
+						velocity_z = out3 || velocity_z
+					}
+				}
+			}
+			event.set_character_position(8, ball_x, ball_y, ball_z)
+			event.set_character_position(9, ball_x, ball_y, ball_z)
+			scope {
+				let out1, out2, out3 = event.copy_vector(ball_x, ball_y, ball_z)
+				previous_x = out1 || previous_x
+				previous_y = out2 || previous_y
+				previous_z = out3 || previous_z
+			}
+			if ball_y <= -50.0 {
+				event.set_follow_camera_following(0)
+				if out_of_bounds_state >= 30 {
+					if out_of_bounds_state >= 50 {
+						break
+					}
+				} else {
+					event.set_camera_look_at(ball_x, ball_y, ball_z)
+				}
+				out_of_bounds_state = out_of_bounds_state + flight_step
+			} elif frame_index >= 20 {
+				event.set_camera_control_range(20.0, 30.0, 60.0, 200.0)
+				event.set_camera_speed(flight_camera_speed)
+				event.set_follow_camera_offset(0.0, 0.0, 0.0)
+				event.set_follow_camera_target(
+					vm.f32(ball_x + velocity_x) + velocity_x,
+					vm.f32(ball_y + velocity_y) + velocity_y,
+					vm.f32(ball_z + velocity_z) + velocity_z
+				)
+				scope {
+					let out1, out2, out3 = event.get_camera_position()
+					camera_x = out1 || camera_x
+					camera_y = out2 || camera_y
+					camera_z = out3 || camera_z
+				}
+				camera_angle = event.get_direction_angle(
+					vm.f32(ball_x + velocity_x) + velocity_x,
+					vm.f32(ball_y + velocity_y) + velocity_y,
+					vm.f32(ball_z + velocity_z) + velocity_z,
+					camera_x,
+					camera_y,
+					camera_z
+				) || camera_angle
+				event.set_camera_control_rotation(camera_angle)
+				event.move_camera_control_with_pad(8)
+				event.step_camera_control()
+			}
+			event.set_sphida_ball_position(ball_x, ball_y, ball_z)
+			vm.wait(15, true)
+			if sound_cooldown > 0 {
+				sound_cooldown = sound_cooldown - flight_step
+			}
+			frame_index = frame_index + flight_step
+		}
+	}
+	event.set_character_position(8, ball_x, ball_y, ball_z)
+	event.set_character_position(9, ball_x, ball_y, ball_z)
+	event.set_sphida_status_panel_visible(0)
+	event.attach_object_handle_to_character(0, 0)
+	event.clear_object_sequence(0)
+	event.set_object_sequence_object(0, 0)
+	if out_of_bounds_state == 0 {
+		event.set_sphida_ball_position(ball_x, ball_y, ball_z)
+		par = event.get_sphida_par() || par
+		if is_cup_in == 1 {
+			event.set_character_active(0, 0)
+			event.set_character_active(0, 8)
+			event.set_character_active(0, 9)
+			event.set_character_active(1, 12)
+			event.set_character_position(12, pin_x, pin_y, pin_z)
+			event.set_character_motion(12, "発動", 6)
+			event.play_sound_effect(sound_bank, 17)
+			frame_index = 0
+			while frame_index < 2 {
+				event.set_camera_control_enabled(0)
+				event.set_follow_camera_following(1)
+				event.set_follow_camera_target_alternate(pin_x, pin_y, pin_z)
+				event.set_camera_speed(minigame.sphida_camera_speed(12.0, flight_step))
+				event.set_follow_camera_offset(0.0, 0.0, 0.0)
+				event.set_follow_camera_height(0.0)
+				event.set_follow_camera_distance(100.0)
+				event.step_follow_camera(1)
+				frame_index = frame_index + flight_step
+				vm.wait(16, true)
+			}
+			event.set_character_active(0, 10)
+			scope {
+				let out1, out2, out3 = event.get_sphida_pin_position()
+				pin_x = out1 || pin_x
+				pin_y = out2 || pin_y
+				pin_z = out3 || pin_z
+			}
+			frame_index = 0
+			while frame_index < 100 {
+				event.set_camera_control_enabled(0)
+				event.set_follow_camera_following(1)
+				event.set_follow_camera_target_alternate(pin_x, pin_y, pin_z)
+				event.set_camera_speed(minigame.sphida_camera_speed(12.0, flight_step))
+				event.set_follow_camera_offset(0.0, 0.0, 0.0)
+				event.set_follow_camera_height(0.0)
+				event.set_follow_camera_distance(100.0)
+				event.step_follow_camera(1)
+				frame_index = frame_index + flight_step
+				vm.wait(17, true)
+			}
+			event.set_character_active(0, 11)
+			pin_color = event.get_dungeon_stage_id() || pin_color
+			ball_color = event.get_dungeon_floor() || ball_color
+			collision_index = event.get_dungeon_floor_info(pin_color, ball_color, 4) || collision_index
+			scope {
+				let out1, out2 = event.get_sphida_prize(collision_index)
+				sound_cooldown = out1 || sound_cooldown
+				surface_type = out2 || surface_type
+			}
+			collision_index = vm.i32(collision_index + 1)
+			event.set_dungeon_floor_info(pin_color, ball_color, 4, collision_index)
+			event.place_treasure_box(pin_x, pin_y - 30.0, pin_z, launch_angle, sound_cooldown, surface_type)
+			wait.frames(54)
+			wait.frames(30)
+			event.delete_character(8)
+			event.delete_character(9)
+			event.delete_character(10)
+			event.delete_character(11)
+			event.set_sphida_playing(0)
+			sound_bank = event.load_sound_effect_file_3(8, "snd2/sp/sp_000.sound.json") || sound_bank
+			event.stop_music(0)
+			event.play_sound_effect(sound_bank, 0)
+			event.set_character_active(1, 0)
+			event.set_follow_camera_following(0)
+			event.set_camera_control_enabled(0)
+			event.clear_camera_sequence()
+			event.set_camera_sequence_follow_object(0, 0.0, 15.0, 0.0, 0.0, 0.0, 80.0, "", 1)
+			event.set_object_sequence_motion(0, "カップインポーズ", 6)
+			event.set_object_sequence_normal_drive(0)
+			event.queue_object_sequence_next_motion(0, "カップインポーズL", 4)
+			event.reset_object_sequence_dynamic_animation(0)
+			sound_cooldown = event.get_language() || sound_cooldown
+			if sound_cooldown == 0 {
+				event.reset_event_sprite(0)
+				event.set_event_sprite_type(0, 0)
+				event.set_event_sprite_texture(0, "sphida_bar", texture_bank)
+				event.set_event_sprite_texture_rect(0, 258, 0, 254, 54)
+				event.set_event_sprite_label(0, "spheda_repaired")
+				event.set_event_sprite_position(0, 256, 208)
+				event.set_event_sprite_size(0, 254, 54)
+				event.set_event_sprite_color(0, 128, 128, 128, 0)
+				event.set_event_sprite_scale(0, 5.0, 5.0)
+				event.set_event_sprite_draw_pass(0, 1)
+			} else {
+				event.reset_event_sprite(0)
+				event.set_event_sprite_type(0, 0)
+				event.set_event_sprite_texture(0, "sphida_bar", texture_bank)
+				event.set_event_sprite_texture_rect(0, 206, 0, 306, 54)
+				event.set_event_sprite_label(0, "spheda_repaired")
+				event.set_event_sprite_position(0, 256, 208)
+				event.set_event_sprite_size(0, 254, 54)
+				event.set_event_sprite_color(0, 128, 128, 128, 0)
+				event.set_event_sprite_scale(0, 5.0, 5.0)
+				event.set_event_sprite_draw_pass(0, 1)
+			}
+			event.attach_object_handle_to_sprite(1, 0)
+			event.clear_object_sequence(1)
+			event.set_object_sequence_object(1, 1)
+			event.set_object_sequence_scale(1, 1.0, 1.0, 0.0, 60)
+			event.set_object_sequence_color(1, 128, 128, 128, 128, 60)
+			object.wait_until_done(0)
+			wait.frames(90)
+			vm.wait(22)
+			event.play_music(0)
+			event.release_camera_sequence_follow_object()
+			event.set_event_sprite_draw_pass(0, 0)
+		} elif par >= 2 {
+			event.set_message_window_mode(0, 5)
+			event.set_message_selection_top_line(0, 0)
+			choice = message.ask_choice(0, 2002, 8, 256, 208, 2, 0)
+			vm.wait(24)
+			if choice == 0 {
+				scope {
+					let out1, out2, out3, out4 = event.get_nearest_map_parts_function_point_position(ball_x, ball_y, ball_z, 100.0, "point")
+					collision_index = out1 || collision_index
+					origin_x = out2 || origin_x
+					origin_y = out3 || origin_y
+					origin_z = out4 || origin_z
+				}
+				if collision_index == 0 {
+					scope {
+						let out1, out2, out3 = event.get_nearest_map_parts_position(ball_x, ball_y, ball_z, 100.0)
+						origin_x = out1 || origin_x
+						origin_y = out2 || origin_y
+						origin_z = out3 || origin_z
+					}
+				}
+				scope {
+					let out1, out2, out3 = event.get_sphida_pin_position()
+					pin_x = out1 || pin_x
+					pin_y = out2 || pin_y
+					pin_z = out3 || pin_z
+				}
+				speed = event.get_distance_between(origin_x, origin_y, origin_z, pin_x, pin_y, pin_z) || speed
+				if speed < 40.0 {
+					launch_angle = event.get_random_number(6.2831855) || launch_angle
+					launch_angle = vm.f32(launch_angle - vm.f32(3.1415927))
+					origin_x = vm.f32(origin_x + vm.f32(vm.sin(launch_angle) * 50.0))
+					origin_z = vm.f32(origin_z + vm.f32(vm.cos(launch_angle) * 50.0))
+				} else {
+					scope {
+						let out1, out2, out3, out4 = event.get_nearest_treasure_box_position(origin_x, origin_y, origin_z)
+						hit_x = out1 || hit_x
+						hit_y = out2 || hit_y
+						hit_z = out3 || hit_z
+						collision_index = out4 || collision_index
+					}
+					frame_index = 0
+					while collision_index >= 0 {
+						scope {
+							let out1, out2, out3 = event.copy_vector(origin_x, origin_y, origin_z)
+							previous_x = out1 || previous_x
+							previous_y = out2 || previous_y
+							previous_z = out3 || previous_z
+						}
+						scope {
+							let out1, out2, out3 = event.subtract_vectors(previous_x, previous_y, previous_z, hit_x, hit_y, hit_z)
+							previous_x = out1 || previous_x
+							previous_y = out2 || previous_y
+							previous_z = out3 || previous_z
+						}
+						previous_x = vm.f32(previous_x + 1.0)
+						previous_z = vm.f32(previous_z + 1.0)
+						scope {
+							let out1, out2, out3 = event.normalize_vector(previous_x, previous_y, previous_z)
+							previous_x = out1 || previous_x
+							previous_y = out2 || previous_y
+							previous_z = out3 || previous_z
+						}
+						scope {
+							let out1, out2, out3 = event.scale_vector(previous_x, previous_y, previous_z, 30.1)
+							previous_x = out1 || previous_x
+							previous_y = out2 || previous_y
+							previous_z = out3 || previous_z
+						}
+						scope {
+							let out1, out2, out3 = event.copy_vector(hit_x, hit_y, hit_z)
+							origin_x = out1 || origin_x
+							origin_y = out2 || origin_y
+							origin_z = out3 || origin_z
+						}
+						scope {
+							let out1, out2, out3 = event.add_vectors(origin_x, origin_y, origin_z, previous_x, previous_y, previous_z)
+							origin_x = out1 || origin_x
+							origin_y = out2 || origin_y
+							origin_z = out3 || origin_z
+						}
+						frame_index = frame_index + 1
+						if frame_index > 6 {
+							break
+						}
+						scope {
+							let out1, out2, out3, out4 = event.get_nearest_treasure_box_position(origin_x, origin_y, origin_z)
+							hit_x = out1 || hit_x
+							hit_y = out2 || hit_y
+							hit_z = out3 || hit_z
+							collision_index = out4 || collision_index
+						}
+					}
+				}
+				aim_angle = event.get_direction_angle(origin_x, origin_y, origin_z, ball_x, ball_y, ball_z) || aim_angle
+				event.set_character_position(0, origin_x, origin_y, origin_z)
+				event.set_character_rotation(0, 0.0, aim_angle, 0.0)
+				event.set_camera_look_at(origin_x, origin_y + 30.0, origin_z)
+				aim_angle = vm.f32(aim_angle - vm.f32(3.1415927))
+				aim_angle = event.wrap_angle(aim_angle) || aim_angle
+				origin_x = vm.f32(vm.f32(vm.sin(aim_angle) * 100.0) + origin_x)
+				origin_y = vm.f32(origin_y + 30.0)
+				origin_z = vm.f32(vm.f32(vm.cos(aim_angle) * 100.0) + origin_z)
+				event.set_camera_position(origin_x, origin_y, origin_z)
+				event.reset_follow_camera(0)
+			}
+		}
+	} else {
+		event.play_sound_effect(sound_bank, 18)
+		event.set_follow_camera_following(0)
+		event.set_camera_control_enabled(0)
+		event.clear_camera_sequence()
+		event.set_camera_sequence_follow_object(0, 0.0, 15.0, 0.0, 0.0, 0.0, 80.0, "", 1)
+		event.set_object_sequence_motion(0, "だめだめ", 6)
+		event.set_object_sequence_normal_drive(0)
+		event.queue_object_sequence_next_motion(0, "立ち", 4)
+		event.reset_object_sequence_dynamic_animation(0)
+		event.reset_event_sprite(0)
+		event.set_event_sprite_type(0, 0)
+		event.set_event_sprite_texture(0, "sphida_bar", texture_bank)
+		event.set_event_sprite_texture_rect(0, 334, 54, 178, 34)
+		event.set_event_sprite_label(0, "spheda_off_course")
+		event.set_event_sprite_position(0, 256, -25)
+		event.set_event_sprite_size(0, 160, 50)
+		event.set_event_sprite_color(0, 128, 128, 128, 128)
+		event.set_event_sprite_draw_pass(0, 1)
+		event.attach_object_handle_to_sprite(1, 0)
+		event.clear_object_sequence(1)
+		event.set_object_sequence_object(1, 1)
+		event.jump_object_sequence(1, 256.0, 208.0, 0.0, 1.2, 16)
+		event.jump_object_sequence(1, 256.0, 208.0, 0.0, 2.0, 12)
+		event.jump_object_sequence(1, 256.0, 208.0, 0.0, 1.5, 8)
+		object.wait_until_done(0)
+		wait.frames(20)
+		event.set_event_sprite_draw_pass(0, 0)
+		event.set_sphida_ball_position(origin_x, origin_y, origin_z)
+		event.set_character_position(8, origin_x, origin_y, origin_z)
+		event.set_character_position(9, origin_x, origin_y, origin_z)
+		event.release_camera_sequence_follow_object()
+	}
+	if is_cup_in == 1 {
+		minigame.consume_sphida_shot(-1)
+	} else {
+		minigame.consume_sphida_shot(sound_bank)
+	}
+	minigame.finish_sphida_round(is_cup_in)
+}
+
+/// Asks whether to move the ball to the player position.
+fn script.sphida_near_ball() {
+	let choice = 0
+	let character_x = 0
+	let character_y = 0
+	let character_z = 0
+	event.initialize_event()
+	character.reset_action_motion()
+	event.set_message_window_mode(0, 5)
+	event.set_message_selection_top_line(0, 0)
+	choice = message.ask_choice(0, 2004, 8, 0, 0, 2, 1)
+	if choice == 0 {
+		scope {
+			let out1, out2, out3 = event.get_character_position(0)
+			character_x = out1 || character_x
+			character_y = out2 || character_y
+			character_z = out3 || character_z
+		}
+		event.set_sphida_ball_position(character_x, character_y + 3.0, character_z)
+		event.set_character_position(8, character_x, character_y + 3.0, character_z)
+		event.set_character_position(9, character_x, character_y + 3.0, character_z)
+		minigame.consume_sphida_shot(-1)
+		event.start_crossfade(15)
+	}
+	vm.wait(2)
+	event.finish_event()
+}
+
+/// Warns that this is the last ball move and asks whether to move the ball to the player.
+fn script.sphida_near_ball_last() {
+	let choice = 0
+	let character_x = 0
+	let character_y = 0
+	let character_z = 0
+	event.initialize_event()
+	character.reset_action_motion()
+	event.set_message_window_mode(0, 4)
+	event.open_message_window_2(0, "Das ist das letzte Mal, dass du\ndie Kugel zu dir holen kannst.")
+	message.show_and_wait(0, -1, 8, 0, 0)
+	event.set_message_window_mode(0, 5)
+	event.set_message_selection_top_line(0, 0)
+	event.open_message_window_2(0, "Die Kugel zu dir holen?")
+	choice = message.ask_choice(0, -1, 8, 0, 0, 2, 1)
+	if choice == 0 {
+		scope {
+			let out1, out2, out3 = event.get_character_position(0)
+			character_x = out1 || character_x
+			character_y = out2 || character_y
+			character_z = out3 || character_z
+		}
+		event.set_sphida_ball_position(character_x, character_y + 3.0, character_z)
+		event.set_character_position(8, character_x, character_y + 3.0, character_z)
+		event.set_character_position(9, character_x, character_y + 3.0, character_z)
+		event.set_sphida_last_challenge(1)
+		event.start_crossfade(15)
+	}
+	vm.wait(3)
+	event.finish_event()
+}
+
+/// Loads the floor map, plays the floor entry and sets up the Sphida course.
+fn script.start_sphida_course() {
+	let resume_step = 0
+	return vm.guard(fn() {
+		event.initialize_event()
+		minigame.clear_sphida_state()
+		event.fade_out_screen(0)
+		resume_step = 1
+		vm.wait(1)
+		event.load_dungeon_map("d02f01", "d02f01", 1)
+		resume_step = 2
+		play_floor_entry(0)
+		minigame.set_up_sphida_course_with_draw_distance(0, -1)
+		return
+	}, fn(received) {
+		if resume_step <= 2 {
+			if resume_step <= 1 {
+				resume_step = 2
+				play_floor_entry(0)
+				return vm.continue_with(fn() {
+					minigame.set_up_sphida_course_with_draw_distance(0, -1)
+					return
+				})
+			}
+			cutscene.noop_with_arguments(0, -1)
+			return 0
+		}
+		return null
+	})
+}
+script[4000] = script.start_sphida_course
+
+/// Leaves Sphida and loads the first boss map to run the same-numbered event.
+fn script.leave_sphida_for_boss_1_cutscene_a() {
+	minigame.leave_sphida()
+	event.load_dungeon_map("d02b01")
+	vm.wait(2)
+	event.load_event_script("d02b01/d02b01.stb", 12551)
+}
+script[12551] = script.leave_sphida_for_boss_1_cutscene_a
+
+/// Leaves Sphida and loads the first boss map to run the same-numbered event.
+fn script.leave_sphida_for_boss_1_cutscene_b() {
+	minigame.leave_sphida()
+	event.load_dungeon_map("d02b01")
+	vm.wait(2)
+	event.load_event_script("d02b01/d02b01.stb", 12552)
+}
+script[12552] = script.leave_sphida_for_boss_1_cutscene_b
+
+/// Leaves Sphida and loads the first boss map to run the same-numbered event.
+fn script.leave_sphida_for_boss_1_cutscene_c() {
+	minigame.leave_sphida()
+	event.load_dungeon_map("d02b01")
+	vm.wait(2)
+	event.load_event_script("d02b01/d02b01.stb", 12560)
+}
+script[12560] = script.leave_sphida_for_boss_1_cutscene_c
+
+/// Leaves Sphida and loads the second boss map to run the same-numbered event.
+fn script.leave_sphida_for_boss_2_cutscene_a() {
+	minigame.leave_sphida()
+	event.load_dungeon_map("d02b02")
+	vm.wait(2)
+	event.load_event_script("d02b02/d02b02.stb", 12570)
+}
+script[12570] = script.leave_sphida_for_boss_2_cutscene_a
+
+/// Leaves Sphida and loads the second boss map to run the same-numbered event.
+fn script.leave_sphida_for_boss_2_cutscene_b() {
+	minigame.leave_sphida()
+	event.load_dungeon_map("d02b02")
+	vm.wait(2)
+	event.load_event_script("d02b02/d02b02.stb", 12600)
+}
+script[12600] = script.leave_sphida_for_boss_2_cutscene_b
+
+/// Sets the party stats and equipment and starts the second boss map.
+fn script.start_boss_2_with_loadout() {
+	event.set_character_max_hp(0, 64)
+	event.set_character_max_hp(1, 64)
+	event.set_character_defence(0, 16)
+	event.set_character_defence(1, 16)
+	event.add_inventory_item(18)
+	event.equip_character_item(0, 18)
+	event.add_inventory_item(25)
+	event.equip_character_item(0, 25)
+	event.add_inventory_item(48)
+	event.equip_character_item(1, 48)
+	event.add_inventory_item(92)
+	event.equip_character_item(1, 92)
+	event.load_dungeon_map("d02b02")
+	vm.wait(1)
+	event.load_event_script("d02b02/d02b02.stb", 200)
+}
+script[22030] = script.start_boss_2_with_loadout
+
+/// Sets the party stats, equipment and item stock and starts the town map.
+fn script.start_town_with_loadout() {
+	let item_count = 0
+	event.set_character_max_hp(0, 160)
+	event.set_character_max_hp(1, 160)
+	event.set_character_defence(0, 50)
+	event.set_character_defence(1, 50)
+	item_count = event.get_item_count(270) || item_count
+	if item_count < 20 {
+		event.add_inventory_item(270, vm.i32(20 - item_count))
+	}
+	event.add_inventory_item(16)
+	event.equip_character_item(0, 16)
+	event.add_inventory_item(27)
+	event.equip_character_item(0, 27)
+	event.add_inventory_item(71)
+	event.equip_character_item(1, 71)
+	event.add_inventory_item(100)
+	event.equip_character_item(1, 100)
+	event.load_dungeon_map("s13")
+	vm.wait(1)
+	event.load_event_script("s13/s13.stb", 26010)
+}
+script[26010] = script.start_town_with_loadout
+
+return script

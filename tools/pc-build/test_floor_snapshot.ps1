@@ -14,6 +14,7 @@ $lock = $null
 try {
     $lock = [IO.File]::Open((Join-Path $PWD '.kazarov-build.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
     Get-ChildItem Env:DC2_* | Remove-Item
+    $env:DC2_TRACE_BALANCE='1'
     $env:DC2_NATIVE_60='1';$env:DC2_TIMING_REPLAY='floor-roundtrip'
     if (!$NoStats) { $env:DC2_GAMEPLAY_STATS='1' }
     $d=Join-Path $PWD ('launcher-check/roundtrip-'+[Guid]::NewGuid().ToString('N'))

@@ -1,0 +1,580 @@
+// dungeon/monster/pirate_tank
+/// Controls the Pirate Tank, a cannon monster that fires shells and launches pirate bombs.
+
+let vm = import("@lib/vm")
+let behavior = import("@lib/monster/behavior")
+let calc = import("@lib/monster/calc")
+let death = import("@lib/monster/death")
+let motion = import("@lib/monster/motion")
+let movement = import("@lib/monster/movement")
+let reaction = import("@lib/monster/reaction")
+let sense = import("@lib/monster/sense")
+let state = import("@lib/monster/state")
+let timer = import("@lib/monster/timer")
+
+/// Sets the monster's default guard and clip-distance settings, with unlimited clip distance for bosses.
+let fn apply_default_settings() {
+	let boss = 0
+	state.set_unknown_float_8(500.0)
+	state.set_unknown_float_9(80.0)
+	reaction.set_guard_damage_threshold(0)
+	monster.set_secondary_variable(5, 0)
+	monster.set_secondary_variable(11, 150)
+	monster.set_secondary_variable(12, 0)
+	boss = monster.is_boss() || boss
+	if boss == 0 {
+		monster.get_position_3()
+		monster.set_clip_distance(35.0)
+	} else {
+		monster.set_clip_distance(999999.0)
+	}
+}
+
+/// Strafes around the target at a fixed distance or idles in place while waiting for an opening.
+let fn keep_distance_while_waiting() {
+	let roll = 0
+	let offset_degrees = 0
+	let distance = 0
+	roll = monster.get_random(100) || roll
+	if roll < 50 {
+		roll = monster.get_random(100) || roll
+		offset_degrees = monster.get_random_whole_number(30.0) || offset_degrees
+		distance = monster.get_random_whole_number(30.0) || distance
+		distance = vm.f32(distance + 90.0)
+		if roll < 50 {
+			offset_degrees = vm.f32(-offset_degrees - 30.0)
+		} else {
+			offset_degrees = vm.f32(offset_degrees + 30.0)
+		}
+		monster.set_motion("歩き", -1, 0)
+		let _ = movement.walk_to_point_near_target(1.75, vm.f32(4.8), offset_degrees, distance, 30.0, 30)
+		movement.turn_toward_target_and_wait_guarded(vm.f32(4.8))
+		monster.set_motion("立ち", -1, 0)
+	} else {
+		monster.set_motion("立ち", -1, 0)
+		sense.wait_until_target_in_front(30.0, 45.0, 30)
+	}
+}
+
+/// Turns toward the target using the side-step motion for the turn direction.
+let fn turn_toward_target_with_side_step(turn_speed) {
+	let target_angle = 0
+	target_angle = monster.get_target_angle() || target_angle
+	if target_angle > vm.f32(3.1415927) {
+		target_angle = vm.f32(target_angle - vm.f32(6.2831855))
+	}
+	if target_angle <= vm.f32(-3.1415927) {
+		target_angle = vm.f32(target_angle + vm.f32(6.2831855))
+	}
+	if target_angle < 0.0 {
+		monster.set_motion("歩き右", -1, 0)
+	} else {
+		monster.set_motion("歩き左", -1, 0)
+	}
+	movement.turn_toward_target_and_wait_guarded(turn_speed)
+	monster.set_motion("立ち", -1, 0)
+}
+
+/// Spawns a pirate bomb from the cannon with a smoke effect unless too many monsters exist.
+let fn launch_bomb(hold_frames) {
+	let argc = 0
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	let yaw = 0
+	let grade = 0
+	argc = monster.get_monster_count() || argc
+	if argc >= 20 {
+		return
+	}
+	turn_toward_target_with_side_step(vm.f32(4.8))
+	monster.set_motion("攻撃２in", -1, 6)
+	motion.wait_until_finished_guarded()
+	monster.set_motion("攻撃２", -1, 0)
+	timer.wait_frames_with_guard_update(hold_frames)
+	monster.set_motion("攻撃２out", -1, 6)
+	scope {
+		let out1, out2, out3 = monster.get_frame_position("dcol0")
+		pos_x = out1 || pos_x
+		pos_y = out2 || pos_y
+		pos_z = out3 || pos_z
+	}
+	scope {
+		let _, out2, _ = monster.get_rotation()
+		yaw = out2 || yaw
+	}
+	monster.create_effect_1("Ｍ煙")
+	monster.set_effect_first_vector(-1, pos_x, pos_y, pos_z)
+	monster.set_effect_value_float(-1, 0, 1.0)
+	grade = monster.get_monster_grade_2(-1) || grade
+	monster.create_monster(vm.i32(1002 + grade), pos_x, pos_y, pos_z, yaw)
+	motion.wait_until_finished_guarded()
+	monster.set_motion("立ち", -1, 0)
+	timer.wait_frames_with_guard_update(9)
+}
+
+/// Picks a random bomb launch, circling move or wait for a target at long range.
+let fn choose_long_range_move() {
+	let roll = 0
+	let threat_result = 0
+	let strafe_degrees = 0
+	monster.get_target_distance()
+	roll = monster.get_random(100) || roll
+	if roll < 45 {
+		launch_bomb(4.2e-44) // retail: the integer 30 is passed where the callee reads a float, so it reads its bits
+	} else {
+		roll = monster.get_random(100) || roll
+		if roll < 50 {
+			roll = monster.get_random(100) || roll
+			strafe_degrees = monster.get_random_whole_number(60.0) || strafe_degrees
+			if roll < 50 {
+				strafe_degrees = vm.f32(-strafe_degrees - 30.0)
+			} else {
+				strafe_degrees = vm.f32(strafe_degrees + 30.0)
+			}
+			monster.set_motion("歩き", -1, 0)
+			movement.walk_to_point_near_target(1.75, vm.f32(4.8), strafe_degrees, 60.0, 1.0, 25)
+			movement.turn_toward_target_and_wait_guarded(vm.f32(4.8))
+			monster.set_motion("立ち", -1, 0)
+			timer.wait_frames_with_guard_update(9)
+		} else {
+			monster.set_motion("立ち", -1, 0)
+			threat_result = sense.wait_until_target_threatening_guarded(270.0, 60.0, 100.0, vm.f32(1.2), 60)
+			if threat_result == 1 {
+				turn_toward_target_with_side_step(vm.f32(4.8))
+				launch_bomb(8.4e-44) // retail: the integer 60 is passed where the callee reads a float, so it reads its bits
+			}
+		}
+	}
+}
+
+/// Turns to the target and fires a high-speed shell from the cannon.
+let fn fire_cannon() {
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	let direction_x = 0
+	let direction_y = 0
+	let direction_z = 0
+	let attack = 0
+	let yaw = 0
+	attack = monster.get_attack_power_1() || attack
+	monster.set_variable(0, 1)
+	turn_toward_target_with_side_step(vm.f32(4.8))
+	monster.set_motion("攻撃１", -1, 6)
+	movement.turn_until_motion_progress(vm.f32(4.8), vm.f32(0.09), -1.0)
+	scope {
+		let out1, out2, out3 = monster.get_target_position()
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = monster.get_frame_position("dcol0")
+		pos_x = out1 || pos_x
+		pos_y = out2 || pos_y
+		pos_z = out3 || pos_z
+	}
+	scope {
+		let _, out2, _ = monster.get_rotation()
+		yaw = out2 || yaw
+	}
+	scope {
+		let out1, out2, out3 = monster.copy_vector(vm.sin(yaw), 0.0, vm.cos(yaw))
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = monster.normalize_vector(direction_x, direction_y, direction_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	monster.create_effect_1("高速弾")
+	monster.set_effect_first_vector(-1, pos_x, pos_y, pos_z)
+	monster.set_effect_second_vector(-1, direction_x, direction_y, direction_z)
+	monster.set_effect_value(-1, 0, attack)
+	monster.set_effect_value_float(-1, 1, 10.0)
+	motion.wait_until_finished_guarded()
+	monster.set_motion("立ち", -1, 0)
+	timer.wait_frames_with_guard_update(9)
+}
+
+/// Walks backward away from the target and returns -1 when the way is blocked.
+let fn retreat_backward(speed, distance, near_distance, max_frames) {
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	let yaw = 0
+	let retreat_x = 0
+	let retreat_y = 0
+	let retreat_z = 0
+	let clear_distance = 0
+	let backward_yaw = 0
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		pos_x = out1 || pos_x
+		pos_y = out2 || pos_y
+		pos_z = out3 || pos_z
+	}
+	scope {
+		let _, out2, _ = monster.get_rotation()
+		yaw = out2 || yaw
+	}
+	backward_yaw = vm.f32(yaw + vm.f32(3.1415927))
+	if backward_yaw > vm.f32(3.1415927) {
+		backward_yaw = vm.f32(backward_yaw - vm.f32(6.2831855))
+	}
+	if backward_yaw <= vm.f32(-3.1415927) {
+		backward_yaw = vm.f32(backward_yaw + vm.f32(6.2831855))
+	}
+	clear_distance = monster.get_clear_distance(80.0, 3.1415927) || clear_distance
+	if clear_distance < 80.0 {
+		distance = vm.f32(distance - clear_distance)
+		if distance < near_distance {
+			return -1
+		}
+	}
+	retreat_x = vm.f32(pos_x + vm.f32(vm.sin(backward_yaw) * distance))
+	retreat_y = vm.f32(pos_y - 20.0)
+	retreat_z = vm.f32(pos_z + vm.f32(vm.cos(backward_yaw) * distance))
+	monster.set_motion("歩き後", -1, 0)
+	monster.move_toward_position(retreat_x, retreat_y, retreat_z, speed, speed)
+	movement.wait_until_arrived(near_distance, max_frames)
+	monster.stop_moving()
+	monster.set_motion("立ち", -1, 0)
+	return 0
+}
+
+/// Turns to a heading in degrees using the side-step motion for the turn direction.
+let fn turn_to_heading_with_side_step(target_degrees, turn_speed) {
+	let yaw = 0
+	let angle_difference = 0
+	scope {
+		let _, out2, _ = monster.get_rotation()
+		yaw = out2 || yaw
+	}
+	target_degrees = calc.degrees_to_radians(target_degrees)
+	angle_difference = vm.f32(target_degrees - yaw)
+	if target_degrees > vm.f32(3.1415927) {
+		target_degrees = vm.f32(target_degrees - vm.f32(6.2831855))
+	}
+	if target_degrees <= vm.f32(-3.1415927) {
+		target_degrees = vm.f32(target_degrees + vm.f32(6.2831855))
+	}
+	if angle_difference < 0.0 {
+		monster.set_motion("歩き右", -1, 0)
+	} else {
+		monster.set_motion("歩き左", -1, 0)
+	}
+	movement.turn_to_angle_and_wait(target_degrees, turn_speed)
+	movement.stop_turning()
+	monster.set_motion("立ち", -1, 0)
+}
+
+/// Picks a random cannon shot, bomb launch or retreat for a target at mid range.
+let fn choose_mid_range_move() {
+	let roll = 0
+	let retreat_result = 0
+	let turn_degrees = 0
+	monster.get_target_distance()
+	roll = monster.get_random(100) || roll
+	if roll < 60 {
+		roll = monster.get_random(100) || roll
+		if roll < 50 {
+			fire_cannon()
+		} else {
+			launch_bomb(4.2e-44) // retail: the integer 30 is passed where the callee reads a float, so it reads its bits
+		}
+	} else {
+		retreat_result = retreat_backward(1.75, 80.0, 30.0, 60)
+		if retreat_result == -1 {
+			roll = monster.get_random(100) || roll
+			if roll < 40 {
+				turn_degrees = monster.get_random_whole_number(360.0) || turn_degrees
+				turn_to_heading_with_side_step(turn_degrees, vm.f32(4.8))
+				retreat_backward(1.75, 80.0, 30.0, 60)
+				monster.set_motion("立ち", -1, 0)
+			} else {
+				fire_cannon()
+			}
+		}
+	}
+}
+
+/// Picks a random cannon shot or retreat for a target at close range.
+let fn choose_close_range_move() {
+	let roll = 0
+	let retreat_result = 0
+	let turn_degrees = 0
+	monster.get_life()
+	roll = monster.get_random(100) || roll
+	if roll < 25 {
+		fire_cannon()
+	} else {
+		retreat_result = retreat_backward(1.75, 80.0, 30.0, 60)
+		if retreat_result == -1 {
+			if roll < 60 {
+				turn_degrees = monster.get_random_whole_number(360.0) || turn_degrees
+				turn_to_heading_with_side_step(turn_degrees, vm.f32(4.8))
+				retreat_backward(1.75, 80.0, 30.0, 60)
+				monster.set_motion("立ち", -1, 0)
+			} else {
+				fire_cannon()
+			}
+		}
+	}
+}
+
+/// Loops choosing moves by target distance until the target leaves range or rage hits run out.
+let fn fight_target() {
+	let target_distance = 0
+	let priority = 0
+	let gekirin = 0
+	while true {
+		reaction.update_and_wait_frame(0)
+		monster.get_life()
+		behavior.face_target_if_transformed_fast()
+		target_distance = monster.get_target_distance() || target_distance
+		if target_distance > 270.0 {
+			reaction.update_and_wait_frame()
+			return
+		}
+		gekirin = vm.float_bits(monster.get_rage_hits_left()) || gekirin
+		if gekirin == 0 {
+			reaction.update_and_wait_frame()
+			return
+		}
+		priority = monster.get_priority() || priority
+		if priority > 3 {
+			keep_distance_while_waiting()
+			continue
+		}
+		if target_distance < 270.0 && target_distance >= 160.0 {
+			choose_long_range_move()
+		} elif target_distance < 160.0 && target_distance >= 90.0 {
+			choose_mid_range_move()
+		} else {
+			choose_close_range_move()
+		}
+	}
+}
+
+/// Walks toward the target while the guard state is active.
+let fn chase_target_while_guarded() {
+	monster.set_motion("歩き", -1, 0)
+	movement.chase_target_guarded(1.75, vm.f32(4.8), 30.0, 90)
+	monster.set_motion("立ち", -1, 0)
+}
+
+/// Fires, launches bombs and retreats once its rage hits are used up.
+let fn fight_when_rage_exhausted() {
+	let target_distance = 0
+	let priority = 0
+	let roll = 0
+	let retreat_result = 0
+	let close_turn_degrees = 0
+	let far_turn_degrees = 0
+	monster.get_life()
+	while true {
+		reaction.update_and_wait_frame()
+		priority = monster.get_priority() || priority
+		if priority > 4 {
+			keep_distance_while_waiting()
+			continue
+		}
+		if target_distance < 90.0 {
+			roll = monster.get_random(100) || roll
+			if roll < 60 {
+				fire_cannon()
+			} else {
+				retreat_result = retreat_backward(1.75, 80.0, 30.0, 60)
+				if retreat_result == -1 {
+					if roll < 60 {
+						close_turn_degrees = monster.get_random_whole_number(360.0) || close_turn_degrees
+						turn_to_heading_with_side_step(close_turn_degrees, vm.f32(4.8))
+						retreat_backward(1.75, 80.0, 30.0, 60)
+						monster.set_motion("立ち", -1, 0)
+					} else {
+						fire_cannon()
+					}
+				}
+			}
+		} else {
+			roll = monster.get_random(100) || roll
+			if roll < 90 {
+				roll = monster.get_random(100) || roll
+				if roll < 50 {
+					fire_cannon()
+				} else {
+					launch_bomb(4.2e-44) // retail: the integer 30 is passed where the callee reads a float, so it reads its bits
+				}
+			} else {
+				retreat_result = retreat_backward(1.75, 80.0, 30.0, 60)
+				if retreat_result == -1 {
+					roll = monster.get_random(100) || roll
+					if roll < 40 {
+						far_turn_degrees = monster.get_random_whole_number(360.0) || far_turn_degrees
+						turn_to_heading_with_side_step(far_turn_degrees, vm.f32(4.8))
+						retreat_backward(1.75, 80.0, 30.0, 60)
+						monster.set_motion("立ち", -1, 0)
+					} else {
+						fire_cannon()
+					}
+				}
+			}
+		}
+	}
+}
+
+/// Chooses between fighting, roaming and guard handling for each frame.
+let fn update_behavior() {
+	let target_distance = 0
+	let guard_distance = 0
+	let gekirin = 0
+	gekirin = vm.float_bits(monster.get_rage_hits_left()) || gekirin
+	if gekirin > 0 {
+		behavior.face_target_if_transformed_fast()
+		target_distance = monster.get_target_distance() || target_distance
+		if reaction.is_guard_active() == 0 {
+			if target_distance < 270.0 {
+				fight_target()
+			} else {
+				behavior.roam()
+			}
+		} else {
+			guard_distance = state.get_secondary_float(guard_distance)
+			if target_distance < guard_distance {
+				if target_distance < 270.0 {
+					reaction.set_guard_active(0)
+					fight_target()
+				} else {
+					chase_target_while_guarded()
+				}
+			} else {
+				reaction.set_guard_active(0)
+			}
+		}
+	} else {
+		fight_when_rage_exhausted()
+	}
+}
+
+let script = {}
+
+/// Runs when the script is loaded, before any program.
+fn script.setup() { }
+
+/// Loads the Pirate Tank's shell, explosion and smoke effects and applies its default settings when it is placed.
+fn script.init() {
+	let texture_block = 0
+	let shell_loaded = 0
+	let explosion_loaded = 0
+	monster.set_variable(0, 0)
+	texture_block = monster.get_free_texture_block() || texture_block
+	if texture_block != -1 {
+		shell_loaded = monster.load_effect_script("高速弾", texture_block) || shell_loaded
+		explosion_loaded = monster.load_effect_script("海賊爆弾爆発", texture_block) || explosion_loaded
+		monster.load_effect_script("Ｍ煙", texture_block) // retail: output 1 points past the frame, at the operand stack, so the value is lost
+		if (pick_if shell_loaded != 0 ? 1 : explosion_loaded) != 0 {
+			monster.reserve_texture_block()
+		}
+	}
+	apply_default_settings()
+}
+
+/// Runs the Pirate Tank's normal combat behaviour.
+fn script.loop() {
+	monster.set_mask_flags(1, 0)
+	monster.set_mask_flags(2, 0)
+	monster.set_action_status(0)
+	monster.get_rage_hits_left()
+	while true {
+		reaction.update_and_wait_frame()
+		update_behavior()
+	}
+}
+
+/// Holds the Pirate Tank in its damage pose while a status ailment is active.
+fn script.on_status_hit() {
+	let ailment_flags = 0
+	state.stop_and_clear_action()
+	print("damage stop action-------------\n")
+	monster.set_motion("ダメージ", -1, 6)
+	monster.start_knockback(0.0, 0.0, 0)
+	ailment_flags = 1
+	while ailment_flags != 0 {
+		ailment_flags = monster.get_status_ailments(40) || ailment_flags
+		reaction.update_and_wait_frame(0)
+	}
+	monster.set_motion("立ち")
+	state.do_nothing()
+}
+
+/// Plays the Pirate Tank's stagger reaction to a normal hit.
+fn script.on_damage() {
+	state.stop_and_clear_action()
+	monster.set_motion("ダメージ", -1, 6)
+	monster.start_knockback(4.0, 0.0, 3)
+	motion.wait_until_finished_guarded()
+	timer.wait_frames_with_guard_update(12)
+	monster.set_motion("立ち")
+	state.do_nothing()
+}
+
+/// Reacts to a hit that knocks it over.
+// Defined empty, so the engine runs this instead of its default.
+/// Leaves the Pirate Tank's knockdown reaction empty so the engine default does not run.
+fn script.on_knockdown() { }
+
+/// Handles the Pirate Tank guarding against a hit.
+fn script.on_guard() {
+	state.lock_and_stop_moving()
+	state.unlock()
+}
+
+/// Dodges the target's first kind of attack.
+fn script.on_dodge_1() {
+	state.lock_and_reset_motion()
+	state.unlock()
+}
+
+/// Dodges the target's second kind of attack.
+fn script.on_dodge_2() {
+	state.lock_and_reset_motion()
+	state.unlock()
+}
+
+/// Plays the Pirate Tank's death.
+fn script.on_death() {
+	death.begin()
+	monster.set_motion("死に", -1, 6)
+	motion.wait_until_finished()
+	death.play_effects()
+}
+
+/// Handles the Pirate Tank being caught and lifted.
+fn script.on_caught() {
+	monster.set_motion("じたばた", -1, 4)
+	while true {
+		reaction.update_and_wait_frame(0)
+	}
+}
+
+/// Recovers the Pirate Tank after it lands from a throw.
+fn script.on_land() {
+	reaction.recover_from_throw()
+	state.do_nothing_hook()
+	return 1
+}
+
+/// Stuns the Pirate Tank until it recovers.
+fn script.on_stun() {
+	state.clear_attribute_and_lock()
+	monster.set_motion("ダメージ", -1, 6)
+	motion.wait_until_finished_guarded()
+	reaction.stun_until_recovered()
+}
+
+return script

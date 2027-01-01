@@ -1,0 +1,190 @@
+// map/s/s06/s06b_3
+/// Pump room cutscene floor script for the arrival, elephant landing and ambush events.
+
+let vm = import("@lib/vm")
+let channel_pump_room = import("@lib/event/channel_pump_room")
+let dungeon = import("@lib/event/dungeon")
+let message = import("@lib/event/message")
+let wait = import("@lib/event/wait")
+
+/// Blocks the floor exit while the party is busy, or asks whether to move to the next floor and loads it.
+let fn edit_analyze_changed() {
+	let flag = 0
+	let previous_window_mode = 0
+	let has_party_member = 0
+	let active_chr_no = 0
+	let answer = 0
+	let stage_id = 0
+	let floor = 0
+	let next_floor = 0
+	active_chr_no = event.get_playable_character() || active_chr_no
+	event.reset_action_character_motion(0)
+	flag = event.get_save_flag(7) || flag
+	if flag == 0 {
+		event.initialize_event()
+		event.set_dungeon_pause_flags(1, 1)
+		has_party_member = event.set_party_member(2) || has_party_member
+		if has_party_member != 0 {
+			previous_window_mode = event.get_message_window_frame(0) || previous_window_mode
+			event.set_message_window_mode(0, 1)
+			event.set_message_bubble_tail(0, 0)
+			event.open_message_window_2(0, "Daf[UNI00fc]r ist jetzt keine Zeit!")
+			message.show_and_wait(0, -1, 5, 0, 0)
+			event.set_message_window_mode(0, previous_window_mode)
+			vm.wait(2)
+			event.set_dungeon_pause_flags(1, 0)
+			event.finish_event()
+			return
+		} else {
+			event.set_character_motion(0, "立ち")
+			previous_window_mode = event.get_message_window_frame(0) || previous_window_mode
+			event.set_message_window_mode(0, 1)
+			event.set_message_bubble_tail(0, 0)
+			flag = event.get_save_flag(104) || flag
+			if flag == 1 {
+				event.open_message_window_2(0, "Die T[UNI00fc]r geht nicht auf.\nGehen wir erstmal wieder hoch.")
+			} else {
+				event.open_message_window_2(0, "Daf[UNI00fc]r ist jetzt keine Zeit!")
+			}
+			message.show_and_wait(0, -1, 5, 0, 0)
+			event.set_message_window_mode(0, previous_window_mode)
+			vm.wait(4)
+			event.set_dungeon_pause_flags(1, 0)
+			event.finish_event()
+			return
+		}
+	}
+	event.initialize_event()
+	event.set_character_motion(0, "立ち")
+	active_chr_no = event.get_playable_character() || active_chr_no
+	if active_chr_no == 2 {
+		event.set_message_window_mode(0, 1)
+		event.set_message_bubble_tail(0, 0)
+		event.open_message_window_2(0, "Du kannst offenbar nur\nvorw[UNI00e4]rts gehen, wenn du vom\nRidepod absteigst.")
+		message.show_and_wait(0, -1, 8, 256, 208)
+		event.finish_event()
+		return
+	}
+	if active_chr_no == 3 {
+		event.set_message_window_mode(0, 1)
+		event.set_message_bubble_tail(0, 0)
+		message.show_and_wait(0, 21, 8, 256, 208)
+		event.finish_event()
+		return
+	}
+	event.set_message_window_mode(0, 5)
+	event.set_message_draw_speed(0, 1)
+	answer = message.ask_yes_no(1, -1)
+	if answer == 0 {
+		event.set_save_control_bits(1, 0)
+		stage_id = event.get_dungeon_stage_id() || stage_id
+		floor = event.get_dungeon_floor() || floor
+		next_floor = event.get_dungeon_next_floor(floor, 0) || next_floor
+		event.set_dungeon_floor(next_floor)
+		event.set_dungeon_floor_info(stage_id, floor, 5, 2)
+		event.set_dungeon_floor_info(stage_id, next_floor, 5, 1)
+		event.fade_out_screen(30)
+		wait.frames(30)
+		flag = event.get_save_flag(8) || flag
+		if flag == 0 {
+			event.stop_music(0)
+			event.set_save_flag(8, 1)
+			event.skip_next_music_load()
+			event.go_to_georama_edit(12, 540)
+			vm.wait(9)
+			return
+		}
+		event.skip_next_music_load()
+		event.go_to_dungeon(0, 5, 1000)
+		vm.wait(10)
+	}
+	event.finish_event()
+}
+
+let script = {}
+
+/// Does nothing for this map.
+fn script.setup() { }
+
+/// The event the town walk runs when the square button is pressed, after reloading the map script.
+// Defined empty, so the engine runs this instead of its default.
+/// Suppresses the default square-button event.
+fn script.key_open() { }
+
+/// Event 300, which map data, a script or the engine runs by number.
+script[300] = edit_analyze_changed
+
+script.edit_analyze_changed = edit_analyze_changed
+
+/// Loads the monster and plays the pump room arrival cutscene before returning to the main script.
+fn script.cutscene_arrival() {
+	event.load_dungeon_monster(614, 1)
+	channel_pump_room.play_arrival_cutscene()
+	event.load_sound_effect_file_3(4, "snd2/event/ev_200_000.sound.json")
+	event.load_event_script("s06/s06_1.stb", -1)
+}
+script[500] = script.cutscene_arrival
+
+/// Loads the exit room script.
+fn script.enter_room_c() {
+	event.initialize_event()
+	event.load_event_script("s06/s06c_1.stb", 500)
+	vm.wait(1)
+}
+script[501] = script.enter_room_c
+
+/// Plays the elephant landing cutscene before returning to the main script.
+fn script.cutscene_elephant_landing() {
+	event.load_dungeon_monster(601, 1)
+	channel_pump_room.play_elephant_cutscene()
+	event.load_event_script("s06/s06_1.stb", -1)
+}
+script[510] = script.cutscene_elephant_landing
+
+/// Plays the elephant ambush cutscene before returning to the main script.
+fn script.cutscene_elephant_ambush() {
+	event.load_dungeon_monster(601, 1)
+	channel_pump_room.play_elephant_ambush_event_variant()
+	event.load_event_script("s06/s06_1.stb", -1)
+}
+script[520] = script.cutscene_elephant_ambush
+
+/// Runs the defeat sequence, or loads the Polcurse escape cutscene when the party falls while riding the Ridepod before the elephant is beaten.
+fn script.on_party_defeated() {
+	let active_chr_no = 0
+	let flag = 0
+	let resume_step = 0
+	return vm.guard(fn() {
+		active_chr_no = event.get_playable_character() || active_chr_no
+		if active_chr_no == 2 {
+			flag = event.get_save_flag(7) || flag
+			if flag == 0 {
+				event.set_save_flag(6, 1)
+				resume_step = 1
+				vm.wait(1)
+				event.load_event_script("s06/s06.stb", 503)
+			} else {
+				resume_step = 2
+				dungeon.run_defeat_sequence_with_message_silent(0)
+			}
+		} else {
+			resume_step = 3
+			dungeon.run_defeat_sequence_with_message_silent(0)
+		}
+		return
+	}, fn(received) {
+		if resume_step <= 3 {
+			if resume_step <= 1 {
+				dungeon.skip_defeat_dialogue_sequence_silent(0)
+			}
+			if resume_step <= 2 {
+				dungeon.skip_defeat_dialogue_sequence_silent(0)
+			}
+			return 0
+		}
+		return null
+	})
+}
+script[1200] = script.on_party_defeated
+
+return script

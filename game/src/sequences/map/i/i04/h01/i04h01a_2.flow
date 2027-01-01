@@ -1,0 +1,25 @@
+// map/i/i04/h01/i04h01a_2
+/// Girard house room script that handles the defeat message and villager recruitment dialogue.
+
+let message = import("@lib/event/message")
+let villager_recruitment = import("@lib/event/french/villager_recruitment")
+
+let script = {}
+
+/// Runs once when the script loads and needs no setup.
+fn script.setup() { }
+
+/// The event the engine runs on entering a town or interior, jumping to a map and leaving it, and the one an omitted event number means.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing so the map's default entry behavior is suppressed.
+fn script.default_event() { }
+
+/// Shows the defeat message.
+fn script.key_open() {
+	message.show_defeat_message(0)
+}
+
+/// Event 1000, which map data, a script or the engine runs by number.
+script[1000] = villager_recruitment.route_npc_talk
+
+return script

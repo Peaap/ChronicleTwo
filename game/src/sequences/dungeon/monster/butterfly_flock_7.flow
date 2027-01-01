@@ -1,0 +1,95 @@
+// dungeon/monster/butterfly_flock_7
+/// Controls a spare butterfly of the boss flock with the default behaviour.
+
+let vm = import("@lib/vm")
+let sense = import("@lib/monster/sense")
+let timer = import("@lib/monster/timer")
+
+let script = {}
+
+/// Does nothing at load time.
+fn script.setup() { }
+
+/// Sets the butterfly up with its default attributes and body.
+fn script.init() {
+	monster.call_command(161, 1, 0) // retail: the handler rejects 2 arguments
+	monster.call_command(152, 1, 0) // retail: the handler rejects 2 arguments
+	monster.call_command(152, 2, 0) // retail: the handler rejects 2 arguments
+	monster.call_command(151, 0) // retail: the handler rejects 1 arguments
+	monster.get_attack_power(999)
+	monster.set_life_int(0)
+	monster.get_circle_line_intersections(0, "bcol00")
+	monster.call_command(14, 0, 6.0) // retail: the handler rejects 2 arguments
+}
+
+/// Searches for the player forever.
+fn script.loop() {
+	while true {
+		sense.search_for_player()
+	}
+}
+
+/// Reacts to a hit that staggers it.
+// Defined empty, so the engine runs this instead of its default.
+/// Ignores staggering hits.
+fn script.on_damage() { }
+
+/// Reacts to a hit that knocks it over.
+// Defined empty, so the engine runs this instead of its default.
+/// Ignores knockdown hits.
+fn script.on_knockdown() { }
+
+/// Guards against a hit.
+// Defined empty, so the engine runs this instead of its default.
+/// Ignores guarding.
+fn script.on_guard() { }
+
+/// Dodges the target's first kind of attack.
+// Defined empty, so the engine runs this instead of its default.
+/// Ignores the first dodge.
+fn script.on_dodge_1() { }
+
+/// Dodges the target's second kind of attack.
+// Defined empty, so the engine runs this instead of its default.
+/// Ignores the second dodge.
+fn script.on_dodge_2() { }
+
+/// Advances the flock's defeat counter when the butterfly dies.
+fn script.on_death() {
+	let sound_value = 0
+	let slot_index = 0
+	let defeat_count = 0
+	sound_value = monster.play_monster_sound() || sound_value
+	slot_index = vm.i32(sound_value - 18)
+	monster.call_command(18, 8, defeat_count) // retail: command 18 is not registered
+	if defeat_count == slot_index {
+		monster.call_command(17, 8, vm.i32(defeat_count + 1)) // retail: command 17 is not registered
+	} else {
+		monster.call_command(17, 8, 0) // retail: command 17 is not registered
+	}
+}
+
+/// Holds the butterfly still while it is caught.
+fn script.on_caught() {
+	while true {
+		vm.wait(null, true)
+	}
+}
+
+/// Waits for the butterfly to touch the ground after a throw and then resets its movement.
+fn script.on_land() {
+	let height = 0
+	while true {
+		monster.set_positional_sound(height) // retail: argument 1 passes a reference where the handler reads a value, the low bits of the variable's address; the variable's value is passed
+		if height < vm.f32(0.1) {
+			timer.wait_frames(3)
+			monster.call_command(155) // retail: command 155 is not registered
+			monster.apply_reserved_image()
+			timer.wait_frames(30)
+			return 1
+		}
+		vm.wait(null, true)
+	}
+}
+
+return script

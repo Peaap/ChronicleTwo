@@ -1,0 +1,34 @@
+// map/s/s40/s40_4
+/// Veniccio demo with battleship scenes.
+
+let veniccio_demo = import("@lib/event/veniccio_demo")
+
+/// Does nothing.
+let fn initialize_map() { }
+
+let script = {}
+
+/// Does nothing at load time.
+fn script.setup() { }
+
+script.initialize_map = initialize_map
+script[99] = script.initialize_map
+
+/// The event the engine runs on entering a town or interior, jumping to a map and leaving it, and the one an omitted event number means.
+script.default_event = initialize_map
+
+/// Plays the battleship flyover and sighting scenes.
+fn script.key_open() {
+	veniccio_demo.play_noon_battleship_flyover()
+	veniccio_demo.play_night_battleship_sighting()
+}
+
+/// Plays the battleship arrival and jumps to g03.
+fn script.cutscene_battleship_arrival() {
+	veniccio_demo.play_battleship_arrival_scene()
+	event.skip_next_music_load()
+	event.jump_to_map_3(-1, "g03", 510)
+}
+script[500] = script.cutscene_battleship_arrival
+
+return script

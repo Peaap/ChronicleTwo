@@ -1,0 +1,474 @@
+// lib/monster/reaction
+/// Damage, stun and guard helpers for monster scripts.
+
+let vm = import("@lib/vm")
+let calc = vm.module("@lib/monster/calc")
+let motion = vm.module("@lib/monster/motion")
+let movement = vm.module("@lib/monster/movement")
+let sense = vm.module("@lib/monster/sense")
+let state = vm.module("@lib/monster/state")
+let timer = vm.module("@lib/monster/timer")
+
+let reaction = {}
+
+/// Sets the mask flags, resets the motion, stops turning, waits one frame, turns the flying attributes off and sets the action status to 1.
+fn reaction.begin_knockdown() {
+	monster.set_mask_flags(1, 1)
+	monster.set_mask_flags(2, 1)
+	monster.reset_motion()
+	movement.stop_turning()
+	timer.wait_one_frame()
+	state.set_flying_attributes(0)
+	monster.set_action_status(1)
+}
+
+/// Sets the mask flags, resets the motion, stops the monster, faces it toward the target, waits one frame with reaction checks and sets the action status to 1.
+fn reaction.begin_knockdown_facing_target() {
+	monster.set_mask_flags(1, 1)
+	monster.set_mask_flags(2, 1)
+	monster.reset_motion()
+	monster.stop_moving()
+	movement.stop_turning()
+	movement.face_target_instantly()
+	timer.wait_frame_with_reaction()
+	monster.set_action_status(1)
+}
+
+/// Sets the mask flags, resets the motion, stops turning, waits one frame with reaction checks, turns the flying attributes off and sets the action status to 1.
+fn reaction.begin_knockdown_with_reaction() {
+	monster.set_mask_flags(1, 1)
+	monster.set_mask_flags(2, 1)
+	monster.reset_motion()
+	movement.stop_turning()
+	reaction.update_and_wait_frame()
+	state.set_flying_attributes(0)
+	monster.set_action_status(1)
+}
+
+/// Clears attribute 32, sets the mask flags, turns the flying attributes off, stops the monster and resets its motion.
+fn reaction.begin_stun() {
+	monster.set_monster_attributes(32, 0)
+	monster.set_mask_flags(1, 1)
+	monster.set_mask_flags(2, 1)
+	state.set_flying_attributes(0)
+	monster.stop_moving()
+	movement.stop_turning()
+	monster.reset_motion()
+}
+
+/// Compares the monster's life with the value stored last time, stores the new life and returns 1 when dead, 2 when damaged and 0 otherwise.
+fn reaction.check_damage_taken() {
+	let life = 0
+	let previous_life = 0
+	previous_life = monster.get_secondary_variable(4) || previous_life
+	life = monster.get_monster_life(-1) || life
+	if life <= 0 {
+		monster.set_secondary_variable(4, life)
+		return 1
+	}
+	if vm.i32(life - previous_life) < 0 {
+		monster.set_secondary_variable(4, life)
+		reaction.record_last_hit(life, previous_life)
+		return 2
+	}
+	monster.set_secondary_variable(4, life)
+	return 0
+}
+
+/// Steps backward 100 units at speed 3.4 while the monster's attribute 32 is set.
+fn reaction.dodge_backward_fast() {
+	let x = 0
+	let y = 0
+	let z = 0
+	let yaw = 0
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		x = out1 || x
+		y = out2 || y
+		z = out3 || z
+	}
+	scope {
+		let _, out2, _ = monster.get_rotation()
+		yaw = out2 || yaw
+	}
+	yaw = vm.f32(yaw + vm.f32(3.1415927))
+	x = vm.f32(x + vm.f32(100.0 * vm.sin(yaw)))
+	z = vm.f32(z + vm.f32(100.0 * vm.cos(yaw)))
+	monster.set_monster_attributes(32, 1)
+	monster.set_motion("ステップ後", -1, 6)
+	timer.wait_frames_with_guard_update(calc.pass_through(6))
+	monster.move_toward_position(x, y, z, 3.4, 3.4)
+	timer.wait_frames_with_guard_update(calc.pass_through(5))
+	monster.stop_moving()
+	motion.wait_until_finished_guarded()
+	monster.set_monster_attributes(32, 0)
+	monster.set_motion("立ち", -1, 0)
+}
+
+/// Steps backward 100 units at speed 3.2 while the monster's attribute 32 is set.
+fn reaction.dodge_backward_slow() {
+	let x = 0
+	let y = 0
+	let z = 0
+	let yaw = 0
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		x = out1 || x
+		y = out2 || y
+		z = out3 || z
+	}
+	scope {
+		let _, out2, _ = monster.get_rotation()
+		yaw = out2 || yaw
+	}
+	yaw = vm.f32(yaw + vm.f32(3.1415927))
+	x = vm.f32(x + vm.f32(100.0 * vm.sin(yaw)))
+	z = vm.f32(z + vm.f32(100.0 * vm.cos(yaw)))
+	monster.set_monster_attributes(32, 1)
+	monster.set_motion("ステップ後", -1, 6)
+	timer.wait_frames_with_guard_update(calc.pass_through(6))
+	monster.move_toward_position(x, y, z, 3.2, 3.2)
+	timer.wait_frames_with_guard_update(calc.pass_through(5))
+	monster.stop_moving()
+	motion.wait_until_finished_guarded()
+	monster.set_monster_attributes(32, 0)
+	monster.set_motion("立ち", -1, 0)
+}
+
+/// Steps 100 units to a random side at speed 3.84 while the monster's attribute 32 is set.
+fn reaction.dodge_sideways() {
+	let x = 0
+	let y = 0
+	let z = 0
+	let yaw = 0
+	let target_x = 0
+	let target_y = 0
+	let target_z = 0
+	let step_length = 0
+	let roll = 0
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		x = out1 || x
+		y = out2 || y
+		z = out3 || z
+	}
+	scope {
+		let _, out2, _ = monster.get_rotation()
+		yaw = out2 || yaw
+	}
+	roll = monster.get_random(100) || roll
+	if roll < 50 {
+		monster.set_motion("ステップ左", -1, 6)
+		yaw = vm.f32(yaw + vm.f32(1.5707964))
+	} else {
+		monster.set_motion("ステップ右", -1, 6)
+		yaw = vm.f32(yaw - vm.f32(1.5707964))
+	}
+	step_length = 100.0
+	target_x = vm.f32(x + vm.f32(vm.sin(yaw) * step_length))
+	target_y = vm.f32(y - 20.0)
+	target_z = vm.f32(z + vm.f32(vm.cos(yaw) * step_length))
+	sense.wait_until_target_in_front(40.0, 45.0, calc.pass_through(6))
+	monster.set_monster_attributes(32, 1)
+	monster.move_toward_position(target_x, target_y, target_z, 3.8400002, 3.8400002)
+	sense.wait_until_target_in_front(40.0, 45.0, calc.pass_through(4))
+	monster.set_monster_attributes(32, 0)
+	monster.stop_moving()
+	motion.wait_until_finished_guarded()
+	monster.set_motion("立ち", -1, 0)
+}
+
+/// Turns the flying attributes on, lifts the monster above the ground, clears its mask flags and sets the action status to 0.
+fn reaction.end_knockdown() {
+	state.set_flying_attributes(1)
+	movement.lift_above_ground()
+	monster.set_mask_flags(1, 0)
+	monster.set_mask_flags(2, 0)
+	monster.set_action_status(0)
+}
+
+/// Clears attribute 32, stops the monster, ends the throw, waits 10 frames, turns the flying attributes on and resets the motion.
+fn reaction.end_throw_and_resume_flying() {
+	monster.set_monster_attributes(32, 0)
+	monster.stop_moving()
+	monster.end_throw()
+	timer.wait_frames_counted(10)
+	state.set_flying_attributes(1)
+	monster.reset_motion()
+}
+
+/// Clears attribute 32, stops the monster, ends the throw, waits 10 frames with reaction checks and resets the motion.
+fn reaction.end_throw_with_reaction() {
+	monster.set_monster_attributes(32, 0)
+	monster.stop_moving()
+	monster.end_throw()
+	timer.wait_frames_with_reaction(10)
+	monster.reset_motion()
+}
+
+/// Keeps the monster facing the target until the player's transformation ends.
+fn reaction.face_target_while_transformed(monster_kind) {
+	let transform_id = 0
+	monster.set_motion("立ち", -1, 4)
+	while true {
+		reaction.update_and_wait_frame(0)
+		transform_id = monster.get_player_transform_id() || transform_id
+		if transform_id == -1 {
+			break
+		} else {
+			if sense.is_facing_target_within_angle(60.0) == 0 {
+				monster.set_motion("歩き", 0.45, 0)
+				movement.turn_toward_target_and_wait_guarded(vm.f32(4.2))
+			}
+			monster.set_motion("立ち", -1, 0)
+		}
+	}
+}
+
+/// Moves the monster to a floating height, then keeps facing the target until the player's transformation ends.
+fn reaction.face_target_while_transformed_floating(monster_kind) {
+	let position_x = 0
+	let position_z = 0
+	let transform_id = 0
+	monster.set_motion("立ち", -1, 4)
+	scope {
+		let out1, _, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_z = out3 || position_z
+	}
+	movement.move_toward_position(position_x, 25.0, position_z, 0.875, 10.0, 5.0, 150)
+	while true {
+		timer.wait_frame(0)
+		transform_id = monster.get_player_transform_id() || transform_id
+		if transform_id == -1 {
+			break
+		} else {
+			if sense.is_facing_target_within_angle(90.0) == 0 {
+				monster.set_motion("歩き", -1, 0)
+				movement.turn_toward_target_until_facing_updating_lighting(vm.f32(4.8))
+			}
+			monster.set_motion("立ち", -1, 0)
+		}
+	}
+}
+
+/// Returns the damage amount above which the monster starts guarding.
+fn reaction.get_guard_damage_threshold(result) {
+	let threshold = 0
+	threshold = monster.get_secondary_variable(10) || threshold
+	result = threshold
+	return result
+}
+
+/// Returns how many frames the monster guards for.
+fn reaction.get_guard_duration(result) {
+	let duration = 0
+	duration = monster.get_secondary_variable(11) || duration
+	result = duration
+	return result
+}
+
+/// Returns the elapsed guard time in authored frame units.
+fn reaction.get_guard_elapsed(result) {
+	let elapsed = 0
+	elapsed = monster.get_secondary_variable_float(12) || elapsed
+	result = elapsed
+	return result
+}
+
+/// Returns the type and amount of the last hit taken.
+fn reaction.get_last_hit(attack_type, damage) {
+	let last_attack_type = 0
+	let last_damage = 0
+	last_attack_type = monster.get_secondary_variable(6) || last_attack_type
+	last_damage = monster.get_secondary_variable(7) || last_damage
+	attack_type = last_attack_type
+	damage = last_damage
+	return attack_type, damage
+}
+
+/// Returns whether the monster is currently guarding.
+fn reaction.is_guard_active() {
+	let active = 0
+	active = monster.get_secondary_variable(5) || active
+	return active
+}
+
+/// Stores the type and amount of the last hit taken.
+fn reaction.record_last_hit(current_life, previous_life) {
+	let attack_type = 0
+	attack_type = monster.get_last_attack_type() || attack_type
+	monster.set_secondary_variable(6, attack_type)
+	monster.set_secondary_variable(7, vm.i32(previous_life - current_life))
+}
+
+/// Stops movement, ends the throw state and restores normal attributes and motion.
+fn reaction.recover_after_throw() {
+	monster.set_monster_attributes(32, 0)
+	monster.stop_moving()
+	monster.end_throw()
+	timer.wait_frames_updating_lighting(10)
+	state.set_flying_attributes(1)
+	monster.reset_motion()
+}
+
+/// Clears attribute bit 32, stops moving, ends the throw, waits ten frames and resets the motion.
+fn reaction.recover_from_throw() {
+	monster.set_monster_attributes(32, 0)
+	monster.stop_moving()
+	monster.end_throw()
+	timer.wait_frames_with_guard_update(10)
+	monster.reset_motion()
+}
+
+/// Sets whether the monster is guarding and restores normal escape and guard rates when it stops.
+fn reaction.set_guard_active(active) {
+	monster.set_secondary_variable(5, active)
+	if active == 0 {
+		monster.set_monster_escape_rate(-1, 1.0)
+		monster.set_monster_guard_rate(-1, 1.0)
+	}
+}
+
+/// Stores the damage amount above which the monster starts guarding.
+fn reaction.set_guard_damage_threshold(threshold) {
+	monster.set_secondary_variable(10, threshold)
+}
+
+/// Stores the elapsed guard time in authored frame units.
+fn reaction.set_guard_elapsed(elapsed) {
+	monster.set_secondary_variable_float(12, elapsed)
+}
+
+/// Plays the stun motion, waits for the stun to end and unlocks the monster's masks.
+fn reaction.stun_until_recovered() {
+	monster.set_motion("気絶", -1)
+	reaction.wait_for_stun_end()
+	monster.set_mask_flags(1, 0)
+	monster.set_mask_flags(2, 0)
+}
+
+/// Plays the stun, waits for it to end and unlocks the masks for monsters using the alternative command set.
+fn reaction.stun_until_recovered_variant() {
+	monster.set_life("気絶", -1)
+	reaction.wait_for_stun_end_variant()
+	monster.call_command(119, 1, 0) // retail: the handler rejects 2 arguments
+	monster.call_command(119, 2, 0) // retail: the handler rejects 2 arguments
+}
+
+/// Plays the stun motion until the stun stars vanish, then turns the flying attributes on, lifts the monster above the ground and clears its mask flags.
+fn reaction.stun_until_stars_fade() {
+	monster.set_motion("気絶", -1)
+	reaction.wait_for_stun_end()
+	state.set_flying_attributes(1)
+	movement.lift_above_ground()
+	monster.set_mask_flags(1, 0)
+	monster.set_mask_flags(2, 0)
+}
+
+/// Advances the guard timer and returns 1 when it has run out.
+fn reaction.tick_guard_timer(step) {
+	let duration = 0
+	let elapsed = 0
+	duration = reaction.get_guard_duration(duration)
+	if duration <= 0 {
+		return 0
+	}
+	elapsed = reaction.get_guard_elapsed(elapsed)
+	if elapsed < duration {
+		reaction.set_guard_elapsed(elapsed + (step || 1))
+		return 0
+	}
+	reaction.set_guard_elapsed(0)
+	return 1
+}
+
+/// Detects damage and advances the guard timer by the duration of the wait.
+fn reaction.update_for_step() {
+	reaction.update_guard_state()
+	if reaction.is_guard_active() != 0 && reaction.tick_guard_timer(vm.step_fraction()) != 0 {
+		reaction.set_guard_active(0)
+	}
+}
+
+/// Updates guard state on every field. Without an elapsed argument the next scripted action starts at a shared cue tick.
+fn reaction.update_and_wait_frame(elapsed) {
+	repeat {
+		reaction.update_for_step()
+		vm.wait(null, true)
+	} until elapsed != null || vm.authored_tick_due()
+}
+
+/// Starts guarding when the monster takes a hit larger than its guard damage threshold.
+fn reaction.update_guard_state() {
+	let damage_result = 0
+	let attack_type = 0
+	let damage = 0
+	let threshold = 0
+	damage_result = reaction.check_damage_taken()
+	if damage_result == 2 {
+		attack_type, damage = reaction.get_last_hit(attack_type, damage)
+		threshold = reaction.get_guard_damage_threshold(threshold)
+		if reaction.is_guard_active() == 0 && damage > threshold {
+			print("dmg=", damage, "------------------\n")
+			monster.set_secondary_variable(5, 1)
+		}
+	}
+}
+
+/// Shows the stun stars and waits until their timer runs out.
+fn reaction.wait_for_stun_end() {
+	let stun_time = 0
+	monster.show_stun_stars()
+	stun_time = monster.get_stun_stars_time() || stun_time
+	while stun_time > 0 {
+		stun_time = monster.get_stun_stars_time() || stun_time
+		vm.wait(null, true)
+	}
+}
+
+/// Shows the stun stars and waits until their timer runs out for monsters using the alternative command set.
+fn reaction.wait_for_stun_end_variant() {
+	let stun_time = 0
+	monster.call_command(127) // retail: the handler rejects 0 arguments
+	monster.set_scene_character_status(stun_time) // retail: argument 1 passes a reference where the handler reads a value, the low bits of the variable's address; the variable's value is passed
+	while stun_time > 0 {
+		monster.set_scene_character_status(stun_time) // retail: argument 1 passes a reference where the handler reads a value, the low bits of the variable's address; the variable's value is passed
+		vm.wait_authored_tick()
+	}
+}
+
+/// When the player is transformed, keeps the monster facing the target until the transformation ends.
+fn reaction.watch_transformation() {
+	let transform_id = 0
+	let monster_kind = 0
+	monster_kind = monster.get_monster_kind() || monster_kind
+	transform_id = monster.get_player_transform_id() || transform_id
+	if transform_id > -1 {
+		reaction.face_target_while_transformed(monster_kind)
+	}
+}
+
+/// When the player is transformed, floats the monster and keeps it facing the target until the transformation ends.
+fn reaction.watch_transformation_floating() {
+	let transform_id = 0
+	let monster_kind = 0
+	monster_kind = monster.get_monster_kind() || monster_kind
+	transform_id = monster.get_player_transform_id() || transform_id
+	if transform_id > -1 {
+		reaction.face_target_while_transformed_floating(monster_kind)
+	}
+}
+
+/// When the player is transformed, walks to keep the monster facing the target until the transformation ends.
+fn reaction.watch_transformation_walking() {
+	let transform_id = 0
+	let monster_kind = 0
+	monster_kind = monster.get_monster_kind() || monster_kind
+	transform_id = monster.get_player_transform_id() || transform_id
+	if transform_id > -1 {
+		movement.wander_while_player_transformed(monster_kind)
+	}
+}
+
+return reaction

@@ -1,0 +1,20 @@
+let vm = import("@lib/vm")
+
+let counter = 0
+
+return {
+    setup = fn() {
+        return 7
+    },
+    [100] = fn() {
+        counter += 1
+        action.set_program_value(counter)
+    },
+    [200] = fn() {
+        action.set_program_value(1)
+        vm.wait()
+        action.set_program_value(2)
+        vm.wait()
+        action.set_program_value(3)
+    },
+}

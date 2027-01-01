@@ -1,0 +1,109 @@
+// dungeon/eff_script/barrel_shell_test
+/// A test puff of smoke from a barrel shell.
+
+let vm = import("@lib/vm")
+
+/// Launches a smoke puff sprite from a random point around a position.
+let fn spawn_smoke_puff(sprite_index, origin_x, origin_y, origin_z, heading_angle, range) {
+	let puff_x = 0
+	let puff_y = 0
+	let puff_z = 0
+	let velocity_x = 0
+	let velocity_z = 0
+	let value = 0
+	let value_2 = 0
+	let value_3 = 0
+	let value_4 = 0
+	let value_5 = 0
+	value_2 = effect.get_random_number(range) || value_2
+	value_3 = effect.get_random_number(360.0) || value_3
+	value_4 = effect.get_random_number(0.02) || value_4
+	value_5 = effect.get_random_number(0.3) || value_5
+	value = effect.get_random_number(0.3) || value
+	value_4 = vm.f32(value_4 + vm.f32(0.01))
+	value_5 = vm.f32(value_5 + vm.f32(0.3))
+	value = vm.f32(value + vm.f32(0.8))
+	value_3 = vm.f32(vm.f32(value_3 / 180.0) * vm.f32(3.1415927))
+	puff_x = vm.f32(origin_x + vm.f32(vm.sin(value_3) * value_2))
+	puff_y = origin_y
+	puff_z = vm.f32(origin_z + vm.f32(vm.cos(value_3) * value_2))
+	velocity_x = vm.f32(vm.f32(0.02) * vm.sin(heading_angle))
+	velocity_z = vm.f32(vm.f32(0.02) * vm.cos(heading_angle))
+	effect.set_sprite_visible(sprite_index, 1)
+	effect.set_sprite_position(sprite_index, puff_x, puff_y, puff_z)
+	effect.set_sprite_color(sprite_index, 128.0, 128.0, 128.0, 0.0)
+	effect.set_sprite_velocity(sprite_index, velocity_x, value_5, velocity_z)
+	effect.set_sprite_color_velocity(sprite_index, 0.0, 0.0, 0.0, 2.0)
+	effect.set_sprite_angular_velocity(sprite_index, value_4)
+	effect.set_sprite_scale(sprite_index, value, value, value)
+}
+
+let script = {}
+
+/// Runs when the script is loaded and has nothing to set up.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Initialisation program that the engine never runs for this effect.
+fn script.init() { }
+
+/// Launches a single smoke sprite at the position and fades it out.
+fn script.on_start() {
+	let work_vect1_x = 0
+	let work_vect1_y = 0
+	let work_vect1_z = 0
+	let color_w = 0
+	let spawn_range = 0
+	let heading_angle = 0
+	let step = vm.step_fraction()
+	let frame = 0
+	let allocation_result = 0
+	let value = 0
+	effect.get_owner_character()
+	allocation_result = effect.allocate_sprites_2(1) || allocation_result
+	if allocation_result == 0 {
+		return
+	}
+	effect.set_sprite_texture("effect00")
+	effect.reset_sprites(0, 1)
+	effect.set_sprite_blend_mode(0, 2, 1)
+	effect.set_sprite_texture_rect(0, 0.1, 161.0, 95.0, 95.0, 1)
+	effect.set_sprite_size(0, 24.0, 48.0, 1)
+	effect.set_sprite_visible(0, 0, 1)
+	effect.set_sprite_position(0, 0.0, 0.0, 0.0, 1)
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		work_vect1_x = out1 || work_vect1_x
+		work_vect1_y = out2 || work_vect1_y
+		work_vect1_z = out3 || work_vect1_z
+	}
+	spawn_range = 15.0
+	heading_angle = 0.0
+	spawn_smoke_puff(0, work_vect1_x, work_vect1_y, work_vect1_z, spawn_range, heading_angle)
+	frame = 1
+	while frame < 150 {
+		for sprite_index = 0, 0 {
+			scope {
+				let _, _, _, out4 = effect.get_sprite_color(sprite_index)
+				color_w = out4 || color_w
+			}
+			if color_w > 64.0 {
+				effect.set_sprite_color(sprite_index, 128.0, 128.0, 128.0, 63.0)
+				value = effect.get_random_number(0.6) || value
+				value = vm.f32(value + vm.f32(0.4))
+				effect.set_sprite_color_velocity(sprite_index, 0.0, 0.0, 0.0, -value)
+			}
+		}
+		vm.wait(null, true)
+		frame += step
+	}
+	effect.set_sprite_visible(0, 0, 1)
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Runs when the effect ends; the effect has nothing to clean up.
+fn script.on_finish() { }
+
+return script

@@ -1,0 +1,1327 @@
+// dungeon/monster/monster_gaspard
+/// Controls the Monster Gaspard boss, which alternates fireball attacks on the ground with resting and magma phases.
+
+let vm = import("@lib/vm")
+let calc = import("@lib/monster/calc")
+let motion = import("@lib/monster/motion")
+let movement = import("@lib/monster/movement")
+let sense = import("@lib/monster/sense")
+let state = import("@lib/monster/state")
+let timer = import("@lib/monster/timer")
+
+let ground_phase_step = 0
+let magma_phase_step = 0
+let drip_effect = 0
+let smoke_effect = 0
+
+/// Uses a short clip distance for a normal monster and an unlimited one for a boss.
+let fn configure_clip_distance() {
+	let boss = 0
+	boss = monster.is_boss() || boss
+	if boss == 0 {
+		monster.get_position_3()
+		monster.set_clip_distance(35.0)
+	} else {
+		monster.set_clip_distance(999999.0)
+	}
+}
+
+/// Starts the dripping magma effect and attaches it to the monster's character.
+let fn start_drip_effect() {
+	let character_number = 0
+	character_number = monster.get_character_number() || character_number
+	drip_effect = monster.create_effect_2("Ｍギルぽたぽた") || drip_effect
+	monster.set_effect_owner(drip_effect, character_number)
+	monster.set_effect_value(drip_effect, 2, 0)
+	timer.wait_frames(1)
+}
+
+/// Converts a number to an integer by truncation.
+let fn truncate_to_integer(value) {
+	return vm.ftoi(value)
+}
+
+/// Slams the ground with the first slam motion and releases a shockwave at the hand.
+let fn perform_slam_attack_3() {
+	let pos_x = 0
+	let pos_z = 0
+	let attack = 0
+	print("Attack3------------------------\n")
+	monster.reset_motion()
+	monster.set_motion("攻撃３", -1, 6)
+	timer.wait_frames(truncate_to_integer(14))
+	attack = monster.get_attack_power_1() || attack
+	scope {
+		let out1, _, out3 = monster.get_frame_position("dcol00")
+		pos_x = out1 || pos_x
+		pos_z = out3 || pos_z
+	}
+	monster.create_effect_1("ヴァンガード衝撃波")
+	monster.set_effect_first_vector(-1, pos_x, 0.0, pos_z)
+	monster.set_effect_value(-1, 0, attack)
+	monster.shake_camera(2.0, 30)
+	motion.wait_until_finished()
+}
+
+/// Slams the ground with the second slam motion and releases a shockwave at the hand.
+let fn perform_slam_attack_4() {
+	let pos_x = 0
+	let pos_z = 0
+	let attack = 0
+	print("Attack3------------------------\n")
+	monster.reset_motion()
+	monster.set_motion("攻撃４", -1, 6)
+	timer.wait_frames(truncate_to_integer(14))
+	attack = monster.get_attack_power_1() || attack
+	scope {
+		let out1, _, out3 = monster.get_frame_position("dcol01")
+		pos_x = out1 || pos_x
+		pos_z = out3 || pos_z
+	}
+	monster.create_effect_1("ヴァンガード衝撃波")
+	monster.set_effect_first_vector(-1, pos_x, 0.0, pos_z)
+	monster.set_effect_value(-1, 0, attack)
+	monster.shake_camera(2.0, 30)
+	motion.wait_until_finished()
+}
+
+/// Walks toward a position for up to a number of frames, slamming when the target gets close.
+let fn walk_to_position(target_x, target_y, target_z, speed, max_frames) {
+	let arrived = 0
+	let roll = 0
+	let target_distance = 0
+	let motion_progress = 0
+	let target_angle = 0
+	let walk_angle = 0
+	let elapsed = 0
+	let next_attack_check = 0
+	while elapsed < max_frames {
+		arrived = monster.is_move_finished() || arrived
+		target_distance = monster.get_target_distance() || target_distance
+		motion_progress = 1.0
+		motion_progress = monster.get_motion_progress() || motion_progress
+		if elapsed >= next_attack_check {
+			next_attack_check += 1
+			if target_distance < 75.0 {
+				roll = monster.get_random(200) || roll
+			}
+			if target_distance < 75.0 && roll < 10 {
+				monster.stop_moving()
+				target_angle = monster.get_target_angle() || target_angle
+				if target_angle > vm.f32(3.1415927) {
+					target_angle = vm.f32(target_angle - vm.f32(6.2831855))
+				}
+				if target_angle <= vm.f32(-3.1415927) {
+					target_angle = vm.f32(target_angle + vm.f32(6.2831855))
+				}
+				movement.turn_toward_target_and_wait(5.0)
+				if target_angle < 0.0 {
+					perform_slam_attack_3()
+				} else {
+					perform_slam_attack_4()
+				}
+				monster.set_motion("立ち", -1, 0)
+				timer.wait_frames(15)
+				monster.set_motion("歩き", -1, 0)
+				scope {
+					let _, out2, _ = monster.get_rotation_toward_6(target_x, target_y, target_z)
+					walk_angle = out2 || walk_angle
+				}
+				movement.turn_to_angle(calc.radians_to_degrees(walk_angle), 5.0)
+				monster.set_motion("歩き", -1, 0)
+				monster.move_toward_position(target_x, target_y, target_z, speed, speed)
+			}
+		}
+		if motion_progress >= vm.f32(0.524998) && motion_progress <= vm.f32(0.539998) {
+			monster.shake_camera(1.8, 12)
+		}
+		if motion_progress >= vm.f32(0.97) {
+			monster.shake_camera(1.8, 9)
+		}
+		if arrived != 0 {
+			monster.stop_moving()
+			return
+		}
+		elapsed += vm.step_fraction()
+		vm.wait(null, true)
+	}
+}
+
+/// Lifts the monster by a height over a number of frames while it keeps facing the target.
+let fn rise_facing_target(x, y, z, rise_height, frame_count) {
+	let step_height = 0
+	let elapsed = 0
+	let target_angle = 0
+	step_height = vm.f32(vm.fdiv(rise_height, frame_count))
+	while elapsed < frame_count {
+		target_angle = monster.get_target_angle() || target_angle
+		monster.set_position(x, y + vm.f32(step_height * elapsed), z)
+		monster.set_rotation(0.0, target_angle, 0.0)
+		elapsed += vm.step_fraction()
+		vm.wait(null, true)
+	}
+	monster.set_position(x, y + rise_height, z)
+}
+
+/// Tracks the target during the fireball windup using the engine's turn rate.
+let fn track_target(turn_rate, duration) {
+	let elapsed = 0
+	let target_angle = 0
+	while elapsed < duration {
+		target_angle = monster.get_target_angle() || target_angle
+		monster.turn_toward_angle(target_angle, turn_rate)
+		elapsed += vm.step_fraction()
+		vm.wait(null, true)
+	}
+	movement.stop_turning()
+}
+
+/// Rises, fires four fireballs in a ring, then sinks back to the ground.
+let fn fireball_ring_attack() {
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	let start_x = 0
+	let start_y = 0
+	let start_z = 0
+	let fireball_speed = 0
+	let value = 0
+	let target_id = 0
+	let attack = 0
+	let rise_height = 0
+	let rise_frames = 0
+	let character_number = 0
+	monster.set_mask_flags(1, 1)
+	monster.set_mask_flags(2, 1)
+	monster.set_monster_attributes(32, 1)
+	print("Attack1-------------------------\n")
+	rise_height = 50.0
+	monster.reset_motion()
+	monster.set_motion("攻撃１入り", -1, 6)
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		start_x = out1 || start_x
+		start_y = out2 || start_y
+		start_z = out3 || start_z
+	}
+	monster.copy_vector(start_x, start_y, start_z)
+	track_target(10.0, 11)
+	monster.set_monster_attributes(32, 0)
+	monster.set_invulnerable_time(truncate_to_integer(124))
+	rise_frames = truncate_to_integer(29)
+	rise_facing_target(start_x, start_y, start_z, rise_height, rise_frames)
+	motion.wait_until_finished()
+	monster.set_motion("攻撃１", -1, 6)
+	track_target(5.0, 28)
+	timer.wait_frames(28)
+	value = monster.get_variable(4) || value
+	if value == 0 {
+		target_id = 0
+	} else {
+		target_id = 1
+	}
+	attack = monster.get_attack_power_1() || attack
+	attack = vm.ftoi(vm.f32(attack * vm.f32(1.3)))
+	scope {
+		let out1, out2, out3 = monster.get_frame_position("dcol02")
+		pos_x = out1 || pos_x
+		pos_y = out2 || pos_y
+		pos_z = out3 || pos_z
+	}
+	character_number = monster.get_character_number() || character_number
+	target_id = 0
+	fireball_speed = 16.0
+	monster.play_monster_sound(character_number, 5)
+	monster.create_effect_1("Ｍギル火炎弾２")
+	monster.set_effect_target(-1, target_id)
+	monster.set_effect_first_vector(-1, pos_x, pos_y, pos_z)
+	monster.set_effect_second_vector(-1, fireball_speed, 0.2, -90.0)
+	monster.set_effect_value(-1, 0, attack)
+	monster.set_effect_value(-1, 1, character_number)
+	monster.play_monster_sound(character_number, 5)
+	timer.wait_frames(truncate_to_integer(10))
+	monster.create_effect_1("Ｍギル火炎弾２")
+	monster.set_effect_target(-1, target_id)
+	monster.set_effect_first_vector(-1, pos_x, pos_y, pos_z)
+	monster.set_effect_second_vector(-1, fireball_speed, 0.2, -0.0)
+	monster.set_effect_value(-1, 0, attack)
+	monster.set_effect_value(-1, 1, character_number)
+	monster.play_monster_sound(character_number, 5)
+	timer.wait_frames(truncate_to_integer(10))
+	monster.create_effect_1("Ｍギル火炎弾２")
+	monster.set_effect_target(-1, target_id)
+	monster.set_effect_first_vector(-1, pos_x, pos_y, pos_z)
+	monster.set_effect_second_vector(-1, fireball_speed, 0.2, -180.0)
+	monster.set_effect_value(-1, 0, attack)
+	monster.set_effect_value(-1, 1, character_number)
+	monster.play_monster_sound(character_number, 5)
+	timer.wait_frames(truncate_to_integer(10))
+	monster.create_effect_1("Ｍギル火炎弾２")
+	monster.set_effect_target(-1, target_id)
+	monster.set_effect_first_vector(-1, pos_x, pos_y, pos_z)
+	monster.set_effect_second_vector(-1, fireball_speed, 0.2, 90.0)
+	monster.set_effect_value(-1, 0, attack)
+	monster.set_effect_value(-1, 1, character_number)
+	monster.play_monster_sound(character_number, 5)
+	timer.wait_frames(truncate_to_integer(10))
+	monster.set_motion("攻撃１終わり", -1, 6)
+	start_y = vm.f32(start_y + rise_height)
+	rise_frames = truncate_to_integer(32)
+	rise_facing_target(start_x, start_y, start_z, -rise_height, rise_frames)
+	monster.stop_moving()
+	monster.shake_camera(2.0, truncate_to_integer(15))
+	motion.wait_until_finished()
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		start_x = out1 || start_x
+		start_y = out2 || start_y
+		start_z = out3 || start_z
+	}
+	monster.set_position(start_x, 0.0, start_z)
+	monster.set_mask_flags(1, 1)
+	monster.set_mask_flags(2, 0)
+	monster.set_monster_attributes(32, 0)
+}
+
+/// Walks to a random point on a circle around the arena centre, then turns and uses the fireball ring attack.
+let fn walk_to_random_point_and_attack() {
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	let angle = 0
+	let distance = 0
+	let frame_count = 0
+	monster.set_motion("歩き", -1, 0)
+	angle = monster.get_random_whole_number(6.2831855) || angle
+	print("random angle=", vm.float(angle), "-----------------\n")
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		pos_x = out1 || pos_x
+		pos_y = out2 || pos_y
+		pos_z = out3 || pos_z
+	}
+	pos_x = 0.0
+	pos_z = 0.0
+	pos_x = vm.f32(pos_x + vm.f32(vm.sin(angle) * 250.0))
+	pos_z = vm.f32(pos_z + vm.f32(vm.cos(angle) * 250.0))
+	angle = monster.get_angle_to_position(pos_x, pos_y, pos_z) || angle
+	movement.turn_to_angle(calc.radians_to_degrees(angle), 5.0)
+	movement.stop_turning()
+	monster.move_toward_position(pos_x, pos_y, pos_z, 3.0, 3.0)
+	distance = monster.get_distance_to_position(pos_x, pos_y, pos_z) || distance
+	frame_count = vm.ftoi(vm.f32(distance / 3.0))
+	print("frame=", frame_count, "--------------------\n")
+	walk_to_position(pos_x, pos_y, pos_z, 3.0, frame_count)
+	monster.stop_moving()
+	movement.turn_toward_target_and_wait(5.0)
+	fireball_ring_attack()
+	monster.set_motion("立ち", -1, 0)
+	timer.wait_frames(15)
+}
+
+/// Checks whether to interrupt a chase with a slam.
+let fn check_chase_attack(target, target_2, target_3, speed) {
+	let roll = 0
+	let target_distance = 0
+	let motion_progress = 0
+	let target_angle = 0
+	let walk_angle = 0
+	target_distance = monster.get_target_distance() || target_distance
+	motion_progress = 1.0
+	motion_progress = monster.get_motion_progress() || motion_progress
+	if target_distance < 75.0 {
+		roll = monster.get_random(200) || roll
+		if roll < 10 {
+			monster.stop_moving()
+			target_angle = monster.get_target_angle() || target_angle
+			if target_angle > vm.f32(3.1415927) {
+				target_angle = vm.f32(target_angle - vm.f32(6.2831855))
+			}
+			if target_angle <= vm.f32(-3.1415927) {
+				target_angle = vm.f32(target_angle + vm.f32(6.2831855))
+			}
+			movement.turn_toward_target_and_wait(5.0)
+			if target_angle < 0.0 {
+				perform_slam_attack_3()
+			} else {
+				perform_slam_attack_4()
+			}
+			monster.set_motion("立ち", -1, 0)
+			timer.wait_frames(15)
+			monster.set_motion("歩き", -1, 0)
+			monster.call_command(101, target, target_2, target_3, walk_angle) // retail: the handler rejects 4 arguments
+			movement.turn_to_angle(calc.radians_to_degrees(walk_angle), 5.0)
+			monster.set_motion("歩き", -1, 0)
+			monster.move_toward_position(target, target_2, target_3, speed, speed)
+		}
+	}
+	if motion_progress >= vm.f32(0.524998) && motion_progress <= vm.f32(0.539998) {
+		monster.shake_camera(1.8, 12)
+	}
+	if motion_progress >= vm.f32(0.97) {
+		monster.shake_camera(1.8, 9)
+	}
+}
+
+/// Chases the target while preserving the attack roll rate of the original two-step cycle.
+let fn chase_target(speed, max_frames) {
+	let target_x = 0
+	let target_y = 0
+	let target_z = 0
+	let target_angle = 0
+	let elapsed = 0
+	let next_attack_check = 0
+	while elapsed < max_frames * 2 {
+		scope {
+			let out1, out2, out3 = monster.get_target_position()
+			target_x = out1 || target_x
+			target_y = out2 || target_y
+			target_z = out3 || target_z
+		}
+		let arrived = (monster.is_move_finished() || 0) != 0
+		if elapsed >= next_attack_check {
+			next_attack_check += 2
+			check_chase_attack(target_x, target_y, target_z, speed)
+		}
+		if arrived {
+			break
+		}
+		if elapsed >= 1 {
+			target_angle = monster.get_target_angle() || target_angle
+			monster.move_toward_position(target_x, target_y, target_z, speed, speed)
+			monster.set_rotation(0.0, target_angle, 0.0)
+		}
+		elapsed += vm.step_fraction()
+		vm.wait(null, true)
+	}
+	monster.stop_moving()
+}
+
+/// Roars and, in the enraged form, spits four fireballs around itself.
+let fn roar_and_spray_fireballs(is_enraged) {
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	let character_number = 0
+	let character_value = 0
+	let effect_float_1 = 0
+	let effect_float_2 = 0
+	let attack = 0
+	monster.set_motion("立ち", -1, 0)
+	timer.wait_frames(1)
+	monster.set_motion("吠える", -1, 6)
+	timer.wait_frames(truncate_to_integer(58))
+	monster.shake_camera(3.0, 90)
+	character_number = monster.get_character_number() || character_number
+	character_value = character_number
+	scope {
+		let out1, out2, out3 = monster.get_frame_position("dcol02")
+		pos_x = out1 || pos_x
+		pos_y = out2 || pos_y
+		pos_z = out3 || pos_z
+	}
+	if is_enraged == 1 {
+		effect_float_2 = 10.0
+		effect_float_1 = 1.5
+		attack = monster.get_attack_power_1() || attack
+		monster.create_effect_1("Ｍギル火炎弾３")
+		monster.set_effect_target(-1, character_number)
+		monster.set_effect_first_vector(-1, pos_x, pos_y, pos_z)
+		monster.set_effect_second_vector(-1, 50.0, 0.0, 30.0)
+		monster.set_effect_value(-1, 0, attack)
+		monster.set_effect_value_float(-1, 1, effect_float_1)
+		monster.set_effect_value_float(-1, 2, effect_float_2)
+		monster.set_effect_value(-1, 3, character_value)
+		timer.wait_frames(truncate_to_integer(10))
+		monster.create_effect_1("Ｍギル火炎弾３")
+		monster.set_effect_target(-1, character_number)
+		monster.set_effect_first_vector(-1, pos_x, pos_y, pos_z)
+		monster.set_effect_second_vector(-1, 50.0, 120.0, 40.0)
+		monster.set_effect_value(-1, 0, attack)
+		monster.set_effect_value_float(-1, 1, effect_float_1)
+		monster.set_effect_value_float(-1, 2, effect_float_2)
+		monster.set_effect_value(-1, 3, character_value)
+		timer.wait_frames(truncate_to_integer(10))
+		monster.create_effect_1("Ｍギル火炎弾３")
+		monster.set_effect_target(-1, character_number)
+		monster.set_effect_first_vector(-1, pos_x, pos_y, pos_z)
+		monster.set_effect_second_vector(-1, 50.0, 240.0, 30.0)
+		monster.set_effect_value(-1, 0, attack)
+		monster.set_effect_value_float(-1, 1, effect_float_1)
+		monster.set_effect_value_float(-1, 2, effect_float_2)
+		monster.set_effect_value(-1, 3, character_value)
+		timer.wait_frames(truncate_to_integer(10))
+		monster.create_effect_1("Ｍギル火炎弾３")
+		monster.set_effect_target(-1, character_number)
+		monster.set_effect_first_vector(-1, pos_x, pos_y, pos_z)
+		monster.set_effect_second_vector(-1, 50.0, 0.0, 40.0)
+		monster.set_effect_value(-1, 0, attack)
+		monster.set_effect_value_float(-1, 1, effect_float_1)
+		monster.set_effect_value_float(-1, 2, effect_float_2)
+		monster.set_effect_value(-1, 3, character_value)
+	}
+	motion.wait_until_finished()
+}
+
+/// Chases the target and then roars, using the enraged form when the life is low.
+let fn chase_then_roar() {
+	let enraged_stage = 0
+	enraged_stage = monster.get_variable(4) || enraged_stage
+	monster.set_motion("歩き", -1, 0)
+	chase_target(3.0, 60)
+	if enraged_stage == 0 {
+		roar_and_spray_fireballs(0)
+	} else {
+		roar_and_spray_fireballs(1)
+	}
+}
+
+/// Swaps the dripping magma effect and the smoke effect depending on whether the body is heated.
+let fn switch_heat_effects(is_heated) {
+	if is_heated != 0 {
+		drip_effect = monster.create_effect_2("Ｍギルぽたぽた") || drip_effect
+		monster.set_effect_value(drip_effect, 2, 0)
+		monster.set_effect_value(smoke_effect, 2, 1)
+		monster.finish_effect(smoke_effect)
+	} else {
+		smoke_effect = monster.create_effect_2("Ｍギル煙") || smoke_effect
+		monster.set_effect_value(drip_effect, 2, 1)
+		monster.set_effect_value(smoke_effect, 2, 0)
+		monster.finish_effect(drip_effect)
+	}
+}
+
+let heat_materials = { "skin", "skin5", "skin6", "skin7", "kao", "ha1", "ha2", "ha3", "ha4", "ha5", "ha6", "skin8" }
+
+let fn set_heat_brightness(brightness) {
+	for _, material in heat_materials {
+		monster.set_model_color(brightness, brightness, brightness, 128, material)
+	}
+}
+
+/// Flickers the body colour and then sets the colour and defence for the heated or cooled state.
+let fn flash_into_heat_state(is_heated) {
+	let final_brightness = pick_if is_heated != 0 ? 128 : 32
+	let flash_levels = { 128, 112, 80 }
+	let elapsed = 0
+	while elapsed < 30 {
+		let phase = elapsed % 3
+		let index = math.floor(phase) + 1
+		let brightness = flash_levels[index]
+		let next_level = pick_if elapsed >= 29 ? final_brightness : flash_levels[index % 3 + 1]
+		set_heat_brightness(vm.ftoi(brightness + (next_level - brightness) * (phase % 1)))
+		elapsed += vm.step_fraction()
+		vm.wait(null, true)
+	}
+	monster.set_defense_rate(pick_if is_heated != 0 ? 1.0 : 0.5)
+	set_heat_brightness(final_brightness)
+}
+
+/// Repeats the walking attacks and the roar and then cools the body down to begin the magma phase.
+let fn run_ground_phase() {
+	while true {
+		ground_phase_step = monster.get_variable(11) || ground_phase_step
+		if ground_phase_step <= 1 {
+			walk_to_random_point_and_attack()
+		}
+		if ground_phase_step <= 2 && ground_phase_step > 1 {
+			chase_then_roar()
+		}
+		if ground_phase_step <= 3 && ground_phase_step > 2 {
+			walk_to_random_point_and_attack()
+		}
+		if ground_phase_step > 3 {
+			switch_heat_effects(0)
+			flash_into_heat_state(0)
+			ground_phase_step = 0
+			monster.set_variable(9, 1)
+			monster.set_variable(11, ground_phase_step)
+			break
+		} else {
+			ground_phase_step = ground_phase_step + 1
+			monster.set_variable(11, ground_phase_step)
+		}
+	}
+}
+
+/// Waits up to a number of frames for the current move to finish while shaking the camera on footsteps.
+let fn walk_until_arrived(max_frames) {
+	let arrived = 0
+	let motion_progress = 0
+	let elapsed = 0
+	while elapsed < max_frames {
+		arrived = monster.is_move_finished() || arrived
+		monster.get_target_distance()
+		motion_progress = 1.0
+		motion_progress = monster.get_motion_progress() || motion_progress
+		if motion_progress >= vm.f32(0.524998) && motion_progress <= vm.f32(0.539998) {
+			monster.shake_camera(1.8, 12)
+		}
+		if motion_progress >= vm.f32(0.97) {
+			monster.shake_camera(1.8, 9)
+		}
+		if arrived != 0 {
+			monster.stop_moving()
+			return
+		}
+		elapsed += vm.step_fraction()
+		vm.wait(null, true)
+	}
+}
+
+/// Waits until the monster faces an angle within a tolerance or the frame limit passes, and returns the frames waited.
+let fn wait_until_facing(target_degrees, tolerance_degrees, max_frames) {
+	let rotation_y = 0
+	let elapsed = 0
+	let frame_limit = vm.ftoi(max_frames)
+	let motion_progress = 0
+	target_degrees = calc.degrees_to_radians(target_degrees)
+	if target_degrees > vm.f32(3.1415927) {
+		target_degrees = vm.f32(target_degrees - vm.f32(6.2831855))
+	}
+	if target_degrees <= vm.f32(-3.1415927) {
+		target_degrees = vm.f32(target_degrees + vm.f32(6.2831855))
+	}
+	tolerance_degrees = calc.degrees_to_radians(tolerance_degrees)
+	while elapsed < frame_limit {
+		motion_progress = 1.0
+		motion_progress = monster.get_motion_progress() || motion_progress
+		if motion_progress >= vm.f32(0.524998) && motion_progress <= vm.f32(0.539998) {
+			monster.shake_camera(1.2, 12)
+		}
+		if motion_progress >= vm.f32(0.97) {
+			monster.shake_camera(1.2, 9)
+		}
+		scope {
+			let _, out2, _ = monster.get_rotation()
+			rotation_y = out2 || rotation_y
+		}
+		if rotation_y > vm.f32(target_degrees - tolerance_degrees) && rotation_y < vm.f32(target_degrees + tolerance_degrees) {
+			break
+		} elif calc.compare_angles(target_degrees, rotation_y, tolerance_degrees) == 0 {
+			break
+		}
+		elapsed += vm.step_fraction()
+		vm.wait(null, true)
+	}
+	movement.stop_turning()
+}
+
+/// Turns the monster to face the target and waits until it does.
+let fn turn_to_face_target(turn_speed) {
+	let target_angle = 0
+	movement.turn_toward_target(calc.degrees_to_radians(turn_speed))
+	target_angle = monster.get_target_angle() || target_angle
+	wait_until_facing(calc.radians_to_degrees(target_angle), turn_speed, 360.0)
+	movement.stop_turning()
+}
+
+/// Walks to a spot away from or toward a moving target, then slams when the target is near or rests tired.
+let fn retreat_and_rest() {
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	let target_x = 0
+	let target_y = 0
+	let target_z = 0
+	let old_pos_x = 0
+	let old_pos_z = 0
+	let retreat_angle = 0
+	let distance = 0
+	let roll = 0
+	let frame_count = 0
+	let range_class = 0
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		pos_x = out1 || pos_x
+		pos_y = out2 || pos_y
+		pos_z = out3 || pos_z
+	}
+	scope {
+		let out1, out2, out3 = monster.get_target_position()
+		target_x = out1 || target_x
+		target_y = out2 || target_y
+		target_z = out3 || target_z
+	}
+	scope {
+		let out1, _, out3 = monster.get_target_previous_position()
+		old_pos_x = out1 || old_pos_x
+		old_pos_z = out3 || old_pos_z
+	}
+	distance = monster.get_distance_between(target_x, target_y, target_z, pos_x, pos_y, pos_z) || distance
+	retreat_angle = monster.get_target_angle() || retreat_angle
+	if distance < 600.0 {
+		retreat_angle = vm.f32(retreat_angle + vm.f32(3.1415927))
+	}
+	if retreat_angle > vm.f32(3.1415927) {
+		retreat_angle = vm.f32(retreat_angle - vm.f32(6.2831855))
+	}
+	if retreat_angle <= vm.f32(-3.1415927) {
+		retreat_angle = vm.f32(retreat_angle + vm.f32(6.2831855))
+	}
+	if target_x != old_pos_x && target_z != old_pos_z {
+		monster.set_motion("歩き", -1, 0)
+		scope {
+			let out1, out2, out3 = monster.get_position_3()
+			pos_x = out1 || pos_x
+			pos_y = out2 || pos_y
+			pos_z = out3 || pos_z
+		}
+		pos_x = 0.0
+		pos_z = 0.0
+		pos_x = vm.f32(pos_x + vm.f32(vm.sin(retreat_angle) * 250.0))
+		pos_z = vm.f32(pos_z + vm.f32(vm.cos(retreat_angle) * 250.0))
+		retreat_angle = monster.get_angle_to_position(pos_x, pos_y, pos_z) || retreat_angle
+		movement.turn_to_angle(calc.radians_to_degrees(retreat_angle), 5.0)
+		movement.stop_turning()
+		monster.move_toward_position(pos_x, pos_y, pos_z, 3.0, 3.0)
+		distance = monster.get_distance_to_position(pos_x, pos_y, pos_z) || distance
+		frame_count = vm.ftoi(vm.f32(distance / 3.0))
+		walk_until_arrived(frame_count)
+		monster.stop_moving()
+		turn_to_face_target(5.0)
+	}
+	roll = monster.get_random(100) || roll
+	if roll < 30 {
+		range_class = monster.get_variable(5) || range_class
+		if range_class == 1 {
+			retreat_angle = monster.get_target_angle() || retreat_angle
+			if retreat_angle > vm.f32(3.1415927) {
+				retreat_angle = vm.f32(retreat_angle - vm.f32(6.2831855))
+			}
+			if retreat_angle <= vm.f32(-3.1415927) {
+				retreat_angle = vm.f32(retreat_angle + vm.f32(6.2831855))
+			}
+			if retreat_angle < 0.0 {
+				perform_slam_attack_3()
+			} else {
+				perform_slam_attack_4()
+			}
+			monster.set_motion("立ち", -1, 0)
+			timer.wait_frames(15)
+		} else {
+			monster.set_motion("疲労立ち", -1, 0)
+			timer.wait_frames(90)
+		}
+	} else {
+		monster.set_motion("疲労立ち", -1, 0)
+		timer.wait_frames(120)
+	}
+}
+
+/// Jumps to the magma pool nearest the target and surfaces there, returning 1 when already in magma.
+let fn jump_into_magma(wait_distance, arrival_wait_frames) {
+	let move_speed = 0
+	let magma_flag = 0
+	let candidate_distance = 0
+	let nearest_distance = 0
+	let jump_frames = 0
+	let magma_x = 0
+	let magma_y = 0
+	let magma_z = 0
+	let target_x = 0
+	let target_y = 0
+	let target_z = 0
+	let start_x = 0
+	let start_y = 0
+	let start_z = 0
+	let move_x = 0
+	let move_y = 0
+	let move_z = 0
+	let move_angle = 0
+	let candidate_x = 0
+	let candidate_y = 0
+	let candidate_z = 0
+	let value_int = true
+	magma_flag = monster.get_variable(3) || magma_flag
+	if magma_flag == 0 {
+		monster.set_mask_flags(2, 1)
+		scope {
+			let out1, out2, out3 = monster.get_target_position()
+			target_x = out1 || target_x
+			target_y = out2 || target_y
+			target_z = out3 || target_z
+		}
+		monster.get_position_3()
+		nearest_distance = vm.f32(99999.9)
+		for candidate_index = 0, 7 {
+			if candidate_index == 0 {
+				candidate_x = vm.f32(272.51)
+				candidate_y = 0.0
+				candidate_z = vm.f32(-568.85)
+			}
+			if candidate_index == 1 {
+				candidate_x = vm.f32(503.09)
+				candidate_y = 0.0
+				candidate_z = vm.f32(-432.41)
+			}
+			if candidate_index == 2 {
+				candidate_x = vm.f32(630.23)
+				candidate_y = 0.0
+				candidate_z = vm.f32(-179.24)
+			}
+			if candidate_index == 3 {
+				candidate_x = vm.f32(633.72)
+				candidate_y = 0.0
+				candidate_z = vm.f32(36.76)
+			}
+			if candidate_index == 4 {
+				candidate_x = vm.f32(562.85)
+				candidate_y = 0.0
+				candidate_z = vm.f32(308.49)
+			}
+			if candidate_index == 5 {
+				candidate_x = vm.f32(320.65)
+				candidate_y = 0.0
+				candidate_z = vm.f32(542.79)
+			}
+			if candidate_index == 6 {
+				candidate_x = vm.f32(-309.06)
+				candidate_y = 0.0
+				candidate_z = vm.f32(581.76)
+			}
+			if candidate_index == 7 {
+				candidate_x = vm.f32(-527.6)
+				candidate_y = 0.0
+				candidate_z = vm.f32(387.76)
+			}
+			candidate_distance = monster.get_distance_between(target_x, target_y, target_z, candidate_x, candidate_y, candidate_z) || candidate_distance
+			if candidate_distance < nearest_distance {
+				nearest_distance = candidate_distance
+				scope {
+					let out1, out2, out3 = monster.copy_vector(candidate_x, candidate_y, candidate_z)
+					magma_x = out1 || magma_x
+					magma_y = out2 || magma_y
+					magma_z = out3 || magma_z
+				}
+			}
+		}
+		monster.set_motion("歩き", -1, 0)
+		if move_angle > vm.f32(3.1415927) {
+			move_angle = vm.f32(move_angle - vm.f32(6.2831855))
+		}
+		if move_angle <= vm.f32(-3.1415927) {
+			move_angle = vm.f32(move_angle + vm.f32(6.2831855))
+		}
+		scope {
+			let out1, out2, out3 = monster.get_position_3()
+			start_x = out1 || start_x
+			start_y = out2 || start_y
+			start_z = out3 || start_z
+		}
+		scope {
+			let out1, out2, out3 = monster.copy_vector(magma_x, magma_y, magma_z)
+			move_x = out1 || move_x
+			move_y = out2 || move_y
+			move_z = out3 || move_z
+		}
+		scope {
+			let out1, out2, out3 = monster.subtract_vectors(move_x, move_y, move_z, start_x, start_y, start_z)
+			move_x = out1 || move_x
+			move_y = out2 || move_y
+			move_z = out3 || move_z
+		}
+		scope {
+			let out1, out2, out3 = monster.normalize_vector(move_x, move_y, move_z)
+			move_x = out1 || move_x
+			move_y = out2 || move_y
+			move_z = out3 || move_z
+		}
+		scope {
+			let out1, out2, out3 = monster.scale_vector(move_x, move_y, move_z, 450.0)
+			move_x = out1 || move_x
+			move_y = out2 || move_y
+			move_z = out3 || move_z
+		}
+		move_angle = monster.get_angle_to_position(move_x, move_y, move_z) || move_angle
+		movement.turn_to_angle(calc.radians_to_degrees(move_angle), 5.0)
+		movement.stop_turning()
+		monster.move_toward_position(move_x, 0.0, move_z, 3.0, 3.0)
+		walk_until_arrived(180)
+		monster.stop_moving()
+		monster.set_motion("歩き", 0)
+		turn_to_face_target(5.0)
+		movement.stop_turning()
+		scope {
+			let out1, out2, out3 = monster.get_position_3()
+			move_x = out1 || move_x
+			move_y = out2 || move_y
+			move_z = out3 || move_z
+		}
+		nearest_distance = monster.get_distance_between(move_x, move_y, move_z, magma_x, magma_y, magma_z) || nearest_distance
+		jump_frames = 37.0
+		move_speed = vm.f32(vm.fdiv(nearest_distance, jump_frames))
+		print("magma flag=", pick_if value_int ? magma_flag : vm.float(magma_flag), "------------------\n")
+		print("pos[0]=", vm.float(magma_x), "------------------\n")
+		print("pos[1]=", vm.float(magma_y), "------------------\n")
+		print("pos[2]=", vm.float(magma_z), "------------------\n\n")
+		monster.set_monster_attributes(32, 1)
+		monster.set_motion("ジャンプ入り", -1, 6)
+		timer.wait_frames(truncate_to_integer(14))
+		monster.set_monster_attributes(16, 1)
+		monster.move_toward_position(magma_x, magma_y, magma_z, move_speed, move_speed * 0.5)
+		timer.wait_frames(truncate_to_integer(vm.ftoi(jump_frames)))
+		monster.set_monster_attributes(16, 0)
+		monster.set_position(magma_x, magma_y, magma_z)
+		timer.wait_frames(truncate_to_integer(vm.i32(20 - vm.ftoi(jump_frames))))
+		switch_heat_effects(1)
+		monster.set_effect_value(drip_effect, 1, 1)
+		monster.create_effect_1("Ｍギルしぶき")
+		monster.set_effect_first_vector(-1, magma_x, magma_y - 20.0, magma_z)
+		monster.stop_moving()
+		monster.set_motion("ジャンプ終わり", -1, 2)
+		magma_flag = movement.turn_toward_target_and_wait(10.0)
+		value_int = false
+		if truncate_to_integer(74) > truncate_to_integer(magma_flag) {
+			timer.wait_frames(truncate_to_integer(vm.f32(74 - magma_flag)))
+		}
+		motion.wait_until_finished()
+		scope {
+			let out1, out2, out3 = monster.get_position_3()
+			magma_x = out1 || magma_x
+			magma_y = out2 || magma_y
+			magma_z = out3 || magma_z
+		}
+		print("pos[0]=", vm.float(magma_x), "------------------\n")
+		print("pos[1]=", vm.float(magma_y), "------------------\n")
+		print("pos[2]=", vm.float(magma_z), "------------------\n")
+		monster.set_variable(3, 1)
+		monster.set_motion("マグマ立ち", -1, 0)
+		monster.stop_moving()
+		monster.set_monster_attributes(32, 0)
+		flash_into_heat_state(1)
+		if arrival_wait_frames != 0 {
+			movement.turn_toward_target_and_wait(5.0)
+			sense.wait_until_target_in_arc(wait_distance, 45.0, arrival_wait_frames)
+		}
+		return 0
+	}
+	return 1
+}
+
+/// Fires a series of fireballs toward the target, aimed directly when close and in a spread when far.
+let fn fireball_barrage(range_class) {
+	let fireball_speed = 0
+	let fireball_ratio = 0
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	let target_distance = 0
+	let target_id = 0
+	let enraged_stage = 0
+	let roll = 0
+	let attack = 0
+	let character_number = 0
+	let jitter = 0
+	let spread_angle = 0
+	print("Attack2------------------------\n")
+	character_number = monster.get_character_number() || character_number
+	monster.reset_motion()
+	monster.set_motion("攻撃２", -1, 6)
+	timer.wait_frames(60)
+	if range_class == 1 {
+		fireball_speed = 15.0
+		fireball_ratio = vm.f32(0.4)
+	}
+	if range_class == 2 {
+		fireball_speed = 22.5
+		fireball_ratio = vm.f32(0.3)
+	}
+	if range_class == 4 {
+		fireball_speed = 20.0
+		fireball_ratio = vm.f32(0.2)
+	}
+	if range_class == 8 {
+		fireball_speed = 30.0
+		fireball_ratio = vm.f32(0.15)
+	}
+	enraged_stage = monster.get_variable(4) || enraged_stage
+	if enraged_stage == 0 {
+		target_id = 0
+	} else {
+		roll = monster.get_random(100) || roll
+		if roll < 50 {
+			target_id = 1
+			fireball_speed = 20.0
+		} else {
+			target_id = 0
+		}
+	}
+	scope {
+		let out1, out2, out3 = monster.get_frame_position("dcol02")
+		pos_x = out1 || pos_x
+		pos_y = out2 || pos_y
+		pos_z = out3 || pos_z
+	}
+	fireball_ratio = vm.f32(0.2)
+	fireball_speed = 25.0
+	target_id = 0
+	attack = monster.get_attack_power_1() || attack
+	attack = vm.ftoi(vm.f32(attack * vm.f32(1.3)))
+	target_distance = monster.get_target_distance() || target_distance
+	for shot = 1, 4 {
+		monster.play_monster_sound(character_number, 8)
+		target_distance = monster.get_target_distance() || target_distance
+		if target_distance < 400.0 {
+			fireball_ratio = 1.0
+			monster.create_effect_1("Ｍギル火炎弾２")
+			monster.set_effect_target(-1, target_id)
+			monster.set_effect_first_vector(-1, pos_x, pos_y, pos_z)
+			monster.set_effect_second_vector(-1, 10.0, fireball_ratio, 0.0)
+			monster.set_effect_value(-1, 0, attack)
+			monster.set_effect_value(-1, 1, character_number)
+			timer.wait_frames(truncate_to_integer(15))
+		} else {
+			spread_angle = monster.get_target_angle() || spread_angle
+			if spread_angle > vm.f32(3.1415927) {
+				spread_angle = vm.f32(spread_angle - vm.f32(6.2831855))
+			}
+			if spread_angle <= vm.f32(-3.1415927) {
+				spread_angle = vm.f32(spread_angle + vm.f32(6.2831855))
+			}
+			print("angle=", vm.float(spread_angle), "--------------------\n")
+			fireball_ratio = vm.f32(0.19)
+			jitter = monster.get_random_whole_number(10.0) || jitter
+			fireball_ratio = vm.f32(fireball_ratio + vm.f32(jitter / 1000.0))
+			print("ratio=", vm.float(fireball_ratio), "---------------------\n")
+			if vm.imod(shot + 1, 2) == 1 {
+				spread_angle = monster.get_random_whole_number(20.0) || spread_angle
+				spread_angle = vm.f32(5.0 + spread_angle)
+			} else {
+				spread_angle = monster.get_random_whole_number(20.0) || spread_angle
+				spread_angle = vm.f32(175.0 - spread_angle)
+			}
+			jitter = monster.get_random_whole_number(15.0) || jitter
+			monster.create_effect_1("Ｍギル火炎弾２")
+			monster.set_effect_target(-1, target_id)
+			monster.set_effect_first_vector(-1, pos_x, pos_y, pos_z)
+			monster.set_effect_second_vector(-1, fireball_speed, fireball_ratio, -spread_angle)
+			monster.set_effect_value(-1, 0, attack)
+			monster.set_effect_value(-1, 1, character_number)
+			timer.wait_frames(truncate_to_integer(30))
+		}
+	}
+}
+
+/// Jumps into the magma if needed and fires fireball barrages at the target.
+let fn attack_from_magma() {
+	let already_in_magma = 0
+	let enraged_stage = 0
+	let range_class = 0
+	let roll = 0
+	enraged_stage = monster.get_variable(4) || enraged_stage
+	range_class = monster.get_variable(5) || range_class
+	already_in_magma = jump_into_magma(1200.0, 30)
+	if already_in_magma == 1 {
+		movement.turn_toward_target_and_wait(5.0)
+		fireball_barrage(range_class)
+	}
+	if enraged_stage == 2 {
+		movement.turn_toward_target_and_wait(5.0)
+		fireball_barrage(range_class)
+		roll = monster.get_random(100) || roll
+		if roll < 5 {
+			movement.turn_toward_target_and_wait(5.0)
+			fireball_barrage(range_class)
+		}
+	}
+	monster.set_motion("マグマ立ち", -1, 0)
+}
+
+/// Leaps out of the magma toward the target or a point beside it and lands on the ground.
+let fn escape_magma() {
+	let magma_flag = 0
+	let roll = 0
+	let jump_speed = 0
+	let jump_frames = 0
+	let destination_x = 0
+	let destination_y = 0
+	let destination_z = 0
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	let target_x = 0
+	let target_y = 0
+	let target_z = 0
+	let target_angle = 0
+	magma_flag = monster.get_variable(3) || magma_flag
+	if magma_flag == 1 {
+		roll = monster.get_random(100) || roll
+		if roll < 50 {
+			scope {
+				let out1, out2, out3 = monster.get_position_3()
+				pos_x = out1 || pos_x
+				pos_y = out2 || pos_y
+				pos_z = out3 || pos_z
+			}
+			scope {
+				let out1, out2, out3 = monster.get_target_position()
+				destination_x = out1 || destination_x
+				destination_y = out2 || destination_y
+				destination_z = out3 || destination_z
+			}
+			jump_speed = monster.get_distance_between(pos_x, pos_y, pos_z, destination_x, 0.0, destination_z) || jump_speed
+			jump_frames = 26.0
+			jump_speed = vm.f32(vm.fdiv(jump_speed, jump_frames))
+		} else {
+			monster.set_motion("歩き", 0)
+			turn_to_face_target(10.0)
+			scope {
+				let out1, out2, out3 = monster.get_position_3()
+				pos_x = out1 || pos_x
+				pos_y = out2 || pos_y
+				pos_z = out3 || pos_z
+			}
+			target_angle = monster.get_target_angle() || target_angle
+			destination_x = vm.f32(250.0 * vm.sin(target_angle))
+			destination_y = pos_y
+			destination_z = vm.f32(250.0 * vm.cos(target_angle))
+			scope {
+				let out1, out2, out3 = monster.get_target_position()
+				target_x = out1 || target_x
+				target_y = out2 || target_y
+				target_z = out3 || target_z
+			}
+			jump_speed = monster.get_distance_between(target_x, target_y, target_z, destination_x, destination_y, destination_z) || jump_speed
+			if jump_speed > 250.0 {
+				target_angle = monster.get_target_angle() || target_angle
+				target_angle = vm.f32(target_angle + vm.f32(3.1415927))
+				if target_angle > vm.f32(3.1415927) {
+					target_angle = vm.f32(target_angle - vm.f32(6.2831855))
+				}
+				if target_angle <= vm.f32(-3.1415927) {
+					target_angle = vm.f32(target_angle + vm.f32(6.2831855))
+				}
+				destination_x = vm.f32(250.0 * vm.sin(target_angle))
+				destination_y = pos_y
+				destination_z = vm.f32(250.0 * vm.cos(target_angle))
+			}
+			jump_speed = monster.get_distance_between(pos_x, pos_y, pos_z, destination_x, 0.0, destination_z) || jump_speed
+			jump_frames = 26.0
+			jump_speed = vm.f32(vm.fdiv(jump_speed, jump_frames))
+			ground_phase_step = 2
+		}
+		monster.set_motion("マグマ脱出", -1, 6)
+		timer.wait_frames(truncate_to_integer(29))
+		monster.move_toward_position(destination_x, 0.0, destination_z, jump_speed, jump_speed * 0.5)
+		timer.wait_frames(truncate_to_integer(30))
+		monster.shake_camera(2.5, truncate_to_integer(20))
+		motion.wait_until_finished()
+		monster.stop_moving()
+		monster.set_variable(3, 0)
+		monster.set_mask_flags(2, 0)
+		return
+	}
+}
+
+/// Rests, repeats the magma attacks and then leaves the magma to begin the ground phase.
+let fn run_magma_phase() {
+	while true {
+		magma_phase_step = monster.get_variable(12) || magma_phase_step
+		if magma_phase_step < 1 {
+			retreat_and_rest()
+		} else {
+			attack_from_magma()
+		}
+		if magma_phase_step >= 3 {
+			escape_magma()
+			magma_phase_step = 0
+			monster.set_variable(9, 2)
+			monster.set_variable(12, magma_phase_step)
+			break
+		} else {
+			magma_phase_step = magma_phase_step + 1
+			monster.set_variable(12, magma_phase_step)
+		}
+	}
+}
+
+/// Updates the enraged stage and range class every frame and runs the ground or magma phase.
+let fn select_phase() {
+	let target_distance = 0
+	let life = 0
+	let life_points = 0
+	let phase = 0
+	let life_int = true
+	ground_phase_step = 0
+	while true {
+		vm.wait(null, true)
+		target_distance = monster.get_target_distance() || target_distance
+		life = (pick_if life_int ? vm.bits_float(monster.get_life_int()) : monster.get_life()) || life
+		print("life=", vm.float(life), "----------\n")
+		life_int = false
+		life_points = monster.get_life_int() || life_points
+		if vm.f32(life_points / 200.0) < 0.5 || life < 0.5 && life != 0.0 {
+			monster.set_variable(4, 0)
+			if vm.f32(life_points / 200.0) < vm.f32(0.2) || life < 0.5 && life != 0.0 {
+				monster.set_variable(4, 2)
+			}
+		}
+		target_distance = monster.get_target_distance() || target_distance
+		if target_distance >= 1200.0 {
+			vm.wait(null, true)
+			return
+		}
+		if target_distance < 1200.0 && target_distance >= 800.0 {
+			print("FarRange-------------------------------\n")
+			monster.set_variable(5, 4)
+		} elif target_distance < 800.0 && target_distance >= 400.0 {
+			print("MidRange-------------------------------\n")
+			state.do_nothing()
+			monster.set_variable(5, 2)
+		} else {
+			print("NearRange-------------------------------\n")
+			state.do_nothing()
+			monster.set_variable(5, 1)
+		}
+		phase = monster.get_variable(9) || phase
+		if phase == 2 {
+			run_ground_phase()
+		} elif phase == 1 {
+			run_magma_phase()
+		}
+		vm.wait(null, true)
+	}
+}
+
+let script = {}
+
+/// Does nothing at load time.
+fn script.setup() { }
+
+/// Loads the fire and shockwave effects, registers the slam hits and sets the starting phase.
+fn script.init() {
+	print("initialize -------------------\n")
+	ground_phase_step = 0
+	magma_phase_step = 0
+	monster.register_damage_hit("吹っ飛び弱", 9.0, "攻撃３", 0.393, 0.426, 0)
+	monster.register_damage_hit("吹っ飛び弱", 9.0, "攻撃４", 0.393, 0.426, 1)
+	monster.load_effect_script("Ｍギル火炎弾２")
+	monster.load_effect_script("Ｍギル火炎弾３")
+	monster.load_effect_script("ヴァンガード衝撃波")
+	monster.load_effect_script("Ｍギル火柱１")
+	monster.load_effect_script("Ｍギルぽたぽた")
+	monster.load_effect_script("Ｍギルしぶき")
+	monster.load_effect_script("Ｍギル煙")
+	monster.set_camera_mode(4)
+	monster.set_model_lighting(0)
+	monster.set_model_color(128, 128, 128, 128)
+	ground_phase_step = 0
+	monster.set_variable(0, 0)
+	monster.set_variable(1, 0)
+	monster.set_variable(2, 0)
+	monster.set_variable(3, 0)
+	monster.set_variable(4, 0)
+	monster.set_variable(5, 0)
+	monster.set_variable(6, 128)
+	monster.set_variable(7, 128)
+	monster.set_variable(8, 128)
+	monster.set_variable(9, 2)
+	monster.set_variable(11, 0)
+	monster.set_variable(12, 0)
+	configure_clip_distance()
+	monster.set_clip_distance(9999.9)
+	monster.set_photo_opportunity(1017)
+	start_drip_effect()
+}
+
+/// Runs the phase selection forever.
+fn script.loop() {
+	monster.set_monster_attributes(4, 1)
+	monster.set_monster_attributes(8, 1)
+	monster.set_monster_attributes(32, 0)
+	monster.set_mask_flags(1, 1)
+	monster.set_mask_flags(2, 0)
+	monster.set_action_status(0)
+	print("start---------\n")
+	while true {
+		select_phase()
+	}
+}
+
+/// Roars when hit and spits fireballs in the enraged form.
+fn script.on_damage() {
+	let enraged_stage = 0
+	monster.set_monster_attributes(32, 0)
+	enraged_stage = monster.get_variable(4) || enraged_stage
+	if enraged_stage == 0 {
+		roar_and_spray_fireballs(0)
+	} else {
+		roar_and_spray_fireballs(1)
+	}
+}
+
+/// Reacts to a hit that knocks it over.
+// Defined empty, so the engine runs this instead of its default.
+/// Ignores knockdown hits.
+fn script.on_knockdown() { }
+
+/// Cancels the attack state when guarding.
+fn script.on_guard() {
+	monster.set_monster_attributes(32, 0)
+}
+
+/// Stops moving and turning and cancels the attack state when dodging.
+fn script.on_dodge_1() {
+	monster.stop_moving()
+	monster.set_monster_attributes(32, 0)
+	movement.stop_turning()
+}
+
+/// Stops moving and turning and cancels the attack state when dodging.
+fn script.on_dodge_2() {
+	monster.stop_moving()
+	monster.set_monster_attributes(32, 0)
+	movement.stop_turning()
+}
+
+/// Plays the death in the magma or on the ground and requests the defeat event.
+fn script.on_death() {
+	let magma_flag = 0
+	monster.finish_effect(drip_effect)
+	monster.finish_effect(smoke_effect)
+	monster.stop_moving()
+	movement.stop_turning()
+	monster.set_camera_mode(0)
+	monster.set_monster_attributes(64, 1)
+	monster.set_monster_attributes(2, 1)
+	monster.start_death()
+	magma_flag = monster.get_variable(3) || magma_flag
+	monster.reset_motion()
+	if magma_flag == 1 {
+		monster.set_motion("マグマ死に", -1, 6)
+	} else {
+		monster.set_motion("死に", -1, 6)
+	}
+	motion.wait_until_finished()
+	monster.request_event_script(570)
+	timer.wait_frames(30)
+	monster.spawn_death_effects()
+	while true {
+		vm.wait(null, true)
+	}
+}
+
+/// Stops moving and turning and cancels the attack state when caught.
+fn script.on_caught() {
+	monster.stop_moving()
+	monster.set_monster_attributes(32, 0)
+	movement.stop_turning()
+}
+
+/// Stops moving and turning and cancels the attack state after a throw.
+fn script.on_land() {
+	monster.stop_moving()
+	monster.set_monster_attributes(32, 0)
+	movement.stop_turning()
+	return 1
+}
+
+/// Stops moving and turning and cancels the attack state when stunned.
+fn script.on_stun() {
+	monster.stop_moving()
+	monster.set_monster_attributes(32, 0)
+	movement.stop_turning()
+}
+
+return script

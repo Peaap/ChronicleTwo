@@ -1,0 +1,60 @@
+// dungeon/eff_script/pirate_bomb_explosion
+/// Plays a pirate bomb explosion with a short damage area.
+
+let vm = import("@lib/vm")
+let motion = import("@lib/effect/motion")
+
+let script = {}
+
+/// Performs no load-time setup; the effect needs none.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Leaves the default initialisation program empty so nothing runs before the effect starts.
+fn script.init() { }
+
+/// Starts the explosion with a damage area that is removed after 30 frames.
+fn script.on_start() {
+	let damage = 0
+	let is_collision_removed = 0
+	let work_vect1_x = 0
+	let work_vect1_y = 0
+	let work_vect1_z = 0
+	let step = vm.step_fraction()
+	let frame = 0
+	is_collision_removed = 0
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		work_vect1_x = out1 || work_vect1_x
+		work_vect1_y = out2 || work_vect1_y
+		work_vect1_z = out3 || work_vect1_z
+	}
+	damage = effect.get_script_value(0) || damage
+	effect.get_script_value(1)
+	effect.set_effect_character_position(work_vect1_x, work_vect1_y, work_vect1_z)
+	effect.set_effect_character_motion("爆発", -1, 6)
+	effect.create_collision_primitive("海賊爆弾")
+	effect.set_collision_primitive_shape(work_vect1_x, work_vect1_y, work_vect1_z, 20.0)
+	effect.set_collision_primitive_damage(damage)
+	frame = 0
+	while frame < 40 {
+		if frame == 30 {
+			is_collision_removed = 1
+			effect.delete_collision_primitive(-1)
+		}
+		frame += step
+		vm.wait(null, true)
+	}
+	motion.wait_until_finished()
+	if is_collision_removed == 0 {
+		effect.delete_collision_primitive(-1)
+	}
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing when the effect ends.
+fn script.on_finish() { }
+
+return script

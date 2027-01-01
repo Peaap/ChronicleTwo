@@ -12,7 +12,6 @@
 #include "collision.hpp"
 #include "dng_main.hpp"
 #include "funcpoint.hpp"
-#include "gfx/gfx.hpp"
 #include "log/game_output.hpp"
 #include "map.hpp"
 #include "mapload.hpp"
@@ -579,15 +578,7 @@ int CMapParts::DrawSub(int direct) {
                 if (piece_frame != nullptr && piece_frame->parent == nullptr) {
                     piece_frame->SetReference(&frame);
 
-                    const auto kind = gfx::CurrentRayGiCasterTag().kind;
-                    const bool other_piece = kind == gfx::RayGiCasterClass::Spawned &&
-                        this == BTsubo2.parts && piece != BTsubo2.piece;
-                    if (kind != gfx::RayGiCasterClass::None && (other_piece || piece->type != MDS_TYPE_MODEL)) {
-                        const gfx::ScopedRayGiCaster caster(gfx::RayGiCasterClass::None, nullptr);
-                        draw_num += direct == 0 ? piece->Draw() : piece->DrawDirect();
-                    } else {
-                        draw_num += direct == 0 ? piece->Draw() : piece->DrawDirect();
-                    }
+                    draw_num += direct == 0 ? piece->Draw() : piece->DrawDirect();
 
                     piece_frame->DeleteReference();
                 }

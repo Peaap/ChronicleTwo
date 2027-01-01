@@ -1,0 +1,206 @@
+// dungeon/monster/robomb
+/// Controls the RoBomb, which lobs itself at the target, pulses and explodes.
+
+let vm = import("@lib/vm")
+let movement = import("@lib/monster/movement")
+let timer = import("@lib/monster/timer")
+
+/// Moves the monster along a gravity arc between two positions over a number of frames.
+let fn fly_along_arc(start_x, start_y, start_z, end_x, end_y, end_z, gravity, frame_count) {
+	let duration = math.ceil(frame_count)
+	let step = vm.step_fraction()
+	let initial_velocity = vm.f32((end_y - start_y) / frame_count - gravity * frame_count / 2.0)
+	for elapsed = 0, duration - step, step {
+		// Gravity is applied before the first displacement. Landing continues from the last authored pose.
+		let time = math.min(elapsed, duration - 1)
+		let progress = time / frame_count
+		let x = vm.f32(start_x + (end_x - start_x) * progress)
+		let y = vm.f32(math.max(end_y, start_y + initial_velocity * time + gravity * time * (time + 1.0) / 2.0))
+		let z = vm.f32(start_z + (end_z - start_z) * progress)
+		monster.set_position(x, y, z)
+		vm.wait(null, true)
+	}
+}
+
+/// Explodes in a missile blast that carries the monster's attack power.
+let fn on_death() {
+	let attack_power = 0
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	let was_caught = 0
+	monster.stop_moving()
+	movement.stop_turning()
+	monster.set_monster_attributes(86, 1)
+	monster.set_life_int(0)
+	monster.start_death()
+	monster.spawn_death_effects()
+	attack_power = monster.get_attack_power_1() || attack_power
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		pos_x = out1 || pos_x
+		pos_y = out2 || pos_y
+		pos_z = out3 || pos_z
+	}
+	monster.create_effect_1("ロボミサイル爆発")
+	monster.set_effect_first_vector(-1, pos_x, pos_y, pos_z)
+	monster.set_effect_value(-1, 0, attack_power)
+	was_caught = monster.get_variable(1) || was_caught
+	if was_caught == 1 {
+		monster.set_effect_owner(-1, 0)
+	}
+	monster.play_sound(8)
+	while true {
+		vm.wait(null, true)
+	}
+}
+
+let script = {}
+
+/// Does nothing at load time.
+fn script.setup() { }
+
+/// Registers the flower object and clears the launch state.
+fn script.init() {
+	monster.register_entry_object(0, "hana_obj")
+	monster.set_clip_distance(120.0)
+	monster.set_monster_attributes(1, 1)
+	monster.set_variable(0, 0)
+	monster.set_variable(1, 0)
+}
+
+/// Lobs the bomb toward the target, then pulses and explodes.
+fn script.loop() {
+	let launch_state = 0
+	let start_x = 0
+	let start_y = 0
+	let start_z = 0
+	let landing_x = 0
+	let landing_y = 0
+	let landing_z = 0
+	let distance = 0
+	let offset_x = 0
+	let offset_y = 0
+	let offset_z = 0
+	let gravity = 0
+	let flight_frames = 0
+	monster.set_mask_flags(1, 0)
+	monster.set_mask_flags(2, 0)
+	monster.set_action_status(0)
+	timer.wait_frames(1)
+	launch_state = monster.get_variable(0) || launch_state
+	if launch_state == 0 {
+		monster.set_variable(0, 1)
+		monster.set_variable(1, 0)
+		monster.set_monster_attributes(4, 1)
+		scope {
+			let out1, out2, out3 = monster.get_position_3()
+			start_x = out1 || start_x
+			start_y = out2 || start_y
+			start_z = out3 || start_z
+		}
+		scope {
+			let out1, out2, out3 = monster.get_target_position()
+			offset_x = out1 || offset_x
+			offset_y = out2 || offset_y
+			offset_z = out3 || offset_z
+		}
+		scope {
+			let out1, out2, out3 = monster.subtract_vectors(offset_x, offset_y, offset_z, start_x, start_y, start_z)
+			offset_x = out1 || offset_x
+			offset_y = out2 || offset_y
+			offset_z = out3 || offset_z
+		}
+		distance = monster.get_vector_length(offset_x, 0.0, offset_z) || distance
+		distance = monster.get_target_distance() || distance
+		if distance < 80.0 {
+			distance = 80.0
+		}
+		scope {
+			let out1, out2, out3 = monster.get_point_from_facing(0.0, distance)
+			landing_x = out1 || landing_x
+			landing_y = out2 || landing_y
+			landing_z = out3 || landing_z
+		}
+		landing_y = 0.0
+		gravity = vm.f32(vm.f32(-0.8) + vm.f32(distance * vm.f32(0.0001)))
+		flight_frames = vm.f32(vm.f32(distance / 16.0) + 6.0)
+		fly_along_arc(start_x, start_y, start_z, landing_x, landing_y, landing_z, gravity, flight_frames)
+		monster.play_sound(6)
+		monster.set_monster_attributes(4, 0)
+		scope {
+			let out1, out2, out3 = monster.get_point_from_facing(0.0, 16.0)
+			landing_x = out1 || landing_x
+			landing_y = out2 || landing_y
+			landing_z = out3 || landing_z
+		}
+		landing_y = vm.f32(3.2)
+		monster.move_toward_position(landing_x, landing_y, landing_z, 3.2, 3.2)
+	}
+	timer.wait_frames(50)
+	monster.start_palette_pulse(128, 128, 255, 4, 30)
+	let step = vm.step_fraction()
+	for elapsed = 0, 30 - step, step {
+		// The pulse resets after eight authored steps, with the beep on the last step.
+		let phase = elapsed % 8
+		if phase == 7 {
+			monster.play_sound(7)
+		}
+		let scale = vm.f32(math.sin(phase * 0.4) / 10.0 + 1.0)
+		monster.set_scale(scale, scale, scale)
+		vm.wait(null, true)
+	}
+	on_death()
+}
+
+/// Reacts to a hit that staggers it.
+// Defined empty, so the engine runs this instead of its default.
+/// Reacts to a staggering hit.
+fn script.on_damage() { }
+
+/// Reacts to a hit that knocks it over.
+// Defined empty, so the engine runs this instead of its default.
+/// Reacts to a knockdown hit.
+fn script.on_knockdown() { }
+
+/// Guards against a hit.
+// Defined empty, so the engine runs this instead of its default.
+/// Reacts to guarding against a hit.
+fn script.on_guard() { }
+
+/// Dodges the target's first kind of attack.
+// Defined empty, so the engine runs this instead of its default.
+/// Reacts to dodging the first kind of attack.
+fn script.on_dodge_1() { }
+
+/// Dodges the target's second kind of attack.
+// Defined empty, so the engine runs this instead of its default.
+/// Reacts to dodging the second kind of attack.
+fn script.on_dodge_2() { }
+
+script.on_death = on_death
+
+/// Holds the bomb still while it is carried.
+fn script.on_caught() {
+	monster.stop_moving()
+	monster.set_monster_attributes(4, 0)
+	monster.set_monster_attributes(32, 1)
+	monster.stop_palette_pulse()
+	monster.set_variable(1, 1)
+	while true {
+		vm.wait(null, true)
+	}
+}
+
+/// Explodes when it lands after a throw.
+fn script.on_land() {
+	monster.stop_moving()
+	monster.end_throw()
+	monster.set_monster_attributes(32, 0)
+	on_death()
+}
+
+/// Stuns the monster.
+script.on_stun = on_death
+
+return script

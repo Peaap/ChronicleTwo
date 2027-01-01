@@ -1,0 +1,264 @@
+// dungeon/monster/armory
+/// Controls a large deck cannon on the Death Ark, which tracks the target, fires shells and drains the ship life pool when destroyed.
+
+let vm = import("@lib/vm")
+let sense = import("@lib/monster/sense")
+
+let cannon_character_number = 0
+
+/// Limits how far away the monster stays active unless it is a boss.
+let fn set_clip_distance_for_boss() {
+	let boss = 0
+	boss = monster.is_boss() || boss
+	if boss == 0 {
+		monster.get_position_3()
+		monster.set_clip_distance(35.0)
+	} else {
+		monster.set_clip_distance(999999.0)
+	}
+}
+
+/// Turns the cannon toward the target, limited to the side the cannon covers.
+let fn aim_at_target() {
+	let rotation_y = 0
+	let relative_angle = 0
+	scope {
+		let _, out2, _ = monster.get_rotation()
+		relative_angle = out2 || relative_angle
+	}
+	scope {
+		let _, out2, _ = monster.get_rotation(0)
+		rotation_y = out2 || rotation_y
+	}
+	relative_angle = monster.get_target_angle() || relative_angle
+	relative_angle = vm.f32(relative_angle - rotation_y)
+	if relative_angle > vm.f32(3.1415927) {
+		relative_angle = vm.f32(relative_angle - vm.f32(6.2831855))
+	}
+	if relative_angle < vm.f32(-3.1415927) {
+		relative_angle = vm.f32(relative_angle + vm.f32(6.2831855))
+	}
+	if cannon_character_number == 25 {
+		if relative_angle < 0.0 {
+			monster.turn_toward_angle(1.5707964, 0.049087387)
+			return
+		}
+	}
+	if cannon_character_number == 26 {
+		if relative_angle > 0.0 {
+			monster.turn_toward_angle(-1.5707964, 0.049087387)
+			return
+		}
+	}
+	monster.turn_toward_angle(relative_angle, 0.09817477)
+}
+
+/// Plays the destruction effects, subtracts 900 life from the ship and idles forever.
+let fn on_death() {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let rotation_x = 0
+	let rotation_y = 0
+	let rotation_z = 0
+	let character_type = 0
+	let ship_character_number = 0
+	monster.start_death()
+	character_type = monster.get_character_number() || character_type
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	scope {
+		let out1, out2, out3 = monster.get_rotation()
+		rotation_x = out1 || rotation_x
+		rotation_y = out2 || rotation_y
+		rotation_z = out3 || rotation_z
+	}
+	monster.create_effect_1("軍艦ダメージ")
+	monster.set_effect_first_vector(-1, position_x, position_y, position_z)
+	monster.set_effect_second_vector(-1, rotation_x, rotation_y, rotation_z)
+	monster.create_effect_1("Ｍ汎用煙")
+	monster.set_effect_owner(-1, character_type)
+	monster.set_monster_attributes(1, 1)
+	monster.set_monster_attributes(32, 1)
+	ship_character_number = monster.get_variable(67) || ship_character_number
+	monster.add_monster_life(ship_character_number, -900)
+	while true {
+		vm.wait(null, true)
+	}
+}
+
+/// Subtracts damage taken from the shared life pool and starts the death sequence when the cannon is destroyed.
+let fn track_damage_and_check_death() {
+	let previous_life = 0
+	let current_life = 0
+	let damage_taken = 0
+	let life = 0
+	previous_life = monster.get_variable(4) || previous_life
+	current_life = monster.get_monster_life(-1) || current_life
+	monster.set_variable(4, current_life)
+	damage_taken = vm.i32(previous_life - current_life)
+	current_life = monster.get_variable(64) || current_life
+	current_life = vm.i32(current_life - damage_taken)
+	monster.set_variable(64, current_life)
+	if current_life <= 6000 {
+		monster.get_variable(66)
+	}
+	life = monster.get_monster_life(-1) || life
+	if life <= 0 {
+		print("dead---------------\n")
+		on_death()
+	}
+}
+
+/// Checks for damage and waits for the next simulation field.
+let fn update_and_wait_frame() {
+	track_damage_and_check_death()
+	vm.wait(null, true)
+}
+
+/// Fires a shell at the target and keeps aiming while the cannon recoils.
+let fn fire_cannon() {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let target_x = 0
+	let target_y = 0
+	let target_z = 0
+	let ship_character_number = 0
+	let attack_power = 0
+	let recoil_frames_left = 0
+	let is_broadside = 0
+	scope {
+		let out1, out2, out3 = monster.get_linked_piece_frame_position("shot")
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	scope {
+		let out1, out2, out3 = monster.get_target_position()
+		target_x = out1 || target_x
+		target_y = out2 || target_y
+		target_z = out3 || target_z
+	}
+	ship_character_number = monster.get_variable(67) || ship_character_number
+	monster.play_monster_sound(ship_character_number, 6)
+	monster.play_monster_sound(ship_character_number, 8)
+	monster.create_effect_1("マズルフラッシュ")
+	monster.set_effect_first_vector(-1, position_x, position_y, position_z)
+	attack_power = monster.get_attack_power_1() || attack_power
+	monster.create_effect_1("砲弾")
+	monster.set_effect_first_vector(-1, position_x, position_y, position_z)
+	monster.set_effect_second_vector(-1, target_x, target_y, target_z)
+	monster.set_effect_value(-1, 0, attack_power)
+	monster.set_effect_value(-1, 1, ship_character_number)
+	is_broadside = monster.get_variable(8) || is_broadside
+	if is_broadside != 1 {
+		recoil_frames_left = 60
+	} else {
+		recoil_frames_left = 30
+	}
+	while recoil_frames_left > 0 {
+		aim_at_target()
+		recoil_frames_left -= vm.step_fraction()
+		update_and_wait_frame()
+	}
+}
+
+/// Waits for a number of frames.
+let fn wait_frames(frame_count) {
+	let step = vm.step_fraction()
+	for _ = 0, math.ceil(frame_count) - step, step {
+		update_and_wait_frame()
+	}
+}
+
+let script = {}
+
+/// Does nothing.
+fn script.setup() { }
+
+/// Mounts the cannon on the battleship map piece and adds its life to the shared pool.
+fn script.init() {
+	let cannon_life = 0
+	let shared_life = 0
+	monster.set_monster_attributes(4, 1)
+	cannon_character_number = 0
+	cannon_character_number = monster.get_character_number() || cannon_character_number
+	if cannon_character_number == 25 {
+		monster.ride_map_piece("p01_battleship", "tbig-m0")
+	}
+	if cannon_character_number == 26 {
+		monster.ride_map_piece("p01_battleship", "tbig-m1")
+	}
+	monster.set_position(0, 0, 0)
+	monster.set_rotation(0, 0, 0)
+	shared_life = monster.get_variable(64) || shared_life
+	cannon_life = monster.get_monster_life(-1) || cannon_life
+	monster.set_variable(4, cannon_life)
+	monster.set_variable(64, vm.i32(shared_life + cannon_life))
+	monster.set_variable(65, vm.i32(shared_life + cannon_life))
+	set_clip_distance_for_boss()
+	monster.set_clip_distance(999999.0)
+}
+
+/// Keeps aiming at the target and fires when the target is in line.
+fn script.loop() {
+	let is_broadside = 0
+	let first_cannon_alignment = 0
+	let first_cannon_roll = 0
+	let second_cannon_alignment = 0
+	let second_cannon_roll = 0
+	monster.set_mask_flags(1, 0)
+	monster.set_mask_flags(2, 0)
+	monster.set_action_status(0)
+	monster.set_rotation(-0.3926991, 0.0, 0.0)
+	while true {
+		aim_at_target()
+		if cannon_character_number == 25 {
+			first_cannon_alignment = sense.get_facing_alignment()
+			if first_cannon_alignment < vm.f32(-0.98) {
+				first_cannon_roll = monster.get_random(100) || first_cannon_roll
+				if first_cannon_roll < 30 {
+					fire_cannon()
+				}
+			}
+		}
+		if cannon_character_number == 26 {
+			second_cannon_alignment = sense.get_facing_alignment()
+			if second_cannon_alignment < vm.f32(-0.98) {
+				second_cannon_roll = monster.get_random(100) || second_cannon_roll
+				if second_cannon_roll < 30 {
+					fire_cannon()
+				}
+			}
+		}
+		is_broadside = monster.get_variable(8) || is_broadside
+		if is_broadside != 1 {
+			wait_frames(5)
+		}
+		wait_frames(11)
+	}
+}
+
+/// Reacts to a hit that staggers it.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing, which suppresses the default damage reaction.
+fn script.on_damage() { }
+
+/// Reacts to a hit that knocks it over.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing, which suppresses the default knockdown reaction.
+fn script.on_knockdown() { }
+
+/// Guards against a hit.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing, which suppresses the default guard reaction.
+fn script.on_guard() { }
+
+script.on_death = on_death
+
+return script

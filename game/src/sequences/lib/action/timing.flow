@@ -1,0 +1,91 @@
+// lib/action/timing
+/// Frame and motion waits shared by player character actions.
+
+let vm = import("@lib/vm")
+
+let timing = {}
+
+// Read once per trigger cycle. Multiple native fields can sample the same muzzle window.
+let gun_recovery = -1
+let fired = false
+
+fn timing.begin_gun_cycle() {
+	let interval, recovery = vmhost.gun_timing(action.get_equipped_item(1) || -1)
+	gun_recovery = recovery
+	fired = false
+	return pick_if interval > 0 ? interval : 3
+}
+
+fn timing.fire_single_shot() {
+	if fired {
+		return
+	}
+	action.fire_shot(6, "n_gun", 2, 5)
+	fired = true
+}
+
+let sword_program = -1
+let sword_progress = 0
+let sword_delta = 0
+
+/// Tracks samples within one swing. Restarted clips must never inherit the previous hit's phase.
+fn timing.sample_sword_motion(program, progress) {
+	sword_delta = pick_if program == sword_program ? math.max(0, progress - sword_progress) : 0
+	sword_program = program
+	sword_progress = progress
+}
+
+/// Integrates the portion of the current native field inside the lunge window.
+fn timing.sword_impulse(progress, first, last, speed) {
+	let impulse = vmhost.swing_window(progress, sword_delta, first, last, speed)
+	if impulse != null {
+		action.set_move_impulse(impulse, 0.0, 1)
+	}
+}
+
+/// Keeps the authored chain opening and accepts a slightly late buffered press at native cadence.
+fn timing.sword_chain_window(progress, first, last) {
+	return vmhost.swing_window(progress, sword_delta, first, last)
+}
+
+/// Waits a duration measured in authored frames.
+fn timing.wait_frames(frames) {
+	let remaining = math.ceil(frames)
+	while remaining > 0 {
+		vm.wait()
+		remaining -= vm.step_fraction()
+	}
+}
+
+/// Apply the configured recovery only after the firing motion finishes.
+fn timing.finish_gun_cycle(default_recovery) {
+	timing.wait_frames(pick_if gun_recovery >= 0 ? gun_recovery : default_recovery)
+}
+
+/// Waits until the current motion has finished playing.
+fn timing.wait_motion_finished() {
+	let is_finished = 0
+	while true {
+		vm.wait()
+		is_finished = vm.float_bits(action.is_motion_finished()) || is_finished
+		if is_finished != 0 {
+			return
+		}
+	}
+}
+
+/// Waits until the current motion progress lies within the given range.
+fn timing.wait_motion_progress_between(min_progress, max_progress) {
+	let progress = 0
+	let is_waiting = 0
+	is_waiting = 1
+	while is_waiting != 0 {
+		vm.wait()
+		progress = action.get_motion_progress() || progress
+		if progress >= min_progress && progress <= max_progress {
+			is_waiting = 0
+		}
+	}
+}
+
+return timing

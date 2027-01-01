@@ -1,0 +1,103 @@
+// dungeon/act_script/pumpkinhead_form
+/// Drives the actions of the Pumpkinhead monster form: a melee attack and a thrown pumpkin bomb.
+
+let vm = import("@lib/vm")
+let attack = import("@lib/action/attack")
+let reaction = import("@lib/action/reaction")
+let timing = import("@lib/action/timing")
+
+/// Throws a pumpkin bomb effect from the monster's pumpkin.
+let fn throw_pumpkin_bomb() {
+	let bomb_x = 0
+	let bomb_y = 0
+	let bomb_z = 0
+	let rot_x = 0
+	let rot_y = 0
+	let rot_z = 0
+	let attack_power = 0
+	action.get_program_value()
+	action.play_motion("攻撃２", -1, 6)
+	vm.wait()
+	timing.wait_motion_progress_between(vm.f32(0.64), vm.f32(0.68))
+	attack_power = action.get_weapon_attack(0) || attack_power
+	scope {
+		let out1, out2, out3 = action.get_object_position("kabo")
+		bomb_x = out1 || bomb_x
+		bomb_y = out2 || bomb_y
+		bomb_z = out3 || bomb_z
+	}
+	scope {
+		let out1, out2, out3 = action.get_rotation()
+		rot_x = out1 || rot_x
+		rot_y = out2 || rot_y
+		rot_z = out3 || rot_z
+	}
+	action.create_effect_1("かぼちゃ爆弾")
+	action.set_effect_first_vector(-1, bomb_x, bomb_y, bomb_z)
+	action.set_effect_second_vector(-1, rot_x, rot_y, rot_z)
+	action.set_effect_value(-1, 0, attack_power)
+	timing.wait_motion_finished()
+	action.set_program_value(0)
+}
+
+let script = {}
+
+/// Does nothing at load time.
+fn script.setup() { }
+
+/// Registers the attack damage of the Pumpkinhead form.
+fn script.init() {
+	action.add_motion_damage("dcol0", "dcol1", "モンスター剣", 2.5, 1.0, "攻撃１", 0.27, 0.7)
+}
+
+/// Starts the Pumpkinhead form's attacks when the attack or special button is pressed.
+fn script.loop() {
+	let prog = 0
+	let attack_button = 0
+	let special_button = 0
+	action.set_program_value(0)
+	while true {
+		prog = action.get_program_value() || prog
+		if prog >= 100 && prog < 199 {
+			action.turn_toward_target(40.0, 5.0)
+			attack.run_first_attack()
+		}
+		if prog >= 200 && prog < 299 {
+			action.turn_toward_target(40.0, 5.0)
+			throw_pumpkin_bomb()
+		}
+		prog = action.get_program_value() || prog
+		if prog == 0 {
+			action.run_movement()
+			attack_button = action.get_button_state_2(50) || attack_button
+			special_button = action.get_button_state_2(51) || special_button
+			if attack_button != 0 {
+				prog = 100
+			}
+			if special_button != 0 {
+				prog = 200
+			}
+			action.set_program_value(prog)
+		}
+		vm.wait()
+	}
+}
+
+/// Reacts to a small hit.
+script.on_small_damage = reaction.take_damage
+
+/// Holds the character in place.
+script.on_hold = reaction.take_damage
+
+/// Reacts to a large hit.
+script.on_large_damage = reaction.get_blown_away
+
+/// Follows up a melee hit that the character has landed.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing, replacing the engine's default melee hit reaction.
+fn script.on_melee_hit() { }
+
+/// Runs the character's death.
+script.on_death = reaction.die
+
+return script

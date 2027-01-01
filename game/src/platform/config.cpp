@@ -68,7 +68,6 @@ constexpr auto kUnit = [](auto value) { return value >= 0 && value <= 1; };
 constexpr const char *kPresentModeNames[] = {"fifo", "mailbox", "immediate"};
 constexpr const char *kRenderThreadNames[] = {"off", "lockstep", "async"};
 constexpr const char *kDlssModeNames[] = {"off", "quality", "balanced", "performance", "dlaa"};
-constexpr const char *kRayGiQualityNames[] = {"off", "low", "medium", "high"};
 constexpr const char *kAspectNames[] = {"auto", "4:3"};
 constexpr const char *kFpsDetailNames[] = {"fps", "ticks", "all"};
 constexpr const char *kHapticsNames[] = {"off", "vibration", "full"};
@@ -344,57 +343,6 @@ bool Apply(Config &config, std::string_view name, const Json &value) {
     if (name == "video.shadows") {
         return ReadBool(value, config.shadows);
     }
-    if (name == "video.ray_traced_shadows") {
-        return ReadBool(value, config.ray_traced_shadows);
-    }
-    if (name == "video.ray_traced_gi") {
-        bool legacy;
-        if (ReadBool(value, legacy)) {
-            config.ray_traced_gi = legacy ? gfx::RayGiQuality::Medium : gfx::RayGiQuality::Off;
-            return true;
-        }
-        return ReadEnum(value, kRayGiQualityNames, config.ray_traced_gi);
-    }
-    if (name == "video.ray_gi_auto_quality") {
-        return ReadBool(value, config.ray_gi_auto_quality);
-    }
-    auto &gi_style = config.ray_gi_style;
-    constexpr auto kGiMultiplier = [](float n) { return n >= 0.0f && n <= 2.0f; };
-    if (name == "video.ray_gi_strength") {
-        return ReadNumber(value, gi_style.strength, kGiMultiplier);
-    }
-    if (name == "video.ray_gi_saturation") {
-        return ReadNumber(value, gi_style.saturation, kGiMultiplier);
-    }
-    if (name == "video.ray_gi_tint_red") {
-        return ReadNumber(value, gi_style.tint_red, kGiMultiplier);
-    }
-    if (name == "video.ray_gi_tint_green") {
-        return ReadNumber(value, gi_style.tint_green, kGiMultiplier);
-    }
-    if (name == "video.ray_gi_tint_blue") {
-        return ReadNumber(value, gi_style.tint_blue, kGiMultiplier);
-    }
-    if (name == "video.ray_gi_bands") {
-        int bands;
-        if (!ReadInt(value, bands) || bands < 2 || bands > 6) {
-            return false;
-        }
-        gi_style.bands = bands;
-        return true;
-    }
-    if (name == "video.ray_gi_softness") {
-        return ReadNumber(value, gi_style.softness, [](float n) { return n >= 0.0f && n <= 0.49f; });
-    }
-    if (name == "video.ray_gi_contribution_cap") {
-        return ReadNumber(value, gi_style.contribution_cap, [](float n) { return n >= 0.0f && n <= 0.5f; });
-    }
-    if (name == "video.ray_gi_emitter_strength") {
-        return ReadNumber(value, gi_style.emitter_strength, [](float n) { return n >= 0.0f && n <= 8.0f; });
-    }
-    if (name == "video.ray_gi_emitter_cap") {
-        return ReadNumber(value, gi_style.emitter_cap, [](float n) { return n >= 0.0f && n <= 8.0f; });
-    }
     if (name == "video.max_fps") {
         if (!ReadNumber(value, s.max_fps, kNonNegative)) {
             return false;
@@ -659,6 +607,10 @@ Config ConfigParse(std::string_view text) {
             }
         }
         for (const auto &[key, value] : keys.items()) {
+            // Older profiles can contain retired lighting controls. Keep them inert on read.
+            if (section == "video" && (key.starts_with("ray_traced_") || key.starts_with("ray_gi_"))) {
+                continue;
+            }
             if (section == "game" && key == "more_monsters") {
                 continue;
             }
@@ -703,20 +655,6 @@ std::string ConfigSerialize(const Config &config) {
     root["video"]["smooth_scaling"] = config.smooth_scaling;
     root["video"]["anisotropy"] = config.anisotropy;
     root["video"]["shadows"] = config.shadows;
-    root["video"]["ray_traced_shadows"] = config.ray_traced_shadows;
-    root["video"]["ray_traced_gi"] = kRayGiQualityNames[static_cast<std::size_t>(config.ray_traced_gi)];
-    root["video"]["ray_gi_auto_quality"] = config.ray_gi_auto_quality;
-    const auto &gi_style = config.ray_gi_style;
-    root["video"]["ray_gi_strength"] = Shortest(gi_style.strength);
-    root["video"]["ray_gi_saturation"] = Shortest(gi_style.saturation);
-    root["video"]["ray_gi_tint_red"] = Shortest(gi_style.tint_red);
-    root["video"]["ray_gi_tint_green"] = Shortest(gi_style.tint_green);
-    root["video"]["ray_gi_tint_blue"] = Shortest(gi_style.tint_blue);
-    root["video"]["ray_gi_bands"] = gi_style.bands;
-    root["video"]["ray_gi_softness"] = Shortest(gi_style.softness);
-    root["video"]["ray_gi_contribution_cap"] = Shortest(gi_style.contribution_cap);
-    root["video"]["ray_gi_emitter_strength"] = Shortest(gi_style.emitter_strength);
-    root["video"]["ray_gi_emitter_cap"] = Shortest(gi_style.emitter_cap);
     root["video"]["max_fps"] = s.max_fps;
     root["video"]["width"] = s.window_width;
     root["video"]["height"] = s.window_height;

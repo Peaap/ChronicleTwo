@@ -1,0 +1,55 @@
+// dungeon/eff_script/lightning_flint_hit
+/// Impact flash of the lightning-quick strike attack.
+
+let vm = import("@lib/vm")
+
+let script = {}
+
+/// Does nothing when the effect script is loaded.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing because this effect needs no initialisation.
+fn script.init() { }
+
+/// Plays the hit motion and creates a collision sphere at the hit point.
+fn script.on_start() {
+	let hit_x = 0
+	let hit_y = 0
+	let hit_z = 0
+	let scale = 0
+	let is_motion_finished = 0
+	scale = 0.0
+	effect.get_random_number(6.2831855)
+	effect.play_battle_sound(55)
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		hit_x = out1 || hit_x
+		hit_y = out2 || hit_y
+		hit_z = out3 || hit_z
+	}
+	effect.get_script_value(0)
+	scale = effect.get_script_value_float(1) || scale
+	if scale == 0.0 {
+		scale = 1.0
+	}
+	effect.create_collision_primitive("電光石花")
+	effect.set_collision_primitive_shape(hit_x, hit_y, hit_z, 24.0)
+	effect.set_effect_character_position(hit_x, hit_y, hit_z)
+	effect.set_effect_character_motion("ヒット", -1, 6)
+	effect.set_effect_character_scale(scale, scale, scale)
+	effect.set_effect_character_visible(1, 1, 0.1)
+	is_motion_finished = 0
+	while is_motion_finished == 0 {
+		vm.wait(null, true)
+		is_motion_finished = effect.is_effect_character_motion_finished() || is_motion_finished
+	}
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing when the effect ends.
+fn script.on_finish() { }
+
+return script

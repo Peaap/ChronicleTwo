@@ -1,0 +1,164 @@
+// dungeon/eff_script/monster_venom_lob_flight
+/// Lobs a monster venom glob along a parabolic arc at the target character and spawns the venom hit effect where it lands.
+
+let vm = import("@lib/vm")
+
+let script = {}
+
+/// Runs when the script loads; the effect needs no load-time setup.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Empty initialisation program that the engine never runs.
+fn script.init() { }
+
+/// Moves the venom glob along a parabola set by the launch speed, angle and gravity, and spawns the venom hit effect on a character or ground hit.
+fn script.on_start() {
+	let origin_x = 0
+	let origin_y = 0
+	let origin_z = 0
+	let rotation_x = 0
+	let rotation_y = 0
+	let rotation_z = 0
+	let direction_x = 0
+	let direction_y = 0
+	let direction_z = 0
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let previous_x = 0
+	let previous_y = 0
+	let previous_z = 0
+	let horizontal_distance = 0
+	let height_offset = 0
+	let launch_angle = 0
+	let launch_speed = 0
+	let gravity = 0
+	let step = vm.step_fraction()
+	let frame = 0
+	let hit_result = 0
+	let damage = 0
+	effect.get_owner_character()
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		origin_x = out1 || origin_x
+		origin_y = out2 || origin_y
+		origin_z = out3 || origin_z
+	}
+	scope {
+		let out1, out2, out3 = effect.get_second_work_vector()
+		launch_speed = out1 || launch_speed
+		launch_angle = out2 || launch_angle
+		gravity = out3 || gravity
+	}
+	hit_result = effect.get_target_character() || hit_result
+	damage = effect.get_script_value(0) || damage
+	scope {
+		let out1, out2, out3 = effect.get_scene_character_rotation_4(hit_result)
+		rotation_x = out1 || rotation_x
+		rotation_y = out2 || rotation_y
+		rotation_z = out3 || rotation_z
+	}
+	scope {
+		let out1, out2, out3 = effect.get_direction_vector(rotation_x, rotation_y, rotation_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = effect.normalize_vector(direction_x, direction_y, direction_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = effect.copy_vector(direction_x, direction_y, direction_z)
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	scope {
+		let out1, out2, out3 = effect.scale_vector(position_x, position_y, position_z, launch_speed)
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	effect.set_effect_character_position(origin_x, origin_y, origin_z)
+	effect.rotate_effect_character_toward(rotation_x, rotation_y, rotation_z)
+	effect.set_effect_character_motion("毒液ループ")
+	effect.set_effect_character_scale(1.5, 1.5, 1.5)
+	effect.set_effect_character_visible(1, 1, 0.1)
+	effect.create_collision_primitive("毒液２")
+	effect.set_collision_primitive_damage(damage)
+	scope {
+		let out1, out2, out3 = effect.copy_vector(origin_x, origin_y, origin_z)
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	launch_angle = vm.f32(vm.f32(launch_angle / 180.0) * vm.f32(3.1415927))
+	rotation_x = vm.cos(launch_angle)
+	rotation_y = vm.sin(launch_angle)
+	gravity = -gravity
+	frame = 0
+	while frame < 60 {
+		scope {
+			let out1, out2, out3 = effect.copy_vector(position_x, position_y, position_z)
+			previous_x = out1 || previous_x
+			previous_y = out2 || previous_y
+			previous_z = out3 || previous_z
+		}
+		height_offset = vm.f32(launch_speed * frame)
+		horizontal_distance = vm.f32(height_offset * rotation_x)
+		height_offset = vm.f32(vm.f32(height_offset * rotation_y) + vm.f32(vm.f32(vm.f32(gravity * frame) * frame) * 0.5))
+		scope {
+			let out1, out2, out3 = effect.copy_vector(direction_x, direction_y, direction_z)
+			position_x = out1 || position_x
+			position_y = out2 || position_y
+			position_z = out3 || position_z
+		}
+		position_y = 1.0
+		position_x = vm.f32(position_x * horizontal_distance)
+		position_z = vm.f32(position_z * horizontal_distance)
+		position_y = vm.f32(position_y * height_offset)
+		scope {
+			let out1, out2, out3 = effect.add_vectors(position_x, position_y, position_z, origin_x, origin_y, origin_z)
+			position_x = out1 || position_x
+			position_y = out2 || position_y
+			position_z = out3 || position_z
+		}
+		scope {
+			let out1, out2, out3, out4 = effect.get_intersection_point_11(4, previous_x, previous_y, previous_z, position_x, position_y, position_z)
+			previous_x = out1 || previous_x
+			previous_y = out2 || previous_y
+			previous_z = out3 || previous_z
+			hit_result = out4 || hit_result
+		}
+		if hit_result >= 0 {
+			effect.create_effect_1("毒液H")
+			effect.set_effect_first_work_vector(previous_x, previous_y + 1.0, previous_z)
+			break
+		} else {
+			effect.set_effect_character_position(position_x, position_y, position_z)
+			effect.set_collision_primitive_shape(position_x, position_y, position_z, 8.400001)
+			hit_result = effect.get_collision_primitive_hit_count() || hit_result
+			if hit_result > 0 {
+				effect.create_effect_1("毒液H")
+				effect.set_effect_first_work_vector(position_x, position_y, position_z)
+				break
+			} else {
+				vm.wait(null, true)
+				frame += step
+			}
+		}
+	}
+	effect.delete_collision_primitive(-1)
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Empty finish handler; the effect needs no cleanup.
+fn script.on_finish() { }
+
+return script

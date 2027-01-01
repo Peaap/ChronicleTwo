@@ -12,6 +12,7 @@ struct Status {
     bool Available() const { return Ready() || (phase == "offer" && version != current); }
 };
 const Status &Get();
+bool Packaged();
 bool Configure(int argc, const char **argv);
 void Start();
 void Pump();

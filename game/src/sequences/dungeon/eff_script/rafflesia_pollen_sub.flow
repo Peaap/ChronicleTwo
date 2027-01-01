@@ -1,0 +1,148 @@
+// dungeon/eff_script/rafflesia_pollen_sub
+/// A drifting pollen mote that sheds fading spore sprites.
+
+let vm = import("@lib/vm")
+
+let script = {}
+
+/// Runs when the script is loaded and has nothing to set up.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Initialisation program that the engine never runs for this effect.
+fn script.init() { }
+
+/// Moves a pollen mote in a wobbling path and leaves a trail of spore sprites that fade out.
+fn script.on_start() {
+	let spore_alphas = table.create(10, 0)
+	let head_alpha = 0
+	let is_active = table.create(10, 0)
+	let step = vm.step_fraction()
+	let value = 0
+	let work_vect1_x = 0
+	let work_vect1_y = 0
+	let work_vect1_z = 0
+	let wobble_angle_x = 0
+	let wobble_angle_z = 0
+	let drift_x = 0
+	let drift_y = 0
+	let drift_z = 0
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	let value_2 = 0
+	for slot = 1, 10 {
+		spore_alphas[slot] = 0.0
+		is_active[slot] = 0
+	}
+	head_alpha = 128.0
+	effect.allocate_sprites_1(11)
+	effect.set_sprite_texture("b02maphousi01")
+	value = effect.get_random_number(10.0) || value
+	value = vm.f32(value + 25.0)
+	effect.reset_sprites(0)
+	effect.set_sprite_blend_mode(0, 2)
+	effect.set_sprite_visible(0, 1)
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		work_vect1_x = out1 || work_vect1_x
+		work_vect1_y = out2 || work_vect1_y
+		work_vect1_z = out3 || work_vect1_z
+	}
+	effect.set_sprite_position(0, work_vect1_x, work_vect1_y, work_vect1_z)
+	effect.set_sprite_size(0, value, value)
+	effect.set_sprite_texture_rect(0, 0.0, 64.0, 64.0, 64.0)
+	value = vm.f32(value + 6.0)
+	effect.reset_sprites(1, 10)
+	effect.set_sprite_blend_mode(1, 2, 10)
+	effect.set_sprite_visible(1, 1, 10)
+	effect.set_sprite_position(1, 0.0, 0.0, 0.0, 10)
+	effect.set_sprite_size(1, value, value, 10)
+	effect.set_sprite_texture_rect(1, 0.0, 0.0, 64.0, 64.0, 10)
+	effect.set_sprite_color(1, 128.0, 128.0, 128.0, 0.0, 10)
+	wobble_angle_x = effect.get_random_number(360.0) || wobble_angle_x
+	wobble_angle_z = effect.get_random_number(360.0) || wobble_angle_z
+	wobble_angle_x = vm.f32(vm.f32(vm.f32(wobble_angle_x / 180.0) * vm.f32(3.1415927)) - vm.f32(3.1415927))
+	wobble_angle_z = vm.f32(vm.f32(vm.f32(wobble_angle_z / 180.0) * vm.f32(3.1415927)) - vm.f32(3.1415927))
+	// The first pose and last emission are both authored samples. Split the
+	// drift between them without changing spore allocation or random draws.
+	for frame = 0, 120 {
+		wobble_angle_x = vm.f32(wobble_angle_x + vm.f32(0.04))
+		wobble_angle_z = vm.f32(wobble_angle_z + vm.f32(0.04))
+		wobble_angle_x = effect.wrap_angle(wobble_angle_x) || wobble_angle_x
+		wobble_angle_z = effect.wrap_angle(wobble_angle_z) || wobble_angle_z
+		drift_x = vm.f32(vm.sin(wobble_angle_x) * 1.5)
+		drift_y = vm.f32(3.4)
+		drift_z = vm.f32(vm.cos(wobble_angle_z) * 1.5)
+		let remaining = 1
+		if frame > 0 {
+			while remaining > step {
+				effect.offset_sprite_position(0, drift_x * step, drift_y * step, drift_z * step)
+				remaining -= step
+				let t = 1 - remaining
+				for slot = 1, 10 {
+					if is_active[slot] != 0 {
+						effect.set_sprite_color(slot, 128.0, 128.0, 128.0, math.max(0, spore_alphas[slot] - 6 * t))
+					}
+				}
+				if frame >= 90 {
+					effect.set_sprite_color(0, 128.0, 128.0, 128.0, math.max(0, head_alpha - 4.4 * t))
+				}
+				vm.wait(null, true)
+			}
+		}
+		effect.offset_sprite_position(0, drift_x * remaining, drift_y * remaining, drift_z * remaining)
+		if frame % 2 == 0 {
+			for slot = 0, 9 {
+				if is_active[slot + 1] == 0 {
+					spore_alphas[slot + 1] = vm.f32(head_alpha - 20.0)
+					is_active[slot + 1] = 1
+					scope {
+						let out1, out2, out3 = effect.get_sprite_position(0)
+						pos_x = out1 || pos_x
+						pos_y = out2 || pos_y
+						pos_z = out3 || pos_z
+					}
+					effect.set_sprite_position(slot + 1, pos_x, pos_y, pos_z)
+					effect.set_sprite_texture_rect(slot + 1, 0.0, 0.0, 64.0, 64.0)
+					value_2 = effect.get_random_number(360.0) || value_2
+					value_2 = vm.f32(vm.f32(vm.f32(wobble_angle_x / 180.0) * vm.f32(3.1415927)) - vm.f32(3.1415927))
+					effect.set_sprite_rotation(slot + 1, value_2)
+					break
+				}
+			}
+		}
+		for spore_index = 0, 9 {
+			if is_active[spore_index + 1] != 0 {
+				spore_alphas[spore_index + 1] = vm.f32(spore_alphas[spore_index + 1] - 6.0)
+				if spore_alphas[spore_index + 1] < 48.0 {
+					effect.set_sprite_texture_rect(spore_index + 1, 64.0, 64.0, 64.0, 64.0)
+				}
+				if spore_alphas[spore_index + 1] <= 0.0 {
+					effect.set_sprite_color(spore_index + 1, 128.0, 128.0, 128.0, 0.0)
+					spore_alphas[spore_index + 1] = 0.0
+					is_active[spore_index + 1] = 0
+				}
+				effect.set_sprite_color(spore_index + 1, 128.0, 128.0, 128.0, spore_alphas[spore_index + 1])
+			}
+		}
+		if frame >= 90 {
+			head_alpha = vm.f32(head_alpha - vm.f32(4.4))
+			if head_alpha <= 0.0 {
+				head_alpha = 0.0
+			}
+		}
+		effect.set_sprite_color(0, 128.0, 128.0, 128.0, head_alpha)
+		if frame < 120 {
+			vm.wait(null, true)
+		}
+	}
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Runs when the effect ends; the effect has nothing to clean up.
+fn script.on_finish() { }
+
+return script

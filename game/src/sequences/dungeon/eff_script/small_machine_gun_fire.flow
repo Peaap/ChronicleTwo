@@ -1,0 +1,62 @@
+// dungeon/eff_script/small_machine_gun_fire
+/// Rapid-fire muzzle effect of the small machine gun that follows its shooter.
+
+let vm = import("@lib/vm")
+
+let script = {}
+
+/// Does nothing when the effect script is loaded.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing because this effect needs no initialisation.
+fn script.init() { }
+
+/// Keeps the firing model on the shooter until the stop signal arrives.
+fn script.on_start() {
+	let shooter_x = 0
+	let shooter_y = 0
+	let shooter_z = 0
+	let shooter_rotation_x = 0
+	let shooter_rotation_y = 0
+	let shooter_rotation_z = 0
+	let stop_signal = 0
+	let shooter_id = 0
+	let step = vm.step_fraction()
+	let frame = 0
+	stop_signal = 0
+	shooter_id = effect.get_script_value(1) || shooter_id
+	effect.set_effect_character_motion("連射", -1, 4)
+	frame = 0
+	while frame < 300 {
+		stop_signal = effect.get_script_value(0) || stop_signal
+		if stop_signal != 0 {
+			break
+		} else {
+			scope {
+				let out1, out2, out3 = effect.get_scene_character_position(shooter_id)
+				shooter_x = out1 || shooter_x
+				shooter_y = out2 || shooter_y
+				shooter_z = out3 || shooter_z
+			}
+			scope {
+				let out1, out2, out3 = effect.get_scene_character_rotation_4(shooter_id)
+				shooter_rotation_x = out1 || shooter_rotation_x
+				shooter_rotation_y = out2 || shooter_rotation_y
+				shooter_rotation_z = out3 || shooter_rotation_z
+			}
+			effect.set_effect_character_position(shooter_x, shooter_y, shooter_z)
+			effect.rotate_effect_character_toward(shooter_rotation_x, shooter_rotation_y, shooter_rotation_z)
+			vm.wait(null, true)
+			frame += step
+		}
+	}
+}
+
+/// Stops the gun sound owned by the shooter.
+fn script.on_finish() {
+	effect.stop_owner_sound(4)
+}
+
+return script

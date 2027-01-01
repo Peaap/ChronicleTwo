@@ -1,0 +1,338 @@
+// dungeon/monster/machine_gun
+/// Controls a machine gun turret on the Death Ark, which tracks the target, fires bursts and drains the ship life pool when destroyed.
+
+let vm = import("@lib/vm")
+let sense = import("@lib/monster/sense")
+
+let turret_character_number = 0
+
+/// Limits how far away the monster stays active unless it is a boss.
+let fn set_clip_distance_for_boss() {
+	let boss = 0
+	boss = monster.is_boss() || boss
+	if boss == 0 {
+		monster.get_position_3()
+		monster.set_clip_distance(35.0)
+	} else {
+		monster.set_clip_distance(999999.0)
+	}
+}
+
+/// Turns the turret toward the target, limited to the side the turret covers.
+let fn aim_at_target() {
+	let rotation_y = 0
+	let relative_angle = 0
+	scope {
+		let _, out2, _ = monster.get_rotation()
+		relative_angle = out2 || relative_angle
+	}
+	scope {
+		let _, out2, _ = monster.get_rotation(0)
+		rotation_y = out2 || rotation_y
+	}
+	relative_angle = monster.get_target_angle() || relative_angle
+	relative_angle = vm.f32(relative_angle - rotation_y)
+	if relative_angle > vm.f32(3.1415927) {
+		relative_angle = vm.f32(relative_angle - vm.f32(6.2831855))
+	}
+	if relative_angle < vm.f32(-3.1415927) {
+		relative_angle = vm.f32(relative_angle + vm.f32(6.2831855))
+	}
+	if turret_character_number == 27 {
+		if relative_angle < 0.0 {
+			monster.turn_toward_angle(1.5707964, 0.049087387)
+			return
+		}
+	}
+	if turret_character_number == 28 {
+		if relative_angle < 0.0 {
+			monster.turn_toward_angle(1.5707964, 0.049087387)
+			return
+		}
+	}
+	if turret_character_number == 29 {
+		if relative_angle < 0.0 {
+			monster.turn_toward_angle(1.5707964, 0.049087387)
+			return
+		}
+	}
+	if turret_character_number == 30 {
+		if relative_angle < 0.0 {
+			monster.turn_toward_angle(1.5707964, 0.049087387)
+			return
+		}
+	}
+	if turret_character_number == 31 {
+		if relative_angle > 0.0 {
+			monster.turn_toward_angle(-1.5707964, 0.049087387)
+			return
+		}
+	}
+	if turret_character_number == 32 {
+		if relative_angle > 0.0 {
+			monster.turn_toward_angle(-1.5707964, 0.049087387)
+			return
+		}
+	}
+	if turret_character_number == 33 {
+		if relative_angle > 0.0 {
+			monster.turn_toward_angle(-1.5707964, 0.049087387)
+			return
+		}
+	}
+	if turret_character_number == 34 {
+		if relative_angle > 0.0 {
+			monster.turn_toward_angle(-1.5707964, 0.049087387)
+			return
+		}
+	}
+	monster.turn_toward_angle(relative_angle, 0.09817477)
+}
+
+/// Ends the running gunfire effect and clears its stored slot.
+let fn stop_gunfire_effect() {
+	let effect_slot = 0
+	effect_slot = monster.get_variable(3) || effect_slot
+	if effect_slot != -9999 {
+		monster.finish_effect(effect_slot)
+		monster.set_variable(3, -9999)
+	}
+}
+
+/// Fires a burst at the target and keeps aiming while it lasts.
+let fn fire_burst() {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let direction_x = 0
+	let direction_y = 0
+	let direction_z = 0
+	let attack_power = 0
+	let ship_character_number = 0
+	let character_type = 0
+	let effect_slot = 0
+	let aim_roll = 0
+	let burst_frames_left = 0
+	let is_broadside = 0
+	attack_power = monster.get_attack_power_1() || attack_power
+	scope {
+		let out1, out2, out3 = monster.get_linked_piece_frame_position("shot")
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	scope {
+		let out1, out2, out3 = monster.get_target_position()
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	direction_y = vm.f32(direction_y + 20.0)
+	character_type = monster.get_character_number() || character_type
+	ship_character_number = monster.get_variable(67) || ship_character_number
+	monster.keep_monster_loop_sound_3(ship_character_number, 4, 45)
+	stop_gunfire_effect()
+	effect_slot = monster.create_effect_2("機関銃（小）") || effect_slot
+	monster.set_variable(3, effect_slot)
+	monster.set_effect_value(effect_slot, 0, 0)
+	monster.set_effect_value(effect_slot, 1, character_type)
+	monster.create_effect_1("機銃")
+	monster.set_effect_first_vector(-1, position_x, position_y, position_z)
+	monster.set_effect_value(-1, 0, attack_power)
+	monster.set_effect_value(-1, 1, ship_character_number)
+	aim_roll = monster.get_random(100) || aim_roll
+	if aim_roll < 50 {
+		direction_y = vm.f32(direction_y - 20.0)
+	}
+	scope {
+		let out1, out2, out3 = monster.subtract_vectors(direction_x, direction_y, direction_z, position_x, position_y, position_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = monster.normalize_vector(direction_x, direction_y, direction_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = monster.scale_vector(direction_x, direction_y, direction_z, 70)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	monster.set_effect_second_vector(-1, direction_x, direction_y, direction_z)
+	is_broadside = monster.get_variable(8) || is_broadside
+	if is_broadside != 1 {
+		burst_frames_left = 20
+	} else {
+		burst_frames_left = 5
+	}
+	while burst_frames_left > 0 {
+		aim_at_target()
+		burst_frames_left -= vm.step_fraction()
+		vm.wait(null, true)
+	}
+	ship_character_number = monster.get_variable(67) || ship_character_number
+	stop_gunfire_effect()
+}
+
+let script = {}
+
+/// Does nothing.
+fn script.setup() { }
+
+/// Mounts the turret on its battleship map piece and adds its life to the shared pool.
+fn script.init() {
+	let turret_life = 0
+	let shared_life = 0
+	monster.set_monster_attributes(4, 1)
+	turret_character_number = 0
+	turret_character_number = monster.get_character_number() || turret_character_number
+	if turret_character_number == 27 {
+		monster.ride_map_piece("p01_battleship", "kikan-m0")
+	}
+	if turret_character_number == 28 {
+		monster.ride_map_piece("p01_battleship", "kikan-m1")
+	}
+	if turret_character_number == 29 {
+		monster.ride_map_piece("p01_battleship", "kikan-m2")
+	}
+	if turret_character_number == 30 {
+		monster.ride_map_piece("p01_battleship", "kikan-m3")
+	}
+	if turret_character_number == 31 {
+		monster.ride_map_piece("p01_battleship", "kikan-m04")
+	}
+	if turret_character_number == 32 {
+		monster.ride_map_piece("p01_battleship", "kikan-m05")
+	}
+	if turret_character_number == 33 {
+		monster.ride_map_piece("p01_battleship", "kikan-m06")
+	}
+	if turret_character_number == 34 {
+		monster.ride_map_piece("p01_battleship", "kikan-m07")
+	}
+	shared_life = monster.get_variable(64) || shared_life
+	turret_life = monster.get_monster_life(-1) || turret_life
+	monster.set_variable(4, turret_life)
+	monster.set_variable(64, vm.i32(shared_life + turret_life))
+	monster.set_variable(65, vm.i32(shared_life + turret_life))
+	monster.set_variable(66, 0)
+	monster.set_variable(3, -9999)
+	monster.set_position(0, 0, 0)
+	monster.set_rotation(0, 0, 0)
+	monster.load_effect_script("機銃")
+	set_clip_distance_for_boss()
+	monster.set_clip_distance(999999.0)
+}
+
+/// Keeps aiming at the target and fires bursts when the target is in line.
+fn script.loop() {
+	let is_broadside = 0
+	let first_bank_alignment = 0
+	let first_bank_roll = 0
+	let second_bank_alignment = 0
+	let second_bank_roll = 0
+	monster.set_mask_flags(1, 0)
+	monster.set_mask_flags(2, 0)
+	monster.set_action_status(0)
+	monster.set_rotation(0.0, 0.0, 0.0)
+	while true {
+		aim_at_target()
+		if turret_character_number == 27 || turret_character_number == 28 || turret_character_number == 29 || turret_character_number == 30 {
+			first_bank_alignment = sense.get_facing_alignment()
+			if first_bank_alignment < vm.f32(-0.98) {
+				is_broadside = monster.get_variable(8) || is_broadside
+				if is_broadside == 1 {
+					first_bank_roll = monster.get_random(100) || first_bank_roll
+					if first_bank_roll < 5 {
+						fire_burst()
+					}
+				} else {
+					first_bank_roll = monster.get_random(100) || first_bank_roll
+					if first_bank_roll < 5 {
+						fire_burst()
+					}
+				}
+			}
+		}
+		if turret_character_number == 31 || turret_character_number == 32 || turret_character_number == 33 || turret_character_number == 34 {
+			second_bank_alignment = sense.get_facing_alignment()
+			if second_bank_alignment < vm.f32(-0.98) {
+				is_broadside = monster.get_variable(8) || is_broadside
+				if is_broadside == 1 {
+					second_bank_roll = monster.get_random(100) || second_bank_roll
+					if second_bank_roll < 5 {
+						fire_burst()
+					}
+				} else {
+					second_bank_roll = monster.get_random(100) || second_bank_roll
+					if second_bank_roll < 5 {
+						fire_burst()
+					}
+				}
+			}
+		}
+		// Keep the fire roll per authored interval while tracking on every field.
+		let step = vm.step_fraction()
+		vm.wait(null, true)
+		for _ = step, 1.0 - step, step {
+			aim_at_target()
+			vm.wait(null, true)
+		}
+	}
+}
+
+/// Reacts to a hit that staggers it.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing, which suppresses the default damage reaction.
+fn script.on_damage() { }
+
+/// Reacts to a hit that knocks it over.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing, which suppresses the default knockdown reaction.
+fn script.on_knockdown() { }
+
+/// Plays the destruction effects, subtracts 700 life from the ship and idles forever.
+fn script.on_death() {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let rotation_x = 0
+	let rotation_y = 0
+	let rotation_z = 0
+	let character_type = 0
+	let ship_character_number = 0
+	monster.start_death()
+	stop_gunfire_effect()
+	monster.get_variable(67)
+	character_type = monster.get_character_number() || character_type
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	scope {
+		let out1, out2, out3 = monster.get_rotation()
+		rotation_x = out1 || rotation_x
+		rotation_y = out2 || rotation_y
+		rotation_z = out3 || rotation_z
+	}
+	monster.create_effect_1("軍艦ダメージ")
+	monster.set_effect_first_vector(-1, position_x, position_y, position_z)
+	monster.set_effect_second_vector(-1, rotation_x, rotation_y, rotation_z)
+	monster.create_effect_1("Ｍ汎用煙")
+	monster.set_effect_owner(-1, character_type)
+	monster.set_monster_attributes(1, 1)
+	monster.set_monster_attributes(32, 1)
+	ship_character_number = monster.get_variable(67) || ship_character_number
+	monster.add_monster_life(ship_character_number, -700)
+	while true {
+		vm.wait(null, true)
+	}
+}
+
+return script

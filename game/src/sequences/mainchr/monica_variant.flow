@@ -1,0 +1,642 @@
+// mainchr/monica_variant
+/// Variant of Monica's action script handling sword combos, spell casting, guarding, catching and throwing for three weapon models.
+
+let vm = import("@lib/vm")
+let attack = import("@lib/action/attack")
+let movement = import("@lib/action/movement")
+let timing = import("@lib/action/timing")
+
+let charge_effect = 0
+let spell_charge = 0
+let charge_fraction = 0.0
+let spell_released = false
+let weapon_model_number = 0
+
+/// Clears the guarding state and deletes the spell charge effect if one exists.
+let fn stop_guarding_and_delete_charge_effect() {
+	action.set_guarding(0)
+	if charge_effect != -1 {
+		action.delete_effect(charge_effect)
+	}
+}
+
+let charge_per_frame = vm.f32(0.008333334)
+
+let fn reset_spell_charge() {
+	spell_charge = vm.f32(0.8)
+	charge_fraction = 0.0
+}
+
+/// Aims the staff, charges the spell effect and fires the spell when the cast motion reaches its release point.
+let fn aim_and_cast_spell() {
+	let motion_status = 0
+	let program_value = 0
+	let is_aim_held = 0
+	let is_cast_pressed = 0
+	let aim_staff_x = 0
+	let aim_staff_y = 0
+	let aim_staff_z = 0
+	let cast_staff_x = 0
+	let cast_staff_y = 0
+	let cast_staff_z = 0
+	let motion_progress = 0
+	let recharge_staff_x = 0
+	let recharge_staff_y = 0
+	let recharge_staff_z = 0
+	let recharge_ring_red = 0
+	let recharge_ring_green = 0
+	let recharge_ring_blue = 0
+	is_aim_held = action.get_button_state_2(53) || is_aim_held
+	is_cast_pressed = action.get_button_state_2(50) || is_cast_pressed
+	program_value = action.get_program_value() || program_value
+	if program_value == 800 {
+		action.run_aim_movement("魔法狙う", "魔法回転")
+		scope {
+			let out1, out2, out3 = action.get_object_position("item")
+			aim_staff_x = out1 || aim_staff_x
+			aim_staff_y = out2 || aim_staff_y
+			aim_staff_z = out3 || aim_staff_z
+		}
+		action.set_effect_first_vector(charge_effect, aim_staff_x, aim_staff_y, aim_staff_z)
+		// Match authored float rounding at whole frames. A tiny difference can
+		// change damage by one when the native handler truncates it to an integer.
+		charge_fraction += vm.step_fraction()
+		if charge_fraction >= 1 {
+			spell_charge = math.min(vm.f32(1.3), vm.f32(spell_charge + charge_per_frame))
+			charge_fraction -= 1
+		}
+		if is_aim_held != 0 {
+			if is_cast_pressed != 0 {
+				spell_released = false
+				action.play_motion("発動", -1, 6)
+				action.set_program_value(program_value + 1)
+			}
+		} else {
+			action.set_program_value(0)
+			action.delete_effect(charge_effect)
+		}
+		return
+	}
+	if program_value == 801 {
+		action.play_motion("発動", -1, 6)
+		scope {
+			let out1, out2, out3 = action.get_object_position("item")
+			cast_staff_x = out1 || cast_staff_x
+			cast_staff_y = out2 || cast_staff_y
+			cast_staff_z = out3 || cast_staff_z
+		}
+		action.set_effect_first_vector(charge_effect, cast_staff_x, cast_staff_y, cast_staff_z)
+		motion_progress = action.get_motion_progress() || motion_progress
+		// A release window can span several fields. Consume the charge exactly once.
+		if ! spell_released && motion_progress >= 0.25 && motion_progress < vm.f32(0.3) {
+			spell_released = true
+			let power = vm.f32(spell_charge + charge_per_frame * charge_fraction)
+			action.fire_shot(6, "spell01", 2, 5, math.min(vm.f32(1.3), power))
+			action.finish_effect(charge_effect)
+			reset_spell_charge()
+			return
+		}
+		if spell_released && is_aim_held != 0 && is_cast_pressed != 0 && motion_progress > vm.f32(0.65) {
+			action.reset_motion()
+			spell_released = false
+			action.set_program_value(801)
+			return
+		}
+		motion_status = action.get_motion_status() || motion_status
+		if motion_status == 4 {
+			action.play_motion("魔法狙う", -1, 4)
+			scope {
+				let out1, out2, out3 = action.get_object_position("item")
+				recharge_staff_x = out1 || recharge_staff_x
+				recharge_staff_y = out2 || recharge_staff_y
+				recharge_staff_z = out3 || recharge_staff_z
+			}
+			charge_effect = action.create_effect_2("モニカ魔法－溜め") || charge_effect
+			action.set_effect_first_vector(charge_effect, recharge_staff_x, recharge_staff_y, recharge_staff_z)
+			scope {
+				let out1, out2, out3 = action.get_ring_color()
+				recharge_ring_red = out1 || recharge_ring_red
+				recharge_ring_green = out2 || recharge_ring_green
+				recharge_ring_blue = out3 || recharge_ring_blue
+			}
+			action.set_effect_second_vector(charge_effect, recharge_ring_red, recharge_ring_green, recharge_ring_blue)
+			reset_spell_charge()
+			action.set_program_value(program_value - 1)
+		}
+	}
+}
+
+/// Runs the guard stance, the magic sword shot from guard, and catching and throwing an object.
+let fn run_guard_catch_and_throw() {
+	let is_motion_finished = 0
+	let is_guard_held = 0
+	let is_attack_held = 0
+	let is_aim_held = 0
+	let program_value = 0
+	let catch_progress = 0
+	let held_object_type = 0
+	let throw_progress = 0
+	let sword_progress = 0
+	is_aim_held = action.get_button_state_2(53) || is_aim_held
+	is_guard_held = action.get_button_state_2(54) || is_guard_held
+	is_attack_held = action.get_button_state_2(50) || is_attack_held
+	program_value = action.get_program_value() || program_value
+	if program_value == 900 {
+		action.play_motion("ガード入り", -1, 6)
+		action.set_guarding(1)
+		vm.wait()
+		is_motion_finished = vm.float_bits(action.is_motion_finished()) || is_motion_finished
+		if is_motion_finished != 0 {
+			action.set_program_value(program_value + 1)
+		}
+		return
+	}
+	if program_value == 901 {
+		action.run_aim_movement("ガードループ", "ガードばたばた")
+		if (pick_if is_aim_held != 0 ? is_guard_held : 0) != 0 {
+			action.set_guarding(0)
+			action.set_program_value(910)
+			action.play_motion("5剣1", -1, 6)
+			return
+		}
+		if is_attack_held != 0 {
+			action.play_motion("持ち上げ", -1, 2)
+			action.set_guarding(0)
+			action.set_program_value(program_value + 1)
+			action.set_invulnerable_time(10)
+		}
+		if is_guard_held == 0 {
+			action.set_guarding(0)
+			action.set_program_value(0)
+		}
+		return
+	}
+	if program_value == 902 {
+		action.play_motion("持ち上げ", -1, 2)
+		catch_progress = action.get_motion_progress() || catch_progress
+		if catch_progress >= vm.f32(0.14) && catch_progress < vm.f32(0.233) {
+			action.catch_or_kick("nage")
+		}
+		vm.wait()
+		is_motion_finished = vm.float_bits(action.is_motion_finished()) || is_motion_finished
+		if is_motion_finished != 0 {
+			held_object_type = action.get_held_object_type() || held_object_type
+			if held_object_type == 3 || held_object_type == 4 {
+				action.set_program_value(program_value + 1)
+			} else {
+				action.set_program_value(0)
+			}
+		}
+		return
+	}
+	if program_value == 903 {
+		action.run_carry_movement()
+		if is_attack_held != 0 {
+			action.set_program_value(program_value + 1)
+			action.turn_toward_target(40.0, 2.0)
+		}
+		return
+	}
+	if program_value == 904 {
+		action.play_motion("投げ", -1, 6)
+		vm.wait()
+		throw_progress = action.get_motion_progress() || throw_progress
+		if throw_progress >= vm.f32(0.3) {
+			action.release_held_object(1)
+		}
+		is_motion_finished = vm.float_bits(action.is_motion_finished()) || is_motion_finished
+		if is_motion_finished != 0 {
+			action.set_program_value(0)
+		}
+		return
+	}
+	if program_value == 910 {
+		sword_progress = action.get_motion_progress() || sword_progress
+		if weapon_model_number == 1 {
+			if sword_progress >= vm.f32(0.35) && sword_progress <= vm.f32(0.45) {
+				action.fire_magic_sword_shot("dcol01")
+			}
+		} elif sword_progress >= vm.f32(0.39) && sword_progress <= vm.f32(0.42) {
+			action.fire_magic_sword_shot("dcol01")
+		}
+		is_motion_finished = vm.float_bits(action.is_motion_finished()) || is_motion_finished
+		if is_motion_finished != 0 {
+			action.set_program_value(900)
+		}
+		return
+	}
+}
+
+/// Catches a nearby object without guarding first and throws it.
+let fn catch_and_throw_from_standing() {
+	let is_motion_finished = 0
+	let program_value = 0
+	let is_attack_held = 0
+	let catch_progress = 0
+	let held_object_type = 0
+	let throw_progress = 0
+	is_attack_held = action.get_button_state_2(50) || is_attack_held
+	program_value = action.get_program_value() || program_value
+	if program_value == 1100 {
+		action.play_motion("持ち上げ", -1, 6)
+		action.set_program_value(program_value + 1)
+		action.set_invulnerable_time(10)
+	}
+	if program_value == 1101 {
+		action.play_motion("持ち上げ", -1, 2)
+		catch_progress = action.get_motion_progress() || catch_progress
+		if catch_progress >= vm.f32(0.14) && catch_progress < vm.f32(0.24) {
+			action.catch_or_kick("nage")
+		}
+		vm.wait()
+		is_motion_finished = vm.float_bits(action.is_motion_finished()) || is_motion_finished
+		if is_motion_finished != 0 {
+			held_object_type = action.get_held_object_type() || held_object_type
+			if held_object_type == 3 || held_object_type == 4 {
+				action.set_program_value(program_value + 1)
+			} else {
+				action.set_program_value(0)
+			}
+		}
+		return
+	}
+	if program_value == 1102 {
+		action.run_carry_movement()
+		if is_attack_held != 0 {
+			action.play_motion("投げ", -1, 6)
+			action.set_program_value(program_value + 1)
+			action.turn_toward_target(40.0, 2.0)
+		}
+		return
+	}
+	if program_value == 1103 {
+		action.play_motion("投げ", -1, 6)
+		vm.wait()
+		throw_progress = action.get_motion_progress() || throw_progress
+		if throw_progress >= vm.f32(0.333) {
+			action.release_held_object(1)
+		}
+		is_motion_finished = vm.float_bits(action.is_motion_finished()) || is_motion_finished
+		if is_motion_finished != 0 {
+			action.set_program_value(0)
+		}
+		return
+	}
+}
+
+let script = {}
+
+/// Runs when the script is loaded and needs no setup.
+fn script.setup() { }
+
+/// Registers the collision frames, sword damage windows and sword trails for the equipped weapon.
+fn script.init() {
+	action.reset_script_entries_0()
+	weapon_model_number = 0
+	weapon_model_number = action.get_weapon_model_number() || weapon_model_number
+	charge_effect = -1
+	spell_charge = 0.0
+	charge_fraction = 0.0
+	spell_released = false
+	action.add_object_frame(0, "dcol01")
+	action.add_object_frame(1, "dcol00")
+	action.add_object_frame(2, "bcol00")
+	action.add_object_frame(3, "bcol01")
+	action.add_object_frame(4, "keri_R")
+	action.add_object_frame(6, "item")
+	if weapon_model_number == 0 {
+		action.add_motion_damage("dcol02", "dcol01", "モニカ剣攻撃", 4.0, 1.0, "5剣1", 0.36, 0.478)
+		action.add_motion_damage("dcol02", "dcol01", "モニカ剣攻撃", 4.0, 1.1, "5剣2", 0.265, 0.371)
+		action.add_motion_damage("dcol02", "dcol01", "モニカ剣攻撃", 4.0, 1.12, "5剣3", 0.27, 0.45)
+		action.add_motion_damage("dcol02", "dcol01", "モニカ剣攻撃", 4.0, 1.15, "5剣4", 0.397, 0.503)
+		action.add_motion_damage("dcol02", "dcol01", "モニカ剣強攻撃", 4.0, 1.25, "5剣5", 0.31, 0.45)
+		action.add_motion_damage("dcol02", "dcol01", "モニカ剣強攻撃", 4.0, 1.4, "ふっとばし", 0.54, 0.65)
+	}
+	if weapon_model_number == 1 {
+		action.add_motion_damage("dcol02", "dcol01", "モニカ剣攻撃", 4.0, 1.1, "5剣1", 0.34, 0.53)
+		action.add_motion_damage("dcol02", "dcol01", "モニカ剣攻撃", 4.0, 1.15, "5剣2", 0.21, 0.36)
+		action.add_motion_damage("dcol02", "dcol01", "モニカ剣攻撃", 4.0, 1.2, "5剣3", 0.36, 0.5)
+		action.add_motion_damage("dcol02", "dcol01", "モニカ剣強攻撃", 4.0, 1.35, "5剣4", 0.4, 0.52)
+		action.add_motion_damage("dcol02", "dcol01", "モニカ剣強攻撃", 4.0, 1.6, "ふっとばし", 0.38, 0.58)
+	}
+	if weapon_model_number == 2 {
+		action.add_motion_damage("dcol02", "dcol01", "モニカ剣攻撃", 4.0, 1.0, "5剣1", 0.3, 0.48)
+		action.add_motion_damage("dcol02", "dcol01", "モニカ剣攻撃", 4.0, 1.0, "5剣2", 0.27, 0.41)
+		action.add_motion_damage("dcol02", "dcol01", "モニカ剣攻撃", 4.0, 1.1, "5剣3", 0.36, 0.53)
+		action.add_motion_damage("dcol02", "dcol01", "モニカ剣攻撃", 4.0, 1.1, "5剣4", 0.38, 0.54)
+		action.add_motion_damage("dcol02", "dcol01", "モニカ剣攻撃", 4.0, 1.15, "5剣5", 0.25, 0.45)
+		action.add_motion_damage("dcol02", "dcol01", "モニカ剣強攻撃", 4.0, 1.2, "5剣6", 0.35, 0.52)
+		action.add_motion_damage("dcol02", "dcol01", "モニカ剣攻撃", 4.0, 1.0, "ふっとばし", 0.14, 0.45)
+		action.add_motion_damage("dcol02", "dcol01", "モニカ剣強攻撃", 4.0, 1.3, "ふっとばし", 0.54, 0.65)
+	}
+	action.add_motion_damage("dcol02", "dcol01", "モニカ剣攻撃", 4.0, 1.2, "中距離攻撃", 0.35, 0.46)
+	action.add_motion_damage("dcol02", "", "モニカ溜め攻撃", 20.0, 1.2, "ため攻撃", 0.62, 0.72)
+	action.add_motion_damage("dcol02", "dcol01", "モニカ剣攻撃", 4.0, 0.8, "ダウン･剣", 0.46, 0.533)
+	if weapon_model_number == 0 {
+		action.add_sword_effect(0, "5剣1", 0.3, 0.34, "dcol00", "dcol01", 77, 10, 16)
+		action.add_sword_effect(0, "5剣2", 0.23, 0.26, "dcol00", "dcol01", 77, 4, 12)
+		action.add_sword_effect(0, "5剣3", 0.27, 0.3, "dcol00", "dcol01", 77, 5, 12)
+		action.add_sword_effect(0, "5剣4", 0.39, 0.43, "dcol00", "dcol01", 77, 5, 10)
+		action.add_sword_effect(0, "5剣5", 0.3, 0.33, "dcol00", "dcol01", 77, 12, 20)
+		action.add_sword_effect(0, "ふっとばし", 0.2, 0.25, "dcol00", "dcol01", 77, 20, 20)
+	}
+	if weapon_model_number == 1 {
+		action.add_sword_effect(0, "5剣1", 0.3, 0.34, "dcol00", "dcol01", 77, 10, 12)
+		action.add_sword_effect(0, "5剣2", 0.12, 0.18, "dcol00", "dcol01", 77, 12, 12)
+		action.add_sword_effect(0, "5剣3", 0.33, 0.36, "dcol00", "dcol01", 77, 12, 12)
+		action.add_sword_effect(0, "ふっとばし", 0.42, 0.45, "dcol00", "dcol01", 77, 20, 20)
+	}
+	if weapon_model_number == 2 {
+		action.add_sword_effect(0, "5剣1", 0.26, 0.3, "dcol00", "dcol01", 77, 5, 12)
+		action.add_sword_effect(0, "5剣2", 0.24, 0.3, "dcol00", "dcol01", 77, 10, 12)
+		action.add_sword_effect(0, "5剣3", 0.22, 0.3, "dcol00", "dcol01", 77, 10, 12)
+		action.add_sword_effect(0, "5剣4", 0.25, 0.32, "dcol00", "dcol01", 77, 10, 10)
+		action.add_sword_effect(0, "5剣5", 0.25, 0.32, "dcol00", "dcol01", 77, 10, 10)
+		action.add_sword_effect(0, "5剣6", 0.33, 0.35, "dcol00", "dcol01", 77, 12, 20)
+		action.add_sword_effect(0, "ふっとばし", 0.2, 0.25, "dcol00", "dcol01", 77, 20, 20)
+	}
+	action.add_sword_effect(0, "中距離攻撃", 0.28, 0.31, "dcol00", "dcol01", 77, 10, 30)
+	action.add_sword_effect(0, "勝利のポーズ", 0.1, 0.2, "dcol00", "dcol01", 77, 50, 30)
+}
+
+/// Releases guarding and any held object when the character is reset.
+fn script.reset() {
+	stop_guarding_and_delete_charge_effect()
+	action.release_held_object(0)
+}
+
+/// Reads the buttons each frame and dispatches to the combo, spell, guard, catch and item programs.
+fn script.loop() {
+	let program_value = 0
+	let is_attack_held = 0
+	let is_guard_held = 0
+	let is_aim_held = 0
+	let is_item_pressed = 0
+	let is_battle_paused = 0
+	let is_stick_pointing_back_in_combo = 0
+	let combo_charge_x = 0
+	let combo_charge_y = 0
+	let combo_charge_z = 0
+	let combo_ring_red = 0
+	let combo_ring_green = 0
+	let combo_ring_blue = 0
+	let is_stick_pointing_back = 0
+	let stick_alignment = 0
+	let target_distance = 0
+	let target_status = 0
+	let held_object_type = 0
+	let item_action = 0
+	let charge_steps = 0
+	let idle_charge_x = 0
+	let idle_charge_y = 0
+	let idle_charge_z = 0
+	let idle_ring_red = 0
+	let idle_ring_green = 0
+	let idle_ring_blue = 0
+	action.set_program_value(0)
+	while true {
+		program_value = action.get_program_value() || program_value
+		is_attack_held = action.get_button_state_2(50) || is_attack_held
+		is_guard_held = action.get_button_state_2(54) || is_guard_held
+		is_aim_held = action.get_button_state_2(53) || is_aim_held
+		is_item_pressed = action.get_button_state_2(51) || is_item_pressed
+		is_battle_paused = action.is_battle_paused_2(8192) || is_battle_paused
+		if is_battle_paused != 0 {
+			while true {
+				action.run_movement()
+				vm.wait()
+			}
+		}
+		if program_value >= 100 && program_value < 199 {
+			if weapon_model_number == 0 {
+				attack.monica_sword_combo_c()
+			}
+			if weapon_model_number == 1 {
+				attack.monica_sword_combo_b()
+			}
+			if weapon_model_number == 2 {
+				attack.monica_sword_combo_a()
+			}
+			action.apply_slow_status()
+			if is_attack_held != 0 {
+				is_stick_pointing_back_in_combo = action.is_stick_pointing_back() || is_stick_pointing_back_in_combo
+				if is_stick_pointing_back_in_combo != 0 {
+					program_value = 1300
+					action.set_program_value(program_value)
+				}
+			}
+			if is_guard_held != 0 {
+				program_value = 900
+				action.set_program_value(program_value)
+			}
+			if is_aim_held != 0 {
+				action.set_murderous(1, 3)
+				if ! vmhost.instant_spells() {
+					scope {
+						let out1, out2, out3 = action.get_object_position("item")
+						combo_charge_x = out1 || combo_charge_x
+						combo_charge_y = out2 || combo_charge_y
+						combo_charge_z = out3 || combo_charge_z
+					}
+					charge_effect = action.create_effect_2("モニカ魔法－溜め") || charge_effect
+					action.set_effect_first_vector(charge_effect, combo_charge_x, combo_charge_y, combo_charge_z)
+					scope {
+						let out1, out2, out3 = action.get_ring_color()
+						combo_ring_red = out1 || combo_ring_red
+						combo_ring_green = out2 || combo_ring_green
+						combo_ring_blue = out3 || combo_ring_blue
+					}
+					action.set_effect_second_vector(charge_effect, combo_ring_red, combo_ring_green, combo_ring_blue)
+					reset_spell_charge()
+				}
+				program_value = 800
+				action.set_program_value(program_value)
+			}
+		}
+		if program_value >= 200 && program_value < 299 {
+			attack.monica_mid_range_attack()
+		}
+		if program_value >= 1300 && program_value < 1399 {
+			movement.monica_backflip_dodge()
+			program_value = 0
+			is_attack_held = 0
+		}
+		if program_value >= 1200 && program_value < 1299 {
+			attack.monica_charge_attack()
+		}
+		if program_value >= 300 && program_value < 399 {
+			action.turn_toward_target(40.0, 2.0)
+			attack.monica_slash_downed_enemy()
+		}
+		if program_value >= 800 && program_value < 899 {
+			if vmhost.instant_spells() {
+				attack.cast_instant_spell(program_value)
+			} else {
+				aim_and_cast_spell()
+			}
+			action.apply_slow_status()
+		}
+		if program_value >= 900 && program_value < 999 {
+			run_guard_catch_and_throw()
+			action.apply_slow_status()
+		}
+		if program_value >= 1000 && program_value < 1099 {
+			attack.throw_item()
+			action.apply_slow_status()
+		}
+		if program_value >= 1100 && program_value < 1199 {
+			catch_and_throw_from_standing()
+			action.apply_slow_status()
+		}
+		program_value = action.get_program_value() || program_value
+		if program_value == 0 {
+			action.run_movement()
+			if is_attack_held != 0 {
+				is_stick_pointing_back = action.is_stick_pointing_back() || is_stick_pointing_back
+				if is_stick_pointing_back != 0 {
+					program_value = 1300
+				} else {
+					stick_alignment = action.get_stick_facing_alignment() || stick_alignment
+					target_distance = action.get_target_distance() || target_distance
+					if stick_alignment > vm.f32(0.85) && target_distance > 40.0 && target_distance < 100.0 {
+						action.turn_toward_target(40.0, 2.0)
+						program_value = 200
+						action.set_murderous(0, 3)
+					} else {
+						target_status = action.get_target_status() || target_status
+						if target_status == 1 && target_distance < 28.0 {
+							action.turn_toward_target(40.0, 2.0)
+							program_value = 300
+						} else {
+							action.turn_toward_target(40.0, 2.0)
+							program_value = 100
+							action.set_murderous(0, 3)
+						}
+					}
+				}
+				action.reset_button_history()
+			}
+			if is_guard_held != 0 {
+				program_value = 900
+			}
+			if (pick_if is_guard_held != 0 ? is_attack_held : 0) != 0 {
+				program_value = 1100
+			}
+			if is_item_pressed != 0 {
+				held_object_type = action.get_held_object_type() || held_object_type
+				if held_object_type == 0 {
+					item_action = action.use_active_item() || item_action
+					if item_action == 3 {
+						program_value = 1100
+					}
+					if item_action == 2 {
+						program_value = 1000
+					}
+				}
+			}
+			charge_steps = action.get_charge_steps() || charge_steps
+			if charge_steps > 10 {
+				action.reset_charge_steps()
+				program_value = 1200
+			}
+			if is_aim_held != 0 {
+				program_value = 800
+				action.set_murderous(1, 3)
+				if ! vmhost.instant_spells() {
+					scope {
+						let out1, out2, out3 = action.get_object_position("item")
+						idle_charge_x = out1 || idle_charge_x
+						idle_charge_y = out2 || idle_charge_y
+						idle_charge_z = out3 || idle_charge_z
+					}
+					charge_effect = action.create_effect_2("モニカ魔法－溜め") || charge_effect
+					action.set_effect_first_vector(charge_effect, idle_charge_x, idle_charge_y, idle_charge_z)
+					scope {
+						let out1, out2, out3 = action.get_ring_color()
+						idle_ring_red = out1 || idle_ring_red
+						idle_ring_green = out2 || idle_ring_green
+						idle_ring_blue = out3 || idle_ring_blue
+					}
+					action.set_effect_second_vector(charge_effect, idle_ring_red, idle_ring_green, idle_ring_blue)
+					reset_spell_charge()
+				}
+				action.set_menu_allowed(0)
+			}
+			action.set_program_value(program_value)
+		}
+		vm.wait()
+	}
+}
+
+/// Knocks the character back a short way and plays the flinch motion.
+fn script.on_small_damage() {
+	stop_guarding_and_delete_charge_effect()
+	action.start_knockback(5.0, 0.0, 3)
+	action.release_held_object(0)
+	action.play_motion("ダメージ", -1, 2)
+	timing.wait_frames(8)
+	action.set_program_value(0)
+}
+
+/// Holds the character in the damage pose until the binding status conditions clear.
+fn script.on_hold() {
+	let status_conditions = 0
+	stop_guarding_and_delete_charge_effect()
+	action.start_knockback(0.0, 0.0, 3)
+	action.release_held_object(0)
+	action.play_motion("ダメージ", -1, 6)
+	status_conditions = 40
+	while bit32.band(status_conditions, 40) != 0 {
+		action.set_menu_allowed(1)
+		vm.wait()
+		status_conditions = action.get_status_conditions() || status_conditions
+	}
+	action.set_program_value(0)
+}
+
+/// Knocks the character down, then plays the get-up motion.
+fn script.on_large_damage() {
+	stop_guarding_and_delete_charge_effect()
+	action.start_knockback(4.5, 0.04, 26)
+	action.face_against_knockback()
+	action.release_held_object(0)
+	action.play_motion("吹っ飛び", -1, 6)
+	timing.wait_motion_finished()
+	timing.wait_frames(10)
+	action.play_motion("起き上がり", -1, 6)
+	timing.wait_motion_finished()
+	timing.wait_frames(2)
+	action.set_program_value(0)
+}
+
+/// Plays the post-guard motion after a melee hit lands.
+fn script.on_melee_hit() {
+	let is_motion_finished = 0
+	stop_guarding_and_delete_charge_effect()
+	action.start_knockback(0.0, 0.0, 0)
+	action.play_motion("ガード後", -1, 2)
+	is_motion_finished = 0
+	while is_motion_finished == 0 {
+		vm.wait()
+		is_motion_finished = vm.float_bits(action.is_motion_finished()) || is_motion_finished
+	}
+}
+
+/// Plays the death motion.
+fn script.on_death() {
+	stop_guarding_and_delete_charge_effect()
+	action.release_held_object(0)
+	action.play_motion("死に", -1, 6)
+	action.set_program_value(0)
+}
+
+/// Returns to the battle stance after landing.
+fn script.on_land() {
+	stop_guarding_and_delete_charge_effect()
+	action.release_held_object(0)
+	timing.wait_motion_finished()
+	action.play_motion("バトル立ち")
+	vm.wait()
+}
+
+return script

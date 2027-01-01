@@ -1,0 +1,60 @@
+// dungeon/eff_script/pirate_bomb_explosion_2
+/// The explosion of a thrown pirate bomb.
+
+let vm = import("@lib/vm")
+let motion = import("@lib/effect/motion")
+
+let script = {}
+
+/// Runs when the script is loaded and has nothing to set up.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Initialisation program that the engine never runs for this effect.
+fn script.init() { }
+
+/// Plays the explosion at the given position with a damaging hitbox for the first frames.
+fn script.on_start() {
+	let value = 0
+	let hitbox_deleted = 0
+	let work_vect1_x = 0
+	let work_vect1_y = 0
+	let work_vect1_z = 0
+	let step = vm.step_fraction()
+	let frame = 0
+	hitbox_deleted = 0
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		work_vect1_x = out1 || work_vect1_x
+		work_vect1_y = out2 || work_vect1_y
+		work_vect1_z = out3 || work_vect1_z
+	}
+	value = effect.get_script_value(0) || value
+	effect.get_script_value(1)
+	effect.set_effect_character_position(work_vect1_x, work_vect1_y, work_vect1_z)
+	effect.set_effect_character_motion("爆発", -1, 6)
+	effect.create_collision_primitive("海賊爆弾")
+	effect.set_collision_primitive_shape(work_vect1_x, work_vect1_y, work_vect1_z, 20.0)
+	effect.set_collision_primitive_damage(value)
+	frame = 0
+	while frame < 40 {
+		if frame == 30 {
+			hitbox_deleted = 1
+			effect.delete_collision_primitive(-1)
+		}
+		frame += step
+		vm.wait(null, true)
+	}
+	motion.wait_until_finished()
+	if hitbox_deleted == 0 {
+		effect.delete_collision_primitive(-1)
+	}
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Runs when the effect ends; the effect has nothing to clean up.
+fn script.on_finish() { }
+
+return script

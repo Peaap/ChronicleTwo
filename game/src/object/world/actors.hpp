@@ -86,9 +86,9 @@ public:
     }
     // Bind only after the scene assignment is live and before the init script.
     bool BindMonster(EntityHandle id, MonsterCombat combat);
-    const MonsterCombat *Combat(EntityHandle id) {
+    MonsterCombat *Combat(EntityHandle id) {
         if (!Resolve(id)) return nullptr;
-        const auto &component = slots[id.slot].combat;
+        auto &component = slots[id.slot].combat;
         return component ? &*component : nullptr;
     }
     void Retire(EntityHandle id) {

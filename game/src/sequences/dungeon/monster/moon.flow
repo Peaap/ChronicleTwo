@@ -1,0 +1,183 @@
+// dungeon/monster/moon
+/// Moon that drifts away from the origin and requests a cutscene event once its event timer runs out.
+
+let vm = import("@lib/vm")
+let state = import("@lib/monster/state")
+
+/// Uses a short clip distance for ordinary monsters and an unlimited one for bosses.
+let fn configure_clip_distance() {
+	let boss = 0
+	boss = monster.is_boss() || boss
+	if boss == 0 {
+		monster.get_position_3()
+		monster.set_clip_distance(35.0)
+	} else {
+		monster.set_clip_distance(999999.0)
+	}
+}
+
+let script = {}
+
+/// Does nothing for this monster.
+fn script.setup() { }
+
+/// Sets the monster attributes, resets the event flag and links the moon to its map part.
+fn script.init() {
+	configure_clip_distance()
+	monster.set_clip_distance(999999.9)
+	monster.set_monster_attributes(4, 1)
+	monster.set_monster_attributes(8, 1)
+	monster.set_monster_attributes(16, 1)
+	monster.set_monster_attributes(1, 1)
+	monster.set_variable(0, 0)
+	monster.link_map_part("p06_d06b03-0")
+}
+
+/// Moves the moon steadily away from the origin and requests the cutscene event once the event timer runs out.
+fn script.loop() {
+	let step = vm.step_fraction()
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let step_x = 0
+	let step_y = 0
+	let step_z = 0
+	let distance = 0
+	let scale = 0
+	let destination_x = 0
+	let destination_y = 0
+	let destination_z = 0
+	let remaining_time = 0
+	let event_requested = 0
+	monster.set_mask_flags(1, 1)
+	monster.set_mask_flags(2, 1)
+	monster.set_action_status(0)
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	scope {
+		let out1, out2, out3 = monster.copy_vector(position_x, position_y, position_z)
+		destination_x = out1 || destination_x
+		destination_y = out2 || destination_y
+		destination_z = out3 || destination_z
+	}
+	scope {
+		let out1, out2, out3 = monster.normalize_vector(destination_x, destination_y, destination_z)
+		destination_x = out1 || destination_x
+		destination_y = out2 || destination_y
+		destination_z = out3 || destination_z
+	}
+	scope {
+		let out1, out2, out3 = monster.scale_vector(destination_x, destination_y, destination_z, 5000.0)
+		destination_x = out1 || destination_x
+		destination_y = out2 || destination_y
+		destination_z = out3 || destination_z
+	}
+	distance = monster.get_distance_between(destination_x, destination_y, destination_z, position_x, position_y, position_z) || distance
+	scale = vm.f32(vm.fdiv(distance, 9000))
+	scope {
+		let out1, out2, out3 = monster.copy_vector(destination_x, destination_y, destination_z)
+		step_x = out1 || step_x
+		step_y = out2 || step_y
+		step_z = out3 || step_z
+	}
+	scope {
+		let out1, out2, out3 = monster.subtract_vectors(step_x, step_y, step_z, position_x, position_y, position_z)
+		step_x = out1 || step_x
+		step_y = out2 || step_y
+		step_z = out3 || step_z
+	}
+	scope {
+		let out1, out2, out3 = monster.normalize_vector(step_x, step_y, step_z)
+		step_x = out1 || step_x
+		step_y = out2 || step_y
+		step_z = out3 || step_z
+	}
+	scope {
+		let out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, scale * step)
+		step_x = out1 || step_x
+		step_y = out2 || step_y
+		step_z = out3 || step_z
+	}
+	while true {
+		scope {
+			let out1, out2, out3 = monster.add_vectors(position_x, position_y, position_z, step_x, step_y, step_z)
+			position_x = out1 || position_x
+			position_y = out2 || position_y
+			position_z = out3 || position_z
+		}
+		monster.get_variable(0)
+		distance = monster.get_distance_between(destination_x, destination_y, destination_z, position_x, position_y, position_z) || distance
+		event_requested = monster.get_variable(0) || event_requested
+		remaining_time = monster.get_event_info_2(0) || remaining_time
+		if remaining_time <= 0 && event_requested == 0 {
+			monster.set_variable(0, 1)
+			scope {
+				let out1, out2, out3 = monster.copy_vector(0.0, 0.0, 0.0)
+				step_x = out1 || step_x
+				step_y = out2 || step_y
+				step_z = out3 || step_z
+			}
+			monster.request_event_script(1201)
+		}
+		monster.set_position(position_x, position_y, position_z)
+		vm.wait(null, true)
+	}
+}
+
+/// Cancels the current action and does nothing.
+fn script.on_damage() {
+	state.stop_and_clear_action()
+	state.do_nothing()
+}
+
+/// Faces the target and releases the action.
+fn script.on_knockdown() {
+	state.lock_and_face_target()
+	state.unlock_and_clear_action()
+}
+
+/// Restores the mask flags and clears the guard state.
+fn script.on_guard() {
+	state.restore_mask_flag_2_and_stand()
+	state.clear_mask_flag_2()
+}
+
+/// Locks and resets the motion, then unlocks.
+fn script.on_dodge_1() {
+	state.lock_and_reset_motion()
+	state.unlock()
+}
+
+/// Locks and resets the motion, then unlocks.
+fn script.on_dodge_2() {
+	state.lock_and_reset_motion()
+	state.unlock()
+}
+
+/// Runs the monster's death.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing on death.
+fn script.on_death() { }
+
+/// Waits forever when caught.
+fn script.on_caught() {
+	while true {
+		vm.wait(null, true)
+	}
+}
+
+/// Lands the monster after it has been thrown.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing when landing.
+fn script.on_land() { }
+
+/// Stuns the monster.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing when stunned.
+fn script.on_stun() { }
+
+return script

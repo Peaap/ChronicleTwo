@@ -1,0 +1,148 @@
+// map/g/g05/g05_2
+/// Event script for the Moon Flower Palace map covering entries, exits and georama hint scenes.
+
+let vm = import("@lib/vm")
+let character = import("@lib/event/character")
+let inventory = import("@lib/event/inventory")
+let menu = import("@lib/event/menu")
+let moon_flower_palace_georama = import("@lib/event/moon_flower_palace_georama")
+let wait = import("@lib/event/wait")
+
+/// Placeholder hook that the entry events call and that does nothing on this map.
+let fn empty_map_hook() { }
+
+let script = {}
+
+/// Runs when the script is loaded and does nothing.
+fn script.setup() { }
+
+script.empty_map_hook = empty_map_hook
+script[99] = script.empty_map_hook
+
+/// Places the player depending on the map they came from.
+fn script.default_event() {
+	let memory_card_load_state = 0
+	let previous_map_number = 0
+	let old_map_type = 0
+	empty_map_hook()
+	memory_card_load_state = event.take_memory_card_load_state() || memory_card_load_state
+	if memory_card_load_state == 1 {
+		character.place_standing_and_reset_cloth(40.0, 0.0, 1400.0, vm.f32(3.14))
+		event.reset_follow_camera(1, 3.14, 10.0)
+		event.fade_in_screen(30)
+	} else {
+		previous_map_number = event.get_previous_map() || previous_map_number
+		old_map_type = event.get_map_type(previous_map_number) || old_map_type
+		if old_map_type != -1 && previous_map_number != 4 {
+			if previous_map_number == 109 {
+				character.place_standing_and_reset_cloth(0.0, vm.f32(140.7), -1750.0, 0.0)
+				event.reset_follow_camera(1, 3.14, 10.0)
+				event.fade_in_screen(30)
+			} else {
+				character.place_standing_and_reset_cloth(0.0, 0.0, 1400.0, vm.f32(3.14))
+				event.reset_follow_camera(1, 3.14, 10.0)
+				event.fade_in_screen(30)
+			}
+		}
+	}
+}
+
+/// Waits for the menu button press instead of the default handler.
+fn script.key_open() {
+	vm.wait(1)
+	wait.until_button_pressed(64)
+}
+
+/// Asks to leave and jumps to the s34 map when confirmed.
+fn script.exit_to_s34() {
+	if moon_flower_palace_georama.confirm_leave_scene(155) != 0 {
+		event.jump_to_map_2(-1, "s34")
+	}
+}
+script[200] = script.exit_to_s34
+
+/// Asks to leave and enters the d06e01 map when confirmed.
+fn script.exit_to_dungeon_d06e01() {
+	let flag = 0
+	if moon_flower_palace_georama.confirm_leave_scene(109) != 0 {
+		flag = event.get_save_flag(702) || flag
+		if flag == 0 {
+			event.skip_next_music_load()
+		}
+		event.jump_to_map_2(-1, "d06e01")
+	}
+}
+script[210] = script.exit_to_dungeon_d06e01
+
+/// Plays the pending hint scene on the s44 map after a georama change.
+fn script.edit_analyze_changed() {
+	if (pick_if moon_flower_palace_georama.is_hint_pending_744() != 0 ? moon_flower_palace_georama.is_hint_pending_748() : 0) != 0 {
+		event.set_character_motion(0, "立ち")
+		event.fade_out_screen(30)
+		wait.frames(30)
+		event.set_save_flag(744, 1)
+		event.set_save_flag(748, 1)
+		event.jump_to_map_3(-1, "s44", 570)
+		vm.wait(2)
+	}
+	if moon_flower_palace_georama.is_hint_pending_744() != 0 {
+		event.set_character_motion(0, "立ち")
+		event.fade_out_screen(30)
+		wait.frames(30)
+		event.set_save_flag(744, 1)
+		event.jump_to_map_3(-1, "s44", 550)
+		vm.wait(4)
+	}
+	if moon_flower_palace_georama.is_hint_pending_748() != 0 {
+		event.set_character_motion(0, "立ち")
+		event.fade_out_screen(30)
+		wait.frames(30)
+		event.set_save_flag(748, 1)
+		event.jump_to_map_3(-1, "s44", 560)
+		vm.wait(6)
+	}
+}
+
+/// Event 400, which map data, a script or the engine runs by number.
+script[400] = menu.open_with_fade
+
+/// Plays scene e700 and places the player in the palace.
+fn script.play_scene_e700() {
+	moon_flower_palace_georama.play_scene_e700()
+	event.set_save_data_value(0, 9)
+	event.load_map_sounds(7000)
+	character.place_standing_and_reset_cloth(0.0, 0.0, -1000.0, vm.f32(3.14))
+	event.set_camera_look_at(0.0, 30.0, -1000.0)
+	event.set_camera_position(0.0, 50.0, -880.0)
+	event.reset_follow_camera(0)
+	event.fade_in_screen(30)
+}
+script[500] = script.play_scene_e700
+
+/// Places the player and fades in after the first georama hint scene.
+fn script.return_from_hint_scene() {
+	character.place_standing_and_reset_cloth(0.0, 0.0, -1100.0, 0.0)
+	event.set_camera_look_at(0.0, 30.0, -1100.0)
+	event.set_camera_position(0.0, 50.0, -1220.0)
+	event.reset_follow_camera(0)
+	event.fade_in_screen(30)
+}
+script[550] = script.return_from_hint_scene
+
+/// Places the player, fades in and gives the two reward items after the second georama hint scene.
+fn script.return_from_hint_scene_with_reward() {
+	character.place_standing_and_reset_cloth(0.0, 0.0, -1100.0, 0.0)
+	event.set_camera_look_at(0.0, 30.0, -1100.0)
+	event.set_camera_position(0.0, 50.0, -1220.0)
+	event.reset_follow_camera(0)
+	event.fade_in_screen(30)
+	wait.frames(30)
+	event.add_inventory_item(198, 1)
+	event.add_inventory_item(199, 1)
+	inventory.announce_received(198, 1)
+	inventory.announce_received(199, 1)
+	inventory.resolve_overflow_alt(1)
+}
+script[560] = script.return_from_hint_scene_with_reward
+
+return script

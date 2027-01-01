@@ -1,0 +1,372 @@
+// map/g/g04/g04
+/// Event script for the Heim Rada map covering entries, exits and the dungeon choice.
+
+let vm = import("@lib/vm")
+let character = import("@lib/event/character")
+let cutscene = import("@lib/event/cutscene")
+let georama = import("@lib/event/georama")
+let heim_rada = import("@lib/event/heim_rada")
+let menu = import("@lib/event/menu")
+let message = import("@lib/event/message")
+let wait = import("@lib/event/wait")
+
+/// Placeholder hook that the entry events call and that does nothing on this map.
+let fn empty_map_hook() { }
+
+/// Fades in with the character running in along a path from the first entrance.
+let fn run_in_entrance_a() {
+	event.initialize_event()
+	event.clear_camera_sequence()
+	event.set_camera_sequence_position(-1356.86, 83.9, -1168.92)
+	event.set_camera_sequence_look_at(-1484.75, 27.8, -1316.45)
+	event.attach_object_handle_to_character(0, 0)
+	event.set_object_handle_footstep_sound(0, 16)
+	event.clear_object_sequence(0)
+	event.set_object_sequence_object(0, 0)
+	event.set_object_sequence_position(0, -1627.77, 0.0, -1432.14)
+	event.set_object_sequence_rotation(0, 0.0, 1.12, 0.0)
+	event.set_object_sequence_motion(0, "走り", 4)
+	event.clear_object_sequence_path(0)
+	event.set_object_sequence_path_frames(0, 60)
+	event.add_object_sequence_path_point(0, -1627.77, 0.0, -1432.14)
+	event.add_object_sequence_path_point(0, -1529.23, 0.0, -1370.02)
+	event.add_object_sequence_path_point(0, -1477.71, 0.0, -1329.77)
+	event.start_object_sequence_path(0)
+	event.mark_camera_sequence_fade_track()
+	event.fade_in_camera_sequence(30, 0.0, 0.0, 0.0)
+	wait.for_frame_count(60)
+	event.set_object_handle_footstep_sound(0, 0)
+	event.reset_follow_camera(0)
+}
+
+/// Fades in with the character running in from the second entrance and stopping.
+let fn run_in_entrance_b() {
+	event.initialize_event()
+	event.attach_object_handle_to_character(0, 0)
+	event.set_object_handle_footstep_sound(0, 16)
+	event.clear_object_sequence(0)
+	event.set_object_sequence_object(0, 0)
+	event.set_object_sequence_position(0, 2123.53, 0.0, -172.9)
+	event.set_object_sequence_rotation(0, 0.0, -1.54, 0.0)
+	event.clear_camera_sequence()
+	event.set_camera_sequence_position(2113.85, 58.0, -172.0)
+	event.set_camera_sequence_look_at(1961.18, 30.0, -219.86)
+	event.set_object_sequence_position(0, 2084.3, 0.0, -181.26)
+	event.set_object_sequence_rotation(0, 0.0, -1.87, 0.0)
+	event.move_object_sequence(0, 1961.18, 0.0, -219.86, 40)
+	event.set_object_sequence_motion(0, "走り", 4, -1.0, 1)
+	event.delay_object_sequence_motion_track(0, 40)
+	event.set_object_sequence_motion(0, "立ち")
+	event.fade_in_screen(15)
+	wait.for_frame_count(50)
+	event.set_object_handle_footstep_sound(0, 0)
+	event.reset_follow_camera(0)
+}
+
+/// Asks leave prompt 87 and returns 1 after running the character out along a path with a fade when confirmed, otherwise walks a few steps and returns 0.
+let fn confirm_leave_area_87() {
+	let exit_choice = 0
+	let x = 0
+	let y = 0
+	let z = 0
+	let target_x = 0
+	let target_y = 0
+	let target_z = 0
+	let i = 0
+	let progress = 0
+	return vm.guard(fn() {
+		event.initialize_event()
+		event.set_character_motion(0, "立ち")
+		progress = 1
+		exit_choice = message.ask_yes_no(5, 87)
+		event.attach_object_handle_to_character(0, 0)
+		event.set_object_handle_footstep_sound(0, 16)
+		event.clear_object_sequence(0)
+		event.set_object_sequence_object(0, 0)
+		if exit_choice == 0 {
+			event.clear_camera_sequence()
+			event.set_camera_sequence_position(1741.43, 158.18, -323.48)
+			event.set_camera_sequence_look_at(1987.85, 77.48, -185.67)
+			event.set_object_sequence_motion(0, "走り", 4, -1.0, 1)
+			event.clear_object_sequence_path(0)
+			event.set_object_sequence_path_frames(0, 70)
+			event.add_object_sequence_path_point(0, 2073.86, 0.0, -146.5)
+			event.add_object_sequence_path_point(0, 2172.98, -1.14, -140.36)
+			event.add_object_sequence_path_point(0, 2239.86, -9.63, -132.92)
+			event.add_object_sequence_path_point(0, 2337.56, -22.03, -101.25)
+			event.start_object_sequence_path(0)
+			progress = 2
+			wait.for_frame_count(50)
+			event.fade_out_screen(20)
+			progress = 3
+			wait.for_frame_count(20)
+			return 1
+		} else {
+			scope {
+				let out1, out2, out3 = event.get_character_position(0)
+				x = out1 || x
+				y = out2 || y
+				z = out3 || z
+			}
+			target_x = vm.f32(vm.f32(vm.sin(vm.f32(-1.57)) * 30.0) + x)
+			target_y = 0.0
+			target_z = vm.f32(vm.f32(vm.cos(vm.f32(-1.57)) * 30.0) + z)
+			event.move_object_sequence(0, target_x, target_y, target_z, 30)
+			event.turn_object_sequence_toward(0, target_x, target_y, target_z, 10)
+			event.set_object_sequence_motion(0, "歩き")
+			i = 0
+			let camera_step = vm.step_fraction()
+			while i < 30 {
+				scope {
+					let out1, out2, out3 = event.get_character_position(0)
+					x = out1 || x
+					y = out2 || y
+					z = out3 || z
+				}
+				y = vm.f32(y + 30.0)
+				event.set_camera_look_at(x, y, z)
+				i += camera_step
+				progress = 4
+				vm.wait(4, true)
+			}
+		}
+		event.set_object_handle_footstep_sound(0, 0)
+		return 0
+	}, fn(received) {
+		if progress <= 3 {
+			if progress == 1 {
+				exit_choice = received[1] @one
+			}
+			if progress <= 1 {
+				wait.skip_frame_count(50)
+			}
+			if progress <= 2 {
+				wait.skip_frame_count(20)
+			}
+			return 1
+		}
+		if progress <= 4 {
+			return 0
+		}
+		return null
+	})
+}
+
+/// Asks leave prompt 79 and returns 1 after running the character out along a path with a fade when confirmed, otherwise walks a few steps and returns 0.
+let fn confirm_leave_area_79() {
+	let exit_choice = 0
+	let x = 0
+	let y = 0
+	let z = 0
+	let target_x = 0
+	let target_y = 0
+	let target_z = 0
+	let i = 0
+	let progress = 0
+	return vm.guard(fn() {
+		event.initialize_event()
+		event.set_character_motion(0, "立ち")
+		progress = 1
+		exit_choice = message.ask_yes_no(5, 79)
+		event.attach_object_handle_to_character(0, 0)
+		event.set_object_handle_footstep_sound(0, 16)
+		event.clear_object_sequence(0)
+		event.set_object_sequence_object(0, 0)
+		if exit_choice == 0 {
+			event.clear_camera_sequence()
+			event.set_camera_sequence_position(-1344.5, 29.04, -1202.39)
+			event.set_camera_sequence_look_at(-1454.01, 30.0, -1310.84)
+			event.set_object_sequence_motion(0, "走り", 4, -1.0, 1)
+			event.delay_object_sequence_motion_track(0, 60)
+			event.set_object_sequence_motion(0, "立ち")
+			event.clear_object_sequence_path(0)
+			event.set_object_sequence_path_frames(0, 60)
+			event.add_object_sequence_path_point(0, -1491.32, 0.0, -1347.87)
+			event.add_object_sequence_path_point(0, -1566.57, 0.0, -1398.85)
+			event.add_object_sequence_path_point(0, -1646.11, 0.0, -1452.77)
+			event.start_object_sequence_path(0)
+			progress = 2
+			wait.for_frame_count(40)
+			event.fade_out_screen(20)
+			progress = 3
+			wait.for_frame_count(20)
+			return 1
+		} else {
+			scope {
+				let out1, out2, out3 = event.get_character_position(0)
+				x = out1 || x
+				y = out2 || y
+				z = out3 || z
+			}
+			target_x = vm.f32(vm.f32(vm.sin(vm.f32(0.9)) * 30.0) + x)
+			target_y = 0.0
+			target_z = vm.f32(vm.f32(vm.cos(vm.f32(0.9)) * 30.0) + z)
+			event.move_object_sequence(0, target_x, target_y, target_z, 30)
+			event.turn_object_sequence_toward(0, target_x, target_y, target_z, 10)
+			event.set_object_sequence_motion(0, "歩き")
+			i = 0
+			let camera_step = vm.step_fraction()
+			while i < 30 {
+				scope {
+					let out1, out2, out3 = event.get_character_position(0)
+					x = out1 || x
+					y = out2 || y
+					z = out3 || z
+				}
+				y = vm.f32(y + 30.0)
+				event.set_camera_look_at(x, y, z)
+				i += camera_step
+				progress = 4
+				vm.wait(4, true)
+			}
+		}
+		event.set_object_handle_footstep_sound(0, 0)
+		return 0
+	}, fn(received) {
+		if progress <= 3 {
+			if progress == 1 {
+				exit_choice = received[1] @one
+			}
+			if progress <= 1 {
+				wait.skip_frame_count(40)
+			}
+			if progress <= 2 {
+				wait.skip_frame_count(20)
+			}
+			return 1
+		}
+		if progress <= 4 {
+			return 0
+		}
+		return null
+	})
+}
+
+let script = {}
+
+/// Runs when the script is loaded and does nothing.
+fn script.setup() { }
+
+script.empty_map_hook = empty_map_hook
+script[99] = script.empty_map_hook
+
+/// Places the player depending on the map they came from.
+fn script.default_event() {
+	let previous_map_number = 0
+	let old_map_type = 0
+	let memory_card_load_state = 0
+	event.initialize_event()
+	empty_map_hook()
+	memory_card_load_state = event.take_memory_card_load_state() || memory_card_load_state
+	if memory_card_load_state == 1 {
+		event.set_character_position(0, -1349.6, 0.0, -1351.7)
+		event.set_character_rotation(0, 0.0, 1.03, 0.0)
+		event.set_character_motion(0, "立ち", 4)
+		event.update_character_motion(0)
+		event.reset_character_cloth_and_hair(0)
+		event.reset_follow_camera(1, 0.0, 20.0)
+	} else {
+		previous_map_number = event.get_previous_map() || previous_map_number
+		old_map_type = event.get_map_type(previous_map_number) || old_map_type
+		if old_map_type != -1 {
+			if previous_map_number != 3 {
+				if old_map_type == 7 || old_map_type == 8 {
+					run_in_entrance_a()
+				} elif previous_map_number == 102 {
+					character.place_standing_and_reset_cloth(vm.f32(1773.7), 0.0, -418.0, vm.f32(-1.22))
+					event.reset_follow_camera(1, 0.0, 10.0)
+					event.fade_in_screen(15)
+				} else {
+					run_in_entrance_b()
+				}
+			}
+		}
+	}
+	heim_rada.show_hint_with_georama_state(1)
+}
+
+/// Waits for the menu button press instead of the default handler.
+fn script.key_open() {
+	vm.wait(1)
+	wait.until_button_pressed(32)
+}
+
+/// Plays the red time gate effect and jumps to the s39 map or the f04 map depending on the georama state.
+fn script.use_time_gate() {
+	cutscene.play_time_gate_travel(vm.f32(1773.7), 0.0, -418.0, vm.f32(-1.22))
+	if (pick_if georama.can_start_event_548() == 0 && georama.can_start_event_552() == 0 ? georama.can_start_event_556() : 0) != 0 {
+		event.skip_next_music_play()
+	}
+	if georama.can_start_event_560() != 0 {
+		event.jump_to_map_2(-1, "s39")
+		vm.wait(2)
+		return
+	}
+	event.jump_to_map_2(-1, "f04")
+	vm.wait(3)
+}
+script[300] = script.use_time_gate
+
+/// Shows the hint matching the georama state after a change.
+fn script.edit_analyze_changed() {
+	heim_rada.show_hint_with_georama_state(0)
+}
+
+/// Event 400, which map data, a script or the engine runs by number.
+script[400] = menu.open_type_7
+
+/// Places the player at the time gate and fades in.
+fn script.enter_from_time_gate() {
+	event.initialize_event()
+	empty_map_hook()
+	character.place_standing_and_reset_cloth(1680.0, 0.0, -420.0, vm.f32(1.57))
+	event.reset_follow_camera(1, 3.14, 10.0)
+	event.fade_in_screen(30)
+	vm.wait(1)
+	heim_rada.show_hint_with_georama_state(1)
+}
+script[500] = script.enter_from_time_gate
+
+/// Places the player at the dungeon entrance and fades in.
+fn script.enter_from_dungeon() {
+	event.initialize_event()
+	character.place_standing_and_reset_cloth(vm.f32(1982.08), 0.0, vm.f32(-201.51), vm.f32(-1.58))
+	event.reset_follow_camera(1, 3.14, 10.0)
+	event.fade_in_screen(30)
+	vm.wait(1)
+}
+script[510] = script.enter_from_dungeon
+
+/// Asks to leave and jumps to the s10 map when confirmed.
+fn script.exit_to_s10() {
+	if confirm_leave_area_87() != 0 {
+		event.jump_to_map_2(-1, "s10")
+		vm.wait(2)
+	}
+}
+script[551] = script.exit_to_s10
+
+/// Lets the player choose a dungeon floor and enters it.
+fn script.choose_dungeon_floor() {
+	let selected_floor = 0
+	if confirm_leave_area_79() != 0 {
+		event.set_dungeon_stage_id(4)
+		event.open_event_menu(3, 4)
+		vm.wait(2)
+		scope {
+			let _, _, out3, _ = event.get_menu_results_4()
+			selected_floor = out3 || selected_floor
+		}
+		if selected_floor == 0 {
+			run_in_entrance_a()
+		} else {
+			if selected_floor == 21 {
+				event.skip_next_music_load()
+			}
+			event.go_to_dungeon(4, selected_floor, 1010)
+		}
+	}
+}
+script[552] = script.choose_dungeon_floor
+
+return script

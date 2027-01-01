@@ -1,0 +1,239 @@
+// map/s/s54/s54_5
+/// Runs the Zelmite mine boss floor: the curse jet scene, the boss encounter, the curse reaction and the stairs to the next floor.
+
+let vm = import("@lib/vm")
+let character = import("@lib/event/character")
+let cutscene = import("@lib/event/cutscene")
+let dungeon = import("@lib/event/dungeon")
+let message = import("@lib/event/message")
+let wait = import("@lib/event/wait")
+let zelmite_mine_s54 = import("@lib/event/zelmite_mine_s54")
+
+/// Stops the music, loads the floor's sounds and places the door parts once the scene flag is set.
+let fn set_up_boss_floor() {
+	let curse_scene_flag = 0
+	event.stop_music(0)
+	event.load_map_sounds(8684)
+	curse_scene_flag = event.get_save_flag(808) || curse_scene_flag
+	if curse_scene_flag == 1 {
+		zelmite_mine_s54.place_door_parts()
+	}
+}
+
+/// Starts the boss music, loads and places the boss and puts the party at the arena entrance.
+let fn begin_boss_encounter() {
+	event.initialize_event()
+	event.fade_out_screen(0)
+	vm.wait(1)
+	event.stop_music(0)
+	wait.frames(6)
+	event.load_music(107)
+	event.play_music(0)
+	event.load_dungeon_monster(628, 1)
+	event.load_dungeon_monster(1006, 0)
+	event.place_dungeon_monster(628, 0.0, 0.0, 800.0, 0.0, 3.14, 0.0)
+	character.place_standing(0.0, 0.0, 300.0, 0.0)
+	event.set_camera_look_at(0.0, 30.0, 300.0)
+	event.set_camera_position(0.0, 40.0, 180.0)
+	event.reset_follow_camera(0)
+	event.fade_in_screen(30)
+	event.finish_event()
+}
+
+let script = {}
+
+/// Does nothing at load time.
+fn script.setup() { }
+
+script.set_up_boss_floor = set_up_boss_floor
+script[99] = script.set_up_boss_floor
+
+/// Places the party and plays the curse jet scene before the boss encounter on the first visit.
+fn script.default_event() {
+	let curse_scene_flag = 0
+	set_up_boss_floor()
+	character.place_standing(0.0, 0.0, 0.0, 0.0)
+	event.set_camera_look_at(0.0, 30.0, 0.0)
+	event.set_camera_position(0.0, 40.0, -120.0)
+	event.reset_follow_camera(0)
+	curse_scene_flag = event.get_save_flag(808) || curse_scene_flag
+	if curse_scene_flag == 0 {
+		zelmite_mine_s54.play_curse_jet_scene()
+		event.set_save_control_bits(1, 1)
+		vm.wait(2)
+		character.place_standing(0.0, 0.0, 300.0, 0.0)
+		event.set_camera_look_at(0.0, 30.0, 300.0)
+		event.set_camera_position(0.0, 40.0, 180.0)
+		event.reset_follow_camera(0)
+		event.load_dungeon_monster(628, 1)
+		event.load_dungeon_monster(1006, 0)
+		event.place_dungeon_monster(628, 0.0, 0.0, 800.0, 0.0, 3.14, 0.0)
+	}
+	event.fade_in_screen(30)
+	event.finish_event()
+}
+
+/// Waits a frame and then waits for a button press.
+fn script.key_open() {
+	vm.wait(1)
+	wait.until_button_pressed(64)
+}
+
+/// Event 151, which map data, a script or the engine runs by number.
+script.begin_boss_encounter = begin_boss_encounter
+script[151] = script.begin_boss_encounter
+
+/// Asks whether to descend to the next floor and moves the party there on a yes.
+fn script.ask_to_go_to_next_floor() {
+	let playable_character = 0
+	let answer = 0
+	let stage_id = 0
+	let floor = 0
+	let next_floor = 0
+	event.initialize_event()
+	event.reset_action_character_motion(0)
+	playable_character = event.get_playable_character() || playable_character
+	if playable_character == 2 || playable_character == 3 {
+		event.set_message_window_mode(0, 1)
+		event.set_message_draw_speed(0, 1)
+		if playable_character == 2 {
+			message.show_and_wait(0, 20, 5, 256, 208)
+		} else {
+			message.show_and_wait(0, 21, 5, 256, 208)
+		}
+		event.finish_event()
+		return
+	}
+	event.set_message_selection_top_line(0, 0)
+	event.set_message_window_mode(0, 5)
+	event.set_message_draw_speed(0, 1)
+	answer = message.ask_choice(0, 10, 8, 256, 208, 2, 1)
+	if answer == 0 {
+		event.fade_out_screen(30)
+		wait.frames(30)
+		stage_id = event.get_dungeon_stage_id() || stage_id
+		floor = event.get_dungeon_floor() || floor
+		next_floor = event.get_dungeon_next_floor(floor, 0) || next_floor
+		event.set_dungeon_floor(next_floor)
+		event.set_dungeon_floor_info(stage_id, floor, 5, 2)
+		event.set_dungeon_floor_info(stage_id, next_floor, 5, 1)
+		event.load_event_script("d07/d07.stb", 1000)
+	} else {
+		event.finish_event()
+	}
+}
+script[300] = script.ask_to_go_to_next_floor
+
+/// Fades out, plays the curse reaction scene and returns the party to the arena with the door parts placed.
+fn script.cutscene_curse_reaction() {
+	let playable_character = 0
+	let checkpoint = 0
+	return vm.guard(fn() {
+		event.initialize_event()
+		event.reset_action_character_motion(0)
+		event.fade_out_music(20)
+		event.fade_out_screen(20)
+		checkpoint = 1
+		wait.frames(20)
+		event.stop_music(0)
+		event.clear_event_battle_monsters(-1)
+		playable_character = event.get_playable_character() || playable_character
+		if playable_character == 2 {
+			event.switch_dungeon_main_character(0)
+		}
+		if playable_character == 3 {
+			event.switch_dungeon_main_character(1)
+		}
+		checkpoint = 2
+		zelmite_mine_s54.play_curse_reaction_scene()
+		event.set_save_control_bits(1, 0)
+		zelmite_mine_s54.place_door_parts()
+		character.place_standing(0.0, 0.0, 700.0, 0.0)
+		event.set_camera_look_at(0.0, 30.0, 700.0)
+		event.set_camera_position(0.0, 40.0, 580.0)
+		event.reset_follow_camera(0)
+		event.fade_in_screen(30)
+		event.finish_event()
+		return
+	}, fn(received) {
+		if checkpoint <= 2 {
+			if checkpoint <= 1 {
+				checkpoint = 2
+				zelmite_mine_s54.play_curse_reaction_scene()
+				return vm.continue_with(fn() {
+					event.set_save_control_bits(1, 0)
+					zelmite_mine_s54.place_door_parts()
+					character.place_standing(0.0, 0.0, 700.0, 0.0)
+					event.set_camera_look_at(0.0, 30.0, 700.0)
+					event.set_camera_position(0.0, 40.0, 580.0)
+					event.reset_follow_camera(0)
+					event.fade_in_screen(30)
+					event.finish_event()
+					return
+				})
+			}
+			zelmite_mine_s54.offset_door_angles()
+			cutscene.ignore_coordinates(0.0, 0.0, 700.0, 0.0)
+			return 0
+		}
+		return null
+	})
+}
+script[500] = script.cutscene_curse_reaction
+
+/// Runs a voiced or silent defeat sequence depending on the scene flags.
+fn script.on_player_defeated() {
+	let curse_scene_flag = 0
+	let second_scene_flag = 0
+	let random_roll = 0
+	let checkpoint = 0
+	return vm.guard(fn() {
+		curse_scene_flag = event.get_save_flag(808) || curse_scene_flag
+		second_scene_flag = event.get_save_flag(812) || second_scene_flag
+		if curse_scene_flag != 0 && second_scene_flag == 0 {
+			random_roll = 0
+			random_roll = event.get_random_number_int(100) || random_roll
+			if random_roll < 50 {
+				checkpoint = 1
+				dungeon.handle_defeat_with_dialogue_voiced(0, 8590060)
+			} else {
+				checkpoint = 2
+				dungeon.handle_defeat_with_dialogue_voiced(0, 8590070)
+			}
+			return
+		}
+		checkpoint = 3
+		dungeon.handle_defeat_with_dialogue_silent(0)
+		return
+	}, fn(received) {
+		if checkpoint <= 2 {
+			if checkpoint <= 1 {
+				dungeon.skip_defeat_dialogue_sequence_voiced(0, 8590070)
+			}
+			return 0
+		}
+		if checkpoint <= 3 {
+			return 0
+		}
+		return null
+	})
+}
+script[1200] = script.on_player_defeated
+
+/// Sets up the floor and plays the curse jet scene.
+fn script.replay_curse_jet_scene() {
+	set_up_boss_floor()
+	zelmite_mine_s54.play_curse_jet_scene()
+}
+script[18080] = script.replay_curse_jet_scene
+
+/// Sets up the floor and plays the curse reaction scene.
+fn script.replay_curse_reaction_scene() {
+	set_up_boss_floor()
+	zelmite_mine_s54.play_curse_reaction_scene()
+}
+script[18120] = script.replay_curse_reaction_scene
+
+script[28010] = script.begin_boss_encounter
+
+return script

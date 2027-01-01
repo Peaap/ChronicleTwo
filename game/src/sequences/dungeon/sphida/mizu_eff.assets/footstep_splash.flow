@@ -1,0 +1,148 @@
+// dungeon/sphida/mizu_eff.assets/footstep_splash
+/// Water splash effect that sprays droplet and ripple sprites outward from the spawn position.
+
+let vm = import("@lib/vm")
+let timing = import("@lib/effect/timing")
+
+let script = {}
+
+/// Does nothing at load time.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing; the effect has no initialisation program.
+fn script.init() { }
+
+/// Spawns four upward splash sprites and eight outward-flying droplet sprites around the effect position, then waits 30 frames.
+fn script.on_start() {
+	let work_vect1_x = 0
+	let work_vect1_y = 0
+	let work_vect1_z = 0
+	let sprite_index = 0
+	let value = 0
+	let spawn_y = 0
+	let spawn_z = 0
+	let value_2 = 0
+	let splash_angle = 0
+	let tilt_angle = 0
+	let value_3 = 0
+	let value_4 = 0
+	let droplet_z = 0
+	let value_5 = 0
+	let droplet_angle = 0
+	let direction_x = 0
+	let direction_y = 0
+	let direction_z = 0
+	let value_6 = 0
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		work_vect1_x = out1 || work_vect1_x
+		work_vect1_y = out2 || work_vect1_y
+		work_vect1_z = out3 || work_vect1_z
+	}
+	effect.set_sprite_texture("base_eff2")
+	effect.allocate_sprites_1(12)
+	effect.reset_sprites(0, 12)
+	effect.set_sprite_blend_mode(0, 2, 12)
+	effect.set_sprite_visible(0, 1, 12)
+	effect.set_sprite_size(0, 8.0, 16.0, 4)
+	effect.set_sprite_texture_rect(0, 129.0, 65.0, 30.0, 62.0, 4)
+	effect.set_sprite_size(4, 15.0, 15.0, 8)
+	effect.set_sprite_texture_rect(4, 129.0, 1.0, 62.0, 62.0, 8)
+	sprite_index = 0
+	while sprite_index < 4 {
+		if sprite_index < 2 {
+			effect.set_sprite_texture_rect(sprite_index, 129.0, 65.0, 30.0, 62.0)
+		} else {
+			effect.set_sprite_texture_rect(sprite_index, 161.0, 65.0, 30.0, 62.0)
+		}
+		value_2 = effect.get_random_number(2.0) || value_2
+		value_2 = vm.f32(value_2 + 2.0)
+		splash_angle = effect.get_random_number(6.2831855) || splash_angle
+		splash_angle = vm.f32(splash_angle - vm.f32(3.1415927))
+		splash_angle = effect.wrap_angle(splash_angle) || splash_angle
+		value = vm.f32(vm.f32(vm.sin(splash_angle) * value_2) + work_vect1_x)
+		spawn_y = work_vect1_y
+		spawn_z = vm.f32(vm.f32(vm.cos(splash_angle) * value_2) + work_vect1_z)
+		effect.set_sprite_position(sprite_index, value, spawn_y, spawn_z)
+		value = effect.get_random_number(0.2) || value
+		value = vm.f32(value + vm.f32(0.92))
+		effect.set_sprite_velocity(sprite_index, 0.0, value, 0.0)
+		value = effect.get_random_number(-0.02) || value
+		value = vm.f32(value - vm.f32(0.05))
+		effect.set_sprite_acceleration(sprite_index, 0.0, value, 0.0)
+		value = effect.get_random_number(-30.0) || value
+		effect.set_sprite_color(sprite_index, 128.0, 128.0, 128.0, value)
+		value = effect.get_random_number(6.0) || value
+		value = vm.f32(value + 12.0)
+		effect.set_sprite_color_velocity(sprite_index, 0.0, 0.0, 0.0, value)
+		value = effect.get_random_number(-0.8) || value
+		value = vm.f32(value - vm.f32(1.2))
+		effect.set_sprite_color_acceleration(sprite_index, 0.0, 0.0, 0.0, value)
+		effect.set_sprite_scale_velocity(sprite_index, 0.03, 0.03)
+		effect.set_sprite_scale_acceleration(sprite_index, -0.003, -0.003)
+		tilt_angle = effect.get_random_number(0.3) || tilt_angle
+		tilt_angle = vm.f32(tilt_angle - vm.f32(0.15))
+		tilt_angle = effect.wrap_angle(tilt_angle) || tilt_angle
+		effect.set_sprite_rotation(sprite_index, tilt_angle)
+		sprite_index = sprite_index + 1
+	}
+	while sprite_index < 12 {
+		value_5 = effect.get_random_number(1.0) || value_5
+		value_5 = vm.f32(value_5 + 2.0)
+		droplet_angle = effect.get_random_number(6.2831855) || droplet_angle
+		droplet_angle = vm.f32(droplet_angle - vm.f32(3.1415927))
+		droplet_angle = effect.wrap_angle(droplet_angle) || droplet_angle
+		value_3 = vm.f32(vm.f32(vm.sin(droplet_angle) * value_5) + work_vect1_x)
+		value_4 = vm.f32(work_vect1_y + 2.0)
+		droplet_z = vm.f32(vm.f32(vm.cos(droplet_angle) * value_5) + work_vect1_z)
+		effect.set_sprite_position(sprite_index, value_3, value_4, droplet_z)
+		scope {
+			let out1, out2, out3 = effect.copy_vector(value_3, value_4, droplet_z)
+			direction_x = out1 || direction_x
+			direction_y = out2 || direction_y
+			direction_z = out3 || direction_z
+		}
+		scope {
+			let out1, out2, out3 = effect.subtract_vectors(direction_x, direction_y, direction_z, work_vect1_x, work_vect1_y, work_vect1_z)
+			direction_x = out1 || direction_x
+			direction_y = out2 || direction_y
+			direction_z = out3 || direction_z
+		}
+		scope {
+			let out1, out2, out3 = effect.normalize_vector(direction_x, direction_y, direction_z)
+			direction_x = out1 || direction_x
+			direction_y = out2 || direction_y
+			direction_z = out3 || direction_z
+		}
+		value_4 = effect.get_random_number(0.1) || value_4
+		value_4 = vm.f32(value_4 + vm.f32(0.4))
+		effect.set_sprite_velocity(sprite_index, direction_x / 2.5, value_4, direction_z / 2.5)
+		value_4 = effect.get_random_number(-0.01) || value_4
+		value_4 = vm.f32(value_4 - vm.f32(0.03))
+		effect.set_sprite_acceleration(sprite_index, -direction_x / 100.0, value_4, -direction_z / 100.0)
+		value_3 = effect.get_random_number(-30.0) || value_3
+		value_3 = vm.f32(value_3 - 10.0)
+		effect.set_sprite_color(sprite_index, 128.0, 128.0, 128.0, value_3)
+		value_3 = effect.get_random_number(6.0) || value_3
+		value_3 = vm.f32(value_3 + 16.0)
+		effect.set_sprite_color_velocity(sprite_index, 0.0, 0.0, 0.0, value_3)
+		value_3 = effect.get_random_number(-0.8) || value_3
+		value_3 = vm.f32(value_3 - vm.f32(1.6))
+		effect.set_sprite_color_acceleration(sprite_index, 0.0, 0.0, 0.0, value_3)
+		value_6 = effect.get_random_number(6.2831855) || value_6
+		value_6 = vm.f32(value_6 - vm.f32(3.1415927))
+		effect.set_sprite_rotation(sprite_index, value_6)
+		effect.set_sprite_scale_velocity(sprite_index, 0.04, 0.04)
+		sprite_index = sprite_index + 1
+	}
+	timing.wait_frames(30)
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing when the effect ends.
+fn script.on_finish() { }
+
+return script

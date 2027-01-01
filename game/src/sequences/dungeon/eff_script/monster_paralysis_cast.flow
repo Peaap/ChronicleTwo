@@ -1,0 +1,52 @@
+// dungeon/eff_script/monster_paralysis_cast
+/// Shows the casting effect when a monster fires a paralysis shot.
+
+let timing = import("@lib/effect/timing")
+
+let script = {}
+
+/// Runs when the script loads; the effect needs no load-time setup.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Empty initialisation program that the engine never runs.
+fn script.init() { }
+
+/// Plays the paralysis cast animation at the muzzle position for a fixed time.
+fn script.on_start() {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let rotation_x = 0
+	let rotation_y = 0
+	let rotation_z = 0
+	effect.get_owner_character()
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	scope {
+		let out1, out2, out3 = effect.get_second_work_vector()
+		rotation_x = out1 || rotation_x
+		rotation_y = out2 || rotation_y
+		rotation_z = out3 || rotation_z
+	}
+	effect.set_effect_character_position(position_x, position_y, position_z)
+	effect.rotate_effect_character_toward(rotation_x, rotation_y, rotation_z)
+	effect.set_effect_character_motion("発動", 6)
+	effect.set_effect_character_scale(1.5, 1.5, 1.5)
+	effect.set_effect_character_visible(1, 1, 0.1)
+	for i = 0, 19 {
+		timing.wait_frames(1)
+	}
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Empty finish handler; the effect needs no cleanup.
+fn script.on_finish() { }
+
+return script

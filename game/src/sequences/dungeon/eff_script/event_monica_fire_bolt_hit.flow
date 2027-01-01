@@ -1,0 +1,125 @@
+// dungeon/eff_script/event_monica_fire_bolt_hit
+/// Bursts into fire flashes and sparks where an event fire bolt lands.
+
+let vm = import("@lib/vm")
+
+let script = {}
+
+/// Performs no load-time setup; the effect needs none.
+fn script.setup() { }
+
+/// Spawns up to three flame flashes with ten sparks each at random points around the impact over 60 frames.
+fn script.on_start() {
+	let work_vect1_x = 0
+	let work_vect1_y = 0
+	let work_vect1_z = 0
+	let power = 0
+	let burst_x = 0
+	let burst_y = 0
+	let burst_z = 0
+	let angle = 0
+	let step = vm.step_fraction()
+	let frame = 0
+	let burst_count = 0
+	let spark_index = 0
+	let random_roll = 0
+	let flash_sprite_index = 0
+	let spark_velocity_x = 0
+	let spark_velocity_y = 0
+	let spark_velocity_z = 0
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		work_vect1_x = out1 || work_vect1_x
+		work_vect1_y = out2 || work_vect1_y
+		work_vect1_z = out3 || work_vect1_z
+	}
+	power = effect.get_script_value_float(0) || power
+	effect.set_sprite_texture("c02flame")
+	effect.allocate_sprites_1(36)
+	effect.reset_sprites(0, 36)
+	effect.set_sprite_size(0, 10.0, 10.0, 36)
+	effect.set_sprite_visible(0, 0, 36)
+	random_roll = 3
+	spark_index = 6
+	burst_count = 0
+	while frame < 60 {
+		if frame % 1 == 0 {
+			if burst_count < 3 && vm.imod(random_roll, 3) == 0 {
+				burst_x = effect.get_random_number(6.0 + vm.f32(6.0 * power)) || burst_x
+				burst_x = vm.f32(vm.f32(burst_x - vm.f32(vm.f32(6.0 + vm.f32(6.0 * power)) / 2.0)) + work_vect1_x)
+				burst_y = effect.get_random_number(6.0 + vm.f32(6.0 * power)) || burst_y
+				burst_y = vm.f32(vm.f32(burst_y - vm.f32(vm.f32(6.0 + vm.f32(6.0 * power)) / 2.0)) + work_vect1_y)
+				burst_z = effect.get_random_number(6.0 + vm.f32(6.0 * power)) || burst_z
+				burst_z = vm.f32(vm.f32(burst_z - vm.f32(vm.f32(6.0 + vm.f32(6.0 * power)) / 2.0)) + work_vect1_z)
+				angle = effect.get_random_number(6.2831855) || angle
+				angle = vm.f32(angle - vm.f32(3.1415927))
+				angle = effect.wrap_angle(angle) || angle
+				flash_sprite_index = burst_count * 2
+				effect.set_sprite_visible(flash_sprite_index, 1)
+				effect.set_sprite_blend_mode(flash_sprite_index, 3)
+				effect.set_sprite_texture_rect(flash_sprite_index, 64.0, 64.0, 64.0, 64.0)
+				effect.set_sprite_position(flash_sprite_index, burst_x, burst_y, burst_z)
+				effect.set_sprite_rotation(flash_sprite_index, angle)
+				effect.set_sprite_color(flash_sprite_index, 128.0, 128.0, 128.0, 16.0)
+				effect.set_sprite_color_velocity(flash_sprite_index, 0.0, 0.0, 0.0, 2.56)
+				effect.set_sprite_color_acceleration(flash_sprite_index, 0.0, 0.0, 0.0, -0.4)
+				effect.set_sprite_scale(
+					flash_sprite_index,
+					vm.f32(0.1) + vm.f32(vm.f32(0.1) * power),
+					vm.f32(0.1) + vm.f32(vm.f32(0.1) * power)
+				)
+				effect.ease_sprite_scale(flash_sprite_index, 6.0 + vm.f32(6.0 * power), 6.0 + vm.f32(6.0 * power), 6.0)
+				flash_sprite_index = flash_sprite_index + 1
+				effect.set_sprite_visible(flash_sprite_index, 1)
+				effect.set_sprite_blend_mode(flash_sprite_index, 2)
+				effect.set_sprite_texture_rect(flash_sprite_index, 0.0, 0.0, 64.0, 64.0)
+				effect.set_sprite_position(flash_sprite_index, burst_x, burst_y, burst_z)
+				effect.set_sprite_rotation(flash_sprite_index, angle)
+				effect.set_sprite_color(flash_sprite_index, 128.0, 128.0, 128.0, 92.0)
+				effect.set_sprite_color_velocity(flash_sprite_index, 0.0, 0.0, 0.0, 2.56)
+				effect.set_sprite_color_acceleration(flash_sprite_index, 0.0, 0.0, 0.0, -0.4)
+				effect.set_sprite_scale(
+					flash_sprite_index,
+					vm.f32(0.1) + vm.f32(vm.f32(0.1) * power),
+					vm.f32(0.1) + vm.f32(vm.f32(0.1) * power)
+				)
+				effect.ease_sprite_scale(flash_sprite_index, 6.0 + vm.f32(6.0 * power), 6.0 + vm.f32(6.0 * power), 6.0)
+				for i = 0, 9 {
+					effect.set_sprite_visible(spark_index, 1)
+					effect.set_sprite_blend_mode(spark_index, 2)
+					effect.set_sprite_size(spark_index, 4.0, 4.0)
+					effect.set_sprite_texture_rect(spark_index, 91.0, 0.0, 18.0, 6.0)
+					effect.set_sprite_position(spark_index, burst_x, burst_y, burst_z)
+					effect.set_sprite_color(spark_index, 128.0, 128.0, 128.0, 128.0)
+					effect.set_sprite_scale(spark_index, 1.0 + vm.f32(1.0 * power), 1.0 + vm.f32(1.0 * power))
+					angle = effect.get_random_number(6.2831855) || angle
+					angle = vm.f32(angle - vm.f32(3.1415927))
+					angle = effect.wrap_angle(angle) || angle
+					effect.set_sprite_rotation(spark_index, angle)
+					spark_velocity_x = effect.get_random_number(5.0 + vm.f32(5.0 * power)) || spark_velocity_x
+					spark_velocity_x = vm.f32(spark_velocity_x - vm.f32(vm.f32(5.0 + vm.f32(5.0 * power)) / 2.0))
+					spark_velocity_y = effect.get_random_number(5.0 + vm.f32(5.0 * power)) || spark_velocity_y
+					spark_velocity_y = vm.f32(spark_velocity_y - vm.f32(vm.f32(5.0 + vm.f32(5.0 * power)) / 2.0))
+					spark_velocity_z = effect.get_random_number(5.0 + vm.f32(5.0 * power)) || spark_velocity_z
+					spark_velocity_z = vm.f32(spark_velocity_z - vm.f32(vm.f32(5.0 + vm.f32(5.0 * power)) / 2.0))
+					effect.set_sprite_velocity(spark_index, spark_velocity_x, spark_velocity_y, spark_velocity_z)
+					effect.set_sprite_acceleration(spark_index, -spark_velocity_x * vm.f32(0.05), -spark_velocity_y * vm.f32(0.05), -spark_velocity_z * vm.f32(0.05))
+					effect.set_sprite_color_velocity(spark_index, 0.0, 0.0, 0.0, 0.0)
+					effect.set_sprite_color_acceleration(spark_index, 0.0, 0.0, 0.0, -0.8)
+					spark_index = vm.i32(spark_index + 1)
+				}
+				burst_count = burst_count + 1
+			}
+			random_roll = effect.get_random_number_int(100) || random_roll
+		}
+		frame += step
+		vm.wait(null, true)
+	}
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing when the effect ends.
+fn script.on_finish() { }
+
+return script

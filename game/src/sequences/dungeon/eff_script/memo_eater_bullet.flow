@@ -1,0 +1,138 @@
+// dungeon/eff_script/memo_eater_bullet
+/// Shoots a Memo Eater bullet in a straight line that damages what it hits.
+
+let vm = import("@lib/vm")
+
+let script = {}
+
+/// Runs once when the script is loaded and has nothing to prepare.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Empty initialisation program that the engine never runs.
+fn script.init() { }
+
+/// Moves the bullet forward each frame until it hits a character or the map, then spawns a hit effect.
+fn script.on_start() {
+	let damage = 0
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let previous_x = 0
+	let previous_y = 0
+	let previous_z = 0
+	let velocity_x = 0
+	let velocity_y = 0
+	let velocity_z = 0
+	let step = vm.step_fraction()
+	let frame = 0
+	let backward_x = 0
+	let backward_y = 0
+	let backward_z = 0
+	let hit_count = 0
+	let impact_x = 0
+	let impact_y = 0
+	let impact_z = 0
+	effect.get_owner_character()
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	scope {
+		let out1, out2, out3 = effect.get_second_work_vector()
+		velocity_x = out1 || velocity_x
+		velocity_y = out2 || velocity_y
+		velocity_z = out3 || velocity_z
+	}
+	damage = effect.get_script_value(0) || damage
+	scope {
+		let out1, out2, out3 = effect.scale_vector(velocity_x, velocity_y, velocity_z, 5.0)
+		velocity_x = out1 || velocity_x
+		velocity_y = out2 || velocity_y
+		velocity_z = out3 || velocity_z
+	}
+	effect.create_collision_primitive("鼻マシンガン")
+	effect.set_collision_primitive_damage(damage)
+	effect.set_effect_first_work_vector(position_x, position_y, position_z)
+	frame = 0
+	while frame < 150 {
+		scope {
+			let out1, out2, out3 = effect.copy_vector(position_x, position_y, position_z)
+			previous_x = out1 || previous_x
+			previous_y = out2 || previous_y
+			previous_z = out3 || previous_z
+		}
+		scope {
+			let out1, out2, out3 = effect.add_vectors(position_x, position_y, position_z, velocity_x * step, velocity_y * step, velocity_z * step)
+			position_x = out1 || position_x
+			position_y = out2 || position_y
+			position_z = out3 || position_z
+		}
+		scope {
+			let out1, out2, out3 = effect.copy_vector(velocity_x, velocity_y, velocity_z)
+			backward_x = out1 || backward_x
+			backward_y = out2 || backward_y
+			backward_z = out3 || backward_z
+		}
+		scope {
+			let out1, out2, out3 = effect.normalize_vector(backward_x, backward_y, backward_z)
+			backward_x = out1 || backward_x
+			backward_y = out2 || backward_y
+			backward_z = out3 || backward_z
+		}
+		scope {
+			let out1, out2, out3 = effect.copy_vector(-velocity_x, -velocity_y, -velocity_z)
+			backward_x = out1 || backward_x
+			backward_y = out2 || backward_y
+			backward_z = out3 || backward_z
+		}
+		scope {
+			let out1, out2, out3 = effect.normalize_vector(backward_x, backward_y, backward_z)
+			backward_x = out1 || backward_x
+			backward_y = out2 || backward_y
+			backward_z = out3 || backward_z
+		}
+		scope {
+			let out1, out2, out3 = effect.scale_vector(backward_x, backward_y, backward_z, 0.5)
+			backward_x = out1 || backward_x
+			backward_y = out2 || backward_y
+			backward_z = out3 || backward_z
+		}
+		effect.set_collision_primitive_shape(position_x, position_y, position_z, 4.0)
+		effect.set_effect_character_position(position_x, position_y, position_z)
+		hit_count = effect.get_collision_primitive_hit_count() || hit_count
+		if hit_count > 0 {
+			effect.create_effect_1("メムイータ－弾Ｈ")
+			effect.set_effect_first_work_vector(previous_x, previous_y, previous_z)
+			break
+		} else {
+			scope {
+				let out1, out2, out3, out4 =
+					effect.get_intersection_point_11(4, previous_x, previous_y, previous_z, position_x, position_y, position_z)
+				impact_x = out1 || impact_x
+				impact_y = out2 || impact_y
+				impact_z = out3 || impact_z
+				hit_count = out4 || hit_count
+			}
+			if hit_count >= 0 {
+				effect.create_effect_1("メムイータ－弾Ｈ")
+				effect.set_effect_first_work_vector(impact_x, impact_y, impact_z)
+				break
+			} else {
+				frame += step
+				vm.wait(null, true)
+			}
+		}
+	}
+	effect.delete_collision_primitive(-1)
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing when the effect ends.
+fn script.on_finish() { }
+
+return script

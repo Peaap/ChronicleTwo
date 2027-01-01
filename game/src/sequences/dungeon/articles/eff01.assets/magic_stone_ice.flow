@@ -1,0 +1,56 @@
+// dungeon/articles/eff01.assets/magic_stone_ice
+/// Shows the burst of an ice magic stone and damages targets near the point where it is used.
+
+let vm = import("@lib/vm")
+
+let script = {}
+
+/// Does nothing; the effect needs no load-time setup.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing; the effect needs no initialisation.
+fn script.init() { }
+
+/// Plays the ice burst at the work position with a collision area, until a target is hit or thirty frames pass.
+fn script.on_start() {
+	let burst_x = 0
+	let burst_y = 0
+	let burst_z = 0
+	let step = vm.step_fraction()
+	let frame = 0
+	let hit_count = 0
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		burst_x = out1 || burst_x
+		burst_y = out2 || burst_y
+		burst_z = out3 || burst_z
+	}
+	effect.get_script_value(0)
+	effect.set_effect_character_position(burst_x, burst_y, burst_z)
+	effect.set_effect_character_motion("冷気", -1, 6)
+	effect.play_battle_sound(11, burst_x, burst_y, burst_z)
+	hit_count = 0
+	frame = 0
+	effect.create_collision_primitive("魔石冷")
+	effect.set_collision_primitive_shape(burst_x, burst_y, burst_z, 15.0)
+	while frame < 114 {
+		if hit_count <= 0 {
+			hit_count = effect.get_collision_primitive_hit_count() || hit_count
+			if hit_count > 0 || frame == 30 {
+				hit_count = 1
+				effect.delete_collision_primitive(-1)
+			}
+		}
+		frame += step
+		vm.wait(null, true)
+	}
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing; the effect needs no finish handling.
+fn script.on_finish() { }
+
+return script

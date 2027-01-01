@@ -8,7 +8,7 @@ The PC controls include keyboard menu navigation, mouse menus and item drag/drop
 
 ## Gameplay mods
 
-Use **Home → GeoraMod → Mod Settings** for individual settings in the current Gameplay preset. See [the gameplay guide](port/official-mods.md) for defaults, save behavior and installing a rules pack.
+Open **Home → GeoraMod → Mods** to change the Balance preset or select a mod and edit its settings in the right panel. See [the gameplay guide](port/official-mods.md) for defaults, save behavior and installing a rules pack.
 
 ## Auto-fishing
 
@@ -20,7 +20,7 @@ main bag. It stops when that bait runs out, storage needs attention or the cast
 needs repositioning. It never switches bait types or replaces a lost lure.
 Each new fishing session starts in manual mode.
 
-Enable **Easy Fishing** in Mod Settings for help hooking and reeling after a manual cast. Fast Fishing in Gameplay or Mod Settings speeds up automatic fishing only. It
+In **GeoraMod → Mods → Fishing Assistant**, enable **Easy Fishing** for help hooking and reeling after a manual cast. Fast Fishing speeds up automatic fishing only. It
 accelerates bait waits and lure charging, runs two fight steps per tick and
 shortens the catch display. Manual fishing retains its normal timing. The
 Custom preset allows up to 10× fishing points for both modes. The separate
@@ -359,7 +359,7 @@ five PAL languages with the translation's wording plus both, for example
 The PAL disc's Spanish script for the map where Max learns Spheda
 (`map/s/s17/s17_5.stb`) is a byte-for-byte copy of the Italian one, so its
 Spheda tutorial, prompts and dialogue read in Italian. `game/src/script_text.cpp`
-gives those 19 strings Spanish text when the script is translated to Luau
+gave those 19 strings Spanish text during the original script conversion
 (`tools/luau/script_text.json`). Each line is anchored on its push instruction and
 the Italian text it must find there; the transpiler refuses a script that does not
 show every line. The wording keeps the PAL Spanish names (Esfera, Esfeda, Bastón Multiusos, Ayuda).
@@ -552,7 +552,6 @@ Writes are atomic: the file is written as `config.json.tmp` and renamed over `co
 | `video.vsync` | bool | true | true, false | V-Sync: FIFO presentation when on, immediate when off. An older `video.present_mode` is read as on for `fifo` and off otherwise |
 | `video.interpolation` | bool | true | | interpolate authored cadence between ticks. Native 60 Hz bypasses this setting |
 | `video.dlss` | string | off | off, quality, balanced, performance, dlaa | NVIDIA DLSS on supported Windows RTX systems. Changes apply after restarting. DLSS keeps presentation interpolation off. DLAA runs at full resolution. `DC2_DLSS=1` forces Quality and `DC2_DLSS=0` forces Off for the current launch. |
-| `video.ray_traced_shadows` | bool | false | | Adds ray-traced contact shadows to supported town and dungeon scenes. Requires Vulkan ray queries and a game restart. |
 | `video.render_thread` | string | async | off, lockstep, async | `async` (default) renders and presents display frames on a separate render thread while the game ticks, and follows the mouse between ticks so the fixed-camera look moves at the display rate; `off` runs everything on the game thread; `lockstep` runs device work on a worker while the caller waits; `DC2_RENDER_THREAD` overrides it; headless and screenshot runs always use `off`; applies at startup |
 | `video.max_fps` | number | 0 | 0 or more | display frame cap; 0 is unlimited |
 | `video.width` | int | 0 | 0 or more | window width; 0 is the monitor's |
@@ -1432,7 +1431,7 @@ The reason for this design: the retail thread loops (`GamePadStep`, `NowLoadingL
 
 ### Disc scripts under the NTSC timing
 
-The PAL scripts (`.stb`) hold the NTSC frame counts and convert them while they run. The transpiler (`tools/luau/stb2luau/timing.py`) removes those conversions before it translates a script, so the Luau modules hold the NTSC counts.
+The PAL scripts (`.stb`) hold the NTSC frame counts and convert them while they run. The transpiler (`tools/luau/stb2luau/timing.py`) removes those conversions before it translates a script, so the migrated sequence sources retain the NTSC counts.
 
 - Event and map scripts count fields: the shared event helpers scale their counts by `* 50 / 60`, and some loop bounds and cues are written as `(N * 50) / 60`. Monster scripts count game frames through a `conv(n) = ftoi(itof(n) / 30.0f * 25.0f)` helper, and a few scripts divide by 30 and multiply by 25 in integers. Each conversion becomes opcode-22 no-ops, so the value reaches its consumer unchanged; the converter keeps its `FTOI`.
 - The lip-sync helper's cue assignment, which PAL derives from the already scaled timeout, is removed whole.
@@ -1442,7 +1441,7 @@ The PAL scripts (`.stb`) hold the NTSC frame counts and convert them while they 
 - `tools/luau/stb2luau/timing_inventory.json` lists every script that holds a conversion, with the count of each recipe it must show. The transpiler refuses a listed script that does not match and an unlisted one that holds a conversion.
 - Effect scripts keep PAL's waits for the end of their motion.
 
-[Luau scripts](PORT_LUAU.md) describes the script kinds, the command catalog and the corpus survey for the Luau replacement of the script machine.
+[Native sequences](port/sequences.md) describes the Windows script runtime, the offline conversion process and parity checks. The [historical Luau notes](PORT_LUAU.md) cover the earlier retail conversion.
 
 ## Rendering
 

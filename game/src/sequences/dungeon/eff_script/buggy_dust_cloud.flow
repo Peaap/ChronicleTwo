@@ -1,0 +1,112 @@
+// dungeon/eff_script/buggy_dust_cloud
+/// Emits puffs of dust from alternating sides of the buggy.
+
+let vm = import("@lib/vm")
+
+let script = {}
+
+/// Does nothing; the effect needs no load-time setup.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing; the engine never runs this program.
+fn script.init() { }
+
+/// Every other frame, spawns a batch of dust sprites beside the owner, alternating left and right.
+fn script.on_start() {
+	let owner_id = 0
+	let owner_x = 0
+	let owner_y = 0
+	let owner_z = 0
+	let owner_yaw = 0
+	let step = vm.step_fraction()
+	let frame = 0
+	let next_sprite_index = 0
+	let side_toggle = 0
+	let spawn_index = 0
+	let sprite_x = 0
+	let sprite_y = 0
+	let sprite_z = 0
+	let spin = 0
+	let spin_roll = 0
+	owner_id = effect.get_owner_character() || owner_id
+	effect.set_sprite_texture("base_eff2")
+	effect.allocate_sprites_1(64)
+	effect.reset_sprites(0, 64)
+	effect.set_sprite_blend_mode(0, 1, 64)
+	effect.set_sprite_visible(0, 1, 64)
+	effect.set_sprite_size(0, 10.24, 8.32, 64)
+	effect.set_sprite_texture_rect(0, 65.0, 1.0, 62.0, 62.0, 64)
+	effect.set_sprite_color(0, 128.0, 128.0, 128.0, 0.0, 64)
+	frame = 0
+	next_sprite_index = 0
+	side_toggle = 0
+	while true {
+		if frame % 2 == 0 {
+			spawn_index = 0
+			scope {
+				let out1, out2, out3 = effect.get_scene_character_position(owner_id)
+				owner_x = out1 || owner_x
+				owner_y = out2 || owner_y
+				owner_z = out3 || owner_z
+			}
+			owner_yaw = effect.get_scene_character_rotation_2(owner_id) || owner_yaw
+			owner_yaw = effect.wrap_angle(owner_yaw) || owner_yaw
+			if side_toggle == 1 {
+				owner_x = vm.f32(vm.f32(vm.sin(vm.f32(owner_yaw + vm.f32(1.57))) * 35.0) + owner_x)
+				owner_z = vm.f32(vm.f32(vm.cos(vm.f32(owner_yaw + vm.f32(1.57))) * 35.0) + owner_z)
+				side_toggle = 0
+			} else {
+				owner_x = vm.f32(vm.f32(vm.sin(vm.f32(owner_yaw - vm.f32(1.57))) * 35.0) + owner_x)
+				owner_z = vm.f32(vm.f32(vm.cos(vm.f32(owner_yaw - vm.f32(1.57))) * 35.0) + owner_z)
+				side_toggle = 1
+			}
+			while spawn_index < 4 {
+				sprite_x = effect.get_random_number(10.0) || sprite_x
+				sprite_x = vm.f32(vm.f32(sprite_x - 5.0) + owner_x)
+				sprite_y = effect.get_random_number(5.0) || sprite_y
+				sprite_y = vm.f32(vm.f32(sprite_y + owner_y) + 14.0)
+				sprite_z = effect.get_random_number(10.0) || sprite_z
+				sprite_z = vm.f32(vm.f32(sprite_z - 5.0) + owner_z)
+				effect.set_sprite_position(next_sprite_index, sprite_x, sprite_y, sprite_z)
+				sprite_x = effect.get_random_number(0.6) || sprite_x
+				sprite_x = vm.f32(sprite_x - vm.f32(0.3))
+				sprite_y = effect.get_random_number(0.6) || sprite_y
+				sprite_y = vm.f32(sprite_y - vm.f32(0.3))
+				effect.set_sprite_velocity(next_sprite_index, 0.0, 0.0, -20.0)
+				effect.set_sprite_acceleration(next_sprite_index, sprite_x, sprite_y, 0.0)
+				spin = effect.get_random_number(6.2831855) || spin
+				spin = vm.f32(spin - vm.f32(3.1415927))
+				effect.set_sprite_rotation(next_sprite_index, spin)
+				spin_roll = effect.get_random_number_int(100) || spin_roll
+				if spin_roll < 50 {
+					spin = vm.f32(0.2)
+				} else {
+					spin = vm.f32(-0.2)
+				}
+				effect.set_sprite_angular_velocity(next_sprite_index, spin)
+				effect.set_sprite_angular_acceleration(next_sprite_index, -vm.f32(spin * vm.f32(0.02)))
+				effect.set_sprite_color(next_sprite_index, 128.0, 128.0, 128.0, 16.0)
+				effect.set_sprite_color_velocity(next_sprite_index, 0.0, 0.0, 0.0, 10.24)
+				effect.set_sprite_color_acceleration(next_sprite_index, 0.0, 0.0, 0.0, -0.8)
+				effect.set_sprite_scale(next_sprite_index, 10.0, 10.0)
+				effect.ease_sprite_scale(next_sprite_index, 40.0, 40.0, 20.0)
+				spawn_index = spawn_index + 1
+				next_sprite_index = next_sprite_index + 1
+				if next_sprite_index >= 64 {
+					next_sprite_index = 0
+				}
+			}
+		}
+		frame += step
+		vm.wait(null, true)
+	}
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing; the effect has no finish handling.
+fn script.on_finish() { }
+
+return script

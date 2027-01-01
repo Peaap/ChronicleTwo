@@ -1,0 +1,39 @@
+// map/r01
+/// Event script for the debug map r01 that loads a row of test characters.
+
+let vm = import("@lib/vm")
+let wait = import("@lib/event/wait")
+
+let script = {}
+
+/// Does nothing at load time.
+fn script.setup() { }
+
+/// Loads four test characters and lines them up.
+fn script.default_event() {
+	event.initialize_event()
+	event.assign_memory_stack(4)
+	event.clear_memory_stack(4)
+	event.change_directory("chara/")
+	event.load_character(4, "c002a.chr", "info", 8)
+	event.set_character_active(1, 8)
+	event.set_character_position(8, -100.0, 0.0, 0.0)
+	event.load_character(4, "c005a.chr", "info", 9)
+	event.set_character_active(1, 9)
+	event.set_character_position(9, -50.0, 0.0, 0.0)
+	event.load_character(4, "sraim.chr", "info", 10)
+	event.set_character_active(1, 10)
+	event.set_character_position(10, 0.0, 0.0, 0.0)
+	event.load_character(4, "a_ku.chr", "info", 11)
+	event.set_character_active(1, 11)
+	event.set_character_position(11, 50.0, 0.0, 0.0)
+	event.change_directory("")
+}
+
+/// Waits for a button press.
+fn script.key_open() {
+	vm.wait(1)
+	wait.until_button_pressed(32)
+}
+
+return script

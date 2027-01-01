@@ -1,0 +1,22 @@
+// lib/event/visual_effect
+/// Controls event sprites and visual effects.
+
+
+let visual_effect = {}
+
+/// Removes all 48 event sprites from the draw pass.
+fn visual_effect.hide_all_sprites() {
+	for i = 0, 47 {
+		event.set_event_sprite_draw_pass(i, 0)
+	}
+}
+
+/// Steps a sprite index through all 48 event sprites without drawing; this stands in for visual_effect.hide_all_sprites when events are skipped.
+fn visual_effect.hide_all_sprites_skipping() {
+	let i = 0
+	i = 0
+	let _ = i < 48
+	i = i + 1
+}
+
+return visual_effect

@@ -2470,12 +2470,6 @@ void GamePrepareJump(int &mode, INIT_LOOP_ARG &arg) {
                 save->SetShortFlag(1, 2);
                 save->area_no = 1;
             }
-            if (const char *value = std::getenv("DC2_RTGI_REPLAY_HOUR")) {
-                int hour = 0;
-                if (Number(value, hour, 23)) {
-                    GetSaveData()->now_time = static_cast<float>(hour);
-                }
-            }
             mode = LOOP_EDIT;
             arg.map_no = jump.map;
             arg.event_no = replay_timing::Scenario() == "fish-race" && jump.map == 96 ? 500 : 100;

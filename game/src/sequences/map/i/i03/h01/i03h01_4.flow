@@ -1,0 +1,36 @@
+// map/i/i03/h01/i03h01_4
+/// Fishing Town house interior script that handles villager dialogue.
+
+let villager_dialogue = import("@lib/event/italian/villager_dialogue")
+
+let script = {}
+
+/// Runs once when the script loads and needs no setup.
+fn script.setup() { }
+
+/// Resets the follow camera when the interior is entered.
+fn script.default_event() {
+	event.reset_follow_camera(1, 0.0, 10.0)
+}
+
+/// The event the town walk runs when the square button is pressed, after reloading the map script.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing so the square-button hook is suppressed.
+fn script.key_open() { }
+
+/// Prints a debug marker for event 200.
+fn script.print_event_200_marker() {
+	print("----200----------------------------------------\n")
+}
+script[200] = script.print_event_200_marker
+
+/// Prints a debug marker for event 210.
+fn script.print_event_210_marker() {
+	print("----210----------------------------------------\n")
+}
+script[210] = script.print_event_210_marker
+
+/// Event 1000, which map data, a script or the engine runs by number.
+script[1000] = villager_dialogue.talk_to_triggered_villager
+
+return script

@@ -1,0 +1,124 @@
+// dungeon/eff_script/tore_smoke
+/// Billowing smoke that appears in front of Tore.
+
+let vm = import("@lib/vm")
+
+let script = {}
+
+/// Runs when the script is loaded and has nothing to set up.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Initialisation program that the engine never runs for this effect.
+fn script.init() { }
+
+/// Spawns ten smoke puffs one after another in front of the owner and fades them in and out.
+fn script.on_start() {
+	let alpha_limits = table.create(10, 0)
+	let active_count = 0
+	let step = vm.step_fraction()
+	let frame = 0
+	let user_id = 0
+	let work_vect1_x = 0
+	let work_vect1_y = 0
+	let work_vect1_z = 0
+	let offset_x = 0
+	let offset_y = 0
+	let offset_z = 0
+	let rot_x = 0
+	let rot_y = 0
+	let rot_z = 0
+	let puff_x = 0
+	let value = 0
+	let puff_z = 0
+	let value_2 = 0
+	let value_3 = 0
+	let color_w = 0
+	user_id = effect.get_owner_character() || user_id
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		work_vect1_x = out1 || work_vect1_x
+		work_vect1_y = out2 || work_vect1_y
+		work_vect1_z = out3 || work_vect1_z
+	}
+	scope {
+		let out1, out2, out3 = effect.get_scene_character_rotation_4(user_id)
+		rot_x = out1 || rot_x
+		rot_y = out2 || rot_y
+		rot_z = out3 || rot_z
+	}
+	scope {
+		let out1, out2, out3 = effect.get_direction_vector(rot_x, rot_y, rot_z)
+		offset_x = out1 || offset_x
+		offset_y = out2 || offset_y
+		offset_z = out3 || offset_z
+	}
+	scope {
+		let out1, out2, out3 = effect.normalize_vector(offset_x, offset_y, offset_z)
+		offset_x = out1 || offset_x
+		offset_y = out2 || offset_y
+		offset_z = out3 || offset_z
+	}
+	scope {
+		let out1, out2, out3 = effect.scale_vector(offset_x, offset_y, offset_z, 25.0)
+		offset_x = out1 || offset_x
+		offset_y = out2 || offset_y
+		offset_z = out3 || offset_z
+	}
+	effect.set_sprite_texture("smoke_tore")
+	effect.allocate_sprites_1(10)
+	effect.reset_sprites(0, 10)
+	effect.set_sprite_blend_mode(0, 2, 10)
+	effect.set_sprite_visible(0, 0, 10)
+	effect.set_sprite_size(0, 32.0, 32.0, 10)
+	effect.set_sprite_texture_rect(0, 0.0, 0.0, 128.0, 128.0, 10)
+	effect.set_sprite_color(0, 128.0, 128.0, 128.0, 0.0, 10)
+	effect.set_sprite_visible(0, 1, 10)
+	for index = 1, 10 {
+		alpha_limits[index] = 56.0
+	}
+	frame = 0
+	active_count = 0
+	while frame < 90 {
+		if frame >= 4 * active_count + 1 && active_count < 10 {
+			value = effect.get_random_number(25.0) || value
+			value_2 = effect.get_random_number(360.0) || value_2
+			value_3 = effect.get_random_number(10.0) || value_3
+			effect.set_sprite_visible(active_count, 1)
+			value_3 = vm.f32(value_3 + 5.0)
+			puff_x = vm.f32(
+				vm.f32(work_vect1_x + offset_x)
+					+ vm.f32(value_3 * vm.sin(vm.f32(vm.f32(value_2 / 180.0) * vm.f32(3.1415927))))
+			)
+			value = vm.f32(vm.f32(work_vect1_y + offset_y) + -12.5)
+			puff_z = vm.f32(
+				vm.f32(work_vect1_z + offset_z)
+					+ vm.f32(value_3 * vm.cos(vm.f32(vm.f32(value_2 / 180.0) * vm.f32(3.1415927))))
+			)
+			effect.set_sprite_position(active_count, puff_x, value + 10.0, puff_z)
+			active_count = active_count + 1
+		}
+		for puff_index = 0, active_count - 1 {
+			scope {
+				let _, _, _, out4 = effect.get_sprite_color(puff_index)
+				color_w = out4 || color_w
+			}
+			if color_w < alpha_limits[puff_index + 1] {
+				effect.offset_sprite_color(puff_index, 128.0, 128.0, 128.0, 7.5)
+			} else {
+				effect.offset_sprite_color(puff_index, 128.0, 128.0, 128.0, -3.5)
+				alpha_limits[puff_index + 1] = -1.0
+			}
+		}
+		vm.wait(null, true)
+		frame += step
+	}
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Runs when the effect ends; the effect has nothing to clean up.
+fn script.on_finish() { }
+
+return script

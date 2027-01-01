@@ -1,0 +1,69 @@
+// dungeon/monster/robot_missile
+/// Shows the robo missile effect, which only attaches a water splash effect to itself.
+
+let vm = import("@lib/vm")
+
+let script = {}
+
+/// Does nothing at load time.
+fn script.setup() { }
+
+/// Loads the footstep water splash effect.
+fn script.init() {
+	monster.load_effect_script("足水パシャ")
+	monster.set_clip_distance(120.0)
+}
+
+/// Creates the splash effect on the missile and idles.
+fn script.loop() {
+	monster.set_mask_flags(1, 0)
+	monster.set_mask_flags(2, 0)
+	monster.set_action_status(0)
+	monster.create_effect_1("足水パシャ")
+	monster.set_effect_first_vector(-1, 0.0, 50.0, 0.0)
+	while true {
+		vm.wait(null, true)
+	}
+}
+
+/// Reacts to a hit that staggers it.
+// Defined empty, so the engine runs this instead of its default.
+/// Ignores the hit.
+fn script.on_damage() { }
+
+/// Reacts to a hit that knocks it over.
+// Defined empty, so the engine runs this instead of its default.
+/// Ignores the hit.
+fn script.on_knockdown() { }
+
+/// Guards against a hit.
+// Defined empty, so the engine runs this instead of its default.
+/// Ignores the hit.
+fn script.on_guard() { }
+
+/// Dodges the target's first kind of attack.
+// Defined empty, so the engine runs this instead of its default.
+/// Ignores the attack.
+fn script.on_dodge_1() { }
+
+/// Dodges the target's second kind of attack.
+// Defined empty, so the engine runs this instead of its default.
+/// Ignores the attack.
+fn script.on_dodge_2() { }
+
+/// Runs the monster's death.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing on death.
+fn script.on_death() { }
+
+/// Reacts to being caught by a frame that lifts it.
+// Defined empty, so the engine runs this instead of its default.
+/// Ignores being caught.
+fn script.on_caught() { }
+
+/// Lands the monster after it has been thrown.
+// Defined empty, so the engine runs this instead of its default.
+/// Ignores landing.
+fn script.on_land() { }
+
+return script

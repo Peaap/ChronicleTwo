@@ -1,0 +1,74 @@
+// lib/monster/calc
+/// Angle conversion, interpolation and other pure numeric helpers for monster scripts.
+
+let vm = import("@lib/vm")
+
+let calc = {}
+
+/// Returns 1 or -1 when two angles differ by more than a tolerance in that direction and 0 when they are within it.
+fn calc.compare_angles(angle, reference_angle, tolerance) {
+	let difference = 0
+	difference = vm.f32(angle - reference_angle)
+	if difference == 0.0 {
+		return 0
+	}
+	if difference > vm.f32(3.1415927) {
+		difference = vm.f32(difference - vm.f32(6.2831855))
+	}
+	if difference < vm.f32(-3.1415927) {
+		difference = vm.f32(difference + vm.f32(6.2831855))
+	}
+	if difference > tolerance {
+		return 1
+	}
+	if difference < -tolerance {
+		return -1
+	}
+	return 0
+}
+
+/// Converts an angle from degrees to radians.
+fn calc.degrees_to_radians(degrees) {
+	return vm.f32(vm.f32(degrees / 180.0) * vm.f32(3.1415927))
+}
+
+/// Returns the constant acceleration that covers a distance in a number of frames from an initial speed.
+fn calc.get_acceleration(distance, initial_speed, frames, acceleration) {
+	acceleration = vm.f32(vm.fdiv(vm.f32(vm.fdiv(vm.f32(vm.f32(distance - vm.f32(initial_speed * frames)) * 2.0), frames)), frames))
+	return acceleration
+}
+
+/// Returns the x and z offsets of a distance travelled along an angle.
+fn calc.get_polar_offset(angle, distance, offset_x, offset_z) {
+	offset_x = vm.f32(vm.sin(angle) * distance)
+	offset_z = vm.f32(vm.cos(angle) * distance)
+	return offset_x, offset_z
+}
+
+/// Returns the value a given ratio of the way from one value to another.
+fn calc.interpolate(start_value, end_value, ratio) {
+	return vm.f32(vm.f32(vm.f32(end_value - start_value) * ratio) + start_value)
+}
+
+/// Returns its argument unchanged.
+fn calc.pass_through(value) {
+	return value
+}
+
+/// Converts an angle from radians to degrees.
+fn calc.radians_to_degrees(radians) {
+	return vm.f32(vm.f32(radians * 180.0) / vm.f32(3.1415927))
+}
+
+/// Sums the displacement of the pirate bomb's original per-frame launch formula.
+fn calc.pirate_bomb_flight_offsets(elapsed) {
+	let frame_sum = elapsed * (elapsed + 1.0) * 0.5
+	let frame_squared_sum = frame_sum * (2.0 * elapsed + 1.0) / 3.0
+	let deceleration = vm.f32(0.04)
+	let travel = (2.5 - deceleration) * frame_sum - deceleration * frame_squared_sum
+	let angle = vm.f32(0.3926991)
+	return vm.f32(travel * vm.cos(angle)),
+		vm.f32(travel * vm.sin(angle) - vm.f32(0.27) * frame_squared_sum * 0.5)
+}
+
+return calc

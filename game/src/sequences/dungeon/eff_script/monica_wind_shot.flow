@@ -1,0 +1,369 @@
+// dungeon/eff_script/monica_wind_shot
+/// Monica's wind magic projectile that spirals toward its target.
+
+let vm = import("@lib/vm")
+
+let script = {}
+
+/// Does nothing when the effect script is loaded.
+fn script.setup() { }
+
+/// Launches a wind blast, steering it toward the target, and creates the wind hit effect on impact.
+fn script.on_start() {
+	let owner_id = 0
+	let target_id = 0
+	let power = 0
+	let spiral_angle = 0
+	let facing_angle = 0
+	let owner_x = 0
+	let owner_y = 0
+	let owner_z = 0
+	let target_x = 0
+	let target_y = 0
+	let target_z = 0
+	let bolt_x = 0
+	let bolt_y = 0
+	let bolt_z = 0
+	let bolt_pitch = 0
+	let bolt_yaw = 0
+	let bolt_roll = 0
+	let previous_x = 0
+	let previous_y = 0
+	let previous_z = 0
+	let velocity_x = 0
+	let velocity_y = 0
+	let velocity_z = 0
+	let waypoint_yaw_offset = 0
+	let waypoint_x = 0
+	let waypoint_y = 0
+	let waypoint_z = 0
+	let sprites_allocated = 0
+	let segment_step_x = 0
+	let segment_step_y = 0
+	let segment_step_z = 0
+	let trail_x = 0
+	let trail_y = 0
+	let trail_z = 0
+	let step = vm.step_fraction()
+	let launch_step = pick_if step == 1 ? 1.0 : 3.0 * (1.0 - (2.0 / 3.0) ^ step)
+	let turn_fraction = pick_if step == 1 ? 1.0 / 6.0 : 1.0 - (5.0 / 6.0) ^ step
+	let frame = 0
+	let sprite_index = 0
+	let hit_result = 0
+	let speed = 0
+	let target_pitch = 0
+	let target_yaw = 0
+	let is_angle_aligned = 0
+	owner_id = effect.get_owner_character() || owner_id
+	target_id = effect.get_target_character() || target_id
+	power = 0.0
+	power = effect.get_script_value_float(0) || power
+	spiral_angle = 0.0
+	scope {
+		let out1, out2, out3 = effect.get_scene_character_position(owner_id)
+		owner_x = out1 || owner_x
+		owner_y = out2 || owner_y
+		owner_z = out3 || owner_z
+	}
+	facing_angle = effect.get_scene_character_rotation_2(owner_id) || facing_angle
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		bolt_x = out1 || bolt_x
+		bolt_y = out2 || bolt_y
+		bolt_z = out3 || bolt_z
+	}
+	if target_id <= -1 {
+		target_x = vm.f32(vm.f32(vm.sin(facing_angle) * 400.0) + owner_x)
+		target_y = vm.f32(20.0 + owner_y)
+		target_z = vm.f32(vm.f32(vm.cos(facing_angle) * 400.0) + owner_z)
+	} else {
+		scope {
+			let out1, out2, out3 = effect.get_scene_character_entry_object_position(target_id, 0)
+			target_x = out1 || target_x
+			target_y = out2 || target_y
+			target_z = out3 || target_z
+		}
+	}
+	waypoint_yaw_offset = effect.get_random_number(2.0943952) || waypoint_yaw_offset
+	waypoint_yaw_offset = vm.f32(waypoint_yaw_offset - vm.f32(1.0471976))
+	facing_angle = vm.f32(facing_angle + waypoint_yaw_offset)
+	facing_angle = effect.wrap_angle(facing_angle) || facing_angle
+	waypoint_x = vm.f32(vm.f32(vm.sin(facing_angle) * 30.0) + owner_x)
+	waypoint_y = vm.f32(40.0 + owner_y)
+	waypoint_z = vm.f32(vm.f32(vm.cos(facing_angle) * 30.0) + owner_z)
+	facing_angle = effect.get_scene_character_rotation_2(owner_id) || facing_angle
+	sprites_allocated = effect.allocate_sprites_2(20) || sprites_allocated
+	if sprites_allocated == 0 {
+		return
+	}
+	effect.set_sprite_texture("c02wind")
+	effect.reset_sprites(0, 20)
+	effect.set_sprite_blend_mode(0, 2, 20)
+	effect.set_sprite_visible(0, 1, 20)
+	effect.set_sprite_size(0, 20.0, 20.0, 20)
+	effect.set_sprite_texture_rect(0, 0.0, 0.0, 64.0, 64.0, 20)
+	effect.set_sprite_color(0, 128.0, 128.0, 128.0, 0.0, 20)
+	sprite_index = 0
+	frame = 0
+	while frame < 10 {
+		scope {
+			let out1, out2, out3 = effect.copy_vector(waypoint_x, waypoint_y, waypoint_z)
+			velocity_x = out1 || velocity_x
+			velocity_y = out2 || velocity_y
+			velocity_z = out3 || velocity_z
+		}
+		scope {
+			let out1, out2, out3 = effect.subtract_vectors(velocity_x, velocity_y, velocity_z, bolt_x, bolt_y, bolt_z)
+			velocity_x = out1 || velocity_x
+			velocity_y = out2 || velocity_y
+			velocity_z = out3 || velocity_z
+		}
+		scope {
+			let out1, out2, out3 = effect.divide_vector(velocity_x, velocity_y, velocity_z, 3.0)
+			velocity_x = out1 || velocity_x
+			velocity_y = out2 || velocity_y
+			velocity_z = out3 || velocity_z
+		}
+		scope {
+			let out1, out2, out3 = effect.copy_vector(bolt_x, bolt_y, bolt_z)
+			previous_x = out1 || previous_x
+			previous_y = out2 || previous_y
+			previous_z = out3 || previous_z
+		}
+		scope {
+			let out1, out2, out3 = effect.add_vectors(bolt_x, bolt_y, bolt_z, velocity_x * launch_step, velocity_y * launch_step, velocity_z * launch_step)
+			bolt_x = out1 || bolt_x
+			bolt_y = out2 || bolt_y
+			bolt_z = out3 || bolt_z
+		}
+		scope {
+			let out1, out2, out3 = effect.copy_vector(bolt_x, bolt_y, bolt_z)
+			trail_x = out1 || trail_x
+			trail_y = out2 || trail_y
+			trail_z = out3 || trail_z
+		}
+		scope {
+			let out1, out2, out3 = effect.copy_vector(previous_x, previous_y, previous_z)
+			segment_step_x = out1 || segment_step_x
+			segment_step_y = out2 || segment_step_y
+			segment_step_z = out3 || segment_step_z
+		}
+		scope {
+			let out1, out2, out3 = effect.subtract_vectors(segment_step_x, segment_step_y, segment_step_z, bolt_x, bolt_y, bolt_z)
+			segment_step_x = out1 || segment_step_x
+			segment_step_y = out2 || segment_step_y
+			segment_step_z = out3 || segment_step_z
+		}
+		scope {
+			let out1, out2, out3 = effect.divide_vector(segment_step_x, segment_step_y, segment_step_z, 2)
+			segment_step_x = out1 || segment_step_x
+			segment_step_y = out2 || segment_step_y
+			segment_step_z = out3 || segment_step_z
+		}
+		let particles_per_step = 2 * step
+		// The half-step sprite occupies the rear of the authored pair.
+		let rear_sprite = step < 1 && frame % 1 == 0
+		effect.spread_sprite_positions(sprite_index, trail_x, trail_y, trail_z, segment_step_x, segment_step_y, segment_step_z, 0.0, 0.0, 0.0, particles_per_step)
+		effect.spread_sprite_colors(sprite_index, 128.0, 128.0, 128.0, pick_if rear_sprite ? 127.0 : 128.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, particles_per_step)
+		effect.ease_sprite_color(sprite_index, 128.0, 128.0, 128.0, 0.0, 6.0, particles_per_step)
+		effect.spread_sprite_scales(sprite_index, 1.0 + vm.f32(1.0 * power), 1.0 + vm.f32(1.0 * power) - (pick_if rear_sprite ? 0.04 : 0.0), 0.0, -0.04, 0.0, 0.0, particles_per_step)
+		effect.ease_sprite_scale(
+			sprite_index,
+			vm.f32(0.2) + vm.f32(vm.f32(0.2) * power),
+			vm.f32(0.2) + vm.f32(vm.f32(0.2) * power),
+			4.0,
+			particles_per_step
+		)
+		let sprite_angle = pick_if rear_sprite ? spiral_angle - 0.6 : spiral_angle
+		effect.spread_sprite_rotations(sprite_index, sprite_angle, -0.6, 0.0, particles_per_step)
+		if (frame + step) % 1 == 0 {
+			spiral_angle = vm.f32(spiral_angle + vm.f32(1.2))
+			spiral_angle = effect.wrap_angle(spiral_angle) || spiral_angle
+		}
+		sprite_index = sprite_index + particles_per_step
+		if sprite_index >= 20 {
+			sprite_index = 0
+		}
+		effect.set_collision_primitive_shape(bolt_x, bolt_y, bolt_z, 10.0)
+		hit_result = effect.get_collision_primitive_hit_count() || hit_result
+		if hit_result > 0 {
+			effect.create_effect_1("モニカ魔法－風ヒット")
+			effect.set_effect_first_work_vector(previous_x, previous_y, previous_z)
+			effect.set_effect_value_float(0, power)
+			break
+		} else {
+			frame += step
+			vm.wait(null, true)
+		}
+	}
+	speed = 1.0
+	facing_angle = effect.get_rotation_toward_7(bolt_x, bolt_y, bolt_z, target_x, target_y, target_z) || facing_angle
+	scope {
+		let out1, out2, out3 = effect.get_rotation_toward_9(bolt_x, bolt_y, bolt_z, target_x, target_y, target_z)
+		bolt_pitch = out1 || bolt_pitch
+		bolt_yaw = out2 || bolt_yaw
+		bolt_roll = out3 || bolt_roll
+	}
+	bolt_pitch = effect.get_random_number(0.5235988) || bolt_pitch
+	bolt_pitch = vm.f32(bolt_pitch + vm.f32(0.2617994))
+	bolt_roll = 0.0
+	scope {
+		let out1, out2, out3 = effect.get_direction_vector(bolt_pitch, bolt_yaw, bolt_roll)
+		velocity_x = out1 || velocity_x
+		velocity_y = out2 || velocity_y
+		velocity_z = out3 || velocity_z
+	}
+	scope {
+		let out1, out2, out3 = effect.normalize_vector(velocity_x, velocity_y, velocity_z)
+		velocity_x = out1 || velocity_x
+		velocity_y = out2 || velocity_y
+		velocity_z = out3 || velocity_z
+	}
+	scope {
+		let out1, out2, out3 = effect.scale_vector(velocity_x, velocity_y, velocity_z, speed)
+		velocity_x = out1 || velocity_x
+		velocity_y = out2 || velocity_y
+		velocity_z = out3 || velocity_z
+	}
+	sprite_index = 0
+	frame = 0
+	while frame < 60 {
+		scope {
+			let out1, out2, out3 = effect.copy_vector(bolt_x, bolt_y, bolt_z)
+			previous_x = out1 || previous_x
+			previous_y = out2 || previous_y
+			previous_z = out3 || previous_z
+		}
+		scope {
+			let out1, out2, out3 = effect.add_vectors(bolt_x, bolt_y, bolt_z, velocity_x * step, velocity_y * step, velocity_z * step)
+			bolt_x = out1 || bolt_x
+			bolt_y = out2 || bolt_y
+			bolt_z = out3 || bolt_z
+		}
+		if target_id >= 0 {
+			scope {
+				let out1, out2, out3 = effect.get_scene_character_entry_object_position(target_id, 0)
+				target_x = out1 || target_x
+				target_y = out2 || target_y
+				target_z = out3 || target_z
+			}
+		}
+		scope {
+			let out1, out2, _ = effect.get_rotation_toward_9(bolt_x, bolt_y, bolt_z, target_x, target_y, target_z)
+			target_pitch = out1 || target_pitch
+			target_yaw = out2 || target_yaw
+		}
+		is_angle_aligned = effect.compare_angles(bolt_yaw, target_yaw, 1.6) || is_angle_aligned
+		if is_angle_aligned == 0 {
+			target_pitch = vm.f32(target_pitch - bolt_pitch)
+			target_pitch = effect.wrap_angle(target_pitch) || target_pitch
+			target_pitch = vm.f32(target_pitch * turn_fraction)
+			bolt_pitch = vm.f32(bolt_pitch + target_pitch)
+			bolt_pitch = effect.wrap_angle(bolt_pitch) || bolt_pitch
+			target_yaw = vm.f32(target_yaw - bolt_yaw)
+			target_yaw = effect.wrap_angle(target_yaw) || target_yaw
+			target_yaw = vm.f32(target_yaw * turn_fraction)
+			bolt_yaw = vm.f32(bolt_yaw + target_yaw)
+			bolt_yaw = effect.wrap_angle(bolt_yaw) || bolt_yaw
+		}
+		scope {
+			let out1, out2, out3 = effect.get_direction_vector(bolt_pitch, bolt_yaw, bolt_roll)
+			velocity_x = out1 || velocity_x
+			velocity_y = out2 || velocity_y
+			velocity_z = out3 || velocity_z
+		}
+		scope {
+			let out1, out2, out3 = effect.scale_vector(velocity_x, velocity_y, velocity_z, speed)
+			velocity_x = out1 || velocity_x
+			velocity_y = out2 || velocity_y
+			velocity_z = out3 || velocity_z
+		}
+		speed = vm.f32(speed * 2.0)
+		if speed > 16.0 {
+			speed = 16.0
+		}
+		scope {
+			let out1, out2, out3 = effect.copy_vector(bolt_x, bolt_y, bolt_z)
+			trail_x = out1 || trail_x
+			trail_y = out2 || trail_y
+			trail_z = out3 || trail_z
+		}
+		scope {
+			let out1, out2, out3 = effect.copy_vector(previous_x, previous_y, previous_z)
+			segment_step_x = out1 || segment_step_x
+			segment_step_y = out2 || segment_step_y
+			segment_step_z = out3 || segment_step_z
+		}
+		scope {
+			let out1, out2, out3 = effect.subtract_vectors(segment_step_x, segment_step_y, segment_step_z, bolt_x, bolt_y, bolt_z)
+			segment_step_x = out1 || segment_step_x
+			segment_step_y = out2 || segment_step_y
+			segment_step_z = out3 || segment_step_z
+		}
+		scope {
+			let out1, out2, out3 = effect.divide_vector(segment_step_x, segment_step_y, segment_step_z, 2)
+			segment_step_x = out1 || segment_step_x
+			segment_step_y = out2 || segment_step_y
+			segment_step_z = out3 || segment_step_z
+		}
+		let particles_per_step = 2 * step
+		// The half-step sprite occupies the rear of the authored pair.
+		let rear_sprite = step < 1 && frame % 1 == 0
+		effect.spread_sprite_positions(sprite_index, trail_x, trail_y, trail_z, segment_step_x, segment_step_y, segment_step_z, 0.0, 0.0, 0.0, particles_per_step)
+		effect.spread_sprite_colors(sprite_index, 128.0, 128.0, 128.0, pick_if rear_sprite ? 127.0 : 128.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, particles_per_step)
+		effect.ease_sprite_color(sprite_index, 128.0, 128.0, 128.0, 0.0, 6.0, particles_per_step)
+		effect.spread_sprite_scales(sprite_index, 1.0 + vm.f32(1.0 * power), 1.0 + vm.f32(1.0 * power) - (pick_if rear_sprite ? 0.04 : 0.0), 0.0, -0.04, 0.0, 0.0, particles_per_step)
+		effect.ease_sprite_scale(
+			sprite_index,
+			vm.f32(0.2) + vm.f32(vm.f32(0.2) * power),
+			vm.f32(0.2) + vm.f32(vm.f32(0.2) * power),
+			4.0,
+			particles_per_step
+		)
+		let sprite_angle = pick_if rear_sprite ? spiral_angle - 0.6 : spiral_angle
+		effect.spread_sprite_rotations(sprite_index, sprite_angle, -0.6, 0.0, particles_per_step)
+		if (frame + step) % 1 == 0 {
+			spiral_angle = vm.f32(spiral_angle + vm.f32(1.2))
+			spiral_angle = effect.wrap_angle(spiral_angle) || spiral_angle
+		}
+		sprite_index = sprite_index + particles_per_step
+		if sprite_index >= 20 {
+			sprite_index = 0
+		}
+		scope {
+			let _, _, _, out4 = effect.get_intersection_point_11(4, previous_x, previous_y, previous_z, bolt_x, bolt_y, bolt_z)
+			hit_result = out4 || hit_result
+		}
+		if hit_result >= 0 {
+			effect.create_effect_1("モニカ魔法－風ヒット")
+			effect.set_effect_first_work_vector(previous_x, previous_y, previous_z)
+			effect.set_effect_value_float(0, power)
+			break
+		} else {
+			effect.set_collision_primitive_shape(bolt_x, bolt_y, bolt_z, 10.0)
+			hit_result = effect.get_collision_primitive_hit_count() || hit_result
+			if hit_result > 0 {
+				effect.create_effect_1("モニカ魔法－風ヒット")
+				effect.set_effect_first_work_vector(previous_x, previous_y, previous_z)
+				effect.set_effect_value_float(0, power)
+				break
+			} else {
+				frame += step
+				vm.wait(null, true)
+			}
+		}
+	}
+	effect.delete_collision_primitive(-1)
+	frame = 0
+	while frame < 30 {
+		frame += step
+		vm.wait(null, true)
+	}
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing when the effect ends.
+fn script.on_finish() { }
+
+return script

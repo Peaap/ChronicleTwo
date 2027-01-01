@@ -1,0 +1,82 @@
+// dungeon/eff_script/ice_ball_fire
+/// Shows the launch flash of an ice ball.
+
+let timing = import("@lib/effect/timing")
+
+let script = {}
+
+/// Performs no load-time setup; the effect needs none.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Leaves the default initialisation program empty so nothing runs before the effect starts.
+fn script.init() { }
+
+/// Plays the launch motion at the first work vector facing the direction of the second work vector for 25 frames.
+fn script.on_start() {
+	let work_vect1_x = 0
+	let work_vect1_y = 0
+	let work_vect1_z = 0
+	let work_vect2_x = 0
+	let work_vect2_y = 0
+	let work_vect2_z = 0
+	let direction_x = 0
+	let direction_y = 0
+	let direction_z = 0
+	let velocity_x = 0
+	let velocity_y = 0
+	let velocity_z = 0
+	effect.get_owner_character()
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		work_vect1_x = out1 || work_vect1_x
+		work_vect1_y = out2 || work_vect1_y
+		work_vect1_z = out3 || work_vect1_z
+	}
+	scope {
+		let out1, out2, out3 = effect.get_second_work_vector()
+		work_vect2_x = out1 || work_vect2_x
+		work_vect2_y = out2 || work_vect2_y
+		work_vect2_z = out3 || work_vect2_z
+	}
+	scope {
+		let out1, out2, out3 = effect.get_direction_vector(work_vect2_x, work_vect2_y, work_vect2_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = effect.normalize_vector(direction_x, direction_y, direction_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = effect.copy_vector(direction_x, direction_y, direction_z)
+		velocity_x = out1 || velocity_x
+		velocity_y = out2 || velocity_y
+		velocity_z = out3 || velocity_z
+	}
+	scope {
+		let out1, out2, out3 = effect.scale_vector(velocity_x, velocity_y, velocity_z, 3.0)
+		velocity_x = out1 || velocity_x
+		velocity_y = out2 || velocity_y
+		velocity_z = out3 || velocity_z
+	}
+	effect.set_effect_character_position(work_vect1_x, work_vect1_y, work_vect1_z)
+	effect.rotate_effect_character_toward(work_vect2_x, work_vect2_y, work_vect2_z)
+	effect.set_effect_character_motion("冷気弾（発射）")
+	effect.set_effect_character_scale(1.5, 1.5, 1.5)
+	effect.set_effect_character_visible(1, 1, 0.1)
+	for i = 0, 24 {
+		timing.wait_frames(1)
+	}
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing when the effect ends.
+fn script.on_finish() { }
+
+return script

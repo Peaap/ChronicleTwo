@@ -1,0 +1,1929 @@
+// dungeon/monster/dark_element
+/// Dark Element boss that alternates between a blue and a red form, shoots arrows, sweeps a beam and warps between ground and pillar phases.
+
+let vm = import("@lib/vm")
+let calc = import("@lib/monster/calc")
+let death = import("@lib/monster/death")
+let movement = import("@lib/monster/movement")
+let sense = import("@lib/monster/sense")
+let state = import("@lib/monster/state")
+let timer = import("@lib/monster/timer")
+
+/// Stores the current model scale, its per-frame change and the allowed scale range.
+let fn set_scale_settings(scale, scale_step, max_scale, min_scale) {
+	monster.set_variable_float(11, scale)
+	monster.set_variable_float(10, scale_step)
+	monster.set_variable_float(12, max_scale)
+	monster.set_variable_float(13, min_scale)
+}
+
+/// Stores the extra speed added to every movement step.
+let fn set_speed_bonus(speed_bonus) {
+	monster.set_variable_float(9, speed_bonus)
+}
+
+/// Restarts the dungeon timer.
+let fn restart_dungeon_timer() {
+	monster.reset_dungeon_timer()
+}
+
+/// Stores the highest and lowest heights the monster may move to.
+let fn set_height_limits(max_height, min_height) {
+	monster.set_variable_float(0, max_height)
+	monster.set_variable_float(1, min_height)
+}
+
+/// Stores the farthest and nearest horizontal distances the monster may move to.
+let fn set_distance_limits(max_distance, min_distance) {
+	monster.set_variable_float(2, max_distance)
+	monster.set_variable_float(3, min_distance)
+}
+
+/// Sets the flight ceiling, clearance, clip distance and flying attributes.
+let fn configure_flight() {
+	state.set_max_flight_height(vm.f32(999.9))
+	state.set_flight_clearance(39.0)
+	monster.set_clip_distance(600.0)
+	state.set_flying_attributes(1)
+}
+
+/// Uses a short clip distance for ordinary monsters and an unlimited one for bosses.
+let fn configure_clip_distance() {
+	let boss = 0
+	boss = monster.is_boss() || boss
+	if boss == 0 {
+		monster.get_position_3()
+		monster.set_clip_distance(35.0)
+	} else {
+		monster.set_clip_distance(999999.0)
+	}
+}
+
+/// Returns the stored form and phase flags.
+let fn get_form_flags(form_flags) {
+	let value = 0
+	value = monster.get_variable(6) || value
+	form_flags = value
+	return form_flags
+}
+
+/// Sets or clears a form or phase flag in the stored flags.
+let fn set_form_flag(flag, enabled) {
+	let value = 0
+	value = get_form_flags(value)
+	if enabled != 0 {
+		value = vm.i32(bit32.bor(flag, value))
+	} else {
+		value = state.clear_flags(value, flag)
+	}
+	monster.set_variable(6, value)
+}
+
+/// Stores the last attack type and the amount of life just lost.
+let fn record_damage(new_life, previous_life) {
+	let att_type = 0
+	att_type = monster.get_last_attack_type() || att_type
+	monster.set_variable(16, att_type)
+	monster.set_variable(17, vm.i32(previous_life - new_life))
+}
+
+/// Compares the current life with the stored life and returns 1 when dead, 2 when damaged and 0 otherwise.
+let fn poll_life_change() {
+	let life = 0
+	let previous_life = 0
+	previous_life = monster.get_variable(15) || previous_life
+	life = monster.get_monster_life(-1) || life
+	if life <= 0 {
+		monster.set_variable(15, life)
+		return 1
+	}
+	if vm.i32(life - previous_life) < 0 {
+		monster.set_variable(15, life)
+		record_damage(life, previous_life)
+		return 2
+	}
+	monster.set_variable(15, life)
+	return 0
+}
+
+/// Adds one to the count of recent hits.
+let fn increment_hit_count() {
+	let hit_count = 0
+	hit_count = monster.get_variable(18) || hit_count
+	monster.set_variable(18, vm.i32(hit_count + 1))
+}
+
+/// Stores the count of recent hits.
+let fn set_hit_count(hit_count) {
+	monster.set_variable(18, hit_count)
+}
+
+/// Returns the count of recent hits.
+let fn get_hit_count() {
+	let hit_count = 0
+	hit_count = monster.get_variable(18) || hit_count
+	return hit_count
+}
+
+/// Tracks rapid hits, forces a pause after too many, and raises the form switch and phase change flags on timers.
+let fn update_combat_state() {
+	let damage_result = 0
+	damage_result = poll_life_change()
+	if damage_result == 2 {
+		if timer.get_elapsed_time(2) < 100 {
+			increment_hit_count()
+		} else {
+			timer.start(2)
+			set_hit_count(0)
+		}
+	}
+	if get_hit_count() > 3 {
+		state.do_nothing()
+	}
+	if timer.get_elapsed_time(0) > 600 {
+		monster.set_variable(22, 1)
+		timer.start(0)
+	}
+	if timer.get_elapsed_time(1) > 1500 {
+		monster.set_variable(23, 1)
+		timer.start(1)
+	}
+}
+
+/// Updates the combat state and waits one frame.
+let fn wait_frame() {
+	update_combat_state()
+	vm.wait(null, true)
+}
+
+/// Shows the light effect and texture of the requested form and hides the other.
+let fn apply_form(form_flags) {
+	let blue_effect = 0
+	let red_effect = 0
+	blue_effect = monster.get_variable(4) || blue_effect
+	red_effect = monster.get_variable(5) || red_effect
+	if bit32.band(form_flags, 1) != 0 {
+		monster.set_effect_value(blue_effect, 0, 1)
+		monster.set_effect_value_float(blue_effect, 1, 1.0)
+		monster.set_effect_value(red_effect, 0, 0)
+		monster.set_effect_value_float(red_effect, 1, 1.0)
+		set_form_flag(1, 1)
+		set_form_flag(2, 0)
+		monster.apply_reserved_image(0)
+	}
+	if bit32.band(form_flags, 2) != 0 {
+		monster.set_effect_value(blue_effect, 0, 0)
+		monster.set_effect_value_float(blue_effect, 1, 1.0)
+		monster.set_effect_value(red_effect, 0, 1)
+		monster.set_effect_value_float(red_effect, 1, 1.0)
+		set_form_flag(2, 1)
+		set_form_flag(1, 0)
+		monster.apply_reserved_image(1)
+	}
+}
+
+/// Fades the model out, swaps between the blue and red forms with matching damage rates, and fades back in.
+let fn switch_form() {
+	let form_flags = 0
+	let red = 0
+	let green = 0
+	let blue = 0
+	let alpha = 0
+	let frame = 0.0
+	let step = vm.step_fraction()
+	monster.play_sound(12)
+	scope {
+		let out1, out2, out3 = monster.copy_vector(128.0, 128.0, 128.0)
+		red = out1 || red
+		green = out2 || green
+		blue = out3 || blue
+	}
+	alpha = 128.0
+	monster.set_motion("立ち", -1, 0)
+	monster.set_model_lighting(0)
+	frame = 0
+	while frame < 32 {
+		red = vm.f32(red - 4.0 * step)
+		green = vm.f32(green - 4.0 * step)
+		blue = vm.f32(blue - 4.0 * step)
+		alpha = vm.f32(alpha - 2.0 * step)
+		monster.set_model_color(red, green, blue, alpha)
+		wait_frame()
+		frame += step
+	}
+	form_flags = get_form_flags(form_flags)
+	if bit32.band(form_flags, 1) != 0 {
+		form_flags = 2
+		monster.set_monster_damage_rates(-1, 48, 1.0)
+		monster.set_monster_damage_rates(-1, 4047, 0.0)
+	} else {
+		form_flags = 1
+		monster.set_monster_damage_rates(-1, 15, 1.0)
+		monster.set_monster_damage_rates(-1, 4080, 0.0)
+	}
+	apply_form(form_flags)
+	frame = 0
+	while frame < 32 {
+		red = vm.f32(red + 4.0 * step)
+		green = vm.f32(green + 4.0 * step)
+		blue = vm.f32(blue + 4.0 * step)
+		alpha = vm.f32(alpha + 2.0 * step)
+		monster.set_model_color(red, green, blue, alpha)
+		wait_frame()
+		frame += step
+	}
+	monster.set_model_color(1)
+}
+
+/// Fades the model out, repositions it on the arena ring, and fades it back in with the ground form damage rates.
+let fn reappear_on_ground() {
+	let x = 0
+	let y = 0
+	let z = 0
+	let red = 0
+	let green = 0
+	let blue = 0
+	let alpha = 0
+	let model_scale = 0
+	let frame = 0.0
+	let step = vm.step_fraction()
+	let form_flags = 0
+	let effect_slot = 0
+	let object_size = 0
+	let ring_angle = 0
+	monster.get_character_number()
+	scope {
+		let out1, _, _ = monster.get_scale()
+		model_scale = out1 || model_scale
+	}
+	scope {
+		let out1, out2, out3 = monster.copy_vector(128.0, 128.0, 128.0)
+		red = out1 || red
+		green = out2 || green
+		blue = out3 || blue
+	}
+	alpha = 128.0
+	monster.set_camera_mode(4)
+	effect_slot = monster.get_variable(4) || effect_slot
+	monster.set_effect_value(effect_slot, 2, 1)
+	effect_slot = monster.get_variable(5) || effect_slot
+	monster.set_effect_value(effect_slot, 2, 1)
+	monster.set_model_color(0)
+	frame = 0
+	while frame < 96 {
+		red = vm.f32(red - 1.0 * step)
+		green = vm.f32(green - 1.0 * step)
+		blue = vm.f32(blue - 1.0 * step)
+		alpha = vm.f32(alpha - 1.0 * step)
+		monster.set_model_color(red, green, blue, alpha)
+		vm.wait(null, true)
+		frame += step
+	}
+	monster.set_model_color(1)
+	object_size = monster.get_variable_float(21) || object_size
+	monster.set_entry_object_size(0, object_size)
+	monster.set_variable(14, 1)
+	ring_angle = monster.get_random_whole_number(6.2831855) || ring_angle
+	x = vm.f32(vm.f32(vm.sin(ring_angle) * 500.0) - 50.0)
+	y = 15.0
+	z = vm.f32(vm.f32(vm.cos(ring_angle) * 500.0) - 50.0)
+	monster.set_position(x, y, z)
+	set_scale_settings(1.0, 0.0, vm.f32(999.9), 1.0)
+	monster.set_scale(1.0, 1.0, 1.0)
+	monster.set_variable(14, 0)
+	effect_slot = monster.get_variable(4) || effect_slot
+	monster.set_effect_value(effect_slot, 2, 2)
+	effect_slot = monster.get_variable(5) || effect_slot
+	monster.set_effect_value(effect_slot, 2, 2)
+	monster.set_model_color(0)
+	frame = 0
+	while frame < 96 {
+		red = vm.f32(red + 1.0 * step)
+		green = vm.f32(green + 1.0 * step)
+		blue = vm.f32(blue + 1.0 * step)
+		alpha = vm.f32(alpha + 1.0 * step)
+		monster.set_model_color(red, green, blue, alpha)
+		vm.wait(null, true)
+		frame += step
+	}
+	monster.set_model_color(1)
+	effect_slot = monster.get_variable(4) || effect_slot
+	monster.set_effect_value_float(effect_slot, 1, 1.0)
+	effect_slot = monster.get_variable(5) || effect_slot
+	monster.set_effect_value_float(effect_slot, 1, 1.0)
+	form_flags = get_form_flags(form_flags)
+	if bit32.band(form_flags, 1) != 0 {
+		monster.set_monster_damage_rates(-1, 15, 1.0)
+		monster.set_monster_damage_rates(-1, 4080, 0.0)
+	} else {
+		monster.set_monster_damage_rates(-1, 48, 1.0)
+		monster.set_monster_damage_rates(-1, 4047, 0.0)
+	}
+	monster.set_model_color(1)
+	set_distance_limits(500.0, 0.0)
+	set_height_limits(50.0, 0.0)
+}
+
+/// Returns a quarter turn to the left or right at random.
+let fn pick_random_side_angle() {
+	let roll = 0
+	let side_angle = 0
+	roll = monster.get_random(100) || roll
+	if roll < 50 {
+		side_angle = vm.f32(1.5707964)
+	} else {
+		side_angle = vm.f32(-1.5707964)
+	}
+	return side_angle
+}
+
+/// Waits until the monster faces an angle within a tolerance or a frame limit passes, and returns the frames waited.
+let fn wait_until_facing(target_degrees, tolerance_degrees, max_frames) {
+	let rotation_y = 0
+	let elapsed_frames = 0
+	let frame_limit = 0
+	let tolerance_radians = 0
+	target_degrees = calc.degrees_to_radians(target_degrees)
+	if target_degrees > vm.f32(3.1415927) {
+		target_degrees = vm.f32(target_degrees - vm.f32(6.2831855))
+	}
+	if target_degrees <= vm.f32(-3.1415927) {
+		target_degrees = vm.f32(target_degrees + vm.f32(6.2831855))
+	}
+	tolerance_degrees = calc.degrees_to_radians(tolerance_degrees)
+	frame_limit = max_frames
+	if tolerance_degrees < 3.0 {
+		tolerance_radians = calc.degrees_to_radians(3.0)
+	} else {
+		tolerance_radians = tolerance_degrees
+	}
+	elapsed_frames = 0.0
+	while elapsed_frames < frame_limit {
+		scope {
+			let _, out2, _ = monster.get_rotation()
+			rotation_y = out2 || rotation_y
+		}
+		if rotation_y > vm.f32(target_degrees - tolerance_radians) && rotation_y < vm.f32(target_degrees + tolerance_radians) {
+			movement.stop_turning()
+			break
+		} elif calc.compare_angles(target_degrees, rotation_y, tolerance_degrees) == 0 {
+			movement.stop_turning()
+			break
+		} elif elapsed_frames >= max_frames {
+			movement.stop_turning()
+			break
+		} else {
+			wait_frame()
+			elapsed_frames += vm.step_fraction()
+		}
+	}
+	movement.stop_turning()
+	return elapsed_frames
+}
+
+/// Turns toward the target at the given speed and waits until facing it.
+let fn face_target(turn_speed_degrees) {
+	let target_angle = 0
+	movement.turn_toward_target(calc.degrees_to_radians(turn_speed_degrees))
+	target_angle = monster.get_target_angle() || target_angle
+	let _ = wait_until_facing(calc.radians_to_degrees(target_angle), turn_speed_degrees, 360.0)
+	movement.stop_turning()
+}
+
+/// Returns the speed bonus, which always evaluates to zero because the stored value is never read back.
+let fn get_speed_bonus(speed_bonus) {
+	let unread_bonus = 0
+	// retail: monster.set_variable(9, var1) does nothing, since its handler stores only an integer or a float
+	speed_bonus = unread_bonus
+	return speed_bonus
+}
+
+/// Returns a speed increased by the speed bonus.
+let fn apply_speed_bonus(speed) {
+	let speed_bonus = 0
+	speed_bonus = get_speed_bonus(speed_bonus)
+	speed = vm.f32(speed + speed_bonus)
+	return speed
+}
+
+/// Returns the stored farthest and nearest horizontal distances.
+let fn get_distance_limits(max_distance, min_distance) {
+	let stored_max_distance = 0
+	let stored_min_distance = 0
+	stored_max_distance = monster.get_variable_float(2) || stored_max_distance
+	stored_min_distance = monster.get_variable_float(3) || stored_min_distance
+	max_distance = stored_max_distance
+	min_distance = stored_min_distance
+	return max_distance, min_distance
+}
+
+/// Returns the stored highest and lowest heights.
+let fn get_height_limits(max_height, min_height) {
+	let stored_max_height = 0
+	let stored_min_height = 0
+	stored_max_height = monster.get_variable_float(0) || stored_max_height
+	stored_min_height = monster.get_variable_float(1) || stored_min_height
+	max_height = stored_max_height
+	min_height = stored_min_height
+	return max_height, min_height
+}
+
+/// Returns 1 when a position is clear to fly to and within the height limits.
+let fn is_position_reachable(x, y, z) {
+	let max_height = 0
+	let min_height = 0
+	let max_distance = 0
+	let min_distance = 0
+	let skips_path_check = 0
+	let distance = 0
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	let angle = 0
+	max_distance, min_distance = get_distance_limits(max_distance, min_distance)
+	max_height, min_height = get_height_limits(max_height, min_height)
+	skips_path_check = monster.get_variable(14) || skips_path_check
+	if skips_path_check == 0 {
+		scope {
+			let out1, out2, out3 = monster.get_position_3()
+			pos_x = out1 || pos_x
+			pos_y = out2 || pos_y
+			pos_z = out3 || pos_z
+		}
+		distance = monster.get_distance_between(pos_x, pos_y, pos_z, x, y, z) || distance
+		angle = monster.get_angle_to_position(x, y, z) || angle
+		if sense.check_flight_destination(x, y, z, distance, angle) != 0 {
+			return 0
+		}
+	}
+	if y < min_height || y > max_height {
+		return 0
+	}
+	return 1
+}
+
+/// Returns the stored scale, scale step and scale range.
+let fn get_scale_settings(out_scale, out_scale_step, out_max_scale, out_min_scale) {
+	let scale = 0
+	let scale_step = 0
+	let max_scale = 0
+	let min_scale = 0
+	scope {
+		let out1, out2, out3 = monster.copy_vector(0.0, 0.0, 0.0)
+		scale = out1 || scale
+		scale_step = out2 || scale_step
+		max_scale = out3 || max_scale
+	}
+	min_scale = 0.0
+	scale = monster.get_variable_float(11) || scale
+	scale_step = monster.get_variable_float(10) || scale_step
+	max_scale = monster.get_variable_float(12) || max_scale
+	min_scale = monster.get_variable_float(13) || min_scale
+	out_scale = scale
+	out_scale_step = scale_step
+	out_max_scale = max_scale
+	out_min_scale = min_scale
+	return out_scale, out_scale_step, out_max_scale, out_min_scale
+}
+
+/// Advances the model scale by its step while it stays inside the allowed range and applies it.
+let fn update_scale(step) {
+	let next_scale = 0
+	let scale_step = 0
+	let scale = 0
+	let max_scale = 0
+	let min_scale = 0
+	scale, scale_step, max_scale, min_scale = get_scale_settings(scale, scale_step, max_scale, min_scale)
+	next_scale = vm.f32(scale + scale_step * step)
+	if next_scale < max_scale && next_scale > min_scale {
+		scale = next_scale
+	}
+	monster.set_scale(scale, scale, scale)
+	monster.set_variable_float(11, scale)
+}
+
+/// Flies toward a position with a constant acceleration until it arrives, is blocked or runs out of frames.
+let fn fly_to_position(target_x, target_y, target_z, start_speed, unused_arrival_distance, distance_padding, duration_scale, max_frames) {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let direction_x = 0
+	let direction_y = 0
+	let direction_z = 0
+	let step_x = 0
+	let step_y = 0
+	let step_z = 0
+	let acceleration = 0
+	let distance = 0
+	let speed = 0
+	let frame = 0.0
+	let step = vm.step_fraction()
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	scope {
+		let out1, out2, out3 = monster.copy_vector(target_x, target_y, target_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = monster.subtract_vectors(direction_x, direction_y, direction_z, position_x, position_y, position_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = monster.normalize_vector(direction_x, direction_y, direction_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	distance = monster.get_distance_between(target_x, target_y, target_z, position_x, position_y, position_z) || distance
+	acceleration = movement.get_acceleration(distance, start_speed, vm.f32(vm.f32(vm.fdiv(vm.f32(distance + distance_padding), start_speed)) * duration_scale), acceleration)
+	acceleration = apply_speed_bonus(acceleration)
+	speed = start_speed
+	frame = 0
+	while frame < max_frames {
+		speed = vm.f32(speed + acceleration * step)
+		// Preserve authored distance while splitting the end-of-step speed update.
+		let displacement = vm.f32((speed + acceleration * (1.0 - step) * 0.5) * step)
+		scope {
+			let out1, out2, out3 = monster.get_position_3()
+			position_x = out1 || position_x
+			position_y = out2 || position_y
+			position_z = out3 || position_z
+		}
+		scope {
+			let out1, out2, out3 = monster.copy_vector(direction_x, direction_y, direction_z)
+			step_x = out1 || step_x
+			step_y = out2 || step_y
+			step_z = out3 || step_z
+		}
+		scope {
+			let out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, displacement)
+			step_x = out1 || step_x
+			step_y = out2 || step_y
+			step_z = out3 || step_z
+		}
+		scope {
+			let out1, out2, out3 = monster.add_vectors(position_x, position_y, position_z, step_x, step_y, step_z)
+			position_x = out1 || position_x
+			position_y = out2 || position_y
+			position_z = out3 || position_z
+		}
+		if speed < 0.0 {
+			break
+		} else {
+			distance = monster.get_distance_between(target_x, target_y, target_z, position_x, position_y, position_z) || distance
+			if distance < speed {
+				break
+			} elif is_position_reachable(position_x, position_y, position_z) == 0 {
+				break
+			} else {
+				monster.set_position(position_x, position_y, position_z)
+				update_scale(step)
+				wait_frame()
+				frame += step
+			}
+		}
+	}
+	movement.stop_turning()
+}
+
+/// Flies toward a position along a curve that bends gradually from a side heading toward the destination.
+let fn fly_curved_toward(
+	target_x,
+	target_y,
+	target_z,
+	start_speed,
+	arrival_distance,
+	heading_angle,
+	homing_strength,
+	tracks_target,
+	max_frames
+) {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let direction_x = 0
+	let direction_y = 0
+	let direction_z = 0
+	let heading_x = 0
+	let heading_y = 0
+	let heading_z = 0
+	let step_x = 0
+	let step_y = 0
+	let step_z = 0
+	let distance = 0
+	let speed = 0
+	let frame = 0.0
+	let step = vm.step_fraction()
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	scope {
+		let out1, out2, out3 = monster.copy_vector(target_x, target_y, target_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = monster.subtract_vectors(direction_x, direction_y, direction_z, position_x, position_y, position_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = monster.normalize_vector(direction_x, direction_y, direction_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	heading_x = vm.f32(vm.f32(direction_x * vm.cos(heading_angle)) + vm.f32(direction_z * vm.sin(heading_angle)))
+	heading_y = direction_y
+	heading_z = vm.f32(vm.f32(direction_x * -vm.sin(heading_angle)) + vm.f32(direction_z * vm.cos(heading_angle)))
+	scope {
+		let out1, out2, out3 = monster.normalize_vector(heading_x, heading_y, heading_z)
+		heading_x = out1 || heading_x
+		heading_y = out2 || heading_y
+		heading_z = out3 || heading_z
+	}
+	let acceleration = apply_speed_bonus(0.0)
+	let homing_step = 1.0 - (1.0 - homing_strength) ^ step
+	speed = start_speed
+	frame = 0
+	while frame < max_frames {
+		if tracks_target != 0 {
+			scope {
+				let out1, out2, out3 = monster.get_target_position()
+				target_x = out1 || target_x
+				target_y = out2 || target_y
+				target_z = out3 || target_z
+			}
+		}
+		speed = vm.f32(speed + acceleration * step)
+		let displacement = vm.f32((speed + acceleration * (1.0 - step) * 0.5) * step)
+		direction_x = vm.f32(target_x - position_x)
+		direction_y = vm.f32(target_y - position_y)
+		direction_z = vm.f32(target_z - position_z)
+		scope {
+			let out1, out2, out3 = monster.normalize_vector(direction_x, direction_y, direction_z)
+			direction_x = out1 || direction_x
+			direction_y = out2 || direction_y
+			direction_z = out3 || direction_z
+		}
+		scope {
+			let out1, out2, out3 = monster.scale_vector(direction_x, direction_y, direction_z, homing_step)
+			direction_x = out1 || direction_x
+			direction_y = out2 || direction_y
+			direction_z = out3 || direction_z
+		}
+		scope {
+			let out1, out2, out3 = monster.scale_vector(heading_x, heading_y, heading_z, 1.0 - homing_step)
+			heading_x = out1 || heading_x
+			heading_y = out2 || heading_y
+			heading_z = out3 || heading_z
+		}
+		scope {
+			let out1, out2, out3 = monster.add_vectors(heading_x, heading_y, heading_z, direction_x, direction_y, direction_z)
+			heading_x = out1 || heading_x
+			heading_y = out2 || heading_y
+			heading_z = out3 || heading_z
+		}
+		scope {
+			let out1, out2, out3 = monster.normalize_vector(heading_x, heading_y, heading_z)
+			heading_x = out1 || heading_x
+			heading_y = out2 || heading_y
+			heading_z = out3 || heading_z
+		}
+		scope {
+			let out1, out2, out3 = monster.copy_vector(heading_x, heading_y, heading_z)
+			step_x = out1 || step_x
+			step_y = out2 || step_y
+			step_z = out3 || step_z
+		}
+		scope {
+			let out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, displacement)
+			step_x = out1 || step_x
+			step_y = out2 || step_y
+			step_z = out3 || step_z
+		}
+		scope {
+			let out1, out2, out3 = monster.add_vectors(position_x, position_y, position_z, step_x, step_y, step_z)
+			position_x = out1 || position_x
+			position_y = out2 || position_y
+			position_z = out3 || position_z
+		}
+		heading_angle = monster.get_angle_to_position(position_x, position_y, position_z) || heading_angle
+		if speed <= 0.0 {
+			break
+		} else {
+			distance = monster.get_distance_between(target_x, target_y, target_z, position_x, position_y, position_z) || distance
+			if distance < arrival_distance || distance < speed {
+				break
+			} elif is_position_reachable(position_x, position_y, position_z) == 0 {
+				break
+			} else {
+				monster.set_position(position_x, position_y, position_z)
+				monster.turn_toward_angle(heading_angle, calc.degrees_to_radians(vm.f32(4.2)))
+				update_scale(step)
+				wait_frame()
+				frame += step
+			}
+		}
+	}
+	movement.stop_turning()
+}
+
+/// Returns the position of whichever of the four pillars is nearest the target.
+let fn find_nearest_pillar(out_x, out_y, out_z) {
+	let nearest_x = 0
+	let nearest_y = 0
+	let nearest_z = 0
+	let target_x = 0
+	let target_y = 0
+	let target_z = 0
+	let candidate_x = 0
+	let candidate_y = 0
+	let candidate_z = 0
+	let distance = 0
+	let nearest_distance = 0
+	nearest_distance = 10000000.0
+	scope {
+		let out1, out2, out3 = monster.get_target_position()
+		target_x = out1 || target_x
+		target_y = out2 || target_y
+		target_z = out3 || target_z
+	}
+	for index = 0, 3 {
+		if index == 0 {
+			candidate_x = vm.f32(-670.84)
+			candidate_y = vm.f32(-162.23)
+			candidate_z = vm.f32(-742.89)
+		}
+		if index == 1 {
+			candidate_x = 637.25
+			candidate_y = vm.f32(-178.53)
+			candidate_z = vm.f32(677.62)
+		}
+		if index == 2 {
+			candidate_x = vm.f32(-877.66)
+			candidate_y = vm.f32(-178.53)
+			candidate_z = vm.f32(883.13)
+		}
+		if index == 3 {
+			candidate_x = vm.f32(632.59)
+			candidate_y = vm.f32(-178.53)
+			candidate_z = vm.f32(-728.83)
+		}
+		distance = monster.get_distance_between(candidate_x, candidate_y, candidate_z, target_x, target_y, target_z) || distance
+		if distance < nearest_distance {
+			nearest_distance = distance
+			scope {
+				let out1, out2, out3 = monster.copy_vector(candidate_x, candidate_y, candidate_z)
+				nearest_x = out1 || nearest_x
+				nearest_y = out2 || nearest_y
+				nearest_z = out3 || nearest_z
+			}
+		}
+	}
+	out_x = nearest_x
+	out_y = nearest_y
+	out_z = nearest_z
+	return out_x, out_y, out_z
+}
+
+/// Warps away, flies across the arena, and rises beneath the pillar nearest the target for the beam phase.
+let fn fly_to_pillar() {
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	let scale_x = 0
+	let scale_y = 0
+	let initial_scale = 0
+	let heading_angle = 0
+	let chara_type = 0
+	let effect_slot = 0
+	monster.set_monster_attributes(1, 1)
+	set_distance_limits(9999999.0, 0.0)
+	set_height_limits(9999999.0, -999999.0)
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		pos_x = out1 || pos_x
+		pos_y = out2 || pos_y
+		pos_z = out3 || pos_z
+	}
+	chara_type = monster.get_character_number() || chara_type
+	scope {
+		let out1, out2, _ = monster.get_scale()
+		scale_x = out1 || scale_x
+		scale_y = out2 || scale_y
+	}
+	initial_scale = scale_x
+	monster.copy_vector(128.0, 128.0, 128.0)
+	heading_angle = pick_random_side_angle()
+	monster.play_sound(5)
+	face_target(vm.f32(1.68))
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		pos_x = out1 || pos_x
+		pos_y = out2 || pos_y
+		pos_z = out3 || pos_z
+	}
+	monster.create_effect_1("サンワープ２")
+	monster.set_effect_first_vector(-1, pos_x, pos_y, pos_z)
+	monster.set_effect_owner(-1, chara_type)
+	monster.set_camera_mode(4)
+	fly_to_position(pos_x, 500.0, pos_z, 24.0, 24.0, 39.0, vm.f32(1.8), 600)
+	face_target(vm.f32(4.2))
+	set_scale_settings(initial_scale, vm.f32(-0.1), vm.f32(999.9), 0.0)
+	set_speed_bonus(1.0)
+	fly_curved_toward(vm.f32(2268.62), 160.0, vm.f32(2031.08), 16.0, 39.0, heading_angle, vm.f32(0.1), 0, 600)
+	set_speed_bonus(0.0)
+	scope {
+		let out1, out2, _ = monster.get_scale()
+		scale_x = out1 || scale_x
+		scale_y = out2 || scale_y
+	}
+	monster.set_variable_float(20, scale_x)
+	effect_slot = monster.get_variable(4) || effect_slot
+	monster.set_effect_value_float(effect_slot, 1, scale_x)
+	effect_slot = monster.get_variable(5) || effect_slot
+	monster.set_effect_value_float(effect_slot, 1, scale_y)
+	monster.set_monster_damage_rates(-1, 4095, 1.0)
+	monster.play_sound(6)
+	heading_angle = monster.get_target_angle() || heading_angle
+	monster.set_rotation(0.0, heading_angle, 0.0)
+	face_target(vm.f32(4.2))
+	effect_slot = monster.get_variable(4) || effect_slot
+	monster.set_effect_value_float(effect_slot, 1, 10.0)
+	effect_slot = monster.get_variable(5) || effect_slot
+	monster.set_effect_value_float(effect_slot, 1, 10.0)
+	pos_x, pos_y, pos_z = find_nearest_pillar(pos_x, pos_y, pos_z)
+	print("pos[0] =", vm.float(pos_x), "----------\n")
+	print("pos[1] =", vm.float(pos_y), "----------\n")
+	print("pos[2] =", vm.float(pos_z), "----------\n")
+	set_scale_settings(10.0, 0.0, 10.0, 0.0)
+	monster.set_position(pos_x, -1000.0, pos_z)
+	monster.set_variable(14, 1)
+	fly_to_position(pos_x, -100.0, pos_z, 8.0, 8.0, 39.0, vm.f32(1.8), 600)
+	monster.set_variable(14, 0)
+	monster.set_monster_attributes(1, 0)
+}
+
+/// Starts the beam phase or the ground phase according to the flags and stores them.
+let fn enter_phase(form_flags) {
+	let object_size = 0
+	let current_scale = 0
+	if bit32.band(form_flags, 4) == 0 {
+		reappear_on_ground()
+		monster.get_variable_float(20)
+		object_size = monster.get_variable_float(21) || object_size
+		monster.set_entry_object_size(0, object_size)
+	}
+	if bit32.band(form_flags, 4) != 0 {
+		fly_to_pillar()
+		monster.get_variable_float(20)
+		scope {
+			let out1, _, _ = monster.get_scale()
+			current_scale = out1 || current_scale
+		}
+		object_size = monster.get_variable_float(21) || object_size
+		monster.set_entry_object_size(0, object_size * current_scale)
+	}
+	monster.set_variable(6, form_flags)
+}
+
+/// Turns toward an angle at the given speed and waits until facing it.
+let fn turn_toward_angle_and_wait(next_rot, rot_speed) {
+	next_rot = calc.degrees_to_radians(next_rot)
+	if next_rot > vm.f32(3.1415927) {
+		next_rot = vm.f32(next_rot - vm.f32(6.2831855))
+	}
+	if next_rot <= vm.f32(-3.1415927) {
+		next_rot = vm.f32(next_rot + vm.f32(6.2831855))
+	}
+	rot_speed = calc.degrees_to_radians(rot_speed)
+	if rot_speed > vm.f32(3.1415927) {
+		rot_speed = vm.f32(rot_speed - vm.f32(6.2831855))
+	}
+	if rot_speed <= vm.f32(-3.1415927) {
+		rot_speed = vm.f32(rot_speed + vm.f32(6.2831855))
+	}
+	monster.turn_toward_angle(next_rot, rot_speed)
+	let _ = wait_until_facing(
+		calc.radians_to_degrees(next_rot),
+		calc.radians_to_degrees(rot_speed),
+		vm.f32(vm.fdiv(360.0, calc.radians_to_degrees(rot_speed)))
+	)
+	movement.stop_turning()
+}
+
+/// Waits frame by frame until the current motion finishes.
+let fn wait_until_motion_finished() {
+	let is_finished = 0
+	while true {
+		wait_frame()
+		is_finished = monster.is_motion_finished() || is_finished
+		if is_finished != 0 {
+			return
+		}
+	}
+}
+
+/// Waits the given number of frames.
+let fn wait_frames(frames) {
+	let frame = 0
+	frame = 0
+	while frame < math.ceil(frames) {
+		wait_frame()
+		frame += vm.step_fraction()
+	}
+}
+
+/// Fires a beam from a random point on the arena ring that sweeps across the target position.
+let fn fire_sweeping_beam() {
+	let chara_type = 0
+	let slot = 0
+	let attack = 0
+	let beam_x = 0
+	let beam_y = 0
+	let beam_z = 0
+	let model_scale = 0
+	let start_angle = 0
+	let sweep_distance = 0
+	let step_length = 0
+	let beam_angle = 0
+	let start_x = 0
+	let start_y = 0
+	let start_z = 0
+	let target_x = 0
+	let target_y = 0
+	let target_z = 0
+	let sweep_x = 0
+	let sweep_y = 0
+	let sweep_z = 0
+	let monster_character = 0
+	print("attack2--------------------------------\n")
+	monster.set_motion("歩き", -1, 0)
+	face_target(vm.f32(4.2))
+	attack = monster.get_attack_power_1() || attack
+	attack = vm.ftoi(vm.f32(attack * vm.f32(1.8)))
+	chara_type = monster.get_character_number() || chara_type
+	scope {
+		let out1, _, _ = monster.get_scale()
+		model_scale = out1 || model_scale
+	}
+	start_angle = monster.get_random_whole_number(6.2831855) || start_angle
+	start_x = vm.f32(vm.sin(start_angle) * 500.0)
+	start_y = 0.0
+	start_z = vm.f32(vm.cos(start_angle) * 500.0)
+	scope {
+		let out1, out2, out3 = monster.get_target_position()
+		target_x = out1 || target_x
+		target_y = out2 || target_y
+		target_z = out3 || target_z
+	}
+	scope {
+		let out1, out2, out3 = monster.copy_vector(target_x, target_y, target_z)
+		sweep_x = out1 || sweep_x
+		sweep_y = out2 || sweep_y
+		sweep_z = out3 || sweep_z
+	}
+	scope {
+		let out1, out2, out3 = monster.subtract_vectors(sweep_x, sweep_y, sweep_z, start_x, start_y, start_z)
+		sweep_x = out1 || sweep_x
+		sweep_y = out2 || sweep_y
+		sweep_z = out3 || sweep_z
+	}
+	scope {
+		let out1, out2, out3 = monster.normalize_vector(sweep_x, sweep_y, sweep_z)
+		sweep_x = out1 || sweep_x
+		sweep_y = out2 || sweep_y
+		sweep_z = out3 || sweep_z
+	}
+	sweep_distance = 1000.0
+	let step = vm.step_fraction()
+	step_length = vm.f32(sweep_distance * step / 90.0)
+	scope {
+		let out1, out2, out3 = monster.scale_vector(sweep_x, sweep_y, sweep_z, step_length)
+		sweep_x = out1 || sweep_x
+		sweep_y = out2 || sweep_y
+		sweep_z = out3 || sweep_z
+	}
+	scope {
+		let out1, out2, out3 = monster.copy_vector(start_x, start_y, start_z)
+		beam_x = out1 || beam_x
+		beam_y = out2 || beam_y
+		beam_z = out3 || beam_z
+	}
+	beam_angle = monster.get_angle_to_position(start_x, start_y, start_z) || beam_angle
+	turn_toward_angle_and_wait(calc.radians_to_degrees(beam_angle), vm.f32(4.2))
+	monster_character = monster.get_character_number() || monster_character
+	monster.play_monster_sound(monster_character, 7)
+	monster.set_motion("攻撃２入り", -1, 6)
+	slot = monster.create_effect_2("ＤＥビームＦ") || slot
+	monster.set_effect_owner(slot, chara_type)
+	monster.set_effect_value_float(slot, 0, model_scale)
+	monster.set_effect_first_vector(slot, start_x, start_y, start_z)
+	wait_until_motion_finished()
+	monster.set_motion("攻撃２ループ", -1, 0)
+	slot = monster.create_effect_2("ＤＥビームＬ") || slot
+	monster.set_effect_owner(slot, chara_type)
+	monster.set_effect_value(slot, 0, attack)
+	monster.set_effect_value_float(slot, 2, model_scale)
+	monster.set_effect_value(slot, 1, 1)
+	let elapsed = 0.0
+	while elapsed < 90 {
+		scope {
+			let out1, out2, out3 = monster.add_vectors(beam_x, beam_y, beam_z, sweep_x, sweep_y, sweep_z)
+			beam_x = out1 || beam_x
+			beam_y = out2 || beam_y
+			beam_z = out3 || beam_z
+		}
+		beam_angle = monster.get_angle_to_position(beam_x, beam_y, beam_z) || beam_angle
+		monster.set_effect_first_vector(slot, beam_x, beam_y, beam_z)
+		monster.set_rotation(0.0, beam_angle, 0.0)
+		wait_frame()
+		elapsed += step
+	}
+	monster.set_motion("攻撃２戻り", -1, 6)
+	monster.set_effect_value(slot, 1, 2)
+	wait_until_motion_finished()
+	wait_frames(60)
+	monster.set_motion("立ち", -1, 0)
+}
+
+/// Fires the sweeping beam, fires again when badly hurt, then ends the beam phase and returns to the ground.
+let fn run_beam_phase() {
+	let life = 0
+	let form_flags = 0
+	life = 0.0
+	fire_sweeping_beam()
+	life = monster.get_life() || life
+	if life < vm.f32(0.1) {
+		fire_sweeping_beam()
+	}
+	set_form_flag(4, 0)
+	form_flags = get_form_flags(form_flags)
+	enter_phase(form_flags)
+}
+
+/// Returns the distance to the target ignoring height.
+let fn get_horizontal_target_distance(out_distance) {
+	let pos_x = 0
+	let pos_z = 0
+	let target_x = 0
+	let target_z = 0
+	let distance = 0
+	scope {
+		let out1, _, out3 = monster.get_position_3()
+		pos_x = out1 || pos_x
+		pos_z = out3 || pos_z
+	}
+	scope {
+		let out1, _, out3 = monster.get_target_position()
+		target_x = out1 || target_x
+		target_z = out3 || target_z
+	}
+	distance = monster.get_distance_between(pos_x, 0.0, pos_z, target_x, 0.0, target_z) || distance
+	out_distance = distance
+	return out_distance
+}
+
+/// Runs in a curve around the target, then stands.
+let fn circle_target() {
+	let target_x = 0
+	let target_y = 0
+	let target_z = 0
+	let curve_angle = 0
+	let roll = 0
+	scope {
+		let out1, out2, out3 = monster.get_target_position()
+		target_x = out1 || target_x
+		target_y = out2 || target_y
+		target_z = out3 || target_z
+	}
+	monster.set_motion("歩き", -1, 0)
+	face_target(vm.f32(4.2))
+	roll = monster.get_random(100) || roll
+	if roll < 50 {
+		curve_angle = vm.f32(1.5707964)
+	} else {
+		curve_angle = vm.f32(-1.5707964)
+	}
+	monster.set_motion("走り", -1, 0)
+	fly_curved_toward(target_x, target_y, target_z, 8.0, 39.0, curve_angle, vm.f32(0.12), 1, 600)
+	monster.set_motion("立ち", -1, 0)
+}
+
+/// Turns toward the target for a number of frames.
+let fn track_target_for_frames(rot_speed, frames) {
+	let target_angle = 0
+	let _ = calc.degrees_to_radians(rot_speed)
+	let elapsed = 0.0
+	while elapsed < frames {
+		target_angle = monster.get_target_angle() || target_angle
+		monster.turn_toward_angle(target_angle, rot_speed)
+		wait_frame()
+		elapsed += vm.step_fraction()
+	}
+	movement.stop_turning()
+}
+
+/// Aims and shoots a homing arrow at the target.
+let fn shoot_arrow() {
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	let aim_x = 0
+	let aim_y = 0
+	let aim_z = 0
+	let chara_type = 0
+	let slot = 0
+	let attack = 0
+	print("attack1--------------------------------\n")
+	attack = monster.get_attack_power_1() || attack
+	monster.set_motion("歩き", -1, 0)
+	face_target(vm.f32(4.2))
+	monster.reset_motion()
+	monster.set_motion("攻撃１", -1, 6)
+	chara_type = monster.get_character_number() || chara_type
+	slot = monster.create_effect_2("ＤＥ矢３") || slot
+	monster.set_effect_owner(slot, chara_type)
+	monster.set_effect_value(slot, 0, attack)
+	monster.set_effect_value(slot, 1, 0)
+	monster.set_effect_value_float(slot, 2, 15.0)
+	monster.set_effect_value_float(slot, 3, 0.01)
+	monster.set_effect_value_float(slot, 4, 0.3)
+	monster.set_effect_value(slot, 5, 5)
+	monster.set_effect_value(slot, 6, 25)
+	track_target_for_frames(vm.f32(4.2), calc.pass_through(31))
+	scope {
+		let out1, out2, out3 = monster.get_target_position()
+		aim_x = out1 || aim_x
+		aim_y = out2 || aim_y
+		aim_z = out3 || aim_z
+	}
+	scope {
+		let out1, out2, out3 = monster.get_frame_position("arrow")
+		pos_x = out1 || pos_x
+		pos_y = out2 || pos_y
+		pos_z = out3 || pos_z
+	}
+	scope {
+		let out1, out2, out3 = monster.subtract_vectors(aim_x, aim_y, aim_z, pos_x, pos_y, pos_z)
+		aim_x = out1 || aim_x
+		aim_y = out2 || aim_y
+		aim_z = out3 || aim_z
+	}
+	scope {
+		let out1, out2, out3 = monster.normalize_vector(aim_x, aim_y, aim_z)
+		aim_x = out1 || aim_x
+		aim_y = out2 || aim_y
+		aim_z = out3 || aim_z
+	}
+	monster.set_effect_value(slot, 1, 1)
+	wait_until_motion_finished()
+	monster.set_motion("立ち", -1, 0)
+}
+
+/// Turns toward the target until the current motion finishes.
+let fn track_target_until_motion_finished(rot_speed) {
+	let target_angle = 0
+	let is_finished = 0
+	rot_speed = calc.degrees_to_radians(rot_speed)
+	while true {
+		target_angle = monster.get_target_angle() || target_angle
+		monster.turn_toward_angle(target_angle, rot_speed)
+		wait_frame()
+		is_finished = monster.is_motion_finished() || is_finished
+		if is_finished != 0 {
+			movement.stop_turning()
+			break
+		}
+	}
+}
+
+/// Turns to face the target and performs the melee swing.
+let fn melee_attack() {
+	print("attack3--------------------------------\n")
+	monster.set_motion("歩き", -1, 0)
+	face_target(vm.f32(4.2))
+	monster.set_motion("攻撃３", -1, 2)
+	track_target_until_motion_finished(vm.f32(4.2))
+	monster.set_motion("立ち", -1, 0)
+}
+
+/// Waits for frames while watching the player status and, at random, starts the beam phase or attacks in melee; returns 1 or 2 when it reacted and 0 otherwise.
+let fn react_to_player_status(frames) {
+	let player_status = 0
+	let roll = 0
+	let elapsed = 0.0
+	let next_poll = 0.0
+	while elapsed < frames {
+		if elapsed >= next_poll {
+			next_poll += 3.0
+			roll = monster.get_random(100) || roll
+			player_status = monster.get_player_status_attribute() || player_status
+			if player_status == 8 {
+				if roll < 25 {
+					set_form_flag(4, 1)
+					player_status = get_form_flags(player_status)
+					enter_phase(player_status)
+					state.set_state_flag(0)
+				}
+				return 1
+			}
+			if player_status == 2 {
+				if roll > 50 {
+					circle_target()
+					melee_attack()
+				}
+				return 2
+			}
+		}
+		wait_frame()
+		elapsed += vm.step_fraction()
+	}
+	return 0
+}
+
+/// Flies toward a position with constant acceleration while playing the shooting motion and releasing the arrow midway.
+let fn fly_while_firing_arrow(arrow_effect, target_x, target_y, target_z, start_speed, distance_padding, duration_scale, unused_option) {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let direction_x = 0
+	let direction_y = 0
+	let direction_z = 0
+	let step_x = 0
+	let step_y = 0
+	let step_z = 0
+	let acceleration = 0
+	let distance = 0
+	let speed = 0
+	let target_angle = 0
+	let frame = 0.0
+	let step = vm.step_fraction()
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	scope {
+		let out1, out2, out3 = monster.copy_vector(target_x, target_y, target_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = monster.subtract_vectors(direction_x, direction_y, direction_z, position_x, position_y, position_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = monster.normalize_vector(direction_x, direction_y, direction_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	distance = monster.get_distance_between(target_x, target_y, target_z, position_x, position_y, position_z) || distance
+	acceleration = movement.get_acceleration(distance, start_speed, vm.f32(vm.f32(vm.fdiv(vm.f32(distance + distance_padding), start_speed)) * duration_scale), acceleration)
+	acceleration = apply_speed_bonus(acceleration)
+	speed = start_speed
+	monster.reset_motion()
+	monster.set_motion("攻撃１", -1.0, 6)
+	let released = false
+	frame = 0
+	while frame < 60 {
+		speed = vm.f32(speed + acceleration * step)
+		// Preserve authored distance while splitting the end-of-step speed update.
+		let displacement = vm.f32((speed + acceleration * (1.0 - step) * 0.5) * step)
+		scope {
+			let out1, out2, out3 = monster.get_position_3()
+			position_x = out1 || position_x
+			position_y = out2 || position_y
+			position_z = out3 || position_z
+		}
+		scope {
+			let out1, out2, out3 = monster.copy_vector(direction_x, direction_y, direction_z)
+			step_x = out1 || step_x
+			step_y = out2 || step_y
+			step_z = out3 || step_z
+		}
+		scope {
+			let out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, displacement)
+			step_x = out1 || step_x
+			step_y = out2 || step_y
+			step_z = out3 || step_z
+		}
+		scope {
+			let out1, out2, out3 = monster.add_vectors(position_x, position_y, position_z, step_x, step_y, step_z)
+			position_x = out1 || position_x
+			position_y = out2 || position_y
+			position_z = out3 || position_z
+		}
+		if ! released && frame >= 31 {
+			released = true
+			monster.set_effect_value(arrow_effect, 1, 1)
+		}
+		if speed < 0.0 {
+			break
+		}
+		distance = monster.get_distance_between(target_x, target_y, target_z, position_x, position_y, position_z) || distance
+		if distance < speed {
+			break
+		}
+		if is_position_reachable(position_x, position_y, position_z) == 0 {
+			scope {
+				let out1, out2, out3 = monster.copy_vector(0.0, 0.0, 0.0)
+				direction_x = out1 || direction_x
+				direction_y = out2 || direction_y
+				direction_z = out3 || direction_z
+			}
+			scope {
+				let out1, out2, out3 = monster.subtract_vectors(direction_x, direction_y, direction_z, position_x, position_y, position_z)
+				direction_x = out1 || direction_x
+				direction_y = out2 || direction_y
+				direction_z = out3 || direction_z
+			}
+			scope {
+				let out1, out2, out3 = monster.normalize_vector(direction_x, direction_y, direction_z)
+				direction_x = out1 || direction_x
+				direction_y = out2 || direction_y
+				direction_z = out3 || direction_z
+			}
+		}
+		target_angle = monster.get_target_angle() || target_angle
+		monster.set_position(position_x, position_y, position_z)
+		monster.turn_toward_angle(target_angle, calc.degrees_to_radians(vm.f32(4.2)))
+		update_scale(step)
+		wait_frame()
+		frame += step
+	}
+	while frame < 60 {
+		if ! released && frame >= 31 {
+			released = true
+			monster.set_effect_value(arrow_effect, 1, 1)
+		}
+		wait_frame()
+		frame += step
+	}
+	movement.stop_turning()
+}
+
+/// Shoots a weak arrow while moving to a point around the arena center on the side of the target.
+let fn shoot_arrow_while_orbiting() {
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	let orbit_angle = 0
+	let target_angle = 0
+	let radius = 0
+	let chara_type = 0
+	let slot = 0
+	let attack = 0
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		pos_x = out1 || pos_x
+		pos_y = out2 || pos_y
+		pos_z = out3 || pos_z
+	}
+	orbit_angle = monster.get_arc_tangent(pos_x, pos_z) || orbit_angle
+	monster.get_target_angle(target_angle)
+	if target_angle < 0.0 {
+		orbit_angle = vm.f32(orbit_angle + vm.f32(0.7853982))
+	} else {
+		orbit_angle = vm.f32(orbit_angle - vm.f32(0.7853982))
+	}
+	attack = monster.get_attack_power_1() || attack
+	attack = vm.ftoi(vm.f32(attack * vm.f32(0.4)))
+	chara_type = monster.get_character_number() || chara_type
+	attack = monster.get_attack_power_1() || attack
+	slot = monster.create_effect_2("ＤＥ矢３") || slot
+	monster.set_effect_owner(slot, chara_type)
+	monster.set_effect_value(slot, 0, attack)
+	monster.set_effect_value(slot, 1, 0)
+	monster.set_effect_value_float(slot, 2, 15.0)
+	monster.set_effect_value_float(slot, 3, 0.01)
+	monster.set_effect_value_float(slot, 4, 0.3)
+	monster.set_effect_value(slot, 5, 5)
+	monster.set_effect_value(slot, 6, 25)
+	radius = monster.get_distance_between(0.0, pos_y, 0.0, pos_x, pos_y, pos_z) || radius
+	pos_x = vm.f32(vm.sin(orbit_angle) * radius)
+	pos_z = vm.f32(vm.cos(orbit_angle) * radius)
+	fly_while_firing_arrow(slot, pos_x, pos_y, pos_z, 8.0, 39.0, vm.f32(1.8), 60)
+}
+
+/// Chooses between circling the target, shooting an arrow and shooting while orbiting; returns 1 when the beam phase started.
+let fn attack_at_long_range() {
+	let distance = 0
+	let roll = 0
+	let reaction = 0
+	distance = get_horizontal_target_distance(distance)
+	roll = monster.get_random(100) || roll
+	if roll < 10 {
+		circle_target()
+	} else {
+		roll = monster.get_random(100) || roll
+		if roll < 50 {
+			monster.set_motion("歩き", -1, 0)
+			face_target(vm.f32(4.2))
+			shoot_arrow()
+			monster.set_motion("立ち", -1, 0)
+			reaction = react_to_player_status(9)
+			if reaction == 1 {
+				return 1
+			}
+		} else {
+			roll = monster.get_random(2) || roll
+			roll = vm.i32(roll + 1)
+			for index = 0, roll - 1 {
+				shoot_arrow_while_orbiting()
+			}
+			monster.set_motion("立ち", -1, 0)
+			reaction = react_to_player_status(9)
+			if reaction == 1 {
+				return 1
+			}
+		}
+	}
+	return 0
+}
+
+/// Moves straight toward a position until it arrives, is blocked or runs out of frames.
+let fn dash_toward_position(target_x, target_y, target_z, dash_speed, arrival_distance, max_frames) {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let direction_x = 0
+	let direction_y = 0
+	let direction_z = 0
+	let distance = 0
+	let speed = 0
+	let frame = 0.0
+	let step = vm.step_fraction()
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	scope {
+		let out1, out2, out3 = monster.copy_vector(target_x, target_y, target_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = monster.subtract_vectors(direction_x, direction_y, direction_z, position_x, position_y, position_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = monster.normalize_vector(direction_x, direction_y, direction_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = monster.scale_vector(direction_x, direction_y, direction_z, speed * step)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	frame = 0
+	while frame < max_frames {
+		scope {
+			let out1, out2, out3 = monster.add_vectors(position_x, position_y, position_z, direction_x, direction_y, direction_z)
+			position_x = out1 || position_x
+			position_y = out2 || position_y
+			position_z = out3 || position_z
+		}
+		if speed <= 0.0 {
+			break
+		} else {
+			distance = monster.get_distance_between(target_x, target_y, target_z, position_x, position_y, position_z) || distance
+			if distance < arrival_distance || distance < speed {
+				break
+			} elif is_position_reachable(position_x, position_y, position_z) == 0 {
+				break
+			} else {
+				monster.set_position(position_x, position_y, position_z) // retail: argument 1 passes a reference where the handler reads a value, the low bits of the variable's address; the variable's value is passed; argument 2 passes a reference where the handler reads a value, the low bits of the variable's address; the variable's value is passed; argument 3 passes a reference where the handler reads a value, the low bits of the variable's address; the variable's value is passed
+				wait_frame()
+				frame += step
+			}
+		}
+	}
+}
+
+/// Runs straight at the target position, then stands.
+let fn dash_at_target() {
+	let target_x = 0
+	let target_y = 0
+	let target_z = 0
+	monster.set_motion("歩き", -1, 0)
+	scope {
+		let out1, out2, out3 = monster.get_target_position()
+		target_x = out1 || target_x
+		target_y = out2 || target_y
+		target_z = out3 || target_z
+	}
+	face_target(vm.f32(4.2))
+	monster.set_motion("走り", -1, 0)
+	dash_toward_position(target_x, target_y, target_z, 8.0, 39.0, 300)
+	monster.set_motion("立ち", -1, 0)
+}
+
+/// Chooses between dashing at the target, shooting while orbiting and shooting an arrow; returns 1 when the beam phase started.
+let fn attack_at_medium_range() {
+	let distance = 0
+	let roll = 0
+	let shot_index = 0
+	let reaction = 0
+	roll = monster.get_random(100) || roll
+	distance = get_horizontal_target_distance(distance)
+	if distance < 303.0 {
+		roll = monster.get_random(100) || roll
+		if roll < 20 {
+			dash_at_target()
+		} else {
+			shot_index = 0
+			roll = monster.get_random(3) || roll
+			while shot_index < roll {
+				shoot_arrow_while_orbiting()
+				shot_index = shot_index + 1
+			}
+			reaction = react_to_player_status(9)
+			if reaction == 1 {
+				return 1
+			}
+		}
+	} else {
+		roll = monster.get_random(100) || roll
+		if roll < 10 {
+			circle_target()
+		} else {
+			monster.set_motion("歩き", -1, 0)
+			face_target(vm.f32(4.2))
+			shoot_arrow()
+			monster.set_motion("立ち", -1, 0)
+			reaction = react_to_player_status(9)
+			if reaction == 1 {
+				return 1
+			}
+		}
+	}
+	return 0
+}
+
+/// Flies at the target position, then stands.
+let fn fly_at_target() {
+	let target_x = 0
+	let target_y = 0
+	let target_z = 0
+	scope {
+		let out1, out2, out3 = monster.get_target_position()
+		target_x = out1 || target_x
+		target_y = out2 || target_y
+		target_z = out3 || target_z
+	}
+	monster.set_motion("歩き", -1, 0)
+	face_target(vm.f32(4.2))
+	monster.set_motion("走り", -1, 0)
+	fly_to_position(target_x, target_y, target_z, 8.0, 8.0, 39.0, vm.f32(1.8), 600)
+	monster.set_motion("立ち", -1, 0)
+}
+
+/// Flies to a random point on the arena ring at the given height.
+let fn fly_to_random_ring_point(height) {
+	let destination_x = 0
+	let destination_y = 0
+	let destination_z = 0
+	let angle = 0
+	angle = monster.get_random_whole_number(6.2831855) || angle
+	destination_x = vm.f32(vm.sin(angle) * 500.0)
+	destination_y = height
+	destination_z = vm.f32(vm.cos(angle) * 500.0)
+	monster.set_motion("歩き", -1, 0)
+	angle = monster.get_angle_to_position(destination_x, destination_y, destination_z) || angle
+	turn_toward_angle_and_wait(calc.radians_to_degrees(angle), vm.f32(4.2))
+	monster.set_motion("走り", -1, 0)
+	fly_to_position(destination_x, destination_y, destination_z, 8.0, 8.0, 39.0, vm.f32(1.8), 150)
+	monster.set_motion("立ち", -1, 0)
+}
+
+/// Chooses between flying at the target and swinging, moving to the ring, shooting while orbiting and circling the target.
+let fn attack_at_short_range() {
+	let distance = 0
+	let roll = 0
+	distance = get_horizontal_target_distance(distance)
+	roll = monster.get_random(100) || roll
+	if roll < 65 {
+		fly_at_target()
+		melee_attack()
+	} else {
+		roll = monster.get_random(100) || roll
+		if roll < 55 {
+			roll = monster.get_random(100) || roll
+			if roll < 50 {
+				monster.set_motion("走り", -1, 0)
+				fly_to_random_ring_point(80.0)
+				monster.set_motion("歩き", -1, 0)
+				face_target(vm.f32(4.2))
+				monster.set_motion("立ち", -1, 0)
+			} else {
+				shoot_arrow_while_orbiting()
+			}
+		} else {
+			circle_target()
+		}
+	}
+	return 0
+}
+
+/// Picks an attack by the distance to the target and counts it.
+let fn choose_attack() {
+	let distance = 0
+	let attack_count = 0
+	distance = get_horizontal_target_distance(distance)
+	if distance > 450.0 {
+		let _ = attack_at_long_range()
+	} elif distance > 225.0 {
+		let _ = attack_at_medium_range()
+	} else {
+		let _ = attack_at_short_range()
+	}
+	attack_count = state.get_state_flag(attack_count)
+	attack_count = vm.i32(attack_count + 1)
+	state.set_state_flag(attack_count)
+}
+
+/// Stops all movement and turning, faces the target and marks the action as being recovered.
+let fn prepare_knockdown_recovery() {
+	monster.set_mask_flags(1, 1)
+	monster.set_mask_flags(2, 1)
+	monster.reset_motion()
+	monster.stop_moving()
+	movement.stop_turning()
+	movement.face_target_instantly()
+	wait_frames(1)
+	monster.set_action_status(1)
+}
+
+/// Steps backward, left or right by a distance with the matching motion.
+let fn dodge_step(speed, distance, direction, max_frames) {
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	let rotation_y = 0
+	let step_angle = 0
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		pos_x = out1 || pos_x
+		pos_y = out2 || pos_y
+		pos_z = out3 || pos_z
+	}
+	scope {
+		let _, out2, _ = monster.get_rotation()
+		rotation_y = out2 || rotation_y
+	}
+	if direction == 1 {
+		monster.set_motion("ステップ後", -1, 0)
+		step_angle = vm.f32(rotation_y + vm.f32(3.1415927))
+	}
+	if direction == 2 {
+		monster.set_motion("ステップ左", -1, 0)
+		step_angle = vm.f32(rotation_y + vm.f32(1.5707964))
+	}
+	if direction == 4 {
+		monster.set_motion("ステップ右", -1, 0)
+		step_angle = vm.f32(rotation_y - vm.f32(1.5707964))
+	}
+	if step_angle > vm.f32(3.1415927) {
+		step_angle = vm.f32(step_angle - vm.f32(6.2831855))
+	}
+	if step_angle <= vm.f32(-3.1415927) {
+		step_angle = vm.f32(step_angle + vm.f32(6.2831855))
+	}
+	pos_x = vm.f32(pos_x + vm.f32(vm.sin(step_angle) * distance))
+	pos_z = vm.f32(pos_z + vm.f32(vm.cos(step_angle) * distance))
+	fly_to_position(pos_x, pos_y, pos_z, speed, speed, 39.0, vm.f32(1.8), max_frames)
+	monster.set_motion("立ち", -1, 0)
+}
+
+let script = {}
+
+/// Does nothing for this monster.
+fn script.setup() { }
+
+/// Registers the damage hits, creates the blue and red light effects, loads the beam and arrow effects and textures, and sets the starting state.
+fn script.init() {
+	let chara_type = 0
+	let slot = 0
+	let slot_2 = 0
+	let size = 0
+	monster.register_damage_hit("通常攻撃", 7.8, "攻撃３", 0.195, 0.24, 1)
+	monster.register_damage_hit("通常攻撃", 7.8, "攻撃３", 0.42, 0.465, 1)
+	monster.register_damage_hit("吹っ飛び強", 7.8, "攻撃３", 0.705, 0.75, 1)
+	chara_type = monster.get_character_number() || chara_type
+	monster.load_effect_script("ＤＥ光青")
+	slot = monster.create_effect_2("ＤＥ光青") || slot
+	monster.set_effect_owner(slot, chara_type)
+	monster.set_effect_value(slot, 0, 1)
+	monster.set_effect_value_float(slot, 1, 1.0)
+	monster.set_variable(4, slot)
+	monster.load_effect_script("ＤＥ光赤")
+	slot_2 = monster.create_effect_2("ＤＥ光赤") || slot_2
+	monster.set_effect_owner(slot_2, chara_type)
+	monster.set_effect_value(slot_2, 0, 0)
+	monster.set_effect_value_float(slot_2, 1, 1.0)
+	monster.set_variable(5, slot_2)
+	monster.load_effect_script("ＤＥ矢")
+	monster.load_effect_script("ＤＥ矢２")
+	monster.load_effect_script("ＤＥ矢３")
+	monster.load_effect_script("ＤＥ矢Ｈ")
+	monster.load_effect_script("ＤＥビームＦ")
+	monster.load_effect_script("ＤＥビームＬ")
+	monster.load_effect_script("ＤＥビームＨ")
+	monster.load_effect_script("サンワープ２")
+	monster.set_camera_mode(4)
+	size = monster.get_entry_object_size(0) || size
+	monster.set_variable(6, 1)
+	monster.set_variable_float(20, 1.0)
+	monster.set_variable_float(21, size)
+	monster.set_position(0.0, 45.0, 0.0)
+	monster.set_variable_float(8, 0.0)
+	monster.set_variable_float(9, 0.0)
+	monster.set_variable_float(10, 0.0)
+	monster.set_variable_float(11, 0.0)
+	set_scale_settings(1.0, 0.0, 1.0, 0.0)
+	set_speed_bonus(0.0)
+	monster.set_variable(20, 0)
+	monster.set_variable(19, 0)
+	monster.set_variable(22, 0)
+	monster.set_variable(23, 0)
+	monster.load_reserved_image(0, "textures/dungeon/monster/b11a_g.json")
+	monster.load_reserved_image(1, "textures/dungeon/monster/b11a_r.json")
+	monster.set_variable(14, 0)
+	restart_dungeon_timer()
+	timer.start(0)
+	timer.start(1)
+	timer.start(2)
+	movement.stop_at_current_position()
+	set_height_limits(50.0, 0.0)
+	set_distance_limits(500.0, 0.0)
+	configure_flight()
+	configure_clip_distance()
+	monster.set_clip_distance(999999.9)
+}
+
+/// Picks a form on the first run, then repeatedly switches form or enters the beam phase on timers and otherwise attacks.
+fn script.loop() {
+	let value = 0
+	let form_flags = 0
+	let roll = 0
+	let value_2 = 0
+	monster.set_mask_flags(1, 1)
+	monster.set_mask_flags(2, 1)
+	monster.set_action_status(0)
+	value = monster.get_variable(19) || value
+	if value == 0 {
+		roll = monster.get_random(100) || roll
+		if roll < 50 {
+			set_form_flag(1, 1)
+		} else {
+			set_form_flag(2, 1)
+		}
+		monster.set_variable(19, 1)
+		switch_form()
+	}
+	while true {
+		wait_frame()
+		value_2 = monster.get_variable(22) || value_2
+		if value_2 != 0 {
+			monster.set_variable(22, 0)
+			form_flags = get_form_flags(form_flags)
+			if bit32.band(form_flags, 4) == 0 {
+				switch_form()
+			}
+		} else {
+			value_2 = monster.get_variable(23) || value_2
+			if value_2 != 0 {
+				monster.set_variable(23, 0)
+				set_form_flag(4, 1)
+				form_flags = get_form_flags(form_flags)
+				enter_phase(form_flags)
+			}
+		}
+		form_flags = get_form_flags(form_flags)
+		if bit32.band(form_flags, 4) != 0 {
+			run_beam_phase()
+		} else {
+			choose_attack()
+		}
+	}
+}
+
+/// Cancels the current action and does nothing.
+fn script.on_damage() {
+	state.stop_and_clear_action()
+	state.do_nothing()
+}
+
+/// Recovers in place after a knockdown and releases the action.
+fn script.on_knockdown() {
+	prepare_knockdown_recovery()
+	state.unlock_and_clear_action()
+}
+
+/// Guards against a hit.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing while guarding.
+fn script.on_guard() { }
+
+/// Faces the target and steps backward.
+fn script.on_dodge_1() {
+	let target_angle = 0
+	state.lock_and_reset_motion()
+	target_angle = monster.get_target_angle() || target_angle
+	monster.set_rotation(0.0, target_angle, 0.0)
+	wait_frames(1)
+	dodge_step(12.0, 30.0, 1, 30)
+	state.unlock()
+}
+
+/// Faces the target and steps to the left or right depending on its angle.
+fn script.on_dodge_2() {
+	let target_angle = 0
+	let step_direction = 0
+	state.lock_and_reset_motion()
+	target_angle = monster.get_target_angle() || target_angle
+	monster.set_rotation(0.0, target_angle, 0.0)
+	wait_frames(1)
+	if target_angle < 0.0 {
+		step_direction = 4
+	} else {
+		step_direction = 2
+	}
+	dodge_step(vm.f32(13.6), 30.0, step_direction, 30)
+	state.unlock()
+}
+
+/// Removes the light effects, plays the death motion, requests the defeat event and waits.
+fn script.on_death() {
+	let value = 0
+	let value_2 = 0
+	death.begin()
+	monster.set_monster_attributes(2, 1)
+	monster.set_monster_attributes(64, 1)
+	monster.set_camera_mode(0)
+	value = monster.get_variable(4) || value
+	value_2 = monster.get_variable(5) || value_2
+	monster.finish_effect(value)
+	monster.finish_effect(value_2)
+	monster.set_motion("死に", -1, 6)
+	wait_until_motion_finished()
+	monster.request_event_script(500)
+	while true {
+		wait_frame()
+	}
+	while true {
+		wait_frame()
+	}
+	death.play_effects()
+}
+
+/// Reacts to being caught by a frame that lifts it.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing when caught.
+fn script.on_caught() { }
+
+/// Lands the monster after it has been thrown.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing when landing.
+fn script.on_land() { }
+
+/// Stuns the monster.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing when stunned.
+fn script.on_stun() { }
+
+return script

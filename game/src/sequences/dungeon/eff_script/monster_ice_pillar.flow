@@ -1,0 +1,65 @@
+// dungeon/eff_script/monster_ice_pillar
+/// Raises a monster ice pillar that knocks back characters standing at its position.
+
+let vm = import("@lib/vm")
+
+let script = {}
+
+/// Runs when the script loads; the effect needs no load-time setup.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Empty initialisation program that the engine never runs.
+fn script.init() { }
+
+/// Plays the ice pillar animation with a knockback collision that ends on the first hit or near the end of the animation.
+fn script.on_start() {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let motion_progress = 0
+	let damage = 0
+	let step = vm.step_fraction()
+	let frame = 0
+	let hit_count = 0
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	effect.set_effect_character_position(position_x, position_y, position_z)
+	damage = effect.get_script_value(0) || damage
+	effect.set_effect_character_motion("モンスター氷柱", -1, 6)
+	frame = 0
+	effect.create_collision_primitive("吹っ飛び攻撃")
+	effect.set_collision_primitive_damage(damage)
+	effect.set_collision_primitive_shape(position_x, position_y, position_z, 25.0)
+	let collision_active = true
+	while frame < 56 {
+		motion_progress = effect.get_effect_character_motion_progress() || motion_progress
+		if motion_progress > vm.f32(0.966) {
+			break
+		}
+		if collision_active {
+			hit_count = effect.get_collision_primitive_hit_count() || hit_count
+			if hit_count > 0 || frame == 48 {
+				collision_active = false
+				effect.delete_collision_primitive(-1)
+			}
+		}
+		vm.wait(null, true)
+		frame += step
+	}
+	if collision_active {
+		effect.delete_collision_primitive(-1)
+	}
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Empty finish handler; the effect needs no cleanup.
+fn script.on_finish() { }
+
+return script

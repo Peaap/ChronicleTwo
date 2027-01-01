@@ -1,0 +1,386 @@
+// dungeon/monster/sea_dragon
+/// Controls the Sea Dragon, a guarding monster that approaches the player, attacks and dives to reappear at the player's position.
+
+let vm = import("@lib/vm")
+let combat = import("@lib/monster/combat")
+let death = import("@lib/monster/death")
+let motion = import("@lib/monster/motion")
+let movement = import("@lib/monster/movement")
+let reaction = import("@lib/monster/reaction")
+let sense = import("@lib/monster/sense")
+let state = import("@lib/monster/state")
+let timer = import("@lib/monster/timer")
+
+/// Sets the guard thresholds and gives bosses an unlimited clip distance and other monsters a short one.
+let fn configure_guard_and_clip_distance() {
+	let boss = 0
+	state.set_unknown_float_8(500.0)
+	state.set_unknown_float_9(80.0)
+	reaction.set_guard_damage_threshold(0)
+	monster.set_secondary_variable(5, 0)
+	monster.set_secondary_variable(11, 150)
+	monster.set_secondary_variable(12, 0)
+	boss = monster.is_boss() || boss
+	if boss == 0 {
+		monster.get_position_3()
+		monster.set_clip_distance(35.0)
+	} else {
+		monster.set_clip_distance(999999.0)
+	}
+}
+
+/// Walks or rushes toward the player, or waits for them to come in front.
+let fn act_at_long_range() {
+	let roll = 0
+	monster.get_target_distance()
+	roll = monster.get_random(100) || roll
+	if roll < 95 {
+		monster.set_motion("歩き", -1, 0)
+		movement.turn_toward_target_and_wait_guarded(vm.f32(4.2))
+		monster.set_motion("歩き", -1, 0)
+		movement.chase_target_guarded(vm.f32(3.2), vm.f32(4.2), 100.0, 90)
+		monster.set_motion("立ち", -1, 0)
+	} else {
+		roll = monster.get_random(100) || roll
+		if roll < 25 {
+			monster.set_motion("歩き", -1, 0)
+			movement.rush_forward_guarded(2.5, vm.f32(4.2), 100.0, 60)
+			monster.set_motion("立ち", -1, 0)
+		} else {
+			monster.set_motion("立ち", -1, 0)
+			sense.wait_until_target_in_front(46.0, 45.0, 75)
+		}
+	}
+}
+
+/// Dives out of reach, resurfaces at the player's position after a delay and attacks as it emerges.
+let fn dive_and_surface_at_target(dive_frames) {
+	let foot_index = 0
+	let target_x = 0
+	let target_y = 0
+	let target_z = 0
+	monster.set_motion("避け", -1, 2)
+	print("foot=", foot_index, "-------------\n")
+	motion.wait_until_finished_guarded()
+	monster.set_monster_attributes(1, 1)
+	timer.wait_frames_with_guard_update(vm.idiv(dive_frames, 2))
+	scope {
+		let out1, out2, out3 = monster.get_target_position()
+		target_x = out1 || target_x
+		target_y = out2 || target_y
+		target_z = out3 || target_z
+	}
+	monster.set_position(target_x, target_y, target_z)
+	timer.wait_frames_with_guard_update(vm.idiv(dive_frames, 2))
+	monster.set_motion("避け戻り", -1, 2)
+	motion.wait_until_finished_guarded()
+	monster.set_motion("立ち", -1, 0)
+	monster.set_monster_attributes(1, 0)
+}
+
+/// Approaches and attacks or dives, walks toward the player, or circles around them.
+let fn act_at_mid_range() {
+	let roll = 0
+	let strafe_angle_degrees = 0
+	monster.get_target_distance()
+	roll = monster.get_random(100) || roll
+	if roll < 80 {
+		roll = monster.get_random(100) || roll
+		if roll < 60 {
+			monster.set_motion("歩き", -1, 0)
+			movement.chase_target_guarded(2.5, vm.f32(4.2), 46.0, 45)
+			roll = monster.get_random(100) || roll
+			if roll < 50 {
+				roll = monster.get_random(100) || roll
+				if roll < 50 {
+					combat.turn_and_play_first_attack()
+				} else {
+					combat.turn_and_play_second_attack()
+				}
+			} else {
+				dive_and_surface_at_target(6)
+			}
+		}
+	} else {
+		roll = monster.get_random(100) || roll
+		if roll < 75 {
+			monster.set_motion("歩き", -1, 0)
+			movement.chase_target_guarded(2.5, vm.f32(4.2), 46.0, 45)
+			monster.set_motion("立ち", -1, 0)
+		} else {
+			roll = monster.get_random(100) || roll
+			if roll < 45 {
+			} else {
+				roll = monster.get_random(100) || roll
+				strafe_angle_degrees = monster.get_random_whole_number(60.0) || strafe_angle_degrees
+				if roll < 50 {
+					strafe_angle_degrees = vm.f32(-strafe_angle_degrees - 30.0)
+				} else {
+					strafe_angle_degrees = vm.f32(strafe_angle_degrees + 30.0)
+				}
+				monster.set_motion("歩き", -1, 0)
+				movement.walk_to_point_near_target(2.5, vm.f32(4.2), strafe_angle_degrees, 92.0, 1.0, 25)
+				movement.turn_toward_target_and_wait_guarded(vm.f32(4.2))
+				monster.set_motion("立ち", -1, 0)
+				timer.wait_frames_with_guard_update(9)
+			}
+		}
+	}
+}
+
+/// Attacks a nearby player, circles around them or dives.
+let fn act_at_close_range() {
+	let roll = 0
+	let strafe_angle_degrees = 0
+	monster.get_life()
+	roll = monster.get_random(100) || roll
+	if roll < 80 {
+		roll = monster.get_random(100) || roll
+		if roll < 70 {
+			roll = monster.get_random(100) || roll
+			if roll < 70 {
+				combat.turn_and_play_first_attack()
+			} else {
+				combat.turn_and_play_second_attack()
+			}
+		} else {
+			dive_and_surface_at_target(6)
+		}
+	} else {
+		roll = monster.get_random(100) || roll
+		if roll < 45 {
+			roll = monster.get_random(100) || roll
+			strafe_angle_degrees = monster.get_random_whole_number(60.0) || strafe_angle_degrees
+			if roll < 50 {
+				strafe_angle_degrees = vm.f32(-strafe_angle_degrees - 30.0)
+			} else {
+				strafe_angle_degrees = vm.f32(strafe_angle_degrees + 30.0)
+			}
+			monster.set_motion("歩き", -1, 0)
+			movement.walk_to_point_near_target(2.5, vm.f32(4.2), strafe_angle_degrees, 92.0, 1.0, 25)
+			movement.turn_toward_target_and_wait_guarded(vm.f32(4.2))
+			monster.set_motion("立ち", -1, 0)
+			timer.wait_frames_with_guard_update(9)
+		} else {
+			roll = monster.get_random(30) || roll
+			roll = vm.i32(roll + 15)
+			dive_and_surface_at_target(roll)
+		}
+	}
+}
+
+/// Chooses an action by distance to the player for as long as the player stays in range.
+let fn fight_target_in_range() {
+	let target_distance = 0
+	while true {
+		reaction.update_and_wait_frame(0)
+		monster.get_life()
+		target_distance = monster.get_target_distance() || target_distance
+		if target_distance > 400.0 {
+			reaction.update_and_wait_frame()
+			return
+		}
+		if target_distance < 400.0 && target_distance >= 200.0 {
+			act_at_long_range()
+		} elif target_distance < 200.0 && target_distance >= 100.0 {
+			act_at_mid_range()
+		} else {
+			act_at_close_range()
+		}
+	}
+}
+
+/// Either walks toward the player or dives for a long stretch.
+let fn approach_or_dive() {
+	let roll = 0
+	roll = monster.get_random(100) || roll
+	if roll < 50 {
+		monster.set_motion("歩き", -1, 0)
+		movement.chase_target_guarded(2.5, vm.f32(4.2), 46.0, 45)
+		monster.set_motion("立ち", -1, 0)
+	} else {
+		dive_and_surface_at_target(60)
+	}
+}
+
+/// Fights or approaches the player depending on whether the guard is active and how far away the player is.
+let fn choose_action() {
+	let target_distance = 0
+	let guard_release_distance = 0
+	target_distance = monster.get_target_distance() || target_distance
+	if reaction.is_guard_active() == 0 {
+		if target_distance < 400.0 {
+			fight_target_in_range()
+		} else {
+			monster.set_motion("歩き", -1, 0)
+			movement.turn_toward_target_and_wait_guarded(vm.f32(4.2))
+			monster.set_motion("歩き", -1, 0)
+			movement.pursue_target_guarded(2.5, vm.f32(4.2), 46.0, 90)
+			monster.set_motion("立ち", -1, 0)
+		}
+	} else {
+		guard_release_distance = state.get_secondary_float(guard_release_distance)
+		if target_distance < guard_release_distance {
+			if target_distance < 100.0 {
+				reaction.set_guard_active(0)
+				fight_target_in_range()
+			} else {
+				approach_or_dive()
+			}
+		} else {
+			reaction.set_guard_active(0)
+		}
+	}
+}
+
+let script = {}
+
+/// Does nothing at load time.
+fn script.setup() { }
+
+/// Registers the attack hit windows and configures the guard.
+fn script.init() {
+	monster.register_damage_hit("シードラ攻撃２", 8.0, "攻撃１", 0.404, 0.538, 1)
+	monster.register_damage_hit("シードラ攻撃２", 13.2, "攻撃１", 0.404, 0.538, 2)
+	monster.register_damage_hit("シードラ攻撃", 4.0, "攻撃２", 0.292, 0.375, 0)
+	monster.register_damage_hit("シードラ攻撃３", 8.0, "避け戻り", 0.0, 0.627, 3)
+	monster.set_variable(0, 0)
+	monster.set_variable(0, 0)
+	configure_guard_and_clip_distance()
+	monster.set_clip_distance(99999.9)
+}
+
+/// Waits for the player to come near or for the guard to activate, then keeps choosing actions.
+fn script.loop() {
+	let woke_up = 0
+	let target_distance = 0
+	monster.set_mask_flags(1, 0)
+	monster.set_mask_flags(2, 0)
+	monster.set_action_status(0)
+	monster.set_monster_attributes(1, 0)
+	woke_up = monster.get_variable(0) || woke_up
+	if woke_up == 0 {
+		monster.set_motion("立ち", -1, 0)
+		while true {
+			target_distance = monster.get_target_distance() || target_distance
+			if target_distance < 500.0 {
+				break
+			} elif reaction.is_guard_active() != 0 {
+				break
+			} else {
+				reaction.update_and_wait_frame()
+			}
+		}
+		monster.set_variable(0, 1)
+	}
+	while true {
+		reaction.update_and_wait_frame()
+		choose_action()
+	}
+}
+
+/// Staggers in place until the status ailment wears off.
+fn script.on_status_hit() {
+	let ailments = 0
+	state.stop_and_clear_action()
+	print("damage stop action-------------\n")
+	monster.set_motion("ダメージ", -1, 6)
+	monster.start_knockback(0.0, 0.0, 0)
+	ailments = 1
+	while ailments != 0 {
+		ailments = monster.get_status_ailments(40) || ailments
+		reaction.update_and_wait_frame(0)
+	}
+	monster.set_motion("立ち")
+	state.do_nothing()
+}
+
+/// Plays a short flinch and returns to standing.
+fn script.on_damage() {
+	state.stop_and_clear_action()
+	monster.set_monster_attributes(1, 0)
+	monster.set_motion("ダメージ", -1, 6)
+	monster.start_knockback(4.0, 0.0, 3)
+	motion.wait_until_finished_guarded()
+	timer.wait_frames_with_guard_update(12)
+	monster.set_motion("立ち")
+	state.do_nothing()
+}
+
+/// Reacts to a hit that knocks it over.
+// Defined empty, so the engine runs this instead of its default.
+/// Leaves the knockdown to the engine default by defining nothing.
+fn script.on_knockdown() { }
+
+/// Answers a guarded hit by diving.
+fn script.on_guard() {
+	let dive_frames = 0
+	state.lock_and_stop_moving()
+	monster.set_monster_attributes(1, 0)
+	dive_frames = monster.get_random(30) || dive_frames
+	dive_frames = vm.i32(dive_frames + 15)
+	dive_and_surface_at_target(dive_frames)
+	state.unlock()
+}
+
+/// Dodges the first kind of attack by diving.
+fn script.on_dodge_1() {
+	let dive_frames = 0
+	state.lock_and_reset_motion()
+	monster.set_monster_attributes(1, 0)
+	dive_frames = monster.get_random(30) || dive_frames
+	dive_frames = vm.i32(dive_frames + 15)
+	dive_and_surface_at_target(dive_frames)
+	state.unlock()
+}
+
+/// Dodges the second kind of attack by diving.
+fn script.on_dodge_2() {
+	let dive_frames = 0
+	state.lock_and_reset_motion()
+	monster.set_monster_attributes(1, 0)
+	dive_frames = monster.get_random(30) || dive_frames
+	dive_frames = vm.i32(dive_frames + 15)
+	dive_and_surface_at_target(dive_frames)
+	state.unlock()
+}
+
+/// Plays the death motion and effects.
+fn script.on_death() {
+	death.begin()
+	monster.set_monster_attributes(1, 0)
+	monster.set_motion("死に", -1, 2)
+	motion.wait_until_finished_guarded()
+	monster.spawn_death_effects()
+	while true {
+		reaction.update_and_wait_frame()
+	}
+	death.play_effects()
+}
+
+/// Hangs motionless while held in the air.
+fn script.on_caught() {
+	motion.reset()
+	timer.wait_forever_guarded()
+}
+
+/// Recovers after being thrown.
+fn script.on_land() {
+	reaction.recover_from_throw()
+	monster.set_monster_attributes(1, 0)
+	state.do_nothing_hook()
+	return 1
+}
+
+/// Falls over and gets back up, staying stunned until recovered.
+fn script.on_stun() {
+	state.clear_attribute_and_lock()
+	monster.set_monster_attributes(1, 0)
+	monster.set_motion("吹っ飛び", -1, 6)
+	motion.wait_until_finished_guarded()
+	monster.set_motion("起き上がり", -1, 6)
+	motion.wait_until_finished_guarded()
+	reaction.stun_until_recovered()
+}
+
+return script

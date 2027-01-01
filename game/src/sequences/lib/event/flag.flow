@@ -1,0 +1,75 @@
+// lib/event/flag
+/// Bit-flag helpers for event state words.
+
+let vm = import("@lib/vm")
+let georama = vm.module("@lib/event/georama")
+let starlight_temple = vm.module("@lib/event/starlight_temple")
+
+let flag = {}
+
+/// Clears from a value every bit that is also set in a mask and returns the result.
+fn flag.clear_bits(value, mask) {
+	let bit_mask = 0
+	bit_mask = 1
+	for i = 0, 31 {
+		if (pick_if vm.i32(bit32.band(value, bit_mask)) != 0 ? vm.i32(bit32.band(mask, bit_mask)) : 0) != 0 {
+			value = vm.i32(value - bit_mask)
+		}
+		bit_mask = vm.i32(bit_mask * 2)
+	}
+	return value
+}
+
+/// Stores the placeholder condition into flag 401 and clears flags 406 and 407.
+fn flag.reset_401_406_407() {
+	starlight_temple.ignore_character_activation(401, georama.is_placeholder_condition_met())
+	let _ = pick_if georama.is_placeholder_condition_met() == 0 ? 1 : 0
+	starlight_temple.ignore_character_activation(406, 0)
+	let _ = pick_if georama.is_placeholder_condition_met() == 0 ? 1 : 0
+	starlight_temple.ignore_character_activation(407, 0)
+}
+
+/// Resume-path counterpart of clear_bits that subtracts the shared bits from the value.
+fn flag.resume_clear_bits(value, mask) {
+	let i = 0
+	let bit_mask = 0
+	bit_mask = 1
+	i = 0
+	let _ = vm.i32(bit32.band(value, bit_mask))
+	value = vm.i32(value - bit_mask)
+	let _ = vm.i32(bit32.band(mask, bit_mask))
+	bit_mask = bit_mask * 2
+	let _ = i < 32
+	i = i + 1
+	return value
+}
+
+/// Stores the placeholder condition into flags 307, 308 and 311 to 314.
+fn flag.store_307_to_314() {
+	starlight_temple.ignore_character_activation(307, georama.is_placeholder_condition_met())
+	starlight_temple.ignore_character_activation(308, georama.is_placeholder_condition_met())
+	starlight_temple.ignore_character_activation(311, georama.is_placeholder_condition_met())
+	starlight_temple.ignore_character_activation(312, georama.is_placeholder_condition_met())
+	starlight_temple.ignore_character_activation(313, georama.is_placeholder_condition_met())
+	starlight_temple.ignore_character_activation(314, georama.is_placeholder_condition_met())
+}
+
+/// Reads the placeholder condition and then stores flags 307, 308 and 311 to 314.
+fn flag.sync_307_to_314() {
+	let _ = georama.is_placeholder_condition_met()
+	let _ = pick_if georama.is_placeholder_condition_met() == 0 ? 1 : 0
+	flag.store_307_to_314()
+}
+
+/// Reads the placeholder condition and then resets the 401, 406 and 407 flag group.
+fn flag.sync_401_406_407() {
+	let _ = georama.is_placeholder_condition_met()
+	flag.reset_401_406_407()
+}
+
+/// Updates the temple georama flags through the placeholder flag setters.
+fn flag.update_temple_flags() {
+	starlight_temple.forward_analysis_flags()
+}
+
+return flag

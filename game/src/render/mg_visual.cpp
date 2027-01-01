@@ -18,7 +18,6 @@
 #include <utility>
 #include <vector>
 
-#include "gfx/ray_gi_material.hpp"
 #include "log/log.hpp"
 #include "mapload.hpp"
 #include "mg_dataset.hpp"
@@ -868,7 +867,6 @@ struct GroupEntry {
     std::vector<std::shared_ptr<const mgVisualFaceMesh>> sources;
     // The faces visited for the batch; a draw that skips the visit still keeps them in the face table.
     std::vector<const mgCFace *> faces;
-    std::vector<const void *> ray_map_owners;
     const mgFACE_GROUP          *end = nullptr; /**< The group after the batch's last. */
     std::uint64_t                revision = 0;  /**< face_revision when the sources were last checked. */
     bool                         persistent = false;
@@ -876,16 +874,10 @@ struct GroupEntry {
 };
 
 using VisualGroupTable = std::unordered_map<const mgFACE_GROUP *, GroupEntry>;
-VisualGroupTable *live_group_table = nullptr;
 
 VisualGroupTable &GroupTable() {
-    struct Cache {
-        VisualGroupTable entries;
-        Cache() { live_group_table = &entries; }
-        ~Cache() { live_group_table = nullptr; }
-    };
-    static Cache cache;
-    return cache.entries;
+    static VisualGroupTable entries;
+    return entries;
 }
 
 #ifdef CT_ENABLE_TRACY
@@ -939,14 +931,6 @@ std::shared_ptr<mgVisualGroupMesh> BuildGroup(const std::vector<std::shared_ptr<
             group->runs.back().index_count += face->index_count;
         } else {
             group->runs.push_back({.first_index = first, .index_count = face->index_count, .face_flags = flags});
-        }
-        if ((flags & MG_FACE_COLOUR) != 0) {
-            auto &run = group->runs.back();
-            for (uint32_t index : face->indices) {
-                const auto alpha = face->vertices[index * stride].color[3];
-                run.minimum_alpha = std::min(run.minimum_alpha, alpha);
-                run.maximum_alpha = std::max(run.maximum_alpha, alpha);
-            }
         }
     }
     return group;
@@ -1091,14 +1075,8 @@ void SweepPeriodically() {
 }
 
 // The batch of the groups from first up to end, keyed by first.
-std::shared_ptr<const mgVisualGroupMesh> GroupMesh(const mgFACE_GROUP *first, const mgFACE_GROUP *end,
-                                                  const void *ray_map = nullptr) {
+std::shared_ptr<const mgVisualGroupMesh> GroupMesh(const mgFACE_GROUP *first, const mgFACE_GROUP *end) {
     CT_PROFILE_ZONE("Resolve visual group geometry");
-    const auto retain_map = [ray_map](GroupEntry &entry) {
-        if (ray_map && std::ranges::find(entry.ray_map_owners, ray_map) == entry.ray_map_owners.end()) {
-            entry.ray_map_owners.push_back(ray_map);
-        }
-    };
     // A batch checked at the current face revision is current; marking it first keeps its faces through a sweep.
     if (const auto found = GroupTable().find(first); found != GroupTable().end()) {
         GroupEntry &cached = found->second;
@@ -1106,7 +1084,6 @@ std::shared_ptr<const mgVisualGroupMesh> GroupMesh(const mgFACE_GROUP *first, co
             cached.last_frame = mgPortFrameCount();
             SweepPeriodically();
             if (cached.revision == face_revision) {
-                retain_map(cached);
                 UploadIfReady(cached);
                 return cached.mesh;
             }
@@ -1151,7 +1128,6 @@ std::shared_ptr<const mgVisualGroupMesh> GroupMesh(const mgFACE_GROUP *first, co
     entry.revision = face_revision;
     entry.persistent = persistent;
     entry.last_frame = mgPortFrameCount();
-    retain_map(entry);
     UploadIfReady(entry);
     return entry.mesh;
 }
@@ -1170,21 +1146,6 @@ const mgVisualFaceMesh *mgVisualPortFaceMesh(const mgCFace *face) {
 
 const mgVisualGroupMesh *mgVisualPortGroupMesh(const mgFACE_GROUP *first, const mgFACE_GROUP *end) {
     return GroupMesh(first, end).get();
-}
-
-void mgVisualPortReleaseRayMap(const void *map_owner) {
-    // A scene can be a static object whose destructor runs after renderer storage.
-    if (!live_group_table) {
-        return;
-    }
-    for (auto entry = live_group_table->begin(); entry != live_group_table->end();) {
-        auto &owners = entry->second.ray_map_owners;
-        if (std::erase(owners, map_owner) != 0 && owners.empty()) {
-            entry = live_group_table->erase(entry);
-        } else {
-            ++entry;
-        }
-    }
 }
 
 namespace {
@@ -1217,238 +1178,7 @@ gfx::TextureBinding VisualMaterialBinding(const mgCTexture *texture) {
     return binding;
 }
 
-struct RayTextureAlpha {
-    float minimum;
-    float maximum;
-    gfx::TextureHandle opacity_proof;
-};
-
-std::optional<RayTextureAlpha> RaySampleAlpha(const gfx::DrawState &state, const gfx::TextureBinding &binding) {
-    if (binding.texture == gfx::kNullTexture) {
-        return RayTextureAlpha{1.0f, 1.0f, gfx::kNullTexture};
-    }
-    const auto texture = gfx::GetTextureInfo(binding.texture);
-    if (!texture || texture->render_target || texture->format != gfx::TextureFormat::Rgba8) {
-        return std::nullopt;
-    }
-    if (texture->has_alpha && !binding.ignore_alpha) {
-        // The backend must prove every sampled mip has alpha 1 before accepting this range.
-        return RayTextureAlpha{1.0f, 1.0f, binding.texture};
-    }
-    const float ta0 = static_cast<float>(state.texa_ta0) / 128.0f;
-    return RayTextureAlpha{state.texa_aem ? 0.0f : ta0, ta0, gfx::kNullTexture};
-}
-
-bool RayAlphaRangePasses(const gfx::DrawState &state, int minimum, int maximum) {
-    const int reference = state.alpha_ref;
-    switch (state.alpha_func) {
-        case gfx::AlphaFunc::Never: return false;
-        case gfx::AlphaFunc::Always: return true;
-        case gfx::AlphaFunc::Less: return maximum < reference;
-        case gfx::AlphaFunc::LEqual: return maximum <= reference;
-        case gfx::AlphaFunc::Equal: return minimum == reference && maximum == reference;
-        case gfx::AlphaFunc::GEqual: return minimum >= reference;
-        case gfx::AlphaFunc::Greater: return minimum > reference;
-        case gfx::AlphaFunc::NotEqual: return maximum < reference || minimum > reference;
-    }
-    return false;
-}
-
-bool RayProg0AlphaPasses(const gfx::DrawState &state, const mgCFrameAttr &attr, const mgVisualGroupRun &run,
-                         float diffuse_alpha, bool point_alpha_nonnegative, const RayTextureAlpha &texture) {
-    const bool face_color = (run.face_flags & MG_FACE_COLOUR) != 0;
-    const bool unlit = attr.no_light || attr.ambient_boost || !mgRenderInfo.lighting_enabled ||
-                       (run.face_flags & MG_FACE_NO_NORMAL);
-    // Raster point-light culling depends on position. Bound its possible contribution
-    // instead of deciding whether the camera's draw would enable point lights.
-    const bool point_alpha = !unlit && attr.point_light;
-    const float material_alpha = (unlit ? attr.color[3] : mgRenderInfo.GetpLightInfo()->ambient[3]) *
-                                 attr.obj_alpha * diffuse_alpha;
-    if (!std::isfinite(material_alpha) || !std::isfinite(diffuse_alpha) || diffuse_alpha < 0.0f) {
-        return false;
-    }
-    float minimum = point_alpha && !point_alpha_nonnegative ? 0.0f : material_alpha;
-    float maximum = point_alpha ? 255.0f : material_alpha;
-    if (face_color) {
-        const float vertex_min = static_cast<float>(run.minimum_alpha) / 128.0f;
-        const float vertex_max = static_cast<float>(run.maximum_alpha) / 128.0f;
-        if (attr.unk_84 == 1) {
-            // Prog0 O-10 squares vertex alpha and ignores the lit alpha.
-            minimum = 128.0f * vertex_min * vertex_min;
-            maximum = 128.0f * vertex_max * vertex_max;
-        } else {
-            minimum = std::min(minimum, 255.0f) * vertex_min;
-            maximum = std::min(maximum, 255.0f) * vertex_max;
-        }
-    }
-    // mesh_prog0.vert truncates the color registers. draw_body.glsl multiplies
-    // by texture alpha and compares the result in rounded GS units.
-    const auto alpha_code = [](float color, float sample, float rounding) {
-        return static_cast<int>(std::floor(std::clamp(color, 0.0f, 255.0f)) * sample + rounding);
-    };
-    return RayAlphaRangePasses(state, alpha_code(minimum, texture.minimum, 0.4999f),
-                              alpha_code(maximum, texture.maximum, 0.5001f));
-}
-
 } // namespace
-
-namespace {
-std::unordered_set<const void *> &RayMorphFrames() {
-    static std::unordered_set<const void *> frames;
-    static std::uint64_t epoch = 0;
-    if (epoch != mgPortPacketDrawEpoch()) {
-        epoch = mgPortPacketDrawEpoch();
-        frames.clear();
-    }
-    return frames;
-}
-} // namespace
-
-void mgVisualPortCollectRayFrame(mgCFrame &frame, bool record_instances, const void *map_owner,
-                                std::span<const PieceMaterial> materials, bool point_alpha_nonnegative,
-                                bool point_alpha_zero, std::span<const mgPOINT_LIGHT> authored_points,
-                                gfx::RayGiLightSource mesh_emitter) {
-    const auto *attr = frame.attr;
-    if (attr && (attr->draw & MG_FRAME_DRAW_VISIBLE) && !attr->billboard &&
-        frame.visual && frame.visual->Iam() == MG_VISUAL_KIND_FIX_MDT) {
-        auto &visual = static_cast<mgCVisualMDT &>(*frame.visual);
-        auto state = mgPortDrawState();
-        const auto &base = visual.draw_env ? *visual.draw_env : mgRenderInfo.draw_env[0];
-        mgPortApplyDrawEnv(state, mgVisualPortDrawEnv(*attr, base));
-        constexpr auto rgb_mask = gfx::kWriteRed | gfx::kWriteGreen | gfx::kWriteBlue;
-        const bool opaque_candidate = state.depth_write && !state.stencil_test &&
-                                      (state.color_write_mask & rgb_mask) != 0 &&
-                                      !(state.alpha_test && state.alpha_func == gfx::AlphaFunc::Never);
-        const bool test_mask = state.alpha_test && state.alpha_func != gfx::AlphaFunc::Always &&
-                               !(state.alpha_func == gfx::AlphaFunc::GEqual && state.alpha_ref == 0);
-        const bool record_material = record_instances && opaque_candidate && gfx::RayGiMaterialEnabled();
-        const bool phase5 = record_material && gfx::RayGiLightsEnabled();
-        const bool cutouts = record_material && test_mask && gfx::RayGiDynamicEnabled();
-        gfx::Prog0Constants fallback{};
-        if (record_material) {
-            // Off-camera parts don't run the map's per-part raster lighting setup.
-            // A matching canonical draw replaces this scene-light approximation.
-            SetProg0DiffuseLighting(fallback, *mgRenderInfo.GetpLightInfo(), *attr, attr->color);
-            if (attr->no_light || !mgRenderInfo.lighting_enabled || attr->ambient_boost) {
-                fallback.flags |= gfx::kProg0Unlit;
-            }
-            if (attr->unk_84 == 1) {
-                fallback.flags |= gfx::kProg0ColorAdd;
-            }
-            if ((attr->program_mode & kProgramModeReal) != 0) {
-                fallback.flags |= gfx::kProg0Real;
-            }
-            if ((attr->program_mode & kProgramModeRefSphere) != 0) {
-                fallback.flags |= gfx::kProg0RefSphere;
-            }
-        }
-        sceVu0FMATRIX world;
-        std::array<float, 16> ray_world{};
-        if (record_instances && opaque_candidate) {
-            // Ray collection may visit a mesh under structural frames that raster traversal
-            // did not visit. Resolve the full hierarchy instead of using cached parent matrices.
-            frame.GetLWMatrix(world);
-            std::memcpy(ray_world.data(), world, sizeof(world));
-        }
-        const bool dynamic_morph = record_instances && gfx::RayGiDynamicEnabled() &&
-                                   model_assets::HasLiveMorphStreams(visual);
-        if (dynamic_morph && opaque_candidate) {
-            RayMorphFrames().insert(&frame);
-        }
-        for (auto *group = opaque_candidate && !dynamic_morph ? visual.face_group : nullptr; group != nullptr;) {
-            auto *end = group->next;
-            while (end && end->material == group->material && end->vu_program == group->vu_program) {
-                end = end->next;
-            }
-            if (const auto *material = visual.GetMaterial(group->material)) {
-                const auto geometry = GroupMesh(group, end, map_owner);
-                if (geometry) {
-                    const float *diffuse = material->diffuse;
-                    for (const auto &replacement : materials) {
-                        if (replacement.material == material) {
-                            diffuse = replacement.color;
-                        }
-                    }
-                    const auto binding = test_mask || record_material ? VisualMaterialBinding(material->texture)
-                                                                       : gfx::TextureBinding{};
-                    if (record_material) {
-                        std::memcpy(fallback.diffuse, diffuse, sizeof(fallback.diffuse));
-                        std::memcpy(fallback.specular, material->unk_10, sizeof(fallback.specular));
-                    }
-                    for (const auto &run : geometry->runs) {
-                        const auto texture = RaySampleAlpha(state, test_mask && (run.face_flags & MG_FACE_NO_TEXTURE) == 0
-                                                                       ? binding : gfx::TextureBinding{});
-                        if (!texture) {
-                            continue;
-                        }
-                        // Warm a candidate at load, before the active lighting has been installed.
-                        // A snapshot must prove the current alpha comparison even for a resident batch.
-                        const bool legacy_alpha = !record_instances || !test_mask ||
-                            RayProg0AlphaPasses(state, *attr, run, diffuse[3], point_alpha_nonnegative, *texture);
-                        std::optional<gfx::RayGiMaterial> hit_material;
-                        bool cutout = false;
-                        if (record_material && geometry->mesh != gfx::kNullMesh) {
-                            hit_material = gfx::detail::MakeRayGiMaterial(
-                                fallback, binding, run.face_flags, reinterpret_cast<uintptr_t>(&frame), ray_world);
-                            gfx::detail::SetRayGiHitOpacity(*hit_material, fallback, state, run.minimum_alpha,
-                                                          attr->point_light && !point_alpha_nonnegative);
-                            cutout = cutouts && texture->opacity_proof != gfx::kNullTexture &&
-                                gfx::detail::SetRayGiCutout(*hit_material, fallback, state,
-                                                            attr->point_light && !point_alpha_zero);
-                            if (cutout) {
-                                hit_material->caster_class = gfx::RayGiCasterClass::Cutout;
-                                if (legacy_alpha) {
-                                    hit_material->alpha_ref_flags |= gfx::detail::kRayGiLegacyAlphaProof;
-                                }
-                            }
-                            if (phase5 && mesh_emitter == gfx::RayGiLightSource::MoonCrystal) {
-                                hit_material->emission = {{0.10f, 0.43f, 0.36f}, mesh_emitter};
-                            } else if (phase5 && mesh_emitter == gfx::RayGiLightSource::Window) {
-                                // The hit shader multiplies this by the window texture.
-                                hit_material->emission = {{1.2f, 1.2f, 1.2f}, mesh_emitter};
-                            }
-                            if (phase5 && attr->point_light && !authored_points.empty()) {
-                                hit_material->lighting_flags |= gfx::kProg0PointLights;
-                                for (size_t slot = 0; slot < std::min(authored_points.size(), std::size(hit_material->points)); ++slot) {
-                                    const auto &light = authored_points[slot];
-                                    if (std::isfinite(light.power) &&
-                                        std::ranges::all_of(light.pos, [](float value) { return std::isfinite(value); }) &&
-                                        std::ranges::all_of(light.color, [](float value) { return std::isfinite(value); })) {
-                                        auto &point = hit_material->points[slot];
-                                        std::copy_n(light.pos, 3, point.position_power);
-                                        point.position_power[3] = light.power;
-                                        std::ranges::copy(light.color, point.color);
-                                    }
-                                }
-                            }
-                        }
-                        if (!legacy_alpha && !cutout) {
-                            continue;
-                        }
-                        if (!run.ray_alpha_texture || texture->opacity_proof == gfx::kNullTexture) {
-                            run.ray_alpha_texture = texture->opacity_proof;
-                        }
-                        if (record_instances && geometry->mesh != gfx::kNullMesh) {
-                            gfx::RegisterRaySceneMesh(geometry->mesh, run.first_index, run.index_count,
-                                                      cutout ? gfx::kNullTexture : texture->opacity_proof, &world[0][0],
-                                                      hit_material ? &*hit_material : nullptr);
-                        }
-                    }
-                }
-            }
-            group = end;
-        }
-    }
-    if (attr && (attr->draw & MG_FRAME_DRAW_SKIP_CHILDREN)) {
-        return;
-    }
-    for (auto *child = frame.child; child != nullptr; child = child->brother) {
-        if (child->attr == nullptr || !(child->attr->draw & MG_FRAME_DRAW_SKIP_BY_PARENT)) {
-            mgVisualPortCollectRayFrame(*child, record_instances, map_owner, materials, point_alpha_nonnegative,
-                                        point_alpha_zero, authored_points, mesh_emitter);
-        }
-    }
-}
 
 void mgVisualPortFlushUploads() {
     for (const std::weak_ptr<mgVisualGroupMesh> &pending : PendingUploads()) {
@@ -1458,18 +1188,6 @@ void mgVisualPortFlushUploads() {
             continue;
         }
         mesh->mesh = gfx::CreateMesh(mesh->vertices, mesh->indices);
-        if (mesh->mesh != gfx::kNullMesh && gfx::RaySceneSupported()) {
-            std::vector<gfx::RaySceneRange> ranges;
-            ranges.reserve(mesh->runs.size());
-            for (const auto &run : mesh->runs) {
-                if (run.ray_alpha_texture) {
-                    ranges.push_back({run.first_index, run.index_count, *run.ray_alpha_texture});
-                }
-            }
-            if (!ranges.empty()) {
-                gfx::PrepareRaySceneMesh(mesh->mesh, ranges);
-            }
-        }
 #ifdef CT_ENABLE_TRACY
         if (ct::profile::Enabled() && mesh->mesh == gfx::kNullMesh) {
             ++gpu_upload_failures;
@@ -1529,10 +1247,6 @@ void mgVisualPortSweep() {
         }
 #endif
         const int unused = frame - it->second.last_frame;
-        if (!it->second.ray_map_owners.empty()) {
-            ++it;
-            continue;
-        }
         if (it->second.persistent) {
             if (unused > kPersistentMeshUnusedFrameLimit) {
                 ReleaseMesh(*it->second.mesh);
@@ -1848,8 +1562,6 @@ struct GroupDraw {
     gfx::MeshTransform               transform{};
     gfx::DrawState                   state;
     const void                      *object{};
-    gfx::RayGiCasterTag               caster{};
-    bool                             morph = false;
     dc2::debug::DungeonStressBodyTag body{};
     gfx::LogicalMapping              body_mapping{};
     gfx::LogicalRect                 body_extent{};
@@ -2048,16 +1760,12 @@ void SubmitRuns(const GroupDraw &group, const std::vector<RunDraw> &runs) {
 
     mgPortInterpScope scope(group.object, kMgPortFrameTeleportDistance);
     gfx::DrawState    state = group.state;
-    std::optional<gfx::ScopedRayGiCaster> caster;
-    if (group.caster.kind != gfx::RayGiCasterClass::None || gfx::CurrentRayGiCasterTag().kind != gfx::RayGiCasterClass::None) {
-        caster.emplace(group.caster.kind, reinterpret_cast<const void *>(group.caster.object), group.caster.actor_body);
-    }
 
     for (const RunDraw &draw : runs) {
         state.prog0_face = draw.run.face_flags;
 
         const gfx::Prog0Palette *palette = group.palette ? &*group.palette : nullptr;
-        if (draw.geometry->mesh != gfx::kNullMesh && !group.morph) {
+        if (draw.geometry->mesh != gfx::kNullMesh) {
             mgPortDrawMeshProg0(draw.geometry->mesh, draw.run.first_index, draw.run.index_count, group.mesh,
                                 group.prog0, draw.binding, state, &group.transform, palette);
         } else {
@@ -2364,13 +2072,6 @@ int mgCVisualMDT::Draw(u_int *tag, float (*matrix)[4], mgCDrawManager *draw_mana
         mgPortClearPacketDraw(common);
     }
 
-    auto caster = gfx::CurrentRayGiCasterTag();
-    const bool morph = gfx::RayGiDynamicEnabled() && model_assets::HasLiveMorphStreams(*this) &&
-                       (caster.kind != gfx::RayGiCasterClass::None || RayMorphFrames().erase(object) != 0);
-    if (morph && caster.kind == gfx::RayGiCasterClass::None) {
-        caster = {gfx::RayGiCasterClass::Morph, reinterpret_cast<uintptr_t>(object), false};
-    }
-
     for (mgFACE_GROUP *group = face_group, *end = nullptr; group != nullptr; group = end) {
         // Consecutive groups with one material and microprogram draw identically, so they batch together.
         end = group->next;
@@ -2392,8 +2093,6 @@ int mgCVisualMDT::Draw(u_int *tag, float (*matrix)[4], mgCDrawManager *draw_mana
         draw.state = record.state;
         const auto binding = ApplyMaterial(draw, *mat);
         draw.object = object;
-        draw.caster = caster;
-        draw.morph = morph;
         draw.body = dc2::debug::DungeonStressCurrentBody();
         if (draw.body.generation != 0) {
             CT_PROFILE_ZONE("Dungeon stress body snapshot");

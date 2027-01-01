@@ -2,7 +2,7 @@
 
 **Decision — Option B for windows-native.** Players open DarkChronicle.Launcher.exe and use one SDL3 window for setup, the frontend and gameplay. C++ owns the application. Kazarov renders through Vulkan, and Yoga lays out the frontend. Gameplay runs in the same process. An installer can run separately after the game exits. Setup runs in the client and can start the importer as a separate process.
 
-**R17 is in progress on the development branch.** The [SDK audit](georamod-sdk-audit.md) covers the public interface through R16 and A7. The [progress log](unified-native-progress.md#r12--developer-mode) records earlier test conditions, release boundaries and manual hardware checks. Native plugins are opt-in. Wasm modules require explicit approval.
+**The development build covers the R20–R26 acceptance checks.** See [world package verification](world-pack-verification.md) for the scope and test results. The [SDK audit](georamod-sdk-audit.md) covers the host and public extensions. The [progress log](unified-native-progress.md#r12--developer-mode) records earlier test conditions, release boundaries and manual hardware checks. Native plugins and Wasm modules require explicit approval.
 
 ## First playable milestone · Complete
 
@@ -77,7 +77,7 @@ The staged Windows build passed 197 selected tests, including five copied campai
 
 ## R15 · GeoraMod Loader
 
-[Native loader](georamod-loader.md) integrated on the development branch. Mods, Plugins, Assets, Mod Settings and Mod Browser share one local index. Host validation handles the same public package format for bundled and external gameplay. The browser currently works offline. A remote catalog and distribution service remain future work.
+[Native loader](georamod-loader.md) integrated on the development branch. Mods, Plugins, Assets and Mod Browser share one local index. Host validation handles the same public package format for bundled and external gameplay. The browser currently works offline. A remote catalog and distribution service remain future work.
 
 The staged Windows build passed 201 focused tests across 18 suites. Offscreen tests covered mouse reordering, controller navigation, legacy import, safe mode, dependency failures and settings persistence for native and Wasm plugins. The same 16 shipped manifests loaded from folders and Store ZIPs in their preset combinations. A separate launch verified the winning texture changed after saving a new priority order. Manual checks still include the physical controller and the visible **Apply & Restart** handoff.
 
@@ -94,17 +94,29 @@ The regular Windows client includes [audio pack overrides](../PC.md#georamod-aud
 ## R17 · Public SDK expansion
 
 1. **Complete** — [Map existing interfaces and host dependencies](georamod-sdk-audit.md). Check shared headers, examples, event mappings and bundled packages against the public SDK.
-2. **Next** — Add optional read-only queries for mode, player, bag and equipment. Demonstrate matching results from a DLL and a Wasm module after loading an existing campaign.
-3. Specify per-campaign plugin data, migrations and disable/re-enable behavior. Keep profile preferences and campaign progress separate.
-4. Expose selected gameplay services as validated requests. Start with inventory and equip transactions. Verify rejection, cancellation on scene exit and exactly-once results.
-5. Publish versioned examples and a compatibility matrix. Run existing ABI 1 binaries unchanged alongside the new examples before declaring R17 complete.
+2. **Complete** — [Read-only state pages](georamod-sdk-audit.md#read-only-state-in-r172) for player, world, bag and equipment. The same [reader](../../examples/native-plugins/field_reader.c) runs as a DLL and Wasm module across campaign changes.
+3. **Complete** — [Campaign callbacks](georamod-sdk-audit.md#campaign-records-and-transactions) support per-save progress, schema upgrades and disabled records independently of profile words.
+4. **Complete** — Approved supply additions, exact bag payments and Max or Monica equipment swaps use the deferred queue. Tests cover duplicate IDs, invalid requests, rejection, cancellation and single execution.
+5. **Complete** — [Field Ledger](../../examples/native-plugins/field_ledger.c) supports two schema versions. The SDK includes an approval generator and compatibility matrix. [Mixed-version tests](../../tools/pc-build/test_plugin_campaign.py) ran unchanged ABI 1 binaries alongside both new Ledger builds.
 
-## Proposed work after R17
+## R18 · Item, weapon and equipment registration
+
+GeoraMod gameplay manifests register typed item templates at startup. The public Station Forge example includes a weapon branch, recovery item, hat and Ridepod arm. Native and Wasm plugins with inventory approval can award their own registered items. The loader reports missing or incompatible Build Up routes without blocking the source weapon.
+
+The [registration tests](../../game/src/tests/native_game_test.cpp) cover conflicting IDs, nested references, a full bag, occupied equipment slots and both sides of a missing cross-package route. The [offscreen test](../../tools/pc-build/test_registered_items.py) creates a campaign, equips gear, saves with the package disabled and compares the restored slot byte for byte. See the [persistence notes](georamod-sdk-audit.md#r18--registered-items).
+
+## R19 — Enemy definitions and behavior
+
+The public Shore Patrol example extends Beach Rat and Corsair through [gameplay definitions](gameplay-definitions.md#r19-movement). The loader validates inheritance, placement and behavior together. Ordinary floors and Dungeon Lab use the same placement registry. The engine retains the underlying species, combat scripts and save IDs.
+
+The [Lab replay](../../tools/pc-build/test_registered_enemies.py) checks two live movement cycles per variant, compares every recorded AI tick across repeated seeded runs, sweeps all seven rosters and checks ZIP edits, disable, re-enable and rejected steps. The example stays outside the default load order.
+
+## R20–R26 development milestones
+
+The optional `world` section uses content API 1. The public GeoraMod SDK contains the Station Porters and Blue Hour examples, glTF importer and offline catalog tools. They stay outside the default load order. No new native or Wasm ABI is required.
 
 | Phase | Deliverable | First acceptance check |
 | --- | --- | --- |
-| R18 | Item, weapon and equipment registration | Add an item with a stable ID and preserve it across a missing-pack round trip. |
-| R19 | Enemy definitions and behavior | Extend an ordinary enemy variant with a new behavior and replay a seeded floor. |
 | R20 | NPCs, dialogue, quests and placement | Install a second independent coordinator without adding a game-specific interaction. |
 | R21 | Model and animation import | Validate a custom skeleton and play a clip in a disposable scene. |
 | R22 | Dungeon generation and editing | Verify reachable entrances and exits over multiple seeds. |

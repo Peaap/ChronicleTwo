@@ -2,6 +2,10 @@
 #include "campaign_save.hpp"
 #include "platform/session.hpp"
 #include "platform/mod_api.hpp"
+#include "platform/native_plugins.hpp"
+#include "platform/item_definitions.hpp"
+#include "platform/gameplay_services.hpp"
+#include <vector>
 #include "object/dun/floor_snapshot.hpp"
 #include <algorithm>
 #include <cstring>
@@ -31,6 +35,8 @@ struct CampaignSession {
     bool finalVictory = false;
     int dungeon_tree_flag = 0;
     std::unique_ptr<SaveDocument> floor_entry;
+    std::vector<int> pending_items;
+    int retry_ticks = 0;
 };
 CampaignSession session;
 
@@ -89,7 +95,7 @@ u64 NewestCounter() {
 // The game as it stands: the retail image and the layouts the towns keep beside their records.
 std::unique_ptr<SaveDocument> BuildDocument(int program_loop_no, unsigned long long newest) {
     auto document = std::make_unique<SaveDocument>();
-    document->progress = dc2::mods::Snapshot(session.progress);
+    document->progress = dc2::plugins::SnapshotCampaign(dc2::mods::Snapshot(session.progress));
     BuildImage(document->image, program_loop_no, newest);
     const auto &save = *GetSaveData();
     for (std::size_t i = 0; i < document->towns.size(); ++i) {
@@ -164,9 +170,40 @@ bool SaveSlotHasFloorEntry() {
 
 
 void SetDngTreeFlag(int flag) { session.dungeon_tree_flag = flag; }
+void campaign::BindPlugins() {
+    dc2::plugins::RestoreCampaign(session.progress);
+    session.pending_items.clear();
+    session.retry_ticks = 0;
+    const auto &defs = dc2::catalog::RegisteredItems();
+    if (defs.empty()) return;
+    const auto data = nlohmann::json::parse(session.progress);
+    const auto claimed = data.value("georamod_starters", nlohmann::json::object());
+    if (!claimed.is_object()) return;
+    for (const auto &[id, def] : defs)
+        if (def.starter && !claimed.contains(def.key)) session.pending_items.push_back(id);
+}
+
+bool campaign::PendingStarterItems() { return !session.pending_items.empty(); }
+
+void campaign::GrantStarterItems(CUserDataManager &user) {
+    if (!PendingStarterItems() || session.retry_ticks-- > 0) return;
+    session.retry_ticks = 59;
+    auto data = nlohmann::json::parse(session.progress);
+    const auto &defs = dc2::catalog::RegisteredItems();
+    std::erase_if(session.pending_items, [&](int id) {
+        auto it = defs.find(id);
+        if (it == defs.end()) return true;
+        if (!dc2::gameplay::GrantReward(user, id, it->second.starter)) return false;
+        data["georamod_starters"][it->second.key] = true;
+        return true;
+    });
+    session.progress = data.dump();
+}
+
 void campaign::ResetProgress() {
     session = {};
     dc2::mods::Restore(session.progress);
+    BindPlugins();
     SaveSlotSetPendingSpawn(std::nullopt);
     dc2::floor::ResetSession();
 }
@@ -398,6 +435,7 @@ bool campaign::Load(int row, Destination &destination) {
                               .dungeon_tree_flag = image.dng_tree_flag,
                               .floor_entry = {}};
     dc2::mods::Restore(session.progress);
+    BindPlugins();
     destination = {image.program_loop_no, image.map_no, image.dungeon_no, image.floor_id, image.dng_tree_flag};
     if (SaveSlots.saves[row].autosave && image.program_loop_no == LOOP_EDIT && document->spawn &&
         document->spawn->map_no == image.map_no) {
@@ -450,6 +488,7 @@ bool campaign::RestoreTrial(std::string &checkpoint, const std::string &key, int
         PortTownLayout(save->edit_data[i]) = std::move(doc->towns[i]);
     session.progress = std::move(doc->progress);
     dc2::mods::Restore(session.progress);
+    BindPlugins();
     return true;
 }
 
@@ -519,5 +558,6 @@ bool campaign::RestoreDungeonCheckpoint(const std::string &text) {
     user.npc_refresh_hour = saved.npc_refresh_hour;
     session.progress = std::move(document->progress);
     dc2::mods::Restore(session.progress);
+    BindPlugins();
     return true;
 }

@@ -1,0 +1,23 @@
+// map/i/i04/h02/i04h02_4
+/// Girard House town house interior script that places the quest NPC on entry and handles villager dialogue.
+
+let i04_house_h02 = import("@lib/event/i04_house_h02")
+let villager_dialogue = import("@lib/event/italian/villager_dialogue")
+
+let script = {}
+
+/// Runs once when the script loads and needs no setup.
+fn script.setup() { }
+
+/// The event the engine runs on entering a town or interior, jumping to a map and leaving it, and the one an omitted event number means.
+script.default_event = i04_house_h02.place_quest_npc_if_requested
+
+/// The event the town walk runs when the square button is pressed, after reloading the map script.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing so the square-button hook is suppressed.
+fn script.key_open() { }
+
+/// Event 1000, which map data, a script or the engine runs by number.
+script[1000] = villager_dialogue.talk_to_triggered_villager
+
+return script

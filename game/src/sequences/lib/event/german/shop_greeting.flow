@@ -1,0 +1,109 @@
+// lib/event/german/shop_greeting
+/// Holds the German shopkeeper greetings.
+
+let vm = import("@lib/vm")
+let cutscene = vm.module("@lib/event/cutscene")
+let menu = vm.module("@lib/event/menu")
+
+let shop_greeting = {}
+
+/// Speaks the shopkeeper's greeting, introducing the stand-in clerks on first visit, then faces the player and opens the shop menu for that shopkeeper.
+fn shop_greeting.greet_and_open_shop() {
+	let npc_id = 0
+	let character_slot = 0
+	let baker_apprentice_intro_flag = 0
+	let weapon_shop_intro_flag = 0
+	let church_stand_in_intro_flag = 0
+	print("IN go_shop_up()\n")
+	npc_id = event.get_triggered_event_data_2(14) || npc_id
+	character_slot = event.get_triggered_event_data_2(13) || character_slot
+	print("talk_chara=", npc_id, "talk_chara_id=", character_slot, "\n")
+	event.set_message_bubble_tail(0, 1)
+	event.apply_message_window_preset(0, 0)
+	event.open_message_window_2(0, "Willkommen.")
+	if npc_id == 18 {
+		event.open_message_window_2(
+			0,
+			"M[UNI00f6]chtest du die Macht der\nG[UNI00f6]tter zeitweise verliehen bekommen?<page>Dann bitte ich um eine\nSpende f[UNI00fc]r die Kirche."
+		)
+	}
+	if npc_id == 4 {
+		event.open_message_window_2(
+			0,
+			"Schwer besch[UNI00e4]ftigt, was?\nBrauchst du was?<page>Aber gratis gibt's nichts.\nNicht mal f[UNI00fc]r dich, Max."
+		)
+	}
+	if npc_id == 34 {
+		event.open_message_window_2(
+			0,
+			"Du brauchst noch mehr Georama-\nTeile?<page>Falls du keine Zeit hast, sie\nselbst zu sammeln, kannst du vielleicht\nmit etwas Geld nachhelfen."
+		)
+	}
+	if npc_id == 1012 {
+		baker_apprentice_intro_flag = event.get_save_flag(45) || baker_apprentice_intro_flag
+		if baker_apprentice_intro_flag == 0 {
+			event.open_message_window_2(
+				0,
+				"Hallo, ich bin B[UNI00e4]cker-Lehrling.\nIch k[UNI00fc]mmere mich um die B[UNI00e4]ckerei,\nsolange Polly fort ist.<page>Ich bin etwas nerv[UNI00f6]s, aber es\ngeh[UNI00f6]rt wohl auch zur Ausbildung.\nIch tue mein Bestes!"
+			)
+			event.set_save_flag(45, 1)
+		}
+	}
+	if npc_id == 1015 {
+		weapon_shop_intro_flag = event.get_save_flag(46) || weapon_shop_intro_flag
+		if weapon_shop_intro_flag == 0 {
+			event.open_message_window_2(
+				0,
+				"Wir sehen uns kaum [UNI00e4]hnlich ...\naber ich bin Milanes kleine\nSchwester.<page>Sie hat gesagt, ich soll auf den\nLaden aufpassen, w[UNI00e4]hrend sie\nweg ist.<page>Dabei hab ich gar\nkeine Ahnung von Waffen!"
+			)
+			event.set_save_flag(46, 1)
+		}
+	}
+	if npc_id == 1018 {
+		church_stand_in_intro_flag = event.get_save_flag(47) || church_stand_in_intro_flag
+		if church_stand_in_intro_flag == 0 {
+			event.open_message_window_2(
+				0,
+				"Hab ich dich [UNI00fc]berrascht, ja?\nEs ist ja auch [UNI00fc]berraschend, wenn hier\njemand in diesen Klamotten steht.<page>Ich bin mit Priester Bruno befreundet\nund vertrete ihn, solange er weg ist.\nKann ich dir denn helfen?"
+			)
+			event.set_save_flag(47, 1)
+		} else {
+			event.open_message_window_2(
+				0,
+				"M[UNI00f6]chtest du die Macht der\nG[UNI00f6]tter zeitweise verliehen bekommen?<page>Dann bitte ich um eine\nSpende f[UNI00fc]r die Kirche."
+			)
+		}
+	}
+	if character_slot != -1 {
+		cutscene.talk(character_slot, -1, 0, 0)
+	}
+	if npc_id == 18 {
+		menu.open_type_6_alt(15)
+	}
+	if npc_id == 12 {
+		menu.open_type_6_alt(1)
+	}
+	if npc_id == 4 {
+		menu.open_type_6_alt(6)
+	}
+	if npc_id == 15 {
+		menu.open_type_6_alt(0)
+	}
+	if npc_id == 33 {
+		menu.open_type_6_alt(4)
+	}
+	if npc_id == 34 {
+		menu.open_type_6_alt(31)
+	}
+	if npc_id == 1012 {
+		menu.open_type_6_alt(35)
+	}
+	if npc_id == 1015 {
+		menu.open_type_6_alt(36)
+	}
+	if npc_id == 1018 {
+		menu.open_type_6_alt(37)
+	}
+}
+
+return shop_greeting

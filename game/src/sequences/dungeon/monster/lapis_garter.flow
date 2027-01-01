@@ -1,0 +1,473 @@
+// dungeon/monster/lapis_garter
+/// Controls the Lapis Garter, a guarding monster that approaches the player, bites and uses a spinning charge.
+
+let vm = import("@lib/vm")
+let calc = import("@lib/monster/calc")
+let death = import("@lib/monster/death")
+let motion = import("@lib/monster/motion")
+let movement = import("@lib/monster/movement")
+let reaction = import("@lib/monster/reaction")
+let sense = import("@lib/monster/sense")
+let state = import("@lib/monster/state")
+let timer = import("@lib/monster/timer")
+
+/// Sets the guard thresholds and gives bosses an unlimited clip distance and other monsters a short one.
+let fn configure_guard_and_clip_distance() {
+	let boss = 0
+	state.set_unknown_float_8(500.0)
+	state.set_unknown_float_9(80.0)
+	reaction.set_guard_damage_threshold(0)
+	monster.set_secondary_variable(5, 0)
+	monster.set_secondary_variable(11, 150)
+	monster.set_secondary_variable(12, 0)
+	boss = monster.is_boss() || boss
+	if boss == 0 {
+		monster.get_position_3()
+		monster.set_clip_distance(35.0)
+	} else {
+		monster.set_clip_distance(999999.0)
+	}
+}
+
+/// Walks to a point around the player, stopping early when blocked, and returns whether it arrived.
+let fn walk_around_target(move_speed, turn_speed_degrees, angle_offset, circle_distance, stop_distance, max_frames) {
+	let destination_x = 0
+	let destination_y = 0
+	let destination_z = 0
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	let direction_x = 0
+	let direction_y = 0
+	let direction_z = 0
+	let clear_distance = 0
+	let arrived = 0
+	destination_x, destination_y, destination_z = movement.get_approach_point(angle_offset, circle_distance, destination_x, destination_y, destination_z)
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		pos_x = out1 || pos_x
+		pos_y = out2 || pos_y
+		pos_z = out3 || pos_z
+	}
+	angle_offset = monster.get_angle_to_position(destination_x, destination_y, destination_z) || angle_offset
+	if angle_offset > vm.f32(3.1415927) {
+		angle_offset = vm.f32(angle_offset - vm.f32(6.2831855))
+	}
+	if angle_offset <= vm.f32(-3.1415927) {
+		angle_offset = vm.f32(angle_offset + vm.f32(6.2831855))
+	}
+	movement.turn_to_angle_and_wait(calc.radians_to_degrees(angle_offset), turn_speed_degrees)
+	movement.stop_turning()
+	scope {
+		let out1, out2, out3 = monster.copy_vector(destination_x, destination_y, destination_z) // retail: argument 5 passes a reference where the handler reads a value, the low bits of the variable's address; the variable's value is passed; argument 6 passes a reference where the handler reads a value, the low bits of the variable's address; the variable's value is passed
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = monster.subtract_vectors(direction_x, direction_y, direction_z, pos_x, pos_y, pos_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = monster.normalize_vector(direction_x, direction_y, direction_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	clear_distance = monster.get_clear_distance(100.0, 0.0) || clear_distance
+	if clear_distance < 100.0 {
+		destination_x = vm.f32(pos_x + vm.f32(vm.sin(angle_offset) * clear_distance))
+		destination_y = pos_y
+		destination_z = vm.f32(pos_z + vm.f32(vm.cos(angle_offset) * clear_distance))
+		clear_distance = vm.f32(clear_distance - stop_distance)
+		if clear_distance < stop_distance {
+			return -1
+		}
+	}
+	monster.move_toward_position(destination_x, pos_y - 20.0, destination_z, move_speed, move_speed)
+	arrived = movement.wait_until_arrived(stop_distance, max_frames)
+	monster.stop_moving()
+	return arrived
+}
+
+/// Either strafes around the player at a random angle or stands until the player is in front.
+let fn strafe_or_wait() {
+	let roll = 0
+	let angle_offset_degrees = 0
+	let circle_distance = 0
+	roll = monster.get_random(100) || roll
+	if roll < 50 {
+		roll = monster.get_random(100) || roll
+		angle_offset_degrees = monster.get_random_whole_number(30.0) || angle_offset_degrees
+		circle_distance = monster.get_random_whole_number(30.0) || circle_distance
+		circle_distance = vm.f32(circle_distance + 160.0)
+		if roll < 50 {
+			angle_offset_degrees = vm.f32(-angle_offset_degrees - 30.0)
+		} else {
+			angle_offset_degrees = vm.f32(angle_offset_degrees + 30.0)
+		}
+		monster.set_motion("歩き", -1.0, 0)
+		let _ = walk_around_target(6.0, vm.f32(4.2), angle_offset_degrees, circle_distance, 60.0, 30)
+		movement.turn_toward_target_and_wait_guarded(vm.f32(4.2))
+		monster.set_motion("立ち", -1, 0)
+	} else {
+		monster.set_motion("立ち", -1, 0)
+		sense.wait_until_target_in_front(60.0, 45.0, 30)
+	}
+}
+
+/// Moves toward the player until within the stop distance or the frame limit is reached.
+let fn approach_target(move_speed, rot_speed, stop_distance, max_frames) {
+	let target_x = 0
+	let target_z = 0
+	let pos_y = 0
+	let target_distance = 0
+	let target_angle = 0
+	let elapsed = 0
+	movement.turn_toward_target_and_wait_guarded(rot_speed)
+	rot_speed = calc.degrees_to_radians(rot_speed)
+	if rot_speed > vm.f32(3.1415927) {
+		rot_speed = vm.f32(rot_speed - vm.f32(6.2831855))
+	}
+	if rot_speed <= vm.f32(-3.1415927) {
+		rot_speed = vm.f32(rot_speed + vm.f32(6.2831855))
+	}
+	while elapsed < max_frames {
+		target_distance = monster.get_target_distance() || target_distance
+		if target_distance < stop_distance {
+			movement.stop_turning()
+			monster.stop_moving()
+			return
+		}
+		target_angle = monster.get_target_angle() || target_angle
+		monster.turn_toward_angle(target_angle, rot_speed)
+		scope {
+			let out1, _, out3 = monster.get_target_position()
+			target_x = out1 || target_x
+			target_z = out3 || target_z
+		}
+		scope {
+			let _, out2, _ = monster.get_position_3()
+			pos_y = out2 || pos_y
+		}
+		monster.get_rotation()
+		monster.move_toward_position(target_x, pos_y - 20.0, target_z, move_speed, move_speed)
+		reaction.update_and_wait_frame(elapsed)
+		elapsed += vm.step_fraction()
+		monster.stop_moving()
+		movement.stop_turning()
+	}
+}
+
+/// Turns to the player and walks toward them.
+let fn approach_at_long_range() {
+	monster.set_motion("歩き", 0.45, 0)
+	movement.turn_toward_target_and_wait_guarded(vm.f32(4.2))
+	monster.set_motion("歩き", -1.0, 0)
+	approach_target(6.0, vm.f32(4.2), 60.0, 45)
+	monster.set_motion("立ち", -1, 0)
+}
+
+/// Turns to the player and walks toward them.
+let fn approach_at_mid_range() {
+	monster.get_life()
+	monster.set_motion("歩き", 0.45, 0)
+	movement.turn_toward_target_and_wait_guarded(vm.f32(4.2))
+	monster.set_motion("歩き", -1.0, 0)
+	approach_target(6.0, vm.f32(4.2), 60.0, 45)
+	monster.set_motion("立ち", -1, 0)
+}
+
+/// Turns to the player and performs the first melee attack.
+let fn attack_primary() {
+	monster.set_motion("歩き", 0.45, 0)
+	movement.turn_toward_target_and_wait_guarded(vm.f32(4.2))
+	monster.set_motion("攻撃１", -1, 6)
+	motion.wait_until_finished_guarded()
+	monster.set_motion("立ち", -1, 0)
+	timer.wait_frames_with_guard_update(3)
+}
+
+/// Turns to the player and performs the second melee attack.
+let fn attack_secondary() {
+	monster.set_motion("歩き", 0.45, 0)
+	movement.turn_toward_target_and_wait_guarded(vm.f32(4.2))
+	monster.set_motion("攻撃２", -1, 6)
+	motion.wait_until_finished_guarded()
+	monster.set_motion("立ち", -1, 0)
+	timer.wait_frames_with_guard_update(3)
+}
+
+/// Winds up, then charges forward in a spin that hits anything in its path.
+let fn attack_spin_charge(spin_frames) {
+	let character_number = 0
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	let heading = 0
+	monster.set_motion("歩き", -1, 0)
+	movement.turn_toward_target_and_wait_guarded(vm.f32(4.2))
+	monster.set_motion("攻撃３in", -1, 6)
+	motion.wait_until_finished_guarded()
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		pos_x = out1 || pos_x
+		pos_y = out2 || pos_y
+		pos_z = out3 || pos_z
+	}
+	scope {
+		let _, out2, _ = monster.get_rotation()
+		heading = out2 || heading
+	}
+	pos_x = vm.f32(pos_x + vm.f32(vm.sin(heading) * 300.0))
+	pos_y = vm.f32(pos_y - 20.0)
+	pos_z = vm.f32(pos_z + vm.f32(vm.cos(heading) * 300.0))
+	monster.set_motion("攻撃３loop", -1, 4)
+	monster.move_toward_position(pos_x, pos_y, pos_z, 6.4, 6.4)
+	character_number = monster.get_character_number() || character_number
+	monster.create_effect_1("スピン")
+	monster.set_effect_owner(-1, character_number)
+	monster.set_effect_value(-1, 1, 45)
+	monster.set_effect_value_float(-1, 2, 1.0)
+	timer.wait_frames_with_guard_update(45)
+	monster.stop_moving()
+	monster.set_motion("攻撃３out", -1, 6)
+	motion.wait_until_finished_guarded()
+}
+
+/// Randomly bites, spins or walks toward a nearby player.
+let fn act_at_close_range() {
+	let roll = 0
+	let target_distance = 0
+	monster.get_life()
+	roll = monster.get_random(100) || roll
+	if roll < 70 {
+		roll = monster.get_random(100) || roll
+		if roll < 70 {
+			target_distance = monster.get_target_distance() || target_distance
+			if target_distance < 60.0 {
+				attack_primary()
+			} else {
+				attack_secondary()
+			}
+		} else {
+			attack_spin_charge(45)
+		}
+	} else {
+		monster.set_motion("歩き", -1, 0)
+		approach_target(6.0, vm.f32(4.2), 60.0, 90)
+		monster.set_motion("立ち", -1, 0)
+	}
+}
+
+/// Chooses an action by distance to the player until the player leaves range or the rage hits run out.
+let fn fight_target_in_range() {
+	let target_distance = 0
+	let priority = 0
+	let gekirin = 0
+	while true {
+		reaction.update_and_wait_frame(0)
+		monster.get_life()
+		target_distance = monster.get_target_distance() || target_distance
+		if target_distance > 800.0 {
+			reaction.update_and_wait_frame()
+			return
+		}
+		gekirin = vm.float_bits(monster.get_rage_hits_left()) || gekirin
+		if gekirin == 0 {
+			reaction.update_and_wait_frame()
+			return
+		}
+		priority = monster.get_priority() || priority
+		if priority > 1 {
+			strafe_or_wait()
+			continue
+		}
+		if target_distance < 800.0 && target_distance >= 280.0 {
+			approach_at_long_range()
+		} elif target_distance < 280.0 && target_distance >= 160.0 {
+			approach_at_mid_range()
+		} else {
+			act_at_close_range()
+		}
+	}
+}
+
+/// Walks toward the player for a long stretch.
+let fn approach_for_attack() {
+	monster.set_motion("歩き", -1, 0)
+	approach_target(6.0, vm.f32(4.2), 60.0, 120)
+	monster.set_motion("立ち", -1, 0)
+}
+
+/// Fights or approaches the player depending on whether the guard is active and how far away the player is.
+let fn choose_action() {
+	let target_distance = 0
+	let guard_release_distance = 0
+	target_distance = monster.get_target_distance() || target_distance
+	if reaction.is_guard_active() == 0 {
+		if target_distance < 800.0 {
+			fight_target_in_range()
+		} else {
+			monster.set_motion("歩き", -1, 0)
+			approach_target(6.0, vm.f32(4.2), 60.0, 90)
+			monster.set_motion("立ち", -1, 0)
+		}
+	} else {
+		guard_release_distance = state.get_secondary_float(guard_release_distance)
+		if target_distance < guard_release_distance {
+			if target_distance < 280.0 {
+				reaction.set_guard_active(0)
+				fight_target_in_range()
+			} else {
+				approach_for_attack()
+			}
+		} else {
+			reaction.set_guard_active(0)
+		}
+	}
+}
+
+let script = {}
+
+/// Does nothing at load time.
+fn script.setup() { }
+
+/// Registers the attack hit windows and loads the spin effect.
+fn script.init() {
+	monster.register_damage_hit("吹っ飛び弱", 7.4, "攻撃１", 0.325, 0.375, 1)
+	monster.register_damage_hit("吹っ飛び弱", 7.4, "攻撃２", 0.319, 0.421, 0)
+	monster.register_damage_hit("吹っ飛び弱", 7.4, "攻撃３loop", 0.0, 1.0, 0)
+	monster.register_damage_hit("吹っ飛び弱", 7.4, "攻撃３loop", 0.0, 1.0, 1)
+	monster.load_effect_script("スピン")
+	monster.set_variable(0, 0)
+	monster.set_variable(0, 0)
+	configure_guard_and_clip_distance()
+	monster.set_clip_distance(999999.9)
+}
+
+/// Waits for the player to come near or for the guard to activate, then keeps choosing actions.
+fn script.loop() {
+	let woke_up = 0
+	let target_distance = 0
+	monster.set_mask_flags(1, 0)
+	monster.set_mask_flags(2, 0)
+	monster.set_action_status(0)
+	woke_up = monster.get_variable(0) || woke_up
+	if woke_up == 0 {
+		monster.set_motion("立ち", -1, 0)
+		while true {
+			target_distance = monster.get_target_distance() || target_distance
+			if target_distance < 500.0 {
+				break
+			} elif reaction.is_guard_active() != 0 {
+				break
+			} else {
+				reaction.update_and_wait_frame()
+			}
+		}
+		monster.set_variable(0, 1)
+	}
+	while true {
+		reaction.update_and_wait_frame()
+		choose_action()
+	}
+}
+
+/// Staggers in place until the status ailment wears off.
+fn script.on_status_hit() {
+	let ailments = 0
+	state.stop_and_clear_action()
+	print("damage stop action-------------\n")
+	monster.set_motion("ダメージ", -1, 6)
+	monster.start_knockback(0.0, 0.0, 0)
+	ailments = 1
+	while ailments != 0 {
+		ailments = monster.get_status_ailments(40) || ailments
+		reaction.update_and_wait_frame(0)
+	}
+	monster.set_motion("立ち")
+	state.do_nothing()
+}
+
+/// Plays a short flinch and returns to standing.
+fn script.on_damage() {
+	state.stop_and_clear_action()
+	monster.set_motion("ダメージ", -1, 6)
+	monster.start_knockback(4.0, 0.0, 3)
+	motion.wait_until_finished_guarded()
+	timer.wait_frames_with_guard_update(12)
+	monster.set_motion("立ち")
+	state.do_nothing()
+}
+
+/// Faces the player and recovers from the knockdown.
+fn script.on_knockdown() {
+	state.lock_and_face_target_guarded()
+	state.unlock_and_clear_action()
+}
+
+/// Stops moving while guarding.
+fn script.on_guard() {
+	state.lock_and_stop_moving()
+	state.unlock()
+}
+
+/// Resets the motion for the first dodge.
+fn script.on_dodge_1() {
+	state.lock_and_reset_motion()
+	state.unlock()
+}
+
+/// Resets the motion for the second dodge.
+fn script.on_dodge_2() {
+	state.lock_and_reset_motion()
+	state.unlock()
+}
+
+/// Plays the death motion and effects.
+fn script.on_death() {
+	death.begin()
+	monster.set_motion("死に", -1, 2)
+	motion.wait_until_finished_guarded()
+	monster.spawn_death_effects()
+	while true {
+		reaction.update_and_wait_frame()
+	}
+	death.play_effects()
+}
+
+/// Struggles while held in the air.
+fn script.on_caught() {
+	motion.reset()
+	monster.set_motion("じたばた", -1, 4)
+	while true {
+		reaction.update_and_wait_frame(0)
+	}
+	timer.wait_forever_guarded()
+}
+
+/// Recovers after being thrown and stands back up.
+fn script.on_land() {
+	reaction.recover_from_throw()
+	monster.stop_moving()
+	monster.end_throw()
+	timer.wait_frames_with_guard_update(10)
+	monster.reset_motion()
+	monster.set_motion("起き上がり", -1, 6)
+	motion.wait_until_finished_guarded()
+	state.do_nothing_hook()
+	return 1
+}
+
+/// Flinches and stays stunned until recovered.
+fn script.on_stun() {
+	state.clear_attribute_and_lock()
+	monster.set_motion("ダメージ", -1, 6)
+	timer.wait_frames_with_guard_update(12)
+	reaction.stun_until_recovered()
+}
+
+return script

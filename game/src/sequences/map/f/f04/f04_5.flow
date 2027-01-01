@@ -1,0 +1,713 @@
+// map/f/f04/f04_5
+/// Event script for the f04 Gundorada field area, handling its elevators, jump gates and georama analysis event setup.
+
+let vm = import("@lib/vm")
+let character = import("@lib/event/character")
+let cutscene = import("@lib/event/cutscene")
+let georama = import("@lib/event/georama")
+let gundorada = import("@lib/event/gundorada")
+let message = import("@lib/event/message")
+let time_gate = import("@lib/event/spanish/time_gate")
+let wait = import("@lib/event/wait")
+let workshop_villagers = import("@lib/event/spanish/workshop_villagers")
+
+/// Hides the analysis map part when its flag is set and refreshes the analysis character visibility.
+let fn hide_analysis_part_and_update_characters() {
+	if georama.is_analysis_flag_410_set() != 0 {
+		event.attach_object_handle_to_map_part_2(0, "p10_f0401")
+		event.set_object_handle_visible(0, 0)
+	}
+	gundorada.update_analysis_character_visibility()
+}
+
+/// Asks which floor to ride to and returns the chosen floor or -1 when cancelled.
+let fn ask_elevator_floor() {
+	let current_floor = 0
+	let selected_floor = 0
+	let at = 0
+	return vm.guard(fn() {
+		current_floor = event.get_save_counter(14) || current_floor
+		event.set_message_window_mode(1, 4)
+		event.open_message_window_2(1, "Aqu[UNI00ed] hay botones de un ascensor.")
+		message.open(1, -1, 5, 0, 0)
+		event.set_message_window_mode(0, 4)
+		event.set_message_selection_top_line(0, 0)
+		event.set_message_window_option(0, 0, 1)
+		event.set_message_window_option(0, 1, 1)
+		event.set_message_window_option(0, 5, current_floor, 2)
+		event.open_message_window_2(0, "1er piso\n2[UNI00ba] piso\n3er piso")
+		at = 1
+		selected_floor = message.ask_choice(0, -1, 8, 0, 0, 3, current_floor)
+		event.set_message_window_option(0, 0, 0)
+		event.set_message_window_option(0, 1, 0)
+		event.set_message_window_option(0, 5, current_floor, -1)
+		message.close(1)
+		if selected_floor < 0 || selected_floor == current_floor {
+			return -1
+		} else {
+			event.set_save_counter(14, selected_floor)
+			return selected_floor
+		}
+	}, fn(received) {
+		if at <= 1 {
+			if at == 1 {
+				selected_floor = received[1] @one
+			}
+			message.close_skipping(1)
+			return -1
+		}
+		return null
+	})
+}
+
+/// Offers the jump gate destinations, plays the warp effect and moves the player to the chosen one.
+let fn use_jump_gate(current_gate) {
+	let has_bridge_destination = 0
+	let destination_count = 0
+	let choice = 0
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let sound_id = 0
+	has_bridge_destination = georama.is_analysis_flag_410_set()
+	event.initialize_event()
+	event.set_character_motion(0, "立ち")
+	event.set_message_window_mode(0, 4)
+	event.set_message_selection_top_line(0, 1)
+	event.set_message_window_option(0, 0, 1)
+	event.set_message_window_option(0, 1, 1)
+	if has_bridge_destination != 0 {
+		event.open_message_window_2(
+			0,
+			"Selecciona Destino de la Puerta de salto\nPuerta de salto Norte\nPuerta de salto Este\nPuerta de salto Oeste\nEnfrente de la Puerta del tiempo\nPuente de Paznos"
+		)
+		destination_count = 5
+	} else {
+		event.open_message_window_2(
+			0,
+			"Selecciona Destino de la Puerta de salto\nPuerta de salto Norte\nPuerta de salto Este\nPuerta de salto Oeste\nEnfrente de la Puerta del tiempo"
+		)
+		destination_count = 4
+	}
+	choice = message.ask_choice(0, -1, 8, 0, 0, destination_count, vm.i32(current_gate + 1))
+	event.set_message_selection_top_line(0, 0)
+	event.set_message_window_option(0, 0, 0)
+	event.set_message_window_option(0, 1, 0)
+	if choice == -1 {
+		return
+	}
+	if vm.wrap(choice - 1) == current_gate {
+		return
+	}
+	event.assign_memory_stack(5)
+	event.clear_memory_stack(5)
+	event.initialize_effect_manager(5)
+	event.load_effect_base("サンワープ２")
+	event.create_effect_work_buffer(5)
+	event.create_effect("サンワープ２")
+	scope {
+		let out1, out2, out3 = event.get_character_position(0)
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	event.set_effect_first_vector(position_x, position_y, position_z)
+	sound_id = event.get_sound_id(2) || sound_id
+	event.play_sound_effect(sound_id, 120)
+	wait.frames(15)
+	event.set_character_visible(0, 0, 1, 0.05)
+	event.set_character_visible(1, 0, 1, 0.05)
+	event.set_character_visible(2, 0, 1, 0.05)
+	event.set_character_visible(3, 0, 1, 0.05)
+	wait.frames(30)
+	event.fade_out_screen(15)
+	wait.frames(15)
+	event.clear_effect_manager()
+	event.set_character_visible(0, 1)
+	event.set_character_visible(1, 1)
+	event.set_character_visible(2, 1)
+	event.set_character_visible(3, 1)
+	if vm.wrap(choice - 1) == 1 {
+		character.place_standing_and_reset_cloth(vm.f32(-2079.4), 6.0, vm.f32(5052.4), vm.f32(2.16))
+	}
+	if vm.wrap(choice - 1) == 2 {
+		character.place_standing_and_reset_cloth(vm.f32(2011.1), 6.0, 5158.5, vm.f32(-2.23))
+	}
+	if vm.wrap(choice - 1) == 3 {
+		character.place_standing_and_reset_cloth(286.5, 6.0, vm.f32(-22.3), vm.f32(-0.16))
+	}
+	if vm.wrap(choice - 1) == 0 {
+		character.place_standing_and_reset_cloth(vm.f32(-228.6), 6.0, vm.f32(5828.1), vm.f32(-0.02))
+	}
+	if vm.wrap(choice - 1) == 4 {
+		event.jump_to_map_2(-1, "s30")
+		vm.wait(5)
+		return
+	}
+	event.reset_follow_camera(1, 3.1415927)
+	event.fade_in_screen(15)
+}
+
+/// Asks to move to Paznos Bridge and, when accepted, plays the warp effect and jumps to map s30.
+let fn ask_move_to_paznos_bridge() {
+	let choice = 0
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let sound_id = 0
+	event.initialize_event()
+	event.set_character_motion(0, "立ち")
+	event.set_message_window_mode(0, 5)
+	event.open_message_window_2(0, "[UNI00bf]Ir al Puente de Paznos?")
+	choice = message.ask_choice(0, -1, 8, 256, 208, 2, 1)
+	if choice != 0 {
+		return
+	}
+	event.assign_memory_stack(5)
+	event.clear_memory_stack(5)
+	event.initialize_effect_manager(5)
+	event.load_effect_base("サンワープ２")
+	event.create_effect_work_buffer(5)
+	event.create_effect("サンワープ２")
+	scope {
+		let out1, out2, out3 = event.get_character_position(0)
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	event.set_effect_first_vector(position_x, position_y, position_z)
+	sound_id = event.get_sound_id(2) || sound_id
+	event.play_sound_effect(sound_id, 120)
+	wait.frames(15)
+	event.set_character_visible(0, 0, 1, 0.05)
+	event.set_character_visible(1, 0, 1, 0.05)
+	event.set_character_visible(2, 0, 1, 0.05)
+	event.set_character_visible(3, 0, 1, 0.05)
+	wait.frames(30)
+	event.fade_out_screen(15)
+	wait.frames(15)
+	event.clear_effect_manager()
+	event.set_character_visible(0, 1)
+	event.set_character_visible(1, 1)
+	event.set_character_visible(2, 1)
+	event.set_character_visible(3, 1)
+	event.jump_to_map_2(-1, "s30")
+	vm.wait(5)
+}
+
+let script = {}
+
+/// Does nothing when the script loads.
+fn script.setup() { }
+
+script.hide_analysis_part_and_update_characters = hide_analysis_part_and_update_characters
+script[99] = script.hide_analysis_part_and_update_characters
+
+/// Runs the pending Gundorada scenes on entry and places the player according to the map they came from.
+fn script.default_event() {
+	let previous_map_number = 0
+	let return_gate_index = 0
+	let at = 0
+	return vm.guard(fn() {
+		previous_map_number = event.get_previous_map() || previous_map_number
+		event.fade_in_screen(15)
+		if previous_map_number == 3 {
+			event.set_save_counter(14, 0)
+		}
+		hide_analysis_part_and_update_characters()
+		gundorada.align_lift_parts_to_floor()
+		if georama.can_start_event_548() != 0 {
+			at = 1
+			gundorada.play_event_548_scene()
+		}
+		if georama.can_start_event_552() != 0 {
+			at = 2
+			gundorada.play_event_552_scene()
+		}
+		if georama.can_start_event_556() != 0 {
+			at = 3
+			gundorada.play_event_556_scene()
+		}
+		if previous_map_number == 3 {
+			character.place_standing_and_reset_cloth(0.0, 0.0, 0.0, 0.0)
+		}
+		if previous_map_number == 105 {
+			return_gate_index = event.get_save_counter(18) || return_gate_index
+			event.set_save_counter(14, 0)
+			gundorada.align_lift_parts_to_floor()
+			if return_gate_index == 1 {
+				character.place_standing_and_reset_cloth(vm.f32(-2079.4), 6.0, vm.f32(5052.4), vm.f32(2.16))
+			}
+			if return_gate_index == 2 {
+				character.place_standing_and_reset_cloth(vm.f32(2011.1), 6.0, 5158.5, vm.f32(-2.23))
+			}
+			if return_gate_index == 3 {
+				character.place_standing_and_reset_cloth(286.5, 6.0, vm.f32(-22.3), vm.f32(-0.16))
+			}
+			if return_gate_index == 0 {
+				character.place_standing_and_reset_cloth(vm.f32(-228.6), 6.0, vm.f32(5828.1), vm.f32(-0.02))
+			}
+		}
+		if previous_map_number == 107 {
+			event.set_save_counter(14, 2)
+			gundorada.align_lift_parts_to_floor()
+			character.place_standing_and_reset_cloth(0.0, 2460.0, 6000.0, vm.f32(3.14))
+		}
+		event.reset_follow_camera(1, 0.0, 10.0)
+		return
+	}, fn(received) {
+		if at <= 3 {
+			if at <= 1 {
+				let _ = georama.can_start_placeholder_event_a()
+				at = 2
+				gundorada.play_event_552_scene()
+				return vm.continue_with(fn() {
+					if georama.can_start_event_556() != 0 {
+						at = 3
+						gundorada.play_event_556_scene()
+					}
+					if previous_map_number == 3 {
+						character.place_standing_and_reset_cloth(0.0, 0.0, 0.0, 0.0)
+					}
+					if previous_map_number == 105 {
+						return_gate_index = event.get_save_counter(18) || return_gate_index
+						event.set_save_counter(14, 0)
+						gundorada.align_lift_parts_to_floor()
+						if return_gate_index == 1 {
+							character.place_standing_and_reset_cloth(vm.f32(-2079.4), 6.0, vm.f32(5052.4), vm.f32(2.16))
+						}
+						if return_gate_index == 2 {
+							character.place_standing_and_reset_cloth(vm.f32(2011.1), 6.0, 5158.5, vm.f32(-2.23))
+						}
+						if return_gate_index == 3 {
+							character.place_standing_and_reset_cloth(286.5, 6.0, vm.f32(-22.3), vm.f32(-0.16))
+						}
+						if return_gate_index == 0 {
+							character.place_standing_and_reset_cloth(vm.f32(-228.6), 6.0, vm.f32(5828.1), vm.f32(-0.02))
+						}
+					}
+					if previous_map_number == 107 {
+						event.set_save_counter(14, 2)
+						gundorada.align_lift_parts_to_floor()
+						character.place_standing_and_reset_cloth(0.0, 2460.0, 6000.0, vm.f32(3.14))
+					}
+					event.reset_follow_camera(1, 0.0, 10.0)
+					return
+				})
+			}
+			if at <= 2 {
+				let _ = georama.can_start_placeholder_event_a()
+				at = 3
+				gundorada.play_event_556_scene()
+				return vm.continue_with(fn() {
+					if previous_map_number == 3 {
+						character.place_standing_and_reset_cloth(0.0, 0.0, 0.0, 0.0)
+					}
+					if previous_map_number == 105 {
+						return_gate_index = event.get_save_counter(18) || return_gate_index
+						event.set_save_counter(14, 0)
+						gundorada.align_lift_parts_to_floor()
+						if return_gate_index == 1 {
+							character.place_standing_and_reset_cloth(vm.f32(-2079.4), 6.0, vm.f32(5052.4), vm.f32(2.16))
+						}
+						if return_gate_index == 2 {
+							character.place_standing_and_reset_cloth(vm.f32(2011.1), 6.0, 5158.5, vm.f32(-2.23))
+						}
+						if return_gate_index == 3 {
+							character.place_standing_and_reset_cloth(286.5, 6.0, vm.f32(-22.3), vm.f32(-0.16))
+						}
+						if return_gate_index == 0 {
+							character.place_standing_and_reset_cloth(vm.f32(-228.6), 6.0, vm.f32(5828.1), vm.f32(-0.02))
+						}
+					}
+					if previous_map_number == 107 {
+						event.set_save_counter(14, 2)
+						gundorada.align_lift_parts_to_floor()
+						character.place_standing_and_reset_cloth(0.0, 2460.0, 6000.0, vm.f32(3.14))
+					}
+					event.reset_follow_camera(1, 0.0, 10.0)
+					return
+				})
+			}
+			let _ = georama.can_start_placeholder_event_a()
+			cutscene.ignore_coordinates(0.0, 0.0, 0.0, 0.0)
+			gundorada.do_nothing()
+			cutscene.ignore_coordinates(vm.f32(-2079.4), 6.0, vm.f32(5052.4), vm.f32(2.16))
+			cutscene.ignore_coordinates(vm.f32(2011.1), 6.0, 5158.5, vm.f32(-2.23))
+			cutscene.ignore_coordinates(286.5, 6.0, vm.f32(-22.3), vm.f32(-0.16))
+			cutscene.ignore_coordinates(vm.f32(-228.6), 6.0, vm.f32(5828.1), vm.f32(-0.02))
+			gundorada.do_nothing()
+			cutscene.ignore_coordinates(0.0, 2460.0, 6000.0, vm.f32(3.14))
+			return 0
+		}
+		return null
+	})
+}
+
+/// The event the town walk runs when the square button is pressed, after reloading the map script.
+script.key_open = gundorada.play_event_548_scene
+
+/// Event 151, which map data, a script or the engine runs by number.
+script[151] = gundorada.play_event_508_scene
+
+/// Resets the georama analysis flags and save flags and plays scene 548.
+fn script.reset_analysis_and_play_scene_548() {
+	event.set_georama_analyze_flag(3, 3, 0)
+	event.set_georama_analyze_flag(3, 4, 0)
+	event.set_georama_analyze_flag(3, 5, 0)
+	event.set_georama_analyze_flag(3, 6, 0)
+	event.set_georama_analyze_flag(3, 7, 0)
+	event.set_georama_analyze_flag(3, 8, 0)
+	event.set_georama_analyze_flag(3, 9, 0)
+	event.set_georama_analyze_flag(3, 0, 1)
+	event.set_georama_analyze_flag(3, 1, 1)
+	event.set_georama_analyze_flag(3, 2, 1)
+	event.set_save_flag(548, 0)
+	event.set_save_flag(552, 1)
+	event.set_save_flag(556, 1)
+	gundorada.play_event_548_scene()
+}
+script[152] = script.reset_analysis_and_play_scene_548
+
+/// Warps through the time gate and jumps to map g04.
+fn script.enter_time_gate() {
+	time_gate.warp_through_gate(0.0, 0.0, 0.0, vm.f32(6.2831855))
+	event.jump_to_map_2(-1, "g04")
+	vm.wait(2)
+}
+script[300] = script.enter_time_gate
+
+/// Asks for an elevator floor and places the player on that floor of the first elevator.
+fn script.ride_elevator_a() {
+	let sound_id = 0
+	let floor = 0
+	let at = 0
+	let played_bomb_gift_scene = 0
+	return vm.guard(fn() {
+		event.initialize_event()
+		event.set_character_motion(0, "立ち")
+		sound_id = event.get_sound_id(2) || sound_id
+		at = 1
+		floor = ask_elevator_floor()
+		if floor >= 0 {
+			event.play_sound_effect(sound_id, 70)
+			event.fade_out_screen(10)
+			at = 2
+			wait.frames(10)
+			if floor == 0 {
+				character.place_standing_and_reset_cloth(vm.f32(684.8), 0.0, vm.f32(6024.3), vm.f32(-2.87))
+			}
+			if floor == 1 {
+				character.place_standing_and_reset_cloth(vm.f32(684.8), 1160.0, vm.f32(6024.3), vm.f32(-2.87))
+				at = 3
+				if gundorada.play_bomb_gift_scene_if_pending() != 0 {
+					gundorada.align_lift_parts_to_floor()
+					event.reset_follow_camera(1, 0.0, 10.0)
+					event.fade_in_screen(10)
+					return
+				}
+			}
+			if floor == 2 {
+				character.place_standing_and_reset_cloth(vm.f32(684.8), 2320.0, vm.f32(6024.3), vm.f32(-2.87))
+			}
+			event.play_sound_effect(sound_id, 71)
+			gundorada.align_lift_parts_to_floor()
+			event.reset_follow_camera(1, 0.0, 10.0)
+			event.fade_in_screen(10)
+		}
+		return
+	}, fn(received) {
+		if at <= 3 {
+			if at == 1 {
+				floor = received[1] @one
+			}
+			if at == 3 {
+				played_bomb_gift_scene = received[1] @one
+			}
+			if at <= 1 {
+				wait.frames_skipping(10)
+			}
+			if at <= 2 {
+				cutscene.ignore_coordinates(vm.f32(684.8), 0.0, vm.f32(6024.3), vm.f32(-2.87))
+				cutscene.ignore_coordinates(vm.f32(684.8), 1160.0, vm.f32(6024.3), vm.f32(-2.87))
+				at = 3
+				played_bomb_gift_scene = gundorada.play_bomb_gift_scene_if_pending()
+				return vm.continue_with(fn() {
+					if played_bomb_gift_scene != 0 {
+						gundorada.align_lift_parts_to_floor()
+						event.reset_follow_camera(1, 0.0, 10.0)
+						event.fade_in_screen(10)
+						return
+					}
+					if floor == 2 {
+						character.place_standing_and_reset_cloth(vm.f32(684.8), 2320.0, vm.f32(6024.3), vm.f32(-2.87))
+					}
+					event.play_sound_effect(sound_id, 71)
+					gundorada.align_lift_parts_to_floor()
+					event.reset_follow_camera(1, 0.0, 10.0)
+					event.fade_in_screen(10)
+					return
+				})
+			}
+			gundorada.do_nothing()
+			return 0
+		}
+		return null
+	})
+}
+script[550] = script.ride_elevator_a
+
+/// Asks for an elevator floor and places the player on that floor of the second elevator.
+fn script.ride_elevator_b() {
+	let sound_id = 0
+	let floor = 0
+	let at = 0
+	let played_bomb_gift_scene = 0
+	return vm.guard(fn() {
+		event.initialize_event()
+		event.set_character_motion(0, "立ち")
+		sound_id = event.get_sound_id(2) || sound_id
+		at = 1
+		floor = ask_elevator_floor()
+		if floor >= 0 {
+			event.play_sound_effect(sound_id, 70)
+			event.fade_out_screen(10)
+			at = 2
+			wait.frames(10)
+			if floor == 0 {
+				character.place_standing_and_reset_cloth(vm.f32(-2553.7), 0.0, vm.f32(3882.6), vm.f32(1.55))
+			}
+			if floor == 1 {
+				character.place_standing_and_reset_cloth(vm.f32(-2553.7), 1160.0, vm.f32(3882.6), vm.f32(1.55))
+				at = 3
+				if gundorada.play_bomb_gift_scene_if_pending() != 0 {
+					gundorada.align_lift_parts_to_floor()
+					event.reset_follow_camera(1, 0.0, 10.0)
+					event.fade_in_screen(10)
+					return
+				}
+			}
+			if floor == 2 {
+				character.place_standing_and_reset_cloth(vm.f32(-2553.7), 2320.0, vm.f32(3882.6), vm.f32(1.55))
+			}
+			event.play_sound_effect(sound_id, 71)
+			gundorada.align_lift_parts_to_floor()
+			event.reset_follow_camera(1, 0.0, 10.0)
+			event.fade_in_screen(10)
+		}
+		return
+	}, fn(received) {
+		if at <= 3 {
+			if at == 1 {
+				floor = received[1] @one
+			}
+			if at == 3 {
+				played_bomb_gift_scene = received[1] @one
+			}
+			if at <= 1 {
+				wait.frames_skipping(10)
+			}
+			if at <= 2 {
+				cutscene.ignore_coordinates(vm.f32(-2553.7), 0.0, vm.f32(3882.6), vm.f32(1.55))
+				cutscene.ignore_coordinates(vm.f32(-2553.7), 1160.0, vm.f32(3882.6), vm.f32(1.55))
+				at = 3
+				played_bomb_gift_scene = gundorada.play_bomb_gift_scene_if_pending()
+				return vm.continue_with(fn() {
+					if played_bomb_gift_scene != 0 {
+						gundorada.align_lift_parts_to_floor()
+						event.reset_follow_camera(1, 0.0, 10.0)
+						event.fade_in_screen(10)
+						return
+					}
+					if floor == 2 {
+						character.place_standing_and_reset_cloth(vm.f32(-2553.7), 2320.0, vm.f32(3882.6), vm.f32(1.55))
+					}
+					event.play_sound_effect(sound_id, 71)
+					gundorada.align_lift_parts_to_floor()
+					event.reset_follow_camera(1, 0.0, 10.0)
+					event.fade_in_screen(10)
+					return
+				})
+			}
+			gundorada.do_nothing()
+			return 0
+		}
+		return null
+	})
+}
+script[551] = script.ride_elevator_b
+
+/// Fades out and jumps to map s39.
+fn script.leave_to_s39() {
+	event.initialize_event()
+	event.set_character_motion(0, "立ち")
+	event.fade_out_screen(15)
+	wait.frames(15)
+	event.jump_to_map_2(-1, "s39")
+	vm.wait(2)
+}
+script[552] = script.leave_to_s39
+
+/// Opens the jump gate menu from gate 1.
+fn script.use_jump_gate_1() {
+	use_jump_gate(1)
+}
+script[560] = script.use_jump_gate_1
+
+/// Opens the jump gate menu from gate 3.
+fn script.use_jump_gate_3() {
+	use_jump_gate(3)
+}
+script[561] = script.use_jump_gate_3
+
+/// Sets counter 13 to 2 and asks to move to Paznos Bridge.
+fn script.use_paznos_gate_2() {
+	event.set_save_counter(13, 2)
+	ask_move_to_paznos_bridge()
+}
+script[562] = script.use_paznos_gate_2
+
+/// Sets counter 13 to 3 and asks to move to Paznos Bridge.
+fn script.use_paznos_gate_3() {
+	event.set_save_counter(13, 3)
+	ask_move_to_paznos_bridge()
+}
+script[563] = script.use_paznos_gate_3
+
+/// Sets counter 13 to 4 and asks to move to Paznos Bridge.
+fn script.use_paznos_gate_4() {
+	event.set_save_counter(13, 4)
+	ask_move_to_paznos_bridge()
+}
+script[564] = script.use_paznos_gate_4
+
+/// Sets counter 13 to 5 and asks to move to Paznos Bridge.
+fn script.use_paznos_gate_5() {
+	event.set_save_counter(13, 5)
+	ask_move_to_paznos_bridge()
+}
+script[565] = script.use_paznos_gate_5
+
+/// Opens the jump gate menu from gate 2.
+fn script.use_jump_gate_2() {
+	use_jump_gate(2)
+}
+script[566] = script.use_jump_gate_2
+
+/// Opens the jump gate menu from gate 0.
+fn script.use_jump_gate_0() {
+	use_jump_gate(0)
+}
+script[567] = script.use_jump_gate_0
+
+/// Plays the jet launch scene and jumps to map s30.
+fn script.launch_jet_to_s30() {
+	gundorada.play_jet_launch_scene()
+	event.skip_next_music_load()
+	event.jump_to_map_3(-1, "s30", 600)
+}
+script[600] = script.launch_jet_to_s30
+
+/// Plays the jet flyover scene and jumps to map s55.
+fn script.fly_jet_to_s55() {
+	gundorada.play_jet_flyover_scene()
+	event.skip_next_music_load()
+	event.jump_to_map_3(-1, "s55", 600)
+}
+script[601] = script.fly_jet_to_s55
+
+/// Event 1000, which map data, a script or the engine runs by number.
+script[1000] = workshop_villagers.talk_to_villager
+
+/// Resets the georama analysis flags and jumps to map 102 for event 151.
+fn script.reset_analysis_for_scene_508() {
+	event.set_georama_analyze_flag(3, 3, 0)
+	event.set_georama_analyze_flag(3, 4, 0)
+	event.set_georama_analyze_flag(3, 5, 0)
+	event.set_georama_analyze_flag(3, 6, 0)
+	event.set_georama_analyze_flag(3, 7, 0)
+	event.set_georama_analyze_flag(3, 8, 0)
+	event.set_georama_analyze_flag(3, 9, 0)
+	event.set_georama_analyze_flag(3, 0, 1)
+	event.set_georama_analyze_flag(3, 1, 1)
+	event.set_georama_analyze_flag(3, 2, 1)
+	event.set_save_flag(508, 0)
+	event.jump_to_map_3(-1, 102, 151)
+	vm.wait(1)
+}
+script[15080] = script.reset_analysis_for_scene_508
+
+/// Sets the story flags, clears the party member and warps through the time gate to map g04.
+fn script.warp_to_g04_after_flag_change() {
+	event.set_save_flag(520, 1)
+	event.set_save_flag(522, 0)
+	event.set_party_member(1, 0)
+	time_gate.warp_through_gate(0.0, 0.0, 0.0, vm.f32(6.2831855))
+	event.jump_to_map_2(-1, "g04")
+	vm.wait(2)
+}
+script[15220] = script.warp_to_g04_after_flag_change
+
+/// Resets the analysis flags, plays scene 548 and jumps to map 102.
+fn script.reset_analysis_and_play_scene_548_then_jump() {
+	event.set_georama_analyze_flag(3, 3, 0)
+	event.set_georama_analyze_flag(3, 4, 0)
+	event.set_georama_analyze_flag(3, 5, 0)
+	event.set_georama_analyze_flag(3, 6, 0)
+	event.set_georama_analyze_flag(3, 7, 0)
+	event.set_georama_analyze_flag(3, 8, 0)
+	event.set_georama_analyze_flag(3, 9, 0)
+	event.set_georama_analyze_flag(3, 0, 1)
+	event.set_georama_analyze_flag(3, 1, 1)
+	event.set_georama_analyze_flag(3, 2, 1)
+	event.set_save_flag(548, 0)
+	event.set_save_flag(552, 1)
+	event.set_save_flag(556, 1)
+	gundorada.play_event_548_scene()
+	event.jump_to_map_3(-1, 102, 100)
+	vm.wait(2)
+}
+script[15480] = script.reset_analysis_and_play_scene_548_then_jump
+
+/// Sets the analysis flags for scene 552 and jumps to map 102.
+fn script.set_analysis_for_scene_552() {
+	event.set_georama_analyze_flag(3, 7, 0)
+	event.set_georama_analyze_flag(3, 8, 0)
+	event.set_georama_analyze_flag(3, 9, 0)
+	event.set_georama_analyze_flag(3, 0, 1)
+	event.set_georama_analyze_flag(3, 1, 1)
+	event.set_georama_analyze_flag(3, 2, 1)
+	event.set_georama_analyze_flag(3, 3, 1)
+	event.set_georama_analyze_flag(3, 4, 1)
+	event.set_georama_analyze_flag(3, 5, 1)
+	event.set_georama_analyze_flag(3, 6, 1)
+	event.set_save_flag(548, 1)
+	event.set_save_flag(552, 0)
+	event.set_save_flag(556, 1)
+	event.jump_to_map_3(-1, 102, 100)
+	vm.wait(1)
+}
+script[15520] = script.set_analysis_for_scene_552
+
+/// Sets the analysis flags for scene 556 and jumps to map 102.
+fn script.set_analysis_for_scene_556() {
+	event.set_georama_analyze_flag(3, 0, 1)
+	event.set_georama_analyze_flag(3, 1, 1)
+	event.set_georama_analyze_flag(3, 2, 1)
+	event.set_georama_analyze_flag(3, 3, 1)
+	event.set_georama_analyze_flag(3, 4, 1)
+	event.set_georama_analyze_flag(3, 5, 1)
+	event.set_georama_analyze_flag(3, 6, 1)
+	event.set_georama_analyze_flag(3, 7, 1)
+	event.set_georama_analyze_flag(3, 8, 1)
+	event.set_georama_analyze_flag(3, 9, 1)
+	event.set_georama_analyze_flag(3, 10, 1)
+	event.set_save_flag(548, 1)
+	event.set_save_flag(552, 1)
+	event.set_save_flag(556, 0)
+	event.jump_to_map_3(-1, 102, 100)
+	vm.wait(1)
+}
+script[15560] = script.set_analysis_for_scene_556
+
+return script

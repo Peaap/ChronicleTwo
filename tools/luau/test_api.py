@@ -163,9 +163,17 @@ class DeclarationTest(unittest.TestCase):
             (target / "demo.d.luau").write_text("stale", encoding="utf-8")
             self.assertEqual(api.stale(target, DEMO), ["demo.d.luau"])
 
-    def test_checked_in_files_match_catalog(self):
+    def test_historical_declarations_cover_catalog(self):
         catalog = json.loads((HERE / "commands.json").read_text(encoding="utf-8"))
-        self.assertEqual(api.stale(api.OUTPUT, catalog), [])
+        files = api.declarations(catalog)
+        self.assertEqual(len(files), 1 + len(catalog["kinds"]))
+        for kind in catalog["kinds"].values():
+            namespace = kind["namespace"]
+            declaration = files[f"{namespace}.d.luau"]
+            self.assertIn(f"declare {namespace}: {{", declaration)
+            for cmd in kind["commands"]:
+                if cmd.get("luau") and cmd.get("signatures"):
+                    self.assertIn(cmd["luau"] + ":", declaration, cmd["luau"])
 
 
 if __name__ == "__main__":

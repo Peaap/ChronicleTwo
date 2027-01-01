@@ -1,0 +1,59 @@
+// dungeon/eff_script/butterfly_fire_pillar
+/// Spawns a fire pillar that damages whoever touches it for a short time.
+
+let vm = import("@lib/vm")
+let motion = import("@lib/effect/motion")
+
+let script = {}
+
+/// Does nothing; the effect needs no load-time setup.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing; the engine never runs this program.
+fn script.init() { }
+
+/// Plays the fire pillar motion at the target position with a damage sphere that lasts until it hits something or 20 frames pass.
+fn script.on_start() {
+	let damage = 0
+	let pillar_x = 0
+	let pillar_y = 0
+	let pillar_z = 0
+	let step = vm.step_fraction()
+	let frame = 0
+	let hit_count = 0
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		pillar_x = out1 || pillar_x
+		pillar_y = out2 || pillar_y
+		pillar_z = out3 || pillar_z
+	}
+	damage = effect.get_script_value(0) || damage
+	effect.set_effect_character_position(pillar_x, pillar_y, pillar_z)
+	effect.set_effect_character_motion("七色蝶の火柱", -1, 6)
+	effect.create_collision_primitive("吹っ飛び中")
+	effect.set_collision_primitive_shape(pillar_x, pillar_y, pillar_z, 20.0)
+	effect.set_collision_primitive_damage(damage)
+	hit_count = 0
+	frame = 0
+	while frame < 24 {
+		if hit_count <= 0 {
+			hit_count = effect.get_collision_primitive_hit_count() || hit_count
+			if hit_count > 0 || frame == 20 {
+				hit_count = 1
+				effect.delete_collision_primitive(-1)
+			}
+		}
+		frame += step
+		vm.wait(null, true)
+	}
+	motion.wait_until_finished()
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing; the effect has no finish handling.
+fn script.on_finish() { }
+
+return script

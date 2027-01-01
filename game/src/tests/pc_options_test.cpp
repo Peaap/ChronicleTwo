@@ -43,9 +43,6 @@ TEST(PcOptions, RequestedSettingsHaveUniqueRowsAndRoundTripTheirEdits) {
         "video.smooth_scaling",
         "video.anisotropy",
         "video.shadows",
-#ifndef KZ_PORT_RASTER_ONLY
-        "video.ray_traced_shadows",
-#endif
         "video.render_thread",
         "video.dlss",
         "audio.master_volume",
@@ -103,11 +100,9 @@ TEST(PcOptions, RequestedSettingsHaveUniqueRowsAndRoundTripTheirEdits) {
     for (const auto &key : required) {
         EXPECT_TRUE(actual.contains(key)) << key;
     }
-#ifdef KZ_PORT_RASTER_ONLY
     for (const auto &key : actual) {
         EXPECT_FALSE(key.starts_with("video.ray_traced_") || key.starts_with("video.ray_gi_")) << key;
     }
-#endif
 }
 
 TEST(PcOptions, GraphicsPresetLeavesTimingAndDisplayModeAlone) {
@@ -116,7 +111,6 @@ TEST(PcOptions, GraphicsPresetLeavesTimingAndDisplayModeAlone) {
     config.max_fps = 60;
     config.fullscreen = true;
     config.dlss = gfx::DlssMode::Balanced;
-    config.ray_traced_shadows = true;
     const auto &preset = Find("graphics.preset");
     EXPECT_EQ(preset.value(config), "Original");
     ASSERT_TRUE(options::StepRow(preset, config, 1));
@@ -127,7 +121,6 @@ TEST(PcOptions, GraphicsPresetLeavesTimingAndDisplayModeAlone) {
     EXPECT_FALSE(config.interpolation);
     EXPECT_TRUE(config.fullscreen);
     EXPECT_EQ(config.dlss, gfx::DlssMode::Balanced);
-    EXPECT_TRUE(config.ray_traced_shadows);
     ASSERT_TRUE(options::StepRow(Find("video.anisotropy"), config, 1));
     EXPECT_EQ(preset.value(config), "Custom");
     EXPECT_EQ(ConfigParse(ConfigSerialize(config)), config);

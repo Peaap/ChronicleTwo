@@ -1,0 +1,43 @@
+// lib/event/camera
+/// Waits on and controls the event camera.
+
+let vm = import("@lib/vm")
+
+let camera = {}
+
+/// Puts the camera behind the player relative to a facing angle and enables camera control.
+fn camera.place_behind_player(facing_angle) {
+	let x = 0
+	let y = 0
+	let z = 0
+	event.set_camera_control_enabled(0)
+	scope {
+		let out1, out2, out3 = event.get_character_position(0)
+		x = out1 || x
+		y = out2 || y
+		z = out3 || z
+	}
+	y = vm.f32(y + 25.0)
+	event.set_camera_look_at(x, y, z)
+	facing_angle = vm.f32(facing_angle - vm.f32(3.1415927))
+	facing_angle = event.wrap_angle(facing_angle) || facing_angle
+	x, z = vmhost.camera_behind(x, z, facing_angle)
+	event.set_camera_position(x, y, z)
+	event.set_camera_control_enabled(1)
+	event.set_camera_control_range(10.0, 40.0, 60.0, 160.0)
+}
+
+/// Waits until the camera sequence has run its commands.
+fn camera.wait_until_done() {
+	let running = 0
+	while true {
+		running = event.is_camera_sequence_running() || running
+		if running == 0 {
+			break
+		} else {
+			vm.wait_sequence_frame(1)
+		}
+	}
+}
+
+return camera

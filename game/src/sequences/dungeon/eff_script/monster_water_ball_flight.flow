@@ -1,0 +1,322 @@
+// dungeon/eff_script/monster_water_ball_flight
+/// Flies a monster water ball forward and re-launches it back when a guard reflects it.
+
+let vm = import("@lib/vm")
+let timing = import("@lib/effect/timing")
+
+let script = {}
+
+/// Runs when the script loads; the effect needs no load-time setup.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Empty initialisation program that the engine never runs.
+fn script.init() { }
+
+/// Launches the water ball after a short delay, ends it on a hit or wall, and re-launches it along the knockback vector when reflected.
+fn script.on_start() {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let rotation_x = 0
+	let rotation_y = 0
+	let rotation_z = 0
+	let direction_x = 0
+	let direction_y = 0
+	let direction_z = 0
+	let velocity_x = 0
+	let velocity_y = 0
+	let velocity_z = 0
+	let previous_x = 0
+	let previous_y = 0
+	let previous_z = 0
+	let knockback_x = 0
+	let knockback_y = 0
+	let knockback_z = 0
+	let step = vm.step_fraction()
+	let frame = 0
+	let damage = 0
+	let is_reflected = 0
+	let forward_distance = 0
+	let vertical_offset = 0
+	let scratch_value = 0
+	let hit_count = 0
+	let wall_hit_x = 0
+	let wall_hit_y = 0
+	let wall_hit_z = 0
+	let impact_x = 0
+	let impact_y = 0
+	let impact_z = 0
+	let reflected_hit_count = 0
+	let reflected_wall_hit_x = 0
+	let reflected_wall_hit_y = 0
+	let reflected_wall_hit_z = 0
+	let reflected_impact_x = 0
+	let reflected_impact_y = 0
+	let reflected_impact_z = 0
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	scope {
+		let out1, out2, out3 = effect.get_second_work_vector()
+		rotation_x = out1 || rotation_x
+		rotation_y = out2 || rotation_y
+		rotation_z = out3 || rotation_z
+	}
+	damage = effect.get_script_value(0) || damage
+	scope {
+		let out1, out2, out3 = effect.get_direction_vector(rotation_x, rotation_y, rotation_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = effect.normalize_vector(direction_x, direction_y, direction_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = effect.copy_vector(direction_x, direction_y, direction_z)
+		velocity_x = out1 || velocity_x
+		velocity_y = out2 || velocity_y
+		velocity_z = out3 || velocity_z
+	}
+	scope {
+		let out1, out2, out3 = effect.scale_vector(velocity_x, velocity_y, velocity_z, 8.0)
+		velocity_x = out1 || velocity_x
+		velocity_y = out2 || velocity_y
+		velocity_z = out3 || velocity_z
+	}
+	effect.set_effect_character_position(position_x, position_y, position_z)
+	effect.rotate_effect_character_toward(rotation_x, rotation_y, rotation_z)
+	effect.set_effect_character_motion("水弾ループ")
+	effect.set_effect_character_visible(1, 1, 0.1)
+	effect.set_effect_character_scale(1.5, 1.5, 1.5)
+	frame = 0
+	while frame < 10 {
+		vm.wait(null, true)
+		frame += step
+	}
+	effect.create_collision_primitive("吹っ飛び攻撃")
+	effect.set_collision_primitive_damage(damage)
+	frame = 0
+	while frame < 60 {
+		// Split each authored displacement across native updates.
+		let authored_frame = math.floor(frame)
+		forward_distance = vm.f32(vm.f32(1.5 * vm.cos(0.0)) * authored_frame)
+		vertical_offset = vm.f32(
+			vm.f32(vm.f32(1.5 * vm.sin(0.0)) * authored_frame) - vm.f32(vm.f32(vm.f32(vm.f32(0.025) * authored_frame) * authored_frame) / 2)
+		)
+		scope {
+			let out1, out2, out3 = effect.copy_vector(direction_x, direction_y, direction_z)
+			velocity_x = out1 || velocity_x
+			velocity_y = out2 || velocity_y
+			velocity_z = out3 || velocity_z
+		}
+		scope {
+			let out1, out2, out3 = effect.scale_vector(velocity_x, scratch_value, velocity_z, forward_distance)
+			velocity_x = out1 || velocity_x
+			scratch_value = out2 || scratch_value
+			velocity_z = out3 || velocity_z
+		}
+		velocity_y = 1.0
+		scope {
+			let out1, out2, out3 = effect.scale_vector(scratch_value, velocity_y, vm.bits_float(hit_count) @one, vertical_offset)
+			scratch_value = out1 || scratch_value
+			velocity_y = out2 || velocity_y
+			hit_count = vm.float_bits(out3) || hit_count
+		}
+		scope {
+			let out1, out2, out3 = effect.copy_vector(position_x, position_y, position_z)
+			previous_x = out1 || previous_x
+			previous_y = out2 || previous_y
+			previous_z = out3 || previous_z
+		}
+		scope {
+			let out1, out2, out3 = effect.add_vectors(position_x, position_y, position_z, velocity_x * step, velocity_y * step, velocity_z * step)
+			position_x = out1 || position_x
+			position_y = out2 || position_y
+			position_z = out3 || position_z
+		}
+		effect.set_effect_character_position(position_x, position_y, position_z)
+		effect.set_collision_primitive_shape(position_x, position_y, position_z, 8.400001)
+		scope {
+			let out1, out2, out3, out4 = effect.get_collision_primitive_knockback()
+			is_reflected = out1 || is_reflected
+			knockback_x = out2 || knockback_x
+			knockback_y = out3 || knockback_y
+			knockback_z = out4 || knockback_z
+		}
+		if is_reflected > 0 {
+			effect.create_effect_1("ガードエフェクトＡ")
+			effect.set_effect_first_work_vector(position_x, position_y, position_z)
+			break
+		} else {
+			hit_count = effect.get_collision_primitive_hit_count() || hit_count
+			if hit_count > 0 {
+				effect.create_effect_1("水弾Ｈ")
+				effect.set_effect_first_work_vector(position_x, position_y, position_z)
+				effect.set_effect_second_work_vector(rotation_x, rotation_y, rotation_z)
+				break
+			} else {
+				scope {
+					let out1, out2, out3, out4 =
+						effect.get_intersection_point_11(4, previous_x, previous_y, previous_z, position_x, position_y, position_z)
+					wall_hit_x = out1 || wall_hit_x
+					wall_hit_y = out2 || wall_hit_y
+					wall_hit_z = out3 || wall_hit_z
+					hit_count = out4 || hit_count
+				}
+				if hit_count >= 0 {
+					scope {
+						let out1, out2, out3 = effect.normalize_vector(velocity_x, velocity_y, velocity_z)
+						velocity_x = out1 || velocity_x
+						velocity_y = out2 || velocity_y
+						velocity_z = out3 || velocity_z
+					}
+					scope {
+						let out1, out2, out3 = effect.scale_vector(velocity_x, velocity_y, velocity_z, 10.0)
+						velocity_x = out1 || velocity_x
+						velocity_y = out2 || velocity_y
+						velocity_z = out3 || velocity_z
+					}
+					scope {
+						let out1, out2, out3 = effect.copy_vector(wall_hit_x, wall_hit_y, wall_hit_z)
+						impact_x = out1 || impact_x
+						impact_y = out2 || impact_y
+						impact_z = out3 || impact_z
+					}
+					scope {
+						let out1, out2, out3 = effect.add_vectors(impact_x, impact_y, impact_z, -velocity_x, -velocity_y, -velocity_z)
+						impact_x = out1 || impact_x
+						impact_y = out2 || impact_y
+						impact_z = out3 || impact_z
+					}
+					effect.create_effect_1("水弾Ｈ")
+					effect.set_effect_first_work_vector(impact_x, impact_y, impact_z)
+					effect.set_effect_second_work_vector(rotation_x, rotation_y, rotation_z)
+					break
+				} else {
+					vm.wait(null, true)
+					frame += step
+				}
+			}
+		}
+	}
+	effect.delete_collision_primitive(-1)
+	timing.wait_frames(1)
+	if is_reflected > 0 {
+		effect.create_collision_primitive("吹っ飛び攻撃", 0)
+		effect.set_collision_primitive_damage(damage)
+		scope {
+			let out1, out2, out3 = effect.copy_vector(knockback_x, knockback_y, knockback_z)
+			velocity_x = out1 || velocity_x
+			velocity_y = out2 || velocity_y
+			velocity_z = out3 || velocity_z
+		}
+		scope {
+			let out1, out2, out3 = effect.normalize_vector(velocity_x, velocity_y, velocity_z)
+			velocity_x = out1 || velocity_x
+			velocity_y = out2 || velocity_y
+			velocity_z = out3 || velocity_z
+		}
+		scope {
+			let out1, out2, out3 = effect.scale_vector(velocity_x, velocity_y, velocity_z, 10.0)
+			velocity_x = out1 || velocity_x
+			velocity_y = out2 || velocity_y
+			velocity_z = out3 || velocity_z
+		}
+		frame = 0
+		while frame < 60 {
+			scope {
+				let out1, out2, out3 = effect.get_effect_character_position()
+				position_x = out1 || position_x
+				position_y = out2 || position_y
+				position_z = out3 || position_z
+			}
+			scope {
+				let out1, out2, out3 = effect.add_vectors(position_x, position_y, position_z, velocity_x * step, velocity_y * step, velocity_z * step)
+				position_x = out1 || position_x
+				position_y = out2 || position_y
+				position_z = out3 || position_z
+			}
+			scope {
+				let out1, out2, out3 = effect.get_effect_character_rotation_toward(position_x, position_y, position_z)
+				rotation_x = out1 || rotation_x
+				rotation_y = out2 || rotation_y
+				rotation_z = out3 || rotation_z
+			}
+			effect.set_effect_character_position(position_x, position_y, position_z)
+			effect.rotate_effect_character_toward(rotation_x, rotation_y, rotation_z)
+			effect.set_collision_primitive_shape(position_x, position_y, position_z, 6.0)
+			reflected_hit_count = effect.get_collision_primitive_hit_count() || reflected_hit_count
+			if reflected_hit_count > 0 {
+				effect.create_effect_1("水弾Ｈ")
+				effect.set_effect_first_work_vector(position_x, position_y, position_z)
+				effect.set_effect_second_work_vector(rotation_x, rotation_y, rotation_z)
+				break
+			} else {
+				scope {
+					let out1, out2, out3, out4 =
+						effect.get_intersection_point_11(4, previous_x, previous_y, previous_z, position_x, position_y, position_z)
+					reflected_wall_hit_x = out1 || reflected_wall_hit_x
+					reflected_wall_hit_y = out2 || reflected_wall_hit_y
+					reflected_wall_hit_z = out3 || reflected_wall_hit_z
+					reflected_hit_count = out4 || reflected_hit_count
+				}
+				if reflected_hit_count >= 0 {
+					scope {
+						let out1, out2, out3 = effect.normalize_vector(velocity_x, velocity_y, velocity_z)
+						velocity_x = out1 || velocity_x
+						velocity_y = out2 || velocity_y
+						velocity_z = out3 || velocity_z
+					}
+					scope {
+						let out1, out2, out3 = effect.scale_vector(velocity_x, velocity_y, velocity_z, 10.0)
+						velocity_x = out1 || velocity_x
+						velocity_y = out2 || velocity_y
+						velocity_z = out3 || velocity_z
+					}
+					scope {
+						let out1, out2, out3 = effect.copy_vector(reflected_wall_hit_x, reflected_wall_hit_y, reflected_wall_hit_z)
+						reflected_impact_x = out1 || reflected_impact_x
+						reflected_impact_y = out2 || reflected_impact_y
+						reflected_impact_z = out3 || reflected_impact_z
+					}
+					scope {
+						let out1, out2, out3 = effect.add_vectors(reflected_impact_x, reflected_impact_y, reflected_impact_z, -velocity_x, -velocity_y, -velocity_z)
+						reflected_impact_x = out1 || reflected_impact_x
+						reflected_impact_y = out2 || reflected_impact_y
+						reflected_impact_z = out3 || reflected_impact_z
+					}
+					effect.create_effect_1("水弾Ｈ")
+					effect.set_effect_first_work_vector(reflected_impact_x, reflected_impact_y, reflected_impact_z)
+					effect.set_effect_second_work_vector(rotation_x, rotation_y, rotation_z)
+					break
+				} else {
+					scope {
+						let out1, out2, out3 = effect.copy_vector(position_x, position_y, position_z)
+						previous_x = out1 || previous_x
+						previous_y = out2 || previous_y
+						previous_z = out3 || previous_z
+					}
+					vm.wait(null, true)
+					frame += step
+				}
+			}
+		}
+		effect.delete_collision_primitive(-1)
+	}
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Empty finish handler; the effect needs no cleanup.
+fn script.on_finish() { }
+
+return script

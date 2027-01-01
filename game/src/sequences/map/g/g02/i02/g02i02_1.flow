@@ -1,0 +1,387 @@
+// map/g/g02/i02/g02i02_1
+/// Event script for Lin's house in Balance Valley covering the sick Lin scenes and resident dialogue.
+
+let vm = import("@lib/vm")
+let balance_valley_lins_house = import("@lib/event/balance_valley_lins_house")
+let character = import("@lib/event/character")
+let cutscene = import("@lib/event/cutscene")
+let message = import("@lib/event/message")
+let wait = import("@lib/event/wait")
+
+/// Lets the player use a medicine item on Lin and starts the recovery scene.
+let fn give_medicine_to_lin() {
+	let interaction_stage = 0
+	let confirmed = 0
+	let item = 0
+	let party_npc_id = 0
+	let party_status = 0
+	let resume_step = 0
+	return vm.guard(fn() {
+		event.initialize_event()
+		event.set_character_motion(0, "立ち")
+		interaction_stage = event.get_triggered_event_data_2(6) || interaction_stage
+		if interaction_stage == 1 {
+			event.set_message_window_mode(0, 1)
+			event.set_message_bubble_tail(0, 0)
+			event.open_message_window_2(0, "It looks like Lin is in pain.\n(Press (#) to open Menu)")
+			resume_step = 1
+			confirmed = message.ask_confirmation(0, -1, 5, 0, 0, confirmed)
+			if confirmed == 1 {
+				interaction_stage = 2
+			}
+		}
+		if interaction_stage == 2 {
+			event.open_use_item_menu(364)
+			resume_step = 2
+			vm.wait(2)
+			item = vmhost.used_item() || item
+			if item == 364 {
+				event.set_function_point_enabled("", "syumai", 0)
+				event.set_function_point_enabled("", "event_550", 0)
+				resume_step = 3
+				balance_valley_lins_house.play_event_330()
+				resume_step = 4
+				balance_valley_lins_house.show_party_npc_message()
+				resume_step = 5
+				vm.wait(5)
+				party_npc_id = event.get_party_npc() || party_npc_id
+				party_status = event.get_npc_party_status(party_npc_id) || party_status
+				if bit32.band(party_status, 4) != 0 {
+					event.set_npc_party_status(party_npc_id, 4)
+				} else {
+					event.set_npc_party_status(party_npc_id, 2)
+				}
+				event.set_npc_party_status(26, 128)
+				event.set_npc_party_status(26, 1)
+			} elif item > 0 {
+				resume_step = 6
+				character.shake_head_at_camera()
+			}
+		}
+		return
+	}, fn(received) {
+		if resume_step <= 6 {
+			if resume_step == 1 {
+				confirmed = received[2] @one
+			}
+			if resume_step <= 1 {
+				let _ = interaction_stage == 1
+				interaction_stage = 2
+			}
+			if resume_step <= 2 {
+				resume_step = 3
+				balance_valley_lins_house.play_event_330()
+				return vm.continue_with(fn() {
+					resume_step = 4
+					balance_valley_lins_house.show_party_npc_message()
+					resume_step = 5
+					vm.wait(5)
+					party_npc_id = event.get_party_npc() || party_npc_id
+					party_status = event.get_npc_party_status(party_npc_id) || party_status
+					if bit32.band(party_status, 4) != 0 {
+						event.set_npc_party_status(party_npc_id, 4)
+					} else {
+						event.set_npc_party_status(party_npc_id, 2)
+					}
+					event.set_npc_party_status(26, 128)
+					event.set_npc_party_status(26, 1)
+					return
+				})
+			}
+			if resume_step <= 3 {
+				balance_valley_lins_house.show_default_message()
+			}
+			if resume_step <= 5 {
+				cutscene.do_nothing()
+			}
+			return 0
+		}
+		return null
+	})
+}
+
+let script = {}
+
+/// Runs when the script is loaded and does nothing.
+fn script.setup() { }
+
+/// Event 99, which map data, a script or the engine runs by number.
+script[99] = balance_valley_lins_house.place_residents
+
+/// Places the residents and plays the scene matching the story flags on entering the house.
+fn script.default_event() {
+	let flag = 0
+	let flag_2 = 0
+	let flag_3 = 0
+	let flag_4 = 0
+	let flag_5 = 0
+	let party_npc_id = 0
+	let sound_id = 0
+	balance_valley_lins_house.place_residents()
+	flag = event.get_save_flag(300) || flag
+	flag_2 = event.get_save_flag(304) || flag_2
+	flag_3 = event.get_save_flag(306) || flag_3
+	flag_4 = event.get_save_flag(324) || flag_4
+	flag_5 = event.get_save_flag(328) || flag_5
+	event.get_save_flag(330)
+	if flag == 1 {
+		if flag_2 == 0 {
+			balance_valley_lins_house.play_event_304()
+			return
+		} else {
+			party_npc_id = event.get_party_npc() || party_npc_id
+			if flag_3 == 0 && party_npc_id == 6 {
+				balance_valley_lins_house.play_event_306()
+				event.set_npc_party_status(6, 2)
+				event.skip_next_music_load()
+				event.jump_to_map_3(-1, "g02", 503)
+				vm.wait(3)
+				return
+			}
+			if flag_4 == 1 && flag_5 == 0 {
+				balance_valley_lins_house.play_event_328()
+				return
+			}
+		}
+	}
+	sound_id = event.get_sound_id(2) || sound_id
+	event.play_sound_effect(sound_id, 61)
+	event.set_character_position(0, 8.0, 0.0, 120.0)
+	event.set_character_rotation(0, 0.0, 3.14, 0.0)
+	event.set_character_motion(0, "立ち", 4)
+	event.reset_character_cloth_and_hair(0)
+	event.reset_follow_camera(1, 0.0, 10.0)
+	event.fade_in_screen(30)
+}
+
+/// Shows the party NPC message and restores the party NPC status.
+fn script.key_open() {
+	let party_npc_id = 0
+	balance_valley_lins_house.show_party_npc_message()
+	vm.wait(2)
+	party_npc_id = event.get_party_npc() || party_npc_id
+	event.set_npc_party_status(party_npc_id, 2)
+	event.set_npc_party_status(26, 128)
+	event.set_npc_party_status(26, 1)
+}
+
+/// Leaves the house by outside transition or map jump depending on the current map.
+fn script.exit_house() {
+	let current_map_number = 0
+	current_map_number = event.get_current_map() || current_map_number
+	if current_map_number == 1 {
+		event.go_to_outside_map(-1, "g02", 100)
+	} else {
+		event.jump_to_map_3(-1, "g02", 100)
+	}
+	vm.wait(1)
+}
+script[200] = script.exit_house
+
+/// Event 500, which map data, a script or the engine runs by number.
+script.give_medicine_to_lin = give_medicine_to_lin
+script[500] = script.give_medicine_to_lin
+
+/// Turns the player toward Lin and shows her moaning.
+fn script.listen_to_lin_moaning() {
+	let player_slot = 0
+	let player_x = 0
+	let player_z = 0
+	let npc_x = 0
+	let npc_z = 0
+	let target_angle = 0
+	let flag = 0
+	print("550-------------------------------------------------")
+	event.fade_out_screen(1)
+	vm.wait(1)
+	event.initialize_event()
+	event.set_camera_position(9.08, 28.93, -152.07)
+	event.set_camera_look_at(11.2, 18.91, -112.52)
+	event.fade_in_screen(15)
+	player_slot = event.get_player_character_slot() || player_slot
+	event.set_message_bubble_tail(0, 1)
+	event.apply_message_window_preset(0, 0)
+	scope {
+		let out1, _, out3 = event.get_character_position(player_slot)
+		player_x = out1 || player_x
+		player_z = out3 || player_z
+	}
+	npc_x = vm.f32(9.52)
+	npc_z = vm.f32(-125.12)
+	target_angle = event.get_look_angle(npc_x - player_x, npc_z - player_z) || target_angle
+	character.turn_to_angle(player_slot, target_angle)
+	event.set_character_rotation(player_slot, 0.0, target_angle, 0.0)
+	event.set_character_motion(player_slot, "立ち")
+	flag = event.get_save_flag(306) || flag
+	if flag == 0 {
+		event.open_message_window_2(0, "Ooooh...\nNnnnn... ahhhh...")
+	} else {
+		event.open_message_window_2(0, "Ohhh, ohhh...")
+	}
+	message.show(0, -1, 4, 256, 312)
+	event.fade_out_screen(15)
+	wait.frames(15)
+	event.reset_follow_camera(1, 3.1415927)
+	event.finish_event()
+	event.fade_in_screen(15)
+}
+script[550] = script.listen_to_lin_moaning
+
+/// Turns the player toward Shirooza and shows dialogue matching the story flags.
+fn script.talk_to_shirooza() {
+	let player_slot = 0
+	let shirooza_slot = 0
+	let player_x = 0
+	let player_z = 0
+	let npc_x = 0
+	let npc_z = 0
+	let target_angle = 0
+	let flag = 0
+	let flag_2 = 0
+	let flag_3 = 0
+	let flag_4 = 0
+	let flag_5 = 0
+	let flag_6 = 0
+	print("551-------------------------------------------------")
+	player_slot = event.get_player_character_slot() || player_slot
+	shirooza_slot = 24
+	event.set_message_bubble_tail(0, 1)
+	event.apply_message_window_preset(0, 0)
+	scope {
+		let out1, _, out3 = event.get_character_position(player_slot)
+		player_x = out1 || player_x
+		player_z = out3 || player_z
+	}
+	scope {
+		let out1, _, out3 = event.get_character_position(shirooza_slot)
+		npc_x = out1 || npc_x
+		npc_z = out3 || npc_z
+	}
+	target_angle = event.get_look_angle(npc_x - player_x, npc_z - player_z) || target_angle
+	character.turn_to_angle(player_slot, target_angle)
+	event.set_character_rotation(player_slot, 0.0, target_angle, 0.0)
+	event.set_character_motion(player_slot, "立ち")
+	flag = event.get_save_flag(356) || flag
+	if flag != 0 {
+		event.open_message_window_2(
+			0,
+			"Lin's gone off to study, hoo. Said\nshe won't be back till she becomes\na real sage.<page>But who decides when you get to\nbecome a sage anyway?<page>I don't care if she becomes a sage\nor not. I just want her to hurry\nand come back home. Hoo."
+		)
+	} else {
+		flag_2 = event.get_save_flag(330) || flag_2
+		if flag_2 != 0 {
+			event.open_message_window_2(0, "You look after Lin, okay?\nAnd be careful, hoo.")
+		} else {
+			flag_3 = event.get_save_flag(324) || flag_3
+			if flag_3 != 0 {
+				event.open_message_window_2(0, "Hurry it up!<page>Give me a dumpling,\nquick, hoo!")
+			} else {
+				flag_4 = event.get_save_flag(317) || flag_4
+				if flag_4 != 0 {
+					event.open_message_window_2(0, "Haven't you got hold of the\nMiracle Dish yet?")
+					message.say_bubble(0, -1, shirooza_slot, player_slot, 0)
+					event.open_message_window_2(0, "Slowpoke, hoo, nincompoop!\nYou're good for nothing, hoooo!")
+				} else {
+					flag_5 = event.get_save_flag(320) || flag_5
+					if flag_5 != 0 {
+						event.open_message_window_2(0, 'You still don\'t have the, hoo,\n "White Windflower"?')
+						message.say_bubble(0, -1, shirooza_slot, player_slot, 0)
+						event.open_message_window_2(0, "Slowpoke, hoo, nincompoop!\nYou're good for nothing, hoooo!")
+					} else {
+						flag_6 = event.get_save_flag(306) || flag_6
+						if flag_6 != 0 {
+							event.open_message_window_2(0, "Hoo, Lao Chao Restaurant\nisn't restored hoo yet?")
+							message.say_bubble(0, -1, shirooza_slot, player_slot, 0)
+							event.open_message_window_2(0, "Slowpoke, hoo, nincompoop!\nYou're good for nothing, hoooo!")
+						} else {
+							event.open_message_window_2(0, "Bring a doctor quick, hoo.\nYou must bring one right away, hoo.")
+						}
+					}
+				}
+			}
+		}
+	}
+	message.say_bubble(0, -1, shirooza_slot, player_slot, 0)
+}
+script[551] = script.talk_to_shirooza
+
+/// Turns the player toward a villager and shows a greeting.
+fn script.talk_to_villager() {
+	let villager_slot = 0
+	let player_slot = 0
+	let player_x = 0
+	let player_z = 0
+	let npc_x = 0
+	let npc_z = 0
+	let target_angle = 0
+	print("KITA-------------------------------\n")
+	villager_slot = event.get_triggered_event_data_2(13) || villager_slot
+	player_slot = event.get_player_character_slot() || player_slot
+	scope {
+		let out1, _, out3 = event.get_character_position(player_slot)
+		player_x = out1 || player_x
+		player_z = out3 || player_z
+	}
+	scope {
+		let out1, _, out3 = event.get_character_position(villager_slot)
+		npc_x = out1 || npc_x
+		npc_z = out3 || npc_z
+	}
+	target_angle = event.get_look_angle(npc_x - player_x, npc_z - player_z) || target_angle
+	character.turn_to_angle(player_slot, target_angle)
+	event.set_character_rotation(player_slot, 0.0, target_angle, 0.0)
+	event.set_character_motion(player_slot, "立ち")
+	event.set_message_bubble_tail(0, 1)
+	event.apply_message_window_preset(0, 0)
+	event.open_message_window_2(0, "Hello there.\nGreat weather, isn't it.")
+	message.say_bubble(0, -1, villager_slot, player_slot, 0)
+}
+script[1000] = script.talk_to_villager
+
+/// Resets the story flags and replays the scene where Lin falls ill.
+fn script.replay_first_meeting_scene() {
+	event.set_save_flag(304, 0)
+	event.set_save_flag(306, 0)
+	event.set_save_flag(324, 0)
+	event.set_save_flag(330, 0)
+	balance_valley_lins_house.place_residents()
+	balance_valley_lins_house.play_event_304()
+}
+script[13040] = script.replay_first_meeting_scene
+
+/// Sets the story flags and replays the scene that recruits the party NPC.
+fn script.replay_party_npc_scene() {
+	event.set_save_flag(304, 1)
+	event.set_save_flag(306, 0)
+	event.set_save_flag(324, 0)
+	event.set_save_flag(330, 0)
+	event.set_npc_party_status(6, 128)
+	event.set_npc_party_status(6, 1)
+	balance_valley_lins_house.place_residents()
+	balance_valley_lins_house.play_event_306()
+	event.jump_to_map_3(-1, "g02", 503)
+	vm.wait(2)
+}
+script[13060] = script.replay_party_npc_scene
+
+/// Sets the story flags and replays the scene where the party visits Shirooza.
+fn script.replay_shirooza_visit_scene() {
+	event.set_save_flag(304, 1)
+	event.set_save_flag(306, 1)
+	event.set_save_flag(324, 1)
+	event.set_save_flag(330, 0)
+	balance_valley_lins_house.place_residents()
+	balance_valley_lins_house.play_event_328()
+}
+script[13280] = script.replay_shirooza_visit_scene
+
+/// Sets the story flags and replays the recovery scene.
+fn script.replay_medicine_scene() {
+	event.set_save_flag(324, 1)
+	event.set_save_flag(330, 0)
+	balance_valley_lins_house.place_residents()
+	balance_valley_lins_house.play_event_330()
+}
+script[13300] = script.replay_medicine_scene
+
+return script

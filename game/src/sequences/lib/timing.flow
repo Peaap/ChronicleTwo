@@ -1,0 +1,30 @@
+// lib/timing
+// Durations are measured in authored frames. Pass dt explicitly so callers
+// can use a partial last field without overshooting an endpoint.
+let timing = {}
+
+fn timing.advance(value, speed, dt) {
+    return value + speed * dt
+}
+
+fn timing.damp(value, retention, dt) {
+    return value * math.pow(retention, dt)
+}
+
+fn timing.approach(value, target, rate, dt) {
+    return target + timing.damp(value - target, 1 - math.clamp(rate, 0, 1), dt)
+}
+
+fn timing.crossed(previous, current, cue) {
+    return previous < cue && current >= cue
+}
+
+fn timing.window_overlap(previous, current, first, last) {
+    return math.max(0, math.min(current, last) - math.max(previous, first))
+}
+
+fn timing.elapsed(previous, dt, duration) {
+    return math.min(previous + dt, duration)
+}
+
+return table.freeze(timing)

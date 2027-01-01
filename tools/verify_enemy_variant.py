@@ -58,13 +58,19 @@ def verify(exe, archive, out):
         require(not lines and set(base.values()) == {230}, "unexpected baseline")
         for label, health in [("added", 300), ("edited", 387)]:
             manifest["enemies"][0]["stats"]["hp"] = health
-            _, observed, lines = run(label)
+            if label == "edited":
+                manifest["enemies"][0]["behavior"] = {"steps": [
+                    {"motion": "strafe_left", "ticks": 4, "speed": 3},
+                    {"motion": "native", "ticks": 6}]}
+            text, observed, lines = run(label)
+            steps = re.findall(r"^behavior id=dockyard\.captain base=188 step=(\d+)", text, re.M)
+            require(set(steps) == ({"0", "1"} if label == "edited" else set()), "ordinary floor steering")
             require(lines and all("id=dockyard.captain base=188" in line and
                                   f"hp={health} attack=42 defense=32 abs=60 gilda=35 name=Corsair Captain" in line
                                   for line in lines), "variant stats incorrect")
             require(set(observed.values()) == {230, health}, "expected variant and untouched sibling")
-        _, observed, lines = run("disabled", False)
-        require(observed == base and not lines, "mod state leaked after removal")
+        text, observed, lines = run("disabled", False)
+        require(observed == base and not lines and "behavior id=" not in text, "mod state leaked after removal")
         manifest["enemies"][0] = dict(id="dockyard.guard", extends="dockyard.captain")
         text, observed, lines = run("cycle")
         require("inheritance cycle" in text and observed == base and not lines, "invalid graph reached simulation")

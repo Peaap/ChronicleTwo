@@ -232,7 +232,7 @@ void Open(HomeFocus &focus, std::vector<std::string> &labels) {
     loader::Close();
     try {
         if (datapacks::Root().empty()) throw std::runtime_error("Game data path unavailable.");
-        m.draft = Discover(datapacks::Root().parent_path() / "GeoraMod");
+        m.draft = Discover(datapacks::manager::Directory());
         m.importable = !SafeMode() && !std::filesystem::exists(m.draft.directory) &&
                        std::filesystem::is_directory(m.draft.directory.parent_path() / "datapacks");
         loader::Open(m.draft);

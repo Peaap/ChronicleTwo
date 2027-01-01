@@ -1,0 +1,295 @@
+// lib/vm
+// Shared helpers for command sequences.
+// Scripts load it with import("@lib/vm").
+let vm = {}
+
+// Truncates toward zero like C's float-to-integer conversion; NaN yields zero.
+let fn truncate(x) {
+    if x != x {
+        return 0
+    }
+    if x >= 0 {
+        return math.floor(x)
+    }
+    return math.ceil(x)
+}
+
+// The metatable of the error that skip mode raises at a wait, which sections and guarded functions catch.
+let SKIPPED = {}
+
+// What skip mode raises: the number of the wait it stopped at and, once a guarded function has run its tail, the values
+// that function returns (its result first, then its references) for its caller to continue with.
+; // Skip payload with a site and optional values
+
+let fn skipped(site, values) {
+    return setmetatable({ site = site, values = values }, SKIPPED) @one
+}
+
+// Suspends the script until the engine resumes it on the next frame. In skip mode a wait raises instead of suspending,
+// and a script that was suspended here when skip mode began raises as soon as it resumes. Waits of event scripts carry
+// their number.
+fn vm.wait(site, simulation_field) {
+    if site != null && vmhost.skipping() {
+        error(skipped(site), 0)
+    }
+    if simulation_field {
+        coroutine.yield("dc2-next-simulation-field")
+    } else {
+        coroutine.yield()
+    }
+    if site != null && vmhost.skipping() {
+        error(skipped(site), 0)
+    }
+}
+
+fn vm.wait_field(site) {
+    vm.wait(site, true)
+}
+
+fn vm.step_fraction() {
+    return vmhost.step_fraction()
+}
+
+// Sequence completion is visible one simulation field after the final
+// pose. Poll on the caller's phase so chaining does not accumulate drift.
+// Native tracks continue to move and skip remains interruptible each field.
+fn vm.wait_sequence_frame(site) {
+    let elapsed = 0
+    repeat {
+        vm.wait_field(site)
+        elapsed += vm.step_fraction()
+    } until elapsed >= 1
+}
+
+fn vm.authored_tick_due() {
+    return vmhost.authored_tick()
+}
+
+// Keeps a one-shot cue or a random roll on the shared authored tick.
+fn vm.wait_authored_tick(site) {
+    repeat {
+        vm.wait(site, true)
+    } until vm.authored_tick_due()
+}
+
+// The metatable of what a skip function hands back when a call it made in skip mode was resumed normally.
+let CONTINUE = {}
+
+// The rest of a section or function after such a call, which then runs as usual.
+; // Continuation holding a callable body
+
+// Hands back the code that runs after a call a skip function made, once the script was resumed normally inside it.
+fn vm.continue_with(body) {
+    return setmetatable({ body = body }, CONTINUE) @one
+}
+
+// The stop a failed pcall raised; any other error is raised again.
+let fn stop_of(err) {
+    if getmetatable(err) != SKIPPED {
+        error(err, 0)
+    }
+    return err @one
+}
+
+// The start of code that skip mode can enter: the script, when skipping, stops here as it would at a wait.
+fn vm.entry(site) {
+    if vmhost.skipping() {
+        error(skipped(site), 0)
+    }
+}
+
+// Runs a region of an event script up to a skip end. When skip mode stops it at a wait, skip (if the region has one)
+// runs the rest of the region as skip mode would, with the values the call it stopped in handed back; it returns
+// false when the region is left by a return, which skip mode continues in the caller. Skip mode can stop again inside
+// skip, at a call that enters a function in skip mode, and skip then runs again from that call; when the script is
+// resumed normally there, skip hands back the rest of the region, which runs as the region's body. Reaching the skip
+// end in skip mode ends it: the script suspends here and carries on after the region. The region's return values come
+// back packed.
+fn vm.section(body, skip) {
+    let run = body
+    while true {
+        let results = table.pack(pcall(run))
+        if results[1] {
+            // Reaching the skip end with the skip flag set (skip mode was requested at the previous skip end) suspends too.
+            if vmhost.skip_end() {
+                coroutine.yield()
+            }
+            return results[2]
+        }
+        let stop = stop_of(results[2])
+        // A region without a skip function leaves nothing to execute on the way to its skip end.
+        let handled = true
+        while skip != null {
+            let skipping = table.pack(pcall(skip, stop.values || {}))
+            if skipping[1] {
+                handled = skipping[2]
+                break
+            }
+            stop = stop_of(skipping[2])
+        }
+        if getmetatable(handled) == CONTINUE {
+            run = (handled @one).body
+        } elif handled {
+            if vmhost.skip_end() {
+                coroutine.yield()
+            }
+            return null
+        } else {
+            error(stop, 0)
+        }
+    }
+}
+
+// Runs the body of a function that skip mode must not pass through silently. When skip mode stops it at a wait, tail
+// runs the rest of the function as skip mode would and returns what the function returns (its result, then its
+// references), and the stop goes on to the caller carrying those values. As in a section, the tail runs again when skip
+// mode stops inside it, and the rest of the function runs as its body when the script is resumed normally there.
+fn vm.guard(body, tail) {
+    let run = body
+    while true {
+        let results = table.pack(pcall(run))
+        if results[1] {
+            return table.unpack(results, 2, results.n)
+        }
+        let stop = stop_of(results[2])
+        let values
+        repeat {
+            values = table.pack(pcall(tail, stop.values || {}))
+            if ! values[1] {
+                stop = stop_of(values[2])
+            }
+        } until values[1]
+        if getmetatable(values[2]) == CONTINUE {
+            run = (values[2] @one).body
+        } else {
+            error(skipped(stop.site, table.pack(table.unpack(values, 2, values.n))), 0)
+        }
+    }
+}
+
+// Wraps an integral value to a signed 32-bit integer.
+fn vm.i32(x) {
+    let v = x % 4294967296
+    if v >= 2147483648 {
+        v -= 4294967296
+    }
+    return v
+}
+
+// Wraps the result of an operation whose operands may be integers or floats: an integral value outside the signed
+// 32-bit range wraps as an integer does on the PS2, and any other value is returned unchanged. An integral float
+// outside that range, which retail keeps, wraps too.
+fn vm.wrap(x) {
+    if x != x || x == math.huge || x == -math.huge || x != math.floor(x) {
+        return x
+    }
+    if x >= -2147483648 && x < 2147483648 {
+        return x
+    }
+    return vm.i32(x)
+}
+
+// Converts a float to an integer by truncating toward zero, wrapped to 32 bits.
+fn vm.ftoi(x) {
+    return vm.i32(truncate(x))
+}
+
+// Divides two integers with C semantics, truncating toward zero and wrapping to 32 bits.
+fn vm.idiv(a, b) {
+    if b == 0 {
+        error("division by zero", 2)
+    }
+    return vm.i32(truncate(a / b))
+}
+
+// Divides two numbers when either is a float. A divisor whose bits are zero (integer 0 or +0.0) raises an error, where
+// retail exits; -0.0 divides.
+fn vm.fdiv(a, b) {
+    if b == 0 && 1 / b > 0 {
+        error("division by zero", 2)
+    }
+    return a / b
+}
+
+// Computes the remainder of two integers with C semantics, where the sign follows the dividend.
+fn vm.imod(a, b) {
+    if b == 0 {
+        error("modulo by zero", 2)
+    }
+    return vm.i32(math.fmod(a, b))
+}
+
+// Maps a slot index computed at run time to its place in a frame table of n slots, which starts at 1.
+// An index outside the frame would reach the operand stack or the caller's frame on the PS2, so it raises an error.
+fn vm.index(i, n) {
+    if i < 0 || i >= n || i != math.floor(i) {
+        error(`slot index {i} is outside the frame of {n} slots`, 2)
+    }
+    return i + 1
+}
+
+// Rounds a number to the nearest float32 value, as the PS2 rounds every float operation. A vector's components are
+// float32s, which makes this a native conversion.
+fn vm.f32(x) {
+    return vector.create(x, 0, 0).x
+}
+
+// The single-precision sine and cosine of the C library the game links, which the interpreter's SIN and COS call; the
+// host provides them as cmath.sinf and cmath.cosf. Rounding a double-precision sine differs in the last bit.
+fn vm.sin(x) {
+    return cmath.sinf(x)
+}
+
+fn vm.cos(x) {
+    return cmath.cosf(x)
+}
+
+// The float whose 32 bits are the integer's: what a float load of a variable reads after a handler wrote an integer
+// into it, or a handler reading a float through a reference reads of an integer variable. nil stays nil.
+fn vm.bits_float(x) {
+    if x == null {
+        return null
+    }
+    let value = string.unpack("<f", string.pack("<i4", vm.i32(x))) @one
+    return value
+}
+
+// The integer whose 32 bits are the float's: what an integer load of an integer-tagged variable reads after a handler
+// wrote a float into it. nil stays nil.
+fn vm.float_bits(x) {
+    if x == null {
+        return null
+    }
+    let value = string.unpack("<i4", string.pack("<f", x)) @one
+    return value
+}
+
+// The text retail prints for a float: a print of a float passes it through here, since the runtime prints a number
+// holding an integral value as an integer.
+fn vm.float(x) {
+    return string.format("%f", x)
+}
+
+// A skip end outside a section. It counts, and when skip mode was running the script to it, the script suspends here.
+fn vm.skip_end() {
+    if vmhost.skip_end() {
+        coroutine.yield()
+    }
+}
+
+// A library module that is required when one of its fields is first read, so that library modules can call into each
+// other: requiring them as they load would form a cycle.
+fn vm.module(path) {
+    let functions = {}
+    return setmetatable(functions, {
+        __index = fn(_, name) {
+            let loaded = (import @one)(path)
+            for key, value in loaded {
+                rawset(functions, key, value)
+            }
+            return loaded[name]
+        },
+    })
+}
+
+return vm

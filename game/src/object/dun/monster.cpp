@@ -34,7 +34,6 @@
 #include "dng_effect.hpp"
 #include "dng_event.hpp"
 #include "dng_main.hpp"
-#include "gfx/gfx.hpp"
 #include "dng_status.hpp"
 #include "dngfloor.hpp"
 #include "effscript.hpp"
@@ -57,6 +56,7 @@
 #include "monster_perception.hpp"
 #include "monster_ai.hpp"
 #include "combat.hpp"
+#include "object/dun/navigation.hpp"
 #include <cstdio>
 #include <cstdlib>
 #include "runscript_opcodes.hpp"
@@ -1039,7 +1039,7 @@ bool dc2::world::Actors::BindMonster(EntityHandle id, MonsterCombat combat) {
 }
 
 // Legacy restored actors can predate a component assignment.
-static const dc2::world::MonsterCombat *CombatFor(CScene &scene, CActiveMonster &monster) {
+static dc2::world::MonsterCombat *CombatFor(CScene &scene, CActiveMonster &monster) {
     auto &actors = scene.Actors();
     const auto id = actors.Capture(monster.chara_type);
     return actors.Resolve(id) == &monster ? actors.Combat(id) : nullptr;
@@ -1145,6 +1145,7 @@ CActiveMonster *CMonsterMan::SetActiveMonster(int refer_no, float pos[], sceVu0F
     dc2::world::MonsterCombat combat;
     if (variant && variant->base == monster->monster_id && !tbl->boss) {
         combat.variant = variant->id;
+        combat.behavior = variant->behavior;
         combat.rage_percent = variant->rage_percent;
         combat.rage_duration = variant->rage_duration;
         if (variant->name) dc2::text::Copy(tbl->name, dc2::text::View(variant->name->c_str()));
@@ -1397,13 +1398,7 @@ void CMonsterMan::DrawActMonster() {
             !(monster->camera_alpha < 1.0f)) {
             tex->ReloadTexture(MonsterReferTexb(monster->refer_no), (sceVif1Packet *) nullptr);
             dc2::debug::DungeonStressBodyScope body(dc2::debug::DungeonStressEntityKind::Enemy, i);
-            {
-                const auto kind = monster->state != ACTIVE_MONSTER_NONE
-                    ? gfx::RayGiCasterClass::Spawned
-                    : gfx::RayGiCasterClass::None;
-                const gfx::ScopedRayGiCaster caster(kind, active_monster);
-                active_monster->DrawDirect();
-            }
+            active_monster->DrawDirect();
             for (CActionChara *part = active_monster; part != nullptr; part = part->next) {
                 dc2::debug::DungeonStressBodyBounds(part->CObjectFrame::frame);
             }
@@ -2545,6 +2540,27 @@ void CMonsterMan::CheckDamage() {
     }
 }
 
+static void ApplyEnemyBehavior(CScene &scene, CActiveMonster &monster, float *position, float *toward) {
+    if (monster.state != ACTIVE_MONSTER_LIVE || monster.now_prog != MONSTER_PROG_MAIN ||
+        monster.target_no < 0 || monster.life <= 0) return;
+    auto *combat = CombatFor(scene, monster);
+    if (!combat || combat->behavior.steps.empty()) return;
+    auto *target = dynamic_cast<CActionChara *>(scene.GetCharacter(monster.target_no));
+    if (!target) return;
+    float goal[4];
+    target->GetPosition(goal);
+    const auto index = combat->cursor.index;
+    const auto *step = combat->cursor.Advance(combat->behavior, monster.life, monster.max_life,
+        mgDistVector(goal, position), 2.f * native60::StepFraction());
+    if (!step) return;
+    if (step->motion == dc2::enemy::Motion::Pursue)
+        dc2::navigation::GroundWaypoint(AutoMapGen, position, goal);
+    dc2::enemy::Steer(*step, goal[0] - position[0], goal[2] - position[2], toward);
+    static const bool trace = std::getenv("DC2_TRACE_AI") != nullptr;
+    if (trace) std::fprintf(stderr, "behavior id=%s base=%d step=%zu dx=%.5f dz=%.5f\n",
+        combat->variant.c_str(), int(monster.monster_id), index, toward[0], toward[2]);
+}
+
 void CMonsterMan::MoveUnit(CActiveMonster *monster, CCPoly *poly, int poly_num) {
     CT_PROFILE_ZONE("Monster movement collision");
     auto *scene = GetScene();
@@ -2570,6 +2586,7 @@ void CMonsterMan::MoveUnit(CActiveMonster *monster, CCPoly *poly, int poly_num) 
     sceVu0SubVector(toward, monster->next_pos, position);
     sceVu0Normalize(toward, toward);
     sceVu0ScaleVectorXYZ(toward, toward, monster->move_speed);
+    ApplyEnemyBehavior(*scene, *monster, position, toward);
 
     if (!(monster->attrib & MONSTER_ATTRIB_SET_VELOCITY)) {
         sceVu0AddVector(wanted, wanted, toward);

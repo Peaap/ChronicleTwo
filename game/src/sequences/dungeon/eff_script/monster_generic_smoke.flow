@@ -1,0 +1,144 @@
+// dungeon/eff_script/monster_generic_smoke
+/// Keeps emitting smoke puffs at the owner character while the effect runs.
+
+let vm = import("@lib/vm")
+let particles = import("@lib/effect/particles")
+let timing = import("@lib/effect/timing")
+
+/// Places one smoke sprite at a random offset around a position and sets it rising and fading.
+let fn spawn_smoke_sprite(sprite_index, origin_x, origin_y, origin_z, sway_angle, range) {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let velocity_x = 0
+	let velocity_y = 0
+	let velocity_z = 0
+	let sway_factor = 0
+	let radius = 0
+	let angle_radians = 0
+	let spin_speed = 0
+	let rise_speed = 0
+	radius = effect.get_random_number(range) || radius
+	angle_radians = effect.get_random_number(360.0) || angle_radians
+	spin_speed = effect.get_random_number(0.01) || spin_speed
+	rise_speed = effect.get_random_number(1.0) || rise_speed
+	rise_speed = vm.f32(rise_speed + 4.0)
+	angle_radians = vm.f32(vm.f32(angle_radians / 180.0) * vm.f32(3.1415927))
+	sway_factor = vm.sin(sway_angle)
+	position_x = vm.f32(origin_x + vm.f32(vm.sin(angle_radians) * radius))
+	position_y = origin_y
+	position_z = vm.f32(origin_z + vm.f32(vm.cos(angle_radians) * radius))
+	velocity_x = vm.f32(vm.f32(0.4) * sway_factor)
+	velocity_y = rise_speed
+	velocity_z = vm.f32(vm.f32(0.4) * sway_factor)
+	effect.set_sprite_visible(sprite_index, 1)
+	effect.set_sprite_position(sprite_index, position_x, position_y, position_z)
+	effect.set_sprite_color(sprite_index, 128.0, 128.0, 128.0, 0.0)
+	effect.set_sprite_velocity(sprite_index, velocity_x, velocity_y, velocity_z)
+	effect.set_sprite_color_velocity(sprite_index, 0.0, 0.0, 0.0, 2.0)
+	effect.set_sprite_angular_velocity(sprite_index, spin_speed)
+}
+
+let script = {}
+
+/// Runs when the script loads; the effect needs no load-time setup.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Empty initialisation program that the engine never runs.
+fn script.init() { }
+
+/// Allocates the smoke sprites, then emits smoke puffs and sprite puffs around the owner every few frames and hides faded sprites.
+fn script.on_start() {
+	let owner_x = 0
+	let owner_y = 0
+	let owner_z = 0
+	let alpha = 0
+	let owner_id = 0
+	let smoke_index = 0
+	let sprite_index = 0
+	let sprites_allocated = 0
+	let tick = 0
+	let spawn_count = 0
+	owner_id = effect.get_owner_character() || owner_id
+	sprites_allocated = effect.allocate_sprites_2(16) || sprites_allocated
+	if sprites_allocated == 0 {
+		return
+	}
+	effect.set_sprite_texture("effect00")
+	effect.reset_sprites(0, 15)
+	effect.set_sprite_blend_mode(0, 2, 15)
+	effect.set_sprite_texture_rect(0, 0.1, 161.0, 95.0, 95.0, 15)
+	effect.set_sprite_size(0, 128.0, 128.0, 15)
+	effect.set_sprite_visible(0, 0, 15)
+	effect.set_sprite_position(0, 0.0, 0.0, 0.0, 15)
+	effect.reset_sprites(15, 1)
+	effect.set_sprite_blend_mode(15, 2, 1)
+	effect.set_sprite_texture_rect(15, 161.0, 161.0, 95.0, 95.0, 1)
+	effect.set_sprite_size(15, 194.0, 194.0, 1)
+	effect.set_sprite_visible(15, 0, 1)
+	effect.set_sprite_position(15, 0.0, 0.0, 0.0, 1)
+	tick = 0
+	smoke_index = 0
+	sprite_index = 15
+	while true {
+		for index = 0, 15 {
+			scope {
+				let _, _, _, out4 = effect.get_sprite_color(index)
+				alpha = out4 || alpha
+			}
+			if index < 15 {
+				if alpha > 96.0 {
+					effect.set_sprite_color(index, 96.0, 96.0, 96.0, 96.0)
+					effect.set_sprite_color_velocity(index, 0.0, 0.0, 0.0, -0.4)
+				}
+				if alpha <= 0.0 {
+					effect.set_sprite_visible(index, 0)
+				}
+			} else {
+				if alpha > 64.0 {
+					effect.set_sprite_color(index, 64.0, 64.0, 64.0, 64.0)
+					effect.set_sprite_color_velocity(index, 0.0, 0.0, 0.0, -0.4)
+				}
+				if alpha <= 0.0 {
+					effect.set_sprite_visible(index, 0)
+				}
+			}
+		}
+		scope {
+			let out1, out2, out3 = effect.get_scene_character_position(owner_id)
+			owner_x = out1 || owner_x
+			owner_y = out2 || owner_y
+			owner_z = out3 || owner_z
+		}
+		spawn_count = 0
+		particles.spawn_smoke(smoke_index, owner_x, owner_y, owner_z, 0.0, 0.0)
+		smoke_index = smoke_index + 1
+		if smoke_index >= 15 {
+			smoke_index = 0
+		}
+		spawn_count = spawn_count + 1
+		if vm.imod(tick, 4) == 0 {
+			spawn_smoke_sprite(sprite_index, owner_x, owner_y, owner_z, 0.0, 0.0)
+		}
+		if vm.imod(tick, 4) == 0 {
+			sprite_index = 0
+			if sprite_index >= 16 {
+				sprite_index = 15
+				tick = 0
+			}
+		}
+		timing.wait_frames(3)
+		tick = vm.i32(tick + 1)
+		timing.wait_frames(1)
+	}
+	effect.set_sprite_visible(0, 0, 16)
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Empty finish handler; the effect needs no cleanup.
+fn script.on_finish() { }
+
+return script

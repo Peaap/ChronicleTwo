@@ -6,7 +6,8 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-HEADERS = ("chronicle_plugin.h", "georamod_wasm.h", "georamod_party.h", "georamod_audio.h")
+HEADERS = ("chronicle_plugin.h", "georamod_wasm.h", "georamod_party.h", "georamod_audio.h",
+           "georamod_state.h", "georamod_campaign.h")
 
 
 def compare(host, public):
@@ -40,7 +41,7 @@ def main():
     sdk = parser.parse_args().sdk.resolve()
     for name in HEADERS:
         compare(ROOT / "game/include" / name, sdk / "include" / name)
-    for name in ("field_journal.c", "field_journal.settings.json", "field_tone.c"):
+    for name in ("field_journal.c", "field_journal.settings.json", "field_tone.c", "field_reader.c", "field_ledger.c"):
         compare(ROOT / "examples/native-plugins" / name, sdk / "examples" / name.split(".")[0] / name)
     count = check_events((sdk / "include/chronicle_plugin.h").read_text(encoding="utf-8"),
                          (ROOT / "game/src/platform/native_plugins.cpp").read_text(encoding="utf-8"))

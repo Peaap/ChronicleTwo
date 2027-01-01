@@ -18,29 +18,54 @@
 681
 700 mouse1
 701
-# Audio tab (422,202).
-720 mouse:-478,76
+# Audio category (150,318).
+720 mouse:-750,192
 721
 740 mouse1
 741
-# Master volume left arrow (750,260).
-760 mouse:328,58
+# Decrease master volume (750,260).
+760 mouse:600,-58
 761
 780 mouse1
 781
-# Keyboard tab (858,202), then the D-pad Up row (960,260).
-800 mouse:108,-58
+# Keyboard category (150,486), then scroll past the twelve gameplay actions.
+800 mouse:-600,226
 801
 820 mouse1
 821
-840 mouse:102,58
+822 wheel:-1
+823
+825 wheel:-1
+826
+828 wheel:-1
+829
+831 wheel:-1
+832
+834 wheel:-1
+835
+837 wheel:-1
+838
+840 wheel:-1
 841
+843 wheel:-1
+844
+846 wheel:-1
+847
+849 wheel:-1
+850
+852 wheel:-1
+853
+855 wheel:-1
+856
+# D-pad Up is now in the last visible row (960,600).
+857 mouse:810,114
+858
 860 mouse1
 861
 880 mouse3
 881
 # Back to Options (330,714).
-920 mouse:-630,454
+920 mouse:-630,114
 921
 940 mouse1
 941

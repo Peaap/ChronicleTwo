@@ -133,6 +133,42 @@ bool CollectExpedition(CUserDataManager &user, int member, int choice) {
     return true;
 }
 
+int MainBagSize() { return MainBagSlots; }
+
+// Unlike script removal, a plugin must never spend a quick item, open a gift
+// or consume a partial payment. Stage every stack before publishing one event.
+bool RemoveFromBagExact(CUserDataManager &user, int item, int quantity) {
+    if (item <= 0 || quantity <= 0) return false;
+    std::vector<Change> changes;
+    int remaining = quantity;
+    for (int i = MainBagSlots - 1; i >= 0 && remaining; --i) {
+        auto &src = user.used_data[i];
+        if (src.item_no != item || src.used_type != USED_ITEM_TYPE_ITEM) continue;
+        const int n = std::min(remaining, src.GetNum());
+        if (n <= 0) continue;
+        auto &change = changes.emplace_back();
+        change.slot = i;
+        change.value = src;
+        if (change.value.DeleteNum(n) != n) return false;
+        remaining -= n;
+    }
+    if (remaining) return false;
+    for (const auto &change : changes) user.used_data[change.slot] = change.value;
+    events::Publish({.kind = events::Kind::ItemRemoved, .amount = double(quantity), .item = item});
+    return true;
+}
+
+bool EquipFromBag(CUserDataManager &user, int character, int slot, int expected) {
+    if (character < USER_CHARA_MAX || character > USER_CHARA_MONICA ||
+        slot < 0 || slot >= MainBagSlots || expected <= 0) return false;
+    auto &item = user.used_data[slot];
+    if (item.item_no != expected || item.IsFishingRod()) return false;
+    int dest = -1;
+    if (IsItemtypeWhoisEquip(expected, &dest) != character || dest < 0 || dest >= 5 ||
+        user.chara_data[character].equip[dest].IsFishingRod()) return false;
+    return Equip(user, character, item);
+}
+
 bool FitsEquipment(int character, int slot, const CGameDataUsed &item) {
     const int type = SearchEquipType(character, slot);
     return type != ITEM_DATA_NONE && item.item_type == type && catalog::ValidItem(item);

@@ -1,0 +1,415 @@
+// lib/event/georama
+/// Helpers that test georama analysis progress and related story conditions.
+
+let vm = import("@lib/vm")
+let wait = vm.module("@lib/event/wait")
+
+let georama = {}
+
+/// Returns 1 when georama analysis flag 103 is set, save flag 270 is clear and character 1 can be changed to.
+fn georama.can_start_event_270() {
+	let save_flag = 0
+	let analysis_flag = 0
+	let change_state = 0
+	analysis_flag = event.get_georama_analysis_flag(103) || analysis_flag
+	if analysis_flag == 0 {
+		return 0
+	}
+	save_flag = event.get_save_flag(270) || save_flag
+	if save_flag != 0 {
+		return 0
+	}
+	change_state = event.get_character_change_state(1) || change_state
+	if change_state == 0 {
+		return 0
+	}
+	return 1
+}
+
+/// Returns 1 when georama analysis flag 103 and save flag 270 are set, save flag 272 is clear and character 1 can be changed to.
+fn georama.can_start_event_272() {
+	let save_flag = 0
+	let analysis_flag = 0
+	let change_state = 0
+	analysis_flag = event.get_georama_analysis_flag(103) || analysis_flag
+	if analysis_flag == 0 {
+		return 0
+	}
+	save_flag = event.get_save_flag(270) || save_flag
+	if save_flag == 0 {
+		return 0
+	}
+	save_flag = event.get_save_flag(272) || save_flag
+	if save_flag != 0 {
+		return 0
+	}
+	change_state = event.get_character_change_state(1) || change_state
+	if change_state == 0 {
+		return 0
+	}
+	return 1
+}
+
+/// Returns 1 when georama analysis flag 104 is set, save flag 275 is clear and character 1 can be changed to.
+fn georama.can_start_event_275() {
+	let save_flag = 0
+	let analysis_flag = 0
+	let change_state = 0
+	analysis_flag = event.get_georama_analysis_flag(104) || analysis_flag
+	if analysis_flag == 0 {
+		return 0
+	}
+	save_flag = event.get_save_flag(275) || save_flag
+	if save_flag != 0 {
+		return 0
+	}
+	change_state = event.get_character_change_state(1) || change_state
+	if change_state == 0 {
+		return 0
+	}
+	return 1
+}
+
+/// Returns 1 when georama analysis flag 103 and save flag 260 are set, save flag 280 is clear and character 1 can be changed to.
+fn georama.can_start_event_280() {
+	let save_flag = 0
+	let analysis_flag = 0
+	let change_state = 0
+	analysis_flag = event.get_georama_analysis_flag(103) || analysis_flag
+	if analysis_flag == 0 {
+		return 0
+	}
+	save_flag = event.get_save_flag(260) || save_flag
+	if save_flag == 0 {
+		return 0
+	}
+	save_flag = event.get_save_flag(280) || save_flag
+	if save_flag != 0 {
+		return 0
+	}
+	change_state = event.get_character_change_state(1) || change_state
+	if change_state == 0 {
+		return 0
+	}
+	return 1
+}
+
+/// Returns 1 when analysis flag 206 is set and save flag 364 is still clear.
+fn georama.can_start_event_364() {
+	let save_flag = 0
+	if georama.is_analysis_flag_206_set() == 0 {
+		return 0
+	}
+	save_flag = event.get_save_flag(364) || save_flag
+	if save_flag != 0 {
+		return 0
+	}
+	return 1
+}
+
+/// Returns 1 when analysis flag 207 is set, save flag 368 is clear and a character change is available.
+fn georama.can_start_event_368() {
+	let save_flag = 0
+	let change_state = 0
+	if georama.is_analysis_flag_207_set() == 0 {
+		return 0
+	}
+	save_flag = event.get_save_flag(368) || save_flag
+	if save_flag != 0 {
+		return 0
+	}
+	change_state = event.get_character_change_state(1) || change_state
+	if change_state == 0 {
+		return 0
+	}
+	return 1
+}
+
+/// Returns 1 when analysis flag 209 is set, save flag 372 is clear and a character change is available.
+fn georama.can_start_event_372() {
+	let save_flag = 0
+	let change_state = 0
+	if georama.is_analysis_flag_209_set() == 0 {
+		return 0
+	}
+	save_flag = event.get_save_flag(372) || save_flag
+	if save_flag != 0 {
+		return 0
+	}
+	change_state = event.get_character_change_state(1) || change_state
+	if change_state == 0 {
+		return 0
+	}
+	return 1
+}
+
+/// Returns 1 when analysis group 1 is complete, save flag 376 is clear and a character change is available.
+fn georama.can_start_event_376() {
+	let save_flag = 0
+	let change_state = 0
+	if georama.is_analysis_group_1_complete() == 0 {
+		return 0
+	}
+	save_flag = event.get_save_flag(376) || save_flag
+	if save_flag != 0 {
+		return 0
+	}
+	change_state = event.get_character_change_state(1) || change_state
+	if change_state == 0 {
+		return 0
+	}
+	return 1
+}
+
+/// Returns 1 when analysis flag 301 is set, save flag 456 is clear and a character change is available.
+fn georama.can_start_event_456() {
+	let save_flag = 0
+	let change_state = 0
+	if georama.is_analysis_flag_301_set() == 0 {
+		return 0
+	}
+	save_flag = event.get_save_flag(456) || save_flag
+	if save_flag != 0 {
+		return 0
+	}
+	change_state = event.get_character_change_state(1) || change_state
+	if change_state == 0 {
+		return 0
+	}
+	return 1
+}
+
+/// Returns 1 when analysis flag 302 is set, save flag 460 is clear and a character change is available.
+fn georama.can_start_event_460() {
+	let save_flag = 0
+	let change_state = 0
+	if georama.is_analysis_flag_302_set() == 0 {
+		return 0
+	}
+	save_flag = event.get_save_flag(460) || save_flag
+	if save_flag != 0 {
+		return 0
+	}
+	change_state = event.get_character_change_state(1) || change_state
+	if change_state == 0 {
+		return 0
+	}
+	return 1
+}
+
+/// Returns 1 when analysis group 2 is complete, save flag 468 is clear and a character change is available.
+fn georama.can_start_event_468() {
+	let save_flag = 0
+	let change_state = 0
+	if georama.is_analysis_group_2_complete() == 0 {
+		return 0
+	}
+	save_flag = event.get_save_flag(468) || save_flag
+	if save_flag != 0 {
+		return 0
+	}
+	change_state = event.get_character_change_state(1) || change_state
+	if change_state == 0 {
+		return 0
+	}
+	return 1
+}
+
+/// Returns 1 when analysis flag 403 is set and save flag 548 is still clear.
+fn georama.can_start_event_548() {
+	let save_flag = 0
+	if georama.is_analysis_flag_403_set() == 0 {
+		return 0
+	}
+	save_flag = event.get_save_flag(548) || save_flag
+	if save_flag != 0 {
+		return 0
+	}
+	return 1
+}
+
+/// Returns 1 when analysis flag 406 is set and save flag 552 is still clear.
+fn georama.can_start_event_552() {
+	let save_flag = 0
+	if georama.is_analysis_flag_406_set() == 0 {
+		return 0
+	}
+	save_flag = event.get_save_flag(552) || save_flag
+	if save_flag != 0 {
+		return 0
+	}
+	return 1
+}
+
+/// Returns 1 when analysis flag 410 is set and save flag 556 is still clear.
+fn georama.can_start_event_556() {
+	let save_flag = 0
+	if georama.is_analysis_flag_410_set() == 0 {
+		return 0
+	}
+	save_flag = event.get_save_flag(556) || save_flag
+	if save_flag != 0 {
+		return 0
+	}
+	return 1
+}
+
+/// Returns 1 when analysis group 3 is complete, save flag 560 is clear and a character change is available.
+fn georama.can_start_event_560() {
+	let save_flag = 0
+	let change_state = 0
+	if georama.is_analysis_group_3_complete() == 0 {
+		return 0
+	}
+	save_flag = event.get_save_flag(560) || save_flag
+	if save_flag != 0 {
+		return 0
+	}
+	change_state = event.get_character_change_state(1) || change_state
+	if change_state == 0 {
+		return 0
+	}
+	return 1
+}
+
+/// Returns 0 because its placeholder condition is never met.
+fn georama.can_start_placeholder_event_a() {
+	let _ = pick_if georama.is_placeholder_condition_met() == 0 ? 1 : 0
+	let _ = pick_if georama.is_placeholder_condition_met() == 0 ? 1 : 0
+	return 0
+}
+
+/// Returns 0 because its placeholder condition is never met.
+fn georama.can_start_placeholder_event_b() {
+	let _ = pick_if georama.is_placeholder_condition_met() == 0 ? 1 : 0
+	let _ = pick_if georama.is_placeholder_condition_met() == 0 ? 1 : 0
+	return 0
+}
+
+/// Returns 0 because its placeholder condition is never met.
+fn georama.can_start_placeholder_event_c() {
+	let _ = pick_if wait.background_load_skipping() == 0 ? 1 : 0
+	let _ = pick_if wait.background_load_skipping() == 0 ? 1 : 0
+	return 0
+}
+
+/// Returns 1 when the analysis of map 0 reaches 100 percent, save flag 285 is clear and character 1 can be changed to.
+fn georama.can_trigger_full_analysis_event() {
+	let analysis_percent = 0
+	let save_flag = 0
+	let change_state = 0
+	analysis_percent = event.get_georama_analysis_percent(0) || analysis_percent
+	if analysis_percent < 100 {
+		return 0
+	}
+	save_flag = event.get_save_flag(285) || save_flag
+	if save_flag != 0 {
+		return 0
+	}
+	change_state = event.get_character_change_state(1) || change_state
+	if change_state == 0 {
+		return 0
+	}
+	return 1
+}
+
+/// Returns the georama analysis flag 206.
+fn georama.is_analysis_flag_206_set() {
+	let analysis_flag = 0
+	analysis_flag = event.get_georama_analysis_flag(206) || analysis_flag
+	return analysis_flag
+}
+
+/// Returns the georama analysis flag 207.
+fn georama.is_analysis_flag_207_set() {
+	let analysis_flag = 0
+	analysis_flag = event.get_georama_analysis_flag(207) || analysis_flag
+	return analysis_flag
+}
+
+/// Returns the georama analysis flag 209.
+fn georama.is_analysis_flag_209_set() {
+	let analysis_flag = 0
+	analysis_flag = event.get_georama_analysis_flag(209) || analysis_flag
+	return analysis_flag
+}
+
+/// Returns the georama analysis flag 301.
+fn georama.is_analysis_flag_301_set() {
+	let analysis_flag = 0
+	analysis_flag = event.get_georama_analysis_flag(301) || analysis_flag
+	return analysis_flag
+}
+
+/// Returns the georama analysis flag 302.
+fn georama.is_analysis_flag_302_set() {
+	let analysis_flag = 0
+	analysis_flag = event.get_georama_analysis_flag(302) || analysis_flag
+	return analysis_flag
+}
+
+/// Returns the georama analysis flag 305.
+fn georama.is_analysis_flag_305_set() {
+	let analysis_flag = 0
+	analysis_flag = event.get_georama_analysis_flag(305) || analysis_flag
+	return analysis_flag
+}
+
+/// Returns the georama analysis flag 403.
+fn georama.is_analysis_flag_403_set() {
+	let analysis_flag = 0
+	analysis_flag = event.get_georama_analysis_flag(403) || analysis_flag
+	return analysis_flag
+}
+
+/// Returns the georama analysis flag 406.
+fn georama.is_analysis_flag_406_set() {
+	let analysis_flag = 0
+	analysis_flag = event.get_georama_analysis_flag(406) || analysis_flag
+	return analysis_flag
+}
+
+/// Returns the georama analysis flag 410.
+fn georama.is_analysis_flag_410_set() {
+	let analysis_flag = 0
+	analysis_flag = event.get_georama_analysis_flag(410) || analysis_flag
+	return analysis_flag
+}
+
+/// Returns 1 when georama analysis group 1 has reached 100 percent.
+fn georama.is_analysis_group_1_complete() {
+	let percent = 0
+	percent = event.get_georama_analysis_percent(1) || percent
+	if percent < 100 {
+		return 0
+	}
+	return 1
+}
+
+/// Returns 1 when georama analysis group 2 has reached 100 percent.
+fn georama.is_analysis_group_2_complete() {
+	let percent = 0
+	percent = event.get_georama_analysis_percent(2) || percent
+	if percent < 100 {
+		return 0
+	}
+	return 1
+}
+
+/// Returns 1 when georama analysis group 3 has reached 100 percent.
+fn georama.is_analysis_group_3_complete() {
+	let percent = 0
+	percent = event.get_georama_analysis_percent(3) || percent
+	if percent < 100 {
+		return 0
+	}
+	return 1
+}
+
+/// Returns 0 because the placeholder condition is never met.
+fn georama.is_placeholder_condition_met() {
+	let result = 0
+	return result
+}
+
+return georama

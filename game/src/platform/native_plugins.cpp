@@ -1,11 +1,14 @@
 #include "platform/native_plugins.hpp"
 #include "platform/gameplay_services.hpp"
+#include "platform/item_definitions.hpp"
 #include "platform/pack_manager.hpp"
 #include "platform/profile_document.hpp"
 #include "log/log.hpp"
 #define CT_HOST_BUILD
 #include "chronicle_plugin.h"
 #include "georamod_audio.h"
+#include "georamod_campaign.h"
+#include "platform/plugin_state.hpp"
 #include "audio/mod_cues.hpp"
 #include "platform/wasm_guest.hpp"
 #include "developer.hpp"
@@ -42,6 +45,14 @@ struct Entry {
     unsigned fuel = 10000; // initialization only, independent of gameplay
     HMODULE dll = nullptr;
     ct_plugin api{};
+    ct_state_fn_v1 on_state = nullptr;
+    ct_campaign_fn_v1 on_campaign = nullptr;
+    uint32_t schema = 0;
+    uint32_t last_request = 0;
+    std::string ready_detail;
+    bool suspended = false;
+    bool captured = false;
+    std::array<uint32_t, CT_CAMPAIGN_WORDS> words{};
     ct_host host{};
     size_t row = 0;
     bool failed = false;
@@ -76,6 +87,7 @@ struct Runtime {
     bool applying = false;
     bool measure = false;
     unsigned guest_share = 0;
+    StateFeed feed;
     ~Runtime() {
         Leave();
         while (!entries.empty()) entries.pop_back();
@@ -282,6 +294,14 @@ void StartGuest(Entry &entry, const Status &row, std::vector<unsigned char> byte
     box.permissions = entry.host.permissions;
     for (const auto &setting : row.settings) box.settings[box.setting_count++] = setting.value;
     entry.guest->Invoke(box, entry.fuel);
+    if (box.permissions & CT_STATE_READY) {
+        const auto &cmd = box.command;
+        if (cmd.size != sizeof(cmd) || cmd.kind != CT_STATE_BIND_V1 ||
+            cmd.item <= 0 || cmd.quantity != sizeof(ct_state_page_v1))
+            throw std::runtime_error("Missing Wasm state page binding");
+        entry.guest->BindState(uint32_t(cmd.item));
+        box.command = {};
+    }
 }
 #endif
 
@@ -306,6 +326,15 @@ void Load(const fs::path &dir, const json &spec, std::set<std::string> &seen) {
     if (spec.contains("allow_reward") && !spec["allow_reward"].is_boolean())
         throw std::runtime_error("Invalid reward permission");
     const bool reward = spec.value("allow_reward", false);
+    if (spec.contains("read_state") && !spec["read_state"].is_boolean())
+        throw std::runtime_error("Invalid read_state flag");
+    const bool reads = spec.value("read_state", false);
+    for (const char *key : {"allow_inventory", "allow_equipment"})
+        if (spec.contains(key) && !spec.at(key).is_boolean())
+            throw std::runtime_error("Invalid transaction permission");
+    const bool inventory = spec.value("allow_inventory", false);
+    const bool equipment = spec.value("allow_equipment", false);
+    const int schema = spec.contains("campaign_schema") ? Number(spec.at("campaign_schema"), 1, 65535) : 0;
     auto pin = spec.at("sha256").get<std::string>();
     if (pin.size()!=64 || pin.find_first_not_of("0123456789abcdefABCDEF")!=pin.npos)
         throw std::runtime_error("Invalid SHA-256 pin");
@@ -323,14 +352,31 @@ void Load(const fs::path &dir, const json &spec, std::set<std::string> &seen) {
     entry->row = s.rows.size()-1;
     entry->host = {sizeof(ct_host), CT_PLUGIN_ABI, reward ? uint32_t(CT_ALLOW_REWARD) : 0u, Log};
     if (entry->sounds.Load(id)) entry->host.permissions |= CT_AUDIO_READY;
+    if (reads) entry->host.permissions |= CT_STATE_READY;
+    if (inventory) entry->host.permissions |= CT_ALLOW_INVENTORY;
+    if (equipment) entry->host.permissions |= CT_ALLOW_EQUIPMENT;
+    if (schema) {
+        entry->host.permissions |= CT_CAMPAIGN_READY;
+        entry->schema = schema;
+        entry->suspended = true; // Wait for the selected campaign.
+    }
+    auto describe = [&] {
+        row.detail = row.wasm ? "Wasm / " : "Active / ";
+        row.detail += reward ? "Supply rewards" : (inventory || equipment ? "Transactions" : "Read only");
+        if (inventory) row.detail += " + bag";
+        if (equipment) row.detail += " + equip";
+        if (entry->host.permissions & CT_AUDIO_READY) row.detail += " + audio";
+        if (reads) row.detail += " + state";
+        if (schema) row.detail += " + campaign v" + std::to_string(schema);
+        entry->ready_detail = row.detail;
+    };
     if (row.wasm) {
 #ifdef CT_GEORAMOD_WASM
         const char *disabled = std::getenv("DC2_DISABLE_WASM");
         if (disabled && std::string_view(disabled) == "1")
             throw std::runtime_error("Wasm disabled by environment");
         StartGuest(*entry, row, std::move(bytes));
-        row.detail = reward ? "Wasm / Supply rewards" : "Wasm / Read only";
-        if (entry->host.permissions & CT_AUDIO_READY) row.detail = reward ? "Wasm / Rewards + audio" : "Wasm / Audio";
+        describe();
         s.entries.push_back(std::move(entry));
         row.loaded = true;
         return;
@@ -343,6 +389,14 @@ void Load(const fs::path &dir, const json &spec, std::set<std::string> &seen) {
     using Init = int32_t (CT_CALL *)(const ct_host *, ct_plugin *);
     auto init = std::bit_cast<Init>(GetProcAddress(entry->dll, "ct_plugin_init"));
     if (!init) throw std::runtime_error("Missing ct_plugin_init");
+    if (schema) {
+        entry->on_campaign = std::bit_cast<ct_campaign_fn_v1>(GetProcAddress(entry->dll, "ct_plugin_campaign_v1"));
+        if (!entry->on_campaign) throw std::runtime_error("Missing ct_plugin_campaign_v1");
+    }
+    if (reads) {
+        entry->on_state = std::bit_cast<ct_state_fn_v1>(GetProcAddress(entry->dll, "ct_plugin_state_v1"));
+        if (!entry->on_state) throw std::runtime_error("Missing ct_plugin_state_v1");
+    }
     if (!row.settings.empty()) {
         auto configure = std::bit_cast<ct_configure_fn>(GetProcAddress(entry->dll, "ct_plugin_configure"));
         if (!configure) throw std::runtime_error("Missing ct_plugin_configure");
@@ -358,8 +412,7 @@ void Load(const fs::path &dir, const json &spec, std::set<std::string> &seen) {
         !result.id || std::strncmp(result.id, id.c_str(), id.size()+1) != 0)
         throw std::runtime_error("Wrong ABI, ID or callbacks");
     entry->api = result;
-    row.detail = reward ? "Active   /   Supply rewards" : "Active   /   Read only";
-    if (entry->host.permissions & CT_AUDIO_READY) row.detail = reward ? "Active / Rewards + audio" : "Active / Audio";
+    describe();
     row.loaded = true;
     s.entries.push_back(std::move(entry));
 }
@@ -390,8 +443,102 @@ void Result(Entry &entry, uint32_t request, uint32_t status) noexcept {
     try { entry.api.on_result(request, status); } catch (...) { Fault(entry); }
 }
 
-uint32_t Validate(const Entry &entry, const ct_event &event, const ct_command &cmd) {
+// Use a private exchange for save callbacks. Neither commands nor profile words
+// are accepted here. Saves can happen outside gameplay ticks.
+bool Transfer(Entry &e, uint32_t phase, uint32_t source) {
+    ct_campaign_v1 data{sizeof(ct_campaign_v1), phase, source, e.schema, {}};
+    std::copy(e.words.begin(), e.words.end(), data.words);
+    try {
+        if (e.guest) {
+            auto box = e.exchange;
+            box.event = {};
+            box.command = {};
+            box.phase = phase;
+            box.request_id = source;
+            box.result = e.schema;
+            std::copy(e.words.begin(), e.words.end(), box.state);
+            unsigned budget = 16000;
+            e.guest->Invoke(box, budget);
+            // Old guests commonly return success for unknown phases. They
+            // must never silently advance the schema of an existing record.
+            if (box.command.kind != CT_CAMPAIGN_ACK_V1 || box.command.size != sizeof(ct_command) ||
+                box.command.request_id != e.schema) return false;
+            std::copy_n(box.state, CT_CAMPAIGN_WORDS, e.words.begin());
+        } else {
+            if (e.on_campaign(&data) != 1 || data.size != sizeof(data) ||
+                data.phase != phase || data.source_schema != source || data.target_schema != e.schema)
+                return false;
+            std::copy_n(data.words, CT_CAMPAIGN_WORDS, e.words.begin());
+        }
+        return true;
+    } catch (...) { return false; }
+}
+
+void Suspend(Entry &e, const char *reason) {
+    e.suspended = true;
+    e.sounds.StopAll();
+    auto &row = State().rows[e.row];
+    row.detail = std::string("Campaign suspended / ") + reason;
+    row.loaded = false;
+    Log((row.id + " " + row.detail).c_str());
+}
+
+bool HasCampaignPlugins() {
+    return std::ranges::any_of(State().entries, [](const auto &e) { return e->schema != 0; });
+}
+
+bool ReadRecord(Entry &e, const json &root, const std::string &id, uint32_t &source) {
+    if (!root.is_object()) return false;
+    if (!root.contains("georamod")) return true;
+    const auto &records = root.at("georamod");
+    if (!records.is_object()) return false;
+    if (!records.contains(id)) return true;
+    const auto &record = records.at(id);
+    if (!record.is_object() || !record.contains("schema") || !record.contains("words")) return false;
+    const auto &version = record.at("schema");
+    const auto &words = record.at("words");
+    if (!version.is_number_unsigned() || version == 0 || version > 65535 ||
+        !words.is_array() || words.size() != e.words.size()) return false;
+    source = version.get<uint32_t>();
+    for (size_t i = 0; i < words.size(); ++i) {
+        if (!words[i].is_number_unsigned() || words[i] > UINT32_MAX) return false;
+        e.words[i] = words[i].get<uint32_t>();
+    }
+    return true;
+}
+
+bool OwnsItem(const Entry &entry, int number) {
+    const auto &items = dc2::catalog::RegisteredItems();
+    auto it = items.find(number);
+    if (it == items.end()) return false;
+    const std::string_view key(it->second.key);
+    return key.substr(0, key.find(':')) == State().rows[entry.row].id;
+}
+
+uint32_t Validate(Entry &entry, const ct_event &event, const ct_command &cmd) {
     const auto &s = State();
+    if (cmd.kind >= CT_ADD_SUPPLY_V1 && cmd.kind <= CT_ADD_REGISTERED_V1) {
+        const bool equip = cmd.kind == CT_EQUIP_V1;
+        if (!(entry.host.permissions & (equip ? CT_ALLOW_EQUIPMENT : CT_ALLOW_INVENTORY)) ||
+            !s.mode || s.retiring || s.applying ||
+            !(event.kind == CT_MODE_BEGIN || event.kind == CT_FLOOR_ENTER ||
+              event.kind == CT_FLOOR_CLEAR || event.kind == CT_SPHEDA_WIN ||
+              (event.kind == CT_MONSTER_DEFEATED && event.credited)))
+            return CT_DENIED;
+        if (cmd.size != sizeof(cmd) || !cmd.request_id) return CT_INVALID;
+        if (cmd.request_id <= entry.last_request) return CT_DUPLICATE_V1;
+        entry.last_request = cmd.request_id;
+        if (equip) {
+            if (cmd.item <= 0 || cmd.quantity < 0 || cmd.quantity >= 2 * 65536 ||
+                (cmd.quantity & 65535) >= gameplay::MainBagSize()) return CT_INVALID;
+        } else if (cmd.kind == CT_ADD_REGISTERED_V1) {
+            if (cmd.quantity < 1 || cmd.quantity > 9 || !OwnsItem(entry, cmd.item)) return CT_INVALID;
+        } else if (cmd.quantity < 1 || cmd.quantity > 9 ||
+                   (cmd.item != CT_REPAIR_POWDER && cmd.item != CT_GUN_REPAIR_POWDER &&
+                    cmd.item != CT_STAMINA_DRINK && cmd.item != CT_RESURRECTION_POWDER))
+            return CT_INVALID;
+        return s.count >= max_pending ? CT_QUEUE_FULL : 0;
+    }
     if (!(entry.host.permissions & CT_ALLOW_REWARD) || s.retiring || s.applying ||
         !(event.kind == CT_FLOOR_CLEAR || event.kind == CT_SPHEDA_WIN ||
           (event.kind == CT_MONSTER_DEFEATED && event.credited)))
@@ -406,7 +553,7 @@ uint32_t Validate(const Entry &entry, const ct_event &event, const ct_command &c
 void Send(const ct_event &event) noexcept {
     auto &s = State();
     for (const auto &entry : s.entries) {
-        if (entry->failed) continue;
+        if (entry->failed || entry->suspended) continue;
         ct_command cmd{sizeof(ct_command)};
         const auto copy = event;
         auto &row = s.rows[entry->row];
@@ -503,6 +650,62 @@ ct_event Copy(const events::Event &e, uint32_t kind) {
 }
 } // namespace
 
+void RestoreCampaign(const std::string &progress) {
+    auto &s = State();
+    if (!HasCampaignPlugins() && !s.count &&
+        std::ranges::none_of(s.entries, [](const auto &e) {
+            return e->host.permissions & (CT_ALLOW_INVENTORY | CT_ALLOW_EQUIPMENT);
+        })) return;
+    // End the old request scope before replacing data, including checkpoint restores.
+    const auto resume = s.retiring ? 0u : s.mode;
+    if (s.mode) Leave();
+    if (HasCampaignPlugins()) {
+        const auto root = json::parse(progress, nullptr, false);
+        for (auto &entry : s.entries) {
+            auto &e = *entry;
+            if (!e.schema) continue;
+            e.words.fill(0);
+            e.captured = false;
+            if (e.failed) continue;
+            auto &row = s.rows[e.row];
+            uint32_t source = 0;
+            if (!ReadRecord(e, root, row.id, source)) Suspend(e, "Invalid record preserved");
+            else if (source > e.schema) Suspend(e, "Newer record preserved");
+            else if (!Transfer(e, CT_CAMPAIGN_LOAD, source)) Suspend(e, "Load or migration declined");
+            else {
+                e.suspended = false;
+                row.loaded = true;
+                row.detail = e.ready_detail;
+            }
+        }
+    }
+    if (resume) Enter(resume == CT_DUNGEON);
+}
+
+std::string SnapshotCampaign(const std::string &progress) {
+    if (!HasCampaignPlugins()) return progress;
+    auto root = json::parse(progress, nullptr, false);
+    if (!root.is_object() || (root.contains("georamod") && !root.at("georamod").is_object()))
+        return progress;
+    bool changed = false;
+    for (auto &entry : State().entries) {
+        auto &e = *entry;
+        if (!e.schema) continue;
+        if (!e.failed && !e.suspended) {
+            if (Transfer(e, CT_CAMPAIGN_STORE, e.schema)) e.captured = true;
+            else Suspend(e, "Previous snapshot retained");
+        }
+        // Keep the last good capture if a later callback fails. Never synthesize
+        // an empty replacement for a missing, unreadable or disabled plugin.
+        if (!e.captured) continue;
+        auto &record = root["georamod"][State().rows[e.row].id];
+        record["schema"] = e.schema;
+        record["words"] = e.words;
+        changed = true;
+    }
+    return changed ? root.dump() : progress;
+}
+
 std::string Setting::Text() const {
     if (type == CT_BOOL) return value ? "On" : "Off";
     if (type == CT_CHOICE) return choices.at(value);
@@ -544,7 +747,7 @@ bool PartyPolicy(std::string_view id, gm_exchange *query) {
     auto &s = State();
     for (auto &owner : s.entries) {
         auto &e = *owner;
-        if (!e.guest || e.failed || s.rows[e.row].id != id) continue;
+        if (!e.guest || e.failed || e.suspended || s.rows[e.row].id != id) continue;
         if (!query) return true;
         try { e.guest->Invoke(*query,e.fuel); return true; }
         catch (const std::exception &err) { Fault(e,err.what()); return false; }
@@ -615,6 +818,7 @@ void Enter(bool dungeon) noexcept {
     if (s.entries.empty()) return;
     ++s.serial;
     s.mode = dungeon ? CT_DUNGEON : CT_TOWN;
+    for (const auto &entry : s.entries) entry->last_request = 0;
     s.retiring = false;
     BeginTick();
     Send(Copy({}, CT_MODE_BEGIN));
@@ -627,6 +831,46 @@ void Observe(const events::Event &event) noexcept {
     if (const auto kind = KindId(event.kind)) Send(Copy(event, kind));
 }
 
+bool StateRequested() noexcept {
+    const auto &s = State();
+    return s.mode && !s.retiring && std::ranges::any_of(s.entries, [](const auto &entry) {
+        return !entry->failed && !entry->suspended && (entry->host.permissions & CT_STATE_READY);
+    });
+}
+
+void PublishState(CSaveData &save, const CScene &scene, bool back_room, bool trial) noexcept {
+    if (!StateRequested()) return;
+    auto &s = State();
+    try {
+        if (!s.feed.Capture(save, s.mode, s.serial, scene, back_room, trial)) return;
+    } catch (...) {
+        Log("Unable to capture plugin state");
+        return;
+    }
+    ct_state_page_v1 page;
+    for (uint32_t i = 0; s.feed.Page(i, page); ++i) {
+        for (auto &entry : s.entries) {
+            if (entry->failed || entry->suspended || !(entry->host.permissions & CT_STATE_READY)) continue;
+            try {
+                // No response channel. Discard guest commands and profile writes.
+                if (entry->guest) {
+                    auto box = entry->exchange;
+                    box.phase = GM_STATE_V1;
+                    box.event = {};
+                    box.command = {};
+                    box.request_id = box.result = 0;
+                    entry->guest->WriteState(page);
+                    entry->guest->Invoke(box, entry->fuel);
+                } else {
+                    auto copy = page;
+                    entry->on_state(&copy);
+                }
+            } catch (const std::runtime_error &e) { Fault(*entry, e.what()); }
+              catch (...) { Fault(*entry, "State callback failed"); }
+        }
+    }
+}
+
 bool PendingRewards() noexcept { return State().count != 0; }
 
 void Flush(CUserDataManager &user) noexcept {
@@ -637,9 +881,28 @@ void Flush(CUserDataManager &user) noexcept {
     for (size_t i=0; i<count; ++i) {
         const auto &[entry, cmd] = s.pending[i];
         if (entry->failed) continue;
+        if (entry->suspended) {
+            Result(*entry, cmd.request_id, CT_CANCELLED);
+            continue;
+        }
         bool granted = false;
-        try { granted = gameplay::GrantReward(user, cmd.item, cmd.quantity); }
-        catch (...) { Log("Supply request failed"); }
+        try {
+            switch (cmd.kind) {
+            case CT_ADD_REGISTERED_V1:
+                granted = OwnsItem(*entry, cmd.item) && gameplay::GrantReward(user, cmd.item, cmd.quantity);
+                break;
+            case CT_GRANT_SUPPLY:
+            case CT_ADD_SUPPLY_V1:
+                granted = gameplay::GrantReward(user, cmd.item, cmd.quantity);
+                break;
+            case CT_REMOVE_SUPPLY_V1:
+                granted = gameplay::RemoveFromBagExact(user, cmd.item, cmd.quantity);
+                break;
+            case CT_EQUIP_V1:
+                granted = gameplay::EquipFromBag(user, cmd.quantity >> 16, cmd.quantity & 65535, cmd.item);
+                break;
+            }
+        } catch (...) { Log("Gameplay request failed"); }
         Result(*entry, cmd.request_id, granted ? CT_GRANTED : CT_REJECTED);
     }
     s.applying = false;
@@ -649,6 +912,7 @@ void Retire() noexcept {
     auto &s = State();
     if (!s.mode || s.retiring) return;
     s.retiring = true;
+    s.feed.Clear();
     for (const auto &e : s.entries) e->sounds.StopAll();
     for (size_t i=0; i<s.count; ++i)
         Result(*s.pending[i].owner, s.pending[i].command.request_id, CT_CANCELLED);

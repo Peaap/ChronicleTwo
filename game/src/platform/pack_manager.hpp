@@ -33,7 +33,7 @@ struct Thumbnail {
     std::vector<uint8_t> rgba;
     std::string caption;
 };
-Thumbnail Preview(const vfs::Ref &file);
+Thumbnail Preview(const vfs::Ref &file, bool cover = false);
 struct Review {
     Order priority;
     std::filesystem::path directory;
@@ -48,14 +48,19 @@ struct Review {
 };
 
 // Reading never rewrites a profile. Preserve missing configured packs for repair.
+std::filesystem::path Directory();
+std::filesystem::path TextureDirectory(const std::filesystem::path &directory);
 std::string PartyProvider(const std::filesystem::path &directory);
 Order ReadOrder(const std::filesystem::path &directory);
 struct Listing {
     balance::Package package;
     std::string issue;
+    bool asset_pack = false;
     size_t files = 0, textures = 0;
     uint64_t bytes = 0;
     size_t recordings = 0;
+    std::int64_t modified = 0;
+    vfs::Ref cover;
 };
 std::vector<Listing> Browse(const Draft &draft, const std::atomic_bool &cancel);
 Draft Discover(const std::filesystem::path &directory);

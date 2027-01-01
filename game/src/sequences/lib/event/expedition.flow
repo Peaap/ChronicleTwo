@@ -1,0 +1,277 @@
+// lib/event/expedition
+let vm = import("@lib/vm")
+let message = vm.module("@lib/event/message")
+let expedition = {}
+
+let mineSlot = 36
+
+// The host exposes data and policy results, never executable pack scripts.
+let fn field(key) {
+	return event.expedition("text." .. key, 0, 0)
+}
+
+let fn coordinate(index) {
+	return tonumber(event.expedition("coordinate", index, 0)) || 0
+}
+
+let fn place(slot, x, height, z) {
+	let model = event.expedition("model", 0, 0)
+	if model == "" { return }
+	event.load_character(5, model, "info", slot)
+	event.set_character_position(slot, x, height, z)
+	event.set_character_rotation(slot, 0.0, 3.1415927, 0.0)
+	event.set_character_motion(slot, "立ち", 4)
+	event.set_local_event_counter(slot, 35)
+	event.set_scene_character_number(slot, 35)
+	event.set_character_active(slot)
+}
+
+fn expedition.spawn(slot, height) {
+	let chapter = event.get_chapter() || 0
+	// Both trains number passenger cars from the engine, starting at one.
+	if event.expedition("train", chapter, event.get_save_counter(0) || 0) == "yes" {
+		place(slot, coordinate(0), height + coordinate(1), coordinate(2))
+	}
+}
+
+fn expedition.spawnAtMine() {
+	if event.expedition("mine", event.get_chapter() || 0, event.get_save_flag(800) || 0) == "yes" {
+		// Keep the approach to Palm Brinks event 290 clear.
+		event.assign_memory_stack(5)
+		place(mineSlot, coordinate(3), coordinate(4), coordinate(5))
+	}
+}
+
+let fn choose(lines, title) {
+	let top = pick_if title ? 1 : 0
+	let heading = pick_if title ? title .. "\n" : ""
+	event.set_message_window_mode(0, 8)
+	event.set_message_window_option(0, 0, 0)
+	event.open_message_window_2(0, heading .. table.concat(lines, "\n"))
+	event.set_message_selection_top_line(0, top)
+	return message.ask_choice(0, -1, 8, 0, 0, #lines, top) - top
+}
+
+let eyes = {
+	dry = "flat", doubt = "flat", ledger = "read", stern = "rest",
+	warm = "soft", shy = "soft", nod = "rest",
+}
+
+let fn relax(slot) {
+	event.set_character_texture_animation(slot, 0)
+	event.set_character_texture_animation(slot, 1, "rest")
+	event.set_character_texture_animation(slot, 1, "quiet")
+	event.set_character_motion(slot, "立ち", 0)
+}
+
+let fn say(slot, key, ...) {
+	let pose = event.expedition("pose." .. key, 0, 0)
+	let args = {...}
+	let text = string.gsub(field(key), "{(%d)}", fn(n) {
+		return args[tonumber(n) || 0] || ""
+	})
+	event.set_character_texture_animation(slot, 0)
+	event.set_character_texture_animation(slot, 1, eyes[pose])
+	event.set_character_texture_animation(slot, 1, "speak")
+	event.set_character_motion(slot, pose, 2) // hold the last pose while the player reads
+	event.set_message_window_mode(0, 8)
+	event.set_message_window_option(0, 0, 0)
+	event.open_message_window_2(0, text)
+	message.show(0, -1, 8, 0, 0)
+	relax(slot)
+}
+
+let fn pick(slot, op) {
+	let ids = {}
+	let labels = {}
+	for id = 1, 25 {
+		let name = event.expedition(op, id, 0)
+		if name != "" {
+			table.insert(ids, id)
+			table.insert(labels, name)
+		}
+	}
+	if #ids == 0 {
+		say(slot, pick_if op == "idle" ? "nobody" : "empty")
+		return 0
+	}
+	let first = 1
+	while true {
+		let lines = {}
+		for i = first, math.min(first + 3, #ids) { table.insert(lines, labels[i]) }
+		if #ids > 4 { table.insert(lines, field("next")) }
+		let index = choose(lines)
+		if index < 0 { return 0 }
+		if #ids <= 4 || index < #lines - 1 { return ids[first + index] }
+		first = pick_if first + 4 > #ids ? 1 : first + 4
+	}
+}
+
+let fn report() {
+	let standby, away, pending = 0, 0, 0
+	let returned = ""
+	for id = 1, 25 {
+		let left = event.expedition("away", id, 0)
+		if left == "0" {
+			pending += 1
+			if returned == "" { returned = event.expedition("name", id, 0) }
+		} elif left != "" {
+			away += 1
+		} elif event.expedition("idle", id, 0) != "" {
+			standby += 1
+		}
+	}
+	return standby, away, pending, returned
+}
+
+let fn greet(slot) {
+	let special = tonumber(event.expedition("greeting", 0, 0)) || 0
+	if special == 1 {
+		say(slot, "intro")
+		say(slot, "welcome")
+	} elif special == 2 {
+		say(slot, "five")
+	} elif special == 3 {
+		say(slot, "fifteen")
+	} else {
+		let standby, away, pending, name = report()
+		if pending > 0 {
+			say(slot, "returned", name)
+		} elif standby == 0 {
+			say(slot, "busy")
+		} elif away > 0 {
+			say(slot, "away", tostring(away))
+		} else {
+			say(slot, "idle")
+		}
+	}
+	if special > 0 { event.expedition("heard", special, 0) }
+}
+
+let fn rewards(job) {
+	let options = {}
+	for index = 0, 2 {
+		let label = event.expedition("option", job, index)
+		if label != "" { table.insert(options, label) }
+	}
+	return options
+}
+
+let fn dispatch(slot) {
+	if event.expedition("capacity", 0, 0) == "full" {
+		say(slot, "capacity")
+		return
+	}
+	let standby = report()
+	if standby == 0 {
+		say(slot, "nobody")
+		return
+	}
+	say(slot, "pick")
+	let id = pick(slot, "idle")
+	if id == 0 { return }
+	let jobs = {}
+	let offers = {}
+	for index = 0, 4 {
+		let job = tonumber(event.expedition("offer", 0, index))
+		if job {
+			table.insert(offers, job)
+			table.insert(jobs, event.expedition("job", 0, job))
+		}
+	}
+	let index = choose(jobs, field("board"))
+	if index < 0 || index >= #jobs { return }
+	let job = offers[index + 1]
+	let name = event.expedition("idle", id, 0)
+	let floors = event.expedition("duration", 0, job)
+	say(slot, "confirm", name, floors)
+	let preview = pick_if job == 7 ? field("random") : jobs[index + 1]
+	if choose({field("send"), field("cancel")}, preview) != 0 { return }
+	if event.expedition("send", id, job) != "sent" {
+		say(slot, "unavailable")
+		return
+	}
+	if slot != mineSlot {
+		for passenger = 8, slot - 1 {
+			if event.get_local_event_counter(passenger) == id {
+				event.set_character_active(0, passenger)
+			}
+		}
+	}
+	say(slot, "sent")
+}
+
+let fn collect(slot) {
+	let id = pick(slot, "status")
+	if id == 0 { return }
+	let left = event.expedition("away", id, 0)
+	if left == "1" {
+		say(slot, "one")
+	} elif left != "0" {
+		say(slot, "remaining", left)
+	} else {
+		let name = event.expedition("name", id, 0)
+		let job = tonumber(event.expedition("route", id, 0))
+		if ! job { return }
+		let options = rewards(job)
+		let choice = pick_if #options > 1 ? choose(options, field("choose")) : 0
+		if choice < 0 || choice >= #options { return }
+		let reward = event.expedition("collect", id, choice)
+		if reward == "full" {
+			say(slot, "full")
+		} elif reward != "" {
+			say(slot, "reward", reward, name)
+		}
+	}
+}
+
+let fn partyReport(slot) {
+	let standby, away, pending = report()
+	let bonus = event.expedition("bonus", 0, 0)
+	say(slot, "report", bonus, tostring(standby), tostring(away), tostring(pending))
+	if pending > 0 {
+		say(slot, "pending")
+	} elif bonus == "0" {
+		say(slot, "zero")
+	}
+}
+
+fn expedition.talk(slot) {
+	event.initialize_event()
+	if slot != mineSlot { event.set_message_window_option(1, 10, 0) }
+	event.set_character_active(0, 0)
+	let x, base, z = event.get_character_position(slot)
+	event.set_camera_position((x || 0) + 10, (base || 0) + 22, (z || 95) - 67)
+	event.set_camera_look_at((x || 0) + 19, (base || 0) + 17, z || 95)
+	event.step_camera(1)
+	greet(slot)
+	while true {
+		let action = choose({field("dispatch"), field("collect"), field("status"), field("goodbye")})
+		if action == 0 {
+			dispatch(slot)
+		} elif action == 1 {
+			collect(slot)
+		} elif action == 2 {
+			partyReport(slot)
+		} else {
+			if action == 3 {
+				let _, away = report()
+				say(slot, pick_if away > 0 ? "out" : "bye")
+			}
+			break
+		}
+	}
+	event.set_character_active(1, 0)
+	event.reset_follow_camera(1)
+	if slot != mineSlot { event.set_message_window_option(1, 10, 128) }
+	event.finish_event()
+}
+
+fn expedition.talkAtMine() {
+	if event.get_triggered_event_data_2(13) != mineSlot || event.expedition("mine", event.get_chapter() || 0, event.get_save_flag(800) || 0) != "yes" { return false }
+	if event.get_local_event_counter(mineSlot) != 35 { return false }
+	expedition.talk(mineSlot)
+	return true
+}
+
+return expedition

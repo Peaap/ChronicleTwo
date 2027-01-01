@@ -1,0 +1,137 @@
+// dungeon/eff_script/moon_flower_beam_b
+/// Draws the glowing trail of the second moon flower beam bullet variant following its animated bullet bone.
+
+let vm = import("@lib/vm")
+let timing = import("@lib/effect/timing")
+
+let script = {}
+
+/// Performs no load-time setup; the effect needs none.
+fn script.setup() { }
+
+/// Leaves a fading sprite trail along the path of the bullet bone until the beam motion finishes, then lingers for 30 frames.
+fn script.on_start() {
+	let work_vect1_x = 0
+	let work_vect1_y = 0
+	let work_vect1_z = 0
+	let work_vect2_x = 0
+	let work_vect2_y = 0
+	let work_vect2_z = 0
+	let bullet_x = 0
+	let bullet_y = 0
+	let bullet_z = 0
+	let previous_x = 0
+	let previous_y = 0
+	let previous_z = 0
+	let step_x = 0
+	let step_y = 0
+	let step_z = 0
+	let sprite_index = 0
+	let trail_x = 0
+	let trail_y = 0
+	let trail_z = 0
+	let motion_progress = 0
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		work_vect1_x = out1 || work_vect1_x
+		work_vect1_y = out2 || work_vect1_y
+		work_vect1_z = out3 || work_vect1_z
+	}
+	scope {
+		let out1, out2, out3 = effect.get_second_work_vector()
+		work_vect2_x = out1 || work_vect2_x
+		work_vect2_y = out2 || work_vect2_y
+		work_vect2_z = out3 || work_vect2_z
+	}
+	effect.set_effect_character_position(work_vect1_x, work_vect1_y, work_vect1_z)
+	effect.rotate_effect_character_toward(work_vect2_x, work_vect2_y, work_vect2_z)
+	effect.set_effect_character_motion("弾道", -1, 6)
+	effect.set_sprite_texture("e616_tama")
+	effect.allocate_sprites_1(120)
+	effect.reset_sprites(0, 120)
+	effect.set_sprite_blend_mode(0, 2, 120)
+	effect.set_sprite_visible(0, 1, 120)
+	effect.set_sprite_size(0, 200.0, 200.0, 120)
+	effect.set_sprite_texture_rect(0, 1.0, 1.0, 62.0, 62.0, 120)
+	effect.set_sprite_color(0, 128.0, 128.0, 128.0, 0.0, 120)
+	effect.set_effect_character_frame_visible("tamab", 0, 1)
+	timing.wait_frames(1)
+	scope {
+		let out1, out2, out3 = effect.get_effect_character_frame_position("tamab--ba")
+		bullet_x = out1 || bullet_x
+		bullet_y = out2 || bullet_y
+		bullet_z = out3 || bullet_z
+	}
+	timing.wait_frames(1)
+	let particles_per_step = 4 * vm.step_fraction()
+	sprite_index = 0
+	while true {
+		scope {
+			let out1, out2, out3 = effect.copy_vector(bullet_x, bullet_y, bullet_z)
+			previous_x = out1 || previous_x
+			previous_y = out2 || previous_y
+			previous_z = out3 || previous_z
+		}
+		scope {
+			let out1, out2, out3 = effect.get_effect_character_frame_position("tamab--ba")
+			bullet_x = out1 || bullet_x
+			bullet_y = out2 || bullet_y
+			bullet_z = out3 || bullet_z
+		}
+		scope {
+			let out1, out2, out3 = effect.copy_vector(bullet_x, bullet_y, bullet_z)
+			step_x = out1 || step_x
+			step_y = out2 || step_y
+			step_z = out3 || step_z
+		}
+		scope {
+			let out1, out2, out3 = effect.subtract_vectors(step_x, step_y, step_z, previous_x, previous_y, previous_z)
+			step_x = out1 || step_x
+			step_y = out2 || step_y
+			step_z = out3 || step_z
+		}
+		scope {
+			let out1, out2, out3 = effect.divide_vector(step_x, step_y, step_z, particles_per_step)
+			step_x = out1 || step_x
+			step_y = out2 || step_y
+			step_z = out3 || step_z
+		}
+		scope {
+			let out1, out2, out3 = effect.copy_vector(previous_x, previous_y, previous_z)
+			trail_x = out1 || trail_x
+			trail_y = out2 || trail_y
+			trail_z = out3 || trail_z
+		}
+		for i = 0, particles_per_step - 1 {
+			effect.set_sprite_position(sprite_index, trail_x, trail_y, trail_z)
+			effect.set_sprite_color(sprite_index, 128.0, 128.0, 128.0, 128.0)
+			effect.set_sprite_scale(sprite_index, 1.0, 1.0)
+			effect.ease_sprite_color(sprite_index, 128.0, 128.0, 128.0, 0.0, 10)
+			effect.ease_sprite_scale(sprite_index, 0.1, 0.1, 10)
+			scope {
+				let out1, out2, out3 = effect.add_vectors(trail_x, trail_y, trail_z, step_x, step_y, step_z)
+				trail_x = out1 || trail_x
+				trail_y = out2 || trail_y
+				trail_z = out3 || trail_z
+			}
+			sprite_index = vm.i32(sprite_index + 1)
+		}
+		if sprite_index >= 120 {
+			sprite_index = 0
+		}
+		motion_progress = effect.get_effect_character_motion_progress() || motion_progress
+		if motion_progress >= 1.0 {
+			break
+		} else {
+			vm.wait(null, true)
+		}
+	}
+	timing.wait_frames(30)
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing when the effect ends.
+fn script.on_finish() { }
+
+return script

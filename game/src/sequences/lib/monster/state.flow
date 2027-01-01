@@ -1,0 +1,335 @@
+// lib/monster/state
+/// Monster variables, lock flags and attribute helpers for monster scripts.
+
+let vm = import("@lib/vm")
+let movement = vm.module("@lib/monster/movement")
+let reaction = vm.module("@lib/monster/reaction")
+let timer = vm.module("@lib/monster/timer")
+
+let state = {}
+
+/// Clears an attribute, locks the monster's masks, stops it and resets its motion.
+fn state.clear_attribute_and_lock() {
+	monster.set_monster_attributes(32, 0)
+	monster.set_mask_flags(1, 1)
+	monster.set_mask_flags(2, 1)
+	monster.stop_moving()
+	movement.stop_turning()
+	monster.reset_motion()
+}
+
+/// Clears an attribute, locks the masks, stops the monster and resets its motion for monsters using the alternative command set.
+fn state.clear_attribute_and_lock_variant() {
+	monster.set_photo_opportunity(32, 0)
+	monster.call_command(119, 1, 1) // retail: the handler rejects 2 arguments
+	monster.call_command(119, 2, 1) // retail: the handler rejects 2 arguments
+	monster.call_command(72) // retail: the handler rejects 0 arguments
+	movement.hold_current_facing_variant()
+	monster.get_attack_power_0()
+}
+
+/// Returns the flag value with every bit that is also set in the mask cleared.
+fn state.clear_flags(flags, mask) {
+	let bit = 0
+	bit = 1
+	for i = 0, 31 {
+		if (pick_if vm.i32(bit32.band(flags, bit)) != 0 ? vm.i32(bit32.band(mask, bit)) : 0) != 0 {
+			flags = vm.i32(flags - bit)
+		}
+		bit = vm.i32(bit * 2)
+	}
+	return flags
+}
+
+/// Clears mask flag 2 on the monster.
+fn state.clear_mask_flag_2() {
+	monster.set_mask_flags(2, 0)
+}
+
+/// Sets monster variables 1 to 4 to -1.
+fn state.clear_variables_1_to_4() {
+	monster.set_variable(1, -1)
+	monster.set_variable(2, -1)
+	monster.set_variable(3, -1)
+	monster.set_variable(4, -1)
+}
+
+/// Does nothing and serves as an empty placeholder hook.
+fn state.do_nothing() { }
+
+/// Does nothing and serves as a second empty placeholder hook.
+fn state.do_nothing_hook() { }
+
+/// Returns the stored flight clearance distance.
+fn state.get_flight_clearance(result) {
+	let clearance = 0
+	clearance = monster.get_secondary_variable_float(16) || clearance
+	result = clearance
+	return result
+}
+
+/// Returns the stored maximum height above the ground a flying monster may fly at.
+fn state.get_max_flight_height(result) {
+	let max_height = 0
+	max_height = monster.get_secondary_variable_float(17) || max_height
+	result = max_height
+	return result
+}
+
+/// Returns secondary float variable 8.
+fn state.get_secondary_float(secondary_float) {
+	let stored_value = 0
+	stored_value = monster.get_secondary_variable_float(8) || stored_value
+	secondary_float = stored_value
+	return secondary_float
+}
+
+/// Returns monster variable 20.
+fn state.get_state_flag(state_flag) {
+	let stored_value = 0
+	stored_value = monster.get_variable(20) || stored_value
+	state_flag = stored_value
+	return state_flag
+}
+
+/// Adds one to the frame counter variable.
+fn state.increment_frame_counter() {
+	let frame_count = 0
+	frame_count = monster.get_variable(7) || frame_count
+	monster.set_variable(7, vm.i32(frame_count + 1))
+}
+
+/// Initializes flight height, clearance, clip distance and flying attributes.
+fn state.initialize_flying() {
+	state.set_max_flight_height(vm.f32(999.9))
+	state.set_flight_clearance(35.0)
+	monster.set_clip_distance(600.0)
+	state.set_flying_attributes(1)
+}
+
+/// Sets the maximum flight height and flight clearance, sets the clip distance to 600 and turns the flying attributes on.
+fn state.initialize_flying_defaults() {
+	state.set_max_flight_height(vm.f32(999.9))
+	state.set_flight_clearance(30.0)
+	monster.set_clip_distance(600.0)
+	state.set_flying_attributes(1)
+}
+
+/// Locks the masks, resets the motion, stops the monster, faces the target and sets the action status.
+fn state.lock_and_face_target() {
+	monster.set_mask_flags(1, 1)
+	monster.set_mask_flags(2, 1)
+	monster.reset_motion()
+	monster.stop_moving()
+	movement.stop_turning()
+	movement.face_target_instantly()
+	timer.wait_one_frame()
+	monster.set_action_status(1)
+}
+
+/// Locks the masks, resets the motion, stops the monster, faces the target and sets the action status while updating the guard state.
+fn state.lock_and_face_target_guarded() {
+	monster.set_mask_flags(1, 1)
+	monster.set_mask_flags(2, 1)
+	monster.reset_motion()
+	monster.stop_moving()
+	movement.stop_turning()
+	movement.face_target_instantly()
+	reaction.update_and_wait_frame()
+	monster.set_action_status(1)
+}
+
+/// Locks the masks, resets the motion, stops the monster and snaps it to face the target for monsters using the alternative command set.
+fn state.lock_and_face_target_variant() {
+	monster.call_command(119, 1, 1) // retail: the handler rejects 2 arguments
+	monster.call_command(119, 2, 1) // retail: the handler rejects 2 arguments
+	monster.get_attack_power_0()
+	monster.call_command(72) // retail: the handler rejects 0 arguments
+	movement.hold_current_facing_variant()
+	movement.face_target_instantly_variant()
+	vm.wait_authored_tick()
+}
+
+/// Locks the monster's masks, resets its motion, halts its turning and stops it moving.
+fn state.lock_and_reset_motion() {
+	monster.set_mask_flags(1, 1)
+	monster.set_mask_flags(2, 1)
+	monster.reset_motion()
+	movement.stop_turning()
+	monster.stop_moving()
+}
+
+/// Locks the monster's masks and resets its motion for monsters using the alternative command set.
+fn state.lock_and_reset_motion_variant() {
+	monster.call_command(119, 1, 1) // retail: the handler rejects 2 arguments
+	monster.call_command(119, 2, 1) // retail: the handler rejects 2 arguments
+	monster.get_attack_power_0()
+}
+
+/// Locks the monster's masks, resets its motion, stops it moving and halts its turning.
+fn state.lock_and_stop_moving() {
+	monster.set_mask_flags(1, 1)
+	monster.set_mask_flags(2, 1)
+	monster.reset_motion()
+	monster.stop_moving()
+	movement.stop_turning()
+}
+
+/// Restores the monster's mask flags, motion, attributes and action status to the idle state.
+fn state.reset_to_idle() {
+	monster.set_mask_flags(1, 1)
+	monster.set_mask_flags(2, 1)
+	monster.reset_motion()
+	movement.stop_turning()
+	timer.wait_frame()
+	state.set_flying_attributes(0)
+	monster.set_action_status(1)
+}
+
+/// Sets monster variables 1 to 3 to -1.
+fn state.reset_variables() {
+	monster.set_variable(1, -1)
+	monster.set_variable(2, -1)
+	monster.set_variable(3, -1)
+}
+
+/// Sets mask flag 2, resets the motion, stops moving and stops turning.
+fn state.restore_mask_flag_2_and_stand() {
+	monster.set_mask_flags(2, 1)
+	monster.reset_motion()
+	monster.stop_moving()
+	movement.stop_turning()
+}
+
+/// Stores the clearance distance a flying monster keeps ahead of itself.
+fn state.set_flight_clearance(clearance) {
+	monster.set_secondary_variable_float(16, clearance)
+}
+
+/// Stores a float in monster variable 15.
+fn state.set_float_state(value) {
+	monster.set_variable_float(15, value)
+}
+
+/// Stores three values in the monster's first three float variables.
+fn state.set_float_variables(first_value, second_value, third_value) {
+	monster.set_variable_float(0, first_value)
+	monster.set_variable_float(1, second_value)
+	monster.set_variable_float(2, third_value)
+}
+
+/// Sets or clears the attributes that make the monster fly.
+fn state.set_flying_attributes(enabled) {
+	if enabled != 0 {
+		monster.set_monster_attributes(4, 1)
+		monster.set_monster_attributes(256, 1)
+		monster.set_monster_attributes(8, 1)
+	} else {
+		monster.set_monster_attributes(4, 0)
+		monster.set_monster_attributes(256, 0)
+		monster.set_monster_attributes(8, 0)
+	}
+}
+
+/// Sets the maximum flight height, flight clearance, clip distance and flying attributes of a flying monster.
+fn state.set_flying_defaults() {
+	state.set_max_flight_height(vm.f32(999.9))
+	state.set_flight_clearance(42.0)
+	monster.set_clip_distance(600.0)
+	state.set_flying_attributes(1)
+}
+
+/// Stores the maximum height above the ground a flying monster may fly at.
+fn state.set_max_flight_height(max_height) {
+	monster.set_secondary_variable_float(17, max_height)
+}
+
+/// Stores a value in secondary variable 11.
+fn state.set_secondary_flag(value) {
+	monster.set_secondary_variable(11, value)
+}
+
+/// Stores a value in monster variable 20.
+fn state.set_state_flag(state_flag) {
+	monster.set_variable(20, state_flag)
+}
+
+/// Stores a value in the monster's secondary float variable 8.
+fn state.set_unknown_float_8(value) {
+	monster.set_secondary_variable_float(8, value)
+}
+
+/// Stores a value in the monster's secondary float variable 9.
+fn state.set_unknown_float_9(value) {
+	monster.set_secondary_variable_float(9, value)
+}
+
+/// Sets the monster's default sensing ranges and a 600 unit clip distance.
+fn state.setup_default_ranges() {
+	state.set_max_flight_height(vm.f32(999.9))
+	state.set_flight_clearance(50.0)
+	monster.set_clip_distance(600.0)
+	state.set_flying_attributes(1)
+}
+
+/// Stops the monster, halts its turning, resets its motion and clears its action status.
+fn state.stop_and_clear_action() {
+	monster.stop_moving()
+	movement.stop_turning()
+	monster.reset_motion()
+	monster.set_action_status(0)
+}
+
+/// Stops the monster, holds its facing, resets its motion and clears its action status for monsters using the alternative command set.
+fn state.stop_and_clear_action_variant() {
+	monster.call_command(72) // retail: the handler rejects 0 arguments
+	movement.hold_current_facing_variant()
+	monster.get_attack_power_0()
+	monster.set_model_lighting(0)
+}
+
+/// Resets the motion, stops the monster and holds its facing for monsters using the alternative command set.
+fn state.stop_and_reset_motion_variant() {
+	monster.get_attack_power_0()
+	monster.call_command(72) // retail: the handler rejects 0 arguments
+	movement.hold_current_facing_variant()
+}
+
+/// Resets the motion and turns the flying attributes off.
+fn state.stop_flying_and_reset_motion() {
+	monster.reset_motion()
+	state.set_flying_attributes(0)
+}
+
+/// Unlocks the monster's masks.
+fn state.unlock() {
+	monster.set_mask_flags(1, 0)
+	monster.set_mask_flags(2, 0)
+}
+
+/// Unlocks the monster's masks and clears its action status.
+fn state.unlock_and_clear_action() {
+	monster.set_mask_flags(1, 0)
+	monster.set_mask_flags(2, 0)
+	monster.set_action_status(0)
+}
+
+/// Unlocks the monster's masks for monsters using the alternative command set.
+fn state.unlock_variant() {
+	monster.call_command(119, 1, 0) // retail: the handler rejects 2 arguments
+	monster.call_command(119, 2, 0) // retail: the handler rejects 2 arguments
+}
+
+/// Waits until the monster's life is no longer zero.
+fn state.wait_until_alive() {
+	let life = 0
+	while true {
+		vm.wait(null, true)
+		life = monster.get_life_int() || life
+		if life != 0 {
+			return
+		}
+	}
+}
+
+return state

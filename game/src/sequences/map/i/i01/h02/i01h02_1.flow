@@ -1,0 +1,61 @@
+// map/i/i01/h02/i01h02_1
+/// Palm Brinks shop interior script that places the player on entry and handles talking to the shopkeeper.
+
+let cutscene = import("@lib/event/cutscene")
+let map = import("@lib/event/map")
+let palm_brinks_villagers = import("@lib/event/english/palm_brinks_villagers")
+let villager_dialogue = import("@lib/event/english/villager_dialogue")
+
+let script = {}
+
+/// Runs once when the script loads and needs no setup.
+fn script.setup() { }
+
+/// Places the player just inside the entrance and fades in when the shop is entered.
+fn script.default_event() {
+	cutscene.noop()
+	event.initialize_event()
+	event.set_character_position(0, -5.0, 0.0, 82.0)
+	event.set_character_rotation(0, 0, 3.14, 0)
+	event.set_character_motion(0, "立ち")
+	event.reset_follow_camera(1)
+	event.fade_in_screen(30)
+	event.finish_event()
+}
+
+/// Event 200, which map data, a script or the engine runs by number.
+script[200] = map.enter_door_waiting_frames
+
+/// Opens the shop greeting with the shopkeeper or shows the villager's regular dialogue depending on story progress.
+fn script.talk_to_shopkeeper() {
+	let shopkeeper_slot = 0
+	let story_progress = 0
+	event.set_event_data_field(14, 12)
+	shopkeeper_slot = 24
+	event.set_event_data_field(13, shopkeeper_slot)
+	story_progress = event.get_save_data_value(0) || story_progress
+	if story_progress == 100 {
+		palm_brinks_villagers.open_shop_after_greeting()
+		event.set_villager_ai_enabled(1, shopkeeper_slot)
+		return
+	}
+	villager_dialogue.talk_to_triggered_villager()
+}
+script[400] = script.talk_to_shopkeeper
+
+/// Opens the shop greeting or shows the villager's regular dialogue for the character that was spoken to.
+fn script.on_talk() {
+	let villager_slot = 0
+	let story_progress = 0
+	villager_slot = event.get_triggered_event_data_2(13) || villager_slot
+	story_progress = event.get_save_data_value(0) || story_progress
+	if story_progress == 100 {
+		palm_brinks_villagers.open_shop_after_greeting()
+		event.set_villager_ai_enabled(1, villager_slot)
+		return
+	}
+	villager_dialogue.talk_to_triggered_villager()
+}
+script[1000] = script.on_talk
+
+return script

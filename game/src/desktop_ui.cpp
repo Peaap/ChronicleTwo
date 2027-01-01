@@ -18,6 +18,7 @@
 #include "desktop_ui.hpp"
 #include "audio/track_cache.hpp"
 #include "mod_menu.hpp"
+#include "georamod_loader.hpp"
 #include "developer.hpp"
 #include "developer_menu.hpp"
 #include "platform/pack_manager.hpp"
@@ -48,7 +49,6 @@
 #include "options/screen.hpp"
 #include "platform/player_profile.hpp"
 #include "platform/discord_presence.hpp"
-#include "platform/gameplay_balance.hpp"
 #include "platform/imagefile.hpp"
 #include "platform/game_loop_state.hpp"
 #include "platform/paths.hpp"
@@ -316,9 +316,9 @@ MenuMouseRect Choice(bool quit) {
 
 namespace {
 HomeFocus focus;
-enum class HomeView { Main, Load, Settings, Gameplay, Custom, Profile, Mods, Extras, Updates, Notes, Credits, Information, Music, Developer };
+enum class HomeView { Main, Load, Settings, Profile, Mods, Extras, Updates, Notes, Credits, Information, Music, Developer };
 HomeView page = HomeView::Main;
-enum MainRow { GameplayRow = 4, ProfileRow, ModsRow, QuitRow, InformationRow };
+enum MainRow { ProfileRow = 4, ModsRow, QuitRow, InformationRow };
 int last_main_row = 0;
 int title_unlocks = 0;
 int spheda_row = -1, race_row = -1;
@@ -467,19 +467,7 @@ int VisibleRows() {
 }
 
 void RefreshChoices() {
-    const auto &rules = balance::Get();
-    if (page == HomeView::Gameplay) {
-        labels = {"Balance     " + rules.preset,
-                  rules.fast_fishing ? "Fast Fishing     On" : "Fast Fishing     Off",
-                  rules.guaranteed_spheda ? "Guaranteed Spheda     On" : "Guaranteed Spheda     Off"};
-        if (rules.preset == "Custom") labels.emplace_back("Custom rules");
-        labels.emplace_back("Back");
-    } else if (page == HomeView::Custom) {
-        labels = {std::format("Fishing points     {}%", rules.fp_percent),
-                  std::format("Lure multiplier     {}x", rules.lure_multiplier),
-                  std::format("ABS growth     {}%", rules.abs_growth_percent),
-                  rules.abs_overflow ? "Carry excess ABS     On" : "Carry excess ABS     Off", "Back"};
-    } else if (page == HomeView::Profile) {
+    if (page == HomeView::Profile) {
         constexpr const char *languages[] = {"Ask in game", "English", "French", "German", "Italian", "Spanish"};
         labels = {std::format("Language     {}", languages[preferred_language]), "Back up saves", "Title music",
                   discord_enabled ? "Discord Rich Presence     On" : "Discord Rich Presence     Off", "Back"};
@@ -496,7 +484,7 @@ void HomePage(HomeView view, int selected = 0) {
     labels.clear();
     home_saves.clear();
     if (dc2::session::active.home) {
-        constexpr const char *names[] = {"main", "load", "settings", "gameplay", "custom", "profile", "mods", "extras",
+        constexpr const char *names[] = {"main", "load", "settings", "profile", "mods", "extras",
                                          "updates", "notes", "credits", "information", "music", "developer"};
         std::fprintf(stderr, "home: page=%s frame=%d ms=%llu\n", names[static_cast<int>(view)], int(mgPortFrameCount()), SDL_GetTicks());
     }
@@ -504,7 +492,7 @@ void HomePage(HomeView view, int selected = 0) {
         using namespace dc2::text;
         for (auto button : {TitleButton::NewGame, TitleButton::Continue, TitleButton::Extras, TitleButton::Options})
             labels.emplace_back(TitleButtonText(button));
-        labels.insert(labels.end(), {"Gameplay", "Profile", "GeoraMod", std::string(TitleQuitText()), "Information"});
+        labels.insert(labels.end(), {"Profile", "GeoraMod", std::string(TitleQuitText()), "Information"});
         if (selected != InformationRow) last_main_row = selected;
         return;
     }
@@ -583,7 +571,6 @@ void ParentPage() {
     case HomeView::Load: HomePage(HomeView::Main, TITLE_MENU_CONTINUE); break;
     case HomeView::Settings: HomePage(HomeView::Main, TITLE_MENU_OPTION); break;
     case HomeView::Extras: HomePage(HomeView::Main, TITLE_MENU_OMAKE); break;
-    case HomeView::Gameplay: HomePage(HomeView::Main, GameplayRow); break;
     case HomeView::Profile: HomePage(HomeView::Main, ProfileRow); break;
     case HomeView::Music: HomePage(HomeView::Profile, 2); break;
     case HomeView::Mods: HomePage(HomeView::Main, ModsRow); break;
@@ -592,7 +579,6 @@ void ParentPage() {
     case HomeView::Updates: HomePage(HomeView::Information); break;
     case HomeView::Notes: HomePage(HomeView::Information, 1); break;
     case HomeView::Credits: HomePage(HomeView::Information, 2); break;
-    case HomeView::Custom: HomePage(HomeView::Gameplay, 3); break;
     case HomeView::Main: break;
     }
 }
@@ -622,15 +608,6 @@ void EditChoice(int direction, bool confirm) {
         } else if (confirm && focus.row == 1) {
             feedback = BackupSaves() ? "Saved ZIP in profile backups." : "No saves or backup failed.";
         }
-    } else {
-        if (page == HomeView::Gameplay && focus.row == 3) {
-            if (confirm) HomePage(HomeView::Custom);
-            return;
-        }
-        constexpr BalanceField basic[] = {BalanceField::Preset, BalanceField::FastFishing, BalanceField::GuaranteedSpheda};
-        constexpr BalanceField custom[] = {BalanceField::FishingPoints, BalanceField::Lure, BalanceField::AbsGrowth, BalanceField::Overflow};
-        const auto field = page == HomeView::Custom ? custom[focus.row] : basic[focus.row];
-        feedback = StepBalance(field, direction) ? "Saved for the next game." : "Could not save balance settings.";
     }
     RefreshChoices();
 }
@@ -751,7 +728,7 @@ HomeAction RunHome() {
         }
         return HomeAction::None;
     }
-    if (page == HomeView::Gameplay || page == HomeView::Custom || page == HomeView::Profile) {
+    if (page == HomeView::Profile) {
         if (confirm || (down & (PAD_LEFT | PAD_RIGHT))) EditChoice((down & PAD_LEFT) ? -1 : 1, confirm);
         return HomeAction::None;
     }
@@ -813,7 +790,6 @@ HomeAction RunHome() {
     else if (focus.row == TITLE_MENU_CONTINUE) HomePage(HomeView::Load);
     else if (focus.row == TITLE_MENU_OMAKE) HomePage(HomeView::Extras);
     else if (focus.row == TITLE_MENU_OPTION) HomePage(HomeView::Settings);
-    else if (focus.row == GameplayRow) HomePage(HomeView::Gameplay);
     else if (focus.row == ProfileRow) HomePage(HomeView::Profile);
     else if (focus.row == ModsRow) HomePage(HomeView::Mods);
     else if (focus.row == InformationRow) HomePage(HomeView::Information);
@@ -829,6 +805,13 @@ void DrawHomeMusic(float logo_visibility, int alpha) {
     const auto &session = dc2::session::active;
     const auto request = session.home_track.lock();
     if (!request || !request->Get() || session.home_song.empty()) return;
+    if (page == HomeView::Mods && mods::IsLoader()) {
+        const gfx::UiAnchorScope scope({.layer = gfx::UiLayer::Menu});
+        const auto b = loader::CreditBounds();
+        UpgradeText(session.home_song, b.x, b.y + (session.home_artist.empty() ? 9 : 0), b.w, 14, true, true, alpha);
+        if (!session.home_artist.empty()) UpgradeText(session.home_artist, b.x, b.y+18, b.w, 12, false, true, alpha);
+        return;
+    }
     const gfx::UiAnchorScope anchor(dc2::ui::HudAnchor(dc2::ui::Anchor::BottomRight));
     // Follow the legal notice as it fades away under the title menu.
     const int offset = int(48 * logo_visibility);
@@ -853,7 +836,7 @@ static void DrawHomeLogo(int alpha) {
 }
 
 void DrawHome(int alpha, bool interactive) {
-    constexpr const char *headings[] = {"", "Continue", "Options", "Gameplay", "Custom rules", "Profile", "", "Extras",
+    constexpr const char *headings[] = {"", "Continue", "Options", "Profile", "", "Extras",
                                         "Updates", "Release Notes", "Credits", "Information", "Title music"};
     if (quit_dialog.open) {
         DrawMenuFillBox(0, 0, mgScreenWidth, mgScreenHeight, 54, 0, 0, 0);
@@ -1259,6 +1242,7 @@ void LoadAutosaveArt() {
 }
 
 void ReleaseAutosaveArt() {
+    loader::ReleaseCovers();
     mods::StopAudioPreview();
     if (home_logo != gfx::kNullTexture) gfx::DestroyTexture(std::exchange(home_logo,gfx::kNullTexture));
     if (loader_logo != gfx::kNullTexture) gfx::DestroyTexture(std::exchange(loader_logo,gfx::kNullTexture));

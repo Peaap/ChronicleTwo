@@ -41,25 +41,6 @@ inline constexpr int kSphedaHandicapMax = 5;
 
 enum class MonsterDensity { Normal, ExtraHalf, Double };
 
-namespace gfx {
-enum class RayGiQuality : std::uint32_t;
-}
-
-struct ConfigRayGiStyle {
-    float strength = 0.32f;
-    float saturation = 1.0f;
-    float tint_red = 1.0f;
-    float tint_green = 1.0f;
-    float tint_blue = 1.0f;
-    int bands = 3;
-    float softness = 0.15f;
-    float contribution_cap = 0.12f;
-    float emitter_strength = 1.0f;
-    float emitter_cap = 4.0f;
-
-    bool operator==(const ConfigRayGiStyle &) const = default;
-};
-
 struct Config : HostSettings {
     bool               interpolation = kConfigInterpolationDefault;
     ConfigRenderThread render_thread = ConfigRenderThread::Async;
@@ -69,10 +50,6 @@ struct Config : HostSettings {
     bool               smooth_scaling = false;
     int                anisotropy = 0;
     bool               shadows = true;
-    bool               ray_traced_shadows = false;
-    gfx::RayGiQuality  ray_traced_gi{};
-    bool               ray_gi_auto_quality = false;
-    ConfigRayGiStyle   ray_gi_style;
     bool               debug_mode = false;
     bool               autosave = true;
     bool               dialogue_auto_advance = false;

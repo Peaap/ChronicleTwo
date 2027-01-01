@@ -1,0 +1,142 @@
+// map/g/g04/g04_5
+/// Event script for the Heim Rada map covering entries, exits and the dungeon choice.
+
+let vm = import("@lib/vm")
+let character = import("@lib/event/character")
+let georama = import("@lib/event/georama")
+let heim_rada = import("@lib/event/heim_rada")
+let menu = import("@lib/event/menu")
+let time_gate = import("@lib/event/spanish/time_gate")
+let wait = import("@lib/event/wait")
+
+/// Placeholder hook that the entry events call and that does nothing on this map.
+let fn empty_map_hook() { }
+
+let script = {}
+
+/// Runs when the script is loaded and does nothing.
+fn script.setup() { }
+
+script.empty_map_hook = empty_map_hook
+script[99] = script.empty_map_hook
+
+/// Places the player depending on the map they came from.
+fn script.default_event() {
+	let previous_map_number = 0
+	let old_map_type = 0
+	let memory_card_load_state = 0
+	event.initialize_event()
+	empty_map_hook()
+	memory_card_load_state = event.take_memory_card_load_state() || memory_card_load_state
+	if memory_card_load_state == 1 {
+		event.set_character_position(0, -1349.6, 0.0, -1351.7)
+		event.set_character_rotation(0, 0.0, 1.03, 0.0)
+		event.set_character_motion(0, "立ち", 4)
+		event.update_character_motion(0)
+		event.reset_character_cloth_and_hair(0)
+		event.reset_follow_camera(1, 0.0, 20.0)
+	} else {
+		previous_map_number = event.get_previous_map() || previous_map_number
+		old_map_type = event.get_map_type(previous_map_number) || old_map_type
+		if old_map_type != -1 {
+			if previous_map_number != 3 {
+				if old_map_type == 7 || old_map_type == 8 {
+					heim_rada.run_in_entrance_a()
+				} elif previous_map_number == 102 {
+					character.place_standing_and_reset_cloth(vm.f32(1773.7), 0.0, -418.0, vm.f32(-1.22))
+					event.reset_follow_camera(1, 0.0, 10.0)
+					event.fade_in_screen(15)
+				} else {
+					heim_rada.run_in_entrance_b()
+				}
+			}
+		}
+	}
+	heim_rada.show_hint_with_georama_state(1)
+}
+
+/// Waits for the menu button press instead of the default handler.
+fn script.key_open() {
+	vm.wait(1)
+	wait.until_button_pressed(64)
+}
+
+/// Plays the red time gate effect and jumps to the s39 map or the f04 map depending on the georama state.
+fn script.use_time_gate() {
+	time_gate.play_red_time_gate(vm.f32(1773.7), 0.0, -418.0, vm.f32(-1.22))
+	if (pick_if georama.can_start_event_548() == 0 && georama.can_start_event_552() == 0 ? georama.can_start_event_556() : 0) != 0 {
+		event.skip_next_music_play()
+	}
+	if georama.can_start_event_560() != 0 {
+		event.jump_to_map_2(-1, "s39")
+		vm.wait(2)
+		return
+	}
+	event.jump_to_map_2(-1, "f04")
+	vm.wait(3)
+}
+script[300] = script.use_time_gate
+
+/// Shows the hint matching the georama state after a change.
+fn script.edit_analyze_changed() {
+	heim_rada.show_hint_with_georama_state(0)
+}
+
+/// Event 400, which map data, a script or the engine runs by number.
+script[400] = menu.open_with_fade
+
+/// Places the player at the time gate and fades in.
+fn script.enter_from_time_gate() {
+	event.initialize_event()
+	empty_map_hook()
+	character.place_standing_and_reset_cloth(1680.0, 0.0, -420.0, vm.f32(1.57))
+	event.reset_follow_camera(1, 3.14, 10.0)
+	event.fade_in_screen(30)
+	vm.wait(1)
+	heim_rada.show_hint_with_georama_state(1)
+}
+script[500] = script.enter_from_time_gate
+
+/// Places the player at the dungeon entrance and fades in.
+fn script.enter_from_dungeon() {
+	event.initialize_event()
+	character.place_standing_and_reset_cloth(vm.f32(1982.08), 0.0, vm.f32(-201.51), vm.f32(-1.58))
+	event.reset_follow_camera(1, 3.14, 10.0)
+	event.fade_in_screen(30)
+	vm.wait(1)
+}
+script[510] = script.enter_from_dungeon
+
+/// Asks to leave and jumps to the s10 map when confirmed.
+fn script.exit_to_s10() {
+	if heim_rada.confirm_leave_area_87() != 0 {
+		event.jump_to_map_2(-1, "s10")
+		vm.wait(2)
+	}
+}
+script[551] = script.exit_to_s10
+
+/// Lets the player choose a dungeon floor and enters it.
+fn script.choose_dungeon_floor() {
+	let selected_floor = 0
+	if heim_rada.confirm_leave_area_79() != 0 {
+		event.set_dungeon_stage_id(4)
+		event.open_event_menu(3, 4)
+		vm.wait(2)
+		scope {
+			let _, _, out3, _ = event.get_menu_results_4()
+			selected_floor = out3 || selected_floor
+		}
+		if selected_floor == 0 {
+			heim_rada.run_in_entrance_a()
+		} else {
+			if selected_floor == 21 {
+				event.skip_next_music_load()
+			}
+			event.go_to_dungeon(4, selected_floor, 1010)
+		}
+	}
+}
+script[552] = script.choose_dungeon_floor
+
+return script

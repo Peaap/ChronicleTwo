@@ -1,0 +1,1003 @@
+// dungeon/monster/halloween
+/// Controls the Halloween robot boss, which walks, jumps, fires missiles, smashes with both fists, throws nose bombs and spawns minions while circling the arena wall.
+
+let vm = import("@lib/vm")
+let calc = import("@lib/monster/calc")
+let motion = import("@lib/monster/motion")
+let movement = import("@lib/monster/movement")
+let sense = import("@lib/monster/sense")
+let state = import("@lib/monster/state")
+let timer = import("@lib/monster/timer")
+
+/// Stores a bitmask describing target distance, facing and arena position in monster variable 0.
+let fn update_situation_flags() {
+	let situation_flags = 0
+	let target_distance = 0
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let origin_distance = 0
+	situation_flags = 0
+	target_distance = monster.get_target_distance() || target_distance
+	if target_distance <= 50.0 {
+		situation_flags = vm.i32(bit32.bor(situation_flags, 1))
+	} elif target_distance <= 240.0 {
+		situation_flags = vm.i32(bit32.bor(situation_flags, 2))
+	} elif target_distance <= 760.0 {
+		situation_flags = vm.i32(bit32.bor(situation_flags, 4))
+	} else {
+		situation_flags = vm.i32(bit32.bor(situation_flags, 8))
+	}
+	scope {
+		let out1, out2, out3 = monster.get_target_position()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	origin_distance = monster.get_vector_length(position_x, position_y, position_z) || origin_distance
+	if origin_distance >= 600.0 {
+		situation_flags = vm.i32(bit32.bor(situation_flags, 4096))
+	}
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	origin_distance = monster.get_vector_length(position_x, position_y, position_z) || origin_distance
+	if origin_distance >= 600.0 {
+		situation_flags = vm.i32(bit32.bor(situation_flags, 8192))
+	}
+	if target_distance <= 240.0 {
+		situation_flags = vm.i32(bit32.bor(situation_flags, 16))
+	}
+	if sense.is_facing_target_with_offset(0, 45.0) != 0 {
+		situation_flags = vm.i32(bit32.bor(situation_flags, 32))
+	}
+	if target_distance <= 90.0 {
+		situation_flags = vm.i32(bit32.bor(situation_flags, 64))
+	}
+	if sense.is_facing_target_with_offset(0, 80.0) != 0 {
+		situation_flags = vm.i32(bit32.bor(situation_flags, 128))
+	}
+	if target_distance <= 4000.0 {
+		situation_flags = vm.i32(bit32.bor(situation_flags, 256))
+	}
+	if sense.is_facing_target_with_offset(0, 60.0) != 0 {
+		situation_flags = vm.i32(bit32.bor(situation_flags, 512))
+	}
+	if target_distance <= 4000.0 {
+		situation_flags = vm.i32(bit32.bor(situation_flags, 1024))
+	}
+	if sense.is_facing_target_with_offset(0, 360.0) != 0 {
+		situation_flags = vm.i32(bit32.bor(situation_flags, 2048))
+	}
+	monster.set_variable(0, situation_flags)
+}
+
+/// Picks the queued actions in monster variables 1 to 4 from the situation flags and random rolls.
+let fn choose_next_actions() {
+	let second_action = 0
+	let third_action = 0
+	let fourth_action = 0
+	let situation_flags = 0
+	let roll = 0
+	let second_roll = 0
+	let event_flags = 0
+	second_action = monster.get_variable(2) || second_action
+	if second_action != -1 {
+		third_action = monster.get_variable(3) || third_action
+		fourth_action = monster.get_variable(4) || fourth_action
+		monster.set_variable(1, second_action)
+		monster.set_variable(2, third_action)
+		monster.set_variable(3, fourth_action)
+		monster.set_variable(4, -1)
+		return
+	}
+	situation_flags = monster.get_variable(0) || situation_flags
+	if bit32.band(situation_flags, 8192) != 0 {
+		monster.set_variable(1, 10)
+		monster.set_variable(4, 7)
+	}
+	if bit32.band(situation_flags, 2) == 0 {
+		if bit32.band(situation_flags, 4096) != 0 {
+			monster.set_variable(1, 5)
+			roll = monster.get_random(100) || roll
+			if roll < 55 {
+				monster.set_variable(2, 12)
+				monster.set_variable(3, 1)
+				monster.set_variable(4, 7)
+			} else {
+				monster.set_variable(2, 3)
+				monster.set_variable(3, 12)
+			}
+			return
+		}
+	}
+	if bit32.band(situation_flags, 1) != 0 {
+		monster.set_variable(1, 10)
+		roll = monster.get_random(100) || roll
+		if vm.imod(roll, 2) == 0 {
+			monster.set_variable(2, 8)
+			monster.set_variable(3, 11)
+			monster.set_variable(4, 7)
+		} else {
+			monster.set_variable(2, 6)
+			monster.set_variable(3, 8)
+		}
+		return
+	}
+	if bit32.band(situation_flags, 2) != 0 {
+		if bit32.band(situation_flags, 192) == 192 {
+			monster.set_variable(1, 2)
+			monster.set_variable(2, 7)
+			return
+		}
+		if bit32.band(situation_flags, 48) == 48 {
+			monster.set_variable(1, 1)
+			roll = monster.get_random(100) || roll
+			if vm.imod(roll, 3) == 0 {
+				monster.set_variable(2, 2)
+				monster.set_variable(3, 7)
+			} else {
+				monster.set_variable(2, 7)
+			}
+			return
+		}
+		roll = monster.get_random(30) || roll
+		roll = vm.i32(roll + 30)
+		monster.set_variable(1, 9)
+		monster.set_variable(2, 11)
+		monster.set_variable(3, 7)
+		monster.set_variable(5, roll)
+		return
+	}
+	if bit32.band(situation_flags, 4) != 0 {
+		second_roll = 0
+		second_roll = monster.get_random(100) || second_roll
+		event_flags = monster.get_variable(7) || event_flags
+		if bit32.band(event_flags, 4) == 0 && second_roll < 20 {
+			monster.set_variable(7, vm.i32(bit32.bor(event_flags, 4)))
+			monster.set_variable(1, 10)
+			monster.set_variable(2, 4)
+		} else {
+			second_roll = monster.get_random(100) || second_roll
+			if vm.imod(second_roll, 4) == 0 {
+				if bit32.band(situation_flags, 512) == 0 {
+					monster.set_variable(1, 9)
+					monster.set_variable(2, 3)
+					monster.set_variable(3, 7)
+					second_roll = monster.get_random(100) || second_roll
+					if second_roll < 50 {
+						monster.set_variable(4, 8)
+					}
+				} else {
+					monster.set_variable(1, 3)
+					monster.set_variable(2, 7)
+					second_roll = monster.get_random(100) || second_roll
+					if second_roll < 50 {
+						monster.set_variable(3, 8)
+					}
+				}
+			} elif bit32.band(situation_flags, 32) == 0 {
+				monster.set_variable(1, 9)
+				monster.set_variable(2, 1)
+				monster.set_variable(3, 7)
+			} else {
+				monster.set_variable(2, 1)
+				monster.set_variable(3, 7)
+			}
+		}
+		return
+	}
+	if bit32.band(situation_flags, 8) != 0 {
+		monster.set_variable(1, 5)
+		monster.set_variable(2, 7)
+		return
+	}
+	monster.set_variable(1, 7)
+}
+
+/// Walks toward the target for a random time, stopping early when it is too near, too far or the target is out of the arena.
+let fn walk_toward_target_briefly() {
+	let step = vm.step_fraction()
+	let target_distance = 0
+	let target_x = 0
+	let target_y = 0
+	let target_z = 0
+	let origin_distance = 0
+	let step_x = 0
+	let step_z = 0
+	let frames_remaining = (monster.get_random(60) || 0) + 89
+	while true {
+		if frames_remaining <= 0 {
+			monster.set_motion("立ち")
+			return
+		}
+		target_distance = monster.get_target_distance() || target_distance
+		if target_distance <= 90.0 {
+			monster.set_motion("立ち")
+			movement.stop_turning()
+			monster.stop_moving()
+			return
+		}
+		if target_distance > 880.0 {
+			monster.set_motion("立ち")
+			movement.stop_turning()
+			monster.stop_moving()
+			return
+		}
+		scope {
+			let out1, out2, out3 = monster.get_target_position()
+			target_x = out1 || target_x
+			target_y = out2 || target_y
+			target_z = out3 || target_z
+		}
+		origin_distance = monster.get_vector_length(target_x, target_y, target_z) || origin_distance
+		if origin_distance >= 600.0 {
+			monster.set_motion("立ち")
+			movement.stop_turning()
+			monster.stop_moving()
+			return
+		}
+		monster.set_motion("歩き")
+		scope {
+			let out1, _, out3 = monster.get_point_from_facing(0.0, 8.0)
+			step_x = out1 || step_x
+			step_z = out3 || step_z
+		}
+		movement.turn_toward_target(vm.f32(0.05235988))
+		monster.move_toward_position(step_x, 0.0, step_z, 8.0, 1.0)
+		vm.wait(null, true)
+		frames_remaining -= step
+	}
+}
+
+/// Walks toward the target for a random time, stopping early once it is near.
+let fn walk_toward_target_until_near() {
+	let step = vm.step_fraction()
+	let target_distance = 0
+	let step_x = 0
+	let step_z = 0
+	let frames_remaining = (monster.get_random(90) || 0) + 89
+	while true {
+		if frames_remaining <= 0 {
+			monster.set_motion("立ち")
+			return
+		}
+		target_distance = monster.get_target_distance() || target_distance
+		if target_distance <= 240.0 {
+			monster.set_motion("立ち")
+			movement.stop_turning()
+			monster.stop_moving()
+			return
+		}
+		monster.set_motion("歩き")
+		scope {
+			let out1, _, out3 = monster.get_point_from_facing(0.0, 8.0)
+			step_x = out1 || step_x
+			step_z = out3 || step_z
+		}
+		movement.turn_toward_target(vm.f32(0.05235988))
+		monster.move_toward_position(step_x, 0.0, step_z, 8.0, 1.0)
+		vm.wait(null, true)
+		frames_remaining -= step
+	}
+}
+
+/// Samples the authored jump trajectory at the current simulation time.
+let fn sample_jump_height(start_y, landing_y, gravity, duration, elapsed) {
+	// The original update added gravity before moving. Its position at time t
+	// is v*t + gravity*t*(t+1)/2, including on a fractional simulation step.
+	let velocity = (landing_y - start_y) / (duration + 1) - gravity * (duration + 1) / 2
+	return vm.f32(start_y + velocity * elapsed + gravity * elapsed * (elapsed + 1) / 2)
+}
+
+/// Jumps in an arc to a point on the arena edge in the direction of the target and lands with a camera shake.
+let fn jump_to_wall_near_target() {
+	let target_x = 0
+	let target_z = 0
+	let yaw = 0
+	let x = 0
+	let y = 0
+	let z = 0
+	let start_x = 0
+	let start_y = 0
+	let start_z = 0
+	let gravity = 0
+	let invulnerable_frames = 0
+	let frame = 0
+	let arc_x = 0
+	let arc_y = 0
+	let arc_z = 0
+	scope {
+		let out1, _, out3 = monster.get_target_position()
+		target_x = out1 || target_x
+		target_z = out3 || target_z
+	}
+	yaw = monster.get_angle_between_positions(target_x, 0.0, target_z, 0.0, 0.0, 0.0) || yaw
+	x = vm.f32(vm.sin(yaw) * 400.0)
+	y = 0.0
+	z = vm.f32(vm.cos(yaw) * 400.0)
+	monster.set_monster_attributes(32, 1)
+	monster.set_motion("ジャンプ上昇", -1, 2)
+	monster.set_monster_attributes(20, 1)
+	timer.wait_frames(17)
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		start_x = out1 || start_x
+		start_y = out2 || start_y
+		start_z = out3 || start_z
+	}
+	gravity = vm.f32(-0.7)
+	invulnerable_frames = 50
+	monster.set_invulnerable_time(invulnerable_frames)
+	frame = 0
+	let step = vm.step_fraction()
+	while frame < invulnerable_frames + 1 {
+		let elapsed = math.min(frame, invulnerable_frames)
+		movement.turn_toward_target(vm.f32(0.06981317))
+		arc_y = sample_jump_height(start_y, y, gravity, invulnerable_frames, elapsed)
+		arc_x = vm.f32(start_x + (x - start_x) * elapsed / invulnerable_frames)
+		arc_z = vm.f32(start_z + (z - start_z) * elapsed / invulnerable_frames)
+		if arc_y < y {
+			arc_y = y
+		}
+		monster.set_position(arc_x, arc_y, arc_z)
+		if frame == 7 {
+			monster.set_motion("ジャンプＬ")
+		}
+		if frame == invulnerable_frames - 16 + 6 {
+			monster.set_motion("ジャンプ下降", -1, 2)
+		}
+		frame += step
+		vm.wait(null, true)
+	}
+	monster.shake_camera(6.0, 20)
+	monster.set_position(x, y, z)
+	movement.stop_turning()
+	monster.set_monster_attributes(52, 0)
+	motion.wait_until_finished()
+	monster.set_motion("立ち")
+	timer.wait_frames(16)
+}
+
+/// Plays the turning motion until it faces the target or the target comes too close.
+let fn turn_toward_target_slowly() {
+	let facing_yaw = 0
+	let target_angle = 0
+	let target_distance = 0
+	while true {
+		scope {
+			let _, out2, _ = monster.get_rotation()
+			facing_yaw = out2 || facing_yaw
+		}
+		target_angle = monster.get_target_angle() || target_angle
+		if calc.compare_angles(target_angle, facing_yaw, vm.f32(0.034906585)) == 0 {
+			movement.stop_turning()
+			break
+		} else {
+			target_distance = monster.get_target_distance() || target_distance
+			if target_distance < 50.0 {
+				state.clear_variables_1_to_4()
+				movement.stop_turning()
+				break
+			} else {
+				monster.set_motion("旋回")
+				movement.turn_toward_target(vm.f32(0.034906585))
+				vm.wait(null, true)
+			}
+		}
+	}
+	monster.set_motion("立ち")
+}
+
+/// Fires a homing missile from its body toward the target and waits for the motion to end.
+let fn fire_missile() {
+	let roll = 0
+	let attack = 0
+	let muzzle_x = 0
+	let muzzle_y = 0
+	let muzzle_z = 0
+	let facing_yaw = 0
+	roll = monster.get_random(100) || roll
+	if roll < 50 {
+		scope {
+			let out1, out2, out3 = monster.get_point_from_facing(0.0, 0.0)
+			muzzle_x = out1 || muzzle_x
+			muzzle_y = out2 || muzzle_y
+			muzzle_z = out3 || muzzle_z
+		}
+	} else {
+		scope {
+			let out1, out2, out3 = monster.get_point_from_facing(1.5707964, 20.0)
+			muzzle_x = out1 || muzzle_x
+			muzzle_y = out2 || muzzle_y
+			muzzle_z = out3 || muzzle_z
+		}
+	}
+	monster.set_motion("ミサイル発射", -1, 2)
+	timer.wait_frames(28)
+	scope {
+		let _, out2, _ = monster.get_rotation()
+		facing_yaw = out2 || facing_yaw
+	}
+	muzzle_y = vm.f32(muzzle_y + 60.0)
+	attack = monster.get_attack_power_1() || attack
+	monster.create_effect_1("ロボミサイル")
+	monster.set_effect_first_vector(-1, muzzle_x, muzzle_y, muzzle_z)
+	monster.set_effect_second_vector(-1, 0.0, facing_yaw, 0.0)
+	monster.set_effect_target(-1, 0)
+	monster.set_effect_value(-1, 0, attack)
+	motion.wait_until_finished()
+	monster.set_motion("立ち", -1)
+	timer.wait_frames(30)
+}
+
+/// Slams both fists down and creates a shockwave at each hand.
+let fn smash_with_both_fists() {
+	let left_hand_x = 0
+	let left_hand_z = 0
+	let right_hand_x = 0
+	let right_hand_z = 0
+	let attack = 0
+	monster.set_motion("叩き潰し", -1, 2)
+	timer.wait_frames(18)
+	scope {
+		let out1, _, out3 = monster.get_frame_position("col_LH1")
+		left_hand_x = out1 || left_hand_x
+		left_hand_z = out3 || left_hand_z
+	}
+	scope {
+		let out1, _, out3 = monster.get_frame_position("col_RH1")
+		right_hand_x = out1 || right_hand_x
+		right_hand_z = out3 || right_hand_z
+	}
+	attack = monster.get_attack_power_1() || attack
+	monster.create_effect_1("ヴァンガード衝撃波")
+	monster.set_effect_first_vector(-1, left_hand_x, 0.0, left_hand_z)
+	monster.set_effect_value(-1, 0, attack)
+	monster.create_effect_1("ヴァンガード衝撃波")
+	monster.set_effect_first_vector(-1, right_hand_x, 0.0, right_hand_z)
+	monster.set_effect_value(-1, 0, attack)
+	monster.shake_camera(4.0, 20)
+	motion.wait_until_finished()
+	monster.set_motion("立ち")
+	timer.wait_frames(8)
+}
+
+/// Shoots a bomb from its nose toward the target and requests the first-bomb event once.
+let fn throw_nose_bomb() {
+	let nose_x = 0
+	let nose_y = 0
+	let nose_z = 0
+	let target_angle = 0
+	let event_flags = 0
+	monster.set_motion("鼻爆弾", -1, 2)
+	timer.wait_frames(10)
+	scope {
+		let out1, out2, out3 = monster.get_point_from_facing(0.24, 25.0)
+		nose_x = out1 || nose_x
+		nose_y = out2 || nose_y
+		nose_z = out3 || nose_z
+	}
+	nose_y = vm.f32(nose_y + 30.0)
+	target_angle = monster.get_target_angle() || target_angle
+	monster.create_monster(1000, nose_x, nose_y, nose_z, target_angle)
+	motion.wait_until_finished()
+	monster.set_motion("立ち")
+	timer.wait_frames(8)
+	event_flags = monster.get_variable(7) || event_flags
+	if bit32.band(event_flags, 2) == 0 {
+		monster.set_variable(7, vm.i32(bit32.bor(event_flags, 2)))
+		monster.request_event_script(540)
+	}
+}
+
+/// Leaps in an arc onto the target position while tumbling, then lands with a camera shake.
+let fn leap_onto_target() {
+	let start_x = 0
+	let start_y = 0
+	let start_z = 0
+	let landing_x = 0
+	let landing_y = 0
+	let landing_z = 0
+	let target_angle = 0
+	let target_origin_distance = 0
+	let rotation_step_x = 0
+	let rotation_step_y = 0
+	let rotation_step_z = 0
+	let gravity = 0
+	let invulnerable_frames = 0
+	let frame = 0
+	let x = 0
+	let y = 0
+	let z = 0
+	let rotation_x = 0
+	let rotation_y = 0
+	let rotation_z = 0
+	monster.set_monster_attributes(52, 1)
+	monster.set_motion("ジャンプ上昇", -1, 2)
+	timer.wait_frames(17)
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		start_x = out1 || start_x
+		start_y = out2 || start_y
+		start_z = out3 || start_z
+	}
+	scope {
+		let out1, out2, out3 = monster.get_target_position()
+		landing_x = out1 || landing_x
+		landing_y = out2 || landing_y
+		landing_z = out3 || landing_z
+	}
+	target_origin_distance = monster.get_vector_length(landing_x, landing_y, landing_z) || target_origin_distance
+	if target_origin_distance >= 600.0 {
+		landing_x = 0.0
+		landing_y = 0.0
+		landing_z = 0.0
+	}
+	target_angle = monster.get_target_angle() || target_angle
+	scope {
+		let out1, out2, out3 = monster.get_rotation()
+		rotation_step_x = out1 || rotation_step_x
+		rotation_step_y = out2 || rotation_step_y
+		rotation_step_z = out3 || rotation_step_z
+	}
+	rotation_step_x = vm.f32(0.0 - rotation_step_x)
+	rotation_step_y = vm.f32(target_angle - rotation_step_y)
+	rotation_step_z = vm.f32(0.0 - rotation_step_z)
+	rotation_step_x = monster.wrap_angle(rotation_step_x) || rotation_step_x
+	rotation_step_y = monster.wrap_angle(rotation_step_y) || rotation_step_y
+	rotation_step_z = monster.wrap_angle(rotation_step_z) || rotation_step_z
+	rotation_step_x = vm.f32(rotation_step_x / 20.0)
+	rotation_step_y = vm.f32(rotation_step_y / 20.0)
+	rotation_step_z = vm.f32(rotation_step_z / 20.0)
+	gravity = vm.f32(-0.7)
+	invulnerable_frames = 50
+	monster.set_invulnerable_time(invulnerable_frames)
+	frame = 0
+	let step = vm.step_fraction()
+	while frame < invulnerable_frames + 1 {
+		let elapsed = math.min(frame, invulnerable_frames)
+		y = sample_jump_height(start_y, landing_y, gravity, invulnerable_frames, elapsed)
+		x = vm.f32(start_x + (landing_x - start_x) * elapsed / invulnerable_frames)
+		z = vm.f32(start_z + (landing_z - start_z) * elapsed / invulnerable_frames)
+		if y <= landing_y {
+			y = landing_y
+		}
+		monster.set_position(x, y, z)
+		if frame == 7 {
+			monster.set_motion("ジャンプＬ")
+		}
+		if frame == invulnerable_frames - 16 + 6 {
+			monster.set_motion("ジャンプ下降", -1, 2)
+		}
+		if frame >= 10 && frame < 30 {
+			scope {
+				let out1, out2, out3 = monster.get_rotation()
+				rotation_x = out1 || rotation_x
+				rotation_y = out2 || rotation_y
+				rotation_z = out3 || rotation_z
+			}
+			rotation_x = vm.f32(rotation_x + rotation_step_x * step)
+			rotation_y = vm.f32(rotation_y + rotation_step_y * step)
+			rotation_z = vm.f32(rotation_z + rotation_step_z * step)
+			rotation_x = monster.wrap_angle(rotation_x) || rotation_x
+			rotation_y = monster.wrap_angle(rotation_y) || rotation_y
+			rotation_z = monster.wrap_angle(rotation_z) || rotation_z
+			monster.set_rotation(rotation_x, rotation_y, rotation_z)
+		}
+		frame += step
+		vm.wait(null, true)
+	}
+	monster.shake_camera(6.0, 20)
+	monster.set_position(landing_x, landing_y, landing_z)
+	motion.wait_until_finished()
+	monster.set_motion("立ち")
+	timer.wait_frames(16)
+	monster.set_monster_attributes(52, 0)
+}
+
+/// Jumps onto the arena wall and circles it sideways until the spawned minions are defeated, then leaps back onto the target.
+let fn circle_arena_wall_until_minions_defeated() {
+	let start_x = 0
+	let start_y = 0
+	let start_z = 0
+	let x = 0
+	let y = 0
+	let z = 0
+	let circle_angle = 0
+	let rotation_step_x = 0
+	let rotation_step_y = 0
+	let rotation_step_z = 0
+	let circle_clockwise = 0
+	let gravity = 0
+	let invulnerable_frames = 0
+	let frame = 0
+	let apex_reached = 0
+	let arc_x = 0
+	let arc_y = 0
+	let arc_z = 0
+	let rotation_x = 0
+	let rotation_y = 0
+	let rotation_z = 0
+	let landing_roll_angle = 0
+	let clockwise_roll_angle = 0
+	let counter_clockwise_roll_angle = 0
+	let monster_count = 0
+	monster.set_monster_attributes(53, 1)
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		start_x = out1 || start_x
+		start_y = out2 || start_y
+		start_z = out3 || start_z
+	}
+	circle_angle = monster.get_target_angle() || circle_angle
+	x = vm.f32(vm.sin(circle_angle) * 980.0)
+	y = 400.0
+	z = vm.f32(vm.cos(circle_angle) * 980.0)
+	scope {
+		let out1, out2, out3 = monster.get_rotation()
+		rotation_step_x = out1 || rotation_step_x
+		rotation_step_y = out2 || rotation_step_y
+		rotation_step_z = out3 || rotation_step_z
+	}
+	circle_clockwise = 1
+	if circle_clockwise == 1 {
+		rotation_step_x = vm.f32(vm.f32(circle_angle - vm.f32(1.5707964)) - rotation_step_x)
+		rotation_step_y = vm.f32(0.0 - rotation_step_y)
+		rotation_step_z = vm.f32(vm.f32(1.5707964) - rotation_step_z)
+	} else {
+		rotation_step_x = vm.f32(vm.f32(circle_angle + vm.f32(1.5707964)) - rotation_step_x)
+		rotation_step_y = vm.f32(0.0 - rotation_step_y)
+		rotation_step_z = vm.f32(vm.f32(-1.5707964) - rotation_step_z)
+	}
+	rotation_step_x = monster.wrap_angle(rotation_step_x) || rotation_step_x
+	rotation_step_y = monster.wrap_angle(rotation_step_y) || rotation_step_y
+	rotation_step_z = monster.wrap_angle(rotation_step_z) || rotation_step_z
+	rotation_step_x = vm.f32(rotation_step_x / 20.0)
+	rotation_step_y = vm.f32(rotation_step_y / 20.0)
+	rotation_step_z = vm.f32(rotation_step_z / 20.0)
+	monster.set_motion("ジャンプ上昇", -1, 2)
+	timer.wait_frames(17)
+	gravity = vm.f32(-0.7)
+	invulnerable_frames = 50
+	monster.set_invulnerable_time(invulnerable_frames)
+	apex_reached = 0
+	frame = 0
+	let step = vm.step_fraction()
+	while frame < invulnerable_frames + 1 {
+		let elapsed = math.min(frame, invulnerable_frames)
+		arc_y = sample_jump_height(start_y, y, gravity, invulnerable_frames, elapsed)
+		arc_x = vm.f32(start_x + (x - start_x) * elapsed / invulnerable_frames)
+		arc_z = vm.f32(start_z + (z - start_z) * elapsed / invulnerable_frames)
+		if arc_y > y {
+			apex_reached = 1
+		}
+		if apex_reached == 1 && arc_y < y {
+			arc_y = y
+		}
+		monster.set_position(arc_x, arc_y, arc_z)
+		if frame == 7 {
+			monster.set_motion("ジャンプＬ")
+		}
+		if frame == invulnerable_frames - 16 {
+			monster.set_motion("ジャンプ下降", -1, 2)
+		}
+		if frame >= 30 {
+			scope {
+				let out1, out2, out3 = monster.get_rotation()
+				rotation_x = out1 || rotation_x
+				rotation_y = out2 || rotation_y
+				rotation_z = out3 || rotation_z
+			}
+			rotation_x = vm.f32(rotation_x + rotation_step_x * step)
+			rotation_y = vm.f32(rotation_y + rotation_step_y * step)
+			rotation_z = vm.f32(rotation_z + rotation_step_z * step)
+			rotation_x = monster.wrap_angle(rotation_x) || rotation_x
+			rotation_y = monster.wrap_angle(rotation_y) || rotation_y
+			rotation_z = monster.wrap_angle(rotation_z) || rotation_z
+			monster.set_rotation(rotation_x, rotation_y, rotation_z)
+		}
+		frame += step
+		vm.wait(null, true)
+	}
+	landing_roll_angle = vm.f32(circle_angle - vm.f32(1.5707964))
+	landing_roll_angle = monster.wrap_angle(landing_roll_angle) || landing_roll_angle
+	if circle_clockwise == 1 {
+		monster.set_rotation(landing_roll_angle, 0.0, 1.57)
+	} else {
+		monster.set_rotation(landing_roll_angle, 0.0, 1.57)
+	}
+	motion.wait_until_finished()
+	monster.set_motion("歩き")
+	while true {
+		x = vm.f32(vm.sin(circle_angle) * 980.0)
+		y = 400.0
+		z = vm.f32(vm.cos(circle_angle) * 980.0)
+		monster.set_position(x, y, z)
+		if circle_clockwise == 1 {
+			clockwise_roll_angle = vm.f32(circle_angle - vm.f32(1.5707964))
+			clockwise_roll_angle = monster.wrap_angle(clockwise_roll_angle) || clockwise_roll_angle
+			monster.set_rotation(clockwise_roll_angle, 0.0, 1.57)
+			circle_angle = vm.f32(circle_angle - 0.01 * step)
+		} else {
+			counter_clockwise_roll_angle = vm.f32(circle_angle - vm.f32(1.5707964))
+			counter_clockwise_roll_angle = monster.wrap_angle(counter_clockwise_roll_angle) || counter_clockwise_roll_angle
+			monster.set_rotation(counter_clockwise_roll_angle, 0.0, 1.57)
+			circle_angle = vm.f32(circle_angle + 0.01 * step)
+		}
+		circle_angle = monster.wrap_angle(circle_angle) || circle_angle
+		monster_count = monster.get_monster_count() || monster_count
+		if monster_count <= 1 {
+			break
+		} else {
+			monster.set_invulnerable_time(1)
+			vm.wait(null, true)
+		}
+	}
+	leap_onto_target()
+	monster.set_monster_attributes(53, 0)
+}
+
+/// Lays minions from its back and then circles the arena wall until they are defeated.
+let fn spawn_minions_then_circle_wall() {
+	let spawn_x = 0
+	let spawn_y = 0
+	let spawn_z = 0
+	monster.set_monster_attributes(32, 1)
+	monster.set_motion("産み落とし", -1, 2)
+	timer.wait_frames(10)
+	scope {
+		let out1, out2, out3 = monster.get_point_from_facing(3.1415927, 32.0)
+		spawn_x = out1 || spawn_x
+		spawn_y = out2 || spawn_y
+		spawn_z = out3 || spawn_z
+	}
+	spawn_y = vm.f32(spawn_y + 135.0)
+	for index = 0, 5 {
+		timer.wait_frames(5)
+		monster.create_monster(25, spawn_x, spawn_y, spawn_z)
+	}
+	motion.wait_until_finished()
+	monster.set_motion("立ち")
+	timer.wait_frames(8)
+	monster.set_camera_mode(0)
+	circle_arena_wall_until_minions_defeated()
+	monster.set_camera_mode(1)
+}
+
+/// Waits for the number of frames stored in monster variable 5 and resets it.
+let fn wait_idle_frames() {
+	let idle_frames = 0
+	idle_frames = monster.get_variable(5) || idle_frames
+	timer.wait_frames(idle_frames)
+	monster.set_variable(5, 40)
+}
+
+/// Runs the action currently queued in monster variable 1, adjusting it by the situation flags.
+let fn perform_queued_action() {
+	let queued_action = 0
+	let situation_flags = 0
+	let close_situation_flags = 0
+	queued_action = monster.get_variable(1) || queued_action
+	if queued_action == 8 {
+		walk_toward_target_briefly()
+	}
+	if queued_action == 12 {
+		walk_toward_target_until_near()
+	}
+	if queued_action == 10 {
+		jump_to_wall_near_target()
+	}
+	if queued_action == 9 {
+		turn_toward_target_slowly()
+	}
+	if queued_action == 6 {
+		situation_flags = monster.get_variable(0) || situation_flags
+		if bit32.band(situation_flags, 4096) != 0 {
+			fire_missile()
+			return
+		}
+		if bit32.band(situation_flags, 192) == 192 {
+			smash_with_both_fists()
+			return
+		}
+		if bit32.band(situation_flags, 48) == 48 {
+			throw_nose_bomb()
+			return
+		}
+		if bit32.band(situation_flags, 768) == 768 {
+			fire_missile()
+			return
+		}
+		leap_onto_target()
+	}
+	if queued_action == 11 {
+		close_situation_flags = monster.get_variable(0) || close_situation_flags
+		if bit32.band(close_situation_flags, 48) == 48 {
+			throw_nose_bomb()
+			return
+		}
+		if bit32.band(close_situation_flags, 192) == 192 {
+			smash_with_both_fists()
+			return
+		}
+	}
+	if queued_action == 1 {
+		throw_nose_bomb()
+	}
+	if queued_action == 2 {
+		smash_with_both_fists()
+	}
+	if queued_action == 3 {
+		fire_missile()
+	}
+	if queued_action == 4 {
+		spawn_minions_then_circle_wall()
+	}
+	if queued_action == 5 {
+		leap_onto_target()
+	}
+	if queued_action == 7 {
+		monster.set_motion("立ち")
+		wait_idle_frames()
+	}
+}
+
+let script = {}
+
+/// Does nothing at load time.
+fn script.setup() { }
+
+/// Registers the collision parts and hit windows, clears the monster variables and loads the missile and shockwave effects.
+fn script.init() {
+	monster.register_entry_object(0, "col_head")
+	monster.register_entry_object(1, "col_LF1")
+	monster.register_entry_object(2, "col_LH2")
+	monster.register_entry_object(3, "col_LH1")
+	monster.register_entry_object(4, "col_RF1")
+	monster.register_entry_object(5, "col_RH1")
+	monster.register_entry_object(6, "col_RH2")
+	monster.register_damage_hit("通常攻撃", 15.0, "叩き潰し", 0.332, 0.545, 2)
+	monster.register_damage_hit("通常攻撃", 15.0, "叩き潰し", 0.332, 0.545, 4)
+	monster.register_damage_hit("吹っ飛び攻撃", 15.0, "ジャンプ下降", 0.205, 0.532, 0)
+	monster.register_damage_hit("吹っ飛び攻撃", 15.0, "ジャンプ下降", 0.205, 0.532, 1)
+	monster.register_damage_hit("吹っ飛び攻撃", 15.0, "ジャンプ下降", 0.205, 0.532, 2)
+	monster.register_damage_hit("吹っ飛び攻撃", 15.0, "ジャンプ下降", 0.205, 0.532, 3)
+	monster.register_damage_hit("吹っ飛び攻撃", 15.0, "ジャンプ下降", 0.205, 0.532, 4)
+	monster.register_damage_hit("吹っ飛び攻撃", 15.0, "ジャンプ下降", 0.205, 0.532, 5)
+	monster.set_variable(0, 0)
+	monster.set_variable(1, 0)
+	monster.set_variable(2, 2)
+	monster.set_variable(3, 7)
+	monster.set_variable(4, -1)
+	monster.set_variable(5, 40)
+	monster.set_variable(6, 0)
+	monster.set_variable(7, 0)
+	monster.load_effect_script("ロボミサイル")
+	monster.load_effect_script("ロボミサイル爆発")
+	monster.load_effect_script("ロボミサイル煙")
+	monster.load_effect_script("ヴァンガード衝撃波")
+	monster.set_photo_opportunity("ミサイル発射", 0.3, 0.6, 1014)
+	monster.set_motion("", -1, 2)
+	monster.set_clip_distance(120.0)
+	monster.set_motion("立ち", -1, 4)
+	monster.set_camera_mode(4)
+}
+
+/// Recovers from a fall when needed, then repeatedly updates the situation, chooses actions and performs them.
+fn script.loop() {
+	let recovery_frames = 0
+	let event_flags = 0
+	monster.set_mask_flags(1, 0)
+	monster.set_mask_flags(2, 0)
+	monster.set_action_status(0)
+	recovery_frames = monster.get_variable(6) || recovery_frames
+	if recovery_frames != 0 {
+		if recovery_frames == 120 {
+			monster.stop_moving()
+			movement.stop_turning()
+			monster.set_invulnerable_time(38)
+			monster.set_motion("倒れ", -1, 2)
+			motion.wait_until_finished()
+			event_flags = monster.get_variable(7) || event_flags
+			if bit32.band(event_flags, 1) == 0 {
+				monster.set_variable(7, vm.i32(bit32.bor(event_flags, 1)))
+				monster.request_event_script(530)
+			}
+		}
+		while recovery_frames > 0 {
+			recovery_frames = recovery_frames - 1
+			monster.set_variable(6, recovery_frames)
+			timer.wait_frames(1)
+		}
+		monster.set_invulnerable_time(35)
+		monster.set_motion("立ち戻り", -1, 6)
+		motion.wait_until_finished()
+		monster.set_motion("立ち")
+	}
+	monster.set_motion("立ち")
+	while true {
+		update_situation_flags()
+		if vm.authored_tick_due() {
+			choose_next_actions()
+			perform_queued_action()
+		}
+		vm.wait(null, true)
+	}
+}
+
+/// Cancels the invulnerable jump attributes and clears the queued actions.
+fn script.on_damage() {
+	monster.set_monster_attributes(52, 0)
+	state.clear_variables_1_to_4()
+}
+
+/// Cancels the invulnerable jump attributes and clears the queued actions.
+fn script.on_knockdown() {
+	monster.set_monster_attributes(52, 0)
+	state.clear_variables_1_to_4()
+}
+
+/// Cancels the invulnerable jump attributes and clears the queued actions.
+fn script.on_guard() {
+	monster.set_monster_attributes(52, 0)
+	state.clear_variables_1_to_4()
+}
+
+/// Cancels the invulnerable jump attributes and clears the queued actions.
+fn script.on_dodge_1() {
+	monster.set_monster_attributes(52, 0)
+	state.clear_variables_1_to_4()
+}
+
+/// Cancels the invulnerable jump attributes and clears the queued actions.
+fn script.on_dodge_2() {
+	monster.set_monster_attributes(52, 0)
+	state.clear_variables_1_to_4()
+}
+
+/// Releases the camera, plays the fall and requests the defeat event.
+fn script.on_death() {
+	monster.reset_camera_limits()
+	monster.set_camera_mode(0)
+	monster.stop_moving()
+	movement.stop_turning()
+	monster.set_monster_attributes(2, 1)
+	monster.set_mask_flags(1, 1)
+	monster.set_mask_flags(2, 1)
+	monster.start_death()
+	monster.set_motion("倒れ", -1, 2)
+	motion.wait_until_finished()
+	timer.wait_frames(30)
+	monster.request_event_script(520)
+	monster.set_camera_mode(0)
+	while true {
+		vm.wait(null, true)
+	}
+}
+
+/// Reacts to being caught by a frame that lifts it.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing so that the engine skips its default.
+fn script.on_caught() { }
+
+/// Lands the monster after it has been thrown.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing so that the engine skips its default.
+fn script.on_land() { }
+
+/// Starts the fall recovery timer and clears the queued actions.
+fn script.on_stun() {
+	let recovery_frames = 0
+	recovery_frames = monster.get_variable(6) || recovery_frames
+	if recovery_frames == 0 {
+		monster.set_variable(6, 120)
+	}
+	monster.set_monster_attributes(52, 0)
+	state.clear_variables_1_to_4()
+}
+
+return script

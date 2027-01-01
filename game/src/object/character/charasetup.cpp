@@ -1,4 +1,5 @@
 #include "common.h"
+#include "platform/item_definitions.hpp"
 
 #include <algorithm>
 #include <array>
@@ -189,6 +190,12 @@ int SetupMainUnit(std::span<u8> read_buffer, mgCMemory *memory, mgCMemory *stack
         const auto path = ItemFilePath(item_no, 0);
         return path && load_file(*path);
     };
+    // A disabled provider can leave a required skin slot empty. Supply the
+    // default model only, never create a sellable replacement in the save.
+    auto load_equipment = [&](const CGameDataUsed *gear, int slot) {
+        const int id = gear[slot].item_no;
+        return load_item(id > 0 ? id : GameItemDataManage.GetDataTypeStartListNo(SearchEquipType(chara_type, slot)));
+    };
 
     for (int character_index = 0; character_index < 6; ++character_index) {
         parts[character_index] = (CActionChara *) scene->GetCharacter(character_index);
@@ -218,7 +225,7 @@ int SetupMainUnit(std::span<u8> read_buffer, mgCMemory *memory, mgCMemory *stack
         parts[0]->SetPosition(0.0f, 0.0f, 200.0f);
         parts[0]->texture_block = texture;
         CGameDataUsed *equip = user_data->GetCharaDataPtr(chara_type)->equip;
-        if (!load_item(equip[CHARA_EQUIP_CLOTHES].item_no)) {
+        if (!load_equipment(equip, CHARA_EQUIP_CLOTHES)) {
             return false;
         }
         parts[0]->LoadSkin(loaded_data, "info", "", &stacks[1], texture);
@@ -226,7 +233,7 @@ int SetupMainUnit(std::span<u8> read_buffer, mgCMemory *memory, mgCMemory *stack
         if (!edit_mode) {
             if (equip[CHARA_EQUIP_MELEE].item_no > 0) {
                 parts[1]->Initialize(nullptr);
-                if (!load_item(equip[CHARA_EQUIP_MELEE].item_no)) {
+                if (!load_equipment(equip, CHARA_EQUIP_MELEE)) {
                     return false;
                 }
                 parts[1]->LoadPack(loaded_data, "info", &stacks[2], &stacks[2], &stacks[2], texture, parts[0]);
@@ -238,7 +245,7 @@ int SetupMainUnit(std::span<u8> read_buffer, mgCMemory *memory, mgCMemory *stack
 
             if (equip[CHARA_EQUIP_SUB].item_no > 0) {
                 parts[2]->Initialize(nullptr);
-                if (!load_item(equip[CHARA_EQUIP_SUB].item_no)) {
+                if (!load_equipment(equip, CHARA_EQUIP_SUB)) {
                     return false;
                 }
                 parts[2]->LoadPack(loaded_data, "info", &stacks[3], &stacks[3], &stacks[3], texture, parts[0]);
@@ -251,7 +258,7 @@ int SetupMainUnit(std::span<u8> read_buffer, mgCMemory *memory, mgCMemory *stack
             SetSwordBlurEffect(parts[0], &stacks[2], chara_type);
         }
         parts[3]->Initialize(nullptr);
-        if (!load_item(equip[CHARA_EQUIP_HEAD].item_no)) {
+        if (!load_equipment(equip, CHARA_EQUIP_HEAD)) {
             return false;
         }
         parts[3]->LoadPack(loaded_data, "info", &stacks[4], &stacks[4], &stacks[4], texture, parts[0]);
@@ -260,7 +267,7 @@ int SetupMainUnit(std::span<u8> read_buffer, mgCMemory *memory, mgCMemory *stack
             dc2::log::PrintGame("err wep1\n");
         }
 
-        if (!load_item(equip[CHARA_EQUIP_FEET].item_no)) {
+        if (!load_equipment(equip, CHARA_EQUIP_FEET)) {
             return false;
         }
         parts[0]->LoadSkin(loaded_data, "info", "", &stacks[5], texture);
@@ -297,14 +304,14 @@ int SetupMainUnit(std::span<u8> read_buffer, mgCMemory *memory, mgCMemory *stack
         parts[0]->SetPosition(0.0f, 0.0f, 200.0f);
         parts[0]->texture_block = texture;
         CGameDataUsed *equip = user_data->GetCharaDataPtr(chara_type)->equip;
-        if (!load_item(equip[CHARA_EQUIP_CLOTHES].item_no)) {
+        if (!load_equipment(equip, CHARA_EQUIP_CLOTHES)) {
             return false;
         }
         parts[0]->LoadSkin(loaded_data, "info", "", &stacks[1], texture);
 
         if (!edit_mode) {
             parts[1]->Initialize(nullptr);
-            if (!load_item(equip[CHARA_EQUIP_MELEE].item_no)) {
+            if (!load_equipment(equip, CHARA_EQUIP_MELEE)) {
                 return false;
             }
             parts[1]->LoadPack(loaded_data, "info", &stacks[2], &stacks[2], &stacks[2], texture, parts[0]);
@@ -316,7 +323,7 @@ int SetupMainUnit(std::span<u8> read_buffer, mgCMemory *memory, mgCMemory *stack
             SetSwordBlurEffect(parts[0], &stacks[2], chara_type);
         }
         parts[2]->Initialize(nullptr);
-        if (!load_item(equip[CHARA_EQUIP_SUB].item_no)) {
+        if (!load_equipment(equip, CHARA_EQUIP_SUB)) {
             return false;
         }
         parts[2]->LoadPack(loaded_data, "info", &stacks[3], &stacks[3], &stacks[3], texture, parts[0]);
@@ -325,7 +332,7 @@ int SetupMainUnit(std::span<u8> read_buffer, mgCMemory *memory, mgCMemory *stack
             dc2::log::PrintGame("err wep1\n");
         }
         parts[3]->Initialize(nullptr);
-        if (!load_item(equip[CHARA_EQUIP_HEAD].item_no)) {
+        if (!load_equipment(equip, CHARA_EQUIP_HEAD)) {
             return false;
         }
         parts[3]->LoadPack(loaded_data, "info", &stacks[4], &stacks[4], &stacks[4], texture, parts[0]);
@@ -334,7 +341,7 @@ int SetupMainUnit(std::span<u8> read_buffer, mgCMemory *memory, mgCMemory *stack
             dc2::log::PrintGame("err wep1\n");
         }
 
-        if (!load_item(equip[CHARA_EQUIP_FEET].item_no)) {
+        if (!load_equipment(equip, CHARA_EQUIP_FEET)) {
             return false;
         }
         parts[0]->LoadSkin(loaded_data, "info", "", &stacks[5], texture);
@@ -642,6 +649,15 @@ static int SetupMonica(std::span<CCharacter2 *const> parts_view, CUserDataManage
     return true;
 }
 
+// The model and its joints must agree even with an empty Ridepod slot.
+static auto VisualParts(CUserDataManager *user) {
+    auto parts = std::to_array(user->robo_data.parts);
+    for (int i = 0; i < 4; ++i)
+        if (!parts[i].used_type)
+            parts[i].CopyDataRoboPart(GameItemDataManage.GetDataTypeStartListNo(SearchEquipType(USER_CHARA_ROBO, i)));
+    return parts;
+}
+
 /**
  *
  * Assembles the ridepod character parts and configures its equipped joints.
@@ -650,13 +666,14 @@ static int SetupMonica(std::span<CCharacter2 *const> parts_view, CUserDataManage
 static int SetupRobo(std::span<CCharacter2 *const> parts_view, CUserDataManager *user_data, ROBO_INFO_DATA *robo_info) {
     CActionChara  *parts[6];
     CGameDataUsed *arm_item = {};
-    auto           body_arm_frame = user_data->robo_data.parts[ROBO_PART_BODY].RoboJointName();
-    arm_item = &user_data->robo_data.parts[ROBO_PART_ARM];
+    auto visual = VisualParts(user_data);
+    auto body_arm_frame = visual[ROBO_PART_BODY].RoboJointName();
+    arm_item = &visual[ROBO_PART_ARM];
     auto arm_attach_frame = arm_item->RoboJointName();
     if (!body_arm_frame || body_arm_frame->empty() || !arm_attach_frame || arm_attach_frame->empty()) {
         return false;
     }
-    int leg_type = user_data->robo_data.parts[ROBO_PART_LEG].GetRoboInfoType();
+    int leg_type = visual[ROBO_PART_LEG].GetRoboInfoType();
     int arm_type = arm_item->GetRoboInfoType();
 
     for (int i = 0; i < 6; ++i) {
@@ -774,7 +791,7 @@ namespace {
 ROBO_INFO_DATA *BuildRoboPartsInfoCore(CUserDataManager *user_data) {
     static char    r_robo_pname[4][16];
     int            i = {};
-    ROBO_DATA     *parts = &user_data->robo_data;
+    auto visual = VisualParts(user_data);
     CGameData     *game_data = GetGameDataPt();
     SetupPartOrder part_order = {
         {ROBO_PART_LEG, ROBO_PART_ARM, ROBO_PART_BODY, ROBO_PART_PACK}
@@ -782,11 +799,11 @@ ROBO_INFO_DATA *BuildRoboPartsInfoCore(CUserDataManager *user_data) {
     CDataRoboPart *part_info[4];
 
     for (i = 0; i < 4; ++i) {
-        part_info[i] = GetRoboPartInfoData(parts->parts[part_order.robo_slot[i]].item_no);
+        part_info[i] = GetRoboPartInfoData(visual[part_order.robo_slot[i]].item_no);
         r_robo_pname[i][0] = '\0';
 
         if (part_info[i] != nullptr) {
-            if (const auto file_name = ItemFileName(parts->parts[part_order.robo_slot[i]].item_no, 0)) {
+            if (const auto file_name = ItemFileName(visual[part_order.robo_slot[i]].item_no, 0)) {
                 dc2::text::Copy(r_robo_pname[i], *file_name);
             }
         }
@@ -797,7 +814,7 @@ ROBO_INFO_DATA *BuildRoboPartsInfoCore(CUserDataManager *user_data) {
     robo_dat.model_name[ROBO_MODEL_BODY] = r_robo_pname[2];
     robo_dat.model_name[ROBO_MODEL_BPACK] = r_robo_pname[3];
     CHARA_DATA        *max_data = user_data->GetCharaDataPtr(USER_CHARA_MAX);
-    int                costume = max_data->equip[CHARA_EQUIP_CLOTHES].item_no;
+    int                costume = dc2::catalog::TemplateId(max_data->equip[CHARA_EQUIP_CLOTHES].item_no);
     static std::string fname;
     costume -= game_data->GetDataTypeStartListNo(ITEM_DATA_MAX_CLOTHES);
     costume = std::clamp(costume, 0, 5);
@@ -824,13 +841,13 @@ ROBO_INFO_DATA *BuildRoboPartsInfoCore(CUserDataManager *user_data) {
     robo_dat.move_type = 0;
 
     if (part_info[0] != nullptr) {
-        robo_dat.move_type = user_data->robo_data.parts[ROBO_PART_LEG].GetRoboInfoType();
+        robo_dat.move_type = visual[ROBO_PART_LEG].GetRoboInfoType();
     }
 
     robo_dat.attack_type = 0;
 
     if (part_info[1] != nullptr) {
-        robo_dat.attack_type = user_data->robo_data.parts[ROBO_PART_ARM].GetRoboInfoType();
+        robo_dat.attack_type = visual[ROBO_PART_ARM].GetRoboInfoType();
     }
 
     max_data = user_data->GetCharaDataPtr(USER_CHARA_MAX);
@@ -865,7 +882,7 @@ ROBO_INFO_DATA *GetRoboPartsInfo(CUserDataManager *user_data) {
     CGameDataUsed &outfit = max->equip[CHARA_EQUIP_CLOTHES];
     const short    item_no = outfit.item_no;
     const int      first = GetGameDataPt()->GetDataTypeStartListNo(ITEM_DATA_MAX_CLOTHES);
-    const int      index = item_no - first;
+    const int      index = dc2::catalog::TemplateId(item_no) - first;
 
     if (first > 0 && (index < 0 || index >= kMaxOutfits)) {
         outfit.item_no = static_cast<short>(first);

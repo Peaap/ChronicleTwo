@@ -1,17 +1,14 @@
-param([string]$Window, [switch]$ShowFps, [switch]$FirstDungeon, [switch]$RasterOnly, [switch]$WindowsBuild, [switch]$EnableRayTracing)
+param([string]$Window, [switch]$ShowFps, [switch]$FirstDungeon, [switch]$RasterOnly, [switch]$WindowsBuild)
 $ErrorActionPreference = 'Stop'
-if ($RasterOnly -and $EnableRayTracing) { throw 'Conflicting renderer selections' }
-$RasterOnly = !$EnableRayTracing
 $sourceRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
 $workRoot = Split-Path -Parent $sourceRoot
-if ($RasterOnly -and $FirstDungeon) { throw 'Choose either the raster build or the first dungeon trial.' }
-$buildName = if (!$RasterOnly) { 'ct-native-build' } elseif ($WindowsBuild) { 'windows-native-local-build' } else { 'windows-native-build' }
-$compiledName = if ($RasterOnly) { 'darkchronicle-raster-build.exe' } else { 'darkchronicle-native60-build.exe' }
+$buildName = if ($WindowsBuild) { 'windows-native-local-build' } else { 'windows-native-build' }
+$compiledName = 'darkchronicle-raster-build.exe'
 $build = Join-Path $workRoot $buildName
 $compiled = Join-Path $build $compiledName
-$playtestName = if ($RasterOnly) { 'darkchronicle-raster' } elseif ($FirstDungeon) { 'darkchronicle' } else { 'darkchronicle-native60' }
+$playtestName = if ($FirstDungeon) { 'darkchronicle' } else { 'darkchronicle-raster' }
 $playtest = Join-Path $build "$playtestName.exe"
-$profileName = if ($RasterOnly) { 'windows-native-profile' } elseif ($FirstDungeon) { 'first-floor-trial/profile' } else { 'native60-profile' }
+$profileName = if ($FirstDungeon) { 'first-floor-trial/profile' } else { 'windows-native-profile' }
 $profile = Join-Path $workRoot $profileName
 $data = Join-Path $env:LOCALAPPDATA 'chronicletwo\data'
 
@@ -27,7 +24,7 @@ try {
     [IO.File]::Copy($compiled, $playtest, $true)
     $env:DC2_NATIVE_60 = '1'
     $env:DC2_FIRST_FLOOR_60 = '0'
-    if ($RasterOnly) { $env:DC2_NATIVE_HOME = '1' }
+    $env:DC2_NATIVE_HOME = if ($FirstDungeon) { '0' } else { '1' }
     $playtestArgs = @(
         '--run-dir', ('"{0}"' -f $profile), '--data', ('"{0}"' -f $data)
     )

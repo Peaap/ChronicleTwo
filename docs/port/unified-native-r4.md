@@ -6,7 +6,7 @@ The profile is the parent of PathsSaveRoot(). Keep the paths used by Windows bui
 
 | Data | Former WPF path | Native authority | Apply point |
 | --- | --- | --- | --- |
-| config.json · video and audio | Pages.cs edits individual video fields | ConfigLoad, ConfigChange, DisplayApply and ApplyConfigChange | Live display, presentation and audio hooks. Stage renderer backend, DLSS and RT fields for restart |
+| config.json · video and audio | Pages.cs edits individual video fields | ConfigLoad, ConfigChange, DisplayApply and ApplyConfigChange | Live display, presentation and audio hooks. Stage renderer backend and DLSS settings for restart |
 | config.json · input | Pages.cs writes bindings | options/rows.cpp and options/screen.cpp, including capture and collision handling | Live via InputApplyGameConfig. An empty binding is an explicit unbind |
 | balance.json | Gameplay.cs reads the embedded balance-presets.json | gameplay_balance.cpp uses the same catalog | Edit on Home for the upcoming campaign. Leave running campaigns alone |
 | launcher.json | Profile.Preferences and GameStart | Native Home reads the language preference. Explicit launcher language wins at startup. Zero requests the selector, missing defaults to English in Home | Restart for language. Preserve slot, close, Discord and future properties |
@@ -22,8 +22,8 @@ The workstation starter sets `DC2_NATIVE_HOME=1` for development.
 Press Start, confirm or click to open the original title menu. Cancel returns to the logo. Returning from a campaign goes directly to the buttons. The camera and water stay live behind the menu, including Options.
 
 - **Options** opens the same PC editor as the pause menu. It uses the same display checks, input capture, unbind, reset and save hooks. Soundtrack selection takes effect on the next track, monster density on the next floor and the debug boot unlock on restart. See [apply timing](../../game/src/platform/player_profile.hpp).
-- **Extras → Gameplay** uses [the game's balance resolver](../../game/src/platform/gameplay_balance.cpp). Cycle Enhanced, Original, Hardcore and Custom. Enter Custom rules to change FP, lure multiplier, ABS growth and overflow. Fast Fishing and Guaranteed Spheda remain independent. The first switch to Custom seeds the previous preset. Later switches reuse saved custom values. Changes take effect at Home before a campaign starts.
-- **Extras → Profile** changes language for the next launch or backs up the entire save directory under the profile's backups folder. The ZIP contains paths relative to saves/saves. The game does not extract or restore ZIPs here. The native service rereads the latest preference document before changing language and preserves unrelated fields.
+- **Home → GeoraMod → Mods** uses [the game’s balance resolver](../../game/src/platform/gameplay_balance.cpp). Cycle Enhanced, Original, Hardcore and Custom with the Balance button. Select Growth & Rewards to adjust Custom progression, Fishing Assistant for Fast Fishing and Spheda Encore for Guaranteed Spheda. Existing custom values and per-preset overrides are preserved.
+- **Home → Profile** changes language for the next launch or backs up the entire save directory under the profile's backups folder. The ZIP contains paths relative to saves/saves. The game does not extract or restore ZIPs here. The native service rereads the latest preference document before changing language and preserves unrelated fields.
 - **Continue** shows the slot, chapter, location, floor when applicable, play time and NG+ status from the save catalog. Confirming holds the selection in place and fades the menu and Home audio down over 0.6 seconds. The game rechecks the selected filename before starting the campaign. The first gameplay frames fade up over 0.85 seconds. The loading still is suppressed during this handoff. Disk and scene load time can extend the black interval.
 
 ### Live title tour

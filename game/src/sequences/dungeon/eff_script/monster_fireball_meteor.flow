@@ -1,0 +1,230 @@
+// dungeon/eff_script/monster_fireball_meteor
+/// Drops a fireball onto the player from above after an approach arc.
+
+let vm = import("@lib/vm")
+
+let script = {}
+
+/// Runs when the script loads; the effect needs no load-time setup.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Empty initialisation program that the engine never runs.
+fn script.init() { }
+
+/// Arcs the fireball toward the player, then drops it from above onto the player position with a knockback damage object until it reaches the ground.
+fn script.on_start() {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let player_x = 0
+	let player_y = 0
+	let player_z = 0
+	let direction_x = 0
+	let direction_y = 0
+	let direction_z = 0
+	let velocity_x = 0
+	let velocity_y = 0
+	let velocity_z = 0
+	let pitch = 0
+	let yaw = 0
+	let roll = 0
+	let previous_x = 0
+	let previous_y = 0
+	let previous_z = 0
+	let wall_hit_x = 0
+	let wall_hit_y = 0
+	let wall_hit_z = 0
+	let cos_angle = 0
+	let sin_angle = 0
+	let extra_frames = 0
+	let step = vm.step_fraction()
+	let frame = 0
+	let offset_angle = 0
+	let offset_distance = 0
+	let hit_count = 0
+	let owner_id = 0
+	let damage_object = 0
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	scope {
+		let out1, out2, out3 = effect.get_second_work_vector()
+		extra_frames = out1 || extra_frames
+		offset_angle = out2 || offset_angle
+		offset_distance = out3 || offset_distance
+	}
+	effect.set_effect_character_scale(2.0, 2.0, 2.0)
+	scope {
+		let out1, out2, out3 = effect.get_scene_character_position(0)
+		player_x = out1 || player_x
+		player_y = out2 || player_y
+		player_z = out3 || player_z
+	}
+	scope {
+		let out1, out2, out3 = effect.copy_vector(player_x, player_y, player_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = effect.subtract_vectors(direction_x, direction_y, direction_z, position_x, position_y, position_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	direction_y = 0.0
+	scope {
+		let out1, out2, out3 = effect.normalize_vector(direction_x, direction_y, direction_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	cos_angle = vm.cos(vm.f32(1.0471976))
+	sin_angle = vm.sin(vm.f32(1.0471976))
+	velocity_x = vm.f32(direction_x * cos_angle)
+	velocity_y = vm.f32(1.0 * sin_angle)
+	velocity_z = vm.f32(direction_z * cos_angle)
+	scope {
+		let out1, out2, out3 = effect.normalize_vector(velocity_x, velocity_y, velocity_z)
+		velocity_x = out1 || velocity_x
+		velocity_y = out2 || velocity_y
+		velocity_z = out3 || velocity_z
+	}
+	scope {
+		let out1, out2, out3 = effect.scale_vector(velocity_x, velocity_y, velocity_z, 16.0)
+		velocity_x = out1 || velocity_x
+		velocity_y = out2 || velocity_y
+		velocity_z = out3 || velocity_z
+	}
+	frame = 0
+	while frame < math.ceil(vm.f32(15.0 + extra_frames)) {
+		scope {
+			let out1, out2, out3 = effect.add_vectors(position_x, position_y, position_z, velocity_x * step, velocity_y * step, velocity_z * step)
+			position_x = out1 || position_x
+			position_y = out2 || position_y
+			position_z = out3 || position_z
+		}
+		scope {
+			let out1, out2, out3 = effect.get_effect_character_rotation_toward(position_x, position_y, position_z)
+			pitch = out1 || pitch
+			yaw = out2 || yaw
+			roll = out3 || roll
+		}
+		effect.set_effect_character_position(position_x, position_y, position_z)
+		effect.rotate_effect_character_toward(pitch, yaw, roll)
+		vm.wait(null, true)
+		frame += step
+	}
+	owner_id = effect.get_owner_character() || owner_id
+	damage_object = effect.create_damage_object("吹っ飛び攻撃", 20.0, owner_id) || damage_object
+	effect.set_damage_object_damage(damage_object, 6)
+	effect.set_damage_object_position(damage_object, position_x, position_y, position_z)
+	scope {
+		let out1, out2, out3 = effect.get_scene_character_position(0)
+		player_x = out1 || player_x
+		player_y = out2 || player_y
+		player_z = out3 || player_z
+	}
+	offset_angle = vm.f32(vm.f32(offset_angle / 180.0) * vm.f32(3.1415927))
+	position_x = vm.f32(vm.sin(offset_angle) * offset_distance)
+	position_z = vm.f32(vm.cos(offset_angle) * offset_distance)
+	player_x = vm.f32(player_x + position_x)
+	player_z = vm.f32(player_z + position_z)
+	scope {
+		let out1, out2, out3 = effect.copy_vector(player_x, player_y + 200.0, player_z)
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	scope {
+		let out1, out2, out3 = effect.copy_vector(player_x, player_y, player_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = effect.subtract_vectors(direction_x, direction_y, direction_z, player_x, player_y + 200.0, player_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = effect.normalize_vector(direction_x, direction_y, direction_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = effect.copy_vector(direction_x, direction_y, direction_z)
+		velocity_x = out1 || velocity_x
+		velocity_y = out2 || velocity_y
+		velocity_z = out3 || velocity_z
+	}
+	scope {
+		let out1, out2, out3 = effect.scale_vector(velocity_x, velocity_y, velocity_z, 20.0)
+		velocity_x = out1 || velocity_x
+		velocity_y = out2 || velocity_y
+		velocity_z = out3 || velocity_z
+	}
+	scope {
+		let out1, out2, out3 = effect.copy_vector(position_x, position_y, position_z)
+		previous_x = out1 || previous_x
+		previous_y = out2 || previous_y
+		previous_z = out3 || previous_z
+	}
+	frame = 0
+	while frame < 60.0 {
+		scope {
+			let out1, out2, out3 = effect.add_vectors(position_x, position_y, position_z, velocity_x * step, velocity_y * step, velocity_z * step)
+			position_x = out1 || position_x
+			position_y = out2 || position_y
+			position_z = out3 || position_z
+		}
+		scope {
+			let out1, out2, out3, out4 =
+				effect.get_intersection_point_11(4, previous_x, previous_y, previous_z, position_x, position_y, position_z)
+			wall_hit_x = out1 || wall_hit_x
+			wall_hit_y = out2 || wall_hit_y
+			wall_hit_z = out3 || wall_hit_z
+			hit_count = out4 || hit_count
+		}
+		if hit_count >= 0 {
+			effect.delete_damage_object(damage_object)
+			effect.create_effect_1("火炎弾ヒット")
+			effect.set_effect_first_work_vector(wall_hit_x, wall_hit_y, wall_hit_z)
+			effect.set_effect_second_work_vector(pitch, yaw, roll)
+			break
+		} else {
+			scope {
+				let out1, out2, out3 = effect.get_effect_character_rotation_toward(position_x, position_y, position_z)
+				pitch = out1 || pitch
+				yaw = out2 || yaw
+				roll = out3 || roll
+			}
+			effect.set_effect_character_position(position_x, position_y, position_z)
+			effect.rotate_effect_character_toward(pitch, yaw, roll)
+			effect.set_damage_object_position(damage_object, position_x, position_y, position_z)
+			scope {
+				let out1, out2, out3 = effect.copy_vector(position_x, position_y, position_z)
+				previous_x = out1 || previous_x
+				previous_y = out2 || previous_y
+				previous_z = out3 || previous_z
+			}
+			vm.wait(null, true)
+			frame += step
+		}
+	}
+	effect.delete_damage_object(damage_object)
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Empty finish handler; the effect needs no cleanup.
+fn script.on_finish() { }
+
+return script

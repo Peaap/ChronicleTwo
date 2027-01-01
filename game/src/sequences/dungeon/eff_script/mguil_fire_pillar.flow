@@ -1,0 +1,77 @@
+// dungeon/eff_script/mguil_fire_pillar
+/// The fire pillar that erupts where Mguil's fire attacks land.
+
+let vm = import("@lib/vm")
+
+let script = {}
+
+/// Runs when the script is loaded and has nothing to set up.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Initialisation program that the engine never runs for this effect.
+fn script.init() { }
+
+/// Plays the fire pillar motion at the impact point with a damaging hitbox that is removed once it hits or the pillar fades.
+fn script.on_start() {
+	let work_vect1_x = 0
+	let work_vect1_y = 0
+	let work_vect1_z = 0
+	let step = vm.step_fraction()
+	let frame = 0
+	let value = 0
+	let hit_num = 0
+	let value_2 = 0
+	let check_motion_end = 0
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		work_vect1_x = out1 || work_vect1_x
+		work_vect1_y = out2 || work_vect1_y
+		work_vect1_z = out3 || work_vect1_z
+	}
+	effect.get_second_work_vector()
+	value = effect.get_script_value(0) || value
+	value_2 = effect.get_script_value(1) || value_2
+	effect.set_effect_character_position(work_vect1_x, work_vect1_y, work_vect1_z)
+	effect.rotate_effect_character_toward(0.0, 0.0, 0.0)
+	effect.set_effect_character_scale(3.0, 3.0, 3.0)
+	effect.set_effect_character_motion("火柱", -1, 6)
+	effect.create_collision_primitive("Ｍギル火柱１")
+	effect.set_collision_primitive_damage(value)
+	effect.set_collision_primitive_shape(work_vect1_x, work_vect1_y, work_vect1_z, 25.0)
+	effect.play_character_sound(value_2, 9)
+	frame = 0
+	let collision_active = true
+	while frame < 25 {
+		if frame == 10 {
+			effect.delete_collision_primitive(-1)
+			effect.create_collision_primitive("攻撃弱")
+			effect.set_collision_primitive_damage(value)
+			effect.set_collision_primitive_shape(work_vect1_x, work_vect1_y, work_vect1_z, 30.0)
+		} elif frame > 10 && collision_active {
+			hit_num = effect.get_collision_primitive_hit_count() || hit_num
+			if hit_num > 0 || frame == 20 {
+				collision_active = false
+				effect.delete_collision_primitive(-1)
+			}
+		}
+		frame += step
+		vm.wait(null, true)
+	}
+	check_motion_end = 0
+	while check_motion_end == 0 {
+		vm.wait(null, true)
+		check_motion_end = effect.is_effect_character_motion_finished() || check_motion_end
+	}
+	if collision_active {
+		effect.delete_collision_primitive(-1)
+	}
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Runs when the effect ends; the effect has nothing to clean up.
+fn script.on_finish() { }
+
+return script

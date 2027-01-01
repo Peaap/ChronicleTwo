@@ -1,0 +1,75 @@
+let script = {}
+let skip_site = null
+
+// Stops the program at a wait in skip mode, or suspends until resumed.
+let fn wait(site) {
+    if vmhost.skipping() {
+        error({ site = site }, 0)
+    }
+    coroutine.yield()
+    if vmhost.skipping() {
+        error({ site = site }, 0)
+    }
+}
+
+// Runs a body as a skippable section; a wait in skip mode lands in skip, which then ends the skip.
+let fn section(body, skip) {
+    let ok, err = pcall(body)
+    if ! ok {
+        if type(err) != "table" || err.site == null {
+            error(err, 0)
+        }
+        if skip {
+            skip(err.site)
+        }
+        if vmhost.skip_end() {
+            coroutine.yield()
+        }
+        return
+    }
+    vmhost.skip_end()
+}
+
+script[1] = fn() {
+    section(fn() {
+        event.call_command(1, 1)
+        wait(10)
+        event.call_command(1, 2)
+        wait(11)
+        event.call_command(1, 3)
+    }, fn(site) {
+        event.call_command(1, 100 + site)
+        skip_site = site
+    })
+    event.call_command(1, 99)
+    return skip_site || 0
+}
+
+script[2] = fn() {
+    section(fn() {
+        event.call_command(1, 5)
+    })
+    event.call_command(1, 7)
+}
+
+script[3] = fn() {
+    wait(1)
+    event.call_command(1, 8)
+}
+
+// Reads a flag inside a skipped section (the call is dropped, so the output is nil) and again after it (the handler answers).
+script[4] = fn() {
+    let skipped_nil = 0
+    section(fn() {
+        wait(1)
+    }, fn() {
+        let value = event.get_save_flag(3)
+        if value == null {
+            skipped_nil = 1
+        }
+    })
+    let answered = event.get_save_flag(3)
+    return skipped_nil * 10 + (pick_if answered == 77 ? 1 : 0)
+}
+
+return script

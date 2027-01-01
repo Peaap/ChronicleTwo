@@ -30,6 +30,7 @@ struct Control {
     std::string Text() const;
 };
 // Built-in defaults, loose packages and ZIPs use the same public document.
+Package ParseMetadata(const nlohmann::json &metadata);
 Package ParsePackage(const nlohmann::json &document, const std::string &source, const Overrides &previous);
 std::vector<Package> Defaults();
 const nlohmann::json &PartyDefinition();

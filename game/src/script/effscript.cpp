@@ -6224,25 +6224,6 @@ void CEffectScriptMan::Initialize(mgCMemory *memory, int texb_start, int texb_nu
     InitializeEffectSlots(memory, texb_start, texb_num);
 }
 
-namespace {
-
-std::array<float, 3> RayGiSpellTint(const _EFF_SCRIPT &script) {
-    const auto *definition = EffectDefinition(script.base_no);
-    if (!definition) {
-        return {};
-    }
-    const auto name = dc2::text::View(definition->script);
-    if (name == "monica_fire_shot" || name == "monica_fire_hit") {
-        return {0.72f, 0.23f, 0.05f};
-    }
-    if (name == "monica_lightning_shot" || name == "monica_lightning_hit") {
-        return {0.32f, 0.45f, 0.75f};
-    }
-    return {};
-}
-
-} // namespace
-
 // Retail's DrawEffSptSprite batches every sprite of an effect that shares a blend into one draw at the tick's screen
 // corners, so the sprites' drift, spin and fade moved at the game rate. An interpolated effect's sprites are each a batch
 // of their own, keyed by the sprite, so display frames blend their world corners; a hidden or culled sprite leaves no
@@ -6254,12 +6235,6 @@ void PortDrawEffectSprites(_EFF_SCRIPT *script, mgCTexture *texture, float *offs
     const auto lighting_rgb = script->light_flag ? EffectLighting() : std::array<float, 3>{};
     int         alpha = sprites->alpha;
     if (datapacks::Tracing()) datapacks::Trace(script->light_flag ? "effects.lit_batches" : "effects.unlit_batches");
-    const auto light_tint = gfx::RayGiLightsEnabled() ? RayGiSpellTint(*script) : std::array<float, 3>{};
-    const bool capture_light = light_tint[0] > 0.0f;
-    float light_importance = 0.0f;
-    float light_radius = 0.0f;
-    float light_alpha = 0.0f;
-    std::array<float, 3> light_position{};
     // A tag already current (the player's effects on the dungeon pause frame) is kept for every sprite.
     const bool keyed = gfx::CurrentInterp2D().key == 0 && PortEffectSpriteTag(script, 0).key != 0;
     auto       begin = [&](int blend) {
@@ -6325,24 +6300,6 @@ void PortDrawEffectSprites(_EFF_SCRIPT *script, mgCTexture *texture, float *offs
         uv1[0] = sprite->uv[0] + sprite->uv[2];
         uv1[1] = sprite->uv[1] + sprite->uv[3];
         renderer->CPSetSprite(position, size, color, uv0, uv1);
-        // The first effect sprites are the central bolt or impact. Sparks and
-        // trails past those six entries do not create additional emitters.
-        if (capture_light && i < 6 && (alpha == MG_ALPHA_MACRO_ADD || alpha == MG_ALPHA_MACRO_ADD_FIX)) {
-            const float fade = alpha == MG_ALPHA_MACRO_ADD_FIX ? 1.0f : std::clamp(color[3] / 128.0f, 0.0f, 1.0f);
-            const float radius = std::min(std::min(std::abs(size[0]), std::abs(size[1])) * 0.25f, 7.0f);
-            const float importance = fade * radius * radius;
-            if (importance > light_importance) {
-                light_importance = importance;
-                light_radius = radius;
-                light_alpha = fade;
-                std::copy_n(position, light_position.size(), light_position.begin());
-            }
-        }
-    }
-
-    if (light_importance > 0.0f) {
-        gfx::RecordRayGiEmitter(gfx::RayGiLightSource::MonicaSpell, light_position.data(), light_radius,
-                                {light_alpha * light_tint[0], light_alpha * light_tint[1], light_alpha * light_tint[2]});
     }
     renderer->EndCPSprite();
 }

@@ -1,0 +1,296 @@
+// dungeon/monster/pirate_bomb_test
+/// Controls a pirate bomb that is lobbed at the target, pulses and explodes.
+
+let vm = import("@lib/vm")
+let calc = import("@lib/monster/calc")
+let movement = import("@lib/monster/movement")
+let timer = import("@lib/monster/timer")
+
+/// Explodes in a pirate bomb blast carrying the monster's attack power.
+let fn on_death() {
+	let attack = 0
+	let explosion_x = 0
+	let explosion_y = 0
+	let explosion_z = 0
+	monster.end_throw()
+	monster.stop_moving()
+	movement.stop_turning()
+	monster.set_monster_attributes(86, 1)
+	monster.set_life_int(0)
+	monster.start_death()
+	monster.spawn_death_effects()
+	attack = monster.get_attack_power_1() || attack
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		explosion_x = out1 || explosion_x
+		explosion_y = out2 || explosion_y
+		explosion_z = out3 || explosion_z
+	}
+	if explosion_x == 0.0 && explosion_y == -2.0 && explosion_z == 0.0 {
+		scope {
+			let out1, out2, out3 = monster.get_target_position()
+			explosion_x = out1 || explosion_x
+			explosion_y = out2 || explosion_y
+			explosion_z = out3 || explosion_z
+		}
+		explosion_y = vm.f32(explosion_y + 25.0)
+	}
+	monster.play_sound(8)
+	monster.create_effect_1("海賊爆弾爆発")
+	monster.set_effect_first_vector(-1, explosion_x, explosion_y, explosion_z)
+	monster.set_effect_value(-1, 0, attack)
+	monster.play_sound(8)
+	while true {
+		vm.wait(null, true)
+	}
+}
+
+let script = {}
+
+/// Does nothing at load time.
+fn script.setup() { }
+
+/// Clears the launch state.
+fn script.init() {
+	monster.set_monster_attributes(1, 1)
+	monster.set_variable(0, 0)
+	monster.set_variable(1, 0)
+	monster.set_variable(2, 0)
+	monster.set_clip_distance(10000000.0)
+}
+
+/// Lobs the bomb toward the target, then pulses and explodes.
+fn script.loop() {
+	let target_x = 0
+	let target_y = 0
+	let target_z = 0
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	let offset_x = 0
+	let offset_y = 0
+	let offset_z = 0
+	let direction_x = 0
+	let direction_y = 0
+	let direction_z = 0
+	let target_distance = 0
+	let step = vm.step_fraction()
+	let ground_distance = 0
+	let pulse_scale = 0
+	let pulse_phase = 0
+	let fuse_frames = 0
+	monster.set_mask_flags(1, 0)
+	monster.set_mask_flags(2, 0)
+	monster.set_action_status(0)
+	vm.wait_authored_tick()
+	scope {
+		let out1, out2, out3 = monster.get_target_position()
+		target_x = out1 || target_x
+		target_y = out2 || target_y
+		target_z = out3 || target_z
+	}
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		pos_x = out1 || pos_x
+		pos_y = out2 || pos_y
+		pos_z = out3 || pos_z
+	}
+	target_distance = monster.get_target_distance() || target_distance
+	scope {
+		let out1, out2, out3 = monster.copy_vector(target_x, target_y, target_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = monster.subtract_vectors(direction_x, direction_y, direction_z, pos_x, pos_y, pos_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = monster.normalize_vector(direction_x, direction_y, direction_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	ground_distance = monster.get_distance_between(pos_x, 0.0, pos_z, target_x, 0.0, target_z) || ground_distance
+	if ground_distance < 30.0 {
+		scope {
+			let out1, out2, out3 = monster.copy_vector(0.0, 1.0, 0.0)
+			direction_x = out1 || direction_x
+			direction_y = out2 || direction_y
+			direction_z = out3 || direction_z
+		}
+		monster.set_position(pos_x, pos_y - 15.0, pos_z)
+		pos_y = vm.f32(pos_y - 15.0)
+	}
+	monster.set_monster_attributes(4, 1)
+	monster.set_monster_attributes(16, 1)
+	monster.stop_moving()
+	let origin_x, origin_y, origin_z = pos_x, pos_y, pos_z
+	for elapsed = 0, 120 - step, step {
+		target_distance = monster.get_target_distance() || target_distance
+		if target_distance < 30.0 {
+			on_death()
+		}
+		let launch_speed = 2.5 - vm.f32(0.04) * (elapsed + 1.0)
+		let horizontal_offset, vertical_offset = calc.pirate_bomb_flight_offsets(elapsed)
+		scope {
+			let out1, out2, out3 = monster.copy_vector(direction_x, direction_y, direction_z)
+			offset_x = out1 || offset_x
+			offset_y = out2 || offset_y
+			offset_z = out3 || offset_z
+		}
+		scope {
+			let out1, out2, out3 = monster.scale_vector(offset_x, offset_y, offset_z, horizontal_offset)
+			offset_x = out1 || offset_x
+			offset_y = out2 || offset_y
+			offset_z = out3 || offset_z
+		}
+		offset_y = vertical_offset
+		scope {
+			let out1, out2, out3 = monster.add_vectors(origin_x, origin_y, origin_z, offset_x, offset_y, offset_z)
+			pos_x = out1 || pos_x
+			pos_y = out2 || pos_y
+			pos_z = out3 || pos_z
+		}
+		if launch_speed < 0.0 {
+			break
+		} elif pos_y < target_y {
+			break
+		} else {
+			if elapsed >= 5.0 && elapsed - step < 5.0 {
+				monster.set_monster_attributes(16, 0)
+			}
+			monster.set_position(pos_x, pos_y, pos_z)
+			vm.wait(null, true)
+		}
+	}
+	monster.play_sound(6)
+	monster.set_monster_attributes(4, 0)
+	pulse_phase = 0.0
+	fuse_frames = 0
+	while fuse_frames < 195 {
+		let flashing = fuse_frames >= 165
+		let initial_phase = pulse_phase
+		if flashing {
+			if fuse_frames == 165 {
+				monster.start_palette_pulse(128, 128, 255, 4, 30)
+			}
+			pulse_phase = vm.f32(pulse_phase + vm.f32(0.4))
+			if pulse_phase >= vm.f32(3.1415927) {
+				monster.play_sound(7)
+				pulse_phase = 0.0
+			}
+		}
+		fuse_frames = monster.get_variable(2) || fuse_frames
+		fuse_frames = vm.i32(fuse_frames + 1)
+		monster.set_variable(2, fuse_frames)
+		for offset = 0.0, 1.0 - step, step {
+			if flashing {
+				pulse_scale = vm.f32(vm.f32(vm.sin(initial_phase + 0.4 * offset) / 10.0) + 1.0)
+				monster.set_scale(pulse_scale, pulse_scale, pulse_scale)
+			}
+			vm.wait(null, true)
+		}
+	}
+	on_death()
+}
+
+/// Reacts to a hit that staggers it.
+// Defined empty, so the engine runs this instead of its default.
+/// Reacts to a staggering hit.
+fn script.on_damage() { }
+
+/// Reacts to a hit that knocks it over.
+// Defined empty, so the engine runs this instead of its default.
+/// Reacts to a knockdown hit.
+fn script.on_knockdown() { }
+
+/// Guards against a hit.
+// Defined empty, so the engine runs this instead of its default.
+/// Reacts to guarding against a hit.
+fn script.on_guard() { }
+
+/// Dodges the target's first kind of attack.
+// Defined empty, so the engine runs this instead of its default.
+/// Reacts to dodging the first kind of attack.
+fn script.on_dodge_1() { }
+
+/// Dodges the target's second kind of attack.
+// Defined empty, so the engine runs this instead of its default.
+/// Reacts to dodging the second kind of attack.
+fn script.on_dodge_2() { }
+
+script.on_death = on_death
+
+/// Flashes the bomb until the fuse runs out and then explodes.
+fn script.on_caught() {
+	let red = 0
+	let green = 0
+	let blue = 0
+	let alpha = 0
+	let pulse_phase = 0
+	let fuse_frames = 0
+	monster.stop_moving()
+	monster.set_monster_attributes(4, 0)
+	monster.stop_palette_pulse()
+	monster.set_variable(1, 1)
+	pulse_phase = 0.0
+	fuse_frames = 0
+	red = 128.0
+	green = 8.0
+	blue = 8.0
+	alpha = 128.0
+	fuse_frames = monster.get_variable(2) || fuse_frames
+	while fuse_frames < 195 {
+		if fuse_frames >= 165 {
+			if fuse_frames == 165 {
+				monster.set_model_lighting(0)
+			}
+			red = 128.0
+			green = 128.0
+			blue = 128.0
+			if vm.imod(fuse_frames, 6) == 0 {
+				monster.play_sound(7)
+				red = 196.0
+				green = 128.0
+			}
+			if vm.imod(fuse_frames, 6) == 2 {
+				red = 172.0
+				green = 172.0
+			}
+			if vm.imod(fuse_frames, 6) == 4 {
+				red = 168.0
+				green = 168.0
+			}
+			monster.set_model_color(red, green, blue, alpha)
+			pulse_phase = vm.f32(pulse_phase + vm.f32(0.4))
+			if pulse_phase >= vm.f32(3.1415927) {
+				monster.play_sound(7)
+				pulse_phase = 0.0
+			}
+		}
+		fuse_frames = monster.get_variable(2) || fuse_frames
+		fuse_frames = vm.i32(fuse_frames + 1)
+		monster.set_variable(2, fuse_frames)
+		timer.wait_frames(1)
+	}
+	on_death()
+	while true {
+		vm.wait(null, true)
+	}
+}
+
+/// Explodes when it lands after a throw.
+fn script.on_land() {
+	monster.stop_moving()
+	monster.end_throw()
+	on_death()
+}
+
+/// Stuns the monster.
+script.on_stun = on_death
+
+return script

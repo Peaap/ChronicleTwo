@@ -19,8 +19,8 @@ def pointer(width):
         x, y = tx, ty
 
     right = width * 4 / 9 - 98
-    for row in range(1, 8):
-        click(right, (row - 3.5) * 33.75 - 7.5)
+    for row in range(1, 7):
+        click(right, (row - 3) * 33.75 - 7.5)
         if row == 1:
             click(0, -10)  # broken save must leave the picker open
         actions.append("mouse2")
@@ -31,19 +31,19 @@ def pointer(width):
             click(0, 116)  # next page
         actions.append("mouse2")
     actions.append("mouse2")
-    click(right, -126)
+    click(right, -109)
     return actions
 
 
 def buttons(keyboard):
     pad = []
-    for row in range(1, 8):
+    for row in range(1, 7):
         pad.extend(["down", "cross"])
         if row == 1:
             pad.append("cross")
         pad.append("circle")
     pad.extend("left cross cross circle down cross down cross circle down cross circle circle right".split())
-    pad.extend(["up"] * 7 + ["cross"])
+    pad.extend(["up"] * 6 + ["cross"])
     if keyboard:
         keys = {"cross": "Space", "circle": "Escape"}
         return ["key:" + keys.get(key, key.title()) for key in pad]
@@ -55,7 +55,7 @@ def main():
     parser.add_argument("--build", required=True, type=Path)
     parser.add_argument("--data", required=True, type=Path)
     args = parser.parse_args()
-    pages = ("main load main extras main settings main gameplay main profile main mods main "
+    pages = ("main load main extras main settings main profile main mods main "
              "information updates information notes information credits information main").split()
     for device in ("controller", "keyboard", "mouse"):
         for width in (640, 576, 840, 1280):
@@ -83,7 +83,7 @@ def main():
         check(packet[0] == 1 and re.findall(r"home: page=(\w+)", log) ==
               ["main", "information", "updates", "information", "main"], "Cancel changed the update offer")
         print("PASS offline update offer and cancellation")
-    root = run(args.build.resolve(), args.data.resolve(), ["down"] * 7 + ["cross", "right", "cross"],
+    root = run(args.build.resolve(), args.data.resolve(), ["down"] * 6 + ["cross", "right", "cross"],
                "quit", phase="r6")
     log = (root / "run.log").read_text(errors="replace")
     check(log.count("session: title quit confirmed") == 1 and log.count("host: stopped window") == 1,

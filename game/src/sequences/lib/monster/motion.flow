@@ -1,0 +1,255 @@
+// lib/monster/motion
+/// Motion waiting helpers for monster scripts.
+
+let vm = import("@lib/vm")
+let calc = vm.module("@lib/monster/calc")
+let movement = vm.module("@lib/monster/movement")
+let reaction = vm.module("@lib/monster/reaction")
+let sense = vm.module("@lib/monster/sense")
+let timer = vm.module("@lib/monster/timer")
+
+let motion = {}
+
+/// Stops moving, resets the motion and stands idle for the given number of frames while updating the guard state.
+fn motion.idle_for_frames(frames) {
+	monster.stop_moving()
+	monster.reset_motion()
+	monster.set_motion("立ち", -1, 4)
+	timer.wait_frames_guarded(frames)
+}
+
+/// Plays the fidget motion and waits for it to finish.
+fn motion.play_fidget() {
+	monster.reset_motion()
+	monster.set_motion("遊び", -1, 6)
+	motion.wait_until_finished()
+}
+
+/// Plays the idle animation while watching for the target within 60 units in front.
+fn motion.play_idle_and_watch_far() {
+	monster.set_motion("あそび", -1, 6)
+	sense.wait_until_target_in_arc(60.0, 45.0, 35)
+}
+
+/// Plays the idle animation while watching for the target within 40 units in front.
+fn motion.play_idle_and_watch_near() {
+	monster.set_motion("あそび", -1, 6)
+	sense.wait_until_target_in_arc(40.0, 45.0, 35)
+}
+
+/// Resets the monster's motion.
+fn motion.reset() {
+	monster.reset_motion()
+}
+
+/// Waits until the current motion finishes.
+fn motion.wait_until_complete() {
+	motion.wait_until_finished()
+}
+
+/// Waits until the motion status reports the ended state.
+fn motion.wait_until_ended() {
+	let status = 0
+	status = monster.get_motion_status() || status
+	while status != 4 {
+		vm.wait(null, true)
+		status = monster.get_motion_status() || status
+	}
+}
+
+/// Waits frame by frame until the current motion has finished.
+fn motion.wait_until_finished() {
+	let finished = 0
+	while true {
+		vm.wait(null, true)
+		finished = monster.is_motion_finished() || finished
+		if finished != 0 {
+			return
+		}
+	}
+}
+
+/// Keeps turning toward the target until the current motion finishes.
+fn motion.wait_until_finished_facing_target(turn_speed_degrees) {
+	let target_angle = 0
+	let finished = 0
+	turn_speed_degrees = calc.degrees_to_radians(turn_speed_degrees)
+	while true {
+		target_angle = monster.get_target_angle() || target_angle
+		monster.turn_toward_angle(target_angle, turn_speed_degrees)
+		vm.wait(null, true)
+		finished = monster.is_motion_finished() || finished
+		if finished != 0 {
+			movement.stop_turning()
+			break
+		}
+	}
+}
+
+/// Keeps turning toward the target until the current motion finishes, updating the guard state each frame.
+fn motion.wait_until_finished_facing_target_guarded(turn_speed_degrees) {
+	let target_angle = 0
+	let finished = 0
+	let elapsed = 0
+	turn_speed_degrees = calc.degrees_to_radians(turn_speed_degrees)
+	while true {
+		target_angle = monster.get_target_angle() || target_angle
+		monster.turn_toward_angle(target_angle, turn_speed_degrees)
+		reaction.update_and_wait_frame(elapsed)
+		elapsed += vm.step_fraction()
+		finished = monster.is_motion_finished() || finished
+		if finished != 0 {
+			movement.stop_turning()
+			break
+		}
+	}
+}
+
+/// Waits until the current motion has finished while updating the guard state.
+fn motion.wait_until_finished_guarded() {
+	let finished = 0
+	let elapsed = 0
+	while true {
+		reaction.update_and_wait_frame(elapsed)
+		elapsed += vm.step_fraction()
+		finished = monster.is_motion_finished() || finished
+		if finished != 0 {
+			return
+		}
+	}
+}
+
+/// Waits frame by frame until the current motion finishes. It updates the lighting each frame.
+fn motion.wait_until_finished_updating_lighting() {
+	let finished = 0
+	while true {
+		timer.wait_frame(0)
+		finished = monster.is_motion_finished() || finished
+		if finished != 0 {
+			return
+		}
+	}
+}
+
+/// Waits until the current motion finishes, updating the guard state and model lighting each frame.
+fn motion.wait_until_finished_with_lighting() {
+	let finished = 0
+	let elapsed = 0
+	while true {
+		timer.wait_frame_with_lighting(elapsed)
+		elapsed += vm.step_fraction()
+		finished = monster.is_motion_finished() || finished
+		if finished != 0 {
+			return
+		}
+	}
+}
+
+/// Waits frame by frame, with reaction checks, until the current motion finishes.
+fn motion.wait_until_finished_with_reaction() {
+	let finished = 0
+	let elapsed = 0
+	while true {
+		timer.wait_frame_with_reaction(elapsed)
+		elapsed += vm.step_fraction()
+		finished = monster.is_motion_finished() || finished
+		if finished != 0 {
+			return
+		}
+	}
+}
+
+/// Waits until the motion reaches a progress point within a tolerance or finishes.
+fn motion.wait_until_progress(progress, tolerance) {
+	let current_progress = 0
+	let finished = 0
+	let elapsed = 0
+	if tolerance == -1.0 {
+		tolerance = vm.f32(0.03)
+	}
+	while true {
+		reaction.update_and_wait_frame(elapsed)
+		elapsed += vm.step_fraction()
+		current_progress = monster.get_motion_progress() || current_progress
+		if current_progress < vm.f32(progress + tolerance) && current_progress > vm.f32(progress - tolerance) {
+			break
+		} else {
+			finished = monster.is_motion_finished() || finished
+			if finished != 0 {
+				break
+			}
+		}
+	}
+}
+
+/// Keeps turning toward the target until the motion progress is within a tolerance (0.05 when -1) of a progress value.
+fn motion.wait_until_progress_facing_target(turn_speed_degrees, progress, tolerance) {
+	let target_angle = 0
+	let current_progress = 0
+	let turn_speed = 0
+	if tolerance == -1.0 {
+		tolerance = vm.f32(0.05)
+	}
+	turn_speed = calc.degrees_to_radians(turn_speed_degrees)
+	if turn_speed > vm.f32(3.1415927) {
+		turn_speed = vm.f32(turn_speed - vm.f32(6.2831855))
+	}
+	if turn_speed <= vm.f32(-3.1415927) {
+		turn_speed = vm.f32(turn_speed + vm.f32(6.2831855))
+	}
+	while true {
+		target_angle = monster.get_target_angle() || target_angle
+		monster.turn_toward_angle(target_angle, turn_speed)
+		current_progress = monster.get_motion_progress() || current_progress
+		if current_progress < vm.f32(progress + tolerance) && current_progress > vm.f32(progress - tolerance) {
+			break
+		} else {
+			vm.wait(null, true)
+		}
+	}
+	movement.stop_turning()
+}
+
+/// Waits until the motion progress is within a tolerance (0.03 when -1) of a progress value or the motion finishes.
+fn motion.wait_until_progress_reached(progress, tolerance) {
+	let current_progress = 0
+	let finished = 0
+	if tolerance == -1.0 {
+		tolerance = vm.f32(0.03)
+	}
+	while true {
+		vm.wait(null, true)
+		current_progress = monster.get_motion_progress() || current_progress
+		if current_progress < vm.f32(progress + tolerance) && current_progress > vm.f32(progress - tolerance) {
+			break
+		} else {
+			finished = monster.is_motion_finished() || finished
+			if finished != 0 {
+				break
+			}
+		}
+	}
+}
+
+/// Waits until the current motion's progress is within a tolerance of the given value or the motion finishes. It updates the lighting each frame.
+fn motion.wait_until_progress_updating_lighting(progress, tolerance) {
+	let current_progress = 0
+	let finished = 0
+	if tolerance == -1.0 {
+		tolerance = vm.f32(0.03)
+	}
+	while true {
+		timer.wait_frame(0)
+		current_progress = monster.get_motion_progress() || current_progress
+		if current_progress < vm.f32(progress + tolerance) && current_progress > vm.f32(progress - tolerance) {
+			break
+		} else {
+			finished = monster.is_motion_finished() || finished
+			if finished != 0 {
+				break
+			}
+		}
+	}
+}
+
+return motion

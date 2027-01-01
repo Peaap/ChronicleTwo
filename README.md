@@ -52,7 +52,7 @@ Special thanks to **Adubbz**, **carrdylan52**, **drkm9743**, **SirFancyBacon** a
 
 * **Original game** — LEVEL-5 developed *Dark Chronicle*, also known as *Dark Cloud 2*. Sony Computer Entertainment published it.
 * **Windows fork** — [Peaap](https://github.com/Peaap) maintains this edition, including the native 60 Hz work, analog movement, widescreen HUD, editable menu layouts and Windows build tools. The autosave notification and menu backdrop are original artwork for this fork.
-* **Technology** — [SDL](https://www.libsdl.org/) handles windows and input, [Vulkan](https://www.vulkan.org/) powers rendering, [FFmpeg](https://ffmpeg.org/) handles media playback, [Luau](https://luau.org/) runs game scripts and [Yoga](https://www.yogalayout.dev/) lays out menus.
+* **Technology** — [SDL](https://www.libsdl.org/) handles windows and input, [Vulkan](https://www.vulkan.org/) powers rendering, [FFmpeg](https://ffmpeg.org/) handles media playback, the [C++ sequence runner](docs/port/sequences.md) executes game scripts and [Yoga](https://www.yogalayout.dev/) lays out menus.
 * **Typography** — Thanks to MOTOYA, the Kosugi Project Authors and the designers of the menu and display typefaces. See the [font credits and modifications](game/assets/fonts/NOTICE) and [bundled licenses](game/assets/fonts/).
 
 This is an unofficial fan project with no affiliation with LEVEL-5 or Sony Interactive Entertainment. Original game data is not distributed with this fork.

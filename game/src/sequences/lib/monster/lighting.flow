@@ -1,0 +1,19 @@
+// lib/monster/lighting
+/// Monster model lighting updates.
+
+let vm = import("@lib/vm")
+
+let lighting = {}
+
+/// Turns model lighting off while rage hits remain and on otherwise.
+fn lighting.update_from_rage_hits() {
+	let rage_hits_left = 0
+	rage_hits_left = vm.float_bits(monster.get_rage_hits_left()) || rage_hits_left
+	if rage_hits_left > 0 {
+		monster.set_model_lighting(0)
+	} else {
+		monster.set_model_lighting(1)
+	}
+}
+
+return lighting

@@ -1,0 +1,213 @@
+// lib/event/underground_water_channel_event
+/// Event map staging for the Underground Water Channel event area.
+
+let vm = import("@lib/vm")
+let message = vm.module("@lib/event/message")
+let wait = vm.module("@lib/event/wait")
+
+let underground_water_channel_event = {}
+
+/// Asks a confirmation and fades out the screen when the first option is chosen.
+fn underground_water_channel_event.ask_and_fade_out() {
+	let answer = 0
+	let resume_point = 0
+	return vm.guard(fn() {
+		event.initialize_event()
+		event.set_character_motion(0, "立ち")
+		resume_point = 1
+		vm.wait(1)
+		resume_point = 2
+		answer = message.ask_item_choice(5, 10)
+		if answer == 0 {
+			event.fade_out_screen(30)
+			resume_point = 3
+			wait.frames(30)
+			return 1
+		}
+		return 0
+	}, fn(received) {
+		if resume_point <= 3 {
+			if resume_point == 2 {
+				answer = received[1] @one
+			}
+			if resume_point <= 1 {
+				answer = message.ask_prompt_choice(5, 10)
+			}
+			if resume_point <= 2 {
+				wait.frames_skipping(30)
+			}
+			return 1
+		}
+		return null
+	})
+}
+
+/// Asks a confirmation question and, when the first option is chosen, runs the player out of view and fades out, otherwise steps the player back while the camera keeps looking at them.
+fn underground_water_channel_event.ask_and_run_out() {
+	let answer = 0
+	let character_x = 0
+	let character_y = 0
+	let character_z = 0
+	let target_x = 0
+	let target_y = 0
+	let target_z = 0
+	let i = 0
+	let resume_point = 0
+	return vm.guard(fn() {
+		event.initialize_event()
+		event.set_character_motion(0, "立ち")
+		event.attach_object_handle_to_character(0, 0)
+		event.clear_object_sequence(0)
+		event.set_object_sequence_object(0, 0)
+		resume_point = 1
+		answer = message.ask_item_choice(5, 55)
+		if answer == 0 {
+			event.set_object_sequence_position(0, 0.0, 0.0, 820.0)
+			event.set_object_sequence_rotation(0, 0.0, 0.0, 0.0)
+			event.set_object_sequence_motion(0, "走り", 4, -1.0, 1)
+			event.set_camera_look_at(0.0, 30.0, 820.0)
+			event.set_camera_position(0.0, 40.0, 760.0)
+			event.move_object_sequence(0, 0.0, 0.0, 1000.0, 40)
+			resume_point = 2
+			wait.frames(10)
+			event.set_object_handle_footstep_sound(0, 2)
+			event.fade_out_screen(30)
+			resume_point = 3
+			wait.frames(30)
+			event.set_object_sequence_motion(0, "立ち")
+			resume_point = 4
+			wait.frames(2)
+			return 1
+		} else {
+			scope {
+				let out1, out2, out3 = event.get_character_position(0)
+				character_x = out1 || character_x
+				character_y = out2 || character_y
+				character_z = out3 || character_z
+			}
+			target_x = vm.f32(vm.f32(vm.sin(vm.f32(3.14)) * 30.0) + character_x)
+			target_y = 0.0
+			target_z = vm.f32(vm.f32(vm.cos(vm.f32(3.14)) * 30.0) + character_z)
+			event.move_object_sequence(0, target_x, target_y, target_z, 30, 1)
+			event.turn_object_sequence_toward(0, target_x, target_y, target_z, 10)
+			event.set_object_sequence_motion(0, "歩き")
+			i = 0
+			while i < 30 {
+				scope {
+					let out1, out2, out3 = event.get_character_position(0)
+					character_x = out1 || character_x
+					character_y = out2 || character_y
+					character_z = out3 || character_z
+				}
+				character_y = vm.f32(character_y + 30.0)
+				event.set_camera_look_at(character_x, character_y, character_z)
+				i += vm.step_fraction()
+				resume_point = 5
+				vm.wait(5, true)
+			}
+		}
+		return 0
+	}, fn(received) {
+		if resume_point <= 4 {
+			if resume_point == 1 {
+				answer = received[1] @one
+			}
+			if resume_point <= 1 {
+				wait.frames_skipping(10)
+			}
+			if resume_point <= 2 {
+				wait.frames_skipping(30)
+			}
+			if resume_point <= 3 {
+				wait.frames_skipping(2)
+			}
+			return 1
+		}
+		if resume_point <= 5 {
+			return 0
+		}
+		return null
+	})
+}
+
+/// Hides the memo object and disables its function point when the memo is owned.
+fn underground_water_channel_event.hide_memo_if_owned() {
+	let memo_count = 0
+	memo_count = event.get_owned_item_count(386) || memo_count
+	if memo_count >= 1 {
+		event.set_function_point_enabled("", "memo", 0)
+		event.attach_object_handle_to_map_part_2(0, "memo")
+		event.set_object_handle_visible(0, 0)
+	}
+}
+
+/// Sets save flag 40, places Donnie when save flag 4 is set, then hides the memo if it is owned.
+fn underground_water_channel_event.initialize_map() {
+	let save_flag = 0
+	event.set_save_flag(40, 1)
+	save_flag = event.get_save_flag(4) || save_flag
+	if save_flag == 1 {
+		underground_water_channel_event.place_donnie()
+	}
+	underground_water_channel_event.hide_memo_if_owned()
+}
+
+/// Places Donnie in the event area, stops time advancing and starts the music.
+fn underground_water_channel_event.place_donnie() {
+	event.set_time_of_day_advancing(0)
+	event.set_villager_ai_enabled(0, 8)
+	event.assign_memory_stack(4)
+	event.clear_memory_stack(4)
+	event.change_directory("event/opening/p6/")
+	event.load_character(4, "p6_donnie.gltf", "info", 8)
+	event.set_character_active(8)
+	event.set_character_position(8, 124.7, 104.0, 183.68)
+	event.set_character_rotation(8, 0.0, 0.85, 0.0)
+	event.set_character_motion(8, "立ち", 4)
+	event.change_directory("")
+	event.load_music(108)
+	event.play_music(0)
+}
+
+/// Places the player and camera at the entrance and fades in.
+fn underground_water_channel_event.place_player_at_entrance() {
+	event.initialize_event()
+	event.set_character_position(0, -380.0, 104.0, 0.0)
+	event.set_character_rotation(0, 0.0, 1.57, 0.0)
+	event.set_character_motion(0, "立ち", 4)
+	event.update_character_motion(0)
+	event.reset_character_cloth_and_hair(0)
+	event.set_camera_look_at(-380.0, 134.0, 0.0)
+	event.set_camera_position(-260.0, 134.0, 0.0)
+	event.fade_in_screen(30)
+}
+
+/// Fades in and runs the player toward the camera along the corridor, then stands them still.
+fn underground_water_channel_event.run_into_view() {
+	event.initialize_event()
+	event.attach_object_handle_to_character(0, 0)
+	event.set_object_handle_footstep_sound(0, 2)
+	event.clear_object_sequence(0)
+	event.set_object_sequence_object(0, 0)
+	event.set_object_sequence_position(0, 0.0, 0.0, 1000.0)
+	event.set_object_sequence_rotation(0, 0.0, 3.14, 0.0)
+	event.set_object_sequence_motion(0, "走り", 4, -1.0, 1)
+	event.set_camera_look_at(0.0, 30.0, 820.0)
+	event.set_camera_position(0.0, 66.0, 700.0)
+	event.fade_in_screen(30)
+	event.move_object_sequence(0, 0.0, 0.0, 820.0, 40)
+	wait.frames(20)
+	event.set_object_handle_footstep_sound(0, 6)
+	wait.frames(20)
+	event.set_object_sequence_motion(0, "立ち")
+	wait.frames(2)
+}
+
+/// Waits 42 frames, which the player can skip.
+fn underground_water_channel_event.wait_skippable_pause() {
+	wait.frames_skipping(20)
+	wait.frames_skipping(20)
+	wait.frames_skipping(2)
+}
+
+return underground_water_channel_event

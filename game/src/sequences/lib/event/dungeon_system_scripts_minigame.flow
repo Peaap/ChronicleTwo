@@ -1,0 +1,787 @@
+// lib/event/dungeon_system_scripts_minigame
+/// Dungeon minigames and timed gate animations.
+
+let vm = import("@lib/vm")
+let dungeon_system_scripts = vm.module("@lib/event/dungeon_system_scripts")
+let dungeon_system_scripts_message = vm.module("@lib/event/dungeon_system_scripts_message")
+let map = vm.module("@lib/event/map")
+let minigame = vm.module("@lib/event/minigame")
+let visual_effect = vm.module("@lib/event/visual_effect")
+let wait = vm.module("@lib/event/wait")
+
+let dungeon_system_scripts_minigame = {}
+
+/// Character 13 is the random-circle coin. Recompute each field from the same
+/// starting angle so rounding at the midway pose cannot change the prize.
+let fn set_coin_angle(angle) {
+	angle = event.wrap_angle(angle) || angle
+	event.set_character_rotation(13, 0.0, angle, 0.0)
+	return angle
+}
+
+/// D05 starts the loop sound before showing the coin and has no timeout.
+/// A stop on either field plays its cue immediately and finishes this turn.
+fn dungeon_system_scripts_minigame.spin_until_stop(
+	angle, speed, sound_bank, show_hint, stop_site, timed
+) {
+	let step = vm.step_fraction()
+	let frame = 0
+	while true {
+		let _, yaw = event.get_character_rotation(13)
+		let start = yaw || angle
+		let stopped = false
+		let elapsed = 0
+		repeat {
+			elapsed += step
+			angle = set_coin_angle(vm.f32(start + speed * elapsed))
+			if elapsed == step {
+				if timed && frame == 10 {
+					event.play_sound_effect(sound_bank, 0)
+				} elif frame == 30 {
+					show_hint()
+				}
+			}
+			if ! stopped && frame >= 30 && (wait.get_button_state(0) != 0 || (timed && frame > 300)) {
+				event.stop_sound_effect(sound_bank, 0)
+				event.play_sound_effect(sound_bank, 3)
+				stopped = true
+			}
+			vm.wait(pick_if stopped ? stop_site : stop_site + 1, true)
+		} until elapsed >= 1
+		if stopped {
+			return angle
+		}
+		frame += 1
+	}
+}
+
+/// Keep the slowdown and prize check on their original angular samples.
+fn dungeon_system_scripts_minigame.spin_coin_frame(angle, speed, site) {
+	let _, yaw = event.get_character_rotation(13)
+	let start = yaw || angle
+	let step = vm.step_fraction()
+	let elapsed = 0
+	repeat {
+		elapsed += step
+		angle = set_coin_angle(vm.f32(start + speed * elapsed))
+		vm.wait(site, true)
+	} until elapsed >= 1
+	return angle
+}
+
+fn dungeon_system_scripts_minigame.circle_brightness(direction, site) {
+	let step = vm.step_fraction()
+	let rate = 1.0
+	let delta = vm.f32(0.03) * direction
+	for frame = 1, 30 {
+		event.set_dungeon_brightness_rate(rate)
+		vm.wait(site, true)
+		// The last authored sample holds through the reward message.
+		let next_rate = pick_if frame < 30 ? vm.f32(rate + delta) : rate
+		if step < 1 {
+			event.set_dungeon_brightness_rate((rate + next_rate) * 0.5)
+			vm.wait(site, true)
+		}
+		rate = next_rate
+	}
+}
+
+/// d02 and d03 tip the same gate in opposite directions. Preserve the
+/// discrete impact and bounce thresholds, sampling the moving arc each field.
+fn dungeon_system_scripts_minigame.tip_gate(direction, yaw, site, sound_bank) {
+	let speed = vm.f32(0.001)
+	let pitch = 0.0
+	let previous = 0.0
+	let half_step = vm.step_fraction() < 1
+	let fn pose(next_pitch, wait_site) {
+		if half_step && wait_site {
+			event.set_object_sequence_rotation(1, direction * (previous + next_pitch) * 0.5, yaw, 0.0)
+			vm.wait(wait_site, true)
+		}
+		previous = next_pitch
+		event.set_object_sequence_rotation(1, direction * next_pitch, yaw, 0.0)
+		if wait_site {
+			vm.wait(wait_site, true)
+		}
+	}
+	while pitch < vm.f32(1.57) {
+		pose(pitch, site)
+		speed = vm.f32(speed * vm.f32(1.06))
+		pitch = vm.f32(pitch + speed)
+	}
+	if sound_bank {
+		event.play_sound_effect(sound_bank, 5)
+	}
+	for bounce = 1, 3 {
+		repeat {
+			speed = vm.f32(speed * vm.f32(0.6))
+			pitch = vm.f32(pitch - speed)
+			pose(pitch, pick_if speed < vm.f32(0.001) ? null : site + 1)
+		} until speed < vm.f32(0.001)
+		speed = vm.f32(speed + vm.f32(0.001))
+		repeat {
+			speed = vm.f32(speed * vm.f32(1.2))
+			pitch = vm.f32(pitch + speed)
+			pose(pitch, pick_if pitch > vm.f32(1.57) ? null : site + 2)
+		} until pitch > vm.f32(1.57)
+	}
+}
+
+/// Traces the predicted Sphida shot path with bouncing sprite dots and fills the minimap shot line.
+fn dungeon_system_scripts_minigame.draw_shot_guide(yaw, pitch_degrees, texture_block) {
+	let sprite_index = 0
+	let minimap_value = 0
+	let ray_x = 0
+	let ray_y = 0
+	let ray_z = 0
+	let ray_dx = 0
+	let ray_dy = 0
+	let ray_dz = 0
+	let step_x = 0
+	let step_y = 0
+	let step_z = 0
+	let point_x = 0
+	let point_y = 0
+	let point_z = 0
+	let remaining_length = 0
+	let hit_x = 0
+	let hit_y = 0
+	let hit_z = 0
+	let normal_x = 0
+	let normal_y = 0
+	let normal_z = 0
+	let offset_x = 0
+	let offset_y = 0
+	let offset_z = 0
+	let distance = 0
+	let hit_result = 0
+	let leftover_step = 0
+	sprite_index = 0
+	while sprite_index < 48 {
+		event.reset_event_sprite(sprite_index)
+		event.set_event_sprite_type(sprite_index, 1)
+		event.set_event_sprite_texture(sprite_index, "sphida_bar", texture_block)
+		event.set_event_sprite_texture_rect(sprite_index, 64, 0, 32, 32)
+		event.set_event_sprite_size(sprite_index, 2, 2)
+		event.set_event_sprite_color(sprite_index, 128, 128, 128, 128)
+		event.set_event_sprite_draw_pass(sprite_index, 0)
+		sprite_index = sprite_index + 1
+	}
+	minimap_value = event.get_sphida_minimap_scale() || minimap_value
+	if minimap_value == 0 {
+		event.set_event_sprite_type(31, 0)
+		event.set_event_sprite_texture_rect(31, 308, 146, 204, 30)
+		event.set_event_sprite_label(31, "spheda_map_help")
+		event.set_event_sprite_draw_pass(31, 1)
+		event.set_event_sprite_size(31, 204, 30)
+		event.set_event_sprite_position(31, 120, 30)
+	} elif minimap_value == 2 {
+		sprite_index = 0
+		while sprite_index < 32 {
+			event.set_event_sprite_color(sprite_index, 128, 128, 128, 32)
+			sprite_index = sprite_index + 1
+		}
+	}
+	minimap_value = 0
+	scope {
+		let out1, out2, out3 = event.get_character_position(0)
+		ray_x = out1 || ray_x
+		ray_y = out2 || ray_y
+		ray_z = out3 || ray_z
+	}
+	scope {
+		let out1, out2, out3 = event.get_character_position(0)
+		point_x = out1 || point_x
+		point_y = out2 || point_y
+		point_z = out3 || point_z
+	}
+	ray_y = vm.f32(ray_y + 3.0)
+	point_y = vm.f32(point_y + 3.0)
+	remaining_length = 600.0
+	step_x = vm.f32(vm.sin(yaw) * vm.f32(20.0 * vm.cos(vm.f32(vm.f32(pitch_degrees * vm.f32(3.1415927)) / 180.0))))
+	step_y = vm.f32(20.0 * vm.sin(vm.f32(vm.f32(pitch_degrees * vm.f32(3.1415927)) / 180.0)))
+	step_z = vm.f32(vm.cos(yaw) * vm.f32(20.0 * vm.cos(vm.f32(vm.f32(pitch_degrees * vm.f32(3.1415927)) / 180.0))))
+	scope {
+		let out1, out2, out3 = event.copy_vector(step_x, step_y, step_z)
+		ray_dx = out1 || ray_dx
+		ray_dy = out2 || ray_dy
+		ray_dz = out3 || ray_dz
+	}
+	scope {
+		let out1, out2, out3 = event.scale_vector(ray_dx, ray_dy, ray_dz, 30.0)
+		ray_dx = out1 || ray_dx
+		ray_dy = out2 || ray_dy
+		ray_dz = out3 || ray_dz
+	}
+	sprite_index = 1
+	while true {
+		scope {
+			let out1, out2, out3 = event.add_vectors(ray_x, ray_y, ray_z, ray_dx, ray_dy, ray_dz)
+			ray_x = out1 || ray_x
+			ray_y = out2 || ray_y
+			ray_z = out3 || ray_z
+		}
+		scope {
+			let out1, out2, out3, out4, out5, out6, out7 =
+				event.get_segment_collision_15(12, point_x, point_y, point_z, ray_x, ray_y, ray_z, 1)
+			hit_x = out1 || hit_x
+			hit_y = out2 || hit_y
+			hit_z = out3 || hit_z
+			normal_x = out4 || normal_x
+			normal_y = out5 || normal_y
+			normal_z = out6 || normal_z
+			hit_result = out7 || hit_result
+		}
+		if hit_result >= 0 {
+			scope {
+				let out1, out2, out3 = event.copy_vector(-step_x, -step_y, -step_z)
+				offset_x = out1 || offset_x
+				offset_y = out2 || offset_y
+				offset_z = out3 || offset_z
+			}
+			scope {
+				let out1, out2, out3 = event.normalize_vector(offset_x, offset_y, offset_z)
+				offset_x = out1 || offset_x
+				offset_y = out2 || offset_y
+				offset_z = out3 || offset_z
+			}
+			scope {
+				let out1, out2, out3 = event.scale_vector(offset_x, offset_y, offset_z, 3.0)
+				offset_x = out1 || offset_x
+				offset_y = out2 || offset_y
+				offset_z = out3 || offset_z
+			}
+			scope {
+				let out1, out2, out3 = event.add_vectors(hit_x, hit_y, hit_z, offset_x, offset_y, offset_z)
+				hit_x = out1 || hit_x
+				hit_y = out2 || hit_y
+				hit_z = out3 || hit_z
+			}
+			distance = event.get_distance_between(point_x, point_y, point_z, hit_x, hit_y, hit_z) || distance
+			remaining_length = vm.f32(remaining_length - distance)
+			if remaining_length <= 0.0 {
+				break
+			}
+			while true {
+				distance = event.get_distance_between(point_x, point_y, point_z, hit_x, hit_y, hit_z) || distance
+				if distance <= 20.0 {
+					leftover_step = vm.f32(20.0 - distance)
+					remaining_length = vm.f32(remaining_length - leftover_step)
+					scope {
+						let out1, out2, out3 = event.copy_vector(hit_x, hit_y, hit_z)
+						point_x = out1 || point_x
+						point_y = out2 || point_y
+						point_z = out3 || point_z
+					}
+					break
+				}
+				scope {
+					let out1, out2, out3 = event.add_vectors(point_x, point_y, point_z, step_x, step_y, step_z)
+					point_x = out1 || point_x
+					point_y = out2 || point_y
+					point_z = out3 || point_z
+				}
+				event.set_event_sprite_position(sprite_index, point_x, point_y, point_z)
+				event.set_event_sprite_draw_pass(sprite_index, 1)
+				if vm.imod(sprite_index, 6) == 0 {
+					event.set_sphida_minimap_shot_line_point(minimap_value, point_x, point_y, point_z)
+					minimap_value = vm.i32(minimap_value + 1)
+				}
+				sprite_index = sprite_index + 1
+				if sprite_index >= 31 {
+					break
+				}
+			}
+			if sprite_index >= 31 {
+				break
+			}
+			scope {
+				let out1, out2, out3 = event.copy_vector(normal_x, normal_y, normal_z)
+				step_x = out1 || step_x
+				step_y = out2 || step_y
+				step_z = out3 || step_z
+			}
+			scope {
+				let out1, out2, out3 = event.scale_vector(step_x, step_y, step_z, leftover_step)
+				step_x = out1 || step_x
+				step_y = out2 || step_y
+				step_z = out3 || step_z
+			}
+			scope {
+				let out1, out2, out3 = event.add_vectors(point_x, point_y, point_z, step_x, step_y, step_z)
+				point_x = out1 || point_x
+				point_y = out2 || point_y
+				point_z = out3 || point_z
+			}
+			event.set_event_sprite_position(sprite_index, point_x, point_y, point_z)
+			event.set_event_sprite_draw_pass(sprite_index, 1)
+			if vm.imod(sprite_index, 6) == 0 {
+				event.set_sphida_minimap_shot_line_point(minimap_value, point_x, point_y, point_z)
+				minimap_value = vm.i32(minimap_value + 1)
+			}
+			sprite_index = sprite_index + 1
+			if sprite_index >= 31 {
+				break
+			}
+			scope {
+				let out1, out2, out3 = event.copy_vector(normal_x, normal_y, normal_z)
+				step_x = out1 || step_x
+				step_y = out2 || step_y
+				step_z = out3 || step_z
+			}
+			scope {
+				let out1, out2, out3 = event.scale_vector(step_x, step_y, step_z, 20.0)
+				step_x = out1 || step_x
+				step_y = out2 || step_y
+				step_z = out3 || step_z
+			}
+			scope {
+				let out1, out2, out3 = event.copy_vector(normal_x, normal_y, normal_z)
+				ray_dx = out1 || ray_dx
+				ray_dy = out2 || ray_dy
+				ray_dz = out3 || ray_dz
+			}
+			scope {
+				let out1, out2, out3 = event.scale_vector(ray_dx, ray_dy, ray_dz, remaining_length)
+				ray_dx = out1 || ray_dx
+				ray_dy = out2 || ray_dy
+				ray_dz = out3 || ray_dz
+			}
+			scope {
+				let out1, out2, out3 = event.copy_vector(point_x, point_y, point_z)
+				ray_x = out1 || ray_x
+				ray_y = out2 || ray_y
+				ray_z = out3 || ray_z
+			}
+		} else {
+			while sprite_index < 31 {
+				scope {
+					let out1, out2, out3 = event.add_vectors(point_x, point_y, point_z, step_x, step_y, step_z)
+					point_x = out1 || point_x
+					point_y = out2 || point_y
+					point_z = out3 || point_z
+				}
+				event.set_event_sprite_position(sprite_index, point_x, point_y, point_z)
+				event.set_event_sprite_draw_pass(sprite_index, 1)
+				if vm.imod(sprite_index, 6) == 0 {
+					event.set_sphida_minimap_shot_line_point(minimap_value, point_x, point_y, point_z)
+					minimap_value = vm.i32(minimap_value + 1)
+				}
+				sprite_index = sprite_index + 1
+			}
+			break
+		}
+	}
+}
+
+/// Restores the player and camera after a Sphida round and shows the closing message when no par is left.
+fn dungeon_system_scripts_minigame.end_round(exit_type) {
+	let remaining_par = 0
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	event.set_sphida_status_panel_visible(0)
+	event.delete_character(12)
+	event.delete_character_extension_packs(0)
+	event.set_character_motion(0, "立ち", 4)
+	event.update_character_motion(0)
+	event.reset_character_cloth_and_hair(0)
+	event.attach_object_handle_to_character(0, 2)
+	event.set_object_handle_visible(0, 1)
+	event.set_camera_control_enabled(1)
+	event.delete_sword_afterimage()
+	event.show_dungeon_status_bar(1.0)
+	event.start_crossfade(15)
+	remaining_par = event.get_sphida_par() || remaining_par
+	if exit_type == 0 && remaining_par <= 0 {
+		scope {
+			let out1, out2, out3 = event.get_previous_camera_next_position()
+			position_x = out1 || position_x
+			position_y = out2 || position_y
+			position_z = out3 || position_z
+		}
+		event.set_camera_position(position_x, position_y, position_z)
+		scope {
+			let out1, out2, out3 = event.get_previous_camera_next_look_at()
+			position_x = out1 || position_x
+			position_y = out2 || position_y
+			position_z = out3 || position_z
+		}
+		event.set_camera_look_at(position_x, position_y, position_z)
+		event.set_message_window_mode(0, 4)
+		dungeon_system_scripts_message.show_and_wait(0, 2003, 8, 0, 0)
+		event.reset_follow_camera(1)
+	}
+	event.finish_event()
+}
+
+/// Ends the Sphida minigame and plays a sound when no par is left.
+fn dungeon_system_scripts_minigame.end_when_par_exhausted(sound_effect_id) {
+	let remaining_par = 0
+	remaining_par = event.get_sphida_par() || remaining_par
+	event.set_sphida_par(remaining_par)
+	if remaining_par <= 0 {
+		event.delete_character(8)
+		event.delete_character(9)
+		event.delete_character(10)
+		event.delete_character(11)
+		event.set_sphida_playing(0)
+		if sound_effect_id != -1 {
+			event.play_sound_effect(sound_effect_id, 19)
+		}
+	}
+}
+
+/// Places the player at the Sphida ball facing the pin along a clear line and returns the ball position and facing angle.
+fn dungeon_system_scripts_minigame.place_character_at_ball(ball_x, ball_y, ball_z, facing_angle) {
+	let pin_x = 0
+	let pin_y = 0
+	let pin_z = 0
+	let angle_offset = 0
+	let previous_offset = 0
+	let is_clear = 0
+	scope {
+		let out1, out2, out3 = event.get_sphida_ball_position()
+		ball_x = out1 || ball_x
+		ball_y = out2 || ball_y
+		ball_z = out3 || ball_z
+	}
+	scope {
+		let out1, out2, out3 = event.get_sphida_pin_position()
+		pin_x = out1 || pin_x
+		pin_y = out2 || pin_y
+		pin_z = out3 || pin_z
+	}
+	facing_angle = event.get_direction_angle(ball_x, ball_y, ball_z, pin_x, pin_y, pin_z) || facing_angle
+	angle_offset = 0.0
+	previous_offset = 0.0
+	while angle_offset <= vm.f32(3.1415927) {
+		is_clear = map.check_arc_clearance(
+			ball_x,
+			ball_y,
+			ball_z,
+			vm.f32(vm.f32(facing_angle + previous_offset) + vm.f32(1.5707964)),
+			vm.f32(vm.f32(facing_angle + angle_offset) + vm.f32(1.5707964))
+		)
+		if is_clear == 1 {
+			facing_angle = vm.f32(facing_angle + angle_offset)
+			break
+		} else {
+			is_clear = map.check_arc_clearance(
+				ball_x,
+				ball_y,
+				ball_z,
+				vm.f32(vm.f32(facing_angle - previous_offset) + vm.f32(1.5707964)),
+				vm.f32(vm.f32(facing_angle - angle_offset) + vm.f32(1.5707964))
+			)
+			if is_clear == 1 {
+				facing_angle = vm.f32(facing_angle - angle_offset)
+				break
+			} else {
+				previous_offset = angle_offset
+				angle_offset = vm.f32(angle_offset + vm.f32(0.3926991))
+			}
+		}
+	}
+	event.set_character_position(0, ball_x, ball_y - 3.0, ball_z)
+	event.set_character_rotation(0, 0.0, facing_angle, 0.0)
+	event.set_character_motion(0, "かまえ", 4)
+	event.update_character_motion(0)
+	event.reset_character_cloth_and_hair(0)
+	return ball_x, ball_y, ball_z, facing_angle
+}
+
+/// D05 has different pitch limits and a taller, wider clearance test.
+; // Aim rules supply check_clearance, min_pitch and max_pitch.
+
+
+
+
+
+/// Lets the player aim a Sphida shot with the stick and returns zero when confirmed or one when cancelled along with the aim angle and pitch.
+fn dungeon_system_scripts_minigame.run_aim_phase(aim_angle, pitch_degrees, texture_block, rules) {
+	let check_clearance = pick_if rules ? rules.check_clearance : map.check_arc_clearance
+	let min_pitch = pick_if rules ? rules.min_pitch : 5.0
+	let max_pitch = pick_if rules ? rules.max_pitch : 30.0
+	let result = 0
+	let idle_timer = 0
+	let ready_pose_timer = 0
+	let start_x = 0
+	let start_y = 0
+	let start_z = 0
+	let camera_angle = 0
+	let rotation_x = 0
+	let rotation_y = 0
+	let rotation_z = 0
+	let new_pitch = 0
+	let stick_x = 0
+	let stick_y = 0
+	let current_x = 0
+	let current_y = 0
+	let current_z = 0
+	let resume_step = 0
+	let step = vm.step_fraction()
+	return vm.guard(fn() {
+		idle_timer = 60
+		ready_pose_timer = 76
+		event.attach_object_handle_to_character(0, 0)
+		event.clear_object_sequence(0)
+		event.set_object_sequence_object(0, 0)
+		scope {
+			let out1, out2, out3 = event.get_character_position(0)
+			start_x = out1 || start_x
+			start_y = out2 || start_y
+			start_z = out3 || start_z
+		}
+		event.set_follow_camera_following(1)
+		event.set_camera_control_enabled(1)
+		event.set_camera_rotation_cancel_mask(43)
+		event.set_camera_speed(minigame.sphida_camera_speed(6.0, step))
+		event.set_follow_camera_offset(0.0, 0.0, 0.0)
+		event.set_follow_camera_target(start_x, start_y + 20.0, start_z)
+		event.set_follow_camera_height(0.0)
+		event.set_follow_camera_distance(100.0)
+		event.set_camera_control_range(10.0, 30.0, 80.0, 120.0)
+		while true {
+			scope {
+				let out1, out2 = event.get_analog_sticks_2()
+				stick_x = out1 || stick_x
+				stick_y = out2 || stick_y
+			}
+			scope {
+				let out1, out2, out3 = event.get_character_position(0)
+				current_x = out1 || current_x
+				current_y = out2 || current_y
+				current_z = out3 || current_z
+			}
+			scope {
+				let out1, out2, out3 = event.get_character_rotation(0)
+				rotation_x = out1 || rotation_x
+				rotation_y = out2 || rotation_y
+				rotation_z = out3 || rotation_z
+			}
+			if stick_x != 0.0 {
+				if
+					check_clearance(
+						current_x,
+						current_y,
+						current_z,
+						vm.f32(rotation_y + vm.f32(1.5707964)),
+						vm.f32(vm.f32(rotation_y - vm.f32(stick_x / 32.0 * step)) + vm.f32(1.5707964))
+					) == 1
+				{
+					rotation_y = vm.f32(rotation_y - vm.f32(stick_x / 32.0 * step))
+				} else {
+					stick_x = 0.0
+				}
+			}
+			event.set_character_rotation(0, rotation_x, rotation_y, rotation_z)
+			if idle_timer <= 0 {
+				event.set_character_motion(0, "待機")
+				ready_pose_timer = 76
+				idle_timer = 400
+			} else {
+				if stick_x != 0.0 {
+					event.set_character_motion(0, "かまえバタバタ")
+					idle_timer = 200
+					ready_pose_timer = 0
+				} elif ready_pose_timer <= 0 {
+					event.set_character_motion(0, "かまえ")
+				} else {
+					ready_pose_timer = ready_pose_timer - step
+				}
+				idle_timer = idle_timer - step
+			}
+			new_pitch = pitch_degrees
+			new_pitch = vm.f32(new_pitch + stick_y * step)
+			new_pitch = math.clamp(new_pitch, min_pitch, max_pitch)
+			aim_angle = rotation_y
+			pitch_degrees = new_pitch
+			event.set_sphida_carry_angle(vm.f32(pitch_degrees * vm.f32(3.1415927)) / 180.0)
+			camera_angle = vm.f32(aim_angle - vm.f32(3.1415927))
+			camera_angle = event.wrap_angle(camera_angle) || camera_angle
+			event.set_camera_control_rotation(camera_angle)
+			event.move_camera_control_with_pad(0)
+			event.step_camera_control()
+			dungeon_system_scripts_minigame.draw_shot_guide(aim_angle, pitch_degrees, texture_block)
+			if dungeon_system_scripts.get_pressed_buttons(32) != 0 {
+				event.set_character_motion(0, "かまえ")
+				result = 0
+				break
+			} elif dungeon_system_scripts.get_pressed_buttons(64) != 0 {
+				result = 1
+				break
+			} else {
+				resume_step = 1
+				vm.wait(1, true)
+			}
+		}
+		visual_effect.hide_all_sprites()
+		resume_step = 2
+		let settle = 1.0
+		while settle > 0.0 {
+			vm.wait(2, true)
+			settle -= step
+		}
+		return result, aim_angle, pitch_degrees
+	}, fn(received) {
+		if resume_step <= 2 {
+			if resume_step <= 1 {
+				visual_effect.hide_all_sprites_skipping()
+			}
+			return result, aim_angle, pitch_degrees
+		}
+		return null, aim_angle, pitch_degrees
+	})
+}
+
+/// Runs the Sphida power gauge until the shot is released or cancelled, returning 1 on cancel or 0 with the adjusted power, angle, offsets and gauge result.
+fn dungeon_system_scripts_minigame.run_shot_power_gauge(power, unused_value, aim_angle, shot_x_offset, shot_y_offset, sound_effect_id, shot_result) {
+	let camera_angle = 0
+	let stick_x = 0
+	let stick_y = 0
+	let gauge_result = 0
+	let marker_slot = 0
+	let x = 0
+	let y = 0
+	let random_offset = 0
+	let resume_step = 0
+	return vm.guard(fn() {
+		camera_angle = vm.f32(aim_angle - vm.f32(3.1415927))
+		camera_angle = event.wrap_angle(camera_angle) || camera_angle
+		marker_slot = 0
+		gauge_result = -10
+		event.reset_sphida_power_gauge()
+		event.start_sphida_power_gauge()
+		while gauge_result == -10 {
+			event.set_camera_control_rotation(camera_angle)
+			event.move_camera_control_with_pad(0)
+			event.step_camera_control()
+			scope {
+				let out1, out2 = event.get_analog_sticks_2()
+				stick_x = out1 || stick_x
+				stick_y = out2 || stick_y
+			}
+			event.set_sphida_spin_mark_position(stick_x, stick_y)
+			if (pick_if marker_slot == 0 ? dungeon_system_scripts.get_pressed_buttons(64) : 0) != 0 {
+				event.set_sphida_spin_mark_position(0.0, 0.0)
+				event.reset_sphida_power_gauge()
+				return 1, power, aim_angle, shot_x_offset, shot_y_offset, shot_result
+			}
+			if dungeon_system_scripts.get_pressed_buttons(32) != 0 {
+				event.advance_sphida_power_gauge()
+				resume_step = 1
+				vm.wait(1, true)
+				gauge_result = event.get_sphida_power_gauge_result() || gauge_result
+				if marker_slot == 0 || gauge_result != -10 {
+					event.play_sound_effect(sound_effect_id, 0)
+					scope {
+						let out1, out2 = event.get_sphida_power_gauge_cursor_position()
+						x = out1 || x
+						y = out2 || y
+					}
+					event.set_event_sprite_type(10 + marker_slot, 0)
+					event.set_event_sprite_alpha_blend(10 + marker_slot, 2)
+					event.set_event_sprite_texture_rect(10 + marker_slot, 0, 224, 32, 32)
+					event.set_event_sprite_draw_pass(10 + marker_slot, 1)
+					event.set_event_sprite_size(10 + marker_slot, 32, 32)
+					event.set_event_sprite_position(10 + marker_slot, x, y)
+					event.set_event_sprite_scale(10 + marker_slot, 0.2, 0.2, 0.2)
+					event.attach_object_handle_to_sprite(20 + marker_slot, 10 + marker_slot)
+					event.clear_object_sequence(20 + marker_slot)
+					event.set_object_sequence_object(20 + marker_slot, 20 + marker_slot)
+					event.set_object_sequence_scale(20 + marker_slot, 2, 2, 2, 10)
+					event.set_object_sequence_color(20 + marker_slot, 128, 128, 128, 128, 2)
+					event.set_object_sequence_color(20 + marker_slot, 128, 128, 128, 0, 8)
+					marker_slot = 1
+				}
+			} else {
+				resume_step = 2
+				vm.wait(2, true)
+			}
+			gauge_result = event.get_sphida_power_gauge_result() || gauge_result
+		}
+		if gauge_result == 5 {
+			event.set_sphida_spin_mark_position(0.0, 0.0)
+			event.reset_sphida_power_gauge()
+			return 1, power, aim_angle, shot_x_offset, shot_y_offset, shot_result
+		}
+		power = event.get_sphida_shot_power() || power
+		if gauge_result == 4 {
+			power = vm.f32(power * 0.0)
+		}
+		if gauge_result == -3 {
+			power = vm.f32(power * vm.f32(0.4))
+			random_offset = event.get_random_number(0.2) || random_offset
+			random_offset = vm.f32(random_offset - vm.f32(0.1))
+			aim_angle = vm.f32(vm.f32(aim_angle - vm.f32(0.4)) + random_offset)
+			stick_x = vm.f32(vm.f32(stick_x * vm.f32(0.2)) * power)
+			stick_y = vm.f32(vm.f32(stick_y * vm.f32(0.2)) * power)
+		}
+		if gauge_result == 3 {
+			power = vm.f32(power * vm.f32(0.4))
+			random_offset = event.get_random_number(0.2) || random_offset
+			random_offset = vm.f32(random_offset - vm.f32(0.1))
+			aim_angle = vm.f32(vm.f32(aim_angle + vm.f32(0.4)) + random_offset)
+			stick_x = vm.f32(vm.f32(stick_x * vm.f32(0.2)) * power)
+			stick_y = vm.f32(vm.f32(stick_y * vm.f32(0.2)) * power)
+		}
+		if gauge_result == -2 {
+			power = vm.f32(power * vm.f32(0.8))
+			random_offset = event.get_random_number(0.05) || random_offset
+			random_offset = vm.f32(random_offset - vm.f32(0.025))
+			aim_angle = vm.f32(vm.f32(aim_angle - vm.f32(0.1)) + random_offset)
+			stick_x = vm.f32(vm.f32(stick_x * vm.f32(0.4)) * power)
+			stick_y = vm.f32(vm.f32(stick_y * vm.f32(0.4)) * power)
+		}
+		if gauge_result == 2 {
+			power = vm.f32(power * vm.f32(0.8))
+			random_offset = event.get_random_number(0.05) || random_offset
+			random_offset = vm.f32(random_offset - vm.f32(0.025))
+			aim_angle = vm.f32(vm.f32(aim_angle + vm.f32(0.1)) + random_offset)
+			stick_x = vm.f32(vm.f32(stick_x * vm.f32(0.4)) * power)
+			stick_y = vm.f32(vm.f32(stick_y * vm.f32(0.4)) * power)
+		}
+		if gauge_result == -1 {
+			power = vm.f32(power * 1.0)
+			random_offset = event.get_random_number(0.01) || random_offset
+			aim_angle = vm.f32(aim_angle - random_offset)
+			stick_x = vm.f32(vm.f32(stick_x * vm.f32(0.6)) * power)
+			stick_y = vm.f32(vm.f32(stick_y * vm.f32(0.6)) * power)
+		}
+		if gauge_result == 1 {
+			power = vm.f32(power * 1.0)
+			random_offset = event.get_random_number(0.01) || random_offset
+			aim_angle = vm.f32(aim_angle + random_offset)
+			stick_x = vm.f32(vm.f32(stick_x * vm.f32(0.6)) * power)
+			stick_y = vm.f32(vm.f32(stick_y * vm.f32(0.6)) * power)
+		}
+		if gauge_result == 0 {
+			power = vm.f32(power * vm.f32(1.1))
+			stick_x = vm.f32(stick_x * power)
+			stick_y = vm.f32(stick_y * power)
+		}
+		shot_result = gauge_result
+		aim_angle = event.wrap_angle(aim_angle) || aim_angle
+		shot_x_offset = stick_x
+		shot_y_offset = stick_y
+		resume_step = 3
+		wait.for_frame_count(10)
+		return 0, power, aim_angle, shot_x_offset, shot_y_offset, shot_result
+	}, fn(received) {
+		if resume_step <= 2 {
+			if resume_step <= 1 {
+				let _ = wait.is_button_pressed_skipping(32)
+				let _ = marker_slot == 0
+				marker_slot = 1
+			}
+			return 1, power, aim_angle, shot_x_offset, shot_y_offset, shot_result
+		}
+		if resume_step <= 3 {
+			return 0, power, aim_angle, shot_x_offset, shot_y_offset, shot_result
+		}
+		return null, power, aim_angle, shot_x_offset, shot_y_offset, shot_result
+	})
+}
+
+return dungeon_system_scripts_minigame

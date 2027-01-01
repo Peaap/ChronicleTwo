@@ -1,0 +1,670 @@
+// map/s/s20/s20_1
+/// Mount Gundor Peak events: the Firesquall, the battleship assault and the two exits to the dungeon.
+
+let vm = import("@lib/vm")
+let character = import("@lib/event/character")
+let dungeon = import("@lib/event/dungeon")
+let message = import("@lib/event/message")
+let mount_gundor_peak = import("@lib/event/mount_gundor_peak")
+let wait = import("@lib/event/wait")
+
+/// Loads the peak sounds and shows or hides the map parts by progress flags.
+let fn initialize_peak() {
+	let assault_flag = 0
+	let battle_done_flag = 0
+	event.stop_music(0)
+	event.load_map_sounds(5684)
+	event.set_function_point_enabled("", "useitem_00", 0)
+	event.set_function_point_enabled("", "dun_entrance", 1)
+	event.set_function_point_enabled("", "entrance", 1)
+	assault_flag = event.get_save_flag(516) || assault_flag
+	event.get_item_count(372)
+	if assault_flag == 0 {
+		event.set_function_point_enabled("", "useitem_00", 1)
+	}
+	if assault_flag == 1 {
+		event.attach_object_handle_to_map_part_2(0, "p03_s2001")
+		event.set_object_handle_visible(0, 0)
+		event.attach_object_handle_to_map_part_2(0, "p04_s2001")
+		event.set_object_handle_visible(0, 1)
+	}
+	event.attach_object_handle_to_map_part_2(0, "p01_battleship")
+	event.set_object_handle_visible(0, 0)
+	battle_done_flag = event.get_save_flag(520) || battle_done_flag
+	if battle_done_flag != 0 {
+		event.attach_object_handle_to_map_part_3(0, "p04_s2001", "s2006-m0")
+		event.set_object_handle_visible(0, 0)
+		event.attach_object_handle_to_map_part_2(0, "firesquall")
+		event.set_object_handle_visible(0, 0)
+		event.set_function_point_enabled("p04_s2001", "eff_s20ef-0", 0)
+		event.set_function_point_enabled("p04_s2001", "eff_s20ef-1", 0)
+		event.set_function_point_enabled("p04_s2001", "eff_s20ef-2", 0)
+		event.set_function_point_enabled("p04_s2001", "eff_s20ef-3", 0)
+	}
+}
+
+/// Walks the player to the first exit, asking whether to leave there once the battleship battle is won, and returns 1 when leaving and 0 otherwise.
+let fn confirm_leave_at_first_exit() {
+	let active_character = 0
+	let assault_flag = 0
+	let battle_done_flag = 0
+	let answer = 0
+	let player_x = 0
+	let player_y = 0
+	let player_z = 0
+	let destination_x = 0
+	let destination_y = 0
+	let destination_z = 0
+	let i = 0
+	let speaking_character = 0
+	let step = 0
+	return vm.guard(fn() {
+		event.initialize_event()
+		event.reset_action_character_motion(0)
+		active_character = event.get_playable_character() || active_character
+		if active_character == 2 || active_character == 3 {
+			event.set_message_window_mode(0, 1)
+			event.set_message_draw_speed(0, 1)
+			if active_character == 2 {
+				step = 1
+				message.show_and_wait(0, 20, 5, 256, 208)
+			} else {
+				step = 2
+				message.show_and_wait(0, 21, 5, 256, 208)
+			}
+			event.fade_out_screen(10)
+			step = 3
+			wait.frames(10)
+			event.set_character_position(0, -2074.0, -7.0, 3098.8)
+			event.set_character_rotation(0, 0.0, 3.05, 0.0)
+			event.set_camera_position(-2086.23, 51.55, 3226.23)
+			event.set_camera_look_at(-2074.0, 22.99, 3098.82)
+			event.reset_follow_camera(0)
+			event.fade_in_screen(10)
+			event.finish_event()
+			return 0
+		}
+		assault_flag = event.get_save_flag(516) || assault_flag
+		battle_done_flag = event.get_save_flag(520) || battle_done_flag
+		if assault_flag != 0 && battle_done_flag == 0 {
+			answer = 1
+		} else {
+			step = 4
+			answer = message.ask_yes_no(2, -1)
+		}
+		event.attach_object_handle_to_character(0, 0)
+		event.set_object_handle_footstep_sound(0, 2)
+		event.clear_object_sequence(0)
+		event.set_object_sequence_object(0, 0)
+		if answer == 0 {
+			event.clear_camera_sequence()
+			event.set_camera_sequence_position(-2067.37, 112.9, 2821.78)
+			event.set_camera_sequence_look_at(-2002.24, 24.33, 3103.52)
+			event.set_object_sequence_motion(0, "走り", 4)
+			event.clear_object_sequence_path(0)
+			event.set_object_sequence_path_frames(0, 60)
+			event.add_object_sequence_path_point(0, -2000.28, 0.23, 3105.85)
+			event.add_object_sequence_path_point(0, -2010.93, -14.79, 3194.18)
+			event.add_object_sequence_path_point(0, -2000.43, -24.24, 3288.22)
+			event.add_object_sequence_path_point(0, -1957.41, -49.2, 3404.27)
+			event.start_object_sequence_path(0)
+			step = 5
+			wait.frames(40)
+			event.fade_out_screen(20)
+			step = 6
+			wait.frames(20)
+			event.set_object_handle_footstep_sound(0, 0)
+			return 1
+		} else {
+			scope {
+				let out1, out2, out3 = event.get_character_position(0)
+				player_x = out1 || player_x
+				player_y = out2 || player_y
+				player_z = out3 || player_z
+			}
+			destination_x = vm.f32(vm.f32(vm.sin(vm.f32(3.14)) * 40.0) + player_x)
+			destination_y = 0.0
+			destination_z = vm.f32(vm.f32(vm.cos(vm.f32(3.14)) * 40.0) + player_z)
+			event.move_object_sequence(0, destination_x, destination_y, destination_z, 30, 1)
+			event.turn_object_sequence_toward(0, destination_x, destination_y, destination_z, 10)
+			event.set_object_sequence_motion(0, "歩き")
+			i = 0
+			while i < 30 {
+				scope {
+					let out1, out2, out3 = event.get_character_position(0)
+					player_x = out1 || player_x
+					player_y = out2 || player_y
+					player_z = out3 || player_z
+				}
+				player_y = vm.f32(player_y + 30.0)
+				event.set_camera_look_at(player_x, player_y, player_z)
+				i = i + vm.step_fraction()
+				step = 7
+				vm.wait(7, true)
+			}
+			event.set_object_sequence_motion(0, "立ち")
+		}
+		if assault_flag != 0 && battle_done_flag == 0 {
+			event.set_message_window_mode(0, 1)
+			event.set_message_draw_speed(0, 1)
+			speaking_character = event.get_playable_character() || speaking_character
+			if speaking_character == 0 {
+				event.open_message_window_2(0, "Time to fight back in the Ride Pod!")
+			} else {
+				event.open_message_window_2(0, "Max, time to fight back in\nthe Ride Pod!")
+			}
+			step = 8
+			message.show_and_wait(0, -1, 5, 256, 208)
+		}
+		event.set_object_handle_footstep_sound(0, 0)
+		event.reset_follow_camera(0)
+		event.finish_event()
+		return 0
+	}, fn(received) {
+		if step <= 3 {
+			if step <= 1 {
+				message.show_and_wait_skipping(0, 21, 5, 256, 208)
+			}
+			if step <= 2 {
+				wait.frames_skipping(10)
+			}
+			return 0
+		}
+		if step <= 6 {
+			if step == 4 {
+				answer = received[1] @one
+			}
+			if step <= 4 {
+				wait.frames_skipping(40)
+			}
+			if step <= 5 {
+				wait.frames_skipping(20)
+			}
+			return 1
+		}
+		if step <= 8 {
+			if step <= 7 {
+				message.show_and_wait_skipping(0, -1, 5, 256, 208)
+			}
+			return 0
+		}
+		return null
+	})
+}
+
+/// Walks the player to the second exit, asking whether to leave there once the battleship battle is won, and returns 1 when leaving and 0 otherwise.
+let fn confirm_leave_at_second_exit() {
+	let active_character = 0
+	let assault_flag = 0
+	let battle_done_flag = 0
+	let answer = 0
+	let player_x = 0
+	let player_y = 0
+	let player_z = 0
+	let destination_x = 0
+	let destination_y = 0
+	let destination_z = 0
+	let i = 0
+	let firesquall_appeared_flag = 0
+	let speaking_character = 0
+	let step = 0
+	return vm.guard(fn() {
+		event.initialize_event()
+		event.reset_action_character_motion(0)
+		active_character = event.get_playable_character() || active_character
+		if active_character == 2 || active_character == 3 {
+			event.set_message_window_mode(0, 1)
+			event.set_message_draw_speed(0, 1)
+			if active_character == 2 {
+				step = 1
+				message.show_and_wait(0, 20, 5, 256, 208)
+			} else {
+				step = 2
+				message.show_and_wait(0, 21, 5, 256, 208)
+			}
+			event.fade_out_screen(10)
+			step = 3
+			wait.frames(10)
+			event.set_character_position(0, 1459.7, -279.01, 2009.85)
+			event.set_character_rotation(0, 0.0, -1.77, 0.0)
+			event.set_camera_position(1584.28, -250.6, 2035.61)
+			event.set_camera_look_at(1459.7, -249.01, 2009.85)
+			event.reset_follow_camera(0)
+			event.fade_in_screen(10)
+			event.finish_event()
+			return 0
+		}
+		assault_flag = event.get_save_flag(516) || assault_flag
+		battle_done_flag = event.get_save_flag(520) || battle_done_flag
+		if assault_flag == 0 || battle_done_flag == 0 {
+			answer = 1
+		} else {
+			step = 4
+			answer = message.ask_yes_no(1, -1)
+		}
+		event.attach_object_handle_to_character(0, 0)
+		event.set_object_handle_footstep_sound(0, 2)
+		event.clear_object_sequence(0)
+		event.set_object_sequence_object(0, 0)
+		if answer == 0 {
+			event.clear_camera_sequence()
+			event.set_camera_sequence_position(1237.07, -178.87, 1868.72)
+			event.set_camera_sequence_look_at(1400.74, -221.62, 1965.01)
+			event.set_object_sequence_motion(0, "走り", 4)
+			event.clear_object_sequence_path(0)
+			event.set_object_sequence_path_frames(0, 60)
+			event.add_object_sequence_path_point(0, 1494.73, -279.24, 2020.78)
+			event.add_object_sequence_path_point(0, 1549.77, -279.45, 2063.4)
+			event.add_object_sequence_path_point(0, 1615.07, -279.45, 2101.81)
+			event.add_object_sequence_path_point(0, 1681.3, -279.46, 2136.65)
+			event.start_object_sequence_path(0)
+			step = 5
+			wait.frames(40)
+			event.fade_out_screen(20)
+			step = 6
+			wait.frames(20)
+			event.set_object_handle_footstep_sound(0, 0)
+			return 1
+		} else {
+			scope {
+				let out1, out2, out3 = event.get_character_position(0)
+				player_x = out1 || player_x
+				player_y = out2 || player_y
+				player_z = out3 || player_z
+			}
+			destination_x = vm.f32(vm.f32(vm.sin(-2.0) * 50.0) + player_x)
+			destination_y = 0.0
+			destination_z = vm.f32(vm.f32(vm.cos(-2.0) * 50.0) + player_z)
+			event.move_object_sequence(0, destination_x, destination_y, destination_z, 30, 1)
+			event.turn_object_sequence_toward(0, destination_x, destination_y, destination_z, 10)
+			event.set_object_sequence_motion(0, "歩き")
+			event.delay_object_sequence_motion_track(0, 30)
+			event.set_object_sequence_motion(0, "立ち")
+			i = 0
+			while i < 30 {
+				scope {
+					let out1, out2, out3 = event.get_character_position(0)
+					player_x = out1 || player_x
+					player_y = out2 || player_y
+					player_z = out3 || player_z
+				}
+				player_y = vm.f32(player_y + 30.0)
+				event.set_camera_look_at(player_x, player_y, player_z)
+				i = i + vm.step_fraction()
+				step = 7
+				vm.wait(7, true)
+			}
+		}
+		if assault_flag == 0 || battle_done_flag == 0 {
+			firesquall_appeared_flag = event.get_save_flag(508) || firesquall_appeared_flag
+			event.set_message_window_mode(0, 1)
+			event.set_message_draw_speed(0, 1)
+			speaking_character = event.get_playable_character() || speaking_character
+			if speaking_character == 0 {
+				if assault_flag == 0 {
+					if firesquall_appeared_flag == 0 {
+						event.open_message_window_2(
+							0,
+							"It looks like that machine's\nthe one making it rain fire.<page>You have to do something about\nthis! But what should you do?"
+						)
+					} else {
+						event.open_message_window_2(0, "We have to destroy the Firesquall!")
+					}
+				} else {
+					event.open_message_window_2(0, "Time to fight back in the Ride Pod!")
+				}
+			} elif assault_flag == 0 {
+				if firesquall_appeared_flag == 0 {
+					event.open_message_window_2(
+						0,
+						"It looks like that machine's\nthe one making it rain fire.<page>You have to do something about\nthis! But what should you do?"
+					)
+				} else {
+					event.open_message_window_2(0, "The Firesquall isn't here.")
+				}
+			} else {
+				event.open_message_window_2(0, "Max, time to fight back in\nthe Ride Pod!")
+			}
+			step = 8
+			message.show_and_wait(0, -1, 5, 256, 208)
+		}
+		event.set_object_handle_footstep_sound(0, 0)
+		event.reset_follow_camera(0)
+		event.finish_event()
+		return 0
+	}, fn(received) {
+		if step <= 3 {
+			if step <= 1 {
+				message.show_and_wait_skipping(0, 21, 5, 256, 208)
+			}
+			if step <= 2 {
+				wait.frames_skipping(10)
+			}
+			return 0
+		}
+		if step <= 6 {
+			if step == 4 {
+				answer = received[1] @one
+			}
+			if step <= 4 {
+				wait.frames_skipping(40)
+			}
+			if step <= 5 {
+				wait.frames_skipping(20)
+			}
+			return 1
+		}
+		if step <= 8 {
+			if step <= 7 {
+				message.show_and_wait_skipping(0, -1, 5, 256, 208)
+			}
+			return 0
+		}
+		return null
+	})
+}
+
+let script = {}
+
+/// Runs when the script loads.
+fn script.setup() { }
+
+script.initialize_peak = initialize_peak
+script[99] = script.initialize_peak
+
+/// Starts the peak, playing the Firesquall arrival scene when due.
+fn script.default_event() {
+	let firesquall_appeared_flag = 0
+	let arrival_scene_seen_flag = 0
+	initialize_peak()
+	firesquall_appeared_flag = event.get_save_flag(508) || firesquall_appeared_flag
+	arrival_scene_seen_flag = event.get_save_flag(512) || arrival_scene_seen_flag
+	if firesquall_appeared_flag == 1 && arrival_scene_seen_flag == 0 {
+		mount_gundor_peak.play_firesquall_arrival_scene()
+	} else {
+		mount_gundor_peak.run_in_from_entrance()
+	}
+}
+
+/// The event the town walk runs when the square button is pressed, after reloading the map script.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing so the engine skips its default.
+fn script.key_open() { }
+
+/// Waits for the confirm button.
+fn script.wait_for_confirm_button() {
+	vm.wait(1)
+	wait.until_button_pressed(64)
+	event.finish_event()
+}
+script[151] = script.wait_for_confirm_button
+
+/// Lets the player examine the Firesquall and use the item that starts the battleship assault.
+fn script.examine_firesquall() {
+	let active_character = 0
+	let trigger_mode = 0
+	let used_item = 0
+	let item_count = 0
+	let confirmed = 0
+	let step = 0
+	return vm.guard(fn() {
+		event.initialize_event()
+		event.reset_action_character_motion(0)
+		active_character = event.get_playable_character() || active_character
+		if active_character == 2 || active_character == 3 {
+			event.apply_message_window_preset(0, 4)
+			event.set_message_window_mode(0, 4)
+			event.set_message_draw_speed(0, 1)
+			if active_character == 2 {
+				step = 1
+				message.show_and_wait(0, 22, 8, 0, 0)
+			} else {
+				step = 2
+				message.show_and_wait(0, 23, 8, 0, 0)
+			}
+			event.finish_event()
+			return
+		}
+		trigger_mode = event.get_triggered_event_data_2(6) || trigger_mode
+		if trigger_mode == 1 {
+			event.set_message_window_mode(0, 1)
+			event.set_message_bubble_tail(0, 0)
+			item_count = event.get_item_count(372) || item_count
+			if item_count <= 0 {
+				event.open_message_window_2(0, "We have to find something that\ncan destroy this.\n(Press (#) to use Items.)")
+			} else {
+				event.open_message_window_2(0, "The Firesquall.\n(Press (#) to open Menu)")
+			}
+			step = 3
+			confirmed = message.ask_confirmation(0, -1, 5, 256, 208, confirmed)
+			if confirmed == 1 {
+				trigger_mode = 2
+			}
+		}
+		if trigger_mode == 2 {
+			event.open_use_item_menu(372)
+			step = 4
+			vm.wait(4)
+			used_item = vmhost.used_item() || used_item
+			if used_item > 0 {
+				if used_item == 372 {
+					event.fade_out_screen(15)
+					step = 5
+					wait.frames(15)
+					event.switch_dungeon_main_character(0)
+					step = 6
+					mount_gundor_peak.play_battleship_assault_scene()
+					event.set_save_control_bits(1, 1)
+					event.set_function_point_enabled("", "dun_entrance", 0)
+					event.set_function_point_enabled("", "entrance", 0)
+					event.set_character_change_enabled(3, 0)
+					event.set_character_change_unmasked(3, 0)
+					event.set_character_change_enabled(1, 0)
+					event.set_character_change_unmasked(1, 0)
+					event.initialize_event()
+					step = 7
+					vm.wait(7)
+					event.attach_object_handle_to_map_part_2(0, "p01_battleship")
+					event.set_object_handle_visible(0, 1)
+					event.load_dungeon_monster(517, 1)
+					event.load_dungeon_monster(518, 0)
+					event.load_dungeon_monster(519, 0)
+					event.place_dungeon_monster(517, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+					event.place_dungeon_monster(518, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+					event.place_dungeon_monster(518, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+					event.place_dungeon_monster(519, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+					event.place_dungeon_monster(519, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+					event.place_dungeon_monster(519, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+					event.place_dungeon_monster(519, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+					event.place_dungeon_monster(519, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+					event.place_dungeon_monster(519, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+					event.place_dungeon_monster(519, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+					event.place_dungeon_monster(519, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+					event.fade_in_screen(15)
+					return
+				} else {
+					step = 8
+					character.shake_head()
+				}
+			}
+		}
+		return
+	}, fn(received) {
+		if step <= 2 {
+			if step <= 1 {
+				message.show_and_wait_skipping(0, 23, 8, 0, 0)
+			}
+			return 0
+		}
+		if step <= 7 {
+			if step == 3 {
+				confirmed = received[2] @one
+			}
+			if step <= 3 {
+				let _ = trigger_mode == 1
+				trigger_mode = 2
+			}
+			if step <= 4 {
+				wait.frames_skipping(15)
+			}
+			if step <= 5 {
+				step = 6
+				mount_gundor_peak.play_battleship_assault_scene()
+				return vm.continue_with(fn() {
+					event.set_save_control_bits(1, 1)
+					event.set_function_point_enabled("", "dun_entrance", 0)
+					event.set_function_point_enabled("", "entrance", 0)
+					event.set_character_change_enabled(3, 0)
+					event.set_character_change_unmasked(3, 0)
+					event.set_character_change_enabled(1, 0)
+					event.set_character_change_unmasked(1, 0)
+					event.initialize_event()
+					step = 7
+					vm.wait(7)
+					event.attach_object_handle_to_map_part_2(0, "p01_battleship")
+					event.set_object_handle_visible(0, 1)
+					event.load_dungeon_monster(517, 1)
+					event.load_dungeon_monster(518, 0)
+					event.load_dungeon_monster(519, 0)
+					event.place_dungeon_monster(517, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+					event.place_dungeon_monster(518, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+					event.place_dungeon_monster(518, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+					event.place_dungeon_monster(519, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+					event.place_dungeon_monster(519, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+					event.place_dungeon_monster(519, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+					event.place_dungeon_monster(519, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+					event.place_dungeon_monster(519, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+					event.place_dungeon_monster(519, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+					event.place_dungeon_monster(519, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+					event.place_dungeon_monster(519, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+					event.fade_in_screen(15)
+					return
+				})
+			}
+			return 0
+		}
+		if step <= 8 {
+			return 0
+		}
+		return null
+	})
+}
+script[502] = script.examine_firesquall
+
+/// Resets the party and plays the Guiltoni fight scene.
+fn script.cutscene_guiltoni_fight() {
+	let step = 0
+	return vm.guard(fn() {
+		event.initialize_event()
+		event.reset_action_character_motion(0)
+		event.fade_out_screen(20)
+		step = 1
+		wait.frames(20)
+		event.clear_event_battle_monsters(-1)
+		event.switch_dungeon_main_character(0)
+		event.set_playable_character(0)
+		event.return_monica_items_to_inventory()
+		event.set_party_member(3, 0)
+		event.set_character_change_enabled(3, 0)
+		event.set_character_change_unmasked(3, 0)
+		event.set_party_member(1, 0)
+		event.set_character_change_enabled(1, 0)
+		event.set_character_change_unmasked(1, 0)
+		step = 2
+		mount_gundor_peak.play_guiltoni_fight_scene()
+		event.set_save_control_bits(1, 0)
+		event.set_function_point_enabled("", "dun_entrance", 1)
+		event.set_function_point_enabled("", "entrance", 1)
+		event.finish_event()
+		return
+	}, fn(received) {
+		if step <= 2 {
+			if step <= 1 {
+				step = 2
+				mount_gundor_peak.play_guiltoni_fight_scene()
+				return vm.continue_with(fn() {
+					event.set_save_control_bits(1, 0)
+					event.set_function_point_enabled("", "dun_entrance", 1)
+					event.set_function_point_enabled("", "entrance", 1)
+					event.finish_event()
+					return
+				})
+			}
+			return 0
+		}
+		return null
+	})
+}
+script[503] = script.cutscene_guiltoni_fight
+
+/// Loads the next dungeon after confirming the first exit.
+fn script.leave_via_first_exit() {
+	if confirm_leave_at_first_exit() != 0 {
+		event.load_event_script("d05/d05.stb", 1000)
+	}
+}
+script[550] = script.leave_via_first_exit
+
+/// Advances the floor and loads the next dungeon after confirming the second exit.
+fn script.leave_via_second_exit() {
+	let stage_id = 0
+	let current_floor = 0
+	let next_floor = 0
+	if confirm_leave_at_second_exit() != 0 {
+		stage_id = event.get_dungeon_stage_id() || stage_id
+		current_floor = event.get_dungeon_floor() || current_floor
+		next_floor = event.get_dungeon_next_floor(current_floor, 0) || next_floor
+		event.set_dungeon_floor(next_floor)
+		event.set_dungeon_floor_info(stage_id, current_floor, 5, 2)
+		event.set_dungeon_floor_info(stage_id, next_floor, 5, 1)
+		event.load_event_script("d05/d05.stb", 1000)
+	}
+}
+script[551] = script.leave_via_second_exit
+
+/// Starts the battleship battle with its music and monsters.
+fn script.start_battleship_battle() {
+	event.initialize_event()
+	event.set_message_window_mode(0, 0)
+	event.stop_music(0)
+	wait.frames(4)
+	event.load_music(32)
+	event.play_music(0)
+	event.set_character_position(0, -1755.3, 0.0, 2614.3)
+	event.attach_object_handle_to_map_part_2(0, "p01_battleship")
+	event.set_object_handle_visible(0, 1)
+	event.load_dungeon_monster(517, 1)
+	event.load_dungeon_monster(518, 0)
+	event.load_dungeon_monster(519, 0)
+	event.place_dungeon_monster(517, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+	event.place_dungeon_monster(518, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+	event.place_dungeon_monster(518, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+	event.place_dungeon_monster(519, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+	event.place_dungeon_monster(519, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+	event.place_dungeon_monster(519, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+	event.place_dungeon_monster(519, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+	event.place_dungeon_monster(519, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+	event.place_dungeon_monster(519, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+	event.place_dungeon_monster(519, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+	event.place_dungeon_monster(519, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+	vm.wait(2)
+	event.finish_event()
+}
+script[600] = script.start_battleship_battle
+
+/// Runs the silent defeat sequence when the party is defeated here.
+fn script.on_defeat() {
+	dungeon.run_defeat_sequence_with_message_silent(0)
+}
+script[1200] = script.on_defeat
+
+/// Event 15120, which map data, a script or the engine runs by number.
+script[15120] = mount_gundor_peak.play_firesquall_arrival_scene
+
+/// Event 15160, which map data, a script or the engine runs by number.
+script[15160] = mount_gundor_peak.play_battleship_assault_scene
+
+/// Event 15200, which map data, a script or the engine runs by number.
+script[15200] = mount_gundor_peak.play_guiltoni_fight_scene
+
+return script

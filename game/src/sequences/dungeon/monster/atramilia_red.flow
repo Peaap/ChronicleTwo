@@ -1,0 +1,488 @@
+// dungeon/monster/atramilia_red
+/// Drives the red Atramilia light orb that rises above Shingala and circles it.
+
+let vm = import("@lib/vm")
+let combat = import("@lib/monster/combat")
+let death = import("@lib/monster/death")
+let motion = import("@lib/monster/motion")
+let movement = import("@lib/monster/movement")
+let state = import("@lib/monster/state")
+let timer = import("@lib/monster/timer")
+
+/// Moves the orb to a point above its owner over 60 frames and marks the rise as done.
+let fn rise_above_owner() {
+	let value = 0
+	let frame = 0.0
+	let step = vm.step_fraction()
+	let owner_x = 0
+	let owner_y = 0
+	let owner_z = 0
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let target_x = 0
+	let target_y = 0
+	let target_z = 0
+	let scale = 0
+	let step_x = 0
+	let step_y = 0
+	let step_z = 0
+	monster.set_variable(27, 1)
+	value = monster.get_variable(31) || value
+	scope {
+		let out1, out2, out3 = monster.get_monster_position(value)
+		owner_x = out1 || owner_x
+		owner_y = out2 || owner_y
+		owner_z = out3 || owner_z
+	}
+	monster.get_monster_yaw_2(value)
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	target_x = owner_x
+	target_y = vm.f32(owner_y + 100.0)
+	target_z = owner_z
+	scale = movement.get_travel_frames(scale, target_x, target_y, target_z, 60.0)
+	scope {
+		let out1, out2, out3 = monster.copy_vector(target_x, target_y, target_z)
+		step_x = out1 || step_x
+		step_y = out2 || step_y
+		step_z = out3 || step_z
+	}
+	scope {
+		let out1, out2, out3 = monster.subtract_vectors(step_x, step_y, step_z, position_x, position_y, position_z)
+		step_x = out1 || step_x
+		step_y = out2 || step_y
+		step_z = out3 || step_z
+	}
+	scope {
+		let out1, out2, out3 = monster.normalize_vector(step_x, step_y, step_z)
+		step_x = out1 || step_x
+		step_y = out2 || step_y
+		step_z = out3 || step_z
+	}
+	scope {
+		let out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, scale * step)
+		step_x = out1 || step_x
+		step_y = out2 || step_y
+		step_z = out3 || step_z
+	}
+	frame = 0
+	while frame < vm.ftoi(60.0) {
+		scope {
+			let out1, out2, out3 = monster.add_vectors(position_x, position_y, position_z, step_x, step_y, step_z)
+			position_x = out1 || position_x
+			position_y = out2 || position_y
+			position_z = out3 || position_z
+		}
+		monster.set_position(position_x, position_y, position_z)
+		vm.wait(null, true)
+		frame += step
+	}
+	monster.set_variable(27, 2)
+}
+
+/// Moves the orb to its starting point on the orbit ring around itself over 45 frames.
+let fn drift_to_orbit_start() {
+	let frame = 0.0
+	let step = vm.step_fraction()
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let ring_x = 0
+	let ring_y = 0
+	let ring_z = 0
+	let step_x = 0
+	let step_y = 0
+	let step_z = 0
+	let distance = 0
+	let scale = 0
+	monster.set_variable(27, 8)
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	ring_x = vm.f32(position_x + vm.f32(vm.sin(0.0) * 30.0))
+	ring_y = position_y
+	ring_z = vm.f32(position_z + vm.f32(vm.cos(0.0) * 30.0))
+	distance = monster.get_distance_between(ring_x, ring_y, ring_z, position_x, position_y, position_z) || distance
+	scale = vm.f32(distance / 45.0)
+	scope {
+		let out1, out2, out3 = monster.copy_vector(ring_x, ring_y, ring_z)
+		step_x = out1 || step_x
+		step_y = out2 || step_y
+		step_z = out3 || step_z
+	}
+	scope {
+		let out1, out2, out3 = monster.subtract_vectors(step_x, step_y, step_z, position_x, position_y, position_z)
+		step_x = out1 || step_x
+		step_y = out2 || step_y
+		step_z = out3 || step_z
+	}
+	scope {
+		let out1, out2, out3 = monster.normalize_vector(step_x, step_y, step_z)
+		step_x = out1 || step_x
+		step_y = out2 || step_y
+		step_z = out3 || step_z
+	}
+	scope {
+		let out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, scale * step)
+		step_x = out1 || step_x
+		step_y = out2 || step_y
+		step_z = out3 || step_z
+	}
+	frame = 0
+	while frame < vm.ftoi(45.0) {
+		scope {
+			let out1, out2, out3 = monster.add_vectors(position_x, position_y, position_z, step_x, step_y, step_z)
+			position_x = out1 || position_x
+			position_y = out2 || position_y
+			position_z = out3 || position_z
+		}
+		monster.set_position(position_x, position_y, position_z)
+		vm.wait(null, true)
+		frame += step
+	}
+	monster.set_variable(27, 16)
+}
+
+/// Spawns the orb's light effect and circles the owner with it for 150 frames.
+let fn circle_owner_with_light() {
+	let value = 0
+	let slot = 0
+	let chara_type = 0
+	let value_2 = 0
+	let owner_x = 0
+	let owner_y = 0
+	let owner_z = 0
+	let center_x = 0
+	let center_y = 0
+	let center_z = 0
+	let rot_y = 0
+	monster.set_variable(27, 32)
+	value = monster.get_variable(31) || value
+	scope {
+		let out1, out2, out3 = monster.get_monster_position(value)
+		owner_x = out1 || owner_x
+		owner_y = out2 || owner_y
+		owner_z = out3 || owner_z
+	}
+	rot_y = monster.get_monster_yaw_2(value) || rot_y
+	monster.get_position_3()
+	chara_type = monster.get_character_number() || chara_type
+	value_2 = monster.get_variable(31) || value_2
+	slot = monster.create_effect_2("アトラの光") || slot
+	monster.set_variable(24, slot)
+	monster.set_effect_owner(slot, chara_type)
+	monster.set_effect_value(slot, 0, 0)
+	monster.set_effect_value(slot, 1, value_2)
+	monster.set_effect_value(slot, 7, 1)
+	center_x = owner_x
+	center_y = vm.f32(owner_y + 100.0)
+	center_z = owner_z
+	rot_y = 0.0
+	let step = vm.step_fraction()
+	let elapsed = 0.0
+	while elapsed < 150.0 {
+		rot_y = vm.f32(rot_y + vm.f32(0.19634955) * step)
+		owner_x = vm.f32(center_x + vm.f32(vm.sin(rot_y) * 30.0))
+		owner_y = center_y
+		owner_z = vm.f32(center_z + vm.f32(vm.cos(rot_y) * 30.0))
+		monster.set_position(owner_x, owner_y, owner_z)
+		vm.wait(null, true)
+		elapsed += step
+	}
+	monster.finish_effect(slot)
+	monster.set_variable(27, 64)
+}
+
+/// Flies the orb to its orbit position around the owner over 60 frames using the stored orbit angles.
+let fn fly_to_owner_orbit() {
+	let value = 0
+	let frame = 0.0
+	let step = vm.step_fraction()
+	let owner_x = 0
+	let owner_y = 0
+	let owner_z = 0
+	let angle_a = 0
+	let angle_b = 0
+	let target_x = 0
+	let target_y = 0
+	let target_z = 0
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let step_x = 0
+	let step_y = 0
+	let step_z = 0
+	let scale = 0
+	let sin_a = 0
+	let cos_a = 0
+	let sin_b = 0
+	let cos_b = 0
+	scope {
+		let out1, out2, _ = monster.copy_vector(0.0, 0.0, 0.0)
+		angle_a = out1 || angle_a
+		angle_b = out2 || angle_b
+	}
+	value = monster.get_variable(31) || value
+	angle_a = monster.get_variable_float(0) || angle_a
+	angle_b = monster.get_variable_float(1) || angle_b
+	monster.get_variable_float(2)
+	scope {
+		let out1, out2, out3 = monster.get_monster_position(value)
+		owner_x = out1 || owner_x
+		owner_y = out2 || owner_y
+		owner_z = out3 || owner_z
+	}
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	sin_a = vm.f32(vm.sin(angle_a) * 50.0)
+	cos_a = vm.f32(vm.cos(angle_a) * 50.0)
+	sin_b = vm.f32(vm.sin(angle_b) * 50.0)
+	cos_b = vm.f32(vm.cos(angle_b) * 50.0)
+	target_x = vm.f32(owner_x + sin_b)
+	target_y = vm.f32(vm.f32(owner_y + 50.0) + sin_a)
+	target_z = vm.f32(vm.f32(owner_z + cos_a) + cos_b)
+	scale = movement.get_travel_frames(scale, target_x, target_y, target_z, 60.0)
+	scope {
+		let out1, out2, out3 = monster.copy_vector(target_x, target_y, target_z)
+		step_x = out1 || step_x
+		step_y = out2 || step_y
+		step_z = out3 || step_z
+	}
+	scope {
+		let out1, out2, out3 = monster.subtract_vectors(step_x, step_y, step_z, position_x, position_y, position_z)
+		step_x = out1 || step_x
+		step_y = out2 || step_y
+		step_z = out3 || step_z
+	}
+	scope {
+		let out1, out2, out3 = monster.normalize_vector(step_x, step_y, step_z)
+		step_x = out1 || step_x
+		step_y = out2 || step_y
+		step_z = out3 || step_z
+	}
+	scope {
+		let out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, scale * step)
+		step_x = out1 || step_x
+		step_y = out2 || step_y
+		step_z = out3 || step_z
+	}
+	frame = 0
+	while frame < vm.ftoi(60.0) {
+		scope {
+			let out1, out2, out3 = monster.add_vectors(position_x, position_y, position_z, step_x, step_y, step_z)
+			position_x = out1 || position_x
+			position_y = out2 || position_y
+			position_z = out3 || position_z
+		}
+		monster.set_position(position_x, position_y, position_z)
+		vm.wait(null, true)
+		frame += step
+	}
+}
+
+/// Places the orb on its orbit around the owner and advances the stored orbit angles by the given step.
+let fn advance_orbit(angle_step) {
+	let value = 0
+	let owner_x = 0
+	let owner_y = 0
+	let owner_z = 0
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	let angle_a = 0
+	let angle_b = 0
+	let sin_a = 0
+	let cos_a = 0
+	let sin_b = 0
+	let cos_b = 0
+	scope {
+		let out1, out2, _ = monster.copy_vector(0.0, 0.0, 0.0)
+		angle_a = out1 || angle_a
+		angle_b = out2 || angle_b
+	}
+	value = monster.get_variable(31) || value
+	angle_a = monster.get_variable_float(0) || angle_a
+	angle_b = monster.get_variable_float(1) || angle_b
+	scope {
+		let out1, out2, out3 = monster.get_monster_position(value)
+		owner_x = out1 || owner_x
+		owner_y = out2 || owner_y
+		owner_z = out3 || owner_z
+	}
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		pos_x = out1 || pos_x
+		pos_y = out2 || pos_y
+		pos_z = out3 || pos_z
+	}
+	sin_a = vm.f32(vm.sin(angle_a) * 50.0)
+	cos_a = vm.f32(vm.cos(angle_a) * 50.0)
+	sin_b = vm.f32(vm.sin(angle_b) * 50.0)
+	cos_b = vm.f32(vm.cos(angle_b) * 50.0)
+	pos_x = vm.f32(owner_x + sin_b)
+	pos_y = vm.f32(vm.f32(owner_y + 50.0) + sin_a)
+	pos_z = vm.f32(vm.f32(owner_z + cos_a) + cos_b)
+	monster.set_position(pos_x, pos_y, pos_z)
+	angle_a = vm.f32(angle_a + angle_step)
+	angle_b = vm.f32(angle_b + angle_step)
+	state.set_float_variables(angle_a, angle_b, 0.0)
+}
+
+let script = {}
+
+/// Does nothing at load time.
+fn script.setup() { }
+
+/// Sets the orb up as a non-targetable floating light bound to its owner.
+fn script.init() {
+	monster.set_mask_flags(1, 1)
+	monster.set_mask_flags(2, 1)
+	movement.stop_at_current_position()
+	monster.set_monster_attributes(4, 1)
+	monster.set_monster_attributes(8, 1)
+	monster.set_variable_float(0, 0.0)
+	monster.set_variable_float(1, 0.0)
+	monster.set_variable_float(2, 0.0)
+	monster.get_variable(31)
+	monster.load_effect_script("アトラの光")
+	monster.set_clip_distance(9999.9)
+	monster.set_monster_attributes(512, 1)
+	monster.set_monster_attributes(16, 1)
+	monster.set_variable(27, 0)
+}
+
+/// Cycles the orb through its rise, orbit and return stages while it sways.
+fn script.loop() {
+	let value = 0
+	let value_2 = 0
+	let sway_angle = 0
+	let sway_speed = 0
+	let step = vm.step_fraction()
+	monster.set_mask_flags(1, 1)
+	monster.set_mask_flags(2, 1)
+	monster.set_action_status(0)
+	monster.set_motion("ループ", -1, 0)
+	sway_angle = vm.f32(0.049087387)
+	sway_speed = vm.f32(0.0002)
+	while true {
+		value = monster.get_variable(30) || value
+		if value == 4 {
+			if sway_angle < vm.f32(0.0004) || sway_angle > vm.f32(-0.0004) {
+				rise_above_owner()
+			}
+		}
+		value_2 = monster.get_variable(27) || value_2
+		if value_2 == 2 {
+			drift_to_orbit_start()
+			monster.set_variable(27, 16)
+		}
+		value_2 = monster.get_variable(27) || value_2
+		if value_2 == 16 {
+			circle_owner_with_light()
+		}
+		value_2 = monster.get_variable(27) || value_2
+		if value_2 == 64 {
+			fly_to_owner_orbit()
+			monster.set_variable(27, 4)
+			sway_angle = 0.0
+			sway_speed = vm.f32(0.0002)
+		}
+		sway_angle = vm.f32(sway_angle + sway_speed * step)
+		if sway_angle > vm.f32(0.09817477) {
+			sway_angle = vm.f32(0.09817477)
+			sway_speed = vm.f32(sway_speed * -1.0)
+		}
+		if sway_angle < vm.f32(-0.09817477) {
+			sway_angle = vm.f32(-0.09817477)
+			sway_speed = vm.f32(sway_speed * -1.0)
+		}
+		advance_orbit(vm.f32(sway_angle * step))
+		vm.wait(null, true)
+	}
+}
+
+/// Reacts to a hit that staggers it.
+// Defined empty, so the engine runs this instead of its default.
+/// Ignores damage so the orb stays in place.
+fn script.on_damage() { }
+
+/// Reacts to a hit that knocks it over.
+// Defined empty, so the engine runs this instead of its default.
+/// Ignores knockdown so the orb stays in place.
+fn script.on_knockdown() { }
+
+/// Guards against a hit.
+// Defined empty, so the engine runs this instead of its default.
+/// Ignores guard reactions.
+fn script.on_guard() { }
+
+/// Dodges the target's first kind of attack.
+// Defined empty, so the engine runs this instead of its default.
+/// Ignores the first kind of dodge reaction.
+fn script.on_dodge_1() { }
+
+/// Dodges the target's second kind of attack.
+// Defined empty, so the engine runs this instead of its default.
+/// Ignores the second kind of dodge reaction.
+fn script.on_dodge_2() { }
+
+/// Fades the orb out, releases its light effect and plays the death animation.
+fn script.on_death() {
+	let value = 0
+	death.begin()
+	monster.set_variable(27, 128)
+	monster.set_monster_attributes(2, 1)
+	monster.set_monster_attributes(4, 0)
+	monster.set_monster_attributes(8, 0)
+	monster.set_monster_attributes(16, 0)
+	value = monster.get_variable(24) || value
+	monster.finish_effect(value)
+	monster.set_motion("死に入り", -1, 6)
+	motion.wait_until_finished()
+	monster.set_motion("死に", -1, 4)
+	monster.spawn_death_effects()
+	while true {
+		vm.wait(null, true)
+	}
+	death.play_effects()
+}
+
+/// Plays the struggling motion while the orb is held.
+fn script.on_caught() {
+	monster.set_motion("じたばた", -1, 4)
+	while true {
+		vm.wait(null, true)
+	}
+}
+
+/// Recovers the orb after a throw and stands it back up.
+fn script.on_land() {
+	combat.finish_throw()
+	monster.stop_moving()
+	monster.end_throw()
+	timer.wait_frames(10)
+	monster.reset_motion()
+	monster.set_motion("起き上がり", -1, 6)
+	motion.wait_until_finished()
+	state.do_nothing_hook()
+	return 1
+}
+
+/// Stuns the monster.
+// Defined empty, so the engine runs this instead of its default.
+/// Ignores stun so the orb stays in place.
+fn script.on_stun() { }
+
+return script

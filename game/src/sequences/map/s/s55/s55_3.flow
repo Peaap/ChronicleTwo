@@ -1,0 +1,104 @@
+// map/s/s55/s55_3
+/// Plays the golem march, stampede, night map and cannon barrage scenes of the Paznos battle.
+
+let vm = import("@lib/vm")
+let paznos_event_battle = import("@lib/event/paznos_event_battle")
+let wait = import("@lib/event/wait")
+
+let script = {}
+
+/// Does nothing at load time.
+fn script.setup() { }
+
+/// Event 99, which map data, a script or the engine runs by number.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing, so the engine runs it in place of its default.
+fn script.do_nothing() { }
+script[99] = script.do_nothing
+
+/// The event the engine runs on entering a town or interior, jumping to a map and leaving it, and the one an omitted event number means.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing; the engine runs it in place of its default.
+fn script.default_event() { }
+
+/// Plays the golem stampede from the left, the center and the right in turn.
+fn script.key_open() {
+	let checkpoint = 0
+	return vm.guard(fn() {
+		checkpoint = 1
+		wait.frames(30)
+		checkpoint = 2
+		paznos_event_battle.play_golem_stampede_left()
+		checkpoint = 3
+		paznos_event_battle.play_golem_stampede_center()
+		checkpoint = 4
+		paznos_event_battle.play_golem_stampede_right()
+		return
+	}, fn(received) {
+		if checkpoint <= 4 {
+			if checkpoint <= 1 {
+				checkpoint = 2
+				paznos_event_battle.play_golem_stampede_left()
+				return vm.continue_with(fn() {
+					checkpoint = 3
+					paznos_event_battle.play_golem_stampede_center()
+					checkpoint = 4
+					paznos_event_battle.play_golem_stampede_right()
+					return
+				})
+			}
+			if checkpoint <= 2 {
+				checkpoint = 3
+				paznos_event_battle.play_golem_stampede_center()
+				return vm.continue_with(fn() {
+					checkpoint = 4
+					paznos_event_battle.play_golem_stampede_right()
+					return
+				})
+			}
+			if checkpoint <= 3 {
+				checkpoint = 4
+				paznos_event_battle.play_golem_stampede_right()
+				return vm.continue_with(fn() {
+					return
+				})
+			}
+			return 0
+		}
+		return null
+	})
+}
+
+/// Plays the golem march and moves on to map f30.
+fn script.cutscene_golem_march() {
+	paznos_event_battle.play_golem_march()
+	event.skip_next_music_load()
+	event.jump_to_map_3(-1, "f30", 601)
+}
+script[600] = script.cutscene_golem_march
+
+/// Plays the full golem stampede and moves on to map f30.
+fn script.cutscene_golem_stampede() {
+	paznos_event_battle.play_golem_stampede_full()
+	event.skip_next_music_load()
+	event.jump_to_map_3(-1, "f30", 602)
+}
+script[601] = script.cutscene_golem_stampede
+
+/// Shows the night map view and moves on to map f30.
+fn script.cutscene_night_map_view() {
+	paznos_event_battle.show_night_map_view()
+	event.skip_next_music_load()
+	event.jump_to_map_3(-1, "f30", 603)
+}
+script[602] = script.cutscene_night_map_view
+
+/// Plays the cannon barrage and moves on to map f30.
+fn script.cutscene_cannon_barrage() {
+	paznos_event_battle.play_cannon_barrage()
+	event.skip_next_music_load()
+	event.jump_to_map_3(-1, "f30", 604)
+}
+script[603] = script.cutscene_cannon_barrage
+
+return script

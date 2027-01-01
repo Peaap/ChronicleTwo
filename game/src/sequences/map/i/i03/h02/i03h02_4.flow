@@ -1,0 +1,44 @@
+// map/i/i03/h02/i03h02_4
+/// Fishing Town house interior script that plays the opening crowd and clown show scene.
+
+let vm = import("@lib/vm")
+let fishing_town_house_h02 = import("@lib/event/fishing_town_house_h02")
+
+let script = {}
+
+/// Runs once when the script loads and needs no setup.
+fn script.setup() { }
+
+/// The event the engine runs on entering a town or interior, jumping to a map and leaving it, and the one an omitted event number means.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing so the map's default entry behavior is suppressed.
+fn script.default_event() { }
+
+/// Plays the crowd arrival and the clown show and loads the next part of the scene.
+fn script.cutscene_opening_clown_show() {
+	let resume_step = 0
+	return vm.guard(fn() {
+		resume_step = 1
+		fishing_town_house_h02.play_opening_crowd_arrival()
+		resume_step = 2
+		fishing_town_house_h02.play_opening_clown_show()
+		event.load_event_script("i03h02/i03h02_2.stb", 151)
+		return
+	}, fn(received) {
+		if resume_step <= 2 {
+			if resume_step <= 1 {
+				resume_step = 2
+				fishing_town_house_h02.play_opening_clown_show()
+				return vm.continue_with(fn() {
+					event.load_event_script("i03h02/i03h02_2.stb", 151)
+					return
+				})
+			}
+			return 0
+		}
+		return null
+	})
+}
+script[151] = script.cutscene_opening_clown_show
+
+return script

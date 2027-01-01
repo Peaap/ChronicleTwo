@@ -1,0 +1,139 @@
+// dungeon/act_script/wolf_form
+/// Drives the actions of the wolf monster form: a gun shot and a dodging attack.
+
+let vm = import("@lib/vm")
+let reaction = import("@lib/action/reaction")
+
+/// Aims and fires a gun shot with muzzle flash and sound.
+let fn run_gun_attack() {
+	let motion_status = 0
+	let prog = 0
+	let muzzle_x = 0
+	let muzzle_y = 0
+	let muzzle_z = 0
+	let attack_power = 0
+	let motion_progress = 0
+	prog = action.get_program_value() || prog
+	if prog == 100 {
+		action.play_motion("攻撃１in", -1, 6)
+		vm.wait()
+		motion_status = action.get_motion_status() || motion_status
+		if motion_status == 4 {
+			attack_power = action.get_weapon_attack(0) || attack_power
+			scope {
+				let out1, out2, out3 = action.get_object_position("dcol00")
+				muzzle_x = out1 || muzzle_x
+				muzzle_y = out2 || muzzle_y
+				muzzle_z = out3 || muzzle_z
+			}
+			action.create_effect_1("fox_銃弾")
+			action.set_effect_first_vector(-1, muzzle_x, muzzle_y, muzzle_z)
+			action.set_effect_value(-1, 0, attack_power)
+			action.create_effect_1("マズルフラッシュ")
+			action.play_sound(-1, 5)
+			action.set_program_value(101)
+		}
+		return
+	}
+	if prog == 101 {
+		action.play_motion("攻撃１out", -1, 6)
+		vm.wait()
+		motion_progress = action.get_motion_progress() || motion_progress
+		if motion_progress >= vm.f32(0.224) && motion_progress < vm.f32(0.288) {
+			action.play_sound(-1, 6)
+		}
+		motion_status = action.get_motion_status() || motion_status
+		if motion_status == 4 {
+			action.set_program_value(0)
+		}
+		return
+	}
+}
+
+/// Dodges and then attacks.
+let fn run_dodge_attack() {
+	let motion_status = 0
+	let prog = 0
+	prog = action.get_program_value() || prog
+	if prog == 200 {
+		action.play_motion("避けin", -1, 6)
+		vm.wait()
+		motion_status = action.get_motion_status() || motion_status
+		if motion_status == 4 {
+			action.set_program_value(201)
+		}
+		return
+	}
+	if prog == 201 {
+		action.play_motion("避け攻撃", -1, 6)
+		vm.wait()
+		motion_status = action.get_motion_status() || motion_status
+		if motion_status == 4 {
+			action.set_program_value(0)
+		}
+		return
+	}
+}
+
+let script = {}
+
+/// Does nothing at load time.
+fn script.setup() { }
+
+/// Registers the attack damage of the wolf form.
+fn script.init() {
+	action.add_motion_damage("dcol00", "dcol01", "モンスター剣", 2.5, 1.0, "避け攻撃", 0.43, 0.6)
+	action.set_move_speed(3.2)
+}
+
+/// Starts the wolf form's attacks when the attack or special button is pressed.
+fn script.loop() {
+	let prog = 0
+	let attack_button = 0
+	let special_button = 0
+	action.set_program_value(0)
+	while true {
+		prog = action.get_program_value() || prog
+		if prog >= 100 && prog < 199 {
+			action.turn_toward_target(40.0, 5.0)
+			run_gun_attack()
+		}
+		if prog >= 200 && prog < 299 {
+			action.turn_toward_target(40.0, 5.0)
+			run_dodge_attack()
+		}
+		prog = action.get_program_value() || prog
+		if prog == 0 {
+			action.run_movement()
+			attack_button = action.get_button_state_2(50) || attack_button
+			special_button = action.get_button_state_2(51) || special_button
+			if attack_button != 0 {
+				prog = 100
+			}
+			if special_button != 0 {
+				prog = 200
+			}
+			action.set_program_value(prog)
+		}
+		vm.wait()
+	}
+}
+
+/// Reacts to a small hit.
+script.on_small_damage = reaction.take_damage
+
+/// Holds the character in place.
+script.on_hold = reaction.take_damage
+
+/// Reacts to a large hit.
+script.on_large_damage = reaction.get_blown_away
+
+/// Follows up a melee hit that the character has landed.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing, replacing the engine's default melee hit reaction.
+fn script.on_melee_hit() { }
+
+/// Runs the character's death.
+script.on_death = reaction.die
+
+return script

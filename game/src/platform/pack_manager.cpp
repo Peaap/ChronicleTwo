@@ -1,4 +1,6 @@
 #include "platform/pack_manager.hpp"
+#include "platform/native_updates.hpp"
+#include "platform/player_profile.hpp"
 #include "platform/paths.hpp"
 #include "platform/profile_document.hpp"
 #include <algorithm>
@@ -43,6 +45,17 @@ std::string Key(const std::string &name) {
     return key;
 }
 } // namespace
+
+fs::path Directory() {
+    // The public client may share the retail archive with a development install.
+    // Never fall back to the archive's mods when its own profile is empty.
+    const auto root = dc2::updates::Packaged() ? dc2::profile::Root() : datapacks::Root().parent_path();
+    return root / "GeoraMod";
+}
+
+fs::path TextureDirectory(const fs::path &directory) {
+    return directory.parent_path() / "TexturePacks";
+}
 
 bool SafeMode() {
     const auto *value = std::getenv("DC2_DISABLE_MODS");
@@ -103,8 +116,9 @@ Draft Discover(const fs::path &directory) {
     draft.original = draft.priority = ReadOrder(directory);
     std::unordered_set<std::string> seen;
     for (const auto &name : draft.priority) seen.insert(Key(name));
-    if (fs::exists(directory)) {
-        for (const auto &entry : fs::directory_iterator(directory)) {
+    for (const auto &folder : {directory, TextureDirectory(directory)}) {
+        if (!fs::exists(folder)) continue;
+        for (const auto &entry : fs::directory_iterator(folder)) {
             auto name = PathsDisplay(entry.path().filename());
             if (entry.is_regular_file() && vfs::FoldKey(name).ends_with(".zip")) name.resize(name.size() - 4);
             else if (!entry.is_directory()) continue;

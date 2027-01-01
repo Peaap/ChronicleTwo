@@ -1,0 +1,249 @@
+// dungeon/eff_script/clown_knife
+/// Spinning knife thrown by the owner that bounces off walls.
+
+let vm = import("@lib/vm")
+
+let script = {}
+
+/// Does nothing when the effect script is loaded.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing because this effect needs no initialisation.
+fn script.init() { }
+
+/// Flies the knife, bounces it off walls, and fades it out when it misses.
+fn script.on_start() {
+	let knife_x = 0
+	let knife_y = 0
+	let knife_z = 0
+	let owner_rotation_x = 0
+	let owner_rotation_y = 0
+	let owner_rotation_z = 0
+	let previous_x = 0
+	let previous_y = 0
+	let previous_z = 0
+	let velocity_x = 0
+	let velocity_y = 0
+	let velocity_z = 0
+	let bounce_x = 0
+	let bounce_y = 0
+	let bounce_z = 0
+	let normal_x = 0
+	let normal_y = 0
+	let normal_z = 0
+	let launch_height = 0
+	let owner_id = 0
+	let missed_target = 0
+	let damage = 0
+	let step = vm.step_fraction()
+	let frame = 0
+	let hit_result = 0
+	let wall_hit_count = 0
+	let up_x = 0
+	let up_y = 0
+	let up_z = 0
+	missed_target = 1
+	damage = effect.get_script_value(0) || damage
+	owner_id = effect.get_owner_character() || owner_id
+	scope {
+		let out1, out2, out3 = effect.get_scene_character_frame_position(owner_id, "dcol01")
+		knife_x = out1 || knife_x
+		knife_y = out2 || knife_y
+		knife_z = out3 || knife_z
+	}
+	scope {
+		let out1, out2, out3 = effect.get_scene_character_rotation_4(owner_id)
+		owner_rotation_x = out1 || owner_rotation_x
+		owner_rotation_y = out2 || owner_rotation_y
+		owner_rotation_z = out3 || owner_rotation_z
+	}
+	scope {
+		let out1, out2, out3 = effect.get_direction_vector(owner_rotation_x, owner_rotation_y, owner_rotation_z)
+		velocity_x = out1 || velocity_x
+		velocity_y = out2 || velocity_y
+		velocity_z = out3 || velocity_z
+	}
+	scope {
+		let out1, out2, out3 = effect.normalize_vector(velocity_x, velocity_y, velocity_z)
+		velocity_x = out1 || velocity_x
+		velocity_y = out2 || velocity_y
+		velocity_z = out3 || velocity_z
+	}
+	scope {
+		let out1, out2, out3 = effect.scale_vector(velocity_x, velocity_y, velocity_z, 8.0)
+		velocity_x = out1 || velocity_x
+		velocity_y = out2 || velocity_y
+		velocity_z = out3 || velocity_z
+	}
+	effect.set_effect_character_position(knife_x, knife_y, knife_z)
+	effect.rotate_effect_character_toward(owner_rotation_x, owner_rotation_y, owner_rotation_z)
+	effect.set_effect_character_visible(1, 1)
+	effect.create_collision_primitive("通常攻撃")
+	effect.set_collision_primitive_damage(damage)
+	effect.set_effect_character_motion("回転", -1, 0)
+	launch_height = knife_y
+	frame = 0
+	while frame < 60 {
+		let authored_frame = math.floor(frame)
+		scope {
+			let out1, out2, out3 = effect.get_direction_vector(owner_rotation_x, owner_rotation_y, owner_rotation_z)
+			velocity_x = out1 || velocity_x
+			velocity_y = out2 || velocity_y
+			velocity_z = out3 || velocity_z
+		}
+		scope {
+			let out1, out2, out3 = effect.normalize_vector(velocity_x, velocity_y, velocity_z)
+			velocity_x = out1 || velocity_x
+			velocity_y = out2 || velocity_y
+			velocity_z = out3 || velocity_z
+		}
+		scope {
+			let out1, out2, out3 = effect.scale_vector(velocity_x, velocity_y, velocity_z, 8.0 - vm.f32(vm.f32(0.02) * authored_frame))
+			velocity_x = out1 || velocity_x
+			velocity_y = out2 || velocity_y
+			velocity_z = out3 || velocity_z
+		}
+		if frame >= 31 {
+			velocity_y = vm.f32(velocity_y - vm.f32(vm.f32(0.06) * authored_frame))
+		}
+		scope {
+			let out1, out2, out3 = effect.copy_vector(knife_x, knife_y, knife_z)
+			previous_x = out1 || previous_x
+			previous_y = out2 || previous_y
+			previous_z = out3 || previous_z
+		}
+		scope {
+			let out1, out2, out3 = effect.add_vectors(knife_x, knife_y, knife_z, velocity_x * step, velocity_y * step, velocity_z * step)
+			knife_x = out1 || knife_x
+			knife_y = out2 || knife_y
+			knife_z = out3 || knife_z
+		}
+		hit_result = effect.get_intersection_point_8(4, previous_x, previous_y, previous_z, knife_x, knife_y, knife_z) || hit_result
+		if hit_result >= 0 {
+			wall_hit_count = 0
+			scope {
+				let out1, out2, out3, out4, out5, out6, out7 =
+					effect.get_intersection_point_14(4, previous_x, previous_y, previous_z, knife_x, knife_y, knife_z)
+				previous_x = out1 || previous_x
+				previous_y = out2 || previous_y
+				previous_z = out3 || previous_z
+				normal_x = out4 || normal_x
+				normal_y = out5 || normal_y
+				normal_z = out6 || normal_z
+				hit_result = out7 || hit_result
+			}
+			scope {
+				let out1, out2, out3 = effect.get_direction_vector(owner_rotation_x + vm.f32(1.5707964), 0.0, 0.0)
+				up_x = out1 || up_x
+				up_y = out2 || up_y
+				up_z = out3 || up_z
+			}
+			scope {
+				let out1, out2, out3 = effect.get_direction_vector(0.0, owner_rotation_y + vm.f32(3.1415927), 0.0)
+				bounce_x = out1 || bounce_x
+				bounce_y = out2 || bounce_y
+				bounce_z = out3 || bounce_z
+			}
+			scope {
+				let out1, out2, out3 = effect.add_vectors(bounce_x, bounce_y, bounce_z, up_x, up_y, up_z)
+				bounce_x = out1 || bounce_x
+				bounce_y = out2 || bounce_y
+				bounce_z = out3 || bounce_z
+			}
+			scope {
+				let out1, out2, out3 = effect.normalize_vector(bounce_x, bounce_y, bounce_z)
+				bounce_x = out1 || bounce_x
+				bounce_y = out2 || bounce_y
+				bounce_z = out3 || bounce_z
+			}
+			scope {
+				let out1, out2, out3 = effect.add_vectors(bounce_x, bounce_y, bounce_z, normal_x, normal_y, normal_z)
+				bounce_x = out1 || bounce_x
+				bounce_y = out2 || bounce_y
+				bounce_z = out3 || bounce_z
+			}
+			scope {
+				let out1, out2, out3 = effect.normalize_vector(bounce_x, bounce_y, bounce_z)
+				bounce_x = out1 || bounce_x
+				bounce_y = out2 || bounce_y
+				bounce_z = out3 || bounce_z
+			}
+			scope {
+				let out1, out2, out3 = effect.copy_vector(bounce_x, bounce_y, bounce_z)
+				velocity_x = out1 || velocity_x
+				velocity_y = out2 || velocity_y
+				velocity_z = out3 || velocity_z
+			}
+			scope {
+				let out1, out2, out3 = effect.scale_vector(velocity_x, velocity_y, velocity_z, 4.5)
+				velocity_x = out1 || velocity_x
+				velocity_y = out2 || velocity_y
+				velocity_z = out3 || velocity_z
+			}
+			if velocity_y > 0.0 || knife_y < vm.f32(launch_height - 10.0) {
+				break
+			} else {
+				frame = 0
+				effect.delete_collision_primitive(-1)
+				while frame < 20 {
+					scope {
+						let out1, out2, out3 = effect.copy_vector(knife_x, knife_y, knife_z)
+						previous_x = out1 || previous_x
+						previous_y = out2 || previous_y
+						previous_z = out3 || previous_z
+					}
+					scope {
+						let out1, out2, out3 = effect.add_vectors(knife_x, knife_y, knife_z, velocity_x * step, velocity_y * step, velocity_z * step)
+						knife_x = out1 || knife_x
+						knife_y = out2 || knife_y
+						knife_z = out3 || knife_z
+					}
+					hit_result = effect.get_intersection_point_8(4, previous_x, previous_y, previous_z, knife_x, knife_y, knife_z) || hit_result
+					if hit_result < 0 {
+						effect.set_effect_character_position(knife_x, knife_y, knife_z)
+					} else {
+						wall_hit_count = wall_hit_count + 1
+						if wall_hit_count > 1 {
+							break
+						}
+					}
+					vm.wait(null, true)
+					frame += step
+				}
+				break
+			}
+		} else {
+			effect.set_effect_character_position(knife_x, knife_y, knife_z)
+			effect.set_collision_primitive_shape(knife_x, knife_y, knife_z, 10.0)
+			hit_result = effect.get_collision_primitive_hit_count() || hit_result
+			if hit_result > 0 {
+				missed_target = 0
+				break
+			} else {
+				vm.wait(null, true)
+				frame += step
+			}
+		}
+	}
+	effect.delete_collision_primitive(-1)
+	if missed_target == 1 {
+		effect.set_effect_character_motion("回転", -1, 1)
+		effect.set_effect_character_visible(0, 1, -7.0)
+		effect.delete_collision_primitive(-1)
+		frame = 0
+		while frame < 30 {
+			vm.wait(null, true)
+			frame += step
+		}
+	}
+	effect.delete_collision_primitive(-1)
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing when the effect ends.
+fn script.on_finish() { }
+
+return script

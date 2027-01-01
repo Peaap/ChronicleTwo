@@ -1,0 +1,190 @@
+// map/s/s14/s14_3
+/// Event script for the Defending Wind Chamber boss room, handling the boss intro, the lapis reward and the gate to the next dungeon.
+
+let vm = import("@lib/vm")
+let character = import("@lib/event/character")
+let defending_wind_chamber = import("@lib/event/defending_wind_chamber")
+let dungeon = import("@lib/event/dungeon")
+let message = import("@lib/event/message")
+let object = import("@lib/event/object")
+let wait = import("@lib/event/wait")
+
+/// Stops the music, loads the room sounds and hides the rapis point once the boss is beaten.
+let fn init_map() {
+	let flag = 0
+	event.stop_music(0)
+	event.load_map_sounds(3694)
+	flag = event.get_save_flag(628) || flag
+	if flag == 1 {
+		object.hide_rapis_point()
+	}
+}
+
+let script = {}
+
+/// Does nothing when the script loads.
+fn script.setup() { }
+
+script.init_map = init_map
+script[99] = script.init_map
+
+/// Sets up the boss room on entry, starting the boss intro when the boss is alive, and places the player.
+fn script.default_event() {
+	let flag = 0
+	event.initialize_event()
+	init_map()
+	flag = event.get_save_flag(628) || flag
+	if flag == 0 {
+		defending_wind_chamber.play_boss_intro()
+		event.set_function_point_enabled("", "rapis", 0)
+		event.load_dungeon_monster(611, 1)
+		event.place_dungeon_monster(611, 0.0, 0.0, -800.0, 0.0, 0.0, 0.0)
+	}
+	event.set_save_control_bits(1, pick_if flag == 0 ? 1 : 0)
+	character.place_standing_and_reset_cloth(0.0, 0.0, 850.0, vm.f32(3.14))
+	event.set_camera_look_at(0.0, 30.0, 850.0)
+	event.set_camera_position(0.0, 40.0, 970.0)
+	event.reset_follow_camera(0)
+	event.fade_in_screen(30)
+	event.finish_event()
+}
+
+/// The event the town walk runs when the square button is pressed, after reloading the map script.
+script.key_open = defending_wind_chamber.play_boss_intro
+
+/// Asks whether to enter the dungeon once the boss is beaten, or refuses when the gem is not yet held.
+fn script.examine_dungeon_gate() {
+	let active_character = 0
+	let flag = 0
+	let answer = 0
+	event.initialize_event()
+	event.reset_action_character_motion(0)
+	active_character = event.get_playable_character() || active_character
+	if active_character == 2 || active_character == 3 {
+		event.set_message_window_mode(0, 1)
+		event.set_message_draw_speed(0, 1)
+		if active_character == 2 {
+			message.show_and_wait(0, 20, 5, 256, 208)
+		} else {
+			message.show_and_wait(0, 21, 5, 256, 208)
+		}
+		event.finish_event()
+		return
+	}
+	flag = event.get_save_flag(628) || flag
+	if flag == 0 {
+		event.set_message_window_mode(0, 1)
+		event.set_message_draw_speed(0, 1)
+		event.open_message_window_2(0, "Du hast den Edelstein\nnoch nicht!")
+		message.show_and_wait(0, -1, 5, 256, 208)
+		event.finish_event()
+		return
+	}
+	answer = message.ask_yes_no(2, -1)
+	if answer == 0 {
+		event.fade_out_screen(15)
+		wait.frames(15)
+		event.clear_event_battle_monsters(-1)
+		event.load_event_script("d03/d03.stb", 1000)
+	}
+	event.finish_event()
+}
+script[200] = script.examine_dungeon_gate
+
+/// Gives the lapis, records the floor result and plays the acquisition scene.
+fn script.pick_up_lapis() {
+	let active_character = 0
+	let stage_id = 0
+	let dungeon_floor = 0
+	let resume_step = 0
+	return vm.guard(fn() {
+		event.initialize_event()
+		event.reset_action_character_motion(0)
+		active_character = event.get_playable_character() || active_character
+		if active_character == 2 || active_character == 3 {
+			event.set_message_window_mode(0, 1)
+			event.set_message_draw_speed(0, 1)
+			if active_character == 2 {
+				resume_step = 1
+				message.show_and_wait(0, 22, 5, 256, 208)
+			} else {
+				resume_step = 2
+				message.show_and_wait(0, 23, 5, 256, 208)
+			}
+			event.finish_event()
+			return
+		}
+		event.add_inventory_item(367, 1)
+		event.fade_out_screen(10)
+		resume_step = 3
+		wait.frames(10)
+		stage_id = event.get_dungeon_stage_id() || stage_id
+		dungeon_floor = event.get_dungeon_floor() || dungeon_floor
+		event.set_dungeon_floor_info(stage_id, dungeon_floor, 5, 2)
+		resume_step = 4
+		defending_wind_chamber.play_lapis_acquired()
+		event.set_save_control_bits(1, 0)
+		event.fade_in_screen(10)
+		event.finish_event()
+		return
+	}, fn(received) {
+		if resume_step <= 2 {
+			if resume_step <= 1 {
+				message.show_and_wait_skipping(0, 23, 5, 256, 208)
+			}
+			return 0
+		}
+		if resume_step <= 4 {
+			if resume_step <= 3 {
+				resume_step = 4
+				defending_wind_chamber.play_lapis_acquired()
+				return vm.continue_with(fn() {
+					event.set_save_control_bits(1, 0)
+					event.fade_in_screen(10)
+					event.finish_event()
+					return
+				})
+			}
+			return 0
+		}
+		return null
+	})
+}
+script[500] = script.pick_up_lapis
+
+/// Runs the defeat sequence when the party is defeated.
+fn script.on_party_defeated() {
+	dungeon.run_defeat_sequence_with_message_silent(0)
+}
+script[1200] = script.on_party_defeated
+
+/// Enables the rapis point and starts the victory music when the floor is cleared.
+fn script.floor_clear() {
+	event.initialize_event()
+	event.reset_action_character_motion(0)
+	event.clear_event_battle_monsters(-1)
+	event.set_function_point_enabled("", "rapis", 1)
+	event.start_background_file_loads_1("snd2/bgm/bg_193.sound.json")
+	wait.background_load()
+	event.load_music_pack(193)
+	event.play_music(0)
+	event.finish_event()
+}
+
+/// Loads and places the boss and starts the battle music.
+fn script.start_boss_battle() {
+	event.initialize_event()
+	vm.wait(1)
+	event.load_dungeon_monster(611, 1)
+	event.place_dungeon_monster(611, 0.0, 0.0, -800.0, 0.0, 0.0, 0.0)
+	event.set_dungeon_pause_flags(16384, 1)
+	event.stop_music(0)
+	wait.frames(4)
+	event.load_music(190)
+	event.play_music(0)
+	event.fade_in_screen(30)
+	event.finish_event()
+}
+script[26020] = script.start_boss_battle
+
+return script

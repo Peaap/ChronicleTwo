@@ -1,0 +1,135 @@
+// dungeon/eff_script/butterfly_beam
+/// Draws a beam of scale-dust sprites between two points and fades it out when finished.
+
+let vm = import("@lib/vm")
+
+let script = {}
+
+/// Does nothing; the effect needs no load-time setup.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing; the engine never runs this program.
+fn script.init() { }
+
+/// Spreads a line of sprites between the two work positions every frame.
+fn script.on_start() {
+	let start_x = 0
+	let start_y = 0
+	let start_z = 0
+	let end_x = 0
+	let end_y = 0
+	let end_z = 0
+	let step_x = 0
+	let step_y = 0
+	let step_z = 0
+	effect.set_sprite_texture("nana_rinpun")
+	effect.allocate_sprites_1(600)
+	effect.reset_sprites(0, 600)
+	effect.set_sprite_blend_mode(0, 2, 600)
+	effect.set_sprite_visible(0, 1, 600)
+	effect.set_sprite_position(0, 0.0, -1000.0, 0.0, 600)
+	effect.set_sprite_size(0, 4.0, 4.0, 600)
+	effect.set_sprite_texture_rect(0, 129.0, 1.0, 126.0, 126.0, 600)
+	while true {
+		scope {
+			let out1, out2, out3 = effect.get_first_work_vector()
+			start_x = out1 || start_x
+			start_y = out2 || start_y
+			start_z = out3 || start_z
+		}
+		scope {
+			let out1, out2, out3 = effect.get_second_work_vector()
+			end_x = out1 || end_x
+			end_y = out2 || end_y
+			end_z = out3 || end_z
+		}
+		scope {
+			let out1, out2, out3 = effect.copy_vector(end_x, end_y, end_z)
+			step_x = out1 || step_x
+			step_y = out2 || step_y
+			step_z = out3 || step_z
+		}
+		scope {
+			let out1, out2, out3 = effect.subtract_vectors(step_x, step_y, step_z, start_x, start_y, start_z)
+			step_x = out1 || step_x
+			step_y = out2 || step_y
+			step_z = out3 || step_z
+		}
+		scope {
+			let out1, out2, out3 = effect.divide_vector(step_x, step_y, step_z, 600.0)
+			step_x = out1 || step_x
+			step_y = out2 || step_y
+			step_z = out3 || step_z
+		}
+		effect.spread_sprite_positions(0, start_x, start_y, start_z, step_x, step_y, step_z, 0.0, 0.0, 0.0, 600)
+		vm.wait(null, true)
+	}
+}
+
+/// Keeps drawing the beam while fading its sprites out.
+fn script.on_finish() {
+	let start_x = 0
+	let start_y = 0
+	let start_z = 0
+	let end_x = 0
+	let end_y = 0
+	let end_z = 0
+	let step_x = 0
+	let step_y = 0
+	let step_z = 0
+	let color_red = 0
+	let color_green = 0
+	let color_blue = 0
+	let alpha = 0
+	color_red = 128.0
+	color_green = 128.0
+	color_blue = 128.0
+	alpha = 128.0
+	let step = vm.step_fraction()
+	let frame = 0
+	while frame <= 31 {
+		scope {
+			let out1, out2, out3 = effect.get_first_work_vector()
+			start_x = out1 || start_x
+			start_y = out2 || start_y
+			start_z = out3 || start_z
+		}
+		scope {
+			let out1, out2, out3 = effect.get_second_work_vector()
+			end_x = out1 || end_x
+			end_y = out2 || end_y
+			end_z = out3 || end_z
+		}
+		scope {
+			let out1, out2, out3 = effect.copy_vector(end_x, end_y, end_z)
+			step_x = out1 || step_x
+			step_y = out2 || step_y
+			step_z = out3 || step_z
+		}
+		scope {
+			let out1, out2, out3 = effect.subtract_vectors(step_x, step_y, step_z, start_x, start_y, start_z)
+			step_x = out1 || step_x
+			step_y = out2 || step_y
+			step_z = out3 || step_z
+		}
+		scope {
+			let out1, out2, out3 = effect.divide_vector(step_x, step_y, step_z, 600.0)
+			step_x = out1 || step_x
+			step_y = out2 || step_y
+			step_z = out3 || step_z
+		}
+		effect.spread_sprite_positions(0, start_x, start_y, start_z, step_x, step_y, step_z, 0.0, 0.0, 0.0, 600)
+		effect.set_sprite_color(0, color_red, color_green, color_blue, alpha, 600)
+		if frame == 31 {
+			break
+		} else {
+			alpha = vm.f32(alpha - 4.0 * step)
+			frame += step
+			vm.wait(null, true)
+		}
+	}
+}
+
+return script

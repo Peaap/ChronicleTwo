@@ -1,0 +1,9 @@
+return {
+    [100] = fn() {
+        error("boom")
+    },
+    [101] = fn() {
+        while true {
+        }
+    },
+}

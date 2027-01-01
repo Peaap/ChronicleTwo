@@ -1,0 +1,414 @@
+// dungeon/eff_script/menu_thun.pac/monica_lightning_shot
+/// Monica's lightning magic: a trail of sprites shoots from the caster, curves toward the target and spawns the impact effect on contact.
+
+let vm = import("@lib/vm")
+
+let script = {}
+
+/// Does nothing at load time.
+fn script.setup() { }
+
+/// Flies a crackling lightning bolt from the caster toward the target, creating the impact effect on collision.
+fn script.on_start() {
+	let caster_id = 0
+	let target_id = 0
+	let power_scale = 0
+	let facing_angle = 0
+	let caster_x = 0
+	let caster_y = 0
+	let caster_z = 0
+	let target_x = 0
+	let target_y = 0
+	let target_z = 0
+	let bolt_x = 0
+	let bolt_y = 0
+	let bolt_z = 0
+	let bolt_yaw = 0
+	let bolt_pitch = 0
+	let bolt_roll = 0
+	let previous_x = 0
+	let previous_y = 0
+	let previous_z = 0
+	let step_x = 0
+	let step_y = 0
+	let step_z = 0
+	let angle_jitter = 0
+	let waypoint_x = 0
+	let waypoint_y = 0
+	let waypoint_z = 0
+	let sprite_allocation = 0
+	let trail_x = 0
+	let trail_y = 0
+	let trail_z = 0
+	let current_x = 0
+	let current_y = 0
+	let current_z = 0
+	let jitter_x = 0
+	let jitter_y = 0
+	let jitter_z = 0
+	let step = vm.step_fraction()
+	let launch_step = pick_if step == 1 ? 1.0 : 3.0 * (1.0 - (2.0 / 3.0) ^ step)
+	let turn_fraction = pick_if step == 1 ? 1.0 / 6.0 : 1.0 - (5.0 / 6.0) ^ step
+	let frame = 0
+	let sprite_cursor = 0
+	let burst_index = 0
+	let random_roll = 0
+	let hit_result = 0
+	let step_length = 0
+	let target_yaw = 0
+	let target_pitch = 0
+	let is_aligned = 0
+	caster_id = effect.get_owner_character() || caster_id
+	target_id = effect.get_target_character() || target_id
+	power_scale = effect.get_script_value_float(0) || power_scale
+	power_scale = 0.0
+	scope {
+		let out1, out2, out3 = effect.get_scene_character_position(caster_id)
+		caster_x = out1 || caster_x
+		caster_y = out2 || caster_y
+		caster_z = out3 || caster_z
+	}
+	facing_angle = effect.get_scene_character_rotation_2(caster_id) || facing_angle
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		bolt_x = out1 || bolt_x
+		bolt_y = out2 || bolt_y
+		bolt_z = out3 || bolt_z
+	}
+	if target_id <= -1 {
+		target_x = vm.f32(vm.f32(vm.sin(facing_angle) * 400.0) + caster_x)
+		target_y = vm.f32(20.0 + caster_y)
+		target_z = vm.f32(vm.f32(vm.cos(facing_angle) * 400.0) + caster_z)
+	} else {
+		scope {
+			let out1, out2, out3 = effect.get_scene_character_entry_object_position(target_id, 0)
+			target_x = out1 || target_x
+			target_y = out2 || target_y
+			target_z = out3 || target_z
+		}
+	}
+	angle_jitter = effect.get_random_number(2.0943952) || angle_jitter
+	angle_jitter = vm.f32(angle_jitter - vm.f32(1.0471976))
+	facing_angle = vm.f32(facing_angle + angle_jitter)
+	facing_angle = effect.wrap_angle(facing_angle) || facing_angle
+	waypoint_x = vm.f32(vm.f32(vm.sin(facing_angle) * 30.0) + caster_x)
+	waypoint_y = vm.f32(40.0 + caster_y)
+	waypoint_z = vm.f32(vm.f32(vm.cos(facing_angle) * 30.0) + caster_z)
+	facing_angle = effect.get_scene_character_rotation_2(caster_id) || facing_angle
+	sprite_allocation = effect.allocate_sprites_2(40) || sprite_allocation
+	if sprite_allocation == 0 {
+		return
+	}
+	effect.set_sprite_texture("c02lightning_hit")
+	effect.reset_sprites(0, 40)
+	effect.set_sprite_blend_mode(0, 2, 40)
+	effect.set_sprite_visible(0, 1, 40)
+	effect.set_sprite_size(0, 20.0, 20.0, 40)
+	effect.set_sprite_texture_rect(0, 0.0, 48.0, 48.0, 48.0, 40)
+	effect.set_sprite_color(0, 128.0, 128.0, 128.0, 0.0, 40)
+	effect.set_sprite_scale(0, 1.0 + vm.f32(1.0 * power_scale), 1.0 + vm.f32(1.0 * power_scale), 40)
+	sprite_cursor = 1
+	frame = 0
+	while frame < 10 {
+		scope {
+			let out1, out2, out3 = effect.copy_vector(waypoint_x, waypoint_y, waypoint_z)
+			step_x = out1 || step_x
+			step_y = out2 || step_y
+			step_z = out3 || step_z
+		}
+		scope {
+			let out1, out2, out3 = effect.subtract_vectors(step_x, step_y, step_z, bolt_x, bolt_y, bolt_z)
+			step_x = out1 || step_x
+			step_y = out2 || step_y
+			step_z = out3 || step_z
+		}
+		scope {
+			let out1, out2, out3 = effect.divide_vector(step_x, step_y, step_z, 3.0)
+			step_x = out1 || step_x
+			step_y = out2 || step_y
+			step_z = out3 || step_z
+		}
+		scope {
+			let out1, out2, out3 = effect.copy_vector(bolt_x, bolt_y, bolt_z)
+			previous_x = out1 || previous_x
+			previous_y = out2 || previous_y
+			previous_z = out3 || previous_z
+		}
+		scope {
+			let out1, out2, out3 = effect.add_vectors(bolt_x, bolt_y, bolt_z, step_x * launch_step, step_y * launch_step, step_z * launch_step)
+			bolt_x = out1 || bolt_x
+			bolt_y = out2 || bolt_y
+			bolt_z = out3 || bolt_z
+		}
+		scope {
+			let out1, out2, out3 = effect.copy_vector(bolt_x, bolt_y, bolt_z)
+			current_x = out1 || current_x
+			current_y = out2 || current_y
+			current_z = out3 || current_z
+		}
+		scope {
+			let out1, out2, out3 = effect.copy_vector(previous_x, previous_y, previous_z)
+			trail_x = out1 || trail_x
+			trail_y = out2 || trail_y
+			trail_z = out3 || trail_z
+		}
+		scope {
+			let out1, out2, out3 = effect.subtract_vectors(trail_x, trail_y, trail_z, bolt_x, bolt_y, bolt_z)
+			trail_x = out1 || trail_x
+			trail_y = out2 || trail_y
+			trail_z = out3 || trail_z
+		}
+		scope {
+			let out1, out2, out3 = effect.divide_vector(trail_x, trail_y, trail_z, 4)
+			trail_x = out1 || trail_x
+			trail_y = out2 || trail_y
+			trail_z = out3 || trail_z
+		}
+		effect.set_sprite_position(0, current_x, current_y, current_z)
+		effect.set_sprite_color(0, 128.0, 128.0, 128.0, 128.0)
+		// Keep trail emission at its authored density.
+		if (frame + step) % 1 == 0 {
+			effect.spread_sprite_positions(sprite_cursor, current_x, current_y, current_z, trail_x, trail_y, trail_z, 0.0, 0.0, 0.0, 4)
+			effect.set_sprite_color(sprite_cursor, 128.0, 128.0, 128.0, 64.0, 4)
+			effect.ease_sprite_color(sprite_cursor, 128.0, 128.0, 128.0, -64.0, 6.0, 4)
+			effect.set_sprite_blinking(sprite_cursor, 0.0, 0.0, 0.0, 64.0, 1.5707964, 4)
+			effect.set_sprite_scale(sprite_cursor, 1.0 + vm.f32(1.0 * power_scale), 1.0 + vm.f32(1.0 * power_scale), 4)
+			effect.ease_sprite_scale(
+				sprite_cursor,
+				vm.f32(0.2) + vm.f32(vm.f32(0.2) * power_scale),
+				vm.f32(0.2) + vm.f32(vm.f32(0.2) * power_scale),
+				4.0,
+				4
+			)
+			burst_index = 0
+			while burst_index < 4 {
+				random_roll = effect.get_random_number_int(100) || random_roll
+				if vm.imod(random_roll, 2) == 0 {
+					effect.set_sprite_texture_rect(sprite_cursor + burst_index, 16.0, 96.0, 32.0, 32.0)
+					effect.set_sprite_size(sprite_cursor + burst_index, 20.0, 20.0)
+				} else {
+					random_roll = effect.get_random_number_int(4) || random_roll
+					effect.set_sprite_texture_rect(sprite_cursor + burst_index, vm.i32(vm.i32(random_roll * 20) + 48), 0, 20, 128)
+					effect.set_sprite_size(sprite_cursor + burst_index, 4.0, 25.6)
+					jitter_x = effect.get_random_number(6.2831855) || jitter_x
+					jitter_x = vm.f32(jitter_x - vm.f32(3.1415927))
+					effect.set_sprite_rotation(sprite_cursor + burst_index, jitter_x)
+				}
+				jitter_x = effect.get_random_number(4.0 + vm.f32(4.0 * power_scale)) || jitter_x
+				jitter_x = vm.f32(jitter_x - vm.f32(vm.f32(4.0 + vm.f32(4.0 * power_scale)) / 2.0))
+				jitter_y = effect.get_random_number(4.0 + vm.f32(4.0 * power_scale)) || jitter_y
+				jitter_y = vm.f32(jitter_y - vm.f32(vm.f32(4.0 + vm.f32(4.0 * power_scale)) / 2.0))
+				jitter_z = effect.get_random_number(4.0 + vm.f32(4.0 * power_scale)) || jitter_z
+				jitter_z = vm.f32(jitter_z - vm.f32(vm.f32(4.0 + vm.f32(4.0 * power_scale)) / 2.0))
+				effect.offset_sprite_position(sprite_cursor + burst_index, jitter_x, jitter_y, jitter_z)
+				burst_index = burst_index + 1
+			}
+			sprite_cursor = sprite_cursor + 4
+			if sprite_cursor >= 40 {
+				sprite_cursor = 1
+			}
+		}
+		effect.set_collision_primitive_shape(bolt_x, bolt_y, bolt_z, 10.0)
+		hit_result = effect.get_collision_primitive_hit_count() || hit_result
+		if hit_result > 0 {
+			effect.create_effect_1("モニカ魔法－雷ヒット")
+			effect.set_effect_first_work_vector(previous_x, previous_y, previous_z)
+			effect.set_effect_value_float(0, power_scale)
+			break
+		} else {
+			frame += step
+			vm.wait(null, true)
+		}
+	}
+	step_length = 1.0
+	facing_angle = effect.get_rotation_toward_7(bolt_x, bolt_y, bolt_z, target_x, target_y, target_z) || facing_angle
+	scope {
+		let out1, out2, out3 = effect.get_rotation_toward_9(bolt_x, bolt_y, bolt_z, target_x, target_y, target_z)
+		bolt_yaw = out1 || bolt_yaw
+		bolt_pitch = out2 || bolt_pitch
+		bolt_roll = out3 || bolt_roll
+	}
+	bolt_yaw = effect.get_random_number(0.5235988) || bolt_yaw
+	bolt_yaw = vm.f32(bolt_yaw + vm.f32(0.2617994))
+	bolt_roll = 0.0
+	scope {
+		let out1, out2, out3 = effect.get_direction_vector(bolt_yaw, bolt_pitch, bolt_roll)
+		step_x = out1 || step_x
+		step_y = out2 || step_y
+		step_z = out3 || step_z
+	}
+	scope {
+		let out1, out2, out3 = effect.normalize_vector(step_x, step_y, step_z)
+		step_x = out1 || step_x
+		step_y = out2 || step_y
+		step_z = out3 || step_z
+	}
+	scope {
+		let out1, out2, out3 = effect.scale_vector(step_x, step_y, step_z, step_length)
+		step_x = out1 || step_x
+		step_y = out2 || step_y
+		step_z = out3 || step_z
+	}
+	sprite_cursor = 1
+	frame = 0
+	while frame < 90 {
+		scope {
+			let out1, out2, out3 = effect.copy_vector(bolt_x, bolt_y, bolt_z)
+			previous_x = out1 || previous_x
+			previous_y = out2 || previous_y
+			previous_z = out3 || previous_z
+		}
+		scope {
+			let out1, out2, out3 = effect.add_vectors(bolt_x, bolt_y, bolt_z, step_x * step, step_y * step, step_z * step)
+			bolt_x = out1 || bolt_x
+			bolt_y = out2 || bolt_y
+			bolt_z = out3 || bolt_z
+		}
+		if target_id >= 0 {
+			scope {
+				let out1, out2, out3 = effect.get_scene_character_entry_object_position(target_id, 0)
+				target_x = out1 || target_x
+				target_y = out2 || target_y
+				target_z = out3 || target_z
+			}
+		}
+		scope {
+			let out1, out2, _ = effect.get_rotation_toward_9(bolt_x, bolt_y, bolt_z, target_x, target_y, target_z)
+			target_yaw = out1 || target_yaw
+			target_pitch = out2 || target_pitch
+		}
+		is_aligned = effect.compare_angles(bolt_pitch, target_pitch, 1.6) || is_aligned
+		if is_aligned == 0 {
+			target_yaw = vm.f32(target_yaw - bolt_yaw)
+			target_yaw = effect.wrap_angle(target_yaw) || target_yaw
+			target_yaw = vm.f32(target_yaw * turn_fraction)
+			bolt_yaw = vm.f32(bolt_yaw + target_yaw)
+			bolt_yaw = effect.wrap_angle(bolt_yaw) || bolt_yaw
+			target_pitch = vm.f32(target_pitch - bolt_pitch)
+			target_pitch = effect.wrap_angle(target_pitch) || target_pitch
+			target_pitch = vm.f32(target_pitch * turn_fraction)
+			bolt_pitch = vm.f32(bolt_pitch + target_pitch)
+			bolt_pitch = effect.wrap_angle(bolt_pitch) || bolt_pitch
+		}
+		scope {
+			let out1, out2, out3 = effect.get_direction_vector(bolt_yaw, bolt_pitch, bolt_roll)
+			step_x = out1 || step_x
+			step_y = out2 || step_y
+			step_z = out3 || step_z
+		}
+		scope {
+			let out1, out2, out3 = effect.scale_vector(step_x, step_y, step_z, step_length)
+			step_x = out1 || step_x
+			step_y = out2 || step_y
+			step_z = out3 || step_z
+		}
+		step_length = vm.f32(step_length * 2.0)
+		if step_length > 16.0 {
+			step_length = 16.0
+		}
+		scope {
+			let out1, out2, out3 = effect.copy_vector(bolt_x, bolt_y, bolt_z)
+			current_x = out1 || current_x
+			current_y = out2 || current_y
+			current_z = out3 || current_z
+		}
+		scope {
+			let out1, out2, out3 = effect.copy_vector(previous_x, previous_y, previous_z)
+			trail_x = out1 || trail_x
+			trail_y = out2 || trail_y
+			trail_z = out3 || trail_z
+		}
+		scope {
+			let out1, out2, out3 = effect.subtract_vectors(trail_x, trail_y, trail_z, bolt_x, bolt_y, bolt_z)
+			trail_x = out1 || trail_x
+			trail_y = out2 || trail_y
+			trail_z = out3 || trail_z
+		}
+		scope {
+			let out1, out2, out3 = effect.divide_vector(trail_x, trail_y, trail_z, 4)
+			trail_x = out1 || trail_x
+			trail_y = out2 || trail_y
+			trail_z = out3 || trail_z
+		}
+		effect.spread_sprite_positions(0, current_x, current_y, current_z, -trail_x, -trail_y, -trail_z, 0.0, 0.0, 0.0, 1)
+		effect.set_sprite_color(0, 128.0, 128.0, 128.0, 128.0, 1)
+		// Keep trail emission at its authored density.
+		if (frame + step) % 1 == 0 {
+			effect.spread_sprite_positions(sprite_cursor, current_x, current_y, current_z, trail_x, trail_y, trail_z, 0.0, 0.0, 0.0, 4)
+			effect.set_sprite_color(sprite_cursor, 128.0, 128.0, 128.0, 64.0, 4)
+			effect.ease_sprite_color(sprite_cursor, 128.0, 128.0, 128.0, -64.0, 6.0, 4)
+			effect.set_sprite_blinking(sprite_cursor, 0.0, 0.0, 0.0, 64.0, 1.5707964, 4)
+			effect.set_sprite_scale(sprite_cursor, 1.0 + vm.f32(1.0 * power_scale), 1.0 + vm.f32(1.0 * power_scale), 4)
+			effect.ease_sprite_scale(
+				sprite_cursor,
+				vm.f32(0.2) + vm.f32(vm.f32(0.2) * power_scale),
+				vm.f32(0.2) + vm.f32(vm.f32(0.2) * power_scale),
+				4.0,
+				4
+			)
+			burst_index = 0
+			while burst_index < 4 {
+				random_roll = effect.get_random_number_int(100) || random_roll
+				if vm.imod(random_roll, 3) == 0 {
+					effect.set_sprite_texture_rect(sprite_cursor + burst_index, 16.0, 96.0, 32.0, 32.0)
+					effect.set_sprite_size(sprite_cursor + burst_index, 20.0, 20.0)
+				} else {
+					random_roll = effect.get_random_number_int(4) || random_roll
+					effect.set_sprite_texture_rect(sprite_cursor + burst_index, vm.i32(vm.i32(random_roll * 20) + 48), 0, 20, 128)
+					effect.set_sprite_size(sprite_cursor + burst_index, 4.0, 25.6)
+					jitter_x = effect.get_random_number(6.2831855) || jitter_x
+					jitter_x = vm.f32(jitter_x - vm.f32(3.1415927))
+					effect.set_sprite_rotation(sprite_cursor + burst_index, jitter_x)
+				}
+				jitter_x = effect.get_random_number(4.0 + vm.f32(4.0 * power_scale)) || jitter_x
+				jitter_x = vm.f32(jitter_x - vm.f32(vm.f32(4.0 + vm.f32(4.0 * power_scale)) / 2.0))
+				jitter_y = effect.get_random_number(4.0 + vm.f32(4.0 * power_scale)) || jitter_y
+				jitter_y = vm.f32(jitter_y - vm.f32(vm.f32(4.0 + vm.f32(4.0 * power_scale)) / 2.0))
+				jitter_z = effect.get_random_number(4.0 + vm.f32(4.0 * power_scale)) || jitter_z
+				jitter_z = vm.f32(jitter_z - vm.f32(vm.f32(4.0 + vm.f32(4.0 * power_scale)) / 2.0))
+				effect.offset_sprite_position(sprite_cursor + burst_index, jitter_x, jitter_y, jitter_z)
+				burst_index = burst_index + 1
+			}
+			sprite_cursor = sprite_cursor + 4
+			if sprite_cursor >= 40 {
+				sprite_cursor = 1
+			}
+		}
+		scope {
+			let _, _, _, out4 = effect.get_intersection_point_11(4, previous_x, previous_y, previous_z, bolt_x, bolt_y, bolt_z)
+			hit_result = out4 || hit_result
+		}
+		if hit_result >= 0 {
+			effect.create_effect_1("モニカ魔法－雷ヒット")
+			effect.set_effect_first_work_vector(previous_x, previous_y, previous_z)
+			effect.set_effect_value_float(0, power_scale)
+			break
+		} else {
+			effect.set_collision_primitive_shape(bolt_x, bolt_y, bolt_z, 10.0)
+			hit_result = effect.get_collision_primitive_hit_count() || hit_result
+			if hit_result > 0 {
+				effect.create_effect_1("モニカ魔法－雷ヒット")
+				effect.set_effect_first_work_vector(previous_x, previous_y, previous_z)
+				effect.set_effect_value_float(0, power_scale)
+				break
+			} else {
+				frame += step
+				vm.wait(null, true)
+			}
+		}
+	}
+	effect.delete_collision_primitive(-1)
+	effect.set_sprite_visible(0, 0)
+	frame = 0
+	while frame < 10 {
+		frame += step
+		vm.wait(null, true)
+	}
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing when the effect ends.
+fn script.on_finish() { }
+
+return script

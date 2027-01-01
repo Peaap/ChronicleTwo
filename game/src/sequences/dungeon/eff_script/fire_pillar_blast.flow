@@ -1,0 +1,67 @@
+// dungeon/eff_script/fire_pillar_blast
+/// Erupts a fire pillar at the owner effect bone that blows away anything it touches.
+
+let vm = import("@lib/vm")
+
+let script = {}
+
+/// Performs no load-time setup; the effect needs none.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Leaves the default initialisation program empty so nothing runs before the effect starts.
+fn script.init() { }
+
+/// Plays the fire pillar motion with a damage area that is removed on first hit or after 48 frames.
+fn script.on_start() {
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	let get_now_frame_wait = 0
+	let user_id = 0
+	let damage = 0
+	let step = vm.step_fraction()
+	let frame = 0
+	let hit_num = 0
+	user_id = effect.get_owner_character() || user_id
+	scope {
+		let out1, out2, out3 = effect.get_scene_character_frame_position(user_id, "eff1")
+		pos_x = out1 || pos_x
+		pos_y = out2 || pos_y
+		pos_z = out3 || pos_z
+	}
+	effect.set_effect_character_position(pos_x, pos_y, pos_z)
+	damage = effect.get_script_value(0) || damage
+	effect.set_effect_character_scale(0.65, 0.65, 0.65)
+	effect.set_effect_character_motion("火柱", -1, 6)
+	effect.get_owner_character()
+	frame = 0
+	effect.create_collision_primitive("吹っ飛び攻撃")
+	effect.set_collision_primitive_damage(damage)
+	effect.set_collision_primitive_shape(pos_x, pos_y, pos_z, 25.0)
+	while frame < 48 {
+		hit_num = effect.get_collision_primitive_hit_count() || hit_num
+		if hit_num > 0 {
+			break
+		}
+		vm.wait(null, true)
+		frame += step
+	}
+	effect.delete_collision_primitive(-1)
+	while frame < 56 {
+		get_now_frame_wait = effect.get_effect_character_motion_progress() || get_now_frame_wait
+		if get_now_frame_wait > vm.f32(0.966) {
+			break
+		}
+		vm.wait(null, true)
+		frame += step
+	}
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing when the effect ends.
+fn script.on_finish() { }
+
+return script

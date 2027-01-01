@@ -1,0 +1,479 @@
+// dungeon/monster/shingala_part
+/// Controls one of the six parts of the Shingala boss, which stomps, goes limp and returns.
+
+let vm = import("@lib/vm")
+let death = import("@lib/monster/death")
+let motion = import("@lib/monster/motion")
+let movement = import("@lib/monster/movement")
+let reaction = import("@lib/monster/reaction")
+let state = import("@lib/monster/state")
+let timer = import("@lib/monster/timer")
+
+/// Stores which of the six boss parts this monster is.
+let fn set_part_index(value) {
+	monster.set_variable(5, value)
+}
+
+/// Reads which of the six boss parts this monster is.
+let fn get_part_index(part_index) {
+	let value = 0
+	value = 0
+	value = monster.get_variable(5) || value
+	part_index = value
+	return part_index
+}
+
+/// Stores the part's current phase.
+let fn set_phase(value) {
+	monster.set_variable(2, value)
+}
+
+/// Stores how many times the part has been hit.
+let fn set_hit_count(value) {
+	monster.set_variable(1, value)
+}
+
+/// Sets a wide clip distance for the boss and a short one for the spare parts.
+let fn configure_clip_distance() {
+	let boss = 0
+	boss = monster.is_boss() || boss
+	if boss == 0 {
+		monster.get_position_3()
+		monster.set_clip_distance(35.0)
+	} else {
+		monster.set_clip_distance(999999.0)
+	}
+}
+
+/// Reads the part's current phase.
+let fn get_phase(phase) {
+	let value = 0
+	value = monster.get_variable(2) || value
+	phase = value
+	return phase
+}
+
+/// Reads whether the part has an attack request pending.
+let fn get_attack_request_for_part(request) {
+	let part_index = 0
+	let value = 0
+	part_index = 0
+	value = 0
+	part_index = get_part_index(part_index)
+	value = monster.get_variable(vm.i32(part_index + 20)) || value
+	request = value
+	return request
+}
+
+/// Reads whether this part has an attack request pending.
+let fn get_attack_request() {
+	let request = 0
+	request = 0
+	request = get_attack_request_for_part(request)
+	return request
+}
+
+/// Stores the life lost between two readings.
+let fn store_damage_taken(current_life, previous_life) {
+	monster.set_variable(4, vm.i32(previous_life - current_life))
+}
+
+/// Returns 1 when the life has run out, 2 when it dropped and 0 otherwise.
+let fn check_life_change() {
+	let life = 0
+	let value = 0
+	value = monster.get_variable(7) || value
+	life = monster.get_monster_life(-1) || life
+	if life <= 0 {
+		monster.set_variable(7, life)
+		return 1
+	}
+	if vm.i32(life - value) < 0 {
+		monster.set_variable(7, life)
+		store_damage_taken(life, value)
+		return 2
+	}
+	monster.set_variable(7, life)
+	return 0
+}
+
+/// Adds one to the part's hit count.
+let fn increment_hit_count() {
+	let value = 0
+	value = monster.get_variable(1) || value
+	monster.set_variable(1, vm.i32(value + 1))
+}
+
+/// Counts damage taken and refills the part's life.
+let fn refresh_life() {
+	let life_change = 0
+	let max_life = 0
+	if get_attack_request() != 0 {
+		life_change = check_life_change()
+		if life_change == 2 {
+			increment_hit_count()
+		}
+	}
+	max_life = monster.get_monster_max_life(-1) || max_life
+	monster.add_monster_life(-1, max_life)
+}
+
+/// Refreshes the life and waits one simulation update.
+let fn advance_frame() {
+	refresh_life()
+	vm.wait(null, true)
+	return vm.step_fraction()
+}
+
+/// Waits a number of frames while refreshing the life.
+let fn wait_frames(frame_count) {
+	let frame = 0.0
+	while frame < frame_count {
+		frame += advance_frame()
+	}
+}
+
+/// Waits until the current motion has finished while refreshing the life.
+let fn wait_for_motion_end() {
+	let is_finished = 0
+	while true {
+		advance_frame()
+		is_finished = monster.is_motion_finished() || is_finished
+		if is_finished != 0 {
+			return
+		}
+	}
+}
+
+/// Stomps the ground and kicks up dust in a ring.
+let fn attack_stomp() {
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	let vector = 0
+	let vector_3 = 0
+	let dust_angle = 0
+	monster.set_motion("攻撃１", -1, 6)
+	wait_frames(85)
+	scope {
+		let out1, out2, out3 = monster.get_frame_position("marioa_null")
+		pos_x = out1 || pos_x
+		pos_y = out2 || pos_y
+		pos_z = out3 || pos_z
+	}
+	for dust_index = 0, 4 {
+		dust_angle = vm.f32(vm.f32(1.2566371) * dust_index)
+		vector = vm.f32(pos_x + vm.f32(vm.sin(dust_angle) * 20.0))
+		vector_3 = vm.f32(pos_z + vm.f32(vm.cos(dust_angle) * 20.0))
+		monster.create_effect_1("砂煙")
+		monster.set_effect_first_vector(-1, vector, 0.0, vector_3)
+		timer.wait_frames(1)
+	}
+	wait_for_motion_end()
+}
+
+/// Shows or hides the map piece that belongs to this part.
+let fn set_part_marker_visibility(show) {
+	let part_index = 0
+	part_index = get_part_index(part_index)
+	if part_index == 0 {
+		monster.set_map_part_visible("p01_boss", "boss-c0", show)
+	}
+	if part_index == 1 {
+		monster.set_map_part_visible("p01_boss", "boss-c1", show)
+	}
+	if part_index == 2 {
+		monster.set_map_part_visible("p01_boss", "boss-c2", show)
+	}
+	if part_index == 3 {
+		monster.set_map_part_visible("p01_boss", "boss-c3", show)
+	}
+	if part_index == 4 {
+		monster.set_map_part_visible("p01_boss", "boss-c4", show)
+	}
+	if part_index == 5 {
+		monster.set_map_part_visible("p01_boss", "boss-c5", show)
+	}
+}
+
+/// Plays the limp motion.
+let fn play_limp_motion() {
+	monster.set_motion("ぐったりL", -1, 0)
+}
+
+/// Reads the part's hit count.
+let fn get_hit_count(hit_count) {
+	let value = 0
+	value = monster.get_variable(1) || value
+	hit_count = value
+	return hit_count
+}
+
+/// Measures the ground distance to the partner part.
+let fn get_distance_to_partner(distance) {
+	let pos_x = 0
+	let pos_z = 0
+	let partner_x = 0
+	let partner_z = 0
+	let partner_distance = 0
+	let value = 0
+	value = monster.get_variable(30) || value
+	scope {
+		let out1, _, out3 = monster.get_monster_position(value)
+		partner_x = out1 || partner_x
+		partner_z = out3 || partner_z
+	}
+	scope {
+		let out1, _, out3 = monster.get_position_3()
+		pos_x = out1 || pos_x
+		pos_z = out3 || pos_z
+	}
+	partner_distance = monster.get_distance_between(pos_x, 0.0, pos_z, partner_x, 0.0, partner_z) || partner_distance
+	distance = partner_distance
+	return distance
+}
+
+/// Plays the return motion, with an electric shock if the part was hit.
+let fn return_to_start() {
+	let chara_type = 0
+	let value = 0
+	monster.set_mask_flags(1, 1)
+	monster.set_mask_flags(2, 1)
+	monster.set_monster_attributes(32, 1)
+	monster.set_motion("戻り", -1, 6)
+	value = monster.get_variable(10) || value
+	if value != 0 {
+		chara_type = monster.get_character_number() || chara_type
+		monster.create_effect_1("Ｍ感電")
+		monster.set_effect_owner(-1, chara_type)
+		motion.wait_until_finished()
+	} else {
+		wait_for_motion_end()
+	}
+	monster.set_monster_attributes(32, 0)
+	monster.set_mask_flags(1, 0)
+	monster.set_mask_flags(2, 0)
+}
+
+/// Stores whether the part has an attack request pending.
+let fn set_attack_request(value) {
+	let part_index = 0
+	part_index = get_part_index(part_index)
+	monster.set_variable(vm.i32(part_index + 20), value)
+}
+
+/// Clears the movement and faces the player ahead of a reaction.
+let fn prepare_reaction() {
+	monster.set_mask_flags(1, 1)
+	monster.set_mask_flags(2, 1)
+	monster.reset_motion()
+	monster.stop_moving()
+	movement.stop_turning()
+	movement.face_target_instantly()
+	advance_frame()
+	monster.set_action_status(1)
+}
+
+let script = {}
+
+/// Does nothing at load time.
+fn script.setup() { }
+
+/// Registers the damage hits and works out which boss part this monster is.
+fn script.init() {
+	let chara_type = 0
+	let part_index = 0
+	monster.register_damage_hit("吹っ飛び攻撃", 18.0, "攻撃１", 0.219, 0.504, 0)
+	monster.register_damage_hit("吹っ飛び攻撃", 20.0, "攻撃１", 0.219, 0.504, 1)
+	monster.register_damage_hit("吹っ飛び攻撃", 18.0, "攻撃１", 0.219, 0.504, 2)
+	monster.register_damage_hit("シーグラ攻撃", 14.0, "戻り", 0.109, 0.2, 0)
+	monster.set_monster_attributes(128, 1)
+	monster.set_clip_distance(10000.0)
+	monster.set_monster_attributes(512, 1)
+	chara_type = monster.get_character_number() || chara_type
+	print("user_id=", chara_type, "----------\n")
+	print("USERID_INDEX=", 24, "---------------\n")
+	if chara_type == 24 {
+		print("0---------------\n")
+		set_part_index(0)
+	}
+	if chara_type == 25 {
+		print("1---------------\n")
+		set_part_index(1)
+	}
+	if chara_type == 26 {
+		print("2---------------\n")
+		set_part_index(2)
+	}
+	if chara_type == 27 {
+		print("3---------------\n")
+		set_part_index(3)
+	}
+	if chara_type == 28 {
+		print("4---------------\n")
+		set_part_index(4)
+	}
+	if chara_type == 29 {
+		print("5---------------\n")
+		set_part_index(5)
+	}
+	monster.load_effect_script("Ｍ感電")
+	part_index = get_part_index(part_index)
+	print("seag id=", part_index, "------------\n")
+	monster.set_variable(vm.i32(part_index + 20), 0)
+	monster.set_variable(2, 0)
+	monster.set_variable(10, 0)
+	set_phase(3)
+	set_hit_count(0)
+	configure_clip_distance()
+}
+
+/// Runs the part's cycle of attacking, staying limp and returning to its start.
+fn script.loop() {
+	let partner_distance = 0
+	let phase = 0
+	let hit_count = 0
+	let limp_frames = 0.0
+	let step = vm.step_fraction()
+	monster.set_mask_flags(1, 1)
+	monster.set_mask_flags(2, 1)
+	monster.set_action_status(0)
+	monster.set_motion("立ち", -1, 0)
+	while true {
+		phase = get_phase(phase)
+		if phase == 1 {
+			attack_stomp()
+			set_phase(4)
+			limp_frames = 0
+		}
+		if phase == 4 {
+			set_part_marker_visibility(1)
+			play_limp_motion()
+			hit_count = get_hit_count(hit_count)
+			partner_distance = get_distance_to_partner(partner_distance)
+			if hit_count >= 1 {
+				monster.set_variable(10, 1)
+				set_phase(2)
+				set_hit_count(0)
+			}
+			if partner_distance > 450.0 && limp_frames >= 211.0 {
+				set_phase(2)
+				set_hit_count(0)
+			}
+			limp_frames += step
+		}
+		if phase == 2 {
+			set_part_marker_visibility(0)
+			return_to_start()
+			monster.set_variable(10, 0)
+			set_phase(3)
+			set_attack_request(0)
+		}
+		if phase == 3 || phase == 0 {
+			if get_attack_request() != 0 {
+				print("set act attack\n")
+				set_phase(1)
+			}
+			monster.set_motion("立ち", -1, 0)
+		}
+		advance_frame()
+	}
+}
+
+/// Flinches from the hit and recovers.
+fn script.on_damage() {
+	monster.add_monster_life_fraction(-1, 1.0)
+	state.stop_and_clear_action()
+	monster.set_motion("ダメージ", -1, 6)
+	monster.start_knockback(0.0, 0.0, 0)
+	wait_for_motion_end()
+	wait_frames(12)
+	monster.set_motion("立ち")
+	state.do_nothing()
+}
+
+/// Flinches from the hit and recovers.
+fn script.on_knockdown() {
+	prepare_reaction()
+	monster.set_monster_attributes(32, 0)
+	monster.set_motion("ダメージ", -1, 6)
+	monster.start_knockback(0.0, 0.0, 0)
+	wait_for_motion_end()
+	wait_frames(12)
+	monster.set_motion("立ち")
+	state.unlock_and_clear_action()
+}
+
+/// Locks and unlocks without reacting.
+fn script.on_guard() {
+	state.lock_and_stop_moving()
+	state.unlock()
+}
+
+/// Turns toward the target when dodging.
+fn script.on_dodge_1() {
+	let target_angle = 0
+	state.lock_and_reset_motion()
+	target_angle = monster.get_target_angle() || target_angle
+	if target_angle > vm.f32(3.1415927) {
+		target_angle = vm.f32(target_angle - vm.f32(6.2831855))
+	}
+	if target_angle <= vm.f32(-3.1415927) {
+		target_angle = vm.f32(target_angle + vm.f32(6.2831855))
+	}
+	monster.set_rotation(0.0, target_angle, 0.0)
+	advance_frame()
+	monster.set_motion("立ち", -1, 0)
+	state.unlock()
+}
+
+/// Turns toward the target when dodging.
+fn script.on_dodge_2() {
+	let target_angle = 0
+	state.lock_and_reset_motion()
+	target_angle = monster.get_target_angle() || target_angle
+	if target_angle > vm.f32(3.1415927) {
+		target_angle = vm.f32(target_angle - vm.f32(6.2831855))
+	}
+	if target_angle <= vm.f32(-3.1415927) {
+		target_angle = vm.f32(target_angle + vm.f32(6.2831855))
+	}
+	monster.set_rotation(0.0, target_angle, 0.0)
+	advance_frame()
+	monster.set_motion("立ち", -1, 0)
+	state.unlock()
+}
+
+/// Plays the death motion and effects.
+fn script.on_death() {
+	death.begin()
+	monster.set_motion("死に", -1, 2)
+	wait_for_motion_end()
+	monster.spawn_death_effects()
+	while true {
+		advance_frame()
+	}
+	death.play_effects()
+}
+
+/// Reacts to being caught by a frame that lifts it.
+// Defined empty, so the engine runs this instead of its default.
+/// Ignores being caught.
+fn script.on_caught() { }
+
+/// Lands the monster after it has been thrown.
+// Defined empty, so the engine runs this instead of its default.
+/// Ignores landing.
+fn script.on_land() { }
+
+/// Plays the knockdown and getting-up motions while stunned.
+fn script.on_stun() {
+	state.clear_attribute_and_lock()
+	monster.set_motion("吹っ飛び", -1, 6)
+	wait_for_motion_end()
+	monster.set_motion("起き上がり", -1, 6)
+	wait_for_motion_end()
+	reaction.stun_until_recovered()
+}
+
+return script

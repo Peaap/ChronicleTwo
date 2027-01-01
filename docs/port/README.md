@@ -22,8 +22,9 @@ These documents preserve decisions and measurements at the time they were made. 
 - [Gameplay milestones](../GAMEPLAY_ROADMAP.md) and the [crash reporting plan](../LOGGING_CRASH_PLAN.md) describe earlier designs. Check [published playtests](../../CHANGELOG.md#published-playtests) for availability.
 - [Unified milestone evidence](unified-native-progress.md) records the transition from WPF to native Home and the later GeoraMod work.
 - [Original data layout](../DATA_LAYOUT.md), [initial port plan](../PC_PORT_PLAN.md), [port handoff](HANDOFF.md), [wave reports and schedules](process/), [record layout](records.md) and [build measurements](buildperf.md) cover the original port.
+- [Native sequences](sequences.md) covers the current script runner, .flow compiler and validation.
 - [Luau plan](luau-plan.md) and [migration handoff](luau-handoff.md) explain how the game's own scripts were converted. GeoraMod uses the interfaces above.
-- [Ray tracing handoff](../rtgi/HANDOFF.md) records the experimental renderer work.
+- The Windows renderer uses Vulkan rasterization. Scene motion and Streamline support DLSS before HUD compositing. Historical lighting experiments remain in the archive tags below.
 
 ## Archive tags
 

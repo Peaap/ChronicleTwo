@@ -1,0 +1,119 @@
+// map/i/i01/h07/i01h07_2
+/// Palm Brinks house interior script that runs a grid toggle puzzle and villager dialogue.
+
+let palm_brinks_house_h07 = import("@lib/event/palm_brinks_house_h07")
+let villager_dialogue = import("@lib/event/french/villager_dialogue")
+
+let script = {}
+
+/// Runs once when the script loads and needs no setup.
+fn script.setup() { }
+
+/// Resets the follow camera when the interior is entered.
+fn script.default_event() {
+	event.reset_follow_camera(1, 0.0, 10.0)
+}
+
+/// Prints the current map and submap numbers for debugging.
+fn script.key_open() {
+	let now_map_no = 0
+	let now_sub_map_no = 0
+	now_map_no = event.get_current_map() || now_map_no
+	now_sub_map_no = event.get_current_submap() || now_sub_map_no
+	print(
+		"##########################map_no=",
+		now_map_no,
+		",submap_no=",
+		now_sub_map_no,
+		"###########################\n"
+	)
+}
+
+/// Toggles the puzzle cell at row 0, column 5 and its neighbors.
+fn script.toggle_cell_0_5() {
+	palm_brinks_house_h07.toggle_cell_and_neighbors(0, 5)
+}
+script[401] = script.toggle_cell_0_5
+
+/// Toggles the puzzle cell at row 0, column 4 and its neighbors.
+fn script.toggle_cell_0_4() {
+	palm_brinks_house_h07.toggle_cell_and_neighbors(0, 4)
+}
+script[402] = script.toggle_cell_0_4
+
+/// Toggles the puzzle cell at row 0, column 3 and its neighbors.
+fn script.toggle_cell_0_3() {
+	palm_brinks_house_h07.toggle_cell_and_neighbors(0, 3)
+}
+script[403] = script.toggle_cell_0_3
+
+/// Toggles the puzzle cell at row 0, column 2 and its neighbors.
+fn script.toggle_cell_0_2() {
+	palm_brinks_house_h07.toggle_cell_and_neighbors(0, 2)
+}
+script[404] = script.toggle_cell_0_2
+
+/// Toggles the puzzle cell at row 0, column 1 and its neighbors.
+fn script.toggle_cell_0_1() {
+	palm_brinks_house_h07.toggle_cell_and_neighbors(0, 1)
+}
+script[405] = script.toggle_cell_0_1
+
+/// Toggles the puzzle cell at row 0, column 0 and its neighbors.
+fn script.toggle_cell_0_0() {
+	palm_brinks_house_h07.toggle_cell_and_neighbors(0, 0)
+}
+script[406] = script.toggle_cell_0_0
+
+/// Toggles the puzzle cell at row 1, column 6 and its neighbors.
+fn script.toggle_cell_1_6() {
+	palm_brinks_house_h07.toggle_cell_and_neighbors(1, 6)
+}
+script[407] = script.toggle_cell_1_6
+
+/// Toggles the puzzle cell at row 1, column 5 and its neighbors.
+fn script.toggle_cell_1_5() {
+	palm_brinks_house_h07.toggle_cell_and_neighbors(1, 5)
+}
+script[408] = script.toggle_cell_1_5
+
+/// Toggles the puzzle cell at row 1, column 4 and its neighbors.
+fn script.toggle_cell_1_4() {
+	palm_brinks_house_h07.toggle_cell_and_neighbors(1, 4)
+}
+script[409] = script.toggle_cell_1_4
+
+/// Toggles the puzzle cell at row 1, column 3 and its neighbors.
+fn script.toggle_cell_1_3() {
+	palm_brinks_house_h07.toggle_cell_and_neighbors(1, 3)
+}
+script[410] = script.toggle_cell_1_3
+
+/// Toggles the puzzle cell at row 1, column 2 and its neighbors.
+fn script.toggle_cell_1_2() {
+	palm_brinks_house_h07.toggle_cell_and_neighbors(1, 2)
+}
+script[411] = script.toggle_cell_1_2
+
+/// Toggles the puzzle cell at row 1, column 1 and its neighbors.
+fn script.toggle_cell_1_1() {
+	palm_brinks_house_h07.toggle_cell_and_neighbors(1, 1)
+}
+script[412] = script.toggle_cell_1_1
+
+/// Toggles the puzzle cell at row 1, column 0 and its neighbors.
+fn script.toggle_cell_1_0() {
+	palm_brinks_house_h07.toggle_cell_and_neighbors(1, 0)
+}
+script[413] = script.toggle_cell_1_0
+
+/// Toggles the puzzle cell at row 0, column 6 and its neighbors.
+fn script.toggle_cell_0_6() {
+	palm_brinks_house_h07.toggle_cell_and_neighbors(0, 6)
+}
+script[414] = script.toggle_cell_0_6
+
+/// Event 1000, which map data, a script or the engine runs by number.
+script[1000] = villager_dialogue.talk_to_triggered_villager
+
+return script

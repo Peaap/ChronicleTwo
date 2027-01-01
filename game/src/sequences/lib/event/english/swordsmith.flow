@@ -1,0 +1,40 @@
+// lib/event/english/swordsmith
+/// English dialogue for the swordsmith whose sword request makes her join the party.
+
+let vm = import("@lib/vm")
+let npc_dialogue = vm.module("@lib/event/english/npc_dialogue")
+let palm_brinks_villagers = vm.module("@lib/event/english/palm_brinks_villagers")
+let quest_dialogue = vm.module("@lib/event/english/quest_dialogue")
+
+let swordsmith = {}
+
+/// Starts the conversation with the swordsmith NPC, choosing the dialogue from the player character and the quest request status.
+fn swordsmith.start_conversation(npc_character, player_character) {
+	let playable_character = 0
+	let quest_status = 0
+	playable_character = event.get_playable_character() || playable_character
+	if playable_character == 0 {
+		npc_dialogue.chat_about_circus(npc_character, player_character)
+		return
+	}
+	quest_status = event.get_quest_request_status(0, 0) || quest_status
+	if quest_status != 2 {
+		palm_brinks_villagers.talk_blade_shopkeeper(npc_character, player_character)
+		return
+	}
+	quest_status = event.get_quest_request_status(0, 10) || quest_status
+	if quest_status == 0 {
+		quest_dialogue.request_sword_upgrade(npc_character, player_character)
+		return
+	}
+	if quest_status == 1 {
+		quest_dialogue.test_sword_for_recruit(npc_character, player_character)
+		return
+	}
+	if quest_status == 2 {
+		palm_brinks_villagers.talk_sword_fan(npc_character, player_character)
+		return
+	}
+}
+
+return swordsmith

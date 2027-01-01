@@ -1,0 +1,152 @@
+// lib/event/italian/palm_brinks_house
+/// Holds the Italian conversations with the Palm Brinks house owner.
+
+let vm = import("@lib/vm")
+let cutscene = vm.module("@lib/event/cutscene")
+let message = vm.module("@lib/event/message")
+let wait = vm.module("@lib/event/wait")
+
+let palm_brinks_house = {}
+
+/// Runs the house owner's conversation: the refuel and core upgrade menu once flag 7 is set, otherwise the hints and invention events chosen from flags, materials and invention state.
+fn palm_brinks_house.reply_about_invention(character_slot, unused_talk_id) {
+	let story_flag = 0
+	let query_result = 0
+	let player_slot = 0
+	let menu_choice = 0
+	let scrap_count = 0
+	let hide_count = 0
+	let copper_count = 0
+	event.set_character_motion(0, "立ち", 0)
+	wait.frames(9)
+	story_flag = event.get_save_flag(7) || story_flag
+	if story_flag == 1 {
+		event.set_villager_ai_enabled(0, 24)
+		message.set_window_mode(0, 1)
+		cutscene.begin_talk(character_slot, 0, 0)
+		player_slot = event.get_player_character_slot() || player_slot
+		event.open_message_window_2(0, "Allora, come procede con Steve?")
+		message.say_bubble(0, -1, character_slot, player_slot, 0)
+		event.set_character_motion(character_slot, "立ち")
+		event.set_message_bubble_tail(0, 0)
+		event.set_message_selection_top_line(0, 0)
+		event.set_message_window_option(0, 0, 1)
+		event.open_message_window_2(0, "Fare il pieno\nPotenziare il Nucleo")
+		menu_choice = message.ask_choice(0, -1, 5, 256, 208, 2, 0)
+		event.set_message_window_option(0, 0, 0)
+		event.set_message_bubble_tail(0, 1)
+		if menu_choice == 0 {
+			event.set_save_data_value(2)
+			event.open_message_window_2(0, "Ecco! Tutto sistemato!")
+			message.say_bubble(0, -1, character_slot, player_slot, 0)
+		}
+		if menu_choice == 1 {
+			event.fade_out_screen(25)
+			wait.frames(30)
+			event.open_event_menu(6, 23)
+			vm.wait(7)
+			event.fade_in_screen(25)
+		}
+		event.set_villager_ai_enabled(1, 24)
+		return
+	}
+	story_flag = event.get_save_flag(107) || story_flag
+	if story_flag == 1 {
+		event.set_villager_ai_enabled(0, 24)
+		event.open_message_window_2(0, "Arrendersi per una cosetta come\nquesta? Mai arrendersi, capito?!")
+		cutscene.talk(character_slot, -1, 0, 0)
+		event.set_villager_ai_enabled(1, 24)
+		return
+	}
+	story_flag = event.get_save_flag(20) || story_flag
+	if story_flag == 1 {
+		vm.wait(9)
+		event.load_event_script("i01h01/i01h01c_1.stb", 500)
+		return
+	}
+	query_result = event.get_item_count(165) || query_result
+	if query_result > 0 {
+		event.set_save_flag(20, 1)
+		vm.wait(10)
+		event.load_event_script("i01h01/i01h01b_1.stb", 520)
+		return
+	}
+	scrap_count = event.get_item_count(224) || scrap_count
+	hide_count = event.get_item_count(245) || hide_count
+	copper_count = event.get_item_count(227) || copper_count
+	query_result = event.is_invention_created(165) || query_result
+	if scrap_count >= 20 && hide_count >= 1 && copper_count >= 2 && query_result != -1 {
+		vm.wait(11)
+		event.load_event_script("i01h01/i01h01b_1.stb", 520)
+		return
+	}
+	story_flag = event.get_save_flag(19) || story_flag
+	if story_flag == 1 {
+		event.set_villager_ai_enabled(0, 24)
+		event.open_message_window_2(
+			0,
+			"Esci: quello qui di fronte,\ncon una zucca come insegna,\n[UNI00e8] l'Emporio.<page>Ti servono 20 Pezzi di Metallo,\n2 Pezzi di Rame e 1 Cuoio spesso.\nVai a comprarli!"
+		)
+		cutscene.talk(character_slot, -1, 0, 0)
+		event.set_villager_ai_enabled(1, 24)
+		return
+	}
+	query_result = event.is_invention_created(165) || query_result
+	if query_result != -1 {
+		vm.wait(13)
+		event.load_event_script("i01h01/i01h01b_1.stb", 520)
+		return
+	}
+	query_result = event.has_invention_ideas(165) || query_result
+	if query_result == 1 {
+		vm.wait(14)
+		event.load_event_script("i01h01/i01h01b_1.stb", 520)
+		return
+	}
+	story_flag = event.get_save_flag(17) || story_flag
+	if story_flag == 1 {
+		vm.wait(15)
+		event.load_event_script("i01h01/i01h01b_1.stb", 510)
+		return
+	}
+	story_flag = event.get_save_flag(105) || story_flag
+	if story_flag == 0 {
+		event.open_message_window_2(0, "Max, non puoi saltare il lavoro,\ncapito?")
+		cutscene.talk(character_slot, -1, 0, 0)
+		return
+	}
+	event.set_villager_ai_enabled(0, 24)
+	event.open_message_window_2(0, "Devi prima provarci da solo,\nragazzo.")
+	cutscene.talk(character_slot, -1, 0, 0)
+	event.open_message_window_2(0, "Ti dar[UNI00f2] una mano se rimani\nbloccato, d'accordo?")
+	cutscene.talk(character_slot, -1, 0, 0)
+	event.open_message_window_2(0, "Ora... datti una mossa!")
+	cutscene.talk(character_slot, -1, 0, 0)
+	event.set_villager_ai_enabled(1, 24)
+}
+
+/// Handles a talk with the house owner: talk target 1 runs the invention conversation and no target loads the follow-up event script when flag 6 is set and flag 7 is not.
+fn palm_brinks_house.talk_to_house_owner() {
+	let character_slot = 0
+	let talk_id = 0
+	let flag_6 = 0
+	let flag_7 = 0
+	event.set_message_window_mode(0, 1)
+	character_slot = event.get_triggered_event_data_2(13) || character_slot
+	talk_id = event.get_triggered_event_data_2(14) || talk_id
+	print("[talk_chara]", talk_id, "\n")
+	print("[talk_chara_id]", talk_id, "\n")
+	if talk_id == 1 {
+		palm_brinks_house.reply_about_invention(character_slot, talk_id)
+	}
+	if talk_id == -1 {
+		flag_6 = event.get_save_flag(6) || flag_6
+		flag_7 = event.get_save_flag(7) || flag_7
+		if flag_6 == 1 && flag_7 == 0 {
+			vm.wait(2)
+			event.load_event_script("i01h01/i01h01c_1.stb", 520)
+		}
+	}
+}
+
+return palm_brinks_house

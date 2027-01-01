@@ -1,0 +1,91 @@
+// dungeon/eff_script/tortoise_magic_bolt
+/// Tortoise magic bolt that glides from its source toward the target and fades out.
+
+let vm = import("@lib/vm")
+
+let script = {}
+
+/// Does nothing when the effect script is loaded.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing because this effect needs no initialisation.
+fn script.init() { }
+
+/// Moves the magic model toward the target at a steady pace and fades it out.
+fn script.on_start() {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let velocity_x = 0
+	let velocity_y = 0
+	let velocity_z = 0
+	let step = vm.step_fraction()
+	let frame = 0
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	scope {
+		let out1, out2, out3 = effect.get_second_work_vector()
+		velocity_x = out1 || velocity_x
+		velocity_y = out2 || velocity_y
+		velocity_z = out3 || velocity_z
+	}
+	effect.set_effect_character_position(position_x, position_y, position_z)
+	scope {
+		let out1, out2, out3 = effect.subtract_vectors(velocity_x, velocity_y, velocity_z, position_x, position_y, position_z)
+		velocity_x = out1 || velocity_x
+		velocity_y = out2 || velocity_y
+		velocity_z = out3 || velocity_z
+	}
+	scope {
+		let out1, out2, out3 = effect.normalize_vector(velocity_x, velocity_y, velocity_z)
+		velocity_x = out1 || velocity_x
+		velocity_y = out2 || velocity_y
+		velocity_z = out3 || velocity_z
+	}
+	scope {
+		let out1, out2, out3 = effect.scale_vector(velocity_x, velocity_y, velocity_z, 0.2)
+		velocity_x = out1 || velocity_x
+		velocity_y = out2 || velocity_y
+		velocity_z = out3 || velocity_z
+	}
+	effect.set_effect_character_motion("ｴﾌｪｸﾄ_コンダ魔法1")
+	effect.set_effect_character_visible(1, 1, 0.1)
+	frame = 0
+	while frame < 15 {
+		scope {
+			let out1, out2, out3 = effect.add_vectors(position_x, position_y, position_z, velocity_x * step, velocity_y * step, velocity_z * step)
+			position_x = out1 || position_x
+			position_y = out2 || position_y
+			position_z = out3 || position_z
+		}
+		effect.set_effect_character_position(position_x, position_y, position_z)
+		vm.wait(null, true)
+		frame += step
+	}
+	effect.set_effect_character_visible(0, 1, -0.1)
+	frame = 0
+	while frame < 15 {
+		scope {
+			let out1, out2, out3 = effect.add_vectors(position_x, position_y, position_z, velocity_x * step, velocity_y * step, velocity_z * step)
+			position_x = out1 || position_x
+			position_y = out2 || position_y
+			position_z = out3 || position_z
+		}
+		effect.set_effect_character_position(position_x, position_y, position_z)
+		vm.wait(null, true)
+		frame += step
+	}
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing when the effect ends.
+fn script.on_finish() { }
+
+return script

@@ -144,6 +144,57 @@ protected:
     }
 };
 
+TEST_F(DatapacksTest, GameplayOwnsItsArtAndMoviePacksAreAssets) {
+    using namespace datapacks::manager;
+    Png(Pack("rules"),3,2,80);
+    std::ofstream(Pack("rules","chronicle.mod.json")) << R"({"id":"demo.rules","version":1,"event":"floor"})";
+    Png(Pack("art"),3,2,90);
+    std::filesystem::create_directories(Pack("film","movie"));
+    std::ofstream(Pack("film","movie/intro.mp4")) << "sample";
+    Config(R"({"schema_version":1,"load_order":["art","rules"]})");
+    const std::atomic_bool cancel{false};
+    const auto rows = Browse(Discover(directory / "GeoraMod"),cancel);
+    ASSERT_EQ(rows.size(),3u);
+    EXPECT_FALSE(rows[0].asset_pack);
+    EXPECT_EQ(rows[0].textures,1u);
+    EXPECT_TRUE(rows[1].asset_pack);
+    EXPECT_TRUE(rows[2].asset_pack);
+    EXPECT_FALSE(rows[2].package.enabled);
+}
+
+TEST_F(DatapacksTest, TextureDirectorySharesOrderAndRejectsAmbiguousNames) {
+    using namespace datapacks::manager;
+    const auto dir = directory / "GeoraMod";
+    const auto textures = directory / "TexturePacks";
+    Png(Pack("regular"), 3, 2, 70);
+    Png(textures / "HD/textures/base.png", 3, 2, 90);
+    Png(textures / "HD/preview.png", 160, 90, 85);
+    Png(Pack("regular","preview.png"), 4097, 1, 95);
+    Config(R"({"schema_version":1,"load_order":["regular"]})");
+    auto draft = Discover(dir);
+    ASSERT_EQ(draft.disabled, Order{"HD"});
+    const auto catalog = Browse(draft,std::atomic_bool{false});
+    ASSERT_EQ(catalog.size(),2u);
+    EXPECT_GT(catalog[0].modified,0);
+    EXPECT_TRUE(Preview(catalog[0].cover,true).rgba.empty());
+    EXPECT_EQ(Preview(catalog[1].cover,true).width,160u);
+    EXPECT_EQ(catalog[1].textures,1u);
+    draft.Toggle(1);
+    draft.Move(1, -1);
+    const std::atomic_bool cancel{false};
+    auto review = Validate(draft, datapacks::Base(), cancel);
+    ASSERT_TRUE(review.errors.empty());
+    EXPECT_EQ(review.textures, 2u);
+    Save(draft, review);
+    datapacks::Load(retail);
+    EXPECT_EQ(Decode().levels[0][0], 90);
+    EXPECT_FALSE(std::filesystem::exists(textures / "mods.json"));
+    Png(Pack("HD"), 3, 2, 100);
+    EXPECT_FALSE(Validate(Discover(dir), datapacks::Base(), cancel).errors.empty());
+    datapacks::Load(retail);
+    EXPECT_EQ(Decode().levels[0][0], 70);
+}
+
 TEST_F(DatapacksTest, NativeReviewRejectsBrokenPacksAndRecoversWithoutTouchingLiveMounts) {
     using namespace datapacks::manager;
     const auto dir = directory / "GeoraMod";
@@ -273,6 +324,60 @@ TEST_F(DatapacksTest, NativeReviewDetectsChangedFilesAndMalformedOverrides) {
     EXPECT_TRUE(ReadOrder(draft.directory).empty());
 }
 
+TEST_F(DatapacksTest, NativeReviewRecognizesNewModelTexturesOnlyInTheirOwnPack) {
+    using namespace datapacks::manager;
+    const auto dir = directory / "GeoraMod";
+    Png(Pack("actor", "textures/coat.png"), 4, 4, 45);
+    Png(Pack("actor", "textures/unused.png"), 4, 4, 50);
+    Png(Pack("actor"), 4, 4, 55); // Replaces a 3x2 retail texture.
+    Png(Pack("other", "textures/coat.png"), 4, 4, 60);
+    std::ofstream(Pack("actor", "actor.gltf")) << "{}";
+    std::ofstream(Pack("actor", "actor.game.json")) << "{}";
+    std::filesystem::create_directories(Pack("actor", "gameplay"));
+    std::ofstream(Pack("actor", "gameplay/actor.character.json")) << "{}";
+    std::ofstream(Pack("actor", "chronicle.assets.json")) << R"({"schema_version":1,"assets":[
+        {"id":"coat","kind":"texture","path":"textures/coat.png","dependencies":[]},
+        {"id":"unused","kind":"texture","path":"textures/unused.png","dependencies":[]},
+        {"id":"base","kind":"texture","path":"textures/base.png","dependencies":[]},
+        {"id":"game","kind":"data","path":"actor.game.json","dependencies":[]},
+        {"id":"character","kind":"data","path":"gameplay/actor.character.json","dependencies":[]},
+        {"id":"actor","kind":"npc","path":"actor.gltf","dependencies":["coat","base","game","character"]}
+    ]})";
+    Config(R"({"schema_version":1,"load_order":["actor","other"]})");
+    std::atomic_bool cancel{false};
+    const auto report = Validate(Discover(dir), datapacks::Base(), cancel);
+    ASSERT_TRUE(report.complete && report.errors.empty());
+    EXPECT_EQ(report.textures, 4u);
+    EXPECT_EQ(report.conflicts.size(), 1u);
+    const std::set<std::string> expected{
+        "actor / textures/base.png - unusual scale, may fall back",
+        "actor / textures/unused.png - no base PNG",
+        "other / textures/coat.png - no base PNG"};
+    EXPECT_EQ(std::set<std::string>(report.warnings.begin(), report.warnings.end()), expected);
+    EXPECT_EQ(std::ranges::count_if(report.assets, [](const auto &asset) {
+        return asset.summary.ends_with("Model texture");
+    }), 1);
+}
+
+TEST_F(DatapacksTest, NativeReviewRejectsCorruptModelTextures) {
+    using namespace datapacks::manager;
+    Png(Pack("tree", "leaf.png"), 2, 2, 15);
+    std::ofstream(Pack("tree", "tree.gltf")) << "{}";
+    std::ofstream(Pack("tree", "chronicle.assets.json")) << R"({"schema_version":1,"assets":[
+        {"id":"leaf","kind":"texture","path":"leaf.png","dependencies":[]},
+        {"id":"tree","kind":"model","path":"tree.gltf","dependencies":["leaf"]}
+    ]})";
+    Config(R"({"schema_version":1,"load_order":["tree"]})");
+    std::atomic_bool cancel{false};
+    auto scan = [&] { return Validate(Discover(directory / "GeoraMod"), datapacks::Base(), cancel); };
+    const auto valid = scan();
+    ASSERT_TRUE(valid.complete && valid.errors.empty() && valid.warnings.empty());
+    std::ofstream(Pack("tree", "leaf.png")) << "broken";
+    const auto corrupt = scan();
+    ASSERT_EQ(corrupt.errors.size(), 1u);
+    EXPECT_NE(corrupt.errors.front().find("leaf.png"), std::string::npos);
+}
+
 TEST_F(DatapacksTest, NativeReviewCanScanInstalledCopies) {
     using namespace datapacks::manager;
     const auto *copy = std::getenv("DC2_R5_PACK_COPY");
@@ -288,6 +393,7 @@ TEST_F(DatapacksTest, NativeReviewCanScanInstalledCopies) {
         std::fprintf(stderr, "pack scan: enabled=%zu files=%zu textures=%zu conflicts=%zu warnings=%zu errors=%zu\n",
                      draft.priority.size(), review.files, review.textures, review.conflicts.size(),
                      review.warnings.size(), review.errors.size());
+        for (const auto &warning : review.warnings) std::fprintf(stderr, "pack advisory: %s\n", warning.c_str());
         for (const auto &error : review.errors) ADD_FAILURE() << error;
         ASSERT_TRUE(review.complete);
         ASSERT_GT(review.files, 0u);
@@ -822,13 +928,48 @@ TEST(JobPool, ReusesWorkerAndFallsBackWhenQueueIsFull) {
     EXPECT_EQ(ran.load(), 5);
 }
 
+TEST(EnemyBehavior, TimedSteeringGatesAndResetsPerActor) {
+    using namespace dc2::enemy;
+    Behavior plan{300, 50, {{Motion::Left, 2, 5}, {Motion::Native, 1, 0}}};
+    Cursor first, second;
+    EXPECT_FALSE(first.Advance(plan, 51, 100, 100, 1));
+    EXPECT_FALSE(first.Advance(plan, 50, 100, 301, 1));
+    EXPECT_EQ(first.Advance(plan, 50, 100, 300, 1), &plan.steps[0]);
+    EXPECT_EQ(first.Advance(plan, 50, 100, 300, 1), &plan.steps[0]);
+    EXPECT_EQ(first.index, 1u);
+    EXPECT_EQ(second.index, 0u);
+    EXPECT_EQ(first.Advance(plan, 50, 100, 300, 1), &plan.steps[1]);
+    EXPECT_EQ(first.index, 0u);
+    second.Advance(plan, 50, 100, 300, 2);
+    EXPECT_EQ(second.index, 1u);
+    EXPECT_FALSE(second.Advance(plan, 50, 100, 301, 1));
+    EXPECT_EQ(second.index, 0u);
+    float v[4]{1, 7, 2, 0};
+    Steer(plan.steps[0], 3, 4, v);
+    EXPECT_FLOAT_EQ(v[0], 4);
+    EXPECT_FLOAT_EQ(v[2], -3);
+    Steer(plan.steps[1], 3, 4, v);
+    EXPECT_FLOAT_EQ(v[0], 4);
+    Steer({Motion::Right, 2, 5}, 3, 4, v);
+    EXPECT_FLOAT_EQ(v[0], -4);
+    EXPECT_FLOAT_EQ(v[2], 3);
+    Steer({Motion::Retreat, 2, 5}, 3, 4, v);
+    EXPECT_FLOAT_EQ(v[0], -3);
+    EXPECT_FLOAT_EQ(v[2], -4);
+    Steer({Motion::Pursue, 2, 5}, 0, 0, v);
+    EXPECT_FLOAT_EQ(v[0], 0);
+    EXPECT_FLOAT_EQ(v[2], 0);
+    EXPECT_FLOAT_EQ(v[1], 7);
+}
+
 TEST_F(DatapacksTest, GameplayInheritsWithoutMutatingBaseOrOtherFloors) {
     using dc2::content::FloorEnemy;
     auto data = Pack("demo", "chronicle.gameplay.json");
     std::filesystem::create_directories(data.parent_path());
     std::ofstream(data) << R"({"schema_version":1,"enemies":[
         {"id":"demo.captain","extends":"demo.guard","stats":{"defense":0,"gilda":50}},
-        {"id":"demo.guard","base":188,"name":"Deck Guard","stats":{"hp":321,"defense":5,"rage_percent":160}}
+        {"id":"demo.guard","base":188,"name":"Deck Guard","stats":{"hp":321,"defense":5,"rage_percent":160},
+         "behavior":{"hp_percent":40,"range":350,"steps":[{"motion":"pursue","ticks":30,"speed":2}]}}
     ],"placements":[{"dungeon":3,"floor":1,"enemy":"demo.captain","every":2}]})";
     Config(R"({"schema_version":1,"load_order":["demo"]})");
     auto a = FloorEnemy(3,1,188,0);
@@ -839,6 +980,10 @@ TEST_F(DatapacksTest, GameplayInheritsWithoutMutatingBaseOrOtherFloors) {
     EXPECT_EQ(a->defense, 0);
     EXPECT_EQ(a->gilda, 50);
     EXPECT_EQ(a->rage_percent, 160);
+    ASSERT_EQ(a->behavior.steps.size(), 1u);
+    EXPECT_EQ(a->behavior.hpPercent, 40);
+    EXPECT_EQ(a->behavior.range, 350);
+    EXPECT_EQ(a->behavior.steps[0].motion, dc2::enemy::Motion::Pursue);
     EXPECT_FALSE(a->attack);
     EXPECT_FALSE(FloorEnemy(3,1,188,1));
     EXPECT_TRUE(FloorEnemy(3,1,188,2));
@@ -857,6 +1002,11 @@ TEST_F(DatapacksTest, GameplayRejectsBadGraphBeforePublishingPack) {
         R"({"schema_version":1,"enemies":[{"id":"x.a","extends":"x.b"},{"id":"x.b","extends":"x.a"}]})",
         R"({"schema_version":1,"enemies":[{"id":"x.a","extends":"x.missing"}]})",
         R"({"schema_version":1,"enemies":[{"id":"x.a","base":245}]})",
+        R"({"schema_version":1,"enemies":[{"id":"x.a","base":188,"behavior":{"steps":[]}}]})",
+        R"({"schema_version":1,"enemies":[{"id":"x.a","base":188,"behavior":{"steps":[{"motion":"fly","ticks":1}]}}]})",
+        R"({"schema_version":1,"enemies":[{"id":"x.a","base":188,"behavior":{"steps":[{"motion":"native","ticks":1,"speed":2}]}}]})",
+        R"({"schema_version":1,"enemies":[{"id":"x.a","base":188,"behavior":{"steps":[{"motion":"pursue","ticks":1,"speed":9}]}}]})",
+        R"({"schema_version":1,"enemies":[{"id":"x.a","base":188,"behavior":{"steps":[{"motion":"hold","ticks":0}]}}]})",
         R"({"schema_version":1,"enemies":[{"id":"x.a","base":32000}]})",
         R"({"schema_version":1,"enemies":[{"id":"x.a","base":188,"stats":{"defense":256}}]})",
         R"({"schema_version":1,"enemies":[{"id":"x.a","base":188,"stats":{"hp":1.5}}]})",

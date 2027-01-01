@@ -13,7 +13,7 @@
 
 /**
  *
- * Runs action, effect, monster and event scripts as Luau modules in place of the retail script interpreter, exposing the native script commands to them.
+ * Runs action, effect, monster and event scripts as native command sequences in place of the retail script interpreter, exposing the native script commands to them.
  *
  */
 namespace luau_runtime {
@@ -37,21 +37,21 @@ struct EventArgAction {
 
 /**
  *
- * Builds the in-memory program the file layer returns in place of a script's bytes, naming the module Luau runs.
+ * Builds the in-memory program the file layer returns in place of a script's bytes, naming the module the runner executes.
  *
  */
 std::string MakeHandle(std::string_view module);
 
 /**
  *
- * Returns the module a program names when it is a Luau handle, or nullopt for retail program data.
+ * Returns the module a program names when it is a legacy module handle, or nullopt for retail program data.
  *
  */
 std::optional<std::string> HandleModule(std::span<const char> program);
 
 /**
  *
- * Returns the Luau module for a folded .stb data key, or nullopt when the interpreter keeps running it.
+ * Returns the sequence module for a folded .stb data key, or nullopt when the interpreter keeps running it.
  *
  */
 std::optional<std::string> ModuleForScript(std::string_view key);
@@ -72,14 +72,14 @@ void Load(CRunScript *script, std::string_view module);
 
 /**
  *
- * Reports whether Luau runs this script instance.
+ * Reports whether the sequence runner owns this script instance.
  *
  */
 bool Owns(const CRunScript *script);
 
 /**
  *
- * Drops the Luau state a script instance holds.
+ * Drops the sequence state a script instance holds.
  *
  */
 void Forget(CRunScript *script);
@@ -109,7 +109,7 @@ void Resume(CRunScript *script);
 /** Resumes a coroutine that requested the next simulation field, returning whether it had such a request. */
 bool ResumeField(CRunScript *script);
 
-/** Updates a Luau script on a field. Plain waits still take one authored frame from suspension. */
+/** Updates a sequence script on a field. Plain waits still take one authored frame from suspension. */
 bool ResumeOnField(CRunScript *script, float elapsed, bool authored_tick);
 
 /**
@@ -135,14 +135,14 @@ void SetScriptsRoot(const std::filesystem::path &root);
 
 /**
  *
- * Sets how many interrupts one program entry may take before the script is stopped.
+ * Sets how many instructions one program entry may take before the script is stopped.
  *
  */
 void SetInterruptBudget(std::int64_t interrupts);
 
 /**
  *
- * Closes the Luau state and forgets every script instance.
+ * Closes the sequence state and forgets every script instance.
  *
  */
 void Shutdown();

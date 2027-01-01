@@ -1,0 +1,37 @@
+// map/g/g00/g00_5
+/// Event script for the g00 town that spawns its Georama character and handles villager talk.
+
+let g00_town_shared_data = import("@lib/event/g00_town_shared_data")
+let message = import("@lib/event/message")
+let partner_talk = import("@lib/event/spanish/partner_talk")
+let town_villagers = import("@lib/event/spanish/town_villagers")
+
+let script = {}
+
+/// Does nothing when the script loads.
+fn script.setup() { }
+
+/// Event 99, which map data, a script or the engine runs by number.
+script[99] = g00_town_shared_data.spawn_georama_character
+
+/// Spawns the Georama character, resets the camera and fades in.
+fn script.default_event() {
+	g00_town_shared_data.spawn_georama_character()
+	event.reset_follow_camera(1, 0.0)
+	event.fade_in_screen(30)
+}
+
+/// Shows the stylish-clothes message when square is pressed.
+fn script.key_open() {
+	event.open_message_window_2(0, "お洒落")
+	message.show(0, -1, 8, 0, 0)
+}
+
+/// Plays the villager conversation and then the companion menu.
+fn script.talk_to_villager() {
+	town_villagers.talk_to_villager()
+	partner_talk.open_camp_companion_menu()
+}
+script[1000] = script.talk_to_villager
+
+return script

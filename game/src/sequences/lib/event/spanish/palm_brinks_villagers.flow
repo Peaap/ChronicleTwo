@@ -1,0 +1,908 @@
+// lib/event/spanish/palm_brinks_villagers
+/// Dialogue and scripted conversations of the Palm Brinks townspeople in the Spanish version of the game.
+
+let vm = import("@lib/vm")
+let auction_bidder = vm.module("@lib/event/spanish/auction_bidder")
+let cutscene = vm.module("@lib/event/cutscene")
+let menu = vm.module("@lib/event/menu")
+let message = vm.module("@lib/event/message")
+let npc_chatter = vm.module("@lib/event/spanish/npc_chatter")
+let npc_dialogue = vm.module("@lib/event/spanish/npc_dialogue")
+let party = vm.module("@lib/event/party")
+let party_recruit = vm.module("@lib/event/spanish/party_recruit")
+let quest_dialogue = vm.module("@lib/event/spanish/quest_dialogue")
+let villager_dialogue = vm.module("@lib/event/spanish/villager_dialogue")
+let wait = vm.module("@lib/event/wait")
+
+let palm_brinks_villagers = {}
+
+/// Remarks that the player resembles Elena and warns about Zelmite Mine.
+fn palm_brinks_villagers.compare_player_to_elena(character, player_character) {
+	let chapter = 0
+	event.apply_message_window_preset(0, 0)
+	chapter = event.get_chapter() || chapter
+	if chapter != 8 {
+		event.open_message_window_2(
+			0,
+			"Quiz[UNI00e1] s[UNI00f3]lo me pase a m[UNI00ed], pero hay\nalgo en ti que me recuerda a Elena.<page>No s[UNI00e9] qu[UNI00e9] es, pero tienes cierta cualidad\ndistinta al resto de los habitantes de la ciudad."
+		)
+	} else {
+		event.open_message_window_2(
+			0,
+			"La Mina de Zelmite es un lugar terror[UNI00ed]fico.\nNo se puede bajar\nla guardia ni un momento."
+		)
+	}
+	cutscene.talk_to_character(character, -1, 0, 0)
+}
+
+/// Explains that the Firbit people only grant favours to those who are better than themselves.
+fn palm_brinks_villagers.explain_firbit_favours(character, player_character) {
+	event.apply_message_window_preset(0, 0)
+	event.open_message_window_2(0, "Los Firbit s[UNI00f3]lo\nconceder[UNI00e1]n favores a\nlos que sean mejores que ellos.")
+	cutscene.talk_to_character(character, -1, 0, 0)
+}
+
+/// Runs the request in which a villager asks for escalating sums of Gilda for an auction bid and returns 600 Gilda after winning it.
+fn palm_brinks_villagers.lend_auction_money(character, player_character) {
+	let auction_stage = 0
+	let money = 0
+	let handover_choice = 0
+	event.apply_message_window_preset(0, 0)
+	cutscene.begin_talk_with_camera_flag(character, 0, 0)
+	auction_stage = event.get_save_counter(9) || auction_stage
+	money = event.get_money() || money
+	if auction_stage == 0 {
+		if money < 1000 {
+			event.open_message_window_2(
+				0,
+				"Ese dinero no\nme vale para la subasta.<page>Necesito 1000 Gildas.\nNo s[UNI00e9] si est[UNI00e1] claro."
+			)
+			message.say_bubble(0, -1, character, player_character, 0)
+		} else {
+			event.open_message_window_2(0, "[UNI00a1]No te lo vas a creer!<page>El precio ha subido a\n1200 Gildas.")
+			message.say_bubble(0, -1, character, player_character, 0)
+			event.open_message_window_2(0, "Lo siento mucho, pero [UNI00bf]podr[UNI00ed]as\nconseguir 1500 Gildas?")
+			message.say_bubble(0, -1, character, player_character, 0)
+			event.set_save_counter(9, 1)
+		}
+		event.set_character_motion(character, "立ち")
+		event.finish_event()
+		return
+	}
+	if auction_stage == 1 {
+		if money < 1500 {
+			event.open_message_window_2(
+				0,
+				"No podemos perder el tiempo,\nsi no, se lo vender[UNI00e1]n a otro.<page>[UNI00a1]Cons[UNI00ed]gueme 1500 Gildas cuanto antes!"
+			)
+			message.say_bubble(0, -1, character, player_character, 0)
+		} else {
+			event.open_message_window_2(
+				0,
+				"[UNI00a1]Es terrible!\nAlguien ofrece 1800 Gildas.<page>Si no doy m[UNI00e1]s de 2000,\nno me lo llevar[UNI00e9] ni en broma."
+			)
+			message.say_bubble(0, -1, character, player_character, 0)
+			event.set_save_counter(9, 2)
+		}
+		event.set_character_motion(character, "立ち")
+		event.finish_event()
+		return
+	}
+	if auction_stage == 2 {
+		if money < 2000 {
+			event.open_message_window_2(
+				0,
+				"No podemos perder el tiempo,\nsi no se lo vender[UNI00e1]n a otro.<page>[UNI00a1]Cons[UNI00ed]gueme 2000 Gildas cuanto antes!"
+			)
+			message.say_bubble(0, -1, character, player_character, 0)
+			event.set_character_motion(character, "立ち")
+			event.finish_event()
+			return
+		}
+		event.open_message_window_2(0, "Sonny, [UNI00bf]has conseguido reunir\nlas 2000 Gildas?")
+		message.say_bubble(0, -1, character, player_character, 0)
+		event.set_character_motion(character, "立ち")
+		event.set_message_bubble_tail(0, 0)
+		event.set_message_selection_top_line(0, 0)
+		event.set_message_window_option(0, 0, 1)
+		event.open_message_window_2(0, "[UNI00bf]Qu[UNI00e9] hago? Es tuyo.\nHa sido un despilfarro.")
+		handover_choice = message.ask_choice_signed(0, -1, 5, 256, 208, 2, 1)
+		event.set_message_bubble_tail(0, 1)
+		event.set_message_window_option(0, 0, 0)
+		if handover_choice != 0 {
+			event.open_message_window_2(
+				0,
+				"Ya... Bueno, 2000 Gildas es mucho dinero.\nDebe de ser duro gast[UNI00e1]rselo.\nIncluso para un joven bien acomodado como t[UNI00fa]... <page>Bueno, no importa.\nPero la subasta a[UNI00fa]n no ha terminado.\nEsperar[UNI00e9] lo que haga falta..."
+			)
+			message.say_bubble(0, -1, character, player_character, 0)
+			event.set_character_motion(character, "立ち")
+			event.finish_event()
+			return
+		}
+		event.open_message_window_2(0, "Gracias por todo.<page>[UNI00a1]Me largo corriendo a la subasta!")
+		message.say_bubble(0, -1, character, player_character, 0)
+		event.add_money(-2000)
+		event.set_save_counter(9, 3)
+		event.fade_out_screen(30)
+		wait.frames(30)
+		event.set_villager_ai_enabled(1, character)
+		event.set_character_active(0, character)
+		event.delete_villager(character)
+		event.fade_in_screen(30)
+		event.finish_event()
+		return
+	}
+	event.open_message_window_2(0, "Muchas gracias.\nHe conseguido ganar la subasta.")
+	message.say_bubble(0, -1, character, player_character, 0)
+	event.open_message_window_2(
+		0,
+		"Puj[UNI00e9] mucho y los dem[UNI00e1]s desistieron\nr[UNI00e1]pidamente. [UNI00a1]Me lo he llevado por 1400 Gildas!"
+	)
+	message.say_bubble(0, -1, character, player_character, 0)
+	event.open_message_window_2(0, "Tengo que devolverte 600.")
+	message.say_bubble(0, -1, character, player_character, 0)
+	event.add_money(600)
+	event.open_message_window_2(0, "Y trabajar[UNI00e9] para devolverte\nel resto del dinero que te debo.")
+	message.say_bubble(0, -1, character, player_character, 0)
+	event.open_message_window_2(
+		0,
+		"S[UNI00e9] que te he causado muchas molestias.\nTe devolver[UNI00e9] el favor en cualquier momento."
+	)
+	message.say_bubble(0, -1, character, player_character, 0)
+	event.set_character_motion(character, "立ち")
+	party.add_talked_npc()
+	event.finish_event()
+	event.set_quest_request(1, 6, 1)
+}
+
+/// Invites the player to bring any problem to the villager first.
+fn palm_brinks_villagers.offer_help_with_problems(character, player_character) {
+	event.apply_message_window_preset(0, 0)
+	event.open_message_window_2(0, "Si tienes alg[UNI00fa]n problema,\nhabla primero conmigo.")
+	cutscene.talk_to_character(character, -1, 0, 0)
+}
+
+/// Greets the shopkeeper that was talked to, then opens that shop's menu once the conversation ends.
+fn palm_brinks_villagers.open_shop_after_greeting() {
+	let npc_type = 0
+	let npc_character = 0
+	let baker_greeted = 0
+	let weapon_shop_greeted = 0
+	let priest_greeted = 0
+	print("IN go_shop_up()\n")
+	npc_type = event.get_triggered_event_data_2(14) || npc_type
+	npc_character = event.get_triggered_event_data_2(13) || npc_character
+	print("talk_chara=", npc_type, "talk_chara_id=", npc_character, "\n")
+	event.set_message_bubble_tail(0, 1)
+	event.apply_message_window_preset(0, 0)
+	event.open_message_window_2(0, "Bienvenido.")
+	if npc_type == 18 {
+		event.open_message_window_2(
+			0,
+			"[UNI00bf]Quieres que te asista el\npoder de los dioses? Pues ten la amabilidad\nde hacer un donativo a la iglesia."
+		)
+	}
+	if npc_type == 4 {
+		event.open_message_window_2(
+			0,
+			"Trabajando duro, [UNI00bf]no?\n[UNI00bf]Necesit[UNI00e1]is algo?<page>Pero por la cara, nada.\nNi siquiera para ti, Max."
+		)
+	}
+	if npc_type == 34 {
+		event.open_message_window_2(
+			0,
+			"[UNI00bf]Necesitas m[UNI00e1]s elementos\nde Georama?<page>Si no tienes tiempo\npara conseguirlos t[UNI00fa] mismo, a lo mejor\npuedes solucionar tus problemas con un poco de dinero."
+		)
+	}
+	if npc_type == 1012 {
+		baker_greeted = event.get_save_flag(45) || baker_greeted
+		if baker_greeted == 0 {
+			event.open_message_window_2(
+				0,
+				"Hola. Soy un aprendiz de panadero.\nMe encargo de la panader[UNI00ed]a mientras\nPolly est[UNI00e1] fuera.<page>Estoy un poco nervioso, pero es\nparte de mi formaci[UNI00f3]n, supongo.\n[UNI00a1]Har[UNI00e9] lo que pueda!"
+			)
+			event.set_save_flag(45, 1)
+		}
+	}
+	if npc_type == 1015 {
+		weapon_shop_greeted = event.get_save_flag(46) || weapon_shop_greeted
+		if weapon_shop_greeted == 0 {
+			event.open_message_window_2(
+				0,
+				"No nos parecemos mucho...\nPero soy la hermana peque[UNI00f1]a de Milane.<page>Me pidi[UNI00f3] que cuidara de la tienda mientras ella no est[UNI00e1].\n[UNI00a1]Yo no s[UNI00e9] nada de armas!"
+			)
+			event.set_save_flag(46, 1)
+		}
+	}
+	if npc_type == 1018 {
+		priest_greeted = event.get_save_flag(47) || priest_greeted
+		if priest_greeted == 0 {
+			event.open_message_window_2(
+				0,
+				"[UNI00bf]Te he sorprendido, a que s[UNI00ed]? Cualquiera se sorprender[UNI00ed]a\nal ver a alguien\nvestido de esta manera aqu[UNI00ed].<page>Soy un buen amigo del Padre Bruno. Estoy\npara informar a la gente mientras [UNI00e9]l est[UNI00e1] de viaje.\nBueno, [UNI00bf]te puedo ayudar en algo?"
+			)
+			event.set_save_flag(47, 1)
+		} else {
+			event.open_message_window_2(
+				0,
+				"[UNI00bf]Quieres que te asista el\npoder de los dioses? Pues ten la amabilidad\nde hacer un donativo a la iglesia."
+			)
+		}
+	}
+	if npc_character != -1 {
+		cutscene.talk_to_character(npc_character, -1, 0, 0)
+	}
+	if npc_type == 18 {
+		menu.open_type_6_alt(15)
+	}
+	if npc_type == 12 {
+		menu.open_type_6_alt(1)
+	}
+	if npc_type == 4 {
+		menu.open_type_6_alt(6)
+	}
+	if npc_type == 15 {
+		menu.open_type_6_alt(0)
+	}
+	if npc_type == 33 {
+		menu.open_type_6_alt(4)
+	}
+	if npc_type == 34 {
+		menu.open_type_6_alt(31)
+	}
+	if npc_type == 1012 {
+		menu.open_type_6_alt(35)
+	}
+	if npc_type == 1015 {
+		menu.open_type_6_alt(36)
+	}
+	if npc_type == 1018 {
+		menu.open_type_6_alt(37)
+	}
+}
+
+/// Has the seamstress decline to join the party for lack of confidence and registers request 7 to restore it.
+fn palm_brinks_villagers.request_adel_confidence(character, player_character) {
+	event.apply_message_window_preset(0, 0)
+	cutscene.begin_talk_with_camera_flag(character, 0, 0)
+	event.open_message_window_2(
+		0,
+		"Ya veo... Me gustar[UNI00ed]a\npoder ayudaros, de verdad.\nM[UNI00e1]s que nada.<page>Pero no tengo ninguna\nconfianza en m[UNI00ed] misma."
+	)
+	message.say_bubble(0, -1, character, player_character, 0)
+	event.open_message_window_2(
+		0,
+		"Siempre me rindo antes de tiempo\ny nunca he hecho nada hasta el final.<page>Cuando era peque[UNI00f1]a, so[UNI00f1]aba con convertirme en sastre\ne intent[UNI00e9] hacer algo muchas veces,\npero nunca termin[UNI00e9] ninguna prenda."
+	)
+	message.say_bubble(0, -1, character, player_character, 0)
+	event.open_message_window_2(0, "Si os acompa[UNI00f1]ara, estoy segura\nde que molestar[UNI00ed]a.<page>Perdonad, pero no.")
+	message.say_bubble(0, -1, character, player_character, 0)
+	event.set_character_motion(character, "立ち")
+	event.apply_message_window_preset(0, 4)
+	event.set_message_window_mode(0, 4)
+	event.open_message_window_2(
+		0,
+		"[(!)]Vaya por Dios, Adel ha perdido\ntoda su confianza. Eso no es nada bueno. Hay\n que lograr que haga ropa otra vez."
+	)
+	message.show(0, -1, 8, 0, 0)
+	event.apply_message_window_preset(0, 0)
+	event.finish_event()
+	event.set_quest_request(0, 7, 1)
+}
+
+/// Challenges the player to catch a Nonky over 60cm and registers request 15.
+fn palm_brinks_villagers.request_catch_big_nonky(character, player_character) {
+	event.apply_message_window_preset(0, 0)
+	cutscene.begin_talk_with_camera_flag(character, 0, 0)
+	event.open_message_window_2(0, "[UNI00bf]Quieres que te haga un favor?<page>Pues esc[UNI00fa]chame primero.")
+	message.say_bubble(0, -1, character, player_character, 0)
+	event.open_message_window_2(
+		0,
+		"S[UNI00f3]lo presto atenci[UNI00f3]n a la gente que respeto.<page>Y s[UNI00f3]lo respeto a la gente\nque ha pescado peces m[UNI00e1]s grandes que yo."
+	)
+	message.say_bubble(0, -1, character, player_character, 0)
+	event.open_message_window_2(
+		0,
+		"El mayor pez que he cogido\nfue un Nonky de 60 cm.<page>[UNI00bf]Qu[UNI00e9], impresionado?\nSi te apetece competir conmigo,\nestar[UNI00e9] encantado."
+	)
+	message.say_bubble(0, -1, character, player_character, 0)
+	event.set_character_motion(character, "立ち")
+	event.apply_message_window_preset(0, 4)
+	event.set_message_window_mode(0, 4)
+	event.open_message_window_2(
+		0,
+		"[(!)]Al parecer, la [UNI00fa]nica forma de\nconseguir que se una a ti es capturando un Nonky\n de m[UNI00e1]s de 60 cm. [UNI00a1]T[UNI00fa] puedes!"
+	)
+	message.show(0, -1, 8, 0, 0)
+	event.open_message_window_2(0, "[(!)]Prueba de todas formas en\nel lago de Palm Brinks.")
+	message.show(0, -1, 8, 0, 0)
+	event.apply_message_window_preset(0, 0)
+	event.finish_event()
+	event.set_quest_request(0, 15, 1)
+}
+
+/// Asks the player to find Chestnuts for the Castagnaccio sweet and registers the request.
+fn palm_brinks_villagers.request_chestnuts(character, player_character) {
+	event.apply_message_window_preset(0, 0)
+	cutscene.begin_talk_with_camera_flag(character, 0, 0)
+	event.open_message_window_2(0, "[UNI00a1]Ah, por cierto!\nQuer[UNI00ed]a charlar contigo sobre un asunto.")
+	message.say_bubble(0, -1, character, player_character, 0)
+	event.open_message_window_2(
+		0,
+		"Ya sabr[UNI00e1]s que estoy\nhaciendo caramelos extra[UNI00f1]os de todo\nel mundo como parte de mi investigaci[UNI00f3]n."
+	)
+	message.say_bubble(0, -1, character, player_character, 0)
+	event.open_message_window_2(0, "Me han hablado de un caramelo llamado Castagnaccio.")
+	message.say_bubble(0, -1, character, player_character, 0)
+	event.open_message_window_2(0, "que se fabrica con una cosa llamada Castarna.")
+	message.say_bubble(0, -1, character, player_character, 0)
+	event.open_message_window_2(0, "He descubierto que la Castarna crece\nen el mismo tipo de [UNI00e1]rbol que las Nueces.")
+	message.say_bubble(0, -1, character, player_character, 0)
+	event.open_message_window_2(
+		0,
+		"Por eso pens[UNI00e9] que dar[UNI00ed]a lo mismo usar Nueces en su lugar,\npero ha pasado algo raro...\nNo quedan Nueces en toda la ciudad."
+	)
+	message.say_bubble(0, -1, character, player_character, 0)
+	event.open_message_window_2(0, "Parece ser que el alcalde las ha vendido todas.\nNo s[UNI00e9] si podr[UNI00ed]as ayudarme.")
+	message.say_bubble(0, -1, character, player_character, 0)
+	event.set_character_motion(character, "立ち")
+	event.finish_event()
+	event.set_quest_request(0, 3, 1)
+}
+
+/// Has the Scoop Memo villager review the player's Scoop Memos, announcing new scoops, and returns nonzero when a reward can be claimed.
+fn palm_brinks_villagers.review_scoop_memos(window) {
+	let npc_character = 0
+	let player_character = 0
+	let current_map = 0
+	let memo_count = 0
+	let collected_scoops = 0
+	let total_scoops = 0
+	let new_scoop_count = 0
+	let resume_step = 0
+	return vm.guard(fn() {
+		npc_character = event.get_triggered_event_data_2(13) || npc_character
+		player_character = event.get_player_character_slot() || player_character
+		current_map = event.get_current_map() || current_map
+		memo_count = event.get_owned_item_count(355) || memo_count
+		if memo_count <= 0 {
+			message.set_window_mode(window, 1)
+			event.open_message_window_2(window, "Tr[UNI00e1]eme una\nNota de Logros, anda.")
+			if current_map == 22 {
+				resume_step = 1
+				message.say_bubble(window, -1, npc_character, player_character, 0)
+			} else {
+				resume_step = 2
+				message.show(window, -1, 3, 256, 208)
+			}
+			return 0
+		}
+		scope {
+			let out1, out2 = event.get_menu_value_3(5)
+			collected_scoops = out1 || collected_scoops
+			total_scoops = out2 || total_scoops
+		}
+		if collected_scoops == total_scoops {
+			message.set_window_mode(window, 1)
+			event.open_message_window_2(window, "Parece que no quedan\nlogros.")
+			if current_map == 22 {
+				resume_step = 3
+				message.say_bubble(window, -1, npc_character, player_character, 0)
+			} else {
+				resume_step = 4
+				message.show(window, -1, 3, 256, 208)
+			}
+			resume_step = 5
+			return npc_chatter.explain_photography_scoops(window)
+		}
+		new_scoop_count = event.get_menu_value_2(3) || new_scoop_count
+		if 0 < new_scoop_count {
+			message.set_window_mode(window, 8)
+			event.set_message_number(window, 1, new_scoop_count)
+			event.open_message_window_2(window, "Yo calculo [Number1] logros m[UNI00e1]s.")
+			event.set_message_draw_speed(window, 0)
+			resume_step = 6
+			message.show(window, -1, 8, 0, 0)
+		}
+		message.set_window_mode(window, 1)
+		new_scoop_count = event.get_menu_value_2(4) || new_scoop_count
+		if new_scoop_count <= 0 {
+			event.open_message_window_2(
+				window,
+				"[UNI00a1]Oye, t[UNI00ed]o! [UNI00a1]No te relajes!\n[UNI00bf]D[UNI00f3]nde est[UNI00e1]n todas tus nuevos logros Interiores?"
+			)
+		} else {
+			event.set_message_number(window, 1, new_scoop_count)
+			event.open_message_window_2(
+				window,
+				"[UNI00a1]Guau! [UNI00a1]Ya tienes [Number 1] nuevos logros!\n[UNI00a1]Sab[UNI00ed]a que lo llevabas dentro de ti!"
+			)
+		}
+		if current_map == 22 {
+			resume_step = 7
+			message.say_bubble(window, -1, npc_character, player_character, 0)
+		} else {
+			resume_step = 8
+			message.show(window, -1, 3, 256, 208)
+		}
+		resume_step = 9
+		return npc_chatter.explain_photography_scoops(window)
+	}, fn(received) {
+		if resume_step <= 2 {
+			if resume_step <= 1 {
+				message.show_and_close(window, -1, 3, 256, 208)
+			}
+			return 0
+		}
+		if resume_step <= 5 {
+			if resume_step <= 3 {
+				message.show_and_close(window, -1, 3, 256, 208)
+			}
+			return message.is_ready(window)
+		}
+		if resume_step <= 9 {
+			if resume_step <= 6 {
+				message.set_window_mode_stub(window, 1)
+				message.show_bubble_and_close(window, -1, npc_character, player_character, 0)
+			}
+			if resume_step <= 7 {
+				message.show_and_close(window, -1, 3, 256, 208)
+			}
+			return message.is_ready(window)
+		}
+		return null
+	})
+}
+
+/// Remarks on the player's trips out of town, or hands over to the girl's greeting when the playable character is the girl.
+fn palm_brinks_villagers.talk_about_leaving_town(character, player_character) {
+	let playable_character = 0
+	playable_character = event.get_playable_character() || playable_character
+	if playable_character == 1 {
+		npc_dialogue.greet_monica_about_hair(character, player_character)
+		return
+	}
+	event.apply_message_window_preset(0, 0)
+	event.open_message_window_2(
+		0,
+		"Has estado fuera [UNI00fa]ltimamente,\n[UNI00bf]no, Max?<page>No lo niegues.\nLo s[UNI00e9] de buena tinta."
+	)
+	cutscene.talk_to_character(character, -1, 0, 0)
+}
+
+/// Plays the remark that Max is hardly ever seen since the player arrived.
+fn palm_brinks_villagers.talk_about_max_absence(character, player_character) {
+	event.apply_message_window_preset(0, 0)
+	event.open_message_window_2(
+		0,
+		"Desde que has venido,\napenas he visto a Max.\nNo s[UNI00e9] qu[UNI00e9] pretendes,<page>pero espero que no lo est[UNI00e9]s utilizando."
+	)
+	cutscene.talk_to_character(character, -1, 0, 0)
+}
+
+/// Plays the aspiring chef's remark, with a different line in chapter 8.
+fn palm_brinks_villagers.talk_aspiring_chef(character, player_character) {
+	let chapter = 0
+	event.apply_message_window_preset(0, 0)
+	cutscene.begin_talk_with_camera_flag(character, 0, 0)
+	chapter = event.get_chapter() || chapter
+	if chapter != 8 {
+		event.open_message_window_2(0, "Hola. [UNI00bf]Qu[UNI00e9] clase de comida\nquieres, M[UNI00f3]nica?")
+		message.say_bubble(0, -1, character, player_character, 0)
+		event.open_message_window_2(0, "Me gusta la comida normal, pero\nno le hago ascos a lo extra[UNI00f1]o.")
+	} else {
+		event.open_message_window_2(
+			0,
+			"Alg[UNI00fa]n d[UNI00ed]a ser[UNI00e9] el mejor chef\ndel mundo y entonces\npodr[UNI00e1]s comer gratis cuando quieras."
+		)
+	}
+	message.say_bubble(0, -1, character, player_character, 0)
+	event.set_character_motion(character, "立ち")
+	event.finish_event()
+}
+
+/// Chooses the dialogue of the church candle puzzle giver from the progress of the main request chain and of request 13.
+fn palm_brinks_villagers.talk_candle_puzzle_giver(character, player_character) {
+	let request_status = 0
+	request_status = event.get_quest_request_status(0, 0) || request_status
+	if request_status != 2 {
+		npc_dialogue.chat_prayer_for_peace(character, player_character, 0)
+		return
+	}
+	request_status = event.get_quest_request_status(0, 13) || request_status
+	if request_status == 0 {
+		npc_dialogue.pose_candle_puzzle(character, player_character)
+		return
+	}
+	if request_status == 1 {
+		party_recruit.recruit_partner(character, player_character)
+		return
+	}
+	if request_status == 2 {
+		npc_dialogue.chat_about_world_peace(character, player_character)
+		return
+	}
+}
+
+/// Plays the circus performer's remark, with a different line in chapter 8.
+fn palm_brinks_villagers.talk_circus_performer(character, player_character) {
+	let chapter = 0
+	event.apply_message_window_preset(0, 0)
+	chapter = event.get_chapter() || chapter
+	if chapter != 8 {
+		event.open_message_window_2(
+			0,
+			"[UNI00bf]As[UNI00ed] que me has visto en el circo?\n[UNI00bf]Est[UNI00e1] bien, eh?<page>Para m[UNI00ed] es m[UNI00e1]s una afici[UNI00f3]n\nque un trabajo."
+		)
+	} else {
+		event.open_message_window_2(
+			0,
+			"[UNI00bf]Qu[UNI00e9] hay de los logros? [UNI00bf]Te has encontrado\ncon alg[UNI00fa]n bicho raro en la mina?"
+		)
+	}
+	cutscene.talk_to_character(character, -1, 0, 0)
+}
+
+/// Asks about discoveries and describes the villager's cooking experiments.
+fn palm_brinks_villagers.talk_cooking_experiments(character, player_character) {
+	event.apply_message_window_preset(0, 0)
+	event.open_message_window_2(
+		0,
+		"[UNI00bf]Has hecho alg[UNI00fa]n gran descubrimiento?<page>Mientras t[UNI00fa] descubres\nm[UNI00e1]quinas y chismes,\nyo invento platos.<page>Todos los d[UNI00ed]as investigo para\npreparar comida que nadie haya\nprobado a[UNI00fa]n."
+	)
+	cutscene.talk_to_character(character, -1, 0, 0)
+}
+
+/// Plays the angler's remark about fishing as a hobby and respecting those who catch big fish.
+fn palm_brinks_villagers.talk_fishing_hobby(character, player_character) {
+	event.apply_message_window_preset(0, 0)
+	event.open_message_window_2(
+		0,
+		"Mi afici[UNI00f3]n es la pesca.<page>Mi sue[UNI00f1]o es capturar un Mardan Garayan.<page>S[UNI00f3]lo respeto a la gente que pesca peces grandes."
+	)
+	cutscene.talk_to_character(character, -1, 0, 0)
+}
+
+/// Chooses the dialogue of the request 9 giver from the playable character, the character's position and the progress of request 9.
+fn palm_brinks_villagers.talk_request_9_giver(character, player_character) {
+	let playable_character = 0
+	let request_status = 0
+	let x = 0
+	let z = 0
+	playable_character = event.get_playable_character() || playable_character
+	if playable_character == 1 {
+		villager_dialogue.talk_about_armed_women(character, player_character)
+		return
+	}
+	request_status = event.get_quest_request_status(0, 0) || request_status
+	if request_status != 2 {
+		npc_dialogue.chat_town_too_peaceful(character, player_character)
+		return
+	}
+	scope {
+		let out1, _, out3 = event.get_character_position(character)
+		x = out1 || x
+		z = out3 || z
+	}
+	if x < 1182.0 || 1183.0 < x || z < 210.0 || 211.0 < z {
+		print("kokokokokokokokokoko\n")
+		npc_dialogue.chat_busy_with_materials(character, player_character)
+		return
+	}
+	request_status = event.get_quest_request_status(0, 9) || request_status
+	if request_status == 0 {
+		npc_dialogue.explain_boat_run_test(character, player_character)
+		return
+	}
+	if request_status == 1 {
+		npc_dialogue.check_boat_run_time(character, player_character)
+		return
+	}
+	if request_status == 2 {
+		npc_chatter.talk_agile_admirer(character, player_character)
+		return
+	}
+}
+
+/// Starts the conversation with a villager by dispatching on the villager's character type to that villager's own dialogue.
+fn palm_brinks_villagers.talk_to_npc(npc_character, player_character) {
+	let chapter = 0
+	let npc_type = 0
+	let current_submap = 0
+	let state_flag = 0
+	let shop_or_scoop_choice = 0
+	let friend_or_scoop_choice = 0
+	let request_0_status = 0
+	let request_8_status = 0
+	let greeting_choice = 0
+	let request_0_status_2 = 0
+	let request_10_status = 0
+	let greeting_choice_2 = 0
+	let request_0_status_3 = 0
+	let request_13_status = 0
+	let greeting_choice_3 = 0
+	let request_8_status_2 = 0
+	let playable_character = 0
+	let greeting_choice_4 = 0
+	event.apply_message_window_preset(0, 0)
+	event.set_message_bubble_tail(0, 1)
+	chapter = event.get_chapter() || chapter
+	npc_type = event.get_triggered_event_data_2(14) || npc_type
+	event.get_current_map()
+	current_submap = event.get_current_submap() || current_submap
+	event.stop_camera_control_movement()
+	event.set_villager_ai_enabled(0, npc_character)
+	if npc_type == 3 {
+		npc_dialogue.talk_to_gardener(npc_character, player_character)
+	}
+	if npc_type == 5 {
+		quest_dialogue.talk_painter(npc_character, player_character)
+	}
+	if npc_type == 4 {
+		state_flag = event.get_save_flag(104) || state_flag
+		if state_flag == 0 {
+			event.open_message_window_2(0, "D[UNI00e9]jame comprar\nCavar buscando logros")
+			shop_or_scoop_choice = cutscene.ask_character_choice(npc_character, -1, 2, 0, 0, 0)
+			if shop_or_scoop_choice < 0 {
+				event.set_villager_ai_enabled(1, npc_character)
+				return
+			}
+			if shop_or_scoop_choice == 1 {
+				if palm_brinks_villagers.review_scoop_memos(0) != 0 {
+					event.fade_out_screen(25)
+					wait.frames(30)
+					event.open_event_menu(6, 33)
+					vm.wait(6)
+					event.fade_in_screen(30)
+				}
+				event.set_villager_ai_enabled(1, npc_character)
+				return
+			} else {
+				palm_brinks_villagers.open_shop_after_greeting()
+			}
+		} else {
+			event.open_message_window_2(0, "Hazte amigo m[UNI00ed]o\nCavar buscando logros")
+			friend_or_scoop_choice = cutscene.ask_character_choice(npc_character, -1, 2, 0, 0, 0)
+			if friend_or_scoop_choice < 0 {
+				event.set_villager_ai_enabled(1, npc_character)
+				return
+			}
+			if friend_or_scoop_choice == 1 {
+				if palm_brinks_villagers.review_scoop_memos(0) != 0 {
+					event.fade_out_screen(25)
+					wait.frames(30)
+					event.open_event_menu(6, 33)
+					vm.wait(11)
+					event.fade_in_screen(30)
+				}
+				event.set_villager_ai_enabled(1, npc_character)
+				return
+			} else {
+				npc_dialogue.talk_to_coin_collector(npc_character, player_character)
+			}
+		}
+	}
+	if npc_type == 7 {
+		quest_dialogue.talk_candy_maker(npc_character, player_character)
+	}
+	if npc_type == 8 {
+		villager_dialogue.talk_quest_4_villager(npc_character, player_character)
+	}
+	if npc_type == 10 {
+		auction_bidder.start_conversation(npc_character, player_character)
+	}
+	if npc_type == 11 {
+		npc_dialogue.talk_to_adel(npc_character, player_character)
+	}
+	if npc_type == 12 {
+		request_0_status = event.get_quest_request_status(0, 0) || request_0_status
+		request_8_status = event.get_quest_request_status(0, 8) || request_8_status
+		if request_0_status == 2 && request_8_status != 2 {
+			event.set_character_motion(player_character, "立ち")
+			event.open_message_window_2(0, "Hola\nHazte amigo m[UNI00ed]o.")
+			greeting_choice = message.ask_choice_signed(0, -1, 5, 256, 208, 2, 1)
+			if greeting_choice < 0 {
+				event.set_villager_ai_enabled(1, npc_character)
+				return
+			}
+			if greeting_choice == 1 {
+				quest_dialogue.talk_baker(npc_character, player_character)
+				event.set_villager_ai_enabled(1, npc_character)
+				return
+			}
+		}
+		if current_submap == 28 {
+			palm_brinks_villagers.open_shop_after_greeting()
+		} else {
+			quest_dialogue.talk_baker(npc_character, player_character)
+		}
+	}
+	if npc_type == 14 {
+		palm_brinks_villagers.talk_request_9_giver(npc_character, player_character)
+	}
+	if npc_type == 15 {
+		request_0_status_2 = event.get_quest_request_status(0, 0) || request_0_status_2
+		request_10_status = event.get_quest_request_status(0, 10) || request_10_status
+		if request_0_status_2 == 2 && request_10_status != 2 {
+			event.set_character_motion(player_character, "立ち")
+			event.open_message_window_2(0, "Hola\nHazte amigo m[UNI00ed]o.")
+			greeting_choice_2 = message.ask_choice_signed(0, -1, 5, 256, 208, 2, 1)
+			if greeting_choice_2 < 0 {
+				event.set_villager_ai_enabled(1, npc_character)
+				return
+			}
+			if greeting_choice_2 == 1 {
+				villager_dialogue.talk_quest_10_villager(npc_character, player_character)
+				event.set_villager_ai_enabled(1, npc_character)
+				return
+			}
+		}
+		if current_submap == 30 {
+			palm_brinks_villagers.open_shop_after_greeting()
+		} else {
+			villager_dialogue.talk_quest_10_villager(npc_character, player_character)
+		}
+	}
+	if npc_type == 16 {
+		quest_dialogue.talk_gun_fighter(npc_character, player_character)
+	}
+	if npc_type == 17 {
+		villager_dialogue.talk_quest_12_villager(npc_character, player_character)
+	}
+	if npc_type == 18 {
+		request_0_status_3 = event.get_quest_request_status(0, 0) || request_0_status_3
+		request_13_status = event.get_quest_request_status(0, 13) || request_13_status
+		if request_0_status_3 == 2 && request_13_status != 2 {
+			event.set_character_motion(player_character, "立ち")
+			event.open_message_window_2(0, "Hola\nHazte amigo m[UNI00ed]o.")
+			greeting_choice_3 = message.ask_choice_signed(0, -1, 5, 256, 208, 2, 1)
+			if greeting_choice_3 < 0 {
+				event.set_villager_ai_enabled(1, npc_character)
+				return
+			}
+			if greeting_choice_3 == 1 {
+				palm_brinks_villagers.talk_candle_puzzle_giver(npc_character, player_character)
+				event.set_villager_ai_enabled(1, npc_character)
+				return
+			}
+		}
+		if current_submap == 33 {
+			palm_brinks_villagers.open_shop_after_greeting()
+		} else {
+			palm_brinks_villagers.talk_candle_puzzle_giver(npc_character, player_character)
+		}
+	}
+	if npc_type == 19 {
+		quest_dialogue.talk_rufio(npc_character, player_character)
+	}
+	if npc_type == 20 {
+		quest_dialogue.talk_angler(npc_character, player_character)
+	}
+	if npc_type == 21 {
+		npc_dialogue.talk_to_fisherman(npc_character, player_character)
+	}
+	if npc_type == 23 {
+		npc_dialogue.talk_to_mena(npc_character, player_character)
+	}
+	if npc_type == 24 {
+		npc_dialogue.talk_to_hide_and_seek_child(npc_character, player_character)
+	}
+	if npc_type == 25 {
+		villager_dialogue.talk_quest_19_villager(npc_character, player_character)
+	}
+	if npc_type == 33 {
+		request_8_status_2 = event.get_quest_request_status(0, 8) || request_8_status_2
+		playable_character = event.get_playable_character() || playable_character
+		if request_8_status_2 == 1 && playable_character == 0 {
+			event.set_character_motion(player_character, "立ち")
+			event.open_message_window_2(0, "D[UNI00e9]jame comprar\nHola")
+			greeting_choice_4 = message.ask_choice_signed(0, -1, 5, 256, 208, 2, 1)
+			if greeting_choice_4 < 0 {
+				event.set_villager_ai_enabled(1, npc_character)
+				return
+			}
+			if greeting_choice_4 == 1 {
+				quest_dialogue.talk_bread_delivery_recipient(npc_character, player_character)
+				event.set_villager_ai_enabled(1, npc_character)
+				return
+			}
+		}
+		palm_brinks_villagers.open_shop_after_greeting()
+	}
+	if npc_type == 1 {
+		event.apply_message_window_preset(0, 0)
+		if chapter != 8 {
+			event.open_message_window_2(
+				0,
+				"[UNI00da]ltimamente lo he pasado\nmal viendo todas las peque[UNI00f1]as piezas.<page>Supongo que\nme estoy haciendo viejo..."
+			)
+		} else {
+			event.open_message_window_2(
+				0,
+				"Ver en funcionamiento el\nFerrocarril Blackstone por todo el continente es un\nsue[UNI00f1]o com[UNI00fa]n de Need y m[UNI00ed]o.<page>Podemos contar con tu ayuda, [UNI00bf]no?"
+			)
+		}
+		cutscene.talk_to_character(npc_character, -1, 0, 0)
+	}
+	if npc_type == 2 {
+		event.apply_message_window_preset(0, 0)
+		if chapter != 8 {
+			event.open_message_window_2(0, "Si no estoy ocupado\nen algo,\nme pongo de mal humor.")
+		} else {
+			event.open_message_window_2(
+				0,
+				"Si descubren Zelmite me\nllegar[UNI00e1] el agua al cuello. S[UNI00ed].\n[UNI00a1][UNI00a1]Tendr[UNI00e9] que excavar y excavar sin parar!!"
+			)
+		}
+		cutscene.talk_to_character(npc_character, -1, 0, 0)
+	}
+	if npc_type == 6 {
+		event.apply_message_window_preset(0, 0)
+		if chapter != 8 {
+			event.open_message_window_2(
+				0,
+				"No s[UNI00e9] por qu[UNI00e9], tengo tantos\nbichos en las plumas [UNI00fa]ltimamente\nque me pica todo."
+			)
+		} else {
+			event.open_message_window_2(
+				0,
+				"Est[UNI00e1] bien que pases el tiempo\nintentando encontrar Zelmite, pero\ntampoco exageres."
+			)
+		}
+		cutscene.talk_to_character(npc_character, -1, 0, 0)
+	}
+	if npc_type == 13 {
+		event.apply_message_window_preset(0, 0)
+		if chapter != 8 {
+			event.open_message_window_2(
+				0,
+				"[UNI00a1]Me encanta el olor de la p[UNI00f3]lvora!\nEste trabajo est[UNI00e1] hecho para m[UNI00ed].<page>Aunque mi jefe\nes un cabez[UNI00f3]n anticuado.\nEn fin..."
+			)
+		} else {
+			event.open_message_window_2(0, "Te encanta toda esta\naventura, [UNI00bf]verdad?")
+		}
+		cutscene.talk_to_character(npc_character, -1, 0, 0)
+	}
+	if npc_type == 22 {
+		event.apply_message_window_preset(0, 0)
+		if chapter != 8 {
+			event.open_message_window_2(
+				0,
+				"Aparte del hecho de que\nmi vida empez[UNI00f3] como cuadro, no soy diferente\na cualquier otra persona."
+			)
+		} else {
+			event.open_message_window_2(0, "La Mina de Zelmite me da mala espina.\nTen cuidado, [UNI00bf]vale?")
+		}
+		cutscene.talk_to_character(npc_character, -1, 0, 0)
+	}
+	event.set_villager_ai_enabled(1, npc_character)
+}
+
+/// Starts the ordinary villager conversation when the talked-to character type is outside the special 100 to 1000 range.
+fn palm_brinks_villagers.talk_to_ordinary_villager() {
+	let npc_type = 0
+	npc_type = event.get_triggered_event_data_2(14) || npc_type
+	if npc_type < 100 || 1000 < npc_type {
+		npc_chatter.talk_to_villager()
+	}
+}
+
+/// Plays a worried villager's remark about the player, with a prayer for the player's safety in chapter 8.
+fn palm_brinks_villagers.talk_worried_villager(character, player_character) {
+	let chapter = 0
+	event.apply_message_window_preset(0, 0)
+	cutscene.begin_talk_with_camera_flag(character, 0, 0)
+	chapter = event.get_chapter() || chapter
+	if chapter != 8 {
+		event.open_message_window_2(0, "Por favor, deja de meter\na Max en situaciones peligrosas.")
+		message.say_bubble(0, -1, character, player_character, 0)
+		event.open_message_window_2(0, "Como le hagan un ara[UNI00f1]azo,\nno te perdonar[UNI00e9] nunca.")
+	} else {
+		event.open_message_window_2(0, "Rezar[UNI00e9] por ti...")
+	}
+	message.say_bubble(0, -1, character, player_character, 0)
+	event.set_character_motion(character, "立ち")
+	event.finish_event()
+}
+
+return palm_brinks_villagers

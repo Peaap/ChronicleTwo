@@ -1,0 +1,117 @@
+// dungeon/eff_script/pol_sparkles
+/// Twinkling sparkles scattered at random inside a box around the owner.
+
+let vm = import("@lib/vm")
+
+let script = {}
+
+/// Does nothing when the effect script is loaded.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing because this effect needs no initialisation.
+fn script.init() { }
+
+/// Spawns drifting twinkling sparkles around the owner each frame.
+fn script.on_start() {
+	let owner_id = 0
+	let owner_x = 0
+	let owner_y = 0
+	let owner_z = 0
+	let box_size_x = 0
+	let box_size_y = 0
+	let box_size_z = 0
+	let sprite_x = 0
+	let sprite_y = 0
+	let sprite_z = 0
+	let step = vm.step_fraction()
+	let frame = 0
+	let sprite_index = 0
+	let texture_cell = 0
+	let sprite_scale = 0
+	let scale_holds_bits = true
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		box_size_x = out1 || box_size_x
+		box_size_y = out2 || box_size_y
+		box_size_z = out3 || box_size_z
+	}
+	owner_id = effect.get_owner_character() || owner_id
+	effect.set_sprite_texture("plucas_kirakira")
+	effect.allocate_sprites_1(60)
+	effect.reset_sprites(0, 60)
+	effect.set_sprite_blend_mode(0, 2, 60)
+	effect.set_sprite_visible(0, 1, 60)
+	effect.set_sprite_color(0, 128.0, 128.0, 128.0, 0.0, 60)
+	effect.set_sprite_size(0, 8.0, 8.0, 60)
+	effect.set_sprite_texture_rect(0, 0.0, 0.0, 64.0, 64.0, 60)
+	sprite_index = 0
+	frame = 0
+	while frame < 90 {
+		scope {
+			let out1, out2, out3 = effect.get_scene_character_position(owner_id)
+			owner_x = out1 || owner_x
+			owner_y = out2 || owner_y
+			owner_z = out3 || owner_z
+		}
+		owner_y = vm.f32(owner_y + 25.0)
+		if frame % 1 == 0 {
+			for i = 0, 3 {
+				texture_cell = effect.get_random_number_int(4) || texture_cell
+				effect.set_sprite_texture_rect(
+					sprite_index,
+					vm.i32(vm.imod(texture_cell, 2) * 32),
+					vm.i32(vm.idiv(texture_cell, 2) * 32),
+					32.0,
+					32.0
+				)
+				sprite_x = effect.get_random_number(box_size_x) || sprite_x
+				sprite_x = vm.f32(vm.f32(sprite_x - vm.f32(box_size_x / 2.0)) + owner_x)
+				sprite_y = effect.get_random_number(box_size_y) || sprite_y
+				sprite_y = vm.f32(vm.f32(sprite_y - vm.f32(box_size_y / 2.0)) + owner_y)
+				sprite_z = effect.get_random_number(box_size_z) || sprite_z
+				sprite_z = vm.f32(vm.f32(sprite_z - vm.f32(box_size_z / 2.0)) + owner_z)
+				effect.set_sprite_position(sprite_index, sprite_x, sprite_y, sprite_z)
+				sprite_scale = (pick_if scale_holds_bits ? vm.float_bits(effect.get_random_number(1.0)) : effect.get_random_number(1.0)) || sprite_scale
+				sprite_scale = vm.f32(sprite_scale - 0.5)
+				scale_holds_bits = false
+				effect.set_sprite_scale(sprite_index, sprite_scale, sprite_scale)
+				effect.set_sprite_color(sprite_index, 128.0, 128.0, 128.0, 0.0)
+				effect.set_sprite_color_velocity(sprite_index, 0.0, 0.0, 0.0, 32)
+				effect.set_sprite_color_acceleration(sprite_index, 0.0, 0.0, 0.0, -4)
+				effect.set_sprite_blinking(sprite_index, 0.0, 0.0, 0.0, 64.0, 0.3926991)
+				sprite_y = effect.get_random_number(-0.3) || sprite_y
+				sprite_y = vm.f32(sprite_y - vm.f32(0.3))
+				effect.set_sprite_velocity(sprite_index, 0.0, sprite_y, 0.0)
+				sprite_z = effect.get_random_number(6.2831855) || sprite_z
+				sprite_z = vm.f32(sprite_z - vm.f32(3.1415927))
+				sprite_z = effect.wrap_angle(sprite_z) || sprite_z
+				effect.set_sprite_rotation(sprite_index, sprite_z)
+				if texture_cell != 3 {
+					sprite_z = effect.get_random_number(0.4) || sprite_z
+					sprite_z = vm.f32(sprite_z - vm.f32(0.2))
+					effect.set_sprite_angular_velocity(sprite_index, sprite_z)
+				}
+				sprite_index = sprite_index + 1
+				if sprite_index >= 60 {
+					sprite_index = 0
+				}
+			}
+		}
+		frame += step
+		vm.wait(null, true)
+	}
+	frame = 0
+	while frame < 30 {
+		frame += step
+		vm.wait(null, true)
+	}
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing when the effect ends.
+fn script.on_finish() { }
+
+return script

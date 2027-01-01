@@ -1,0 +1,615 @@
+// dungeon/monster/alexander
+/// Drives the Alexander monster, which melees and launches flame shots.
+
+let vm = import("@lib/vm")
+let behavior = import("@lib/monster/behavior")
+let calc = import("@lib/monster/calc")
+let death = import("@lib/monster/death")
+let motion = import("@lib/monster/motion")
+let movement = import("@lib/monster/movement")
+let reaction = import("@lib/monster/reaction")
+let sense = import("@lib/monster/sense")
+let state = import("@lib/monster/state")
+let timer = import("@lib/monster/timer")
+
+/// Sets the guard threshold, secondary variables and clip distance shared by the whole family.
+let fn initialize_defaults() {
+	let boss = 0
+	state.set_unknown_float_8(500.0)
+	state.set_unknown_float_9(80.0)
+	reaction.set_guard_damage_threshold(0)
+	monster.set_secondary_variable(5, 0)
+	monster.set_secondary_variable(11, 150)
+	monster.set_secondary_variable(12, 0)
+	boss = monster.is_boss() || boss
+	if boss == 0 {
+		monster.get_position_3()
+		monster.set_clip_distance(35.0)
+	} else {
+		monster.set_clip_distance(999999.0)
+	}
+}
+
+/// Sidesteps around the target or waits for it to face the monster while the monster is not allowed to attack.
+let fn strafe_while_waiting() {
+	let roll = 0
+	let strafe_degrees = 0
+	let strafe_distance = 0
+	roll = monster.get_random(100) || roll
+	if roll < 50 {
+		roll = monster.get_random(100) || roll
+		strafe_degrees = monster.get_random_whole_number(30.0) || strafe_degrees
+		strafe_distance = monster.get_random_whole_number(30.0) || strafe_distance
+		strafe_distance = vm.f32(strafe_distance + 90.0)
+		if roll < 50 {
+			strafe_degrees = vm.f32(-strafe_degrees - 30.0)
+		} else {
+			strafe_degrees = vm.f32(strafe_degrees + 30.0)
+		}
+		monster.set_motion("歩き", -1, 0)
+		let _ = movement.walk_to_point_near_target(2.0, 3.0, strafe_degrees, strafe_distance, 45.0, 30)
+		movement.turn_toward_target_and_wait_guarded(3.0)
+		monster.set_motion("立ち", -1, 0)
+	} else {
+		monster.set_motion("立ち", -1, 0)
+		sense.wait_until_target_in_front(45.0, 45.0, 30)
+	}
+}
+
+/// Turns toward the target and launches a flame shot from the hand.
+let fn fire_flame_shot() {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let rotation_x = 0
+	let rotation_y = 0
+	let rotation_z = 0
+	let attack = 0
+	monster.set_motion("歩き", -1, 0)
+	movement.turn_toward_target_and_wait_guarded(3.0)
+	monster.reset_motion()
+	monster.set_motion("攻撃２", -1, 6)
+	movement.turn_until_motion_progress(3.0, vm.f32(0.52), -1.0)
+	scope {
+		let out1, out2, out3 = monster.get_frame_position("dcol1")
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	scope {
+		let out1, out2, out3 = monster.get_rotation()
+		rotation_x = out1 || rotation_x
+		rotation_y = out2 || rotation_y
+		rotation_z = out3 || rotation_z
+	}
+	attack = monster.get_attack_power_1() || attack
+	monster.create_effect_1("火炎弾ループ")
+	monster.set_effect_first_vector(-1, position_x, position_y, position_z)
+	monster.set_effect_second_vector(-1, rotation_x, rotation_y, rotation_z)
+	monster.set_effect_value(-1, 0, attack)
+	motion.wait_until_finished()
+	monster.set_motion("立ち", -1, 0)
+	timer.wait_frames(9)
+}
+
+/// Picks a long-range action: rush, wait, sidestep or fire a flame shot.
+let fn act_at_long_range() {
+	let roll = 0
+	let target_distance = 0
+	let strafe_degrees = 0
+	target_distance = monster.get_target_distance() || target_distance
+	roll = monster.get_random(100) || roll
+	if roll < 80 {
+		roll = monster.get_random(100) || roll
+		if roll < 50 {
+			roll = monster.get_random(100) || roll
+			if roll < 80 {
+				monster.set_motion("歩き", -1, 0)
+				movement.rush_forward_guarded(2.0, 3.0, 45.0, 60)
+				monster.set_motion("立ち", -1, 0)
+			} else {
+				monster.set_motion("立ち", -1, 0)
+				sense.wait_until_target_in_front(45.0, 45.0, 75)
+			}
+		} else {
+			roll = monster.get_random(100) || roll
+			if roll < 50 {
+				strafe_degrees = -30.0
+			} else {
+				strafe_degrees = 30.0
+			}
+			monster.set_motion("歩き", -1, 0)
+			movement.turn_toward_target_and_wait_guarded(3.0)
+			monster.set_motion("歩き", -1, 0)
+			movement.walk_to_point_near_target(2.0, 3.0, strafe_degrees, target_distance, 90.0, 45)
+			monster.set_motion("歩き", -1, 0)
+			movement.turn_toward_target_and_wait_guarded(3.0)
+			monster.set_motion("立ち", -1, 0)
+			sense.wait_until_target_in_front(45.0, 45.0, 30)
+		}
+	} else {
+		monster.set_motion("歩き", -1, 0)
+		movement.turn_toward_target_and_wait_guarded(3.0)
+		fire_flame_shot()
+		monster.set_motion("立ち", -1, 0)
+	}
+}
+
+/// Picks a medium-range action: flame shot, rush or sidestep.
+let fn act_at_medium_range() {
+	let roll = 0
+	let target_distance = 0
+	let strafe_degrees = 0
+	target_distance = monster.get_target_distance() || target_distance
+	roll = monster.get_random(100) || roll
+	if roll < 60 {
+		fire_flame_shot()
+	} else {
+		roll = monster.get_random(100) || roll
+		if roll < 55 {
+			monster.set_motion("歩き", -1, 0)
+			movement.rush_forward_guarded(2.0, 3.0, 45.0, 90)
+			monster.set_motion("立ち", -1, 0)
+		} else {
+			roll = monster.get_random(100) || roll
+			if roll < 50 {
+				strafe_degrees = -30.0
+			} else {
+				strafe_degrees = 30.0
+			}
+			monster.set_motion("歩き", -1, 0)
+			movement.turn_toward_target_and_wait_guarded(3.0)
+			monster.set_motion("歩き", -1, 0)
+			movement.walk_to_point_near_target(2.0, 3.0, strafe_degrees, target_distance, 1.0, 45)
+			monster.set_motion("歩き", -1, 0)
+			movement.turn_toward_target_and_wait_guarded(3.0)
+			monster.set_motion("立ち", -1, 0)
+			sense.wait_until_target_in_front(45.0, 45.0, 30)
+		}
+	}
+}
+
+/// Turns toward the target and performs the melee attack.
+let fn melee_attack() {
+	monster.set_motion("歩き", -1, 0)
+	movement.turn_toward_target_and_wait_guarded(6.0)
+	monster.set_motion("攻撃１", -1, 2)
+	timer.wait_frames(calc.pass_through(45))
+	monster.set_motion("立ち", -1, 0)
+	timer.wait_frames(9)
+}
+
+/// Steps to a random side while briefly invulnerable.
+let fn step_sideways() {
+	let roll = 0
+	roll = monster.get_random(100) || roll
+	if roll < 50 {
+		monster.set_motion("ステップ右", -1, 6)
+	} else {
+		monster.set_motion("ステップ左", -1, 6)
+	}
+	timer.wait_frames(calc.pass_through(5))
+	monster.set_monster_attributes(32, 1)
+	timer.wait_frames(calc.pass_through(15))
+	monster.set_monster_attributes(32, 0)
+	monster.set_motion("立ち", -1, 0)
+}
+
+/// Steps backward while briefly invulnerable.
+let fn step_backward() {
+	monster.set_motion("ステップ後", -1, 6)
+	timer.wait_frames(calc.pass_through(6))
+	monster.set_monster_attributes(32, 1)
+	timer.wait_frames(calc.pass_through(14))
+	monster.set_monster_attributes(32, 0)
+	monster.set_motion("立ち", -1, 0)
+}
+
+/// Picks a close-range action: melee, flame shot, step away or circle the target.
+let fn act_at_close_range() {
+	let roll = 0
+	let target_distance = 0
+	let strafe_degrees = 0
+	monster.get_life_int()
+	roll = monster.get_random(100) || roll
+	if roll < 50 {
+		target_distance = monster.get_target_distance() || target_distance
+		roll = monster.get_random(100) || roll
+		if target_distance < 70.0 {
+			melee_attack()
+		} else {
+			fire_flame_shot()
+		}
+	} else {
+		roll = monster.get_random(100) || roll
+		if roll < 50 {
+			target_distance = monster.get_target_distance() || target_distance
+			if target_distance < 55.0 {
+				step_sideways()
+			} else {
+				step_backward()
+			}
+			melee_attack()
+			monster.set_motion("立ち", -1, 0)
+		} else {
+			roll = monster.get_random(100) || roll
+			strafe_degrees = monster.get_random_whole_number(60.0) || strafe_degrees
+			if roll < 50 {
+				strafe_degrees = vm.f32(-strafe_degrees - 30.0)
+			} else {
+				strafe_degrees = vm.f32(strafe_degrees + 30.0)
+			}
+			monster.set_motion("歩き", -1, 0)
+			movement.walk_to_point_near_target(2.0, 3.0, strafe_degrees, 90.0, 1.0, 25)
+			movement.turn_toward_target_and_wait_guarded(3.0)
+			monster.set_motion("立ち", -1, 0)
+			timer.wait_frames(9)
+		}
+	}
+}
+
+/// Fights the target while rage hits remain and the target stays within range.
+let fn fight_normal_phase() {
+	let target_distance = 0
+	let priority = 0
+	let rage_hits_left = 0
+	while true {
+		vm.wait(null, true)
+		behavior.face_target_if_transformed_medium()
+		target_distance = monster.get_target_distance() || target_distance
+		if target_distance > 220.0 {
+			vm.wait(null, true)
+			return
+		}
+		rage_hits_left = vm.float_bits(monster.get_rage_hits_left()) || rage_hits_left
+		if rage_hits_left == 0 {
+			vm.wait(null, true)
+			return
+		}
+		priority = monster.get_priority() || priority
+		if priority > 3 {
+			strafe_while_waiting()
+			continue
+		}
+		if target_distance < 220.0 && target_distance >= 140.0 {
+			act_at_long_range()
+		} elif target_distance < 140.0 && target_distance >= 90.0 {
+			act_at_medium_range()
+		} else {
+			act_at_close_range()
+		}
+	}
+}
+
+/// Walks toward the target and may fire a flame shot.
+let fn chase_and_shoot() {
+	let roll = 0
+	monster.set_motion("歩き", -1, 0)
+	movement.chase_target_guarded(vm.f32(2.4), 3.0, 45.0, 60)
+	roll = monster.get_random(100) || roll
+	if roll < 70 {
+		fire_flame_shot()
+	}
+	monster.set_motion("立ち", -1, 0)
+}
+
+/// Fights aggressively once no rage hits remain.
+let fn fight_enraged_phase() {
+	let target_distance = 0
+	let priority = 0
+	let roll = 0
+	let strafe_degrees = 0
+	monster.get_life_int()
+	while true {
+		vm.wait(null, true)
+		target_distance = monster.get_target_distance() || target_distance
+		if target_distance > 220.0 {
+			vm.wait(null, true)
+			return
+		}
+		priority = monster.get_priority() || priority
+		if priority > 4 {
+			strafe_while_waiting()
+			continue
+		}
+		if target_distance < 90.0 {
+			if target_distance < 75.0 {
+				monster.set_motion("歩き", -1, 0)
+				movement.rush_forward_guarded(vm.f32(2.4), 3.0, 45.0, 30)
+				melee_attack()
+			} else {
+				fire_flame_shot()
+			}
+		} else {
+			roll = monster.get_random(100) || roll
+			if roll < 70 {
+				fire_flame_shot()
+			} else {
+				roll = monster.get_random(100) || roll
+				if roll < 90 {
+					monster.set_motion("歩き", -1, 0)
+					movement.rush_forward_guarded(vm.f32(2.4), 3.0, 45.0, 30)
+					monster.set_motion("立ち", -1, 0)
+				} else {
+					roll = monster.get_random(100) || roll
+					if roll < 50 {
+						strafe_degrees = -30.0
+					} else {
+						strafe_degrees = 30.0
+					}
+					monster.set_motion("歩き", -1, 0)
+					movement.turn_toward_target_and_wait_guarded(3.0)
+					monster.set_motion("歩き", -1, 0)
+					movement.walk_to_point_near_target(vm.f32(2.4), 3.0, strafe_degrees, target_distance, 1.0, 45)
+					monster.set_motion("歩き", -1, 0)
+					movement.turn_toward_target_and_wait_guarded(3.0)
+					monster.set_motion("立ち", -1, 0)
+					sense.wait_until_target_in_front(45.0, 45.0, 30)
+				}
+			}
+		}
+	}
+}
+
+/// Chooses between roaming, guarding and the normal or enraged fighting phase based on the target distance and remaining rage hits.
+let fn update_behavior() {
+	let target_distance = 0
+	let guard_distance = 0
+	let rage_hits_left = 0
+	rage_hits_left = vm.float_bits(monster.get_rage_hits_left()) || rage_hits_left
+	if rage_hits_left > 0 {
+		behavior.face_target_if_transformed_medium()
+		target_distance = monster.get_target_distance() || target_distance
+		if reaction.is_guard_active() == 0 {
+			if target_distance < 220.0 {
+				fight_normal_phase()
+			} else {
+				movement.wander_near_home_slow()
+			}
+		} else {
+			guard_distance = state.get_secondary_float(guard_distance)
+			if target_distance < guard_distance {
+				if target_distance < 140.0 {
+					reaction.set_guard_active(0)
+					fight_normal_phase()
+				} else {
+					chase_and_shoot()
+				}
+			} else {
+				reaction.set_guard_active(0)
+			}
+		}
+	} else {
+		fight_enraged_phase()
+	}
+}
+
+/// Slides backward away from the target while invulnerable.
+let fn evade_backward(move_speed) {
+	let approach_x = 0
+	let approach_y = 0
+	let approach_z = 0
+	let target_distance = 0
+	let distance_jitter = 0
+	let current_y = 0
+	monster.set_monster_attributes(32, 1)
+	target_distance = monster.get_target_distance() || target_distance
+	scope {
+		let out1, _, out3 = monster.get_target_rotation()
+		approach_x = out1 || approach_x
+		approach_z = out3 || approach_z
+	}
+	distance_jitter = monster.get_random_whole_number(10.0) || distance_jitter
+	target_distance = vm.f32(target_distance + vm.f32(40.0 + distance_jitter))
+	approach_x, approach_y, approach_z = movement.get_approach_point(0.0, target_distance, approach_x, approach_y, approach_z)
+	monster.set_motion("ステップ後", -1, 6)
+	timer.wait_frames(calc.pass_through(6))
+	scope {
+		let _, out2, _ = monster.get_position_3()
+		current_y = out2 || current_y
+	}
+	monster.move_toward_position(approach_x, current_y, approach_z, move_speed, move_speed + 1.0)
+	timer.wait_frames(calc.pass_through(17))
+	monster.set_monster_attributes(32, 0)
+	monster.stop_moving()
+	motion.wait_until_finished()
+	monster.stop_moving()
+	monster.set_motion("立ち", -1)
+}
+
+/// Slides to a random side of the target while invulnerable.
+let fn evade_sideways(move_speed) {
+	let roll = 0
+	let approach_x = 0
+	let approach_y = 0
+	let approach_z = 0
+	let current_y = 0
+	let target_distance = 0
+	let side_degrees = 0
+	target_distance = monster.get_target_distance() || target_distance
+	roll = monster.get_random(100) || roll
+	if roll < 50 {
+		monster.reset_motion()
+		monster.set_motion("ステップ右", -1, 6)
+		side_degrees = 30.0
+	} else {
+		monster.reset_motion()
+		monster.set_motion("ステップ左", -1, 6)
+		side_degrees = -30.0
+	}
+	approach_x, approach_y, approach_z = movement.get_approach_point(side_degrees, target_distance, approach_x, approach_y, approach_z)
+	sense.wait_until_target_in_front(45.0, 45.0, calc.pass_through(5))
+	scope {
+		let _, out2, _ = monster.get_position_3()
+		current_y = out2 || current_y
+	}
+	monster.move_toward_position(approach_x, current_y - 10.0, approach_z, move_speed, move_speed)
+	monster.set_monster_attributes(32, 1)
+	sense.wait_until_target_in_front(45.0, 45.0, calc.pass_through(15))
+	monster.set_monster_attributes(32, 0)
+	monster.stop_moving()
+	motion.wait_until_finished()
+}
+
+let script = {}
+
+/// Does nothing at load time.
+fn script.setup() { }
+
+/// Registers the melee hit box, loads the flame shot effects and applies the default settings.
+fn script.init() {
+	let texture_block = 0
+	let flame_loop_loaded = 0
+	let flame_hit_loaded = 0
+	monster.register_damage_hit("通常攻撃", 4.0, "攻撃１", 0.4, 0.556, 0, 1)
+	texture_block = monster.get_free_texture_block() || texture_block
+	if texture_block != -1 {
+		flame_loop_loaded = monster.load_effect_script("火炎弾ループ", texture_block) || flame_loop_loaded
+		flame_hit_loaded = monster.load_effect_script("火炎弾ヒット", texture_block) || flame_hit_loaded
+		if (pick_if flame_loop_loaded != 0 ? 1 : flame_hit_loaded) != 0 {
+			monster.reserve_texture_block()
+		}
+	}
+	initialize_defaults()
+}
+
+/// Repeats the behavior update every frame.
+fn script.loop() {
+	monster.set_mask_flags(1, 0)
+	monster.set_mask_flags(2, 0)
+	monster.set_action_status(0)
+	while true {
+		reaction.update_and_wait_frame()
+		update_behavior()
+	}
+}
+
+/// Stops the current action and plays the damage motion until the status ailment wears off.
+fn script.on_status_hit() {
+	let ailments = 0
+	state.stop_and_clear_action()
+	print("damage stop action-------------\n")
+	monster.set_motion("ダメージ", -1, 6)
+	monster.start_knockback(0.0, 0.0, 0)
+	ailments = 1
+	while ailments != 0 {
+		ailments = monster.get_status_ailments(40) || ailments
+		reaction.update_and_wait_frame(0)
+	}
+	monster.set_motion("立ち")
+	state.do_nothing()
+}
+
+/// Plays the flinch motion with a short knockback.
+fn script.on_damage() {
+	state.stop_and_clear_action()
+	monster.set_motion("ダメージ", -1, 6)
+	monster.start_knockback(4.0, 0.0, 3)
+	motion.wait_until_finished()
+	timer.wait_frames(12)
+	monster.set_motion("立ち")
+	state.do_nothing()
+}
+
+/// Plays the knockdown motion, lies on the ground, then gets back up.
+fn script.on_knockdown() {
+	state.lock_and_face_target_guarded()
+	monster.set_motion("吹っ飛び", -1, 6)
+	monster.start_knockback(3.0, 0.05, 20)
+	motion.wait_until_finished()
+	monster.set_action_status(1)
+	timer.wait_frames(30)
+	monster.set_action_status(0)
+	monster.set_motion("起き上がり", -1, 6)
+	motion.wait_until_finished()
+	monster.set_motion("立ち")
+	state.unlock_and_clear_action()
+}
+
+/// Guards, sometimes turning toward the target first.
+fn script.on_guard() {
+	let roll = 0
+	state.lock_and_stop_moving()
+	roll = monster.get_random(100) || roll
+	if roll < 65 {
+		monster.reset_motion()
+		monster.set_motion("ガードin", -1, 6)
+		motion.wait_until_finished()
+		monster.set_motion("ガード", -1, 0)
+		monster.start_knockback(3.0, 0.0, 2)
+		timer.wait_frames(8)
+		monster.set_motion("ガードout", -1, 6)
+		motion.wait_until_finished()
+		monster.set_motion("立ち")
+	} else {
+		monster.set_motion("歩き", -1, 0)
+		movement.turn_toward_target_and_wait_guarded(15.0)
+		monster.reset_motion()
+		monster.set_motion("ガードin", -1, 6)
+		motion.wait_until_finished()
+		monster.set_motion("ガード", -1, 0)
+		monster.start_knockback(3.0, 0.0, 2)
+		timer.wait_frames(60)
+		monster.set_motion("ガードout", -1, 6)
+		motion.wait_until_finished()
+		monster.set_motion("立ち")
+	}
+	state.unlock()
+}
+
+/// Evades backward.
+fn script.on_dodge_1() {
+	state.lock_and_reset_motion()
+	evade_backward(3.0)
+	monster.set_motion("立ち", -1, 0)
+	state.unlock()
+}
+
+/// Evades sideways.
+fn script.on_dodge_2() {
+	state.lock_and_reset_motion()
+	evade_sideways(3.0)
+	monster.set_motion("立ち", -1, 0)
+	state.unlock()
+}
+
+/// Plays the death motion and effects.
+fn script.on_death() {
+	death.begin()
+	monster.set_motion("死に", -1, 6)
+	motion.wait_until_finished()
+	death.play_effects()
+}
+
+/// Plays the struggling motion while the monster is held.
+fn script.on_caught() {
+	monster.set_motion("じたばた", -1, 4)
+	while true {
+		vm.wait(null, true)
+	}
+}
+
+/// Recovers from a throw and stands up.
+fn script.on_land() {
+	reaction.recover_from_throw()
+	monster.stop_moving()
+	monster.end_throw()
+	timer.wait_frames(10)
+	monster.reset_motion()
+	monster.set_motion("起き上がり", -1, 6)
+	motion.wait_until_finished()
+	state.do_nothing_hook()
+	return 1
+}
+
+/// Plays the knockback and getting-up motions, then stays stunned until recovered.
+fn script.on_stun() {
+	state.clear_attribute_and_lock()
+	monster.set_motion("吹っ飛び", -1, 6)
+	motion.wait_until_finished()
+	monster.set_motion("起き上がり", -1, 6)
+	motion.wait_until_finished()
+	reaction.stun_until_recovered()
+}
+
+return script

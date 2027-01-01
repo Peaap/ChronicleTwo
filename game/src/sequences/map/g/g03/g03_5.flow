@@ -1,0 +1,315 @@
+// map/g/g03/g03_5
+/// Event script for the Veniccio map covering entries, exits to dungeons and scene triggers.
+
+let vm = import("@lib/vm")
+let character = import("@lib/event/character")
+let cutscene = import("@lib/event/cutscene")
+let georama = import("@lib/event/georama")
+let menu = import("@lib/event/menu")
+let message = import("@lib/event/message")
+let time_gate = import("@lib/event/spanish/time_gate")
+let veniccio = import("@lib/event/veniccio")
+
+/// Walks the player ahead and shows a hint about searching the cave first.
+let fn walk_ahead_and_hint_at_cave() {
+	let x = 0
+	let y = 0
+	let z = 0
+	let target_x = 0
+	let target_y = 0
+	let target_z = 0
+	let frame = 0
+	event.initialize_event()
+	scope {
+		let out1, out2, out3 = event.get_character_position(0)
+		x = out1 || x
+		y = out2 || y
+		z = out3 || z
+	}
+	target_x = vm.f32(vm.f32(vm.sin(vm.f32(-1.39)) * 30.0) + x)
+	target_y = y
+	target_z = vm.f32(vm.f32(vm.cos(vm.f32(-1.39)) * 30.0) + z)
+	event.attach_object_handle_to_character(0, 0)
+	event.clear_object_sequence(0)
+	event.set_object_sequence_object(0, 0)
+	event.move_object_sequence(0, target_x, target_y, target_z, 30, 1)
+	event.turn_object_sequence_toward(0, target_x, target_y, target_z, 10)
+	event.set_object_sequence_motion(0, "歩き")
+	frame = 0
+	while frame < 30 {
+		scope {
+			let out1, out2, out3 = event.get_character_position(0)
+			x = out1 || x
+			y = out2 || y
+			z = out3 || z
+		}
+		y = vm.f32(y + 30.0)
+		event.set_camera_look_at(x, y, z)
+		frame = frame + vm.step_fraction()
+		vm.wait(1, true)
+	}
+	event.set_object_sequence_motion(0, "立ち")
+	event.set_message_window_mode(0, 1)
+	event.set_message_bubble_tail(0, 0)
+	event.open_message_window_2(0, "[UNI00bf]Qu[UNI00e9] ha sido ese\nlamento? Vamos a mirar\nprimero en la cueva, [UNI00bf]vale?")
+	message.show(0, -1, 5, 256, 208)
+}
+
+let script = {}
+
+/// Runs when the script is loaded and does nothing.
+fn script.setup() { }
+
+/// Event 99, which map data, a script or the engine runs by number.
+script[99] = veniccio.update_map_state
+
+/// Plays the entry sequence matching the map the player came from.
+fn script.default_event() {
+	let memory_card_load_state = 0
+	let previous_map_number = 0
+	let old_map_type = 0
+	let entry_handled = 0
+	let previous_submap_number = 0
+	let old_sub_map_type = 0
+	let flag = 0
+	let flag_2 = 0
+	let previous_interior_map_number = 0
+	let resume_step = 0
+	return vm.guard(fn() {
+		veniccio.update_map_state()
+		memory_card_load_state = event.take_memory_card_load_state() || memory_card_load_state
+		if memory_card_load_state == 1 {
+			character.place_standing_and_reset_cloth(vm.f32(1832.4), vm.f32(-5.2), vm.f32(-406.6), vm.f32(-1.16))
+			event.reset_follow_camera(1, 0.0, 10.0)
+		} else {
+			previous_map_number = event.get_previous_map() || previous_map_number
+			old_map_type = event.get_map_type(previous_map_number) || old_map_type
+			print("old_map = ", previous_map_number, "\n")
+			print("old_map_type = ", old_map_type, "\n")
+			if old_map_type != -1 {
+				if old_map_type == 7 || old_map_type == 8 || previous_map_number == 84 {
+					resume_step = 1
+					veniccio.run_in_entrance_a()
+				} else {
+					entry_handled = 0
+					if previous_map_number == 82 {
+						character.place_standing_and_reset_cloth(-140.0, 165.0, 1865.0, vm.f32(2.28))
+						event.reset_follow_camera(1, 0.0, 10.0)
+						event.fade_in_screen(30)
+						entry_handled = 1
+					}
+					if previous_map_number == 75 {
+						resume_step = 2
+						veniccio.run_in_entrance_b()
+						entry_handled = 1
+					}
+					previous_submap_number = event.get_previous_submap() || previous_submap_number
+					old_sub_map_type = event.get_map_type(previous_submap_number) || old_sub_map_type
+					if entry_handled == 0 && ! (previous_map_number == 2 && old_sub_map_type == 2) {
+						flag = event.get_save_flag(402) || flag
+						flag_2 = event.get_save_flag(360) || flag_2
+						if flag == 0 && flag_2 == 1 {
+							resume_step = 3
+							veniccio.play_scene_e402()
+						} else {
+							resume_step = 4
+							veniccio.run_in_entrance_c()
+						}
+					}
+				}
+			} else {
+				print("------  <START EVENT> OLD MAP ERR   ------\n")
+				previous_interior_map_number = event.get_previous_interior_map() || previous_interior_map_number
+				if 0 <= previous_interior_map_number {
+				} else {
+					resume_step = 5
+					veniccio.run_in_entrance_c()
+				}
+			}
+		}
+		resume_step = 6
+		veniccio.show_default_hint_message(1)
+		return
+	}, fn(received) {
+		if resume_step <= 6 {
+			if resume_step <= 1 {
+				entry_handled = 0
+				cutscene.ignore_coordinates(-140.0, 165.0, 1865.0, vm.f32(2.28))
+				entry_handled = 1
+				veniccio.run_unused_look_at_loop()
+			}
+			if resume_step <= 2 {
+				entry_handled = 1
+				resume_step = 3
+				veniccio.play_scene_e402()
+				return vm.continue_with(fn() {
+					resume_step = 6
+					veniccio.show_default_hint_message(1)
+					return
+				})
+			}
+			if resume_step <= 3 {
+				veniccio.run_unused_look_at_loop_short()
+			}
+			if resume_step <= 4 {
+				print("------  <START EVENT> OLD MAP ERR   ------\n")
+				veniccio.run_unused_look_at_loop_short()
+			}
+			if resume_step <= 5 {
+				message.clear_window_option(1)
+			}
+			return 0
+		}
+		return null
+	})
+}
+
+/// The event the town walk runs when the square button is pressed, after reloading the map script.
+script.key_open = veniccio.run_in_entrance_c
+
+/// Shows the blocked path hint or lets the player choose a dungeon floor and enter it.
+fn script.choose_dungeon_floor() {
+	let flag = 0
+	let dungeon_stage = 0
+	let selected_floor = 0
+	let flag_2 = 0
+	let flag_3 = 0
+	let floor_info_value = 0
+	let flag_4 = 0
+	let flag_5 = 0
+	flag = event.get_save_flag(404) || flag
+	if flag == 0 {
+		walk_ahead_and_hint_at_cave()
+	} elif veniccio.confirm_leave_area_64() != 0 {
+		event.set_dungeon_stage_id(3)
+		event.open_event_menu(3, 3)
+		vm.wait(3)
+		scope {
+			let _, out2, out3, _ = event.get_menu_results_4()
+			dungeon_stage = out2 || dungeon_stage
+			selected_floor = out3 || selected_floor
+		}
+		if selected_floor == 0 {
+			veniccio.run_in_entrance_a()
+			return
+		}
+		if selected_floor == 20 {
+			flag_2 = event.get_save_flag(438) || flag_2
+			flag_3 = event.get_save_flag(444) || flag_3
+			if flag_2 == 1 && flag_3 == 0 {
+				event.go_to_dungeon(3, selected_floor, 1010)
+			} else {
+				dungeon_stage = 3
+				selected_floor = 20
+				floor_info_value = event.get_dungeon_floor_info(dungeon_stage, selected_floor, 7) || floor_info_value
+				floor_info_value = vm.i32(floor_info_value + 1)
+				event.set_dungeon_floor_info(dungeon_stage, selected_floor, 7, floor_info_value)
+				event.jump_to_map_3(-1, "d04b01", 100)
+			}
+		} else {
+			flag_4 = event.get_save_flag(406) || flag_4
+			flag_5 = event.get_save_flag(424) || flag_5
+			if selected_floor == 2 && flag_4 == 0 || selected_floor == 17 && flag_5 == 0 || selected_floor == 19 {
+				event.skip_next_music_load()
+			}
+			event.go_to_dungeon(3, selected_floor, 1010)
+		}
+	}
+}
+script[201] = script.choose_dungeon_floor
+
+/// Asks to leave and jumps to the s27 map when confirmed.
+fn script.exit_to_s27() {
+	let flag = 0
+	if veniccio.confirm_leave_area_75() != 0 {
+		flag = event.get_save_flag(404) || flag
+		if flag == 0 {
+			event.skip_next_music_load()
+		}
+		event.jump_to_map_2(-1, "s27")
+	}
+}
+script[202] = script.exit_to_s27
+
+/// Asks to leave and jumps to the s09 map when confirmed.
+fn script.exit_to_s09() {
+	if veniccio.confirm_leave_area_83() != 0 {
+		event.jump_to_map_2(-1, "s09")
+	}
+}
+script[203] = script.exit_to_s09
+
+/// Plays the red time gate effect and jumps to the f03 map.
+fn script.use_time_gate() {
+	time_gate.play_red_time_gate(vm.f32(-136.7), 165.0, vm.f32(1866.8), 0.0)
+	event.jump_to_map_2(-1, "f03")
+	vm.wait(2)
+}
+script[300] = script.use_time_gate
+
+/// Shows the default hint message after a georama change.
+fn script.edit_analyze_changed() {
+	veniccio.show_default_hint_message(0)
+}
+
+/// Event 400, which map data, a script or the engine runs by number.
+script[400] = menu.open_with_fade
+
+/// Updates the map state and plays scene e404.
+fn script.play_scene_e404() {
+	veniccio.update_map_state()
+	veniccio.play_scene_e404()
+}
+script[500] = script.play_scene_e404
+
+/// Places the player at the dungeon exit and fades in.
+fn script.enter_from_dungeon() {
+	veniccio.update_map_state()
+	event.initialize_event()
+	vm.wait(1)
+	event.set_character_position(0, 1425.7, 0.0, 1034.8)
+	event.set_character_rotation(0, 0.0, -2.37, 0.0)
+	event.set_character_motion(0, "立ち", 4)
+	event.update_character_motion(0)
+	event.reset_character_cloth_and_hair(0)
+	event.reset_follow_camera(1, 3.14, 10.0)
+	event.fade_in_screen(30)
+}
+script[510] = script.enter_from_dungeon
+
+/// Places the player at the time gate and explains the georama requirement when it is unmet.
+fn script.enter_from_time_gate() {
+	let is_condition_met = 0
+	veniccio.update_map_state()
+	event.initialize_event()
+	vm.wait(1)
+	event.set_character_position(0, -140.0, 165.0, 1800.0)
+	event.set_character_rotation(0, 0.0, 0.0, 0.0)
+	event.set_character_motion(0, "立ち", 4)
+	event.update_character_motion(0)
+	event.reset_character_cloth_and_hair(0)
+	event.reset_follow_camera(1, 3.14, 10.0)
+	event.fade_in_screen(30)
+	is_condition_met = georama.is_analysis_flag_305_set()
+	if is_condition_met == 0 {
+		event.apply_message_window_preset(0, 4)
+		event.set_message_window_mode(0, 4)
+		event.open_message_window_2(
+			0,
+			"[(!)]Haz que se cumplan los requisitos de Georama\n   y reactiva el Laboratorio Central del\n   Laboratorio Lunar para que prosiga el juego."
+		)
+		message.show(0, -1, 8, 0, 0)
+		event.apply_message_window_preset(0, 0)
+	}
+	veniccio.show_default_hint_message(1)
+}
+script[520] = script.enter_from_time_gate
+
+/// Updates the map state and plays scene e402.
+fn script.play_scene_e402() {
+	veniccio.update_map_state()
+	veniccio.play_scene_e402()
+}
+script[14020] = script.play_scene_e402
+
+return script

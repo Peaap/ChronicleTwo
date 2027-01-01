@@ -64,9 +64,9 @@ if [[ ! -f build/build.ninja || $configure == 1 ]] ||
         -DCMAKE_TOOLCHAIN_FILE="$PWD/toolchain.cmake" -DPLATFORM=PC -DCMAKE_BUILD_TYPE=Release \
         -DCT_GEORAMOD_WASM:BOOL="$wamr" \
         -DCMAKE_C_COMPILER_LAUNCHER:FILEPATH=/usr/bin/ccache -DCMAKE_CXX_COMPILER_LAUNCHER:FILEPATH=/usr/bin/ccache \
-        -DCT_BUILD_TESTS=ON -DCT_TEST_TIMEOUT=60 -DCT_SYMBOLS=embedded -DCT_LUAU_PRECOMPILE=OFF \
+        -DCT_BUILD_TESTS=ON -DCT_TEST_TIMEOUT=60 -DCT_SYMBOLS=embedded \
         -DKZ_UNWIND_DLL="$CT_DEPS_ROOT/libunwind.dll" \
-        -DCT_WINDOWS_EXECUTABLE_NAME=darkchronicle-raster-build -DKZ_PORT_RAY_TRACING=OFF -DKZ_PORT_NRD=OFF \
+        -DCT_WINDOWS_EXECUTABLE_NAME=darkchronicle-raster-build \
         -DSDL3_DIR="$CT_DEPS_ROOT/sdl/SDL3-3.4.22/x86_64-w64-mingw32/lib/cmake/SDL3" \
         -DKZ_FFMPEG_DIR="$CT_DEPS_ROOT/ffmpeg" -DKZ_PORT_STREAMLINE_SDK="$sdk" \
         -DKZ_PORT_STREAMLINE_CRT_DIR="$sdk/redist/x64" \

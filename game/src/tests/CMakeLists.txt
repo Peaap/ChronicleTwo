@@ -139,8 +139,6 @@ set(CT_GPU_SLOW_TESTS
     MgTanimeGpu.*
     NativeRenderState.*
     PersistentMesh.*
-    GfxDisplayList.RaySnapshotReplacesItsMapAndPinsMeshesUntilLastRecordingRetires
-    GfxDisplayList.RaySnapshotFreezesTextureEligibilityAndRejectsQueuedWrites
     GfxMisc.PipelineCache
     MovieGlue.ThirtyFramesOfL5LogoThroughTheMovieTexture
     MovieTextureGpu.*)

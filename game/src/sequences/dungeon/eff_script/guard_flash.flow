@@ -1,0 +1,137 @@
+// dungeon/eff_script/guard_flash
+/// Flashes a guard ring at the first work vector, with a variant selected by a script value.
+
+let vm = import("@lib/vm")
+
+let script = {}
+
+/// Performs no load-time setup; the effect needs none.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Leaves the default initialisation program empty so nothing runs before the effect starts.
+fn script.init() { }
+
+/// Expands and fades a glowing ring for the first variant, or shrinks a spinning ring for the second variant.
+fn script.on_start() {
+	let work_vect1_x = 0
+	let work_vect1_y = 0
+	let work_vect1_z = 0
+	let variant = 0
+	let core_scale = 0
+	let halo_scale = 0
+	let step = vm.step_fraction()
+	let frame = 0
+	let outer_scale = 0
+	let middle_scale = 0
+	let inner_scale = 0
+	let shrink_frame = 0
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		work_vect1_x = out1 || work_vect1_x
+		work_vect1_y = out2 || work_vect1_y
+		work_vect1_z = out3 || work_vect1_z
+	}
+	variant = 0
+	effect.copy_vector(0.0, 0.0, 0.0)
+	variant = effect.get_script_value(0) || variant
+	effect.get_second_work_vector()
+	effect.copy_vector(96.0, 128.0, 96.0)
+	variant = 0
+	if variant == 0 {
+		effect.set_sprite_texture("effect01")
+		effect.allocate_sprites_1(2)
+		effect.reset_sprites(0)
+		effect.set_sprite_blend_mode(0, 2)
+		effect.set_sprite_visible(0, 1)
+		effect.set_sprite_position(0, work_vect1_x, work_vect1_y, work_vect1_z)
+		effect.set_sprite_size(0, 30.0, 30.0)
+		effect.set_sprite_texture_rect(0, 0, 0, 128.0, 128.0)
+		effect.set_sprite_color(0, 96.0, 128.0, 96.0, 128.0)
+		effect.reset_sprites(1)
+		effect.set_sprite_blend_mode(1, 2)
+		effect.set_sprite_visible(1, 0)
+		effect.set_sprite_position(1, work_vect1_x, work_vect1_y, work_vect1_z)
+		effect.set_sprite_size(1, 25.0, 25.0)
+		effect.set_sprite_texture_rect(1, 0, 0, 128.0, 128.0)
+		effect.set_sprite_color(1, 96.0, 128.0, 96.0, 64.0)
+		effect.set_sprite_color_velocity(0, 0.0, 0.0, 0.0, -8.0)
+		effect.set_sprite_color_velocity(1, 0.0, 0.0, 0.0, -2.0)
+		core_scale = 1.0
+		halo_scale = 1.0
+		frame = 0
+		while frame < 37 {
+			effect.set_sprite_scale(0, core_scale, core_scale)
+			effect.set_sprite_scale(1, halo_scale, halo_scale)
+			core_scale = vm.f32(core_scale + vm.f32(0.03 * step))
+			if frame == 4 {
+				effect.set_sprite_visible(1, 1)
+			}
+			if frame >= 5 {
+				halo_scale = vm.f32(halo_scale + vm.f32(0.02 * step))
+			}
+			frame += step
+			vm.wait(null, true)
+		}
+	}
+	if variant == 1 {
+		effect.set_sprite_texture("effect01")
+		effect.allocate_sprites_1(3)
+		effect.reset_sprites(0)
+		effect.set_sprite_blend_mode(0, 2)
+		effect.set_sprite_visible(0, 1)
+		effect.set_sprite_position(0, work_vect1_x, work_vect1_y, work_vect1_z)
+		effect.set_sprite_size(0, 60.0, 60.0)
+		effect.set_sprite_texture_rect(0, 128.0, 0.0, 128.0, 128.0)
+		effect.set_sprite_color(0, 96.0, 128.0, 96.0, 128.0)
+		effect.reset_sprites(1)
+		effect.set_sprite_blend_mode(1, 2)
+		effect.set_sprite_visible(1, 0)
+		effect.set_sprite_position(1, work_vect1_x, work_vect1_y, work_vect1_z)
+		effect.set_sprite_size(1, 42.0, 42.0)
+		effect.set_sprite_texture_rect(1, 128.0, 0.0, 128.0, 128.0)
+		effect.set_sprite_color(1, 96.0, 128.0, 96.0, 128.0)
+		effect.reset_sprites(2)
+		effect.set_sprite_blend_mode(2, 2)
+		effect.set_sprite_visible(2, 0)
+		effect.set_sprite_position(2, work_vect1_x, work_vect1_y, work_vect1_z)
+		effect.set_sprite_size(2, 32.0, 32.0)
+		effect.set_sprite_texture_rect(2, 128.0, 0.0, 128.0, 128.0)
+		effect.set_sprite_color(2, 96.0, 128.0, 96.0, 32.0)
+		effect.set_sprite_color_velocity(0, 0.0, 0.0, 0.0, -8.0)
+		effect.set_sprite_color_velocity(1, 0.0, 0.0, 0.0, -8.0)
+		effect.set_sprite_color_velocity(2, 0.0, 0.0, 0.0, -2.0)
+		outer_scale = 1.0
+		middle_scale = 1.0
+		inner_scale = 1.0
+		shrink_frame = 0
+		effect.set_sprite_visible(0, 0)
+		effect.set_sprite_angular_velocity(1, 0.03)
+		effect.set_sprite_angular_acceleration(1, 0.015, 0.015, 0.015)
+		while shrink_frame <= 10 {
+			effect.set_sprite_scale(0, outer_scale, outer_scale)
+			effect.set_sprite_scale(1, middle_scale, middle_scale)
+			effect.set_sprite_scale(2, inner_scale, inner_scale)
+			outer_scale = vm.f32(outer_scale - vm.f32(0.02 * step))
+			if shrink_frame == 0 {
+				effect.set_sprite_visible(1, 1)
+			}
+			if shrink_frame >= 1 {
+				middle_scale = vm.f32(middle_scale - vm.f32(0.04 * step))
+			}
+			if shrink_frame == 10 {
+				break
+			}
+			shrink_frame += step
+			vm.wait(null, true)
+		}
+	}
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing when the effect ends.
+fn script.on_finish() { }
+
+return script

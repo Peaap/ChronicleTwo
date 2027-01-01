@@ -1,0 +1,224 @@
+// dungeon/articles/eff01.assets/wine_barrel_shell
+/// Fires a wine barrel shell that flies in the direction given, steers toward its target, trails smoke, and explodes on impact.
+
+let vm = import("@lib/vm")
+
+let script = {}
+
+/// Does nothing; the effect needs no load-time setup.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing; the effect needs no initialisation.
+fn script.init() { }
+
+/// Flies the shell forward in fixed steps with a smoke trail, turning toward the target when roughly facing it, and spawns an explosion on a wall or character hit or ends after ninety frames.
+fn script.on_start() {
+	let shell_x = 0
+	let shell_y = 0
+	let shell_z = 0
+	let rotation_x = 0
+	let rotation_y = 0
+	let rotation_z = 0
+	let target_x = 0
+	let target_y = 0
+	let target_z = 0
+	let velocity_x = 0
+	let velocity_y = 0
+	let velocity_z = 0
+	let previous_x = 0
+	let previous_y = 0
+	let previous_z = 0
+	let hit_x = 0
+	let hit_y = 0
+	let hit_z = 0
+	let target_id = 0
+	let step = vm.step_fraction()
+	let turn_fraction = 1.0 - (11.0 / 12.0) ^ step
+	let frame = 0
+	let smoke_index = 0
+	let hit_result = 0
+	let sprites_allocated = 0
+	let target_pitch = 0
+	let target_yaw = 0
+	let target_roll = 0
+	let angle_mismatch = 0
+	let puff_angle = 0
+	let puff_radius = 0
+	let puff_x = 0
+	let puff_y = 0
+	let puff_z = 0
+	print("---------  FIRE!!!      \n")
+	frame = 0
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		shell_x = out1 || shell_x
+		shell_y = out2 || shell_y
+		shell_z = out3 || shell_z
+	}
+	scope {
+		let out1, out2, out3 = effect.get_second_work_vector()
+		rotation_x = out1 || rotation_x
+		rotation_y = out2 || rotation_y
+		rotation_z = out3 || rotation_z
+	}
+	effect.get_script_value(0)
+	target_id = effect.get_target_character() || target_id
+	print("pos[0] = ", vm.float(shell_x), "----------------\n")
+	print("pos[1] = ", vm.float(shell_y), "----------------\n")
+	print("pos[2] = ", vm.float(shell_z), "----------------\n")
+	effect.set_effect_character_position(shell_x, shell_y, shell_z)
+	effect.rotate_effect_character_toward(rotation_x, rotation_y, rotation_z)
+	sprites_allocated = effect.allocate_sprites_2(42) || sprites_allocated
+	if sprites_allocated == 0 {
+		return
+	}
+	effect.set_sprite_texture("Shell_kemuri")
+	effect.reset_sprites(0, 42)
+	effect.set_sprite_visible(0, 1, 42)
+	effect.set_sprite_blend_mode(0, 2, 42)
+	effect.set_sprite_size(0, 24.0, 24.0, 42)
+	effect.set_sprite_texture_rect(0, 0.0, 0.0, 64.0, 64.0, 42)
+	effect.set_sprite_color(0, 128.0, 128.0, 128.0, 0.0, 42)
+	while true {
+		scope {
+			let out1, out2, out3 = effect.get_effect_character_direction()
+			velocity_x = out1 || velocity_x
+			velocity_y = out2 || velocity_y
+			velocity_z = out3 || velocity_z
+		}
+		scope {
+			let out1, out2, out3 = effect.normalize_vector(velocity_x, velocity_y, velocity_z)
+			velocity_x = out1 || velocity_x
+			velocity_y = out2 || velocity_y
+			velocity_z = out3 || velocity_z
+		}
+		scope {
+			let out1, out2, out3 = effect.scale_vector(velocity_x, velocity_y, velocity_z, 48.0)
+			velocity_x = out1 || velocity_x
+			velocity_y = out2 || velocity_y
+			velocity_z = out3 || velocity_z
+		}
+		scope {
+			let out1, out2, out3 = effect.copy_vector(shell_x, shell_y, shell_z)
+			previous_x = out1 || previous_x
+			previous_y = out2 || previous_y
+			previous_z = out3 || previous_z
+		}
+		scope {
+			let out1, out2, out3 = effect.add_vectors(shell_x, shell_y, shell_z, velocity_x * step, velocity_y * step, velocity_z * step)
+			shell_x = out1 || shell_x
+			shell_y = out2 || shell_y
+			shell_z = out3 || shell_z
+		}
+		scope {
+			let out1, out2, out3, out4 =
+				effect.get_intersection_point_11(4, previous_x, previous_y, previous_z, shell_x, shell_y, shell_z)
+			hit_x = out1 || hit_x
+			hit_y = out2 || hit_y
+			hit_z = out3 || hit_z
+			hit_result = out4 || hit_result
+		}
+		if hit_result >= 0 {
+			effect.create_effect_1("爆発")
+			effect.set_effect_first_work_vector(hit_x, hit_y, hit_z)
+			effect.set_effect_value(0, 0)
+			break
+		} else {
+			if target_id >= 0 {
+				scope {
+					let out1, out2, out3 = effect.get_scene_character_entry_object_position(target_id, 0)
+					target_x = out1 || target_x
+					target_y = out2 || target_y
+					target_z = out3 || target_z
+				}
+				scope {
+					let out1, out2, out3 = effect.get_effect_character_rotation_toward(target_x, target_y, target_z)
+					target_pitch = out1 || target_pitch
+					target_yaw = out2 || target_yaw
+					target_roll = out3 || target_roll
+				}
+				scope {
+					let out1, out2, out3 = effect.get_effect_character_rotation()
+					rotation_x = out1 || rotation_x
+					rotation_y = out2 || rotation_y
+					rotation_z = out3 || rotation_z
+				}
+				angle_mismatch = effect.compare_angles(rotation_y, target_yaw, 0.76) || angle_mismatch
+				if angle_mismatch == 0 {
+					scope {
+						let out1, out2, out3 = effect.copy_vector(target_pitch, target_yaw, target_roll)
+						rotation_x = out1 || rotation_x
+						rotation_y = out2 || rotation_y
+						rotation_z = out3 || rotation_z
+					}
+				}
+			}
+			effect.set_effect_character_position(shell_x, shell_y, shell_z)
+			if step == 1 {
+				effect.rotate_effect_character_toward(rotation_x, rotation_y, rotation_z, 12)
+			} else {
+				let current_x, current_y, current_z = effect.get_effect_character_rotation()
+				if current_x != null && current_y != null && current_z != null {
+					let delta_x = effect.wrap_angle(rotation_x - current_x) || 0
+					let delta_y = effect.wrap_angle(rotation_y - current_y) || 0
+					let delta_z = effect.wrap_angle(rotation_z - current_z) || 0
+					effect.rotate_effect_character_toward(
+						current_x + delta_x * turn_fraction,
+						current_y + delta_y * turn_fraction,
+						current_z + delta_z * turn_fraction
+					)
+				}
+			}
+			if frame + step == 2 {
+				for i = 0, 9 {
+					puff_radius = effect.get_random_number(20.0) || puff_radius
+					puff_angle = effect.get_random_number(3.1415927) || puff_angle
+					puff_x = vm.f32(shell_x + vm.f32(vm.sin(puff_angle) * puff_radius))
+					puff_y = shell_y
+					puff_z = vm.f32(shell_z + vm.f32(vm.cos(puff_angle) * puff_radius))
+					puff_radius = effect.get_random_number(0.2) || puff_radius
+					puff_radius = vm.f32(puff_radius + vm.f32(0.2))
+					effect.set_sprite_position(32 + i, puff_x, puff_y, puff_z)
+					effect.set_sprite_color(32 + i, 128.0, 128.0, 128.0, 32.0)
+					effect.set_sprite_velocity(32 + i, 0.0, puff_radius, 0.0)
+					effect.set_sprite_color_velocity(32 + i, 0.0, 0.0, 0.0, -1.0)
+					effect.set_sprite_angular_velocity(32 + i, 0.02)
+				}
+			}
+			if (frame + step - 1) % 2 == 0 {
+				effect.set_sprite_position(smoke_index, shell_x, shell_y, shell_z)
+				effect.set_sprite_velocity(smoke_index, 0.0, 0.5, 0.0)
+				effect.set_sprite_color(smoke_index, 128.0, 128.0, 128.0, 32.0)
+				effect.set_sprite_color_velocity(smoke_index, 0.0, 0.0, 0.0, -1.0)
+				effect.set_sprite_angular_velocity(smoke_index, 0.02)
+				smoke_index = smoke_index + 1
+				if smoke_index >= 42 {
+					smoke_index = 0
+				}
+			}
+			effect.set_collision_primitive_shape(previous_x, previous_y, previous_z, shell_x, shell_y, shell_z, 2.0)
+			hit_result = effect.get_collision_primitive_hit_count() || hit_result
+			if hit_result > 0 {
+				effect.create_effect_1("爆発")
+				effect.set_effect_first_work_vector(shell_x, shell_y, shell_z)
+				effect.set_effect_value(0, 0)
+				break
+			} elif frame + step >= 91 {
+				break
+			} else {
+				frame += step
+				vm.wait(null, true)
+			}
+		}
+	}
+	effect.delete_collision_primitive(-1)
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing; the effect needs no finish handling.
+fn script.on_finish() { }
+
+return script

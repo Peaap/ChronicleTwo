@@ -1,0 +1,132 @@
+// dungeon/eff_script/monster_fire_pillar_shot_flight
+/// Flies a monster fire shot forward and raises a fire pillar where it hits.
+
+let vm = import("@lib/vm")
+
+let script = {}
+
+/// Runs when the script loads; the effect needs no load-time setup.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Empty initialisation program that the engine never runs.
+fn script.init() { }
+
+/// Moves the shot forward and raises a fire pillar at the hit position, passing the damage to the pillar.
+fn script.on_start() {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let pitch = 0
+	let yaw = 0
+	let roll = 0
+	let velocity_x = 0
+	let velocity_y = 0
+	let velocity_z = 0
+	let previous_x = 0
+	let previous_y = 0
+	let previous_z = 0
+	let speed = 0
+	let step = vm.step_fraction()
+	let frame = 0
+	let damage = 0
+	let hit_count = 0
+	let wall_hit_x = 0
+	let wall_hit_y = 0
+	let wall_hit_z = 0
+	damage = 0
+	speed = 0.0
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	scope {
+		let out1, out2, out3 = effect.get_second_work_vector()
+		velocity_x = out1 || velocity_x
+		velocity_y = out2 || velocity_y
+		velocity_z = out3 || velocity_z
+	}
+	damage = effect.get_script_value(0) || damage
+	speed = effect.get_script_value_float(1) || speed
+	effect.get_script_value(2)
+	scope {
+		let out1, out2, out3 = effect.normalize_vector(velocity_x, velocity_y, velocity_z)
+		velocity_x = out1 || velocity_x
+		velocity_y = out2 || velocity_y
+		velocity_z = out3 || velocity_z
+	}
+	scope {
+		let out1, out2, out3 = effect.scale_vector(velocity_x, velocity_y, velocity_z, speed)
+		velocity_x = out1 || velocity_x
+		velocity_y = out2 || velocity_y
+		velocity_z = out3 || velocity_z
+	}
+	effect.create_collision_primitive("火弾")
+	effect.set_collision_primitive_damage(damage)
+	scope {
+		let out1, out2, out3 = effect.copy_vector(position_x, position_y, position_z)
+		previous_x = out1 || previous_x
+		previous_y = out2 || previous_y
+		previous_z = out3 || previous_z
+	}
+	frame = 0
+	while frame < 90 {
+		scope {
+			let out1, out2, out3 = effect.add_vectors(position_x, position_y, position_z, velocity_x * step, velocity_y * step, velocity_z * step)
+			position_x = out1 || position_x
+			position_y = out2 || position_y
+			position_z = out3 || position_z
+		}
+		scope {
+			let out1, out2, out3 = effect.get_effect_character_rotation_toward(position_x, position_y, position_z)
+			pitch = out1 || pitch
+			yaw = out2 || yaw
+			roll = out3 || roll
+		}
+		effect.set_effect_character_position(position_x, position_y, position_z)
+		effect.rotate_effect_character_toward(pitch, yaw, roll)
+		effect.set_collision_primitive_shape(position_x, position_y, position_z, 10.0)
+		hit_count = effect.get_collision_primitive_hit_count() || hit_count
+		if hit_count > 0 {
+			effect.create_effect_1("火柱")
+			effect.set_effect_first_work_vector(position_x, position_y, position_z)
+			effect.set_effect_value(0, damage)
+			break
+		} else {
+			scope {
+				let out1, out2, out3, out4 =
+					effect.get_intersection_point_11(4, previous_x, previous_y, previous_z, position_x, position_y, position_z)
+				wall_hit_x = out1 || wall_hit_x
+				wall_hit_y = out2 || wall_hit_y
+				wall_hit_z = out3 || wall_hit_z
+				hit_count = out4 || hit_count
+			}
+			if hit_count >= 0 {
+				effect.create_effect_1("火柱")
+				effect.set_effect_first_work_vector(wall_hit_x, wall_hit_y, wall_hit_z)
+				effect.set_effect_value(0, damage)
+				break
+			} else {
+				scope {
+					let out1, out2, out3 = effect.copy_vector(position_x, position_y, position_z)
+					previous_x = out1 || previous_x
+					previous_y = out2 || previous_y
+					previous_z = out3 || previous_z
+				}
+				vm.wait(null, true)
+				frame += step
+			}
+		}
+	}
+	effect.delete_collision_primitive(-1)
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Empty finish handler; the effect needs no cleanup.
+fn script.on_finish() { }
+
+return script

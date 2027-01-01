@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "metadata": {
+    "id": "peaap.quiet-streets",
+    "name": "Easy Stroll",
+    "author": "Peaap",
+    "version": "1.0",
+    "description": "Keep the normal walking pace and add a smaller 15% boost at full tilt in town.",
+    "tags": [
+      "Movement",
+      "Gameplay"
+    ]
+  },
+  "rules": {
+    "town_run_percent": 15
+  }
+}

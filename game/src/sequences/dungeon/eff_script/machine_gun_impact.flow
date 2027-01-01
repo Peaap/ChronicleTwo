@@ -1,0 +1,31 @@
+// dungeon/eff_script/machine_gun_impact
+/// Shows the impact mark of a machine gun round for a short time.
+
+let timing = import("@lib/effect/timing")
+
+let script = {}
+
+/// Performs no load-time setup; the effect needs none.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Leaves the default initialisation program empty so nothing runs before the effect starts.
+fn script.init() { }
+
+/// Plays the impact motion and waits 24 frames.
+fn script.on_start() {
+	effect.get_first_work_vector()
+	effect.get_second_work_vector()
+	effect.set_effect_character_motion("機銃着弾", -1, 6)
+	for i = 0, 23 {
+		timing.wait_frames(1)
+	}
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing when the effect ends.
+fn script.on_finish() { }
+
+return script

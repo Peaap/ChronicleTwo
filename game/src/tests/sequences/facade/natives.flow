@@ -1,0 +1,43 @@
+return {
+    [100] = fn() {
+        let v = action.get_program_value()
+        action.set_program_value(v)
+    },
+    [101] = fn() {
+        action.set_program_value(pick_if action.get_attack_type() == null ? 1 : 0)
+    },
+    [102] = fn() {
+        action.start_palette_flash(4, "テスト")
+    },
+    [103] = fn() {
+        action.set_move_speed(1.5)
+    },
+    [104] = fn() {
+        action.call_command(200, 1, 2.5, "x", true)
+    },
+    [105] = fn() {
+        action.set_program_value(action.reset_script_entries_1())
+    },
+    [106] = fn() {
+        action.reset_script_entries()
+    },
+    [107] = fn() {
+        print("a", 1, 2.5, true, null, "b\n")
+    },
+    [108] = fn() {
+        action.set_effect_value(-1, 1, 12.0)
+        action.set_effect_value_float(-1, 1, 12)
+        action.set_effect_value_int_3(-1, 1, 3)
+    },
+    [109] = fn() {
+        let total = (monster.get_variable(1) || 0) + (monster.get_variable_int(1) || 0) + (monster.get_variable_float(1) || 0)
+        action.set_effect_value_float(-1, 1, total)
+    },
+    [110] = fn() {
+        let x, y, z = monster.scale_vector(1, 2, 3, 2.0)
+        action.set_program_value((x || 0) + (y || 0) + (z || 0))
+    },
+    [111] = fn() {
+        action.set_move_speed(cmath.sinf(0.779))
+    },
+}

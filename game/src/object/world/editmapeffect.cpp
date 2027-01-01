@@ -1,7 +1,6 @@
 #include "common.h"
 
 #include "editmapeffect.hpp"
-#include "gfx/gfx.hpp"
 #include "effectlist.hpp"
 #include "funcpoint.hpp"
 #include "mg_math.hpp"
@@ -21,12 +20,7 @@ void CEditMap::DrawFireEffect(int tex_block) {
     CEditParts *part = edit_parts;
     mgDrawDirectStart();
 
-    const bool capture_lights = gfx::RayGiLightsEnabled();
     for (int index = 0; index < edit_parts_max; ++index, ++part) {
-        if (capture_lights && part->name[0] != 0 && part->state == EDIT_PARTS_STATE_PLACED &&
-            part->show && !part->draw_off) {
-            RecordMapPartRayGiLights(*part, check, anime_time);
-        }
         if (part->func_point_mngr.flag & FUNC_POINT_MNGR_BURN) {
             int unnamed = part->name[0] == 0;
 

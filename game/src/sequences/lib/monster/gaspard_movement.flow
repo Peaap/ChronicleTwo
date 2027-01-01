@@ -1,0 +1,104 @@
+// lib/monster/gaspard_movement
+/// Shared arena trajectories for the two Gaspard fights.
+
+let vm = import("@lib/vm")
+let calc = vm.module("@lib/monster/calc")
+let movement = vm.module("@lib/monster/movement")
+
+let gaspard_movement = {}
+
+/// Refreshes the turn target for the given duration without cancelling the last turn command.
+fn gaspard_movement.track_target(duration) {
+	let step = vm.step_fraction()
+	for elapsed = 0, duration - step, step {
+		movement.turn_toward_target(vm.f32(0.19634955))
+		vm.wait(null, true)
+	}
+}
+
+/// Refreshes the lunge destination and facing while the sword motion drives the attack.
+fn gaspard_movement.lunge(duration) {
+	let distance = 0
+	let x, y, z = 0.0, 0.0, 0.0
+	let step = vm.step_fraction()
+	for elapsed = 0, duration - step, step {
+		distance = math.min(vm.f32((monster.get_target_distance() || distance) - 12.0), 60.0)
+		let speed = vm.f32(distance / 10.0)
+		let next_x, next_y, next_z = monster.get_point_from_facing(0.0, distance)
+		x, y, z = next_x || x, next_y || y, next_z || z
+		monster.move_toward_position(x, y, z, speed, speed)
+		movement.turn_toward_target(vm.f32(0.19634955))
+		distance = vm.f32(distance - speed)
+		vm.wait(null, true)
+	}
+}
+
+fn gaspard_movement.set_battle_walk_motion(facing, heading) {
+	if calc.compare_angles(vm.f32(facing + vm.f32(1.5707964)), heading, vm.f32(0.7853982)) == 0 {
+		monster.set_motion("バトル歩き(左)")
+	} elif calc.compare_angles(vm.f32(facing - vm.f32(1.5707964)), heading, vm.f32(0.7853982)) == 0 {
+		monster.set_motion("バトル歩き(右)")
+	} elif calc.compare_angles(facing, heading, vm.f32(1.5707964)) == 0 {
+		monster.set_motion("バトル歩き(前)")
+	} elif calc.compare_angles(vm.f32(facing + vm.f32(3.1415927)), heading, vm.f32(1.5707964)) == 0 {
+		monster.set_motion("バトル歩き(後)")
+	}
+}
+
+fn gaspard_movement.moonsault(start_x, start_y, start_z, landing_x, landing_y, landing_z) {
+	let duration = 24
+	let gravity = vm.f32(-0.1)
+	let initial_velocity = vm.f32(vm.f32(vm.f32(vm.f32(landing_y - start_y) * 2.0) + 62.5) / 50.0)
+	let distance_x = vm.f32(landing_x - start_x)
+	let distance_z = vm.f32(landing_z - start_z)
+	let elapsed = 0
+	while elapsed < duration {
+		// The following recovery starts at the last authored pose.
+		let time = math.min(elapsed, duration - 1)
+		let progress = vm.f32(time / duration)
+		// The original jump applies gravity before each movement step.
+		let height = start_y + initial_velocity * time + gravity * time * (time + 1) * 0.5
+		let x = vm.f32(start_x + vm.f32(distance_x * progress))
+		let y = vm.f32(math.max(landing_y, height))
+		let z = vm.f32(start_z + vm.f32(distance_z * progress))
+		monster.set_position(x, y, z)
+		elapsed += vm.step_fraction()
+		vm.wait(null, true)
+	}
+}
+
+fn gaspard_movement.run_around_arena(start_radius, start_angle, target_angle, start_x, start_y, start_z) {
+	let duration = 60
+	let angular_speed = vm.f32(0.05235988)
+	if vm.f32(target_angle - start_angle) >= 0.0 {
+		angular_speed = -angular_speed
+	}
+	let radius_change = vm.f32(300.0 - start_radius)
+	let elapsed = 0
+	let pos_x, pos_y, pos_z = start_x, start_y, start_z
+	let destination_angle = 0
+	while elapsed < duration {
+		let next_time = math.min(elapsed + vm.step_fraction(), duration)
+		let angle = vm.f32(start_angle + angular_speed * next_time)
+		angle = monster.wrap_angle(angle) || angle
+		let radius = vm.f32(start_radius + radius_change * (next_time / duration))
+		let destination_x = vm.f32(vm.f32(vm.sin(angle) * radius) - 2195.0)
+		let destination_y = 488.0
+		let destination_z = vm.f32(vm.f32(vm.cos(angle) * radius) - 475.0)
+		if elapsed < 56 {
+			let x, y, z = monster.get_position_3()
+			pos_x = x || pos_x
+			pos_y = y || pos_y
+			pos_z = z || pos_z
+			destination_angle = monster.get_angle_between_positions(pos_x, pos_y, pos_z, destination_x, destination_y, destination_z) || destination_angle
+			monster.turn_toward_angle(destination_angle, 0.19634955)
+		} else {
+			movement.turn_toward_target(vm.f32(0.19634955))
+		}
+		monster.move_toward_position(destination_x, destination_y, destination_z, 6.8, 6.8)
+		elapsed = next_time
+		vm.wait(null, true)
+	}
+}
+
+return gaspard_movement

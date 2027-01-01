@@ -1,0 +1,44 @@
+// lib/effect/motion
+/// Waits for effect character motion and computes headings for effect characters.
+
+let vm = import("@lib/vm")
+
+let motion = {}
+
+/// Returns the heading from the effect character's position to the given target position.
+fn motion.get_angle_to_target(target_x, target_y, target_z, angle) {
+	let character_x = 0
+	let character_y = 0
+	let character_z = 0
+	let result_angle = 0
+	scope {
+		let out1, out2, out3 = effect.get_effect_character_position()
+		character_x = out1 || character_x
+		character_y = out2 || character_y
+		character_z = out3 || character_z
+	}
+	scope {
+		let out1, out2, out3 = effect.subtract_vectors(target_x, target_y, target_z, character_x, character_y, character_z)
+		target_x = out1 || target_x
+		target_y = out2 || target_y
+		target_z = out3 || target_z
+	}
+	result_angle = effect.get_arc_tangent(target_x, target_z) || result_angle
+	angle = result_angle
+	return angle
+}
+
+/// Waits frame by frame until the effect character's current motion has finished.
+fn motion.wait_until_finished() {
+	let is_finished = 0
+	while true {
+		is_finished = effect.is_effect_character_motion_finished() || is_finished
+		if is_finished != 0 {
+			break
+		} else {
+			vm.wait(null, true)
+		}
+	}
+}
+
+return motion

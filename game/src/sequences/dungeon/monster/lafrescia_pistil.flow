@@ -1,0 +1,157 @@
+// dungeon/monster/lafrescia_pistil
+/// Controls the pistil of the Lafrescia plant, which droops and releases pollen as it is hit.
+
+let vm = import("@lib/vm")
+let motion = import("@lib/monster/motion")
+let state = import("@lib/monster/state")
+let timer = import("@lib/monster/timer")
+
+/// Plays the idle motion for as long as the pistil is alive.
+let fn idle_sway() {
+	monster.set_motion("待機", -1, 4)
+	while true {
+		state.do_nothing()
+		vm.wait(null, true)
+	}
+}
+
+/// Spawns pollen and asks the fight to continue once the pistil has taken its final hit.
+let fn release_pollen_if_ready() {
+	let value = 0
+	let value_2 = 0
+	value = monster.get_variable(17) || value
+	if value != 7 {
+		return
+	}
+	monster.create_effect_1("ラフレシア花粉")
+	value_2 = monster.get_variable(8) || value_2
+	if value_2 == 0 {
+		monster.set_variable(8, 16)
+	}
+}
+
+/// Counts the hit, sways while waiting for the next phase, then droops back down and recovers.
+let fn rise_and_sway_after_hit() {
+	let value = 0
+	monster.set_motion("もちあがる", -1, 2)
+	monster.play_sound(3)
+	motion.wait_until_finished()
+	monster.play_sound(2)
+	value = monster.get_variable(17) || value
+	value = vm.i32(value + 1)
+	monster.set_variable(17, value)
+	if value == 6 {
+		monster.set_variable(17, 7)
+	}
+	monster.set_motion("ゆれる", -1, 4)
+	release_pollen_if_ready()
+	while true {
+		vm.wait(null, true)
+		value = monster.get_variable(17) || value
+		if value == 0 {
+			break
+		} elif value == 7 {
+			value = monster.get_variable(8) || value
+			if value == 0 {
+				monster.set_variable(17, 0)
+				break
+			}
+		}
+	}
+	motion.wait_until_ended()
+	monster.stop_sound(2)
+	monster.set_motion("たれる", -1, 6)
+	monster.play_sound(4)
+	motion.wait_until_finished()
+	monster.set_life(1.0)
+}
+
+let script = {}
+
+/// Does nothing at load time.
+fn script.setup() { }
+
+/// Configures the pistil's attributes, pollen effects and body.
+fn script.init() {
+	monster.set_monster_attributes(8, 1)
+	monster.set_monster_attributes(1, 1)
+	monster.set_mask_flags(1, 0)
+	monster.set_mask_flags(2, 0)
+	monster.set_action_status(0)
+	monster.set_clip_distance(9999.9)
+	monster.set_monster_attributes(4, 1)
+	monster.load_effect_script("ラフレシア花粉")
+	monster.load_effect_script("ラフレシア花粉サブ")
+	monster.register_entry_object(0, "shokushu")
+	monster.set_body(0, 12.0)
+}
+
+/// Idles forever.
+fn script.loop() {
+	while true {
+		idle_sway()
+	}
+}
+
+/// Lifts the pistil and lets it droop back.
+fn script.on_damage() {
+	monster.set_motion("もちあがる", -1, 2)
+	monster.play_sound(3)
+	motion.wait_until_finished()
+	monster.set_motion("たれる", -1, 6)
+	monster.play_sound(4)
+	motion.wait_until_finished()
+}
+
+/// Lifts the pistil and lets it droop back.
+fn script.on_knockdown() {
+	monster.set_motion("もちあがる", -1, 2)
+	monster.play_sound(3)
+	motion.wait_until_finished()
+	monster.set_motion("たれる", -1, 6)
+	monster.play_sound(4)
+	motion.wait_until_finished()
+}
+
+/// Guards against a hit.
+// Defined empty, so the engine runs this instead of its default.
+/// Ignores guarding.
+fn script.on_guard() { }
+
+/// Dodges the target's first kind of attack.
+// Defined empty, so the engine runs this instead of its default.
+/// Ignores the first dodge.
+fn script.on_dodge_1() { }
+
+/// Dodges the target's second kind of attack.
+// Defined empty, so the engine runs this instead of its default.
+/// Ignores the second dodge.
+fn script.on_dodge_2() { }
+
+/// Runs the monster's death.
+script.on_death = rise_and_sway_after_hit
+
+/// Holds the pistil still while it is caught.
+fn script.on_caught() {
+	while true {
+		vm.wait(null, true)
+	}
+}
+
+/// Waits for the pistil to touch the ground after a throw and then resets its movement.
+fn script.on_land() {
+	let height = 0
+	while true {
+		height = monster.get_height_above_ground() || height
+		if height < vm.f32(0.1) {
+			timer.wait_frames(3)
+			monster.end_throw()
+			monster.stop_moving()
+			timer.wait_frames(30)
+			return 1
+		}
+		vm.wait(null, true)
+	}
+}
+
+return script

@@ -1,6 +1,8 @@
-# Luau scripts
+# Historical Luau conversion
 
-The PC port runs every script on Luau (action, effect, monster and event scripts). The retail script virtual machine (`CRunScript`, `ps2/src/runscript.cpp`) remains only for bytecode built in memory, as the tests build it, and as the transpiler's reference. Every compiled script on the disc, whether it carries the `SB2` or the `STB` signature, is a program for that one machine. Scripts differ only in the external-function table registered with the interpreter, so this document names four kinds plus event argument scripts:
+For the current client, see [Native sequences](port/sequences.md). This document describes the earlier migration from retail programs.
+
+The earlier PC port ran every script on Luau (action, effect, monster and event scripts). The retail script virtual machine (`CRunScript`, `ps2/src/runscript.cpp`) remains only for bytecode built in memory, as the tests build it, and as the transpiler's reference. Every compiled script on the disc, whether it carries the `SB2` or the `STB` signature, is a program for that one machine. Scripts differ only in the external-function table registered with the interpreter, so this document names four kinds plus event argument scripts:
 
 | Kind | Scripts | Registration |
 |---|---|---|

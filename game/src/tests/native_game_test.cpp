@@ -37,6 +37,11 @@
 #include "object/menu/weapon_build_up_plan.hpp"
 #include "savedata.hpp"
 #include "platform/content_registry.hpp"
+#include "platform/item_definitions.hpp"
+#include "platform/pack_manager.hpp"
+#include "campaign_save.hpp"
+#include "platform/world_packs.hpp"
+#include "platform/mod_api.hpp"
 #include "save_slots.hpp"
 #include "platform/gameplay_services.hpp"
 #include "scenesnd.hpp"
@@ -585,6 +590,289 @@ TEST_F(NativeGame, GameplayEventsAllowNestedRemovalAndRegistration) {
     replacement.reset();
 }
 
+TEST_F(NativeGame, GeoraModRegisteredEquipmentRoundTrip) {
+    const char *src = std::getenv("DC2_GAME_SRC");
+    if (!src) GTEST_SKIP() << "Set DC2_GAME_SRC";
+    std::filesystem::copy(std::filesystem::path(src).parent_path() / "gameplay/menu/cfg7",
+                          directory / "data/menu/cfg7", std::filesystem::copy_options::recursive);
+    const auto root = directory / "GeoraMod";
+    auto pack = [&](const char *name, const char *rows) {
+        std::filesystem::create_directories(root / name);
+        Json doc = {{"schema_version",1},{"metadata",{{"name",name},{"id",name},{"version","1"},
+                    {"author","test"},{"description","registration"}}},{"items",Json::parse(rows)}};
+        std::ofstream(root / name / "chronicle.gameplay.json") << doc;
+    };
+    pack("a", R"([
+        {"id":32767,"key":"final","name":"Final","base":2,"attack":55,"whp":85,"abs":71},
+        {"id":5001,"key":"arm","name":"Arm","base":145,"attack":72,"whp":88},
+        {"id":5002,"key":"hat","name":"Hat","base":113,"defense":14},
+        {"id":5003,"key":"bread","name":"Roll","base":268,"value":65,"starter":3}
+    ])");
+    pack("b", R"([
+        {"id":5004,"key":"first","name":"First","base":1,"build_up":["a:final","b:other"]},
+        {"id":5005,"key":"other","name":"Other","base":3}
+    ])");
+    pack("reuse", R"([{"id":32767,"key":"final","name":"Impostor","base":2}])");
+    pack("invalid", R"([{"id":5010,"key":"bad","name":"Bad","base":113,"attack":9}])");
+    auto mount = [&](Json order) {
+        std::ofstream(root / "mods.json") << Json{{"schema_version",1},{"load_order",order}};
+        Index();
+        ASSERT_TRUE(dc2::catalog::LoadCampaign());
+        ASSERT_TRUE(GameItemDataManage.LoadItemSystemMes(1));
+    };
+    balance::Load(directory);
+    mount({"b","a","invalid","reuse"});
+    ASSERT_EQ(dc2::catalog::RegisteredItems().size(), 6u);
+    EXPECT_FALSE(GetCommonItemData(5010));
+    EXPECT_STREQ(GetItemMessage(32767), "Final");
+    ASSERT_NE(GetWeaponInfoData(5004), nullptr);
+    EXPECT_EQ(GetWeaponInfoData(5004)->buildup_weapon[0], 32767);
+    EXPECT_NE(GetWeaponInfoData(32767), GetWeaponInfoData(2));
+    EXPECT_EQ(GetWeaponInfoData(32767)->status[0], 55);
+    EXPECT_EQ(*GameItemDataManage.GetGuardData(5002), 14);
+    EXPECT_EQ(GetItemInfoData(5003)->value[0], 65);
+    EXPECT_EQ(GetRoboPartInfoData(5001)->attack, 72);
+    ScopedGameSave save;
+    auto &user = save.active->user_data;
+    campaign::ResetProgress();
+    campaign::GrantStarterItems(user);
+    campaign::BindPlugins();
+    campaign::GrantStarterItems(user);
+    EXPECT_EQ(user.GetNumSameItem(5003), 3);
+    auto &max = user.chara_data[0];
+    auto &weapon = max.equip[CHARA_EQUIP_MELEE];
+    ASSERT_TRUE(weapon.CopyDataWeapon(5004));
+    ASSERT_TRUE(BuildUpWeaponTrans(&weapon, 32767));
+    weapon.data.weapon.level = 7;
+    weapon.data.weapon.abs.now = 22.5f;
+    weapon.data.weapon.whp.now = 39;
+    weapon.data.weapon.status[0] = 68;
+    weapon.data.weapon.fusion_point = 13;
+    auto &arm = user.robo_data.parts[ROBO_PART_ARM];
+    ASSERT_TRUE(user.CopyGameData(&arm, 5001));
+    arm.data.robopart.whp.now = 17;
+    ASSERT_TRUE(user.CopyGameData(&max.equip[CHARA_EQUIP_HEAD], 5002));
+    EXPECT_EQ(user.GetDefenceVol(0), max.defence + 14);
+    ASSERT_TRUE(user.used_data[5].CopyDataWeapon(5004));
+    auto doc = std::make_unique<SaveDocument>();
+    doc->image.save_data.user_data = user;
+    ASSERT_TRUE(dc2::catalog::ValidInventory(*doc));
+    const auto original = SaveJsonWrite(*doc);
+    mount({"b"});
+    ASSERT_NE(GetWeaponInfoData(5004), nullptr);
+    const std::atomic_bool cancel = false;
+    auto review = datapacks::manager::Validate({.directory=root, .priority={"b"}}, datapacks::Base(), cancel);
+    EXPECT_TRUE(review.complete && review.errors.empty());
+    EXPECT_EQ(review.items.size(), 2u);
+    EXPECT_TRUE(std::ranges::any_of(review.warnings, [](const auto &s){ return s.find("a:final") != s.npos; }));
+    EXPECT_FALSE(GetWeaponInfoData(32767));
+    EXPECT_EQ(GetWeaponInfoData(5004)->buildup_weapon[0], 5005);
+    EXPECT_LE(GetWeaponInfoData(5004)->buildup_weapon[1], 0);
+    ASSERT_EQ(SaveJsonRead(original, *doc), SaveJsonError::None);
+    auto &loaded = doc->image.save_data.user_data;
+    auto &equip = loaded.chara_data[0].equip;
+    auto &part = loaded.robo_data.parts[ROBO_PART_ARM];
+    EXPECT_EQ(equip[0].used_type, 0);
+    EXPECT_EQ(part.used_type, 0);
+    EXPECT_FALSE(BuildUpWeaponTrans(&loaded.used_data[5], 32767));
+    EXPECT_EQ(loaded.used_data[5].item_no, 5004);
+    EXPECT_EQ(Json::parse(doc->progress).at("georamod_held").size(), 4u);
+    auto disabled = SaveJsonWrite(*doc);
+    mount({"reuse","b"});
+    ASSERT_EQ(SaveJsonRead(disabled, *doc), SaveJsonError::None);
+    EXPECT_EQ(equip[0].used_type, 0);
+    EXPECT_FALSE(BuildUpWeaponTrans(&loaded.used_data[5], 32767));
+    EXPECT_EQ(loaded.used_data[5].item_no, 5004);
+    ASSERT_TRUE(user.CopyGameData(&equip[CHARA_EQUIP_HEAD], 114));
+    auto occupied = SaveJsonWrite(*doc);
+    for (auto &item : loaded.used_data) ASSERT_TRUE(item.CopyDataWeapon(1));
+    const auto full = SaveJsonWrite(*doc);
+    mount({"a","b"});
+    ASSERT_EQ(SaveJsonRead(full, *doc), SaveJsonError::None);
+    EXPECT_EQ(Json::parse(doc->progress).at("georamod_held").size(), 2u);
+    EXPECT_EQ(equip[0].item_no, 32767);
+    EXPECT_EQ(part.item_no, 5001);
+    EXPECT_EQ(equip[CHARA_EQUIP_HEAD].item_no, 114);
+    for (auto &item : loaded.used_data) EXPECT_EQ(item.item_no, 1);
+    ASSERT_EQ(SaveJsonRead(occupied, *doc), SaveJsonError::None);
+    EXPECT_EQ(loaded.GetNumSameItem(5002), 1);
+    EXPECT_EQ(loaded.GetNumSameItem(5003), 3);
+    EXPECT_EQ(equip[CHARA_EQUIP_HEAD].item_no, 114);
+    EXPECT_FALSE(Json::parse(doc->progress).contains("georamod_held"));
+    ASSERT_EQ(SaveJsonRead(disabled, *doc), SaveJsonError::None);
+    EXPECT_EQ(equip[CHARA_EQUIP_HEAD].item_no, 5002);
+    EXPECT_EQ(equip[0].data.weapon.level, 7);
+    EXPECT_EQ(equip[0].data.weapon.abs.now, 22.5f);
+    EXPECT_EQ(equip[0].data.weapon.whp.now, 39);
+    EXPECT_EQ(equip[0].data.weapon.status[0], 68);
+    EXPECT_EQ(equip[0].data.weapon.fusion_point, 13);
+    EXPECT_EQ(part.data.robopart.whp.now, 17);
+    EXPECT_EQ(GetWeaponInfoData(5004)->buildup_weapon[0], 32767);
+    EXPECT_EQ(SaveJsonWrite(*doc), original);
+    ASSERT_TRUE(loaded.used_data[12].CopyDataGiftBox(304));
+    loaded.used_data[12].data.giftbox.item_no[0] = 5003;
+    ASSERT_TRUE(loaded.used_data[13].CopyDataAttach(ITEM_ID_SPECTOL));
+    loaded.used_data[13].data.attach.spectol_item_no = 32767;
+    ASSERT_TRUE(user.CopyGameData(&loaded.chara_data[0].active_item[0], 5003));
+    const auto nested = SaveJsonWrite(*doc);
+    mount(Json::array());
+    ASSERT_EQ(SaveJsonRead(nested, *doc), SaveJsonError::None);
+    EXPECT_FALSE(loaded.used_data[12].used_type);
+    EXPECT_FALSE(loaded.used_data[13].used_type);
+    EXPECT_FALSE(loaded.chara_data[0].active_item[0].used_type);
+    const auto no_mods = SaveJsonWrite(*doc);
+    mount({"b","a"});
+    ASSERT_EQ(SaveJsonRead(no_mods, *doc), SaveJsonError::None);
+    EXPECT_EQ(SaveJsonWrite(*doc), nested);
+    campaign::ResetProgress();
+}
+
+// The offscreen harness supplies an actual newly created slot in a temporary
+// stage. Use the native serializer for every change, including the disabled save.
+TEST_F(NativeGame, GeoraModForgeCampaign) {
+    const char *path = std::getenv("DC2_TEST_FORGE_SEED");
+    const char *src = std::getenv("DC2_GAME_SRC");
+    if (!path || !src) GTEST_SKIP() << "Run test_registered_items.py";
+    const std::filesystem::path seed(path);
+    const auto fixture = seed.parent_path();
+    std::filesystem::copy(std::filesystem::path(src).parent_path() / "gameplay/menu/cfg7",
+                          directory / "data/menu/cfg7", std::filesystem::copy_options::recursive);
+    std::filesystem::copy(fixture / "GeoraMod", directory / "GeoraMod", std::filesystem::copy_options::recursive);
+    auto mount = [&](bool enabled) {
+        Json order = Json::array();
+        if (enabled) order.push_back("forge");
+        std::ofstream(directory / "GeoraMod/mods.json") << Json{{"schema_version",1},{"load_order",order}};
+        Index();
+        ASSERT_TRUE(dc2::catalog::LoadCampaign());
+        ASSERT_TRUE(GameItemDataManage.LoadItemSystemMes(1));
+    };
+    balance::Load(directory);
+    mount(true);
+    ScopedGameSave save;
+    auto doc = std::make_unique<SaveDocument>();
+    ASSERT_EQ(SaveSlotRead(seed,*doc), SaveSlotState::Ready);
+    auto &user = doc->image.save_data.user_data;
+    for (auto &item : user.used_data) {
+        if (item.item_no == 5100 || item.item_no == 5102) ASSERT_TRUE(dc2::gameplay::Equip(user,0,item));
+        else if (item.item_no == 5103) ASSERT_TRUE(dc2::gameplay::Equip(user,USER_CHARA_ROBO,item));
+    }
+    auto &weapon = user.chara_data[0].equip[0];
+    ASSERT_EQ(weapon.item_no,5100);
+    ASSERT_EQ(user.chara_data[0].equip[2].item_no,5102);
+    ASSERT_EQ(user.robo_data.parts[0].item_no,5103);
+    weapon.data.weapon.level = 5;
+    weapon.data.weapon.abs.now = 17.5f;
+    auto cycle = [&](const char *name, bool enabled) {
+        auto file = fixture / name;
+        ASSERT_EQ(SaveSlotWrite(file,*doc,false), FilesResult::kWritten);
+        mount(enabled);
+        ASSERT_EQ(SaveSlotRead(file,*doc), SaveSlotState::Ready);
+    };
+    cycle("equipped.json",false);
+    EXPECT_EQ(weapon.item_no,0);
+    EXPECT_EQ(user.chara_data[0].equip[2].item_no,0);
+    EXPECT_EQ(user.robo_data.parts[0].item_no,0);
+    cycle("disabled.json",true);
+    EXPECT_EQ(weapon.item_no,5100);
+    EXPECT_EQ(weapon.data.weapon.level,5);
+    EXPECT_EQ(weapon.data.weapon.abs.now,17.5f);
+    EXPECT_EQ(user.chara_data[0].equip[2].item_no,5102);
+    EXPECT_EQ(user.robo_data.parts[0].item_no,5103);
+    EXPECT_EQ(user.GetNumSameItem(5104),3);
+    cycle("restored.json",true);
+}
+
+TEST_F(NativeGame, GeoraModTransactions) {
+    const char *profile = std::getenv("DC2_TEST_CAMPAIGN_PLUGINS");
+    const char *src = std::getenv("DC2_GAME_SRC");
+    if (!profile || !src) GTEST_SKIP() << "Run test_plugin_campaign.py";
+    const auto mods = directory / "GeoraMod";
+    for (const char *id : {"transaction_probe", "other"}) {
+        std::filesystem::create_directories(mods / id);
+        const int number = std::string_view(id) == "other" ? 5112 : 5111;
+        std::ofstream(mods / id / "chronicle.gameplay.json")
+            << Json{{"schema_version",1},{"metadata",{{"id",id},{"name",id},{"version","1"},
+                    {"author","test"},{"description","commands"}}},{"items",Json::array({
+                        {{"id",number},{"key","roll"},{"name","Roll"},{"base",268}}})}};
+    }
+    std::ofstream(mods / "mods.json") << R"({"schema_version":1,"load_order":["transaction_probe","other"]})";
+    std::filesystem::copy(std::filesystem::path(src).parent_path() / "gameplay/menu/cfg7",
+                          directory / "data/menu/cfg7", std::filesystem::copy_options::recursive);
+    Index();
+    balance::Load(directory);
+    ASSERT_TRUE(dc2::catalog::LoadCampaign());
+    ASSERT_TRUE(GameItemDataManage.LoadItemSystemMes(1));
+    ScopedGameSave save;
+    auto &user = save.active->user_data;
+    namespace p = dc2::plugins;
+    using Kind = dc2::events::Kind;
+    struct Cleanup { ~Cleanup() { p::Shutdown(); } } cleanup;
+    auto relay = [](const dc2::events::Event &ev) noexcept { p::Observe(ev); };
+    dc2::events::Subscription forward(relay);
+    for (auto pack : {"denied", "dll", "wasm"}) {
+        SCOPED_TRACE(pack);
+        p::Start(std::filesystem::path(profile) / pack);
+        ASSERT_EQ(p::Report().size(), 1u);
+        ASSERT_TRUE(p::Report().front().loaded) << p::Report().front().detail;
+        p::RestoreCampaign("{}");
+        ASSERT_TRUE(user.CopyGameData(&user.used_data[0], 2));
+        auto &equipped = user.chara_data[0].equip[0];
+        ASSERT_TRUE(user.CopyGameData(&equipped, 1));
+        const int before = user.GetNumSameItem(ITEM_ID_GUN_REPAIR);
+        p::Enter(true);
+        auto send = [](int n) { p::Observe({.kind = Kind::FloorClear, .level = n}); };
+        send(1);
+        if (std::string_view(pack) == "denied") {
+            send(5);
+            send(10);
+            EXPECT_FALSE(p::PendingRewards());
+            p::Leave();
+            auto record = Json::parse(p::SnapshotCampaign("{}"));
+            EXPECT_EQ(record["georamod"]["transaction_probe"]["words"][1], 3);
+            continue;
+        }
+        ASSERT_TRUE(p::PendingRewards());
+        send(2); // duplicate
+        EXPECT_EQ(user.GetNumSameItem(ITEM_ID_GUN_REPAIR), before);
+        p::Flush(user);
+        p::Flush(user);
+        EXPECT_EQ(user.GetNumSameItem(ITEM_ID_GUN_REPAIR), before + 2);
+        send(3); // insufficient quantity, no partial payment
+        p::Flush(user);
+        EXPECT_EQ(user.GetNumSameItem(ITEM_ID_GUN_REPAIR), before + 2);
+        send(4);
+        send(5);
+        p::Flush(user);
+        EXPECT_EQ(user.GetNumSameItem(ITEM_ID_GUN_REPAIR), before + 1);
+        EXPECT_EQ(equipped.item_no, 2);
+        EXPECT_EQ(user.used_data[0].item_no, 1);
+        send(6); // wrong character
+        send(7); // malformed slot
+        send(8); // unsupported item
+        send(9); // bag changed while queued
+        ASSERT_TRUE(user.CopyGameData(&user.used_data[0], 3));
+        p::Flush(user);
+        EXPECT_EQ(equipped.item_no, 2);
+        EXPECT_EQ(user.used_data[0].item_no, 3);
+        const int rolls = user.GetNumSameItem(5111);
+        send(10);
+        send(11);
+        p::Flush(user);
+        EXPECT_EQ(user.GetNumSameItem(5111), rolls + 1);
+        EXPECT_EQ(user.GetNumSameItem(5112), 0);
+        send(12);
+        EXPECT_TRUE(p::PendingRewards());
+        p::Retire();
+        p::Leave();
+        p::Flush(user);
+        EXPECT_FALSE(p::PendingRewards());
+        EXPECT_EQ(user.GetNumSameItem(ITEM_ID_GUN_REPAIR), before + 1);
+        auto record = Json::parse(p::SnapshotCampaign("{}"));
+        const auto results = Json::array({4, 0, 3, 0, 3, 1, 1, 12});
+        EXPECT_EQ(record["georamod"]["transaction_probe"]["words"], results);
+    }
+}
+
 // Only the isolated DLL runner supplies this profile. Never load a user's plugins in tests.
 class NativePluginIntegration : public NativeGame {};
 TEST_F(NativePluginIntegration, DeferredRewards) {
@@ -781,6 +1069,76 @@ TEST_F(NativeGame, WasmCampaign) {
         {"ticks", times.size()}, {"events", events}, {"median_ns", times[times.size()/2]},
         {"p95_ns", times[times.size()*95/100]}, {"p99_ns", times[times.size()*99/100]},
         {"max_ns", times.back()}};
+}
+
+TEST_F(NativeGame, GeoraModVisitorCampaign) {
+    using namespace dc2::packs;
+    const char *src = std::getenv("DC2_GAME_SRC");
+    const char *pack = std::getenv("DC2_TEST_VISITORS");
+    if (!src || !pack)
+        GTEST_SKIP() << "Set DC2_TEST_VISITORS to SDK examples/porters";
+    std::filesystem::copy(std::filesystem::path(src).parent_path() / "gameplay/menu/cfg7", directory / "data/menu/cfg7",
+                          std::filesystem::copy_options::recursive);
+    std::filesystem::create_directories(directory / "GeoraMod");
+    std::filesystem::copy(pack, directory / "GeoraMod/porters", std::filesystem::copy_options::recursive);
+    auto mount = [&](bool on) {
+        std::ofstream(directory / "GeoraMod/mods.json")
+            << Json{{"schema_version", 1}, {"load_order", on ? Json::array({"porters"}) : Json::array()}};
+        Index();
+        ASSERT_TRUE(dc2::catalog::LoadCampaign());
+        ASSERT_TRUE(GameItemDataManage.LoadItemSystemMes(1));
+    };
+    balance::Load(directory);
+    mount(true);
+    ScopedGameSave save;
+    auto doc = std::make_unique<SaveDocument>();
+    auto &user = doc->image.save_data.user_data;
+    ASSERT_TRUE(Active().npcs.contains("porters:porter"));
+    const auto n = Active().npcs.at("porters:porter");
+    EXPECT_TRUE(n.places[0].Matches("m01", 2, 23));
+    EXPECT_FALSE(n.places[0].Matches("m01", 8, 12));
+    EXPECT_TRUE(n.places[1].Matches("s02", 8, 6));
+    EXPECT_FALSE(n.places[1].Matches("s02", 8, 20));
+    dc2::mods::Restore("{}");
+    auto accept = n.pages.at("start").choices[0], claim = n.pages.at("ready").choices[0];
+    ASSERT_TRUE(Choose(n, accept, &user));
+    EXPECT_FALSE(Choose(n, claim, &user));
+    Observe({.kind = dc2::events::Kind::MonsterDefeated, .credited = true});
+    Observe({.kind = dc2::events::Kind::FloorClear});
+    EXPECT_EQ(Status(n).count, 1);
+    doc->progress = dc2::mods::Snapshot("{}");
+    auto cycle = [&](bool enabled, const char *name) {
+        auto path = directory / name;
+        ASSERT_EQ(SaveSlotWrite(path, *doc, false), FilesResult::kWritten);
+        mount(enabled);
+        ASSERT_EQ(SaveSlotRead(path, *doc), SaveSlotState::Ready);
+        dc2::mods::Restore(doc->progress);
+        doc->progress = dc2::mods::Snapshot(doc->progress);
+    };
+    cycle(false, "off.json");
+    EXPECT_TRUE(Active().npcs.empty());
+    Observe({.kind = dc2::events::Kind::FloorClear});
+    cycle(true, "back.json");
+    ASSERT_EQ(Status(n).count, 1);
+    Observe({.kind = dc2::events::Kind::FloorClear});
+    ASSERT_EQ(Status(n).stage, Stage::Ready);
+    for (int i = 0; i < MainBagSlots; ++i)
+        ASSERT_TRUE(user.CopyGameData(&user.used_data[i], 1));
+    EXPECT_FALSE(Choose(n, claim, &user));
+    EXPECT_EQ(Status(n).stage, Stage::Ready);
+    user.used_data[0].Init();
+    ASSERT_TRUE(Choose(n, claim, &user));
+    EXPECT_EQ(user.GetNumSameItem(n.reward), n.quantity);
+    doc->progress = dc2::mods::Snapshot(doc->progress);
+    cycle(true, "paid.json");
+    EXPECT_EQ(Status(n).stage, Stage::Claimed);
+    EXPECT_FALSE(Choose(n, claim, &user));
+    EXPECT_EQ(user.GetNumSameItem(n.reward), n.quantity);
+    const std::string future = R"({"georamod_quests":{"porters:porter":{"version":2}}})";
+    dc2::mods::Restore(future);
+    EXPECT_FALSE(Choose(n, accept, &user));
+    EXPECT_EQ(dc2::mods::Snapshot(future), future);
+    dc2::mods::Restore("{}");
 }
 
 TEST_F(NativeGame, GameplayServicesBagEquipmentAndClaims) {

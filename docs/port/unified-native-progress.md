@@ -226,7 +226,7 @@ Local results live under `R5-stage` in `r5-final.log`, `mod-home.log` and `home.
 
 ## R6.1 · Native Home and original Extras
 
-The animated title and original prompt lead to one Home screen. New Game, Continue, Extras, Options, Gameplay, Profile, Mods and datapacks, and Quit occupy the right side. Press Left to reach Information at the lower left and Right to return to the previous row. The original menu plates, type and animated pointer follow the same cached [Yoga rectangles](../../game/src/ui/home_layout.cpp) used for mouse input. The layout uses a 1920×1080 reference, the visible Menu viewport, and the existing title button offset.
+The animated title and original prompt lead to one Home screen. New Game, Continue, Extras, Options, Profile, GeoraMod and Quit occupy the right side. Press Left to reach Information at the lower left and Right to return to the previous row. The original menu plates, type and animated pointer follow the same cached [Yoga rectangles](../../game/src/ui/home_layout.cpp) used for mouse input. The layout uses a 1920×1080 reference, the visible Menu viewport, and the existing title button offset.
 
 Extras reads valid campaign unlock flags, costume bits and completed standalone Extras records from either card. Spheda Practice Area and Free Race keep the original slot picker and game loops. Cancelling the picker restores the selected extra. New Game keeps costume selection. The retail minigame and costume screens and PC Settings retain their own controls.
 
@@ -257,7 +257,7 @@ The [setup screen](../../game/src/platform/setup_window.cpp) draws on the same S
 
 Each import runs the matching dc2data.exe in a new profile imports directory. The game target builds that helper because its embedded gameplay document digests must match assets/data.zip. The client reads the worker's overall weighted estimate from import.log once per second, displays elapsed time and archive bytes, and uses an activity indicator until the first estimate. The estimate stops at 99% until the helper exits. The client verifies the result before persisting the location. Cancellation stops the owned worker and cleans up the current attempt. A process or power interruption can leave an unreferenced imports folder. Keep the selected directory when cleaning up.
 
-Home continues to use Options for display, audio and bindings, Gameplay for balance, Profile for language and backups, Continue for saves, Mods and datapacks for pack order and validation, and Information for release notes. Independent installation of updates belongs to R8.
+Home uses Options for display, audio and bindings, Profile for language and backups, Continue for saves, GeoraMod for balance, package order and validation, and Information for release notes. Independent installation of updates belongs to R8.
 
 ### R7 verification
 

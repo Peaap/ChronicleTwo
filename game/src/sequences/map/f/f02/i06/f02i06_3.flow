@@ -1,0 +1,28 @@
+// map/f/f02/i06/f02i06_3
+/// Event script for a Starlight Temple interior room that only resets the camera and offers villager conversation.
+
+let cutscene = import("@lib/event/cutscene")
+let starlight_temple_villagers = import("@lib/event/german/starlight_temple_villagers")
+
+let script = {}
+
+/// Does nothing at load time.
+fn script.setup() { }
+
+/// Event 99, which map data, a script or the engine runs by number.
+script[99] = cutscene.noop
+
+/// Resets the follow camera behind the player.
+fn script.default_event() {
+	event.reset_follow_camera(1, 0.0)
+}
+
+/// The event the town walk runs when the square button is pressed, after reloading the map script.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing, so the square button has no effect here.
+fn script.key_open() { }
+
+/// Event 1000, which map data, a script or the engine runs by number.
+script[1000] = starlight_temple_villagers.talk_to_villager
+
+return script

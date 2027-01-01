@@ -1,0 +1,58 @@
+// map/s/s49/s49_4
+/// Plays the flashback scenes that lead from the town into dungeon floor d05b01.
+
+let vm = import("@lib/vm")
+let gaspard_flashback_scene = import("@lib/event/gaspard_flashback_scene")
+let wait = import("@lib/event/wait")
+
+let script = {}
+
+/// Does nothing at load time.
+fn script.setup() { }
+
+/// Plays the mother's deathbed flashback after a short pause.
+fn script.default_event() {
+	let checkpoint = 0
+	return vm.guard(fn() {
+		checkpoint = 1
+		wait.frames(30)
+		checkpoint = 2
+		gaspard_flashback_scene.play_mother_deathbed_scene()
+		return
+	}, fn(received) {
+		if checkpoint <= 2 {
+			if checkpoint <= 1 {
+				checkpoint = 2
+				gaspard_flashback_scene.play_mother_deathbed_scene()
+				return vm.continue_with(fn() {
+					return
+				})
+			}
+			return 0
+		}
+		return null
+	})
+}
+
+/// The event the town walk runs when the square button is pressed, after reloading the map script.
+script.key_open = gaspard_flashback_scene.play_mother_deathbed_scene
+
+/// Plays the mother's deathbed scene and loads dungeon d05b01.
+fn script.cutscene_mother_deathbed() {
+	gaspard_flashback_scene.play_mother_deathbed_scene()
+	event.skip_next_music_load()
+	event.load_dungeon_map("d05b01")
+	event.load_event_script("d05b01/d05b01.stb", 561)
+}
+script[500] = script.cutscene_mother_deathbed
+
+/// Plays the door scene and loads dungeon d05b01.
+fn script.cutscene_door_scene() {
+	gaspard_flashback_scene.play_door_scene()
+	event.skip_next_music_load()
+	event.load_dungeon_map("d05b01")
+	event.load_event_script("d05b01/d05b01.stb", 571)
+}
+script[510] = script.cutscene_door_scene
+
+return script

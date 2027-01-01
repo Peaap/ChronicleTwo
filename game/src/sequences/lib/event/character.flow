@@ -1,0 +1,649 @@
+// lib/event/character
+/// Moves and poses a single character.
+
+let vm = import("@lib/vm")
+let calc = vm.module("@lib/event/calc")
+let cutscene = vm.module("@lib/event/cutscene")
+let message = vm.module("@lib/event/message")
+let object = vm.module("@lib/event/object")
+let wait = vm.module("@lib/event/wait")
+
+let character = {}
+
+/// Returns 0 for a target, angle and amount; this stands in for a movement check when events are skipped.
+fn character.check_move_skipping(target, angle, amount) {
+	let result = 0
+	return result
+}
+
+/// Deletes the characters and villagers in slots 8 to 19, waiting one frame per slot.
+fn character.delete_extra_slots() {
+	let index = 0
+	index = 8
+	while index < 20 {
+		event.delete_character(index)
+		event.delete_villager(index)
+		index = index + 1
+		vm.wait(1)
+	}
+}
+
+/// Turns the player and a character toward each other, plays a conversation and turns the character back.
+fn character.face_each_other_and_talk(character_slot, unused_value) {
+	let player_x = 0
+	let player_y = 0
+	let player_z = 0
+	let character_x = 0
+	let character_y = 0
+	let character_z = 0
+	let player_current_yaw = 0
+	let character_current_yaw = 0
+	let player_target_yaw = 0
+	let character_target_yaw = 0
+	let needs_turn = 0
+	event.attach_object_handle_to_character(0, 0)
+	event.clear_object_sequence(0)
+	event.set_object_sequence_object(0, 0)
+	event.attach_object_handle_to_character(1, character_slot)
+	event.clear_object_sequence(1)
+	event.set_object_sequence_object(1, 1)
+	scope {
+		let out1, out2, out3 = event.get_character_position(0)
+		player_x = out1 || player_x
+		player_y = out2 || player_y
+		player_z = out3 || player_z
+	}
+	scope {
+		let _, out2, _ = event.get_character_rotation(0)
+		player_current_yaw = out2 || player_current_yaw
+	}
+	scope {
+		let out1, out2, out3 = event.get_character_position(character_slot)
+		character_x = out1 || character_x
+		character_y = out2 || character_y
+		character_z = out3 || character_z
+	}
+	scope {
+		let _, out2, _ = event.get_character_rotation(character_slot)
+		character_current_yaw = out2 || character_current_yaw
+	}
+	player_target_yaw = event.get_direction_angle(player_x, player_y, player_z, character_x, character_y, character_z) || player_target_yaw
+	character_target_yaw = event.get_direction_angle(character_x, character_y, character_z, player_x, player_y, player_z) || character_target_yaw
+	needs_turn = event.compare_angles(player_current_yaw, player_target_yaw, 0.1) || needs_turn
+	if needs_turn != 0 {
+		event.rotate_object_sequence(0, 0.0, player_target_yaw, 0.0, 10)
+		event.set_object_sequence_motion(0, "歩き")
+		event.delay_object_sequence_motion_track(0, 10)
+	}
+	event.set_object_sequence_motion(0, "立ち")
+	needs_turn = event.compare_angles(character_current_yaw, character_target_yaw, 0.1) || needs_turn
+	if needs_turn != 0 {
+		event.rotate_object_sequence(1, 0.0, character_target_yaw, 0.0, 10)
+		event.set_object_sequence_motion(1, "歩き")
+		event.delay_object_sequence_motion_track(1, 10)
+	}
+	event.set_object_sequence_motion(1, "立ち")
+	wait.frames(20)
+	event.set_mouth_motions(1, "会話", 0, "立ち", 0)
+	message.say_bubble(0, -1, character_slot, 0, 0)
+	needs_turn = event.compare_angles(character_current_yaw, character_target_yaw, 0.1) || needs_turn
+	if needs_turn != 0 {
+		event.rotate_object_sequence(1, 0.0, character_current_yaw, 0.0, 10)
+		event.set_object_sequence_motion(1, "歩き")
+		event.delay_object_sequence_motion_track(1, 10)
+	}
+	event.set_object_sequence_motion(1, "立ち")
+	wait.frames(11)
+}
+
+/// Turns the player and a character toward each other, plays a conversation and turns the character back.
+fn character.face_each_other_and_talk_primary(character_slot, unused_value) {
+	let player_x = 0
+	let player_y = 0
+	let player_z = 0
+	let character_x = 0
+	let character_y = 0
+	let character_z = 0
+	let player_current_yaw = 0
+	let character_current_yaw = 0
+	let player_target_yaw = 0
+	let character_target_yaw = 0
+	let needs_turn = 0
+	event.attach_object_handle_to_character(0, 0)
+	event.clear_object_sequence(0)
+	event.set_object_sequence_object(0, 0)
+	event.attach_object_handle_to_character(1, character_slot)
+	event.clear_object_sequence(1)
+	event.set_object_sequence_object(1, 1)
+	scope {
+		let out1, out2, out3 = event.get_character_position(0)
+		player_x = out1 || player_x
+		player_y = out2 || player_y
+		player_z = out3 || player_z
+	}
+	scope {
+		let _, out2, _ = event.get_character_rotation(0)
+		player_current_yaw = out2 || player_current_yaw
+	}
+	scope {
+		let out1, out2, out3 = event.get_character_position(character_slot)
+		character_x = out1 || character_x
+		character_y = out2 || character_y
+		character_z = out3 || character_z
+	}
+	scope {
+		let _, out2, _ = event.get_character_rotation(character_slot)
+		character_current_yaw = out2 || character_current_yaw
+	}
+	player_target_yaw = event.get_direction_angle(player_x, player_y, player_z, character_x, character_y, character_z) || player_target_yaw
+	character_target_yaw = event.get_direction_angle(character_x, character_y, character_z, player_x, player_y, player_z) || character_target_yaw
+	needs_turn = event.compare_angles(player_current_yaw, player_target_yaw, 0.1) || needs_turn
+	if needs_turn != 0 {
+		event.rotate_object_sequence(0, 0.0, player_target_yaw, 0.0, 10)
+		event.set_object_sequence_motion(0, "歩き")
+		event.delay_object_sequence_motion_track(0, 10)
+	}
+	event.set_object_sequence_motion(0, "立ち")
+	needs_turn = event.compare_angles(character_current_yaw, character_target_yaw, 0.1) || needs_turn
+	if needs_turn != 0 {
+		event.rotate_object_sequence(1, 0.0, character_target_yaw, 0.0, 10)
+		event.set_object_sequence_motion(1, "歩き")
+		event.delay_object_sequence_motion_track(1, 10)
+	}
+	event.set_object_sequence_motion(1, "立ち")
+	wait.for_frame_count(20)
+	event.set_mouth_motions(1, "会話", 0, "立ち", 0)
+	message.say_bubble(0, -1, character_slot, 0, 0)
+	needs_turn = event.compare_angles(character_current_yaw, character_target_yaw, 0.1) || needs_turn
+	if needs_turn != 0 {
+		event.rotate_object_sequence(1, 0.0, character_current_yaw, 0.0, 10)
+		event.set_object_sequence_motion(1, "歩き")
+		event.delay_object_sequence_motion_track(1, 10)
+	}
+	event.set_object_sequence_motion(1, "立ち")
+	wait.for_frame_count(11)
+}
+
+/// Turns a character to look at another character and sets the standing motion.
+fn character.face_toward(subject_character, target_character) {
+	let subject_x = 0
+	let subject_z = 0
+	let target_x = 0
+	let target_z = 0
+	let angle = 0
+	scope {
+		let out1, _, out3 = event.get_character_position(subject_character)
+		subject_x = out1 || subject_x
+		subject_z = out3 || subject_z
+	}
+	scope {
+		let out1, _, out3 = event.get_character_position(target_character)
+		target_x = out1 || target_x
+		target_z = out3 || target_z
+	}
+	angle = event.get_look_angle(target_x - subject_x, target_z - subject_z) || angle
+	character.turn_to_angle(subject_character, angle)
+	event.set_character_rotation(subject_character, 0.0, angle, 0.0)
+	event.set_character_motion(subject_character, "立ち")
+}
+
+/// Computes interpolated x and z coordinates between two points over a number of steps scaled by their distance.
+fn character.interpolate_between_points(unused_value, subject_character, use_camera) {
+	let start_x = 0
+	let start_z = 0
+	let end_x = 0
+	let end_z = 0
+	let origin_x = 0
+	let target_x = 0
+	let delta_x = 0
+	let origin_z = 0
+	let target_z = 0
+	let delta_z = 0
+	let index = 0
+	let total_steps = 0
+	let interpolated_x = 0
+	let interpolated_z = 0
+	origin_x = start_x
+	target_x = end_x
+	delta_x = vm.f32(target_x - origin_x)
+	origin_z = start_z
+	target_z = end_z
+	delta_z = vm.f32(target_z - origin_z)
+	index = 0.0
+	total_steps = vm.f32(cutscene.pass_through_value(calc.negate(delta_x), calc.negate(delta_z)) * 8.0)
+	interpolated_x = calc.interpolate(0.0, delta_x, index, total_steps)
+	interpolated_x = vm.f32(interpolated_x + origin_x)
+	interpolated_z = calc.interpolate(0.0, delta_z, index, total_steps)
+	interpolated_z = vm.f32(interpolated_z + origin_z)
+	let _ = index < total_steps
+	index = vm.f32(index + 1.0)
+}
+
+/// Interpolates between two path points with a helper that has no effect and returns an unused result.
+fn character.interpolate_path(path_start, path_end, unused_value) {
+	let result = 0
+	let unused_slot = 0
+	character.interpolate_between_points(unused_slot, path_start, path_end)
+	return result
+}
+
+/// Loads the station NPC model into character slot 8, activates it at its fixed position and tags it as scene character 301.
+fn character.load_station_npc() {
+	event.assign_memory_stack(4)
+	event.clear_memory_stack(4)
+	event.load_character(4, "chara/p00_31a.gltf", "info", 8)
+	event.set_character_active(8)
+	event.set_character_position(8, -300.0, 0.0, 4360.0)
+	event.set_character_rotation(8, 0.0, 3.1415927, 0.0)
+	event.set_scene_character_number(8, 301)
+}
+
+/// Places the player character at a position and rotation in the standing pose.
+fn character.place_standing(x, y, z, rotation_y) {
+	event.set_character_position(0, x, y, z)
+	event.set_character_rotation(0, 0.0, rotation_y, 0.0)
+	event.set_character_motion(0, "立ち")
+}
+
+/// Places the player character at a position and rotation in the standing pose and resets cloth and hair.
+fn character.place_standing_and_reset_cloth(x, y, z, rotation_y) {
+	event.set_character_position(0, x, y, z)
+	event.set_character_rotation(0, 0.0, rotation_y, 0.0)
+	event.set_character_motion(0, "立ち", 4)
+	event.update_character_motion(0)
+	event.reset_character_cloth_and_hair(0)
+}
+
+/// Resets the action motion of the player character.
+fn character.reset_action_motion() {
+	event.reset_action_character_motion(0)
+}
+
+/// Eases a character back to a zero facing angle after a talk.
+fn character.restore_default_facing(subject_character, unused_option) {
+	let target_angle = 0
+	character.turn_to_angle_stub(subject_character, target_angle)
+}
+
+/// Eases a character back to a saved facing angle after a talk.
+fn character.restore_facing(subject_character, target_angle, use_camera, restore_rotation) {
+	character.turn_to_angle_stub(subject_character, target_angle)
+}
+
+/// Eases a character back to a saved facing angle after a talk using the second turn routine.
+fn character.restore_facing_alt(subject_character, target_angle, use_camera, restore_rotation) {
+	character.turn_to_angle_stub(subject_character, target_angle)
+}
+
+/// Eases a character back to a saved facing angle without applying it; this stands in for character.restore_facing when events are skipped.
+fn character.restore_facing_skipping(subject_character, target_angle, use_camera, restore_rotation) {
+	character.turn_to_angle_skipping(subject_character, target_angle)
+}
+
+/// Resume-path counterpart of shake_head that does nothing.
+fn character.resume_shake_head() { }
+
+/// Enables or disables the scene character that matches a character number.
+fn character.set_active_by_number(character_number, enabled) {
+	let scene_character = 0
+	scene_character = event.get_character_slot_by_number(character_number) || scene_character
+	event.set_character_active(enabled, scene_character)
+}
+
+/// Sets the player's standing motion to match the playable character and its movement type.
+fn character.set_idle_motion() {
+	let playable_character = 0
+	let move_type = 0
+	playable_character = event.get_playable_character() || playable_character
+	if playable_character == 2 {
+		move_type = event.get_player_move_type() || move_type
+		if move_type == 1 {
+			event.set_character_motion(0, "立ち-足")
+		}
+		if move_type == 2 {
+			event.set_character_motion(0, "立ち-キャタピラ")
+		}
+	} else {
+		event.set_character_motion(0, "立ち")
+	}
+}
+
+/// Makes the playable character turn toward the camera and shake the head in refusal.
+fn character.shake_head() {
+	let playable_character = 0
+	let shake_frames = 0
+	let rotation_x = 0
+	let rotation_y = 0
+	let rotation_z = 0
+	let camera_x = 0
+	let camera_y = 0
+	let camera_z = 0
+	event.initialize_event()
+	event.assign_memory_stack(5)
+	event.clear_memory_stack(5)
+	playable_character = event.get_playable_character() || playable_character
+	if playable_character == 0 {
+		event.load_character_motion_pack(5, "dungeon/chara/c01b_miss.gltf", "info", 0)
+		shake_frames = 86
+	}
+	if playable_character == 1 {
+		event.load_character_motion_pack(5, "dungeon/chara/c02a_miss.gltf", "info", 0)
+		shake_frames = 64
+	}
+	if playable_character == 2 || playable_character == 3 {
+		vm.wait(1)
+		event.finish_event()
+		return
+	}
+	event.attach_object_handle_to_character(0, 0)
+	event.clear_object_sequence(0)
+	event.set_object_sequence_object(0, 0)
+	event.set_object_sequence_motion(0, "立ち", 4)
+	scope {
+		let out1, out2, out3 = event.get_object_handle_rotation(0)
+		rotation_x = out1 || rotation_x
+		rotation_y = out2 || rotation_y
+		rotation_z = out3 || rotation_z
+	}
+	scope {
+		let out1, out2, out3 = event.get_camera_position()
+		camera_x = out1 || camera_x
+		camera_y = out2 || camera_y
+		camera_z = out3 || camera_z
+	}
+	event.turn_object_sequence_toward(0, camera_x, camera_y, camera_z, 6)
+	object.wait_until_done(0)
+	event.set_object_sequence_motion(0, "だめだめ", 6)
+	event.queue_object_sequence_next_motion(0, "立ち", 4)
+	event.delay_object_sequence_rotation_track(0, shake_frames)
+	event.rotate_object_sequence(0, rotation_x, rotation_y, rotation_z, 6)
+	object.wait_until_done(0)
+	if playable_character == 0 || playable_character == 1 {
+		event.delete_character_extension_packs(0)
+	}
+	event.finish_event()
+}
+
+/// Makes the player character turn to the camera and shake their head, then ends the event.
+fn character.shake_head_at_camera() {
+	let playable_character = 0
+	let camera_x = 0
+	let camera_y = 0
+	let camera_z = 0
+	event.initialize_event()
+	event.assign_memory_stack(5)
+	event.clear_memory_stack(5)
+	playable_character = event.get_playable_character() || playable_character
+	if playable_character == 0 {
+		event.load_character_motion_pack(5, "dungeon/chara/c01b_miss.gltf", "info", 0)
+	}
+	if playable_character == 1 {
+		event.load_character_motion_pack(5, "dungeon/chara/c02a_miss.gltf", "info", 0)
+	}
+	if playable_character == 2 || playable_character == 3 {
+		vm.wait(1)
+		event.finish_event()
+		return
+	}
+	event.attach_object_handle_to_character(0, 0)
+	event.clear_object_sequence(0)
+	event.set_object_sequence_object(0, 0)
+	event.set_object_sequence_motion(0, "立ち", 4)
+	scope {
+		let out1, out2, out3 = event.get_camera_position()
+		camera_x = out1 || camera_x
+		camera_y = out2 || camera_y
+		camera_z = out3 || camera_z
+	}
+	event.turn_object_sequence_toward(0, camera_x, camera_y, camera_z, 6)
+	object.wait_until_done(0)
+	event.set_object_sequence_motion(0, "だめだめ", 6)
+	event.queue_object_sequence_next_motion(0, "立ち", 4)
+	object.wait_until_done(0)
+	if playable_character == 0 || playable_character == 1 {
+		event.delete_character_extension_packs(0)
+	}
+	event.finish_event()
+}
+
+/// Places a villager's character at the train seat assigned to that villager, turned half a turn and set to the idle motion.
+fn character.sit_at_train_seat(character_slot, villager_id) {
+	let seat_id = 0
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let lateral_distance = 0
+	seat_id = event.get_villager_training_value(1, villager_id) || seat_id
+	scope {
+		let out1, out2, out3, _ = event.get_train_seat_position(seat_id)
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	lateral_distance = event.get_villager_training_value(2, villager_id) || lateral_distance
+	if position_x < 0 {
+		position_x = vm.f32(lateral_distance * -1.0)
+	} else {
+		position_x = lateral_distance
+	}
+	event.set_character_position(character_slot, position_x, position_y, position_z)
+	event.set_character_rotation(character_slot, 0.0, 3.1415927, 0.0)
+	event.set_character_motion(character_slot, "待機", 4)
+}
+
+/// Runs the skip-mode path of a character conversation that turns the character, shows the line and restores its facing, using the second message helper.
+fn character.talk_to_skipped_variant(character_slot, text_id, use_camera, restore_rotation) {
+	let original_angle = 0
+	let player_slot = 0
+	original_angle = character.interpolate_path(character_slot, use_camera, restore_rotation)
+	message.show_then_close(0, text_id, character_slot, player_slot, 0)
+	character.restore_facing_skipping(character_slot, original_angle, use_camera, restore_rotation)
+}
+
+/// Rotates the player to the given rotation over a time scaled by the turn angle while playing the walk motion, then stands and ends the event.
+fn character.turn_player_to_rotation(target_rotation) {
+	let current_rotation = 0
+	let target_wrapped = 0
+	let current_wrapped = 0
+	let rotation_difference = 0
+	scope {
+		let _, out2, _ = event.get_character_rotation(0)
+		current_rotation = out2 || current_rotation
+	}
+	target_wrapped = vm.f32(target_rotation + vm.f32(6.2831855))
+	current_wrapped = vm.f32(current_rotation + vm.f32(6.2831855))
+	rotation_difference = vm.f32(target_wrapped - current_wrapped)
+	if rotation_difference < 0 {
+		rotation_difference = vm.f32(rotation_difference * -1.0)
+	}
+	if vm.f32(3.1415927) < rotation_difference {
+		rotation_difference = vm.f32(rotation_difference - vm.f32(3.1415927))
+	}
+	if vm.f32(3.1415927) < rotation_difference {
+		rotation_difference = vm.f32(rotation_difference - vm.f32(3.1415927))
+	}
+	event.initialize_event()
+	event.attach_object_handle_to_character(0, 0)
+	event.clear_object_sequence(0)
+	event.set_object_sequence_object(0, 0)
+	event.set_object_sequence_motion(0, "歩き")
+	event.rotate_object_sequence(0, 0.0, target_rotation, 0.0, vm.ftoi(vm.f32(rotation_difference * 10.0)))
+	object.wait_until_done(0)
+	event.set_object_sequence_motion(0, "立ち")
+	event.finish_event()
+}
+
+/// Turns a character to a target angle over ten interpolation steps, using a walking or standing motion by the size of the turn.
+fn character.turn_to_angle(character_slot, target_angle) {
+	let handle_rotation_y = 0
+	let start_rotation = 0
+	let target_rotation = 0
+	let turn_angle = 0
+	let blended_rotation = 0
+	let frame = 0
+	let frame_count = 0
+	event.attach_object_handle_to_character(0, character_slot)
+	event.get_object_handle_position(0)
+	scope {
+		let _, out2, _ = event.get_object_handle_rotation(0)
+		handle_rotation_y = out2 || handle_rotation_y
+	}
+	start_rotation = handle_rotation_y
+	target_rotation = target_angle
+	turn_angle = vm.f32(target_rotation - start_rotation)
+	turn_angle = event.wrap_angle(turn_angle) || turn_angle
+	if -0.5 < turn_angle && turn_angle < 0.5 {
+		event.set_character_motion(character_slot, "立ち")
+	} else {
+		event.set_character_motion(character_slot, "歩き")
+	}
+	frame = 0.0
+	frame_count = 10.0
+	let step = vm.step_fraction()
+	while frame < frame_count + 1.0 {
+		blended_rotation = calc.interpolate(0.0, turn_angle, math.min(frame, frame_count), frame_count)
+		blended_rotation = vm.f32(blended_rotation + start_rotation)
+		event.set_object_handle_rotation(0, 0.0, blended_rotation, 0.0)
+		frame += step
+		vm.wait(1, true)
+	}
+	event.set_object_handle_rotation(0, 0.0, target_angle, 0.0)
+}
+
+/// Computes the interpolated angles of a smooth turn without applying them; this stands in for turning a character to a target angle when events are skipped.
+fn character.turn_to_angle_skipping(character_slot, target_angle) {
+	let current_angle = 0
+	let start_angle = 0
+	let end_angle = 0
+	let angle_difference = 0
+	let interpolated_angle = 0
+	let step = 0
+	let step_count = 0
+	start_angle = current_angle
+	end_angle = target_angle
+	angle_difference = vm.f32(end_angle - start_angle)
+	step = 0.0
+	step_count = 10.0
+	interpolated_angle = calc.interpolate(0.0, angle_difference, step, step_count)
+	interpolated_angle = vm.f32(interpolated_angle + start_angle)
+	let _ = step <= step_count
+	step = vm.f32(step + 1.0)
+}
+
+/// Computes the interpolated facing angle toward a target angle over ten steps without applying it to the character.
+fn character.turn_to_angle_stub(subject_character, target_angle) {
+	let initial_angle = 0
+	let start_angle = 0
+	let end_angle = 0
+	let angle_delta = 0
+	let current_angle = 0
+	let step = 0
+	let step_count = 0
+	start_angle = initial_angle
+	end_angle = target_angle
+	angle_delta = vm.f32(end_angle - start_angle)
+	step = 0.0
+	step_count = 10.0
+	current_angle = calc.interpolate(0.0, angle_delta, step, step_count)
+	current_angle = vm.f32(current_angle + start_angle)
+	let _ = step <= step_count
+	step = vm.f32(step + 1.0)
+}
+
+/// Smoothly turns a character to the target rotation, playing the walk motion for turns larger than a small threshold.
+fn character.turn_to_rotation(character_slot, target_rotation) {
+	let start_rotation = 0
+	let rotation_delta = 0
+	let frame = 0
+	let frame_count = 0
+	let rotation_y = 0
+	scope {
+		let _, out2, _ = event.get_character_rotation(character_slot)
+		start_rotation = out2 || start_rotation
+	}
+	rotation_delta = vm.f32(target_rotation - start_rotation)
+	if rotation_delta < vm.f32(-3.1415927) {
+		rotation_delta = vm.f32(rotation_delta + vm.f32(6.2831855))
+	}
+	if vm.f32(3.1415927) < rotation_delta {
+		rotation_delta = vm.f32(rotation_delta - vm.f32(6.2831855))
+	}
+	if -0.5 < rotation_delta && rotation_delta < 0.5 {
+	} else {
+		event.set_character_motion(character_slot, "歩き")
+	}
+	frame = 0.0
+	frame_count = vm.f32(calc.absolute(rotation_delta) * 8.0)
+	let step = vm.step_fraction()
+	while frame < math.ceil(frame_count) {
+		rotation_y = calc.interpolate(0.0, rotation_delta, math.min(frame, frame_count), frame_count)
+		rotation_y = vm.f32(rotation_y + start_rotation)
+		event.set_character_rotation(character_slot, 0.0, rotation_y, 0.0)
+		frame += step
+		vm.wait(1, true)
+	}
+	event.set_character_rotation(character_slot, 0.0, target_rotation, 0.0)
+	event.set_character_motion(character_slot, "立ち")
+}
+
+/// Smoothly turns a character toward a target angle over several frames.
+fn character.turn_toward_angle(target_character, target_angle) {
+	let current_angle = 0
+	let angle_delta = 0
+	let frame = 0
+	let frame_count = 0
+	let interpolated_angle = 0
+	angle_delta = vm.f32(target_angle - current_angle)
+	let _ = angle_delta < vm.f32(-3.1415927)
+	angle_delta = vm.f32(angle_delta + vm.f32(6.2831855))
+	let _ = vm.f32(3.1415927) < angle_delta
+	angle_delta = vm.f32(angle_delta - vm.f32(6.2831855))
+	frame = 0.0
+	frame_count = vm.f32(calc.negate(angle_delta) * 8.0)
+	interpolated_angle = calc.interpolate(0.0, angle_delta, frame, frame_count)
+	interpolated_angle = vm.f32(interpolated_angle + current_angle)
+	let _ = frame < frame_count
+	frame = vm.f32(frame + 1.0)
+}
+
+/// Smoothly turns a character toward a target yaw and pitch over several frames.
+fn character.turn_toward_angles(target_character, unused_yaw, unused_pitch) {
+	let target_yaw = 0
+	let target_pitch = 0
+	let current_yaw = 0
+	let current_pitch = 0
+	let start_yaw = 0
+	let end_yaw = 0
+	let yaw_delta = 0
+	let interpolated_yaw = 0
+	let start_pitch = 0
+	let end_pitch = 0
+	let pitch_delta = 0
+	let interpolated_pitch = 0
+	let frame = 0
+	let frame_count = 0
+	start_yaw = current_yaw
+	end_yaw = target_yaw
+	yaw_delta = vm.f32(end_yaw - start_yaw)
+	let _ = yaw_delta < vm.f32(-3.1415927)
+	yaw_delta = vm.f32(yaw_delta + vm.f32(6.2831855))
+	let _ = vm.f32(3.1415927) < yaw_delta
+	yaw_delta = vm.f32(yaw_delta - vm.f32(6.2831855))
+	start_pitch = current_pitch
+	end_pitch = target_pitch
+	pitch_delta = vm.f32(end_pitch - start_pitch)
+	let _ = pitch_delta < vm.f32(-3.1415927)
+	pitch_delta = vm.f32(pitch_delta + vm.f32(6.2831855))
+	let _ = vm.f32(3.1415927) < pitch_delta
+	pitch_delta = vm.f32(pitch_delta - vm.f32(6.2831855))
+	frame = 0.0
+	frame_count = vm.f32(cutscene.pass_through_value(calc.negate(yaw_delta), calc.negate(pitch_delta)) * 8.0)
+	interpolated_yaw = calc.interpolate(0.0, yaw_delta, frame, frame_count)
+	interpolated_yaw = vm.f32(interpolated_yaw + start_yaw)
+	interpolated_pitch = calc.interpolate(0.0, pitch_delta, frame, frame_count)
+	interpolated_pitch = vm.f32(interpolated_pitch + start_pitch)
+	let _ = frame < frame_count
+	frame = vm.f32(frame + 1.0)
+}
+
+return character

@@ -1,0 +1,1013 @@
+// dungeon/monster/emperor_griffon_phase_1
+/// Controls the first phase of the Emperor Griffon boss fight, where it flies around shooting feathers and absorbing energy.
+
+let vm = import("@lib/vm")
+let calc = import("@lib/monster/calc")
+let movement = import("@lib/monster/movement")
+let reaction = import("@lib/monster/reaction")
+let state = import("@lib/monster/state")
+
+let flicker_counter = 0
+
+/// Sets a short clip distance for ordinary monsters and an effectively unlimited one for bosses.
+let fn apply_boss_clip_distance() {
+	let boss = 0
+	boss = monster.is_boss() || boss
+	if boss == 0 {
+		monster.get_position_3()
+		monster.set_clip_distance(35.0)
+	} else {
+		monster.set_clip_distance(999999.0)
+	}
+}
+
+/// Ends the effects and starts the transition cutscene once the griffon is alone or wounded enough.
+let fn check_phase_transition() {
+	let life = 0
+	let first_effect = 0
+	let second_effect = 0
+	let third_effect = 0
+	let has_transitioned = 0
+	let monster_count = 0
+	life = 1.0
+	monster.get_variable(27)
+	monster.get_variable(28)
+	monster.get_variable(29)
+	first_effect = monster.get_variable(24) || first_effect
+	second_effect = monster.get_variable(25) || second_effect
+	third_effect = monster.get_variable(26) || third_effect
+	has_transitioned = monster.get_variable(7) || has_transitioned
+	life = monster.get_life() || life
+	monster_count = monster.get_monster_count() || monster_count
+	if (monster_count <= 1 || life < vm.f32(0.67)) && has_transitioned == 0 {
+		monster.set_variable(7, 1)
+		monster.finish_effect(first_effect)
+		monster.finish_effect(second_effect)
+		monster.finish_effect(third_effect)
+		monster.set_monster_attributes(32, 1)
+		monster.stop_sound(8)
+		monster.request_event_script(500)
+	}
+}
+
+/// Checks whether the griffon should change phase.
+let fn update_phase() {
+	check_phase_transition()
+}
+
+/// Checks for a phase change and waits one frame.
+let fn wait_frame() {
+	update_phase()
+	vm.wait(null, true)
+}
+
+/// Waits until the griffon faces the given angle, within a tolerance or a frame limit, and returns the frames waited.
+let fn wait_until_facing_angle(target_angle, turn_speed, max_frames) {
+	let current_angle = 0
+	let elapsed_frames = 0
+	let frame_limit = 0
+	let tolerance = 0
+	target_angle = calc.degrees_to_radians(target_angle)
+	if target_angle > vm.f32(3.1415927) {
+		target_angle = vm.f32(target_angle - vm.f32(6.2831855))
+	}
+	if target_angle <= vm.f32(-3.1415927) {
+		target_angle = vm.f32(target_angle + vm.f32(6.2831855))
+	}
+	turn_speed = calc.degrees_to_radians(turn_speed)
+	frame_limit = max_frames
+	if turn_speed < 3.0 {
+		tolerance = calc.degrees_to_radians(3.0)
+	} else {
+		tolerance = turn_speed
+	}
+	elapsed_frames = 0.0
+	while elapsed_frames < frame_limit {
+		scope {
+			let _, out2, _ = monster.get_rotation()
+			current_angle = out2 || current_angle
+		}
+		if current_angle > vm.f32(target_angle - tolerance) && current_angle < vm.f32(target_angle + tolerance) {
+			movement.stop_turning()
+			break
+		} elif calc.compare_angles(target_angle, current_angle, turn_speed) == 0 {
+			movement.stop_turning()
+			break
+		} elif elapsed_frames >= max_frames {
+			movement.stop_turning()
+			break
+		} else {
+			wait_frame()
+			elapsed_frames += vm.step_fraction()
+		}
+	}
+	movement.stop_turning()
+	return elapsed_frames
+}
+
+/// Turns the griffon toward an angle and waits until it faces it.
+let fn turn_to_angle_and_wait(next_rot, rot_speed) {
+	next_rot = calc.degrees_to_radians(next_rot)
+	if next_rot > vm.f32(3.1415927) {
+		next_rot = vm.f32(next_rot - vm.f32(6.2831855))
+	}
+	if next_rot <= vm.f32(-3.1415927) {
+		next_rot = vm.f32(next_rot + vm.f32(6.2831855))
+	}
+	rot_speed = calc.degrees_to_radians(rot_speed)
+	if rot_speed > vm.f32(3.1415927) {
+		rot_speed = vm.f32(rot_speed - vm.f32(6.2831855))
+	}
+	if rot_speed <= vm.f32(-3.1415927) {
+		rot_speed = vm.f32(rot_speed + vm.f32(6.2831855))
+	}
+	monster.turn_toward_angle(next_rot, rot_speed)
+	let _ = wait_until_facing_angle(
+		calc.radians_to_degrees(next_rot),
+		calc.radians_to_degrees(rot_speed),
+		vm.f32(vm.fdiv(360.0, calc.radians_to_degrees(rot_speed)))
+	)
+	movement.stop_turning()
+}
+
+/// Flies the griffon to a point with a speed that accelerates over the distance, stopping near the point or at the arena edge.
+let fn fly_toward_position(target_x, target_y, target_z, start_speed, stop_distance, distance_margin, acceleration_factor, max_frames) {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let direction_x = 0
+	let direction_y = 0
+	let direction_z = 0
+	let step_x = 0
+	let step_y = 0
+	let step_z = 0
+	let scale = 0
+	let distance = 0
+	let acceleration = 0
+	let elapsed = 0.0
+	let step = vm.step_fraction()
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	scope {
+		let out1, out2, out3 = monster.copy_vector(target_x, target_y, target_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = monster.subtract_vectors(direction_x, direction_y, direction_z, position_x, position_y, position_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = monster.normalize_vector(direction_x, direction_y, direction_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	distance = monster.get_distance_between(target_x, target_y, target_z, position_x, position_y, position_z) || distance
+	acceleration = calc.get_acceleration(distance, start_speed, vm.f32(vm.fdiv(vm.f32(vm.f32(distance + distance_margin) * acceleration_factor), start_speed)), acceleration)
+	scale = start_speed
+	while elapsed < math.ceil(max_frames) {
+		scope {
+			let out1, out2, out3 = monster.get_position_3()
+			position_x = out1 || position_x
+			position_y = out2 || position_y
+			position_z = out3 || position_z
+		}
+		scale = vm.f32(scale + acceleration * step)
+		// Match the authored end-of-step velocity when splitting a flight step.
+		let displacement = vm.f32((scale + acceleration * (1.0 - step) * 0.5) * step)
+		scope {
+			let out1, out2, out3 = monster.copy_vector(direction_x, direction_y, direction_z)
+			step_x = out1 || step_x
+			step_y = out2 || step_y
+			step_z = out3 || step_z
+		}
+		scope {
+			let out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, displacement)
+			step_x = out1 || step_x
+			step_y = out2 || step_y
+			step_z = out3 || step_z
+		}
+		scope {
+			let out1, out2, out3 = monster.add_vectors(position_x, position_y, position_z, step_x, step_y, step_z)
+			position_x = out1 || position_x
+			position_y = out2 || position_y
+			position_z = out3 || position_z
+		}
+		if position_y > 70.0 {
+			position_y = 70.0
+		}
+		if scale < 0.0 {
+			return
+		}
+		distance = monster.get_distance_between(target_x, target_y, target_z, position_x, position_y, position_z) || distance
+		if distance < stop_distance {
+			return
+		}
+		distance = monster.get_distance_between(0.0, 0.0, 0.0, position_x, 0.0, position_z) || distance
+		if distance > 500.0 {
+			return
+		}
+		monster.set_position(position_x, position_y, position_z)
+		monster.copy_vector(position_x, position_y, position_z)
+		wait_frame()
+		elapsed += step
+	}
+}
+
+/// Flies to one of five perch points around the arena rim, facing it first.
+let fn fly_to_random_perch(speed, turn_speed, height_offset, distance_margin, max_frames) {
+	let current_y = 0
+	let target_x = 0
+	let target_y = 0
+	let target_z = 0
+	let ground_height = 0
+	let perch_angle = 0
+	let perch_index = 0
+	perch_index = monster.get_random(5) || perch_index
+	if perch_index == 0 {
+		target_x = vm.f32(-31.76)
+		target_y = 60.0
+		target_z = vm.f32(367.74)
+	}
+	if perch_index == 1 {
+		target_x = vm.f32(362.27)
+		target_y = 60.0
+		target_z = vm.f32(2.72)
+	}
+	if perch_index == 2 {
+		target_x = vm.f32(2.86)
+		target_y = 60.0
+		target_z = vm.f32(-380.83)
+	}
+	if perch_index == 3 {
+		target_x = vm.f32(-383.43)
+		target_y = 60.0
+		target_z = vm.f32(-1.28)
+	}
+	if perch_index == 4 {
+		target_x = vm.f32(388.58)
+		target_y = 60.0
+		target_z = vm.f32(5.07)
+	}
+	ground_height = monster.get_height_above_ground() || ground_height
+	scope {
+		let _, out2, _ = monster.get_position_3()
+		current_y = out2 || current_y
+	}
+	ground_height = vm.f32(current_y - ground_height)
+	perch_angle = monster.get_angle_to_position(target_x, target_y, target_z) || perch_angle
+	turn_to_angle_and_wait(calc.radians_to_degrees(perch_angle), vm.f32(4.2))
+	fly_toward_position(target_x, vm.f32(ground_height + height_offset), target_z, speed, speed, distance_margin, vm.f32(1.9), max_frames)
+}
+
+/// Turns the griffon toward its target and waits until it faces it.
+let fn face_target(turn_speed) {
+	let target_angle = 0
+	movement.turn_toward_target(calc.degrees_to_radians(turn_speed))
+	target_angle = monster.get_target_angle() || target_angle
+	let _ = wait_until_facing_angle(calc.radians_to_degrees(target_angle), turn_speed, 360.0)
+	movement.stop_turning()
+}
+
+/// Flies to a random point on a circle around the target, then faces the target.
+let fn fly_around_target(speed, turn_speed, height_offset, distance_margin, max_frames) {
+	let target_x = 0
+	let target_y = 0
+	let target_z = 0
+	let ground_height = 0
+	let current_y = 0
+	let player_x = 0
+	let player_z = 0
+	let orbit_angle = 0
+	scope {
+		let _, out2, _ = monster.get_position_3()
+		current_y = out2 || current_y
+	}
+	scope {
+		let out1, _, out3 = monster.get_target_position()
+		player_x = out1 || player_x
+		player_z = out3 || player_z
+	}
+	orbit_angle = vm.bits_float(monster.get_random(360.0)) || orbit_angle
+	target_x = vm.f32(player_x + vm.f32(vm.sin(vm.f32(vm.f32(orbit_angle / 180.0) * vm.f32(3.1415927))) * 125.0))
+	target_z = vm.f32(player_z + vm.f32(vm.cos(vm.f32(vm.f32(orbit_angle / 180.0) * vm.f32(3.1415927))) * 125.0))
+	ground_height = monster.get_height_above_ground() || ground_height
+	ground_height = vm.f32(current_y - ground_height)
+	target_y = vm.f32(ground_height + height_offset)
+	orbit_angle = monster.get_angle_to_position(target_x, target_y, target_z) || orbit_angle
+	turn_to_angle_and_wait(calc.radians_to_degrees(orbit_angle), vm.f32(4.2))
+	fly_toward_position(target_x, target_y, target_z, speed, speed, distance_margin, vm.f32(1.9), max_frames)
+	face_target(vm.f32(4.2))
+}
+
+/// Waits until the current motion finishes.
+let fn wait_until_motion_finished() {
+	let is_finished = 0
+	while true {
+		wait_frame()
+		is_finished = monster.is_motion_finished() || is_finished
+		if is_finished != 0 {
+			return
+		}
+	}
+}
+
+/// Waits until the motion reaches a progress point within a tolerance, or finishes.
+let fn wait_until_motion_progress(progress, tolerance) {
+	let current_progress = 0
+	let is_finished = 0
+	if tolerance == -1.0 {
+		tolerance = vm.f32(0.03)
+	}
+	while true {
+		wait_frame()
+		current_progress = monster.get_motion_progress() || current_progress
+		if current_progress < vm.f32(progress + tolerance) && current_progress > vm.f32(progress - tolerance) {
+			break
+		} else {
+			is_finished = monster.is_motion_finished() || is_finished
+			if is_finished != 0 {
+				break
+			}
+		}
+	}
+}
+
+/// Turns toward the target every frame for a number of frames.
+let fn track_target_for_frames(rot_speed, frame_count) {
+	let target_angle = 0
+	let _ = calc.degrees_to_radians(rot_speed)
+	let elapsed = 0.0
+	while elapsed < frame_count {
+		target_angle = monster.get_target_angle() || target_angle
+		monster.turn_toward_angle(target_angle, rot_speed)
+		wait_frame()
+		elapsed += vm.step_fraction()
+	}
+	movement.stop_turning()
+}
+
+/// Shoots four rounds of aimed feathers from the wing, pausing between each shot.
+let fn shoot_slow_feather_volley() {
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	let aim_x = 0
+	let aim_y = 0
+	let aim_z = 0
+	let motion_stage = 0
+	let is_motion_finished = 0
+	let attack = 0
+	let round_index = 0
+	monster.set_variable(30, 1)
+	attack = monster.get_attack_power_1() || attack
+	monster.set_motion("攻撃１in", -1, 2)
+	wait_until_motion_finished()
+	monster.set_motion("攻撃１", -1, 6)
+	wait_until_motion_progress(vm.f32(0.262), -1.0)
+	round_index = 0
+	motion_stage = 0
+	while round_index < 4 {
+		scope {
+			let out1, out2, out3 = monster.get_frame_position("dcol00")
+			pos_x = out1 || pos_x
+			pos_y = out2 || pos_y
+			pos_z = out3 || pos_z
+		}
+		scope {
+			let out1, out2, out3 = monster.get_target_position()
+			aim_x = out1 || aim_x
+			aim_y = out2 || aim_y
+			aim_z = out3 || aim_z
+		}
+		scope {
+			let out1, out2, out3 = monster.subtract_vectors(aim_x, aim_y, aim_z, pos_x, pos_y, pos_z)
+			aim_x = out1 || aim_x
+			aim_y = out2 || aim_y
+			aim_z = out3 || aim_z
+		}
+		scope {
+			let out1, out2, out3 = monster.normalize_vector(aim_x, aim_y, aim_z)
+			aim_x = out1 || aim_x
+			aim_y = out2 || aim_y
+			aim_z = out3 || aim_z
+		}
+		monster.play_sound(6)
+		monster.create_effect_1("グリ羽根Ｌ１")
+		monster.set_effect_first_vector(-1, pos_x, pos_y, pos_z)
+		monster.set_effect_second_vector(-1, aim_x, aim_y, aim_z)
+		monster.set_effect_first_vector(-1, pos_x, pos_y, pos_z)
+		monster.set_effect_second_vector(-1, aim_x, aim_y, aim_z)
+		monster.set_effect_value(-1, 0, attack)
+		track_target_for_frames(vm.f32(4.2), calc.pass_through(6))
+		scope {
+			let out1, out2, out3 = monster.get_frame_position("dcol00")
+			pos_x = out1 || pos_x
+			pos_y = out2 || pos_y
+			pos_z = out3 || pos_z
+		}
+		scope {
+			let out1, out2, out3 = monster.get_target_position()
+			aim_x = out1 || aim_x
+			aim_y = out2 || aim_y
+			aim_z = out3 || aim_z
+		}
+		scope {
+			let out1, out2, out3 = monster.subtract_vectors(aim_x, aim_y, aim_z, pos_x, pos_y, pos_z)
+			aim_x = out1 || aim_x
+			aim_y = out2 || aim_y
+			aim_z = out3 || aim_z
+		}
+		scope {
+			let out1, out2, out3 = monster.normalize_vector(aim_x, aim_y, aim_z)
+			aim_x = out1 || aim_x
+			aim_y = out2 || aim_y
+			aim_z = out3 || aim_z
+		}
+		monster.play_sound(6)
+		monster.create_effect_1("グリ羽根Ｌ１")
+		monster.set_effect_first_vector(
+			-1,
+			pos_x + vm.f32(vm.sin(vm.f32(1.5707964)) * 20.0),
+			pos_y,
+			pos_z + vm.f32(vm.cos(vm.f32(1.5707964)) * 20.0)
+		)
+		monster.set_effect_second_vector(-1, aim_x, aim_y, aim_z)
+		monster.set_effect_value(-1, 0, attack)
+		track_target_for_frames(vm.f32(4.2), calc.pass_through(6))
+		scope {
+			let out1, out2, out3 = monster.get_frame_position("dcol00")
+			pos_x = out1 || pos_x
+			pos_y = out2 || pos_y
+			pos_z = out3 || pos_z
+		}
+		scope {
+			let out1, out2, out3 = monster.get_target_position()
+			aim_x = out1 || aim_x
+			aim_y = out2 || aim_y
+			aim_z = out3 || aim_z
+		}
+		scope {
+			let out1, out2, out3 = monster.subtract_vectors(aim_x, aim_y, aim_z, pos_x, pos_y, pos_z)
+			aim_x = out1 || aim_x
+			aim_y = out2 || aim_y
+			aim_z = out3 || aim_z
+		}
+		scope {
+			let out1, out2, out3 = monster.normalize_vector(aim_x, aim_y, aim_z)
+			aim_x = out1 || aim_x
+			aim_y = out2 || aim_y
+			aim_z = out3 || aim_z
+		}
+		monster.play_sound(6)
+		monster.create_effect_1("グリ羽根Ｌ１")
+		monster.set_effect_first_vector(
+			-1,
+			pos_x + vm.f32(vm.sin(vm.f32(-1.5707964)) * 20.0),
+			pos_y,
+			pos_z + vm.f32(vm.cos(vm.f32(-1.5707964)) * 20.0)
+		)
+		monster.set_effect_second_vector(-1, aim_x, aim_y, aim_z)
+		monster.set_effect_value(-1, 0, attack)
+		track_target_for_frames(vm.f32(4.2), calc.pass_through(6))
+		is_motion_finished = monster.is_motion_finished() || is_motion_finished
+		if is_motion_finished != 0 {
+			if motion_stage == 1 {
+				monster.set_motion("飛び", -1, 0)
+				motion_stage = motion_stage + 1
+			}
+			if motion_stage == 0 {
+				monster.set_motion("攻撃１out", -1, 2)
+				motion_stage = motion_stage + 1
+			}
+		}
+		round_index = round_index + 1
+	}
+	if motion_stage == 0 {
+		wait_until_motion_finished()
+		monster.set_motion("攻撃１out", -1, 2)
+		wait_until_motion_finished()
+	}
+}
+
+/// Waits a number of frames while checking for a phase change.
+let fn wait_frames_updating_phase(frame_count) {
+	let frame_index = 0
+	frame_index = 0
+	while frame_index < math.ceil(frame_count) {
+		wait_frame()
+		frame_index += vm.step_fraction()
+	}
+}
+
+/// Shoots four rounds of aimed feathers from the wing with short pauses between shots.
+let fn shoot_fast_feather_volley() {
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	let aim_x = 0
+	let aim_y = 0
+	let aim_z = 0
+	let motion_stage = 0
+	let is_motion_finished = 0
+	let attack = 0
+	let round_index = 0
+	monster.set_variable(30, 1)
+	attack = monster.get_attack_power_1() || attack
+	monster.set_motion("攻撃１in", -1, 2)
+	wait_until_motion_finished()
+	monster.set_motion("攻撃１", -1, 6)
+	wait_until_motion_progress(vm.f32(0.262), -1.0)
+	round_index = 0
+	motion_stage = 0
+	while round_index < 4 {
+		scope {
+			let out1, out2, out3 = monster.get_frame_position("dcol00")
+			pos_x = out1 || pos_x
+			pos_y = out2 || pos_y
+			pos_z = out3 || pos_z
+		}
+		scope {
+			let out1, out2, out3 = monster.get_target_position()
+			aim_x = out1 || aim_x
+			aim_y = out2 || aim_y
+			aim_z = out3 || aim_z
+		}
+		scope {
+			let out1, out2, out3 = monster.subtract_vectors(aim_x, aim_y, aim_z, pos_x, pos_y, pos_z)
+			aim_x = out1 || aim_x
+			aim_y = out2 || aim_y
+			aim_z = out3 || aim_z
+		}
+		scope {
+			let out1, out2, out3 = monster.normalize_vector(aim_x, aim_y, aim_z)
+			aim_x = out1 || aim_x
+			aim_y = out2 || aim_y
+			aim_z = out3 || aim_z
+		}
+		monster.play_sound(6)
+		monster.create_effect_1("グリ羽根Ｌ１")
+		monster.set_effect_first_vector(-1, pos_x, pos_y, pos_z)
+		monster.set_effect_second_vector(-1, aim_x, aim_y, aim_z)
+		monster.set_effect_first_vector(-1, pos_x, pos_y, pos_z)
+		monster.set_effect_second_vector(-1, aim_x, aim_y, aim_z)
+		monster.set_effect_value(-1, 0, attack)
+		track_target_for_frames(vm.f32(4.2), 1)
+		scope {
+			let out1, out2, out3 = monster.get_frame_position("dcol00")
+			pos_x = out1 || pos_x
+			pos_y = out2 || pos_y
+			pos_z = out3 || pos_z
+		}
+		scope {
+			let out1, out2, out3 = monster.get_target_position()
+			aim_x = out1 || aim_x
+			aim_y = out2 || aim_y
+			aim_z = out3 || aim_z
+		}
+		scope {
+			let out1, out2, out3 = monster.subtract_vectors(aim_x, aim_y, aim_z, pos_x, pos_y, pos_z)
+			aim_x = out1 || aim_x
+			aim_y = out2 || aim_y
+			aim_z = out3 || aim_z
+		}
+		scope {
+			let out1, out2, out3 = monster.normalize_vector(aim_x, aim_y, aim_z)
+			aim_x = out1 || aim_x
+			aim_y = out2 || aim_y
+			aim_z = out3 || aim_z
+		}
+		monster.play_sound(6)
+		monster.create_effect_1("グリ羽根Ｌ１")
+		monster.set_effect_first_vector(
+			-1,
+			pos_x + vm.f32(vm.sin(vm.f32(1.5707964)) * 20.0),
+			pos_y,
+			pos_z + vm.f32(vm.cos(vm.f32(1.5707964)) * 20.0)
+		)
+		monster.set_effect_second_vector(-1, aim_x, aim_y, aim_z)
+		monster.set_effect_value(-1, 0, attack)
+		track_target_for_frames(vm.f32(4.2), 1)
+		scope {
+			let out1, out2, out3 = monster.get_frame_position("dcol00")
+			pos_x = out1 || pos_x
+			pos_y = out2 || pos_y
+			pos_z = out3 || pos_z
+		}
+		scope {
+			let out1, out2, out3 = monster.get_target_position()
+			aim_x = out1 || aim_x
+			aim_y = out2 || aim_y
+			aim_z = out3 || aim_z
+		}
+		scope {
+			let out1, out2, out3 = monster.subtract_vectors(aim_x, aim_y, aim_z, pos_x, pos_y, pos_z)
+			aim_x = out1 || aim_x
+			aim_y = out2 || aim_y
+			aim_z = out3 || aim_z
+		}
+		scope {
+			let out1, out2, out3 = monster.normalize_vector(aim_x, aim_y, aim_z)
+			aim_x = out1 || aim_x
+			aim_y = out2 || aim_y
+			aim_z = out3 || aim_z
+		}
+		monster.play_sound(6)
+		monster.create_effect_1("グリ羽根Ｌ１")
+		monster.set_effect_first_vector(
+			-1,
+			pos_x + vm.f32(vm.sin(vm.f32(-1.5707964)) * 20.0),
+			pos_y,
+			pos_z + vm.f32(vm.cos(vm.f32(-1.5707964)) * 20.0)
+		)
+		monster.set_effect_second_vector(-1, aim_x, aim_y, aim_z)
+		monster.set_effect_value(-1, 0, attack)
+		track_target_for_frames(vm.f32(4.2), 6)
+		is_motion_finished = monster.is_motion_finished() || is_motion_finished
+		if is_motion_finished != 0 {
+			if motion_stage == 1 {
+				monster.set_motion("飛び", -1, 0)
+				motion_stage = motion_stage + 1
+			}
+			if motion_stage == 0 {
+				monster.set_motion("攻撃１out", -1, 2)
+				motion_stage = motion_stage + 1
+			}
+		}
+		round_index = round_index + 1
+	}
+	if motion_stage == 0 {
+		wait_until_motion_finished()
+		monster.set_motion("攻撃１out", -1, 2)
+		wait_until_motion_finished()
+	}
+}
+
+/// Holds the energy-absorbing pose, flashing the model, while all three companions are in their absorbing state.
+let fn hold_absorb_pose() {
+	let first_companion_state = 0
+	let second_companion_state = 0
+	let third_companion_state = 0
+	let frame_index = 0
+	frame_index = 0
+	while true {
+		check_phase_transition()
+		first_companion_state = monster.get_variable(27) || first_companion_state
+		second_companion_state = monster.get_variable(28) || second_companion_state
+		third_companion_state = monster.get_variable(29) || third_companion_state
+		if first_companion_state == 32 && second_companion_state == 32 && third_companion_state == 32 {
+			monster.set_invulnerable_time(9999)
+			monster.set_model_lighting(0)
+			if (frame_index % 9) == 0 {
+				monster.set_model_color(132, 132, 132, 128)
+			}
+			if (frame_index % 9) == 2 {
+				monster.set_model_color(128, 128, 128, 128)
+			}
+			if (frame_index % 9) == 5 {
+				monster.set_model_color(112, 112, 112, 128)
+			}
+		} else {
+			break
+		}
+		wait_frame()
+		frame_index += vm.step_fraction()
+	}
+}
+
+/// Plays the energy absorption sequence while invulnerable.
+let fn absorb_energy() {
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		pos_x = out1 || pos_x
+		pos_y = out2 || pos_y
+		pos_z = out3 || pos_z
+	}
+	monster.set_position(pos_x, pos_y, pos_z)
+	monster.stop_moving()
+	let elapsed = 0.0
+	while elapsed < 1 {
+		wait_frame()
+		elapsed += vm.step_fraction()
+	}
+	monster.set_variable(30, 4)
+	monster.set_motion("エネルギー吸収in", -1, 2)
+	wait_until_motion_finished()
+	monster.set_motion("エネルギー吸収", -1, 0)
+	hold_absorb_pose()
+	monster.set_model_lighting(1)
+	monster.set_model_color(128, 128, 128, 128)
+	monster.set_motion("エネルギー吸収out", 2)
+	wait_until_motion_finished()
+	monster.set_invulnerable_time(0)
+}
+
+/// Cycles the model color to flicker it.
+let fn flicker_model_color() {
+	if (flicker_counter % 6) == 0 {
+		monster.set_model_color(164, 164, 164, 164)
+	}
+	if (flicker_counter % 6) == 2 {
+		monster.set_model_color(132, 132, 132, 132)
+	}
+	if (flicker_counter % 6) == 4 {
+		monster.set_model_color(112, 112, 112, 128)
+	}
+	flicker_counter += vm.step_fraction()
+}
+
+/// Turns toward the target every frame for a number of frames while flickering the model.
+let fn track_target_flickering(rot_speed, frame_count) {
+	let target_angle = 0
+	let _ = calc.degrees_to_radians(rot_speed)
+	let elapsed = 0.0
+	while elapsed < frame_count {
+		target_angle = monster.get_target_angle() || target_angle
+		monster.turn_toward_angle(target_angle, rot_speed)
+		flicker_model_color()
+		wait_frame()
+		elapsed += vm.step_fraction()
+	}
+	movement.stop_turning()
+}
+
+/// Shoots feathers from both wings in several rounds, with the number of rounds growing with the monsters present.
+let fn shoot_wing_feather_barrage() {
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	let direction_x = 0
+	let direction_y = 0
+	let direction_z = 0
+	let feather_speed = 0
+	let feather_spread = 0
+	let feather_angle = 0
+	let feather_variant = 0
+	let motion_stage = 0
+	let attack = 0
+	let round_index = 0
+	let monster_count = 0
+	monster.set_variable(30, 2)
+	attack = monster.get_attack_power_1() || attack
+	monster.set_motion("攻撃１in", -1, 2)
+	wait_until_motion_finished()
+	monster.set_motion("攻撃１", 0.45, 0)
+	wait_until_motion_progress(vm.f32(0.262), -1.0)
+	round_index = 0
+	motion_stage = 0
+	monster.set_model_lighting(0)
+	monster_count = 0
+	monster_count = monster.get_monster_count() || monster_count
+	while round_index < vm.i32(vm.i32(vm.i32(monster_count - 1) * 5) + 1) {
+		scope {
+			let out1, out2, out3 = monster.get_frame_position("dcol_l00")
+			pos_x = out1 || pos_x
+			pos_y = out2 || pos_y
+			pos_z = out3 || pos_z
+		}
+		feather_speed = monster.get_random_whole_number(10.0) || feather_speed
+		feather_spread = monster.get_random_whole_number(0.2) || feather_spread
+		feather_angle = monster.get_random_whole_number(180.0) || feather_angle
+		feather_variant = monster.get_random(2) || feather_variant
+		feather_speed = 12.0
+		feather_speed = vm.f32(feather_speed + 6.0)
+		feather_spread = vm.f32(feather_spread + vm.f32(0.15))
+		feather_angle = vm.f32(feather_angle * -1.0)
+		feather_angle = vm.f32(feather_angle - 90.0)
+		monster.play_sound(6)
+		monster.create_effect_1("グリ羽根Ｌ２")
+		monster.set_effect_first_vector(-1, pos_x, pos_y, pos_z)
+		monster.set_effect_second_vector(-1, direction_x, direction_y, direction_z)
+		monster.set_effect_first_vector(-1, pos_x, pos_y, pos_z)
+		monster.set_effect_second_vector(-1, feather_speed, feather_spread, feather_angle)
+		monster.set_effect_value(-1, 0, attack)
+		monster.set_effect_value(-1, 1, feather_variant)
+		track_target_flickering(vm.f32(4.2), 2)
+		scope {
+			let out1, out2, out3 = monster.get_frame_position("dcol_l01")
+			pos_x = out1 || pos_x
+			pos_y = out2 || pos_y
+			pos_z = out3 || pos_z
+		}
+		feather_speed = monster.get_random_whole_number(10.0) || feather_speed
+		feather_spread = monster.get_random_whole_number(0.2) || feather_spread
+		feather_angle = monster.get_random_whole_number(180.0) || feather_angle
+		feather_variant = monster.get_random(2) || feather_variant
+		feather_speed = 12.0
+		feather_speed = vm.f32(feather_speed + 6.0)
+		feather_spread = vm.f32(feather_spread + vm.f32(0.15))
+		feather_angle = vm.f32(feather_angle * -1.0)
+		feather_angle = vm.f32(feather_angle - 90.0)
+		monster.play_sound(6)
+		monster.create_effect_1("グリ羽根Ｌ２")
+		monster.set_effect_first_vector(-1, pos_x, pos_y, pos_z)
+		monster.set_effect_second_vector(-1, direction_x, direction_y, direction_z)
+		monster.set_effect_first_vector(-1, pos_x, pos_y, pos_z)
+		monster.set_effect_second_vector(-1, feather_speed, feather_spread, feather_angle)
+		monster.set_effect_value(-1, 0, attack)
+		monster.set_effect_value(-1, 1, feather_variant)
+		track_target_flickering(vm.f32(4.2), 3)
+		scope {
+			let out1, out2, out3 = monster.get_frame_position("dcol_r00")
+			pos_x = out1 || pos_x
+			pos_y = out2 || pos_y
+			pos_z = out3 || pos_z
+		}
+		feather_speed = monster.get_random_whole_number(10.0) || feather_speed
+		feather_spread = monster.get_random_whole_number(0.2) || feather_spread
+		feather_angle = monster.get_random_whole_number(180.0) || feather_angle
+		feather_variant = monster.get_random(2) || feather_variant
+		feather_speed = 12.0
+		feather_speed = vm.f32(feather_speed + 6.0)
+		feather_spread = vm.f32(feather_spread + vm.f32(0.15))
+		feather_angle = vm.f32(feather_angle - 90.0)
+		monster.play_sound(6)
+		monster.create_effect_1("グリ羽根Ｌ２")
+		monster.set_effect_first_vector(-1, pos_x, pos_y, pos_z)
+		monster.set_effect_second_vector(-1, direction_x, direction_y, direction_z)
+		monster.set_effect_first_vector(-1, pos_x, pos_y, pos_z)
+		monster.set_effect_second_vector(-1, feather_speed, feather_spread, feather_angle)
+		monster.set_effect_value(-1, 0, attack)
+		monster.set_effect_value(-1, 1, feather_variant)
+		track_target_flickering(vm.f32(4.2), 2)
+		scope {
+			let out1, out2, out3 = monster.get_frame_position("dcol_r01")
+			pos_x = out1 || pos_x
+			pos_y = out2 || pos_y
+			pos_z = out3 || pos_z
+		}
+		feather_speed = monster.get_random_whole_number(10.0) || feather_speed
+		feather_spread = monster.get_random_whole_number(0.2) || feather_spread
+		feather_angle = monster.get_random_whole_number(180.0) || feather_angle
+		feather_variant = monster.get_random(2) || feather_variant
+		feather_speed = 12.0
+		feather_speed = vm.f32(feather_speed + 6.0)
+		feather_spread = vm.f32(feather_spread + vm.f32(0.15))
+		feather_angle = vm.f32(feather_angle - 90.0)
+		monster.play_sound(6)
+		monster.create_effect_1("グリ羽根Ｌ２")
+		monster.set_effect_first_vector(-1, pos_x, pos_y, pos_z)
+		monster.set_effect_second_vector(-1, direction_x, direction_y, direction_z)
+		monster.set_effect_first_vector(-1, pos_x, pos_y, pos_z)
+		monster.set_effect_second_vector(-1, feather_speed, feather_spread, feather_angle)
+		monster.set_effect_value(-1, 0, attack)
+		monster.set_effect_value(-1, 1, feather_variant)
+		track_target_flickering(vm.f32(4.2), 3)
+		track_target_flickering(vm.f32(4.2), calc.pass_through(9))
+		round_index = round_index + 1
+	}
+	monster.set_model_lighting(1)
+	if motion_stage == 0 {
+		monster.set_motion("攻撃１out", -1, 2)
+		wait_until_motion_finished()
+	}
+}
+
+let script = {}
+
+/// Runs once when the script loads.
+fn script.setup() { }
+
+/// Sets up the griffon as a boss, spawns its three companions and loads its feather effects.
+fn script.init() {
+	let character_number = 0
+	let free_texture_block = 0
+	let feather_l1_loaded = 0
+	let feather_l2_loaded = 0
+	let feather_h_loaded = 0
+	apply_boss_clip_distance()
+	monster.set_visible_monster_limit(15)
+	monster.set_monster_attributes(512, 1)
+	monster.set_clip_distance(999999.9)
+	monster.set_mask_flags(1, 1)
+	monster.set_mask_flags(2, 1)
+	monster.set_monster_attributes(4, 1)
+	monster.set_monster_attributes(8, 1)
+	monster.set_monster_attributes(16, 1)
+	monster.set_camera_mode(4)
+	character_number = monster.get_character_number() || character_number
+	monster.set_variable(30, 0)
+	monster.set_variable(31, character_number)
+	monster.create_monster(618, 0.0, 0.0, 0.0, 0.0)
+	monster.create_monster(619, 0.0, 0.0, 0.0, 0.0)
+	monster.create_monster(620, 0.0, 0.0, 0.0, 0.0)
+	free_texture_block = monster.get_free_texture_block() || free_texture_block
+	if free_texture_block != -1 {
+		feather_l1_loaded = monster.load_effect_script("グリ羽根Ｌ１", free_texture_block) || feather_l1_loaded
+		feather_l2_loaded = monster.load_effect_script("グリ羽根Ｌ２", free_texture_block) || feather_l2_loaded
+		feather_h_loaded = monster.load_effect_script("グリ羽根Ｈ", free_texture_block) || feather_h_loaded
+		if (pick_if (pick_if feather_l1_loaded != 0 ? 1 : feather_l2_loaded) != 0 ? 1 : feather_h_loaded) != 0 {
+			monster.reserve_texture_block()
+		}
+	}
+	monster.set_variable(7, 0)
+	flicker_counter = 0
+}
+
+/// Cycles through flying to a point, feather volleys, energy absorption and a wing feather barrage.
+fn script.loop() {
+	let roll = 0
+	monster.set_mask_flags(1, 1)
+	monster.set_mask_flags(2, 1)
+	monster.set_action_status(0)
+	while true {
+		wait_frame()
+		roll = monster.get_random(100) || roll
+		if roll < 50 {
+			monster.set_motion("飛び", -1, 0)
+			fly_to_random_perch(4.0, vm.f32(4.2), 60.0, 35.0, 90)
+		} else {
+			monster.set_motion("飛び", -1, 0)
+			fly_around_target(4.0, vm.f32(4.2), 60.0, 35.0, 90)
+		}
+		monster.set_motion("飛び", -1, 0)
+		face_target(vm.f32(4.2))
+		shoot_slow_feather_volley()
+		monster.set_variable(30, 8)
+		monster.set_motion("飛び", -1, 0)
+		wait_frames_updating_phase(60)
+		monster.set_motion("飛び", -1, 0)
+		face_target(vm.f32(4.2))
+		shoot_fast_feather_volley()
+		monster.set_variable(30, 8)
+		monster.set_motion("飛び", -1, 0)
+		wait_frames_updating_phase(60)
+		monster.set_motion("飛び", -1, 0)
+		face_target(vm.f32(4.2))
+		absorb_energy()
+		monster.set_variable(30, 8)
+		monster.set_motion("飛び", -1, 0)
+		face_target(vm.f32(4.2))
+		shoot_wing_feather_barrage()
+		monster.set_variable(30, 8)
+		monster.set_motion("飛び", -1, 0)
+		wait_frames_updating_phase(60)
+	}
+}
+
+/// Reacts to a hit that staggers it.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing when hit so the griffon is never staggered.
+fn script.on_damage() { }
+
+/// Reacts to a hit that knocks it over.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing when hit so the griffon is never knocked down.
+fn script.on_knockdown() { }
+
+/// Guards against a hit.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing so the griffon never guards.
+fn script.on_guard() { }
+
+/// Dodges the target's first kind of attack.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing so the griffon never dodges.
+fn script.on_dodge_1() { }
+
+/// Dodges the target's second kind of attack.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing so the griffon never dodges.
+fn script.on_dodge_2() { }
+
+/// Finishes the phase check and restores the life so the fight continues into the next phase.
+fn script.on_death() {
+	check_phase_transition()
+	monster.set_life(0.67)
+}
+
+/// Struggles forever while caught.
+fn script.on_caught() {
+	monster.set_motion("じたばた", -1, 4)
+	while true {
+		wait_frame()
+	}
+}
+
+/// Lands the monster after it has been thrown.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing on landing.
+fn script.on_land() { }
+
+/// Falls over, gets up and waits out the stun.
+fn script.on_stun() {
+	state.clear_attribute_and_lock()
+	monster.set_motion("吹っ飛び", -1, 6)
+	wait_until_motion_finished()
+	monster.set_motion("起き上がり", -1, 6)
+	wait_until_motion_finished()
+	reaction.stun_until_recovered()
+}
+
+return script

@@ -2,6 +2,7 @@
 #include <unordered_set>
 // clang-format off
 #include "platform/content_registry.hpp"
+#include "platform/item_definitions.hpp"
 #include "platform/weapon_ids.hpp"
 #include "platform/gameplay_balance.hpp"
 #include "platform/native_config.hpp"
@@ -820,6 +821,7 @@ int GetItemIconNo(int item_no) {
 }
 
 void SetItemSpectolPoint(int item_no, ATTACH_USED *used, int multiplier) {
+    item_no = dc2::catalog::TemplateId(item_no);
     int index = {};
     int list_no = {};
     int points = {};
@@ -1779,6 +1781,7 @@ namespace {
 struct Catalog {
     bool campaign = false;
     std::vector<CDataCommon> common;
+    dc2::content::Items registered;
     std::vector<CDataWeapon> weapons;
     std::vector<CDataItem> items;
     std::vector<CDataAttach> attachments;
@@ -1893,6 +1896,87 @@ void Populate(const CountedTable<Row> &table, std::vector<Record> &storage, Reco
     Apply(table);
 }
 
+// Family tables have independent, dense indices. Only item numbers enter saves.
+// Copy the template before growing its vector and rebind each view after growth.
+void RegisterItems(Catalog &next, CGameData &data) {
+    std::map<std::string, int> numbers;
+    for (const auto &[id, def] : dc2::content::MountedItems()) {
+        const auto *source = data.GetCommonData(def.base);
+        if (data.GetCommonData(id) || !source || comdatapt_num >= MaxSavedItemId ||
+            source->type != dc2::catalog::TemplateType(def.base)) {
+            native_config::Report("GeoraMod", "unavailable template or occupied item ID " + std::to_string(id));
+            continue;
+        }
+        auto &row = next.common[comdatapt_num];
+        row = *source;
+        row.item_no = id;
+        row.name = nullptr;
+        auto append = [&](auto &table, auto *&view, auto &count) -> auto & {
+            Require(source->list_no >= 0 && size_t(source->list_no) < table.size() &&
+                    table.size() <= MaxSavedItemId, "invalid template slot", id);
+            auto copy = table[source->list_no];
+            row.list_no = table.size();
+            table.push_back(copy);
+            view = table.data();
+            count = table.size();
+            return table.back();
+        };
+        switch (ConvertUsedItemType(row.type)) {
+        case USED_ITEM_TYPE_WEAPON: {
+            auto &w = append(next.weapons, data.weapon_data, data.weapon_num);
+            if (def.attack) {
+                w.status[0] = *def.attack;
+                w.status_max[0] = std::max(w.status_max[0], w.status[0]);
+            }
+            if (def.whp) w.durability = *def.whp;
+            if (def.abs) w.levelup_exp = *def.abs;
+            std::fill_n(w.buildup_weapon, 3, -1);
+            std::fill_n(w.buildup_monster, 3, -1);
+            break;
+        }
+        case USED_ITEM_TYPE_ITEM: {
+            auto &item = append(next.items, data.item_data, data.item_num);
+            if (def.value) item.value[0] = *def.value;
+            break;
+        }
+        case USED_ITEM_TYPE_COSTUME: {
+            auto &guard = append(next.guards, data.guard_data, data.guard_num);
+            if (def.defense) guard = *def.defense;
+            break;
+        }
+        case USED_ITEM_TYPE_ROBO_PART: {
+            auto &part = append(next.parts, data.robo_data, data.robo_num);
+            if (def.attack) part.attack = *def.attack;
+            if (def.whp) part.durability = *def.whp;
+            if (def.defense) part.defence = *def.defense;
+            if (def.energy) part.energy = *def.energy;
+            break;
+        }
+        default: throw std::runtime_error("unsupported registered item family");
+        }
+        if (local_itemdatano_converttable.size() <= size_t(id))
+            local_itemdatano_converttable.resize(id + 1, -1);
+        local_itemdatano_converttable[id] = comdatapt_num++;
+        data.common_num = comdatapt_num;
+        comdatapt = &row + 1;
+        next.registered.emplace(id, def);
+        numbers.emplace(def.key, id);
+    }
+    // Resolve across packs only after all identities exist. Compact missing
+    // targets away because the Build Up picker iterates the first N options.
+    for (const auto &[id, def] : next.registered) {
+        int slot = 0;
+        for (const auto &key : def.routes) {
+            auto it = numbers.find(key);
+            if (it == numbers.end() || data.GetDataType(id) != data.GetDataType(it->second)) {
+                native_config::Report("GeoraMod", "skipping unavailable Build Up route " + def.key + " -> " + key);
+                continue;
+            }
+            data.GetWeaponData(id)->buildup_weapon[slot++] = it->second;
+        }
+    }
+}
+
 bool Reload(bool campaign) {
     SetCurrentDir(nullptr);
     auto &data = GameItemDataManage;
@@ -1910,7 +1994,7 @@ bool Reload(bool campaign) {
         };
         auto common = std::get<CommonTable>(read("comdat"));
         auto weapons = std::get<CountedTable<WeaponRecord>>(read("wepdat"));
-        next.common.resize(common.records.size() + 3); // key and two legacy swords
+        next.common.resize(common.records.size() + 3 + dc2::content::MountedItems().size());
         data.common_data = comdatapt = next.common.data();
         comdatapt_num = 0;
         local_itemdatano_converttable.assign(2, -1);
@@ -1935,6 +2019,7 @@ bool Reload(bool campaign) {
         Populate(std::get<CountedTable<RidepodPartRecord>>(read("robodat")), next.parts, data.robo_data);
         Populate(std::get<CountedTable<FishRecord>>(read("fishdat")), next.fish, data.fish_data);
         Populate(std::get<CountedTable<GuardRecord>>(read("grddat")), next.guards, data.guard_data);
+        RegisterItems(next, data);
         CheckLinks(data, next, campaign);
         Published() = std::move(next);
         return true;
@@ -1960,6 +2045,21 @@ int CGameData::LoadData() {
 }
 
 bool dc2::catalog::LoadCampaign() { return Reload(true); }
+
+int dc2::catalog::TemplateType(int id) {
+    return id > 0 && size_t(id) < std::size(published_types) ? published_types[id] : 0;
+}
+
+const dc2::content::Items &dc2::catalog::RegisteredItems() {
+    static const content::Items empty;
+    return Ready() ? Published().registered : empty;
+}
+
+int dc2::catalog::TemplateId(int id) {
+    const auto &items = RegisteredItems();
+    auto it = items.find(id);
+    return it == items.end() ? id : it->second.base;
+}
 
 bool dc2::catalog::Ready() {
     const auto &registry = Published();
@@ -2055,5 +2155,7 @@ int CGameData::LoadItemSystemMes(int language) {
             }
         }
     }
+    for (const auto &[id, def] : dc2::catalog::RegisteredItems())
+        GetCommonData(id)->name = CopyItemName(id, def.name);
     return 1;
 }

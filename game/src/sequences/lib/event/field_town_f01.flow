@@ -1,0 +1,131 @@
+// lib/event/field_town_f01
+/// Helpers for field town f01: resident visibility, character turning and a walking-away cutscene.
+
+let vm = import("@lib/vm")
+let calc = vm.module("@lib/event/calc")
+let character = vm.module("@lib/event/character")
+let message = vm.module("@lib/event/message")
+let wait = vm.module("@lib/event/wait")
+
+let field_town_f01 = {}
+
+/// Turns a character smoothly to a target angle, switching to the walking motion when the turn exceeds about half a radian.
+fn field_town_f01.turn_to_angle(character, target_angle) {
+	let start_angle = 0
+	let angle_delta = 0
+	let frame = 0
+	let frame_count = 0
+	let rotation_y = 0
+	scope {
+		let _, out2, _ = event.get_character_rotation(character)
+		start_angle = out2 || start_angle
+	}
+	angle_delta = vm.f32(target_angle - start_angle)
+	if angle_delta < vm.f32(-3.1415927) {
+		angle_delta = vm.f32(angle_delta + vm.f32(6.2831855))
+	}
+	if vm.f32(3.1415927) < angle_delta {
+		angle_delta = vm.f32(angle_delta - vm.f32(6.2831855))
+	}
+	if -0.5 < angle_delta && angle_delta < 0.5 {
+	} else {
+		event.set_character_motion(character, "歩き")
+	}
+	frame = 0.0
+	frame_count = vm.f32(calc.absolute(angle_delta) * 8.0)
+	let step = vm.step_fraction()
+	while frame < math.ceil(frame_count) {
+		rotation_y = calc.interpolate(0.0, angle_delta, math.min(frame, frame_count), frame_count)
+		rotation_y = vm.f32(rotation_y + start_angle)
+		event.set_character_rotation(character, 0.0, rotation_y, 0.0)
+		frame += step
+		vm.wait(1, true)
+	}
+	event.set_character_rotation(character, 0.0, target_angle, 0.0)
+	event.set_character_motion(character, "立ち")
+}
+
+/// Turns a character to face a point on the ground plane.
+fn field_town_f01.turn_toward_point(character, target_x, target_z) {
+	let current_x = 0
+	let current_z = 0
+	let target_angle = 0
+	scope {
+		let out1, _, out3 = event.get_character_position(character)
+		current_x = out1 || current_x
+		current_z = out3 || current_z
+	}
+	target_angle = event.get_look_angle(target_x - current_x, target_z - current_z) || target_angle
+	field_town_f01.turn_to_angle(character, target_angle)
+}
+
+/// Shows or hides the town's resident characters according to georama analysis flags and save flag 275.
+fn field_town_f01.update_resident_visibility() {
+	let character_slot = 0
+	let analysis_flag = 0
+	let save_flag = 0
+	save_flag = event.get_save_flag(275) || save_flag
+	analysis_flag = event.get_georama_analysis_flag(104) || analysis_flag
+	if analysis_flag == 0 || save_flag == 0 {
+		character_slot = event.get_character_slot_by_number(102) || character_slot
+		event.set_character_active(0, character_slot)
+	} else {
+		character_slot = event.get_character_slot_by_number(102) || character_slot
+		event.set_character_active(1, character_slot)
+	}
+	analysis_flag = event.get_georama_analysis_flag(105) || analysis_flag
+	if analysis_flag == 0 || save_flag == 0 {
+		character_slot = event.get_character_slot_by_number(103) || character_slot
+		event.set_character_active(0, character_slot)
+	} else {
+		character_slot = event.get_character_slot_by_number(103) || character_slot
+		event.set_character_active(1, character_slot)
+	}
+	analysis_flag = event.get_georama_analysis_flag(106) || analysis_flag
+	if analysis_flag == 0 || save_flag == 0 {
+		character_slot = event.get_character_slot_by_number(101) || character_slot
+		event.set_character_active(0, character_slot)
+	} else {
+		character_slot = event.get_character_slot_by_number(101) || character_slot
+		event.set_character_active(1, character_slot)
+	}
+	analysis_flag = event.get_georama_analysis_flag(107) || analysis_flag
+	character.set_active_by_number(104, analysis_flag)
+	analysis_flag = event.get_georama_analysis_flag(103) || analysis_flag
+	character.set_active_by_number(105, analysis_flag)
+}
+
+/// Makes two sequenced characters walk away along paths after a line of dialogue while the camera fades out.
+fn field_town_f01.walk_away_along_paths() {
+	event.set_object_sequence_motion(0, "上向く会話", 2)
+	event.queue_object_sequence_next_motion(0, "上向くL", 4)
+	message.show_voiced(2850030)
+	event.set_object_sequence_motion(0, "歩き", 4)
+	event.set_object_sequence_motion(1, "歩き", 4)
+	event.rotate_object_sequence(0, 0.0, 0.2, 0.0, 15)
+	event.rotate_object_sequence(1, 0.0, 0.0, 0.0, 15)
+	wait.frames(15)
+	event.mark_camera_sequence_fade_track()
+	event.delay_camera_sequence_fade_track(30)
+	event.fade_out_camera_sequence(30, 0.0, 0.0, 0.0)
+	event.clear_object_sequence_path(0)
+	event.set_object_sequence_path_frames(0, 120)
+	event.add_object_sequence_path_point(0, 13.4, 6.52, 613.7)
+	event.add_object_sequence_path_point(0, 16.54, 2.3, 632.93)
+	event.add_object_sequence_path_point(0, 19.85, -3.85, 662.84)
+	event.add_object_sequence_path_point(0, 22.02, -8.04, 684.68)
+	event.add_object_sequence_path_point(0, 24.22, -12.54, 709.74)
+	event.add_object_sequence_path_point(0, 26.96, -12.32, 737.33)
+	event.start_object_sequence_path(0)
+	event.clear_object_sequence_path(1)
+	event.set_object_sequence_path_frames(1, 120)
+	event.add_object_sequence_path_point(1, 47.24, 7.54, 600.38)
+	event.add_object_sequence_path_point(1, 49.86, 2.84, 624.2)
+	event.add_object_sequence_path_point(1, 51.55, -2.15, 651.95)
+	event.add_object_sequence_path_point(1, 52.91, -6.17, 674.31)
+	event.add_object_sequence_path_point(1, 55.85, -12.79, 722.8)
+	event.start_object_sequence_path(1)
+	wait.frames(60)
+}
+
+return field_town_f01

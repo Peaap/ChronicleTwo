@@ -1,0 +1,665 @@
+// dungeon/monster/emperor_griffon_phase_3
+/// Controls the final phase of the Emperor Griffon boss fight, where it fights with flaming attacks.
+
+let vm = import("@lib/vm")
+let calc = import("@lib/monster/calc")
+let death = import("@lib/monster/death")
+let motion = import("@lib/monster/motion")
+let movement = import("@lib/monster/movement")
+let state = import("@lib/monster/state")
+let timer = import("@lib/monster/timer")
+
+/// Sets a short clip distance for ordinary monsters and an effectively unlimited one for bosses.
+let fn apply_boss_clip_distance() {
+	let boss = 0
+	boss = monster.is_boss() || boss
+	if boss == 0 {
+		monster.get_position_3()
+		monster.set_clip_distance(35.0)
+	} else {
+		monster.set_clip_distance(999999.0)
+	}
+}
+
+/// Performs a long flaming combo with a camera shake at the end.
+let fn combo_attack() {
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	let rotation_x = 0
+	let rotation_y = 0
+	let rotation_z = 0
+	monster.set_motion("構え歩き", -1, 0)
+	movement.turn_toward_target_and_wait(vm.f32(4.2))
+	monster.set_motion("攻撃４", -1, 6)
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		pos_x = out1 || pos_x
+		pos_y = out2 || pos_y
+		pos_z = out3 || pos_z
+	}
+	scope {
+		let out1, out2, out3 = monster.get_rotation()
+		rotation_x = out1 || rotation_x
+		rotation_y = out2 || rotation_y
+		rotation_z = out3 || rotation_z
+	}
+	monster.create_effect_1("グリコンボ")
+	monster.set_effect_first_vector(-1, pos_x, pos_y, pos_z)
+	monster.set_effect_second_vector(-1, rotation_x, rotation_y, rotation_z)
+	timer.wait_frames(calc.pass_through(119))
+	monster.shake_camera(3.0, 45)
+	motion.wait_until_finished()
+	monster.set_motion("構え立ち", -1, 0)
+	timer.wait_frames(calc.pass_through(15))
+}
+
+/// Charges the target and follows with a combo if the player is in a specific status.
+let fn charge_attack_then_combo() {
+	let target_x = 0
+	let target_y = 0
+	let target_z = 0
+	let target_distance = 0
+	let move_speed = 0
+	let player_status = 0
+	monster.set_motion("構え歩き", -1, 0)
+	movement.turn_toward_target_and_wait(vm.f32(4.2))
+	monster.set_motion("攻撃３", -1, 6)
+	timer.wait_frames(calc.pass_through(33))
+	target_distance = monster.get_target_distance() || target_distance
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		target_x = out1 || target_x
+		target_y = out2 || target_y
+		target_z = out3 || target_z
+	}
+	monster.get_rotation()
+	scope {
+		let out1, out2, out3 = monster.get_target_position()
+		target_x = out1 || target_x
+		target_y = out2 || target_y
+		target_z = out3 || target_z
+	}
+	move_speed = vm.f32(vm.fdiv(target_distance, 31))
+	monster.move_toward_position(target_x, target_y, target_z, move_speed, move_speed)
+	timer.wait_frames(calc.pass_through(31))
+	monster.stop_moving()
+	monster.shake_camera(3.0, 45)
+	motion.wait_until_finished()
+	player_status = monster.get_player_status_attribute() || player_status
+	if player_status == 8 {
+		combo_attack()
+	}
+}
+
+/// Waits a number of frames and charges the target when the player is in a specific status and the cooldown has run out.
+let fn wait_frames_with_counter_charge(frame_count) {
+	let frame_index = 0
+	let player_status = 0
+	let cooldown = 0
+	cooldown = monster.get_variable(5) || cooldown
+	frame_index = 0
+	while frame_index < frame_count {
+		player_status = monster.get_player_status_attribute() || player_status
+		if player_status == 8 && cooldown <= 0 {
+			charge_attack_then_combo()
+			cooldown = 90
+		}
+		vm.wait(null, true)
+		let step = vm.step_fraction()
+		frame_index += step
+		cooldown -= step
+	}
+	cooldown = 0
+	monster.set_variable(5, cooldown)
+}
+
+/// Charges at the target and slams into it with a camera shake.
+let fn charge_attack() {
+	let target_x = 0
+	let target_y = 0
+	let target_z = 0
+	let target_distance = 0
+	let move_speed = 0
+	let target_angle = 0
+	monster.set_motion("構え歩き", -1, 0)
+	movement.turn_toward_target_and_wait(vm.f32(4.2))
+	wait_frames_with_counter_charge(1)
+	monster.set_motion("攻撃３", -1, 6)
+	timer.wait_frames(calc.pass_through(33))
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		target_x = out1 || target_x
+		target_y = out2 || target_y
+		target_z = out3 || target_z
+	}
+	monster.get_rotation()
+	target_angle = monster.get_target_angle() || target_angle
+	monster.set_rotation(0.0, target_angle, 0.0)
+	move_speed = 3.0
+	scope {
+		let out1, out2, out3 = monster.get_target_position()
+		target_x = out1 || target_x
+		target_y = out2 || target_y
+		target_z = out3 || target_z
+	}
+	target_distance = monster.get_target_distance() || target_distance
+	move_speed = vm.f32(vm.fdiv(target_distance, calc.pass_through(30)))
+	monster.move_toward_position(target_x, target_y, target_z, move_speed, move_speed)
+	timer.wait_frames(calc.pass_through(31))
+	monster.stop_moving()
+	monster.shake_camera(3.0, 45)
+	motion.wait_until_finished()
+	monster.set_motion("構え立ち", -1, 0)
+}
+
+/// Slashes with each wing in turn, releasing a flaming slash effect with each.
+let fn double_slash_attack() {
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	let rotation_x = 0
+	let rotation_y = 0
+	let rotation_z = 0
+	let effect_scale = 0
+	let effect_flag = 0
+	let attack = 0
+	attack = monster.get_attack_power_1() || attack
+	monster.set_motion("構え歩き", -1, 0)
+	movement.turn_toward_target_and_wait(vm.f32(4.2))
+	monster.set_motion("構え立ち", -1, 0)
+	wait_frames_with_counter_charge(1)
+	monster.set_motion("攻撃２", -1, 6)
+	movement.track_target(vm.f32(4.2), calc.pass_through(23))
+	scope {
+		let out1, out2, out3 = monster.get_frame_position("dcol_r")
+		pos_x = out1 || pos_x
+		pos_y = out2 || pos_y
+		pos_z = out3 || pos_z
+	}
+	scope {
+		let out1, out2, out3 = monster.get_rotation()
+		rotation_x = out1 || rotation_x
+		rotation_y = out2 || rotation_y
+		rotation_z = out3 || rotation_z
+	}
+	pos_y = 0.0
+	effect_flag = 0
+	monster.get_random(100)
+	effect_flag = 1
+	effect_scale = monster.get_random_whole_number(0.25) || effect_scale
+	effect_scale = vm.f32(effect_scale + vm.f32(0.2))
+	monster.create_effect_1("グリＳＷＦ")
+	monster.set_effect_first_vector(-1, pos_x, pos_y, pos_z)
+	monster.set_effect_second_vector(-1, rotation_x, rotation_y, rotation_z)
+	monster.create_effect_1("グリＳＷＬ")
+	monster.set_effect_first_vector(-1, pos_x, pos_y, pos_z)
+	monster.set_effect_second_vector(-1, rotation_x, rotation_y, rotation_z)
+	monster.set_effect_value(-1, 0, attack)
+	monster.set_effect_value_float(-1, 1, effect_scale)
+	monster.set_effect_value(-1, 2, effect_flag)
+	monster.set_effect_value(-1, 3, 0)
+	monster.set_effect_value_float(-1, 4, -1.5707964)
+	movement.track_target(vm.f32(4.2), calc.pass_through(24))
+	scope {
+		let out1, out2, out3 = monster.get_frame_position("dcol_l")
+		pos_x = out1 || pos_x
+		pos_y = out2 || pos_y
+		pos_z = out3 || pos_z
+	}
+	scope {
+		let out1, out2, out3 = monster.get_rotation()
+		rotation_x = out1 || rotation_x
+		rotation_y = out2 || rotation_y
+		rotation_z = out3 || rotation_z
+	}
+	pos_y = 0.0
+	effect_flag = 0
+	monster.get_random(100)
+	effect_flag = 1
+	effect_scale = monster.get_random_whole_number(0.25) || effect_scale
+	effect_scale = vm.f32(effect_scale + vm.f32(0.2))
+	monster.create_effect_1("グリＳＷＦ")
+	monster.set_effect_first_vector(-1, pos_x, pos_y, pos_z)
+	monster.set_effect_second_vector(-1, rotation_x, rotation_y, rotation_z)
+	monster.create_effect_1("グリＳＷＬ")
+	monster.set_effect_first_vector(-1, pos_x, pos_y, pos_z)
+	monster.set_effect_second_vector(-1, rotation_x, rotation_y, rotation_z)
+	monster.set_effect_value(-1, 0, attack)
+	monster.set_effect_value_float(-1, 1, effect_scale)
+	monster.set_effect_value(-1, 2, effect_flag)
+	monster.set_effect_value(-1, 3, 0)
+	monster.set_effect_value_float(-1, 4, 1.5707964)
+	motion.wait_until_finished()
+	monster.set_motion("構え立ち", -1, 0)
+	wait_frames_with_counter_charge(9)
+}
+
+/// Picks an action when the target is far away.
+let fn choose_far_attack() {
+	let target_distance = 0
+	let roll = 0
+	print("far range--------------------\n")
+	target_distance = monster.get_target_distance() || target_distance
+	if target_distance > 650.0 {
+		monster.set_motion("構え歩き", -1, 0)
+		movement.turn_toward_target_and_wait(vm.f32(4.2))
+		charge_attack()
+	}
+	roll = monster.get_random(100) || roll
+	if roll < 85 {
+		monster.set_motion("構え歩き", -1, 0)
+		movement.turn_toward_target_and_wait(vm.f32(4.2))
+		double_slash_attack()
+	} else {
+		monster.set_motion("構え歩き", -1, 0)
+		movement.chase_target(2.0, vm.f32(4.2), 55.0, 90)
+		monster.set_motion("構え立ち", -1, 0)
+	}
+}
+
+/// Strikes the ground to release a shockwave and shakes the camera.
+let fn shockwave_attack() {
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	let rotation_x = 0
+	let rotation_y = 0
+	let rotation_z = 0
+	let attack = 0
+	attack = monster.get_attack_power_1() || attack
+	monster.set_motion("構え歩き", -1, 0)
+	movement.turn_toward_target_and_wait(vm.f32(4.2))
+	wait_frames_with_counter_charge(1)
+	monster.set_motion("攻撃１", -1, 6)
+	movement.track_target(vm.f32(4.2), calc.pass_through(38))
+	monster.shake_camera(3.0, calc.pass_through(45))
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		pos_x = out1 || pos_x
+		pos_y = out2 || pos_y
+		pos_z = out3 || pos_z
+	}
+	scope {
+		let out1, out2, out3 = monster.get_rotation()
+		rotation_x = out1 || rotation_x
+		rotation_y = out2 || rotation_y
+		rotation_z = out3 || rotation_z
+	}
+	monster.create_effect_1("グリ衝撃波")
+	monster.set_effect_first_vector(-1, pos_x, pos_y, pos_z)
+	monster.set_effect_second_vector(-1, rotation_x, rotation_y, rotation_z)
+	monster.set_effect_value(-1, 0, attack)
+	motion.wait_until_finished()
+	monster.set_motion("構え立ち", -1, 0)
+	wait_frames_with_counter_charge(9)
+}
+
+/// Picks an action when the target is at middle range.
+let fn choose_mid_attack() {
+	let roll = 0
+	print("mid range---------------------\n")
+	roll = monster.get_random(100) || roll
+	if roll < 65 {
+		roll = monster.get_random(100) || roll
+		if roll < 15 {
+			shockwave_attack()
+		} else {
+			roll = monster.get_random(100) || roll
+			if roll < 70 {
+				monster.set_motion("構え歩き", -1, 0)
+				movement.turn_toward_target_and_wait(vm.f32(4.2))
+				double_slash_attack()
+			} else {
+				charge_attack()
+			}
+		}
+	} else {
+		roll = monster.get_random(100) || roll
+		if roll < 70 {
+			monster.set_motion("構え歩き", -1, 0)
+			movement.chase_target_directly(2.0, vm.f32(4.2), 55.0, 90)
+			monster.set_motion("構え立ち", -1, 0)
+		} else {
+			roll = monster.get_random(100) || roll
+			if roll < 30 {
+				monster.set_motion("構え歩き", -1, 0)
+				movement.turn_toward_target_and_wait(vm.f32(4.2))
+				double_slash_attack()
+			} elif roll > 30 && roll < 65 {
+				monster.set_motion("構え歩き", -1, 0)
+				movement.chase_target_directly(2.0, vm.f32(4.2), 55.0, 90)
+				monster.set_motion("構え立ち", -1, 0)
+			}
+		}
+	}
+}
+
+/// Steps backward out of reach.
+let fn step_back() {
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	let rotation_y = 0
+	monster.set_motion("構え歩き", -1, 0)
+	movement.turn_toward_target_and_wait(vm.f32(4.2))
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		pos_x = out1 || pos_x
+		pos_y = out2 || pos_y
+		pos_z = out3 || pos_z
+	}
+	scope {
+		let _, out2, _ = monster.get_rotation()
+		rotation_y = out2 || rotation_y
+	}
+	pos_x = vm.f32(pos_x + vm.f32(vm.sin(vm.f32(rotation_y + vm.f32(3.1415927))) * 200.0))
+	pos_z = vm.f32(pos_z + vm.f32(vm.cos(vm.f32(rotation_y + vm.f32(3.1415927))) * 200.0))
+	monster.set_motion("ステップ後", -1, 6)
+	timer.wait_frames(calc.pass_through(9))
+	monster.set_monster_attributes(32, 1)
+	monster.move_toward_position(pos_x, pos_y, pos_z, 3.6000001, 3.6000001)
+	timer.wait_frames(calc.pass_through(15))
+	monster.stop_moving()
+	monster.set_monster_attributes(32, 0)
+	motion.wait_until_finished()
+	monster.set_motion("構え立ち", -1, 0)
+}
+
+/// Steps to the right, circling the target if it is not close.
+let fn step_right() {
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	let rotation_y = 0
+	let target_distance = 0
+	let move_speed = 0
+	let is_close_range = 0
+	monster.set_motion("構え歩き", -1, 0)
+	movement.turn_toward_target_and_wait(vm.f32(4.2))
+	target_distance = monster.get_target_distance() || target_distance
+	if target_distance < 110.0 {
+		is_close_range = 1
+		move_speed = vm.f32(3.6000001)
+		scope {
+			let _, out2, _ = monster.get_rotation()
+			rotation_y = out2 || rotation_y
+		}
+		rotation_y = vm.f32(rotation_y - vm.f32(1.5707964))
+		scope {
+			let out1, out2, out3 = monster.get_position_3()
+			pos_x = out1 || pos_x
+			pos_y = out2 || pos_y
+			pos_z = out3 || pos_z
+		}
+		pos_x = vm.f32(pos_x + vm.f32(vm.sin(rotation_y) * 200.0))
+		pos_z = vm.f32(pos_z + vm.f32(vm.cos(rotation_y) * 200.0))
+	} else {
+		is_close_range = 0
+		target_distance = 85.0
+		move_speed = vm.f32(vm.fdiv(target_distance, calc.pass_through(14)))
+		pos_x, pos_y, pos_z = movement.get_approach_point(30.0, target_distance, pos_x, pos_y, pos_z)
+	}
+	monster.set_motion("ステップ右", -1, 6)
+	timer.wait_frames(calc.pass_through(10))
+	monster.set_monster_attributes(32, 1)
+	monster.move_toward_position(pos_x, pos_y, pos_z, move_speed, move_speed)
+	if is_close_range != 0 {
+		timer.wait_frames(calc.pass_through(14))
+	} else {
+		movement.track_target(vm.f32(4.2), calc.pass_through(14))
+	}
+	monster.set_monster_attributes(32, 0)
+	monster.stop_moving()
+	motion.wait_until_finished()
+	monster.set_motion("構え立ち", -1, 0)
+}
+
+/// Steps to the left, circling the target if it is not close.
+let fn step_left() {
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	let rotation_y = 0
+	let target_distance = 0
+	let is_close_range = 0
+	monster.set_motion("構え歩き", -1, 0)
+	movement.turn_toward_target_and_wait(vm.f32(4.2))
+	target_distance = monster.get_target_distance() || target_distance
+	if target_distance < 110.0 {
+		is_close_range = 1
+		scope {
+			let _, out2, _ = monster.get_rotation()
+			rotation_y = out2 || rotation_y
+		}
+		rotation_y = vm.f32(rotation_y + vm.f32(1.5707964))
+		scope {
+			let out1, out2, out3 = monster.get_position_3()
+			pos_x = out1 || pos_x
+			pos_y = out2 || pos_y
+			pos_z = out3 || pos_z
+		}
+		pos_x = vm.f32(pos_x + vm.f32(vm.sin(rotation_y) * 200.0))
+		pos_z = vm.f32(pos_z + vm.f32(vm.cos(rotation_y) * 200.0))
+	} else {
+		is_close_range = 0
+		target_distance = 85.0
+		pos_x, pos_y, pos_z = movement.get_approach_point(-30.0, target_distance, pos_x, pos_y, pos_z)
+	}
+	monster.set_motion("ステップ左", -1, 6)
+	timer.wait_frames(calc.pass_through(10))
+	monster.set_monster_attributes(32, 1)
+	monster.move_toward_position(pos_x, pos_y, pos_z, 3.6000001, 3.6000001)
+	if is_close_range != 0 {
+		timer.wait_frames(calc.pass_through(14))
+	} else {
+		movement.track_target(vm.f32(4.2), calc.pass_through(14))
+	}
+	monster.set_monster_attributes(32, 0)
+	monster.stop_moving()
+	motion.wait_until_finished()
+	monster.set_motion("構え立ち", -1, 0)
+}
+
+/// Picks an attack or evasive step when the target is close.
+let fn choose_close_attack() {
+	let distance = 0
+	let target_angle = 0
+	let roll = 0
+	print("near range---------------------\n")
+	roll = monster.get_random(100) || roll
+	if roll < 70 {
+		roll = monster.get_random(100) || roll
+		if roll < 85 {
+			shockwave_attack()
+		} else {
+			roll = monster.get_random(100) || roll
+			if roll < 90 {
+				double_slash_attack()
+			} else {
+				charge_attack()
+			}
+		}
+	} elif distance < 110.0 {
+		step_back()
+	} else {
+		monster.get_target_angle(target_angle)
+		if target_angle < 0.0 {
+			step_right()
+		} else {
+			step_left()
+		}
+	}
+}
+
+/// Picks an action set from the distance to the target.
+let fn choose_action_by_distance() {
+	let target_distance = 0
+	target_distance = monster.get_target_distance() || target_distance
+	if target_distance < 9999.0 && target_distance >= 300.0 {
+		choose_far_attack()
+	} elif target_distance < 300.0 && target_distance >= 120.0 {
+		choose_mid_attack()
+	} else {
+		choose_close_attack()
+	}
+}
+
+let script = {}
+
+/// Runs once when the script loads.
+fn script.setup() { }
+
+/// Registers the griffon's hit windows, loads its flame and slash effects and attaches the flame aura.
+fn script.init() {
+	let character_number = 0
+	let flame_effect_slot = 0
+	monster.register_damage_hit("吹っ飛び強", 7.4, "攻撃３", 0.578, 0.627, 0)
+	monster.register_damage_hit("吹っ飛び強", 7.4, "攻撃３", 0.578, 0.627, 1)
+	monster.register_damage_hit("グリコンボ", 20.0, "攻撃４", 0.107, 0.214, 0)
+	monster.register_damage_hit("グリコンボ", 20.0, "攻撃４", 0.221, 0.279, 1)
+	monster.register_damage_hit("グリコンボ", 20.0, "攻撃４", 0.286, 0.336, 0)
+	monster.register_damage_hit("グリコンボ", 20.0, "攻撃４", 0.343, 0.4, 1)
+	monster.register_damage_hit("グリコンボ", 20.0, "攻撃４", 0.407, 0.457, 0)
+	monster.register_damage_hit("グリコンボ", 20.0, "攻撃４", 0.464, 0.543, 1)
+	monster.register_damage_hit("グリコンボ２", 20.0, "攻撃４", 0.636, 0.707, 0)
+	monster.load_effect_script("グリコンボ")
+	monster.load_effect_script("グリＳＷＦ")
+	monster.load_effect_script("グリＳＷＬ")
+	monster.load_effect_script("グリ衝撃波")
+	monster.load_effect_script("グリ炎")
+	character_number = monster.get_character_number() || character_number
+	flame_effect_slot = monster.create_effect_2("グリ炎") || flame_effect_slot
+	monster.set_effect_owner(flame_effect_slot, character_number)
+	monster.set_variable(6, flame_effect_slot)
+	monster.set_clip_distance(9999.9)
+	monster.set_camera_mode(4)
+	monster.set_life(0.34)
+	monster.set_variable(5, 0)
+	monster.set_variable(7, 0)
+	apply_boss_clip_distance()
+}
+
+/// Repeatedly chooses an action by distance to the target.
+fn script.loop() {
+	monster.set_mask_flags(1, 0)
+	monster.set_mask_flags(2, 0)
+	monster.set_action_status(0)
+	monster.set_motion("構え立ち", -1, 4)
+	while true {
+		vm.wait(null, true)
+		choose_action_by_distance()
+	}
+}
+
+/// Staggers back from a hit and recovers.
+fn script.on_damage() {
+	state.stop_and_clear_action()
+	monster.set_motion("ダメージ", -1, 6)
+	monster.start_knockback(4.0, 0.0, 3)
+	motion.wait_until_finished()
+	timer.wait_frames(calc.pass_through(12))
+	monster.set_motion("構え立ち")
+	state.do_nothing()
+}
+
+/// Faces the target after being knocked down.
+fn script.on_knockdown() {
+	state.lock_and_face_target()
+	state.unlock_and_clear_action()
+}
+
+/// Guards against a hit.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing so the griffon never guards.
+fn script.on_guard() { }
+
+/// Steps back or aside to dodge.
+fn script.on_dodge_1() {
+	let roll = 0
+	let target_angle = 0
+	state.lock_and_reset_motion()
+	timer.wait_frames(1)
+	roll = monster.get_random(100) || roll
+	if roll < 70 {
+		step_back()
+	} else {
+		target_angle = monster.get_target_angle() || target_angle
+		if target_angle < 0.0 {
+			step_right()
+		} else {
+			step_left()
+		}
+	}
+	monster.set_motion("構え立ち", -1, 0)
+	state.unlock()
+}
+
+/// Counterattacks with a double slash or steps aside to dodge.
+fn script.on_dodge_2() {
+	let roll = 0
+	let target_angle = 0
+	state.lock_and_reset_motion()
+	roll = monster.get_random(100) || roll
+	if roll < 70 {
+		monster.set_motion("構え歩き", -1, 0)
+		movement.turn_toward_target_and_wait(vm.f32(4.2))
+		double_slash_attack()
+	} else {
+		target_angle = monster.get_target_angle() || target_angle
+		if target_angle > vm.f32(3.1415927) {
+			target_angle = vm.f32(target_angle - vm.f32(6.2831855))
+		}
+		if target_angle <= vm.f32(-3.1415927) {
+			target_angle = vm.f32(target_angle + vm.f32(6.2831855))
+		}
+		if target_angle < 0.0 {
+			step_right()
+		} else {
+			step_left()
+		}
+		double_slash_attack()
+	}
+	monster.set_motion("構え立ち", -1, 0)
+	state.unlock()
+}
+
+/// Plays the final death, stopping sounds and the flame aura and starting the ending cutscene.
+fn script.on_death() {
+	let flame_effect_slot = 0
+	death.begin()
+	monster.stop_sound(2)
+	monster.stop_sound(3)
+	monster.stop_sound(4)
+	monster.stop_sound(5)
+	monster.stop_sound(6)
+	monster.stop_sound(7)
+	monster.stop_sound(23)
+	flame_effect_slot = monster.get_variable(6) || flame_effect_slot
+	monster.finish_effect(flame_effect_slot)
+	monster.request_event_script(502)
+	monster.set_motion("死に", -1, 6)
+	motion.wait_until_finished()
+	monster.spawn_death_effects()
+	while true {
+		vm.wait(null, true)
+	}
+	death.play_effects()
+}
+
+/// Reacts to being caught by a frame that lifts it.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing when caught.
+fn script.on_caught() { }
+
+/// Lands the monster after it has been thrown.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing on landing.
+fn script.on_land() { }
+
+/// Stuns the monster.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing when stunned.
+fn script.on_stun() { }
+
+return script

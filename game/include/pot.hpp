@@ -152,7 +152,6 @@ public:
      */
     CBPot() { Init(); }
 
-    bool HasOpaqueFragments() const;
 
     /**
      *

@@ -1,0 +1,388 @@
+// lib/event/dungeon_system_scripts_message
+/// Message window helpers for the dungeon system scripts: showing text, waiting for input and picking options.
+
+let vm = import("@lib/vm")
+let dungeon_system_scripts = vm.module("@lib/event/dungeon_system_scripts")
+let dungeon_system_scripts_camera = vm.module("@lib/event/dungeon_system_scripts_camera")
+let message = vm.module("@lib/event/message")
+
+let dungeon_system_scripts_message = {}
+
+/// Opens a message and returns the option the player selects from it.
+fn dungeon_system_scripts_message.ask_option(window, message_id, open_mode, position_x, position_y, option_count, initial_selection) {
+	let selection = 0
+	let resume_step = 0
+	return vm.guard(fn() {
+		let _ = message.open(window, message_id, open_mode, position_x, position_y)
+		resume_step = 1
+		selection = dungeon_system_scripts_message.select_option(window, option_count, initial_selection, 0)
+		event.set_message_bubble_screen_slot(window, 0)
+		return selection
+	}, fn(received) {
+		if resume_step <= 1 {
+			if resume_step == 1 {
+				selection = received[1] @one
+			}
+			return selection
+		}
+		return null
+	})
+}
+
+/// Finishes a message that was interrupted by a scene skip by reopening it and waiting for its input.
+fn dungeon_system_scripts_message.finish_on_skip(window, message_id, open_mode, position_x, position_y) {
+	let was_confirmed = 0
+	let _ = message.open_skipping(window, message_id, open_mode, position_x, position_y)
+	scope {
+		let _
+		_, was_confirmed = dungeon_system_scripts_message.skip_wait_for_advance(window, 0, was_confirmed)
+	}
+	message.close_skipping(window)
+}
+
+/// Opens the hint window saying the shot stops with the circle button in the current language.
+fn dungeon_system_scripts_message.open_stop_hint() {
+	let language_code = 0
+	event.set_message_window_mode(1, 7)
+	event.apply_message_window_preset(1, 2)
+	language_code = event.get_language() || language_code
+	if language_code == 0 {
+		event.open_message_window_2(1, "(O)でストップ")
+	} else {
+		event.open_message_window_2(1, "It stops with (O) button.")
+	}
+	message.open(1, -1, 15, 0, 0)
+}
+
+/// Opens the Japanese hint window saying the shot stops with the circle button.
+fn dungeon_system_scripts_message.open_stop_hint_japanese() {
+	event.set_message_window_mode(1, 7)
+	event.apply_message_window_preset(1, 2)
+	event.open_message_window_2(1, "(O)でストップ")
+	message.open(1, -1, 15, 0, 0)
+}
+
+/// Returns -1, 0 or 1 for the analog stick direction along the option axis of a message window.
+fn dungeon_system_scripts_message.read_stick_direction(window) {
+	let window_frame = 0
+	let stick_x = 0
+	let stick_y = 0
+	window_frame = event.get_message_window_frame(window) || window_frame
+	scope {
+		let out1, out2, _, _ = event.get_analog_sticks_4()
+		stick_x = out1 || stick_x
+		stick_y = out2 || stick_y
+	}
+	if window_frame == 5 {
+		if stick_x < -0.5 {
+			return -1
+		}
+		if 0.5 < stick_x {
+			return 1
+		}
+	} else {
+		if stick_y < -0.5 {
+			return -1
+		}
+		if 0.5 < stick_y {
+			return 1
+		}
+	}
+	return 0
+}
+
+/// Runs the option selection loop of a message window and returns the chosen index or -1 when cancelled.
+fn dungeon_system_scripts_message.select_option(window, option_count, selection, allow_cancel) {
+	let top_line = 0
+	let buttons_pressed = 0
+	let previous_direction = 0
+	let stick_direction = 0
+	let step = 0
+	let cancel_pressed = 0
+	let confirm_pressed = 0
+	let window_frame = 0
+	let resume_step = 0
+	return vm.guard(fn() {
+		top_line = event.get_message_selection_top_line(window) || top_line
+		event.set_message_draw_speed(window, 0.0)
+		step = 0
+		stick_direction = 0
+		previous_direction = 0
+		event.set_message_selection(window, -1)
+		event.set_message_selection(window, selection)
+		resume_step = 1
+		dungeon_system_scripts_message.wait_until_window_ready(window)
+		while true {
+			step = 0
+			stick_direction = dungeon_system_scripts_message.read_stick_direction(window)
+			if previous_direction == 0 && stick_direction == -1 {
+				event.play_message_sound(2)
+				step = -1
+			}
+			if previous_direction == 0 && stick_direction == 1 {
+				event.play_message_sound(2)
+				step = 1
+			}
+			previous_direction = stick_direction
+			cancel_pressed = event.is_event_button_pressed(0) || cancel_pressed
+			confirm_pressed = event.is_event_button_pressed(1) || confirm_pressed
+			buttons_pressed = event.get_buttons_pressed() || buttons_pressed
+			window_frame = event.get_message_window_frame(window) || window_frame
+			if window_frame == 5 {
+				if bit32.band(buttons_pressed, 32768) != 0 {
+					event.play_message_sound(2)
+					step = -1
+				}
+				if bit32.band(buttons_pressed, 8192) != 0 {
+					event.play_message_sound(2)
+					step = 1
+				}
+			} else {
+				if bit32.band(buttons_pressed, 4096) != 0 {
+					event.play_message_sound(2)
+					step = -1
+				}
+				if bit32.band(buttons_pressed, 16384) != 0 {
+					event.play_message_sound(2)
+					step = 1
+				}
+			}
+			if confirm_pressed != 0 {
+				event.play_message_sound(0)
+				resume_step = 2
+				vm.wait(2)
+				break
+			} else {
+				if cancel_pressed != 0 {
+					event.play_message_sound(1)
+					resume_step = 3
+					vm.wait(3)
+					if allow_cancel == 0 {
+						message.close(window)
+						return -1
+					}
+				}
+				if step == 1 {
+					if selection < vm.wrap(vm.wrap(option_count - 1) + top_line) {
+						selection = vm.wrap(selection + 1)
+					} else {
+						selection = vm.wrap(vm.wrap(option_count - 1) + top_line)
+					}
+				}
+				if step == -1 {
+					if top_line < selection {
+						selection = selection - 1
+					} else {
+						selection = top_line
+					}
+				}
+				event.set_message_selection(window, selection)
+				resume_step = 4
+				vm.wait(4, true)
+			}
+		}
+		message.close(window)
+		return selection
+	}, fn(received) {
+		if resume_step <= 3 {
+			if resume_step <= 1 {
+				step = 0
+				stick_direction = message.get_stick_direction_skipping(window)
+				step = -1
+				step = 1
+				let _ = previous_direction == 0
+				let _ = previous_direction == 0
+				previous_direction = stick_direction
+				step = -1
+				step = 1
+				step = -1
+				step = 1
+			}
+			message.close_skipping(window)
+			return -1
+		}
+		if resume_step <= 4 {
+			message.close_skipping(window)
+			return selection
+		}
+		return null
+	})
+}
+
+/// Opens a message, waits until the player dismisses it and returns the frames waited and the confirmation flag.
+fn dungeon_system_scripts_message.show_and_count_frames(window, message_id, open_mode, position_x, position_y, was_confirmed) {
+	let frames_waited = 0
+	let resume_step = 0
+	let resumed_frames = 0
+	return vm.guard(fn() {
+		let _ = message.open(window, message_id, open_mode, position_x, position_y)
+		resume_step = 1
+		let waited_frames
+		waited_frames, was_confirmed = dungeon_system_scripts_message.wait_for_advance(window, 1, was_confirmed)
+		frames_waited = waited_frames
+		message.close(window)
+		return was_confirmed
+	}, fn(received) {
+		if resume_step <= 1 {
+			if resume_step == 1 {
+				resumed_frames = received[1] @one
+				was_confirmed = received[2] @one
+			}
+			frames_waited = resumed_frames
+			message.close_skipping(window)
+			return frames_waited, was_confirmed
+		}
+		return null, was_confirmed
+	})
+}
+
+/// Opens a message, waits until the player dismisses it and closes the window.
+fn dungeon_system_scripts_message.show_and_wait(window, message_id, open_mode, position_x, position_y) {
+	let was_confirmed = 0
+	let _ = message.open(window, message_id, open_mode, position_x, position_y)
+	scope {
+		let _
+		_, was_confirmed = dungeon_system_scripts_message.wait_for_advance(window, 0, was_confirmed)
+	}
+	message.close(window)
+}
+
+/// Opens a speech bubble message over a character and waits until it is dismissed.
+fn dungeon_system_scripts_message.show_bubble(window, text, speaker_character, listener_character, unused_value) {
+	let was_confirmed = 0
+	vm.wait(1)
+	vm.wait(2)
+	event.set_message_bubble_screen_slot(window, 0)
+	event.open_message_window_2(window, text)
+	event.place_message_bubble(window, speaker_character, listener_character)
+	scope {
+		let _
+		_, was_confirmed = dungeon_system_scripts_message.wait_for_advance(window, 0, was_confirmed)
+	}
+	message.close(window)
+}
+
+/// Shows the system message that belongs to the playable character.
+fn dungeon_system_scripts_message.show_character_text(playable_character) {
+	event.apply_message_window_preset(1, 4)
+	event.set_message_window_mode(1, 4)
+	dungeon_system_scripts_message.show_and_wait(1, vm.i32(60 + playable_character), 8, 0, 0)
+}
+
+/// Plays the system sound and shows the message announcing an obtained item and its quantity.
+fn dungeon_system_scripts_message.show_item_obtained(item, quantity) {
+	let message_id = 0
+	let sound_id = 0
+	event.apply_message_window_preset(1, 4)
+	event.set_message_window_mode(1, 4)
+	if quantity <= 0 {
+		return
+	}
+	if quantity == 1 {
+		message_id = 10
+		event.set_message_item_name(1, 1, item)
+	}
+	if 1 < quantity {
+		message_id = 11
+		event.set_message_item_name(1, 1, item)
+		event.set_message_number(1, 2, quantity)
+	}
+	sound_id = event.get_system_sound_id() || sound_id
+	event.play_sound_effect(sound_id, 18)
+	dungeon_system_scripts_message.show_and_wait(1, message_id, 8, 0, 0)
+}
+
+/// Frames the player and a character with the talk camera, shows a speech bubble message and ends the event.
+fn dungeon_system_scripts_message.show_talk_bubble(npc_character, text) {
+	let player_slot = 0
+	player_slot = event.get_player_character_slot() || player_slot
+	dungeon_system_scripts_camera.set_up_talk_camera(player_slot, npc_character, text)
+	event.start_crossfade(10)
+	dungeon_system_scripts_message.show_bubble(0, text, npc_character, player_slot, 0)
+	event.set_character_motion(npc_character, "立ち")
+	event.finish_event()
+	event.start_crossfade(10)
+}
+
+/// Finishes a message wait that was interrupted by a scene skip and returns the frames waited and the confirmation flag.
+fn dungeon_system_scripts_message.skip_wait_for_advance(window, mode, was_confirmed) {
+	let stream_state = 0
+	let previous_stream_state = 0
+	let frames_waited = 0
+	frames_waited = 0
+	let _ = previous_stream_state != 0
+	previous_stream_state = stream_state
+	let _ = dungeon_system_scripts.ignore_arguments(window, mode)
+	was_confirmed = 1
+	was_confirmed = 0
+	frames_waited = frames_waited + 1
+	frames_waited = frames_waited + 1
+	return frames_waited, was_confirmed
+}
+
+/// Waits for the player to dismiss a message while animating the mouth with the voice stream and returns the frames waited and the confirmation flag.
+fn dungeon_system_scripts_message.wait_for_advance(window, mode, was_confirmed) {
+	let stream_playing = 0
+	let stream_state = 0
+	let previous_stream_state = 0
+	let advance_result = 0
+	let frames_waited = 0
+	let resume_step = 0
+	return vm.guard(fn() {
+		stream_playing = event.is_voice_stream_playing() || stream_playing
+		event.trigger_mouth_texture_animation(1)
+		event.trigger_mouth_motion(0)
+		frames_waited = 0
+		previous_stream_state = event.get_voice_stream_state(1) || previous_stream_state
+		while true {
+			if stream_playing != 0 {
+				stream_state = event.get_voice_stream_state(1) || stream_state
+				if previous_stream_state != 0 && stream_state == 0 {
+					event.trigger_mouth_texture_animation(0)
+					event.trigger_mouth_motion(2)
+				}
+				previous_stream_state = stream_state
+			}
+			advance_result = dungeon_system_scripts.poll_message_input(window, mode)
+			if advance_result != 0 {
+				if advance_result == 2 {
+					was_confirmed = 1
+				} else {
+					was_confirmed = 0
+				}
+				frames_waited += vm.step_fraction()
+				break
+			} else {
+				resume_step = 1
+				vm.wait(1, true)
+				frames_waited += vm.step_fraction()
+			}
+		}
+		event.reset_mouth_motions()
+		event.trigger_mouth_texture_animation(0)
+		event.reset_mouth_texture_animations()
+		stream_playing = event.is_voice_stream_playing() || stream_playing
+		if stream_playing != 0 {
+			event.stop_voice_stream(1)
+		}
+		return math.ceil(frames_waited), was_confirmed
+	}, fn(received) {
+		if resume_step <= 1 {
+			frames_waited = frames_waited + 1
+			return math.ceil(frames_waited), was_confirmed
+		}
+		return null, was_confirmed
+	})
+}
+
+/// Waits while a message window is still opening.
+fn dungeon_system_scripts_message.wait_until_window_ready(window) {
+	let window_state = 0
+	window_state = event.get_message_window_state(window) || window_state
+	while window_state == 0 || window_state == 1 {
+		vm.wait(1, true)
+		window_state = event.get_message_window_state(window) || window_state
+	}
+}
+
+return dungeon_system_scripts_message

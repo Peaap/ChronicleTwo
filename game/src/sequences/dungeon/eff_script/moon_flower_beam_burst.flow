@@ -1,0 +1,357 @@
+// dungeon/eff_script/moon_flower_beam_burst
+/// Draws the bursting sparkle trails of the moon flower beam along eight animated grid bones.
+
+let vm = import("@lib/vm")
+let timing = import("@lib/effect/timing")
+
+let script = {}
+
+/// Performs no load-time setup; the effect needs none.
+fn script.setup() { }
+
+/// Traces each of the eight grid bones with fading sprites every frame until the burst motion finishes, then lingers for 30 frames.
+fn script.on_start() {
+	let work_vect1_x = 0
+	let work_vect1_y = 0
+	let work_vect1_z = 0
+	let work_vect2_x = 0
+	let work_vect2_y = 0
+	let work_vect2_z = 0
+	let grid1_prev_x = 0
+	let grid1_prev_y = 0
+	let grid1_prev_z = 0
+	let grid1_1_prev_x = 0
+	let grid1_1_prev_y = 0
+	let grid1_1_prev_z = 0
+	let grid1_2_prev_x = 0
+	let grid1_2_prev_y = 0
+	let grid1_2_prev_z = 0
+	let grid1_3_prev_x = 0
+	let grid1_3_prev_y = 0
+	let grid1_3_prev_z = 0
+	let grid1_4_prev_x = 0
+	let grid1_4_prev_y = 0
+	let grid1_4_prev_z = 0
+	let grid1_6_prev_x = 0
+	let grid1_6_prev_y = 0
+	let grid1_6_prev_z = 0
+	let grid1_6_1_prev_x = 0
+	let grid1_6_1_prev_y = 0
+	let grid1_6_1_prev_z = 0
+	let grid1_6_2_prev_x = 0
+	let grid1_6_2_prev_y = 0
+	let grid1_6_2_prev_z = 0
+	let sprite_index = 0
+	let current_x = 0
+	let current_y = 0
+	let current_z = 0
+	let step_x = 0
+	let step_y = 0
+	let step_z = 0
+	let motion_progress = 0
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		work_vect1_x = out1 || work_vect1_x
+		work_vect1_y = out2 || work_vect1_y
+		work_vect1_z = out3 || work_vect1_z
+	}
+	scope {
+		let out1, out2, out3 = effect.get_second_work_vector()
+		work_vect2_x = out1 || work_vect2_x
+		work_vect2_y = out2 || work_vect2_y
+		work_vect2_z = out3 || work_vect2_z
+	}
+	effect.set_effect_character_position(work_vect1_x, work_vect1_y, work_vect1_z)
+	effect.rotate_effect_character_toward(work_vect2_x, work_vect2_y, work_vect2_z)
+	effect.set_effect_character_motion("月花ビームはじけ", -1, 6)
+	effect.set_sprite_texture("e640_beamhajike")
+	effect.allocate_sprites_1(1920)
+	effect.reset_sprites(0, 1920)
+	effect.set_sprite_blend_mode(0, 2, 1920)
+	effect.set_sprite_visible(0, 1, 1920)
+	effect.set_sprite_size(0, 50.0, 50.0, 1920)
+	effect.set_sprite_texture_rect(0, 1.0, 1.0, 62.0, 62.0, 1920)
+	effect.set_sprite_color(0, 128.0, 128.0, 128.0, 0.0, 1920)
+	timing.wait_frames(1)
+	scope {
+		let out1, out2, out3 = effect.get_effect_character_frame_position("grid1--ba")
+		grid1_prev_x = out1 || grid1_prev_x
+		grid1_prev_y = out2 || grid1_prev_y
+		grid1_prev_z = out3 || grid1_prev_z
+	}
+	scope {
+		let out1, out2, out3 = effect.get_effect_character_frame_position("grid1_1--ba")
+		grid1_1_prev_x = out1 || grid1_1_prev_x
+		grid1_1_prev_y = out2 || grid1_1_prev_y
+		grid1_1_prev_z = out3 || grid1_1_prev_z
+	}
+	scope {
+		let out1, out2, out3 = effect.get_effect_character_frame_position("grid1_2--ba")
+		grid1_2_prev_x = out1 || grid1_2_prev_x
+		grid1_2_prev_y = out2 || grid1_2_prev_y
+		grid1_2_prev_z = out3 || grid1_2_prev_z
+	}
+	scope {
+		let out1, out2, out3 = effect.get_effect_character_frame_position("grid1_3--ba")
+		grid1_3_prev_x = out1 || grid1_3_prev_x
+		grid1_3_prev_y = out2 || grid1_3_prev_y
+		grid1_3_prev_z = out3 || grid1_3_prev_z
+	}
+	scope {
+		let out1, out2, out3 = effect.get_effect_character_frame_position("grid1_4--ba")
+		grid1_4_prev_x = out1 || grid1_4_prev_x
+		grid1_4_prev_y = out2 || grid1_4_prev_y
+		grid1_4_prev_z = out3 || grid1_4_prev_z
+	}
+	scope {
+		let out1, out2, out3 = effect.get_effect_character_frame_position("grid1_6--ba")
+		grid1_6_prev_x = out1 || grid1_6_prev_x
+		grid1_6_prev_y = out2 || grid1_6_prev_y
+		grid1_6_prev_z = out3 || grid1_6_prev_z
+	}
+	scope {
+		let out1, out2, out3 = effect.get_effect_character_frame_position("grid1_6_1--ba")
+		grid1_6_1_prev_x = out1 || grid1_6_1_prev_x
+		grid1_6_1_prev_y = out2 || grid1_6_1_prev_y
+		grid1_6_1_prev_z = out3 || grid1_6_1_prev_z
+	}
+	scope {
+		let out1, out2, out3 = effect.get_effect_character_frame_position("grid1_6_2--ba")
+		grid1_6_2_prev_x = out1 || grid1_6_2_prev_x
+		grid1_6_2_prev_y = out2 || grid1_6_2_prev_y
+		grid1_6_2_prev_z = out3 || grid1_6_2_prev_z
+	}
+	effect.set_effect_character_frame_visible("grid1--ba", 0, 0)
+	effect.set_effect_character_frame_visible("grid1_1--ba", 0, 0)
+	effect.set_effect_character_frame_visible("grid1_2--ba", 0, 0)
+	effect.set_effect_character_frame_visible("grid1_3--ba", 0, 0)
+	effect.set_effect_character_frame_visible("grid1_4--ba", 0, 0)
+	effect.set_effect_character_frame_visible("grid1_6--ba", 0, 0)
+	effect.set_effect_character_frame_visible("grid1_6_1--ba", 0, 0)
+	effect.set_effect_character_frame_visible("grid1_6_2--ba", 0, 0)
+	let particles_per_step = 8 * vm.step_fraction()
+	sprite_index = 0
+	while true {
+		for bone_index = 0, 7 {
+			if bone_index == 0 {
+				scope {
+					let out1, out2, out3 = effect.get_effect_character_frame_position("grid1--ba")
+					current_x = out1 || current_x
+					current_y = out2 || current_y
+					current_z = out3 || current_z
+				}
+				scope {
+					let out1, out2, out3 = effect.copy_vector(grid1_prev_x, grid1_prev_y, grid1_prev_z)
+					step_x = out1 || step_x
+					step_y = out2 || step_y
+					step_z = out3 || step_z
+				}
+			}
+			if bone_index == 1 {
+				scope {
+					let out1, out2, out3 = effect.get_effect_character_frame_position("grid1_1--ba")
+					current_x = out1 || current_x
+					current_y = out2 || current_y
+					current_z = out3 || current_z
+				}
+				scope {
+					let out1, out2, out3 = effect.copy_vector(grid1_1_prev_x, grid1_1_prev_y, grid1_1_prev_z)
+					step_x = out1 || step_x
+					step_y = out2 || step_y
+					step_z = out3 || step_z
+				}
+			}
+			if bone_index == 2 {
+				scope {
+					let out1, out2, out3 = effect.get_effect_character_frame_position("grid1_2--ba")
+					current_x = out1 || current_x
+					current_y = out2 || current_y
+					current_z = out3 || current_z
+				}
+				scope {
+					let out1, out2, out3 = effect.copy_vector(grid1_2_prev_x, grid1_2_prev_y, grid1_2_prev_z)
+					step_x = out1 || step_x
+					step_y = out2 || step_y
+					step_z = out3 || step_z
+				}
+			}
+			if bone_index == 3 {
+				scope {
+					let out1, out2, out3 = effect.get_effect_character_frame_position("grid1_3--ba")
+					current_x = out1 || current_x
+					current_y = out2 || current_y
+					current_z = out3 || current_z
+				}
+				scope {
+					let out1, out2, out3 = effect.copy_vector(grid1_3_prev_x, grid1_3_prev_y, grid1_3_prev_z)
+					step_x = out1 || step_x
+					step_y = out2 || step_y
+					step_z = out3 || step_z
+				}
+			}
+			if bone_index == 4 {
+				scope {
+					let out1, out2, out3 = effect.get_effect_character_frame_position("grid1_4--ba")
+					current_x = out1 || current_x
+					current_y = out2 || current_y
+					current_z = out3 || current_z
+				}
+				scope {
+					let out1, out2, out3 = effect.copy_vector(grid1_4_prev_x, grid1_4_prev_y, grid1_4_prev_z)
+					step_x = out1 || step_x
+					step_y = out2 || step_y
+					step_z = out3 || step_z
+				}
+			}
+			if bone_index == 5 {
+				scope {
+					let out1, out2, out3 = effect.get_effect_character_frame_position("grid1_6--ba")
+					current_x = out1 || current_x
+					current_y = out2 || current_y
+					current_z = out3 || current_z
+				}
+				scope {
+					let out1, out2, out3 = effect.copy_vector(grid1_6_prev_x, grid1_6_prev_y, grid1_6_prev_z)
+					step_x = out1 || step_x
+					step_y = out2 || step_y
+					step_z = out3 || step_z
+				}
+			}
+			if bone_index == 6 {
+				scope {
+					let out1, out2, out3 = effect.get_effect_character_frame_position("grid1_6_1--ba")
+					current_x = out1 || current_x
+					current_y = out2 || current_y
+					current_z = out3 || current_z
+				}
+				scope {
+					let out1, out2, out3 = effect.copy_vector(grid1_6_1_prev_x, grid1_6_1_prev_y, grid1_6_1_prev_z)
+					step_x = out1 || step_x
+					step_y = out2 || step_y
+					step_z = out3 || step_z
+				}
+			}
+			if bone_index == 7 {
+				scope {
+					let out1, out2, out3 = effect.get_effect_character_frame_position("grid1_6_2--ba")
+					current_x = out1 || current_x
+					current_y = out2 || current_y
+					current_z = out3 || current_z
+				}
+				scope {
+					let out1, out2, out3 = effect.copy_vector(grid1_6_2_prev_x, grid1_6_2_prev_y, grid1_6_2_prev_z)
+					step_x = out1 || step_x
+					step_y = out2 || step_y
+					step_z = out3 || step_z
+				}
+			}
+			scope {
+				let out1, out2, out3 = effect.subtract_vectors(step_x, step_y, step_z, current_x, current_y, current_z)
+				step_x = out1 || step_x
+				step_y = out2 || step_y
+				step_z = out3 || step_z
+			}
+			scope {
+				let out1, out2, out3 = effect.divide_vector(step_x, step_y, step_z, particles_per_step)
+				step_x = out1 || step_x
+				step_y = out2 || step_y
+				step_z = out3 || step_z
+			}
+			for step_index = 0, particles_per_step - 1 {
+				effect.set_sprite_position(sprite_index, current_x, current_y, current_z)
+				effect.set_sprite_color(sprite_index, 128.0, 128.0, 128.0, 128.0)
+				effect.ease_sprite_color(sprite_index, 128.0, 128.0, 128.0, 0.0, 10)
+				effect.set_sprite_scale(sprite_index, 1.0, 1.0)
+				effect.ease_sprite_scale(sprite_index, 0.2, 0.2, 20)
+				sprite_index = vm.i32(sprite_index + 1)
+				scope {
+					let out1, out2, out3 = effect.add_vectors(current_x, current_y, current_z, step_x, step_y, step_z)
+					current_x = out1 || current_x
+					current_y = out2 || current_y
+					current_z = out3 || current_z
+				}
+			}
+			if bone_index == 0 {
+				scope {
+					let out1, out2, out3 = effect.get_effect_character_frame_position("grid1--ba")
+					grid1_prev_x = out1 || grid1_prev_x
+					grid1_prev_y = out2 || grid1_prev_y
+					grid1_prev_z = out3 || grid1_prev_z
+				}
+			}
+			if bone_index == 1 {
+				scope {
+					let out1, out2, out3 = effect.get_effect_character_frame_position("grid1_1--ba")
+					grid1_1_prev_x = out1 || grid1_1_prev_x
+					grid1_1_prev_y = out2 || grid1_1_prev_y
+					grid1_1_prev_z = out3 || grid1_1_prev_z
+				}
+			}
+			if bone_index == 2 {
+				scope {
+					let out1, out2, out3 = effect.get_effect_character_frame_position("grid1_2--ba")
+					grid1_2_prev_x = out1 || grid1_2_prev_x
+					grid1_2_prev_y = out2 || grid1_2_prev_y
+					grid1_2_prev_z = out3 || grid1_2_prev_z
+				}
+			}
+			if bone_index == 3 {
+				scope {
+					let out1, out2, out3 = effect.get_effect_character_frame_position("grid1_3--ba")
+					grid1_3_prev_x = out1 || grid1_3_prev_x
+					grid1_3_prev_y = out2 || grid1_3_prev_y
+					grid1_3_prev_z = out3 || grid1_3_prev_z
+				}
+			}
+			if bone_index == 4 {
+				scope {
+					let out1, out2, out3 = effect.get_effect_character_frame_position("grid1_4--ba")
+					grid1_4_prev_x = out1 || grid1_4_prev_x
+					grid1_4_prev_y = out2 || grid1_4_prev_y
+					grid1_4_prev_z = out3 || grid1_4_prev_z
+				}
+			}
+			if bone_index == 5 {
+				scope {
+					let out1, out2, out3 = effect.get_effect_character_frame_position("grid1_6--ba")
+					grid1_6_prev_x = out1 || grid1_6_prev_x
+					grid1_6_prev_y = out2 || grid1_6_prev_y
+					grid1_6_prev_z = out3 || grid1_6_prev_z
+				}
+			}
+			if bone_index == 6 {
+				scope {
+					let out1, out2, out3 = effect.get_effect_character_frame_position("grid1_6_1--ba")
+					grid1_6_1_prev_x = out1 || grid1_6_1_prev_x
+					grid1_6_1_prev_y = out2 || grid1_6_1_prev_y
+					grid1_6_1_prev_z = out3 || grid1_6_1_prev_z
+				}
+			}
+			if bone_index == 7 {
+				scope {
+					let out1, out2, out3 = effect.get_effect_character_frame_position("grid1_6_2--ba")
+					grid1_6_2_prev_x = out1 || grid1_6_2_prev_x
+					grid1_6_2_prev_y = out2 || grid1_6_2_prev_y
+					grid1_6_2_prev_z = out3 || grid1_6_2_prev_z
+				}
+			}
+		}
+		if sprite_index >= 1920 {
+			sprite_index = 0
+		}
+		motion_progress = effect.get_effect_character_motion_progress() || motion_progress
+		if motion_progress >= 1.0 {
+			break
+		} else {
+			vm.wait(null, true)
+		}
+	}
+	timing.wait_frames(30)
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing when the effect ends.
+fn script.on_finish() { }
+
+return script

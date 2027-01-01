@@ -1,0 +1,48 @@
+// dungeon/eff_script/dark_element_beam_charge
+/// Plays the beam wind-up motion while following the owner.
+
+let vm = import("@lib/vm")
+
+let script = {}
+
+/// Does nothing; the effect needs no load-time setup.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing; the engine never runs this program.
+fn script.init() { }
+
+/// Scales the effect character and keeps it at the owner's orb joint while the wind-up motion plays.
+fn script.on_start() {
+	let orb_x = 0
+	let orb_y = 0
+	let orb_z = 0
+	let scale = 0
+	let owner_id = 0
+	let frame = 0
+	let step = vm.step_fraction()
+	scale = 0.0
+	scale = effect.get_script_value_float(0) || scale
+	effect.set_effect_character_scale(scale, scale, scale)
+	effect.set_effect_character_motion("攻撃２入り", 6)
+	owner_id = effect.get_owner_character() || owner_id
+	while frame < 73 {
+		scope {
+			let out1, out2, out3 = effect.get_scene_character_frame_position(owner_id, "tama")
+			orb_x = out1 || orb_x
+			orb_y = out2 || orb_y
+			orb_z = out3 || orb_z
+		}
+		effect.set_effect_character_position(orb_x, orb_y, orb_z)
+		vm.wait(null, true)
+		frame = frame + step
+	}
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing; the effect has no finish handling.
+fn script.on_finish() { }
+
+return script

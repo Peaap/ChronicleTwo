@@ -1,5 +1,6 @@
 #include "platform/gameplay_balance.hpp"
 #include "platform/gameplay_services.hpp"
+#include "platform/item_definitions.hpp"
 #include "menu_panel.hpp"
 #include "ui/item_picker.hpp"
 #include "ui/idea_book.hpp"
@@ -5996,7 +5997,17 @@ int CMenuItemInfo::IsAskExtend(int select_key, int push_button) {
                         if (reading == 0 && 40.0f < frame_no) {
                             dc2::io::FileRead file = dc2::io::FindBackgroundRead(0);
                             int               new_item_no = name_message->item_mes[info->select_no + 1];
-                            BuildUpWeaponTrans(info->weapon, new_item_no);
+                            if (file.Bytes().empty() || !BuildUpWeaponTrans(info->weapon, new_item_no)) {
+                                // A failed target load must not replace the source weapon or
+                                // hand an empty model buffer to the animation renderer.
+                                build_loading = false;
+                                build_up_chara = nullptr;
+                                itemmenu_chr_rotflag = true;
+                                mes_form->draw_flag = false;
+                                close = true;
+                                MenuSePlay(SYSTEM_SE_CANCEL);
+                                break;
+                            }
                             int weapon_tex_block = tex_block[1];
                             tex_manager = &mgTexManager;
                             mgCTextureManager *const textures = tex_manager;
@@ -9425,6 +9436,13 @@ int CheckBuildUp(CGameDataUsed *weapon, int *result0, int *result1, int *result2
 
 int BuildUpWeaponTrans(CGameDataUsed *item, int item_no) {
     if (!item || !balance::AcquisitionAllowed(item->item_no, item_no)) return false;
+    const auto &registered = dc2::catalog::RegisteredItems();
+    if (registered.contains(item->item_no) || registered.contains(item_no)) {
+        const auto *source = GetWeaponInfoData(item->item_no);
+        if (!source || item->used_type != USED_ITEM_TYPE_WEAPON ||
+            std::find(source->buildup_weapon, source->buildup_weapon + 3, item_no) == source->buildup_weapon + 3)
+            return false;
+    }
     CDataWeapon *data = GameItemDataManage.GetWeaponData(item_no);
 
     if (data == nullptr) {

@@ -1,4 +1,5 @@
 #include "platform/gameplay_services.hpp"
+#include "platform/item_definitions.hpp"
 #include "platform/aquarium_balance.hpp"
 #include "common.h"
 #include "mw_runtime.h"
@@ -3255,6 +3256,17 @@ int CUserDataManager::CheckRobotCore() {
     return -1;
 }
 
+static int EquippedDefence(const CHARA_DATA &human) {
+    int total = human.defence;
+    const auto &defs = dc2::catalog::RegisteredItems();
+    for (const auto &item : human.equip) {
+        if (item.used_type != USED_ITEM_TYPE_COSTUME) continue;
+        if (auto it = defs.find(item.item_no); it != defs.end())
+            total += it->second.defense.value_or(0);
+    }
+    return std::min(total, 32767);
+}
+
 int CUserDataManager::GetDefenceVol(int chara_no) {
     if (chara_no == USER_CHARA_MAX || chara_no == USER_CHARA_MONICA) {
         CHARA_DATA *chara = &chara_data[chara_no];
@@ -3263,7 +3275,7 @@ int CUserDataManager::GetDefenceVol(int chara_no) {
             return 0;
         }
 
-        return chara->defence;
+        return EquippedDefence(*chara);
     }
 
     if (chara_no == USER_CHARA_ROBO) {
@@ -4582,7 +4594,7 @@ void CBattleCharaInfo::RefreshParamater() {
             weapon_rate[1] = 1.5f;
         }
 
-        defence = chara_data.human->defence;
+        defence = EquippedDefence(*chara_data.human);
         int i = 0;
 
         while (i < 2) {
@@ -4590,6 +4602,7 @@ void CBattleCharaInfo::RefreshParamater() {
             WEAPON_USED   *weapon = weapon0;
             CGameDataUsed *item = &equipment[i];
             float          now = {};
+            std::fill_n(status, 10, 0);
             item->GetStatusParam(status, now = scene->time);
             // Keep synthesis, eligibility and saves in raw stat units.
             if (i == CHARA_EQUIP_MELEE && chr_no == USER_CHARA_MAX)

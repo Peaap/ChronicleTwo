@@ -1,0 +1,243 @@
+// dungeon/monster/king_mimic_close_range
+/// Controls the King Mimic, a chest monster that fights the target at close range.
+
+let vm = import("@lib/vm")
+let combat = import("@lib/monster/combat")
+let death = import("@lib/monster/death")
+let motion = import("@lib/monster/motion")
+let movement = import("@lib/monster/movement")
+let reaction = import("@lib/monster/reaction")
+let state = import("@lib/monster/state")
+let timer = import("@lib/monster/timer")
+
+let ground_y = 0
+
+/// Sets the King Mimic's clip distance, unlimited for bosses and short otherwise.
+let fn configure_clip_distance() {
+	let boss = 0
+	ground_y = 0.0
+	boss = monster.is_boss() || boss
+	if boss == 0 {
+		scope {
+			let _, out2, _ = monster.get_position_3()
+			ground_y = out2 || ground_y
+		}
+		monster.set_clip_distance(35.0)
+	} else {
+		monster.set_clip_distance(999999.0)
+	}
+	ground_y = 0.0
+}
+
+/// Turns to the target and sidesteps left or right around it at the given speed.
+let fn sidestep_around_target(speed) {
+	let roll = 0
+	let approach_x = 0
+	let approach_y = 0
+	let approach_z = 0
+	let target_distance = 0
+	let offset_degrees = 0
+	target_distance = monster.get_target_distance() || target_distance
+	monster.set_motion("歩き", -1, 0)
+	movement.turn_toward_target_and_wait(6.0)
+	roll = monster.get_random(100) || roll
+	if roll < 50 {
+		monster.reset_motion()
+		monster.set_motion("歩き右", -1, 6)
+		offset_degrees = 30.0
+	} else {
+		monster.reset_motion()
+		monster.set_motion("歩き左", -1, 6)
+		offset_degrees = -30.0
+	}
+	timer.wait_frames(13)
+	approach_x, approach_y, approach_z = movement.get_approach_point(offset_degrees, target_distance, approach_x, approach_y, approach_z)
+	monster.move_toward_position(approach_x, ground_y, approach_z, speed, speed)
+	monster.set_monster_attributes(32, 1)
+	timer.wait_frames(9)
+	monster.set_monster_attributes(32, 0)
+	monster.stop_moving()
+	motion.wait_until_finished()
+}
+
+/// Picks a random close-range attack, sidestep, retreat or circling move.
+let fn choose_close_range_move() {
+	let roll = 0
+	let strafe_degrees = 0
+	monster.get_life_int()
+	roll = monster.get_random(100) || roll
+	if roll < 50 {
+		roll = monster.get_random(100) || roll
+		if roll < 34 {
+			combat.lunge_forward_short()
+		} else {
+			roll = monster.get_random(100) || roll
+			if roll < 50 {
+				combat.perform_strike_2()
+			} else {
+				combat.perform_strike_3()
+			}
+		}
+	} else {
+		roll = monster.get_random(100) || roll
+		if roll < 40 {
+			roll = monster.get_random(100) || roll
+			if roll < 50 {
+				sidestep_around_target(3.0)
+			} else {
+				movement.retreat_long(3.0)
+			}
+		} else {
+			monster.set_motion("歩き", -1, 0)
+			movement.turn_toward_target_and_wait(3.0)
+			roll = monster.get_random(100) || roll
+			if roll < 50 {
+				strafe_degrees = -30.0
+				monster.set_motion("歩き左", -1, 4)
+			} else {
+				strafe_degrees = 30.0
+				monster.set_motion("歩き右", -1, 4)
+			}
+			for step = 0, 2 {
+				timer.wait_frames(13)
+				movement.circle_target(vm.f32(2.5500002), strafe_degrees, 3.0, 9)
+				monster.stop_moving()
+				timer.wait_frames(3)
+			}
+			monster.set_motion("歩き", -1, 0)
+			movement.turn_toward_target_and_wait(3.0)
+			monster.set_motion("立ち", -1, 0)
+		}
+	}
+}
+
+/// Loops choosing moves by target distance until the target leaves range or rage hits run out.
+let fn fight_target() {
+	let target_distance = 0
+	let priority = 0
+	let gekirin = 0
+	while true {
+		vm.wait(null, true)
+		target_distance = monster.get_target_distance() || target_distance
+		if target_distance > 200.0 {
+			vm.wait(null, true)
+			return
+		}
+		gekirin = vm.float_bits(monster.get_rage_hits_left()) || gekirin
+		if gekirin == 0 {
+			vm.wait(null, true)
+			return
+		}
+		priority = monster.get_priority() || priority
+		if priority > 1 {
+			movement.wander_step_slow()
+			continue
+		}
+		if target_distance < 200.0 && target_distance >= 140.0 {
+			combat.choose_move_or_swing()
+		} elif target_distance < 140.0 && target_distance >= 100.0 {
+			combat.choose_move_or_slam()
+		} else {
+			choose_close_range_move()
+		}
+	}
+}
+
+let script = {}
+
+/// Runs when the script is loaded, before any program.
+fn script.setup() { }
+
+/// Registers the King Mimic's attack hits and sets its clip distance when it is placed.
+fn script.init() {
+	monster.register_damage_hit("通常攻撃", 8.0, "攻撃１", 0.353, 0.42, 0)
+	monster.register_damage_hit("通常攻撃", 6.0, "攻撃２", 0.321, 0.536, 1)
+	monster.register_damage_hit("弱攻撃", 8.0, "攻撃３", 0.5, 0.607, 2)
+	configure_clip_distance()
+}
+
+/// Runs the King Mimic's normal combat behaviour.
+fn script.loop() {
+	monster.set_mask_flags(1, 1)
+	monster.set_mask_flags(2, 0)
+	monster.set_action_status(0)
+	monster.get_rage_hits_left()
+	while true {
+		movement.wander_until_target_in_range()
+		fight_target()
+		vm.wait(null, true)
+	}
+}
+
+/// Plays the King Mimic's stagger reaction to a normal hit.
+fn script.on_damage() {
+	state.stop_and_clear_action()
+	monster.set_motion("ダメージ", -1, 6)
+	monster.start_knockback(4.0, 0.0, 3)
+	motion.wait_until_finished()
+	timer.wait_frames(12)
+	monster.set_motion("立ち")
+	state.do_nothing()
+}
+
+/// Handles the King Mimic being knocked down.
+fn script.on_knockdown() {
+	state.lock_and_face_target()
+	state.unlock_and_clear_action()
+}
+
+/// Handles the King Mimic guarding against a hit.
+fn script.on_guard() {
+	state.lock_and_stop_moving()
+	state.unlock()
+}
+
+/// Dodges the target's first kind of attack.
+fn script.on_dodge_1() {
+	state.lock_and_reset_motion()
+	movement.retreat_long(3.0)
+	monster.set_motion("立ち", -1, 0)
+	state.unlock()
+}
+
+/// Dodges the target's second kind of attack.
+fn script.on_dodge_2() {
+	state.lock_and_reset_motion()
+	sidestep_around_target(3.0)
+	monster.set_motion("立ち", -1, 0)
+	state.unlock()
+}
+
+/// Plays the King Mimic's death.
+fn script.on_death() {
+	death.begin()
+	monster.set_motion("死に", -1, 2)
+	motion.wait_until_finished()
+	monster.spawn_death_effects()
+	while true {
+		vm.wait(null, true)
+	}
+	death.play_effects()
+}
+
+/// Reacts to being caught by a frame that lifts it.
+// Defined empty, so the engine runs this instead of its default.
+/// Handles the King Mimic being caught and lifted.
+fn script.on_caught() { }
+
+/// Recovers the King Mimic after it lands from a throw.
+fn script.on_land() {
+	combat.finish_throw()
+	state.do_nothing_hook()
+	return 1
+}
+
+/// Stuns the King Mimic until it recovers.
+fn script.on_stun() {
+	state.clear_attribute_and_lock()
+	monster.set_motion("ダメージ", -1, 6)
+	timer.wait_frames(3)
+	reaction.stun_until_recovered()
+}
+
+return script

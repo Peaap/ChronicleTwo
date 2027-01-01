@@ -1,0 +1,45 @@
+// map/f/f03/i03/f03i0303_1
+/// Event script for the third Luna lab interior, which only has an entrance and an exit door.
+
+let vm = import("@lib/vm")
+let character = import("@lib/event/character")
+let cutscene = import("@lib/event/cutscene")
+let luna_lab_villagers = import("@lib/event/english/luna_lab_villagers")
+let wait = import("@lib/event/wait")
+
+let script = {}
+
+/// Does nothing at load time.
+fn script.setup() { }
+
+/// Fades in and places the player at the entrance.
+fn script.default_event() {
+	cutscene.noop()
+	event.fade_in_screen(20)
+	character.place_standing(-63.0, vm.f32(69.1), -197.0, vm.f32(-1.6))
+	event.reset_follow_camera(1, 3.14)
+}
+
+/// Prints a debug message when the square button is pressed.
+fn script.key_open() {
+	print("f03i0302KITA------------------------------------\n")
+}
+
+/// Faces the door, fades out and jumps back to the f03 town map.
+fn script.leave_to_town() {
+	let sound_effect_id = 0
+	character.turn_player_to_rotation(vm.f32(3.1415927))
+	event.set_character_motion(0, "立ち")
+	sound_effect_id = event.get_sound_id(2) || sound_effect_id
+	event.play_sound_effect(sound_effect_id, 94)
+	event.fade_out_screen(30)
+	wait.frames(30)
+	event.jump_to_map_2(-1, "f03")
+	vm.wait(3)
+}
+script[400] = script.leave_to_town
+
+/// Event 1000, which map data, a script or the engine runs by number.
+script[1000] = luna_lab_villagers.talk_to_villager
+
+return script

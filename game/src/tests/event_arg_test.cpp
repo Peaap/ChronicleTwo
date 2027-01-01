@@ -58,7 +58,7 @@ protected:
         ASSERT_FALSE(ec);
         // WSL cross-builds embed a Linux source path. Match the runtime test fixture override.
         const char *src = std::getenv("DC2_GAME_SRC");
-        const auto fixtures = src && *src ? std::filesystem::path(src) / "tests" / "luau"
+        const auto fixtures = src && *src ? std::filesystem::path(src) / "tests" / "sequences"
                                           : std::filesystem::path(CT_TEST_LUAU_DIR);
         std::filesystem::copy(fixtures / "event_arg", root / "event_arg",
                               std::filesystem::copy_options::recursive, ec);
@@ -309,7 +309,7 @@ TEST_F(EventArgData, ReusingTheArenaDiscardsTheRetiredHeadBeforeFollowingAnyOldL
 
 TEST_F(EventArgData, MaximumListIdentifierRejectsTheAppendBeforeIncrementingIt) {
     {
-        std::ofstream output(root / "event_arg" / "limit_arg.luau");
+        std::ofstream output(root / "event_arg" / "limit_arg.flow");
         output << "return {{command=1,args={{type='int',value=2147483647}}},"
                   "{command=0,args={{type='int',value=1}}}}";
     }

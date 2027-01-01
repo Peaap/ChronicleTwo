@@ -144,10 +144,6 @@ bool LoadTextureSet(const std::filesystem::path &gltf, std::size_t index, mgCTex
  */
 bool ApplySkin(mgCVisualMotionMDT &visual, float (*matrix)[4]);
 /**
- * Reports whether the visual's live native streams are the outputs of its glTF morph channel.
- */
-bool HasLiveMorphStreams(const mgCVisualMDT &visual);
-/**
  * Applies a glTF channel at its exact time, including STEP and CUBICSPLINE interpolation.
  */
 bool ApplyChannel(mgCFrame &root, float from, float to, float blend, Mot_List &channel);

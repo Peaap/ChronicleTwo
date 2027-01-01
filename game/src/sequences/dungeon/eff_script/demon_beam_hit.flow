@@ -1,0 +1,61 @@
+// dungeon/eff_script/demon_beam_hit
+/// The fire pillar and damage zone where the demon's beam strikes.
+
+let vm = import("@lib/vm")
+let motion = import("@lib/effect/motion")
+
+let script = {}
+
+/// Runs when the script is loaded and has nothing to set up.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Initialisation program that the engine never runs for this effect.
+fn script.init() { }
+
+/// Plays the hit pillar motion at the impact point with a short damaging hitbox.
+fn script.on_start() {
+	let value = 0
+	let work_vect1_x = 0
+	let work_vect1_y = 0
+	let work_vect1_z = 0
+	let step = vm.step_fraction()
+	let frame = 0
+	let hit_num = 0
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		work_vect1_x = out1 || work_vect1_x
+		work_vect1_y = out2 || work_vect1_y
+		work_vect1_z = out3 || work_vect1_z
+	}
+	value = effect.get_script_value(0) || value
+	print("damage=", value, "--------------\n")
+	effect.set_effect_character_position(work_vect1_x, work_vect1_y, work_vect1_z)
+	effect.set_effect_character_scale(2.0, 2.0, 2.0)
+	effect.set_effect_character_motion("七色蝶の火柱", -1, 6)
+	effect.create_collision_primitive("中ＢＧＣ")
+	effect.set_collision_primitive_shape(work_vect1_x, work_vect1_y, work_vect1_z, 20.0)
+	effect.set_collision_primitive_damage(value)
+	hit_num = 0
+	frame = 0
+	while frame < 21 {
+		if hit_num <= 0 {
+			hit_num = effect.get_collision_primitive_hit_count() || hit_num
+			if hit_num > 0 || frame == 20 {
+				hit_num = 1
+				effect.delete_collision_primitive(-1)
+			}
+		}
+		frame += step
+		vm.wait(null, true)
+	}
+	motion.wait_until_finished()
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Runs when the effect ends; the effect has nothing to clean up.
+fn script.on_finish() { }
+
+return script

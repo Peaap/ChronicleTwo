@@ -1,4 +1,6 @@
 #include "platform/wasm_guest.hpp"
+#define CT_HOST_BUILD
+#include "georamod_state.h"
 #include <wasm_export.h>
 #include <algorithm>
 #include <array>
@@ -97,6 +99,7 @@ struct Interpreter final : Guest {
     wasm_exec_env_t env{};
     wasm_function_inst_t dispatch{};
     uint32_t offset{};
+    uint32_t state_offset{};
 
     ~Interpreter() override {
         if (env) wasm_runtime_destroy_exec_env(env);
@@ -148,6 +151,22 @@ struct Interpreter final : Guest {
         if (offset % 8 || offset > 65536 - sizeof(gm_exchange) ||
             !wasm_runtime_validate_app_addr(instance, offset, sizeof(gm_exchange)))
             throw std::runtime_error("Invalid Wasm exchange range");
+    }
+
+    void BindState(uint32_t address) override {
+        // The guest has a fixed 64 KiB memory. Never let a page alias the ABI 1 exchange.
+        constexpr auto bytes = sizeof(ct_state_page_v1);
+        if (!address || address % alignof(ct_state_page_v1) || address > 65536 - bytes ||
+            (address < offset + sizeof(gm_exchange) && offset < address + bytes) ||
+            !wasm_runtime_validate_app_addr(instance, address, bytes))
+            throw std::runtime_error("Invalid Wasm state page range");
+        state_offset = address;
+    }
+
+    void WriteState(const ct_state_page_v1 &page) override {
+        auto *ptr = wasm_runtime_addr_app_to_native(instance, state_offset);
+        if (!state_offset || !ptr) throw std::runtime_error("Unbound Wasm state page");
+        std::memcpy(ptr, &page, sizeof(page));
     }
 
     void Invoke(gm_exchange &box, unsigned &fuel) override {

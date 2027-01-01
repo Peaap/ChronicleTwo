@@ -1,0 +1,82 @@
+// dungeon/eff_script/bomb_explosion
+/// Plays an explosion whose size, damage and blast radius depend on a size class.
+
+let vm = import("@lib/vm")
+
+let script = {}
+
+/// Performs no load-time setup; the effect needs none.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Leaves the default initialisation program empty so nothing runs before the effect starts.
+fn script.init() { }
+
+/// Starts the blast with the size class's damage area and ends it on the first hit or after 30 frames.
+fn script.on_start() {
+	let size_class = 0
+	let work_vect1_x = 0
+	let work_vect1_y = 0
+	let work_vect1_z = 0
+	let step = vm.step_fraction()
+	let frame = 0
+	let hit_num = 0
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		work_vect1_x = out1 || work_vect1_x
+		work_vect1_y = out2 || work_vect1_y
+		work_vect1_z = out3 || work_vect1_z
+	}
+	size_class = effect.get_script_value(0) || size_class
+	effect.set_effect_character_position(work_vect1_x, work_vect1_y, work_vect1_z)
+	effect.set_effect_character_motion("爆発", -1, 6)
+	effect.play_battle_sound(11, work_vect1_x, work_vect1_y, work_vect1_z)
+	hit_num = 0
+	frame = 0
+	if size_class == 1 {
+		effect.create_collision_primitive("爆発")
+		effect.set_collision_primitive_shape(work_vect1_x, work_vect1_y, work_vect1_z, 24.0)
+		effect.set_collision_primitive_damage(100)
+	}
+	if size_class == 2 {
+		effect.create_collision_primitive("爆発")
+		effect.set_collision_primitive_shape(work_vect1_x, work_vect1_y, work_vect1_z, 33.6)
+		effect.set_collision_primitive_damage(400)
+		effect.set_effect_character_scale(1.4, 1.4, 1.4)
+	}
+	if size_class == 3 {
+		effect.create_collision_primitive("爆発")
+		effect.set_collision_primitive_shape(work_vect1_x, work_vect1_y, work_vect1_z, 43.199997)
+		effect.set_collision_primitive_damage(800)
+		effect.set_effect_character_scale(1.8, 1.8, 1.8)
+	}
+	if size_class == 4 {
+		effect.create_collision_primitive("爆発")
+		effect.set_collision_primitive_shape(work_vect1_x, work_vect1_y, work_vect1_z, 18.0)
+		effect.set_collision_primitive_damage(40)
+	}
+	if size_class == 5 {
+		effect.create_collision_primitive("宝箱爆発")
+		effect.set_collision_primitive_shape(work_vect1_x, work_vect1_y, work_vect1_z, 33.6)
+		effect.set_effect_character_scale(1.8, 1.8, 1.8)
+	}
+	while frame < 114 {
+		if size_class != 0 && hit_num <= 0 {
+			hit_num = effect.get_collision_primitive_hit_count() || hit_num
+			if hit_num > 0 || frame == 30 {
+				hit_num = 1
+				effect.delete_collision_primitive(-1)
+			}
+		}
+		frame += step
+		vm.wait(null, true)
+	}
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing when the effect ends.
+fn script.on_finish() { }
+
+return script

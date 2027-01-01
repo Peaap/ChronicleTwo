@@ -1,20 +1,4 @@
-#include "platform/gameplay_services.hpp"
-#include "platform/gameplay_events.hpp"
-#include "platform/party_affinity.hpp"
-#include "mainloop.hpp"
-#include "savedata.hpp"
-#include "gamedata.hpp"
-#include "platform/datapacks.hpp"
-#include "platform/asset_catalog.hpp"
-#include "campaign_save.hpp"
-#include "object/dun/spheda_attempt.hpp"
-#include "platform/gameplay_balance.hpp"
-#include "platform/aquarium_balance.hpp"
-#include "lua.h"
-#include "luacode.h"
-#include "luacodegen.h"
-#include "lualib.h"
-
+#include "luau_runtime.hpp"
 
 #include <algorithm>
 #include <array>
@@ -43,23 +27,34 @@
 #include <utility>
 #include <vector>
 
+#include "campaign_save.hpp"
+#include "event.hpp"
+#include "event_sprite_label.hpp"
+#include "gamedata.hpp"
 #include "log/game_output.hpp"
 #include "log/log.hpp"
-#include "event_sprite_label.hpp"
-#include "event.hpp"
 #include "luau_bindings.hpp"
-#include "luau_bytecode.hpp"
-#include "luau_runtime.hpp"
-#include "object/dun/monster_ai.hpp"
-#include "platform/script_gameplay.hpp"
+#include "mainloop.hpp"
 #include "nd_meswin.hpp"
+#include "object/dun/monster_ai.hpp"
+#include "object/dun/spheda_attempt.hpp"
+#include "platform/aquarium_balance.hpp"
+#include "platform/asset_catalog.hpp"
 #include "platform/config.hpp"
+#include "platform/datapacks.hpp"
 #include "platform/event_clock.hpp"
-#include "platform/replay_timing.hpp"
-#include "platform/native_60.hpp"
+#include "platform/gameplay_balance.hpp"
+#include "platform/gameplay_events.hpp"
+#include "platform/gameplay_services.hpp"
 #include "platform/legacy_encoding.hpp"
+#include "platform/native_60.hpp"
+#include "platform/party_affinity.hpp"
 #include "platform/paths.hpp"
+#include "platform/replay_timing.hpp"
+#include "platform/script_gameplay.hpp"
 #include "platform/vfs.hpp"
+#include "savedata.hpp"
+#include "sequence/runner.hpp"
 
 namespace {
 
@@ -161,47 +156,31 @@ const luau_bindings::Kind *KindForModule(std::string_view module) {
     return nullptr;
 }
 
-lua_State                                             *state = nullptr;
-bool                                                   codegen = false;
 std::optional<std::filesystem::path>                   root_override;
 std::unordered_map<std::string, std::filesystem::path> modules;
 bool                                                   modules_indexed = false;
-int                                                    module_cache_ref = LUA_NOREF;
-int                                                    required_ref = LUA_NOREF;
 std::int64_t                                           budget = kDefaultBudget;
-std::int64_t                                           remaining = kDefaultBudget;
 CRunScript                                            *current = nullptr;
 
 std::unordered_set<std::string> ambiguous_commands;
 std::unordered_set<std::string> missing_programs;
 bool                            conversion_warned = false;
 
-/**
- *
- * Releases a registry reference while the Luau state is open and clears it.
- *
- */
-void ReleaseRef(int &ref) {
-    if (state != nullptr && ref != LUA_NOREF && ref != LUA_REFNIL) {
-        lua_unref(state, ref);
-    }
-    ref = LUA_NOREF;
+using sequence::Host;
+using sequence::Kind;
+using sequence::Runner;
+using sequence::Value;
+using sequence::Values;
+const Host                                                         &Bindings();
+std::shared_ptr<sequence::Program>                                  ReadProgram(const std::string &name);
+std::unordered_map<std::string, std::shared_ptr<sequence::Program>> programs;
+
+const char *ReadText(Values *args, int i, size_t &length) {
+    const auto &s = args->at(i - 1).s;
+    length = s.size();
+    return s.c_str();
 }
 
-/**
- *
- * Reports whether a registry reference names a live value.
- *
- */
-bool HasRef(int ref) {
-    return ref != LUA_NOREF && ref != LUA_REFNIL;
-}
-
-/**
- *
- * Converts a path's generic form to the std::string bytes of its UTF-8 name, for keys and chunk names.
- *
- */
 std::string Utf8(const std::filesystem::path &path) {
     const std::u8string generic = path.generic_u8string();
     return std::string(reinterpret_cast<const char *>(generic.data()), generic.size());
@@ -216,24 +195,19 @@ std::string ScriptLabel(std::string_view module) {
     return std::format("{}.stb", module);
 }
 
-/**
- *
- * Lua global print with the retail PRINT semantics: strings and numbers are concatenated without separators and written through the game's printf.
- *
- */
-int Print(lua_State *lua) {
+int Print(Values *args) {
     std::string text;
-    const int   count = lua_gettop(lua);
+    const int   count = int(args->size());
     for (int arg = 1; arg <= count; ++arg) {
-        switch (lua_type(lua, arg)) {
-            case LUA_TSTRING: {
+        switch (args->at(arg - 1).kind) {
+            case Kind::text: {
                 std::size_t length = 0;
-                const char *value = lua_tolstring(lua, arg, &length);
+                const char *value = ReadText(args, arg, length);
                 text.append(value, length);
                 break;
             }
-            case LUA_TNUMBER: {
-                const double value = lua_tonumberx(lua, arg, nullptr);
+            case Kind::number: {
+                const double value = args->at(arg - 1).number();
                 if (std::trunc(value) == value && value >= -2147483648.0 && value < 2147483648.0) {
                     text += std::format("{}", static_cast<int>(value));
                 } else {
@@ -249,30 +223,18 @@ int Print(lua_State *lua) {
     return 0;
 }
 
-/**
- *
- * One script instance's Luau state: its sandboxed thread, its programs and the coroutine of the running program.
- *
- */
 struct Instance {
-    std::optional<dc2::memory::ArenaBuffer> storage_anchor;         /**< Exact arena allocation that keeps this instance live. */
-    std::optional<dc2::memory::ArenaBuffer> controller_anchor;      /**< Exact arena controller allocation, when the controller shares the stack owner. */
-    std::string                             module;                 /**< Folded key of the module the instance runs. */
-    const void                             *program = nullptr;      /**< Program data the instance was loaded for. */
-    const luau_bindings::Kind              *kind = nullptr;         /**< Kind whose program names the instance's handlers use, if any. */
-    int                                     env_ref = LUA_NOREF;    /**< Registry ref to the sandboxed thread holding the instance's globals. */
-    int                                     script_ref = LUA_NOREF; /**< Registry ref to the script table the module returned. */
-    int                                     thread_ref = LUA_NOREF; /**< Registry ref to the coroutine of the running program. */
-    int                                     running_no = 0;         /**< Program number the coroutine of the running program was started for. */
-    bool                                    broken = false;         /**< Whether the module failed to load and has no handlers. */
-    bool                                    waiting_for_field = false;
-    float                                   wait_elapsed = 0.0f;     /**< Elapsed authored-frame units since the current suspension. */
+    std::optional<dc2::memory::ArenaBuffer> storage_anchor;    /**< Exact arena allocation that keeps this instance live. */
+    std::optional<dc2::memory::ArenaBuffer> controller_anchor; /**< Exact arena controller allocation, when the controller shares the stack owner. */
+    std::string                             module;            /**< Folded key of the module the instance runs. */
+    const void                             *program = nullptr; /**< Program data the instance was loaded for. */
+    const luau_bindings::Kind              *kind = nullptr;    /**< Kind whose program names the instance's handlers use, if any. */
 
-    ~Instance() {
-        ReleaseRef(env_ref);
-        ReleaseRef(script_ref);
-        ReleaseRef(thread_ref);
-    }
+    Runner runner{Bindings(), ReadProgram};
+    int    running_no = 0; /**< Program number the coroutine of the running program was started for. */
+    bool   broken = false; /**< Whether the module failed to load and has no handlers. */
+    bool   waiting_for_field = false;
+    float  wait_elapsed = 0.0f; /**< Elapsed authored-frame units since the current suspension. */
 };
 
 /**
@@ -291,7 +253,7 @@ std::unordered_map<const CRunScript *, std::shared_ptr<Instance>> &Instances() {
 
 /**
  *
- * Finds the directory Luau modules load from: the override when set, else a scripts directory beside the data or the executable.
+ * Finds the directory sequence modules load from: the override when set, else a scripts directory beside the data or the executable.
  *
  */
 std::optional<std::filesystem::path> ScriptsRoot() {
@@ -300,7 +262,7 @@ std::optional<std::filesystem::path> ScriptsRoot() {
     }
     std::error_code       ec;
     std::filesystem::path data_candidate = PathsDataRoot().parent_path() / "scripts";
-    if (std::filesystem::is_directory(data_candidate, ec)) {
+    if (std::filesystem::is_regular_file(data_candidate / "mainchr/max.seq", ec)) {
         return data_candidate;
     }
     const std::filesystem::path executable = PathsExecutable();
@@ -315,7 +277,7 @@ std::optional<std::filesystem::path> ScriptsRoot() {
 
 /**
  *
- * Rebuilds the index of .luau modules under the scripts directory, keyed by folded path without extension.
+ * Rebuilds the index of sequence modules under the scripts directory, keyed by folded path without extension.
  *
  */
 void BuildIndex() {
@@ -330,8 +292,7 @@ void BuildIndex() {
     const std::filesystem::recursive_directory_iterator end;
     for (; !ec && it != end; it.increment(ec)) {
         const std::filesystem::path file = it->path();
-        // Declaration files (.d.luau) describe types for editors and are not modules.
-        if (file.extension() != ".luau" || file.stem().extension() == ".d") {
+        if (file.extension() != ".seq" && !(sequence::fixture_import && file.extension() == ".flow")) {
             continue;
         }
         std::error_code file_ec;
@@ -340,7 +301,10 @@ void BuildIndex() {
         }
         std::filesystem::path relative = file.lexically_relative(*root);
         relative.replace_extension();
-        modules.emplace(vfs::FoldKey(Utf8(relative)), file);
+        auto key = vfs::FoldKey(Utf8(relative));
+        if (file.extension() == ".seq" || !modules.contains(key)) {
+            modules[key] = file;
+        }
     }
 }
 
@@ -355,39 +319,26 @@ void EnsureIndex() {
     }
 }
 
-/**
- *
- * Interrupt hook that raises an error when a program runs past its budget without yielding.
- *
- */
-void Interrupt(lua_State *lua, int gc) {
-    if (gc >= 0) {
-        return;
+std::shared_ptr<sequence::Program> ReadProgram(const std::string &name) {
+    EnsureIndex();
+    auto path = modules.at(vfs::FoldKey(name));
+    if (auto it = programs.find(name); it != programs.end()) {
+        return it->second;
     }
-    if (--remaining < 0) {
-        remaining = budget;
-        const std::string message = std::format("script exceeded its budget of {} interrupts without waiting", budget);
-        luaL_error(lua, "%s", message.c_str());
+    std::ifstream f(path, std::ios::binary);
+    if (!f) {
+        throw std::runtime_error("cannot open " + name);
     }
+    if (sequence::fixture_import && path.extension() == ".flow") {
+        return sequence::fixture_import(std::string(std::istreambuf_iterator<char>(f), {}));
+    }
+    auto program = sequence::Program::read(f);
+    CT_LOG_INFO(Script, "sequence: loaded {}.seq", name);
+    return programs[name] = std::move(program);
 }
 
-/**
- *
- * Converts a pointer to the light userdata Luau stores it as.
- *
- */
-template <typename T>
-void *Userdata(const T *pointer) {
-    return const_cast<void *>(static_cast<const void *>(pointer));
-}
-
-/**
- *
- * Makes a script the current one for native calls and restores the previous one when it leaves scope.
- *
- */
 struct CurrentGuard {
-    static inline const CurrentGuard *active = nullptr; /**< Innermost active invocation on the shared Luau runtime. */
+    static inline const CurrentGuard *active = nullptr; /**< Innermost active invocation on the shared sequence runtime. */
     CRunScript                       *controller;       /**< Controller whose invocation this guard protects. */
     CRunScript                       *previous;         /**< Script that was current before this guard. */
     const CurrentGuard               *previous_guard;   /**< Enclosing invocation retained across nested controllers. */
@@ -429,7 +380,7 @@ std::string NativeText(std::string_view utf8) {
     } catch (const std::exception &error) {
         if (!conversion_warned) {
             conversion_warned = true;
-            CT_LOG_WARN(Script, "luau: text is not representable in CP932, passing its UTF-8 bytes: {}", error.what());
+            CT_LOG_WARN(Script, "sequence: text is not representable in CP932, passing its UTF-8 bytes: {}", error.what());
         }
         return std::string(utf8);
     }
@@ -503,15 +454,15 @@ std::string CommandLabel(const luau_bindings::Command &command) {
 
 /**
  *
- * Converts the Luau value at an argument index into a native stack slot of the parameter's type.
+ * Converts the sequence value at an argument index into a native stack slot of the parameter's type.
  *
  */
-void MarshalValue(lua_State *lua, int arg, luau_bindings::Type type, RS_STACKDATA &slot,
+void MarshalValue(Values *args, int arg, luau_bindings::Type type, RS_STACKDATA &slot,
                   const luau_bindings::Command    *command,
                   std::span<std::span<const char>> text_sources, std::span<std::string> text_storage, std::size_t &text_count) {
-    switch (lua_type(lua, arg)) {
-        case LUA_TNUMBER: {
-            const double value = lua_tonumberx(lua, arg, nullptr);
+    switch (args->at(arg - 1).kind) {
+        case Kind::number: {
+            const double value = args->at(arg - 1).number();
             if (IsIntegerType(type) && FitsInteger(value)) {
                 SetInteger(slot, value);
             } else {
@@ -519,9 +470,9 @@ void MarshalValue(lua_State *lua, int arg, luau_bindings::Type type, RS_STACKDAT
             }
             return;
         }
-        case LUA_TSTRING: {
+        case Kind::text: {
             std::size_t length = 0;
-            const char *text = lua_tolstring(lua, arg, &length);
+            const char *text = ReadText(args, arg, length);
             slot.type = RS_STR;
             auto &owned_text = text_storage[text_count];
             owned_text = NativeText(std::string_view(text, length));
@@ -529,11 +480,11 @@ void MarshalValue(lua_State *lua, int arg, luau_bindings::Type type, RS_STACKDAT
             text_sources[text_count++] = std::span(owned_text.data(), owned_text.size() + 1);
             return;
         }
-        case LUA_TBOOLEAN:
-            SetInteger(slot, lua_toboolean(lua, arg) != 0 ? 1.0 : 0.0);
+        case Kind::boolean:
+            SetInteger(slot, args->at(arg - 1).truth() != 0 ? 1.0 : 0.0);
             return;
-        case LUA_TNIL:
-        case LUA_TNONE:
+        case Kind::empty:
+
             if (type == luau_bindings::Type::String) {
                 // No string, as retail reads the address 0.
                 slot.type = RS_STR;
@@ -545,24 +496,24 @@ void MarshalValue(lua_State *lua, int arg, luau_bindings::Type type, RS_STACKDAT
         default: {
             const std::string label = command != nullptr ? CommandLabel(*command) : std::string("native command");
             const std::string message = std::format("argument {} of {} must be a number, string or boolean", arg, label);
-            luaL_error(lua, "%s", message.c_str());
+            throw std::runtime_error(message);
         }
     }
 }
 
 /**
  *
- * Pushes a handler output onto the Luau stack as the value the script expects for its type.
+ * Pushes a handler output onto the sequence stack as the value the script expects for its type.
  *
  */
-void PushOutput(lua_State *lua, const RS_STACKDATA &output, luau_bindings::Type type) {
+void PushOutput(Values *args, const RS_STACKDATA &output, luau_bindings::Type type) {
     if (output.val.i == kUnwritten) {
-        lua_pushnil(lua);
+        args->emplace_back();
         return;
     }
     switch (type) {
         case luau_bindings::Type::F32:
-            lua_pushnumber(lua, static_cast<double>(output.val.f));
+            args->emplace_back(static_cast<double>(output.val.f));
             return;
         case luau_bindings::Type::Unknown: {
             // Unknown outputs are told apart by their bits: a plausible float reads as a float, anything else as an integer.
@@ -570,39 +521,39 @@ void PushOutput(lua_State *lua, const RS_STACKDATA &output, luau_bindings::Type 
             const float magnitude = std::fabs(as_float);
             const bool  plausible = std::isnormal(as_float) && magnitude >= 1e-6F && magnitude <= 1e7F;
             if (plausible || output.val.i == 0) {
-                lua_pushnumber(lua, static_cast<double>(as_float));
+                args->emplace_back(static_cast<double>(as_float));
             } else {
-                lua_pushnumber(lua, static_cast<double>(output.val.i));
+                args->emplace_back(static_cast<double>(output.val.i));
             }
             return;
         }
         case luau_bindings::Type::U32:
-            lua_pushnumber(lua, static_cast<double>(static_cast<std::uint32_t>(output.val.i)));
+            args->emplace_back(static_cast<double>(static_cast<std::uint32_t>(output.val.i)));
             return;
         default:
-            lua_pushnumber(lua, static_cast<double>(output.val.i));
+            args->emplace_back(static_cast<double>(output.val.i));
             return;
     }
 }
 
 /**
  *
- * Returns the script running native calls, raising a Luau error when none is running.
+ * Returns the script running native calls, raising a sequence error when none is running.
  *
  */
-CRunScript *ActiveScript(lua_State *lua) {
+CRunScript *ActiveScript() {
     if (current == nullptr) {
-        luaL_error(lua, "native command called outside a script");
+        throw std::runtime_error("native command called outside a script");
     }
     if (!dc2::script::ExecutionValid(current)) {
-        luaL_error(lua, "script execution lifetime expired");
+        throw std::runtime_error("script execution lifetime expired");
     }
     return current;
 }
 
 /**
  *
- * Clamps a Luau number into the int range a script result holds, mapping NaN to zero.
+ * Clamps a sequence number into the int range a script result holds, mapping NaN to zero.
  *
  */
 int ClampToInt(double value) {
@@ -672,18 +623,21 @@ bool HasTagged(const luau_bindings::Signature &signature) {
 }
 
 // Optional replay evidence. Keep native slots and pointers out of the trace.
-static void TraceCall(CRunScript *script, lua_State *lua, std::string_view name, int number, int first) {
-    auto &instances = Instances();
+static void TraceCall(CRunScript *script, Values *args, std::string_view name, int number, int first) {
+    auto      &instances = Instances();
     const auto it = instances.find(script);
-    if (it == instances.end()) return;
+    if (it == instances.end()) {
+        return;
+    }
     const auto &instance = *it->second;
     std::string line = std::format("timing call {} {} {} {} {}", replay_timing::TraceField(),
                                    instance.module, instance.running_no, number, name);
-    for (int i = first; i <= lua_gettop(lua); ++i) {
-        if (lua_type(lua, i) == LUA_TNUMBER)
-            line += std::format(" {:.9g}", lua_tonumberx(lua, i, nullptr));
-        else
+    for (int i = first; i <= int(args->size()); ++i) {
+        if (args->at(i - 1).kind == Kind::number) {
+            line += std::format(" {:.9g}", args->at(i - 1).number());
+        } else {
             line += " _";
+        }
     }
     std::fprintf(stderr, "%s\n", line.c_str());
 }
@@ -693,11 +647,11 @@ static void TraceCall(CRunScript *script, lua_State *lua, std::string_view name,
  * Calls a native command with a signature's parameters, typed for a variant, returning its outputs to the script.
  *
  */
-int CallTyped(lua_State *lua, const luau_bindings::Command &command, const luau_bindings::Signature &signature, Variant variant) {
+int CallTyped(Values *args, const luau_bindings::Command &command, const luau_bindings::Signature &signature, Variant variant) {
     const std::size_t param_count = signature.params.size();
     if (param_count > kMaxArguments) {
         const std::string message = std::format("{} takes more than {} arguments", CommandLabel(command), kMaxArguments);
-        luaL_error(lua, "%s", message.c_str());
+        throw std::runtime_error(message);
     }
     std::array<RS_STACKDATA, kMaxArguments + 1>      slots{};
     std::array<RS_STACKDATA, kMaxArguments>          outputs{};
@@ -716,7 +670,7 @@ int CallTyped(lua_State *lua, const luau_bindings::Command &command, const luau_
         const luau_bindings::Type   type = ParamType(param, variant);
         RS_STACKDATA               &slot = slots[index + 1];
         if (param.direction == luau_bindings::Direction::In) {
-            MarshalValue(lua, next_arg++, type, slot, &command, text_sources, text_storage, text_count);
+            MarshalValue(args, next_arg++, type, slot, &command, text_sources, text_storage, text_count);
             continue;
         }
         if (param.deferred) {
@@ -731,7 +685,7 @@ int CallTyped(lua_State *lua, const luau_bindings::Command &command, const luau_
         // holds the variable's value, which the handler reads through the reference.
         RS_STACKDATA &output = outputs[output_count];
         if (param.direction == luau_bindings::Direction::InOut) {
-            MarshalValue(lua, next_arg++, type, output, &command, text_sources, text_storage, text_count);
+            MarshalValue(args, next_arg++, type, output, &command, text_sources, text_storage, text_count);
         } else {
             output.type = type == luau_bindings::Type::F32 ? RS_FLOAT : RS_INT;
             output.val.i = kUnwritten;
@@ -742,11 +696,11 @@ int CallTyped(lua_State *lua, const luau_bindings::Command &command, const luau_
         slot.val.p = &output;
     }
 
-    CRunScript *script = ActiveScript(lua);
+    CRunScript *script = ActiveScript();
     if (script->skip_wait != 0) {
         // Skip mode drops the call, so every output stays as the script left it.
         for (std::size_t index = 0; index < output_count; ++index) {
-            lua_pushnil(lua);
+            args->emplace_back();
         }
         return static_cast<int>(output_count);
     }
@@ -756,34 +710,36 @@ int CallTyped(lua_State *lua, const luau_bindings::Command &command, const luau_
         // The handler keeps the deferred slot, so it is the call's only writable output.
         if (output_count != 0) {
             const std::string message = std::format("{} mixes a deferred output with other outputs", CommandLabel(command));
-            luaL_error(lua, "%s", message.c_str());
+            throw std::runtime_error(message);
         }
         ++deferred_generation;
         deferred_owner = script;
         writable = std::span(&deferred_output, 1);
         factory = CaptureDeferredOutput;
     }
-    if (replay_timing::TracesScripts()) TraceCall(script, lua, command.name, command.no, 1);
+    if (replay_timing::TracesScripts()) {
+        TraceCall(script, args, command.name, command.no, 1);
+    }
     script->ext(std::span(slots).first(param_count + 1), std::span(text_sources).first(text_count), writable, factory,
                 nullptr);
-    ActiveScript(lua);
+    ActiveScript();
 
     for (std::size_t index = 0; index < output_count; ++index) {
-        PushOutput(lua, outputs[index], output_types[index]);
+        PushOutput(args, outputs[index], output_types[index]);
     }
     return static_cast<int>(output_count);
 }
 
 /**
  *
- * Calls a native command with every argument from a Luau index on, marshalled by its Luau type.
+ * Calls a native command with every argument from a sequence index on, marshalled by its sequence type.
  *
  */
-int CallGeneric(lua_State *lua, int no, int first, const luau_bindings::Command *command) {
-    const int count = std::max(0, lua_gettop(lua) - first + 1);
+int CallGeneric(Values *args, int no, int first, const luau_bindings::Command *command) {
+    const int count = std::max(0, int(args->size()) - first + 1);
     if (std::cmp_greater(count, kMaxArguments)) {
         const std::string message = std::format("native command called with more than {} arguments", kMaxArguments);
-        luaL_error(lua, "%s", message.c_str());
+        throw std::runtime_error(message);
     }
     std::array<RS_STACKDATA, kMaxArguments + 1>      slots{};
     std::array<std::span<const char>, kMaxArguments> text_sources{};
@@ -792,48 +748,23 @@ int CallGeneric(lua_State *lua, int no, int first, const luau_bindings::Command 
     slots[0].type = RS_INT;
     slots[0].val.i = no;
     for (int offset = 0; offset < count; ++offset) {
-        MarshalValue(lua, first + offset, luau_bindings::Type::Unknown,
+        MarshalValue(args, first + offset, luau_bindings::Type::Unknown,
                      slots[static_cast<std::size_t>(offset) + 1], command, text_sources, text_storage, text_count);
     }
-    CRunScript *script = ActiveScript(lua);
+    CRunScript *script = ActiveScript();
     if (script->skip_wait == 0) {
-        if (replay_timing::TracesScripts()) TraceCall(script, lua, "generic", no, first);
+        if (replay_timing::TracesScripts()) {
+            TraceCall(script, args, "generic", no, first);
+        }
         script->ext(std::span(slots).first(static_cast<std::size_t>(count + 1)),
                     std::span(text_sources).first(text_count));
-        ActiveScript(lua);
+        ActiveScript();
     }
     return 0;
 }
 
-/**
- *
- * Reads the variant a command closure was registered for from its upvalue.
- *
- */
-Variant UpvalueVariant(lua_State *lua, int index) {
-    return static_cast<Variant>(lua_tointegerx(lua, lua_upvalueindex(index), nullptr));
-}
-
-/**
- *
- * Lua entry point for one signature of a native command, with the command, signature and variant as upvalues.
- *
- */
-int CallSignature(lua_State *lua) {
-    const auto &command = *static_cast<const luau_bindings::Command *>(lua_tolightuserdata(lua, lua_upvalueindex(1)));
-    const auto &signature = *static_cast<const luau_bindings::Signature *>(lua_tolightuserdata(lua, lua_upvalueindex(2)));
-    return CallTyped(lua, command, signature, UpvalueVariant(lua, 3));
-}
-
-/**
- *
- * Lua entry point for a native command name, choosing the signature that matches the argument count; a variant chooses among the tagged signatures only.
- *
- */
-int CallCommand(lua_State *lua) {
-    const auto                     &command = *static_cast<const luau_bindings::Command *>(lua_tolightuserdata(lua, lua_upvalueindex(1)));
-    const Variant                   variant = UpvalueVariant(lua, 2);
-    const auto                      count = static_cast<std::size_t>(lua_gettop(lua));
+int CallCommand(Values *args, const luau_bindings::Command &command, Variant variant) {
+    const auto                      count = static_cast<std::size_t>(int(args->size()));
     const luau_bindings::Signature *chosen = nullptr;
     std::size_t                     matches = 0;
     for (const luau_bindings::Signature &signature : command.signatures) {
@@ -858,362 +789,28 @@ int CallCommand(lua_State *lua) {
         }
     }
     if (chosen == nullptr) {
-        return CallGeneric(lua, command.no, 1, &command);
+        return CallGeneric(args, command.no, 1, &command);
     }
     if (matches > 1) {
         const std::string label = std::format("{}{}", CommandLabel(command), VariantSuffix(variant));
         if (ambiguous_commands.insert(label).second) {
-            CT_LOG_WARN(Script, "luau: {}: {} arguments match {} signatures; using the one with the most outputs", label, count, matches);
+            CT_LOG_WARN(Script, "sequence: {}: {} arguments match {} signatures; using the one with the most outputs", label, count, matches);
         }
     }
-    return CallTyped(lua, command, *chosen, variant);
+    return CallTyped(args, command, *chosen, variant);
 }
 
-/**
- *
- * Lua entry point for the generic call, whose first argument is the command number.
- *
- */
-int CallExt(lua_State *lua) {
-    const double number = luaL_checknumber(lua, 1);
+int CallExt(Values *args) {
+    const double number = args->at(0).number();
     if (!std::isfinite(number) || number < std::numeric_limits<int>::min() || number > std::numeric_limits<int>::max() || std::trunc(number) != number) {
-        luaL_error(lua, "native command number is outside its integer range");
+        throw std::runtime_error("native command number is outside its integer range");
     }
     const int no = static_cast<int>(number);
-    return CallGeneric(lua, no, 2, nullptr);
+    return CallGeneric(args, no, 2, nullptr);
 }
 
-/**
- *
- * The .luauc files that may hold a module's precompiled bytecode: the one beside its source, then, when the scripts
- * load from a directory beside the data (a copy made by hand), the one the build put beside the executable. Either
- * serves only while it was compiled from the same source.
- *
- */
-std::vector<std::filesystem::path> PrecompiledFiles(const std::filesystem::path &file) {
-    std::filesystem::path beside = file;
-    beside += "c";
-    std::vector<std::filesystem::path>         files{beside};
-    const std::optional<std::filesystem::path> root = ScriptsRoot();
-    const std::filesystem::path                executable = PathsExecutable();
-    if (root && !executable.empty()) {
-        const std::filesystem::path bundled_root = executable.parent_path() / "scripts";
-        const std::filesystem::path relative = file.lexically_relative(*root);
-        if (bundled_root != *root && !relative.empty() && *relative.begin() != "..") {
-            std::filesystem::path bundled = bundled_root / relative;
-            bundled += "c";
-            files.push_back(std::move(bundled));
-        }
-    }
-    return files;
-}
-
-
-/**
- *
- * Pushes a module's compiled chunk onto lua, reusing the cached function when the file already compiled.
- *
- */
-bool PushModuleFunction(lua_State *lua, const std::filesystem::path &file, std::string_view label) {
-    const std::string key = Utf8(file);
-    lua_getref(lua, module_cache_ref);
-    lua_getfield(lua, -1, key.c_str());
-    if (lua_type(lua, -1) == LUA_TFUNCTION) {
-        lua_remove(lua, -2);
-        return true;
-    }
-    lua_pop(lua, 2);
-
-
-    std::ifstream input(file, std::ios::binary);
-    if (!input) {
-        CT_LOG_ERROR(Script, "luau: {}: cannot read {}", label, PathsDisplay(file));
-        return false;
-    }
-    const std::string source((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
-
-    // A build with CT_LUAU_PRECOMPILE ships the bytecode beside the source; it serves while it matches the source.
-    std::string                     precompiled;
-    std::optional<std::string_view> precompiled_bytecode;
-    for (const std::filesystem::path &precompiled_file : PrecompiledFiles(file)) {
-        std::ifstream precompiled_input(precompiled_file, std::ios::binary);
-        if (!precompiled_input) {
-            continue;
-        }
-        precompiled.assign(std::istreambuf_iterator<char>(precompiled_input), std::istreambuf_iterator<char>());
-        precompiled_bytecode = luau_bytecode::Bytecode(precompiled, source);
-        if (precompiled_bytecode) {
-            break;
-        }
-        CT_LOG_INFO(Script, "luau: {} was compiled from another source", PathsDisplay(precompiled_file));
-    }
-
-    const std::string chunk_name = "@" + PathsDisplay(file);
-    bool              loaded_precompiled = false;
-    if (precompiled_bytecode) {
-        loaded_precompiled = luau_load(lua, chunk_name.c_str(), precompiled_bytecode->data(), precompiled_bytecode->size(), 0) == 0;
-        if (!loaded_precompiled) {
-            lua_pop(lua, 1);
-            CT_LOG_INFO(Script, "luau: rebuilding incompatible bytecode for {}", PathsDisplay(file));
-        }
-    }
-    if (!loaded_precompiled) {
-        auto                                          options = luau_bytecode::RuntimeOptions();
-        std::size_t                                   bytecode_size = 0;
-        const std::unique_ptr<char, void (*)(void *)> bytecode(
-            luau_compile(source.data(), source.size(), &options, &bytecode_size), std::free);
-        if (!bytecode) {
-            CT_LOG_ERROR(Script, "luau: {}: cannot compile {}", label, PathsDisplay(file));
-            return false;
-        }
-        if (luau_load(lua, chunk_name.c_str(), bytecode.get(), bytecode_size, 0) != 0) {
-            const char *raw = lua_tostring(lua, -1);
-            CT_LOG_ERROR(Script, "luau: {}: {}", label, raw != nullptr ? raw : "unknown error");
-            lua_pop(lua, 1);
-            return false;
-        }
-    }
-    if (codegen) {
-        luau_codegen_compile(lua, -1);
-    }
-    CT_LOG_INFO(Script, "luau: {} {}", loaded_precompiled ? "loaded precompiled" : "compiled", PathsDisplay(file));
-
-    lua_getref(lua, module_cache_ref);
-    lua_pushvalue(lua, -2);
-    lua_setfield(lua, -2, key.c_str());
-    lua_pop(lua, 1);
-    return true;
-}
-
-/**
- *
- * Lua global require, which loads "@lib/" modules once and caches what they return.
- *
- */
-int Require(lua_State *lua) {
-    const std::string          name = luaL_checkstring(lua, 1);
-    constexpr std::string_view lib_prefix = "@lib/";
-    if (!std::string_view(name).starts_with(lib_prefix)) {
-        luaL_error(lua, "unsupported require path");
-    }
-    const std::optional<std::filesystem::path> root = ScriptsRoot();
-    if (!root) {
-        luaL_error(lua, "require: no scripts directory");
-    }
-    const std::filesystem::path file = *root / "lib" / (name.substr(lib_prefix.size()) + ".luau");
-    const std::string           key = Utf8(file);
-
-    lua_getref(lua, required_ref);
-    lua_getfield(lua, -1, key.c_str());
-    if (lua_type(lua, -1) != LUA_TNIL) {
-        lua_remove(lua, -2);
-        return 1;
-    }
-    lua_pop(lua, 2);
-
-    if (!PushModuleFunction(lua, file, name)) {
-        const std::string message = std::format("require: cannot load {}", name);
-        luaL_error(lua, "%s", message.c_str());
-    }
-    lua_call(lua, 0, 1);
-    lua_getref(lua, required_ref);
-    lua_pushvalue(lua, -2);
-    lua_setfield(lua, -2, key.c_str());
-    lua_pop(lua, 1);
-    return 1;
-}
-
-/**
- *
- * Adds a command's entries for one variant to the namespace table on top of lua: the arity-dispatching name and one name per signature; a variant covers only the tagged signatures.
- *
- */
-void RegisterCommand(lua_State *lua, const luau_bindings::Command &command, Variant variant) {
-    const std::string name = std::format("{}{}", command.name, VariantSuffix(variant));
-    for (const luau_bindings::Signature &signature : command.signatures) {
-        if (variant != Variant::Catalogued && (signature.values || !HasTagged(signature))) {
-            continue;
-        }
-        const std::string field = std::format("{}_{}{}", name, signature.argc, signature.values ? "v" : "");
-        lua_pushlightuserdata(lua, Userdata(&command));
-        lua_pushlightuserdata(lua, Userdata(&signature));
-        lua_pushinteger(lua, static_cast<int>(variant));
-        lua_pushcclosure(lua, CallSignature, field.c_str(), 3);
-        lua_setfield(lua, -2, field.c_str());
-    }
-    lua_pushlightuserdata(lua, Userdata(&command));
-    lua_pushinteger(lua, static_cast<int>(variant));
-    lua_pushcclosure(lua, CallCommand, name.c_str(), 2);
-    lua_setfield(lua, -2, name.c_str());
-}
-
-/**
- *
- * Creates one read-only global table per native namespace, holding each command, the _int and _float variants of commands with tagged parameters, and the generic call_command entry.
- *
- */
-void RegisterNamespaces(lua_State *lua) {
-    for (const luau_bindings::Kind &kind : luau_bindings::Kinds()) {
-        lua_createtable(lua, 0, 0);
-        for (const luau_bindings::Command &command : kind.commands) {
-            RegisterCommand(lua, command, Variant::Catalogued);
-            if (std::ranges::any_of(command.signatures, HasTagged)) {
-                RegisterCommand(lua, command, Variant::Int);
-                RegisterCommand(lua, command, Variant::Float);
-            }
-        }
-        lua_pushcclosure(lua, CallExt, "call_command", 0);
-        lua_setfield(lua, -2, "call_command");
-        if (kind.space == "event") {
-            lua_pushcfunction(lua, [](lua_State *vm) {
-                const int result = luaL_checkinteger(vm, 1);
-                switch (result) {
-                case 0: dc2::events::Publish({.kind = dc2::events::Kind::SphedaLoss}); break;
-                case 1: dc2::events::Publish({.kind = dc2::events::Kind::SphedaWin}); break;
-                case 2: dc2::events::Publish({.kind = dc2::events::Kind::SphedaMedal}); break;
-                // The player can return to the ball for another stroke.
-                case 3: dc2::events::Publish({.kind = dc2::events::Kind::SphedaUnfinished}); break;
-                }
-                return 0;
-            }, "record_sphida_result");
-            lua_setfield(lua, -2, "record_sphida_result");
-            lua_pushcfunction(lua, [](lua_State *vm) {
-                lua_pushinteger(vm, FinnyCrystalCount());
-                return 1;
-            }, "finny_crystal_count");
-            lua_setfield(lua, -2, "finny_crystal_count");
-            lua_pushcfunction(lua, [](lua_State *vm) {
-                const std::string_view op = luaL_checkstring(vm, 1);
-                const int id = luaL_checkinteger(vm, 2);
-                const int job = luaL_checkinteger(vm, 3);
-                auto *user = GetUserDataMan();
-                std::string result;
-                if (user && party::Expeditions()) {
-                    if (op == "offer" || op == "send") {
-                        if (const auto *save = GetSaveData())
-                            party::RefreshBoard(*user, save->day, save->now_time);
-                    }
-                    if (op.starts_with("text.") || op.starts_with("pose.")) {
-                        result = party::Dialogue(op.substr(5),op.starts_with("pose."));
-                    } else if (op == "coordinate") {
-                        result = std::to_string(party::Coordinate(id));
-                    } else if (op == "train" || op == "mine") {
-                        const bool mine = op == "mine";
-                        if (party::Query(GM_SPAWN,{id,mine?0:job,mine?job:0,mine})[0] == 1) result = "yes";
-                    } else if (op == "capacity") {
-                        result = party::CanDispatch(*user) ? "open" : "full";
-                    } else if (op == "model") {
-                        if (auto path = dc2::assets::Resolve(dc2::assets::Coordinator, "npc"))
-                            result = *path;
-                        else
-                            result = datapacks::Asset("chara/expedition.gltf") ? "chara/expedition.gltf" : "chara/p00_07a.gltf";
-                    } else if (op == "greeting") {
-                        result = std::to_string(party::CoordinatorState(*user).Next());
-                    } else if (op == "heard") {
-                        party::CoordinatorState(*user).Acknowledge(id);
-                    } else if (op == "bonus") {
-                        result = std::to_string(party::AbsPercent(user));
-                    } else if (op == "offer" && job >= 0 && job < 5) {
-                        const auto offer = party::Offers(*user)[job];
-                        if (offer != party::End) result = std::to_string(offer);
-                    } else if (op == "option") {
-                        if (const auto *reward = party::RewardAt(id, job)) result = reward->label;
-                    } else if (op == "duration" && job >= party::Gather && job < party::End) {
-                        result = std::to_string(party::jobs[job].floors);
-                    } else if (op == "job" && job >= party::Gather && job < party::End) {
-                        result = std::format("{} ({} floors)", party::jobs[job].name, party::jobs[job].floors);
-                    } else if (id > 0 && id < party::count) {
-                        auto &member = user->party_chara[id - 1];
-                        const auto role = party::Role(member);
-                        if (member.status && !party::Active(member)) {
-                            if ((op == "name" || (op == "idle" && role == party::Free)) && GetNPCName(id)) {
-                                result = GetNPCName(id);
-                            } else if (op == "send" && job >= party::Gather && job < party::End) {
-                                if (party::Dispatch(*user, id, static_cast<party::Job>(job))) {
-                                    dc2::events::Publish({.kind = dc2::events::Kind::ExpeditionSent, .companion = id, .job = job});
-                                    result = "sent";
-                                }
-                            } else if (role >= party::Gather) {
-                                const int left = member.unk_6[4];
-                                if (op == "away") result = std::to_string(left);
-                                if (op == "route") result = std::to_string(role);
-                                if (op == "status" && GetNPCName(id))
-                                    result = std::format("{} - {}", GetNPCName(id), left ? std::to_string(left) + " left" : "Ready");
-                                if (op == "collect" && !left) {
-                                    const auto *reward = party::RewardAt(role, job);
-                                    if (reward) {
-                                        if (dc2::gameplay::CollectExpedition(*user, id, job)) {
-                                            result = reward->label;
-                                        } else result = "full";
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                lua_pushstring(vm, result.c_str());
-                return 1;
-            }, "expedition");
-            lua_setfield(lua, -2, "expedition");
-            lua_pushcfunction(lua, [](lua_State *vm) {
-                auto *hole = GetSphidaPtr();
-                bool ok = hole && dc2::sphida::current_tee.Retry(*hole);
-                if (ok) dc2::events::Publish({.kind = dc2::events::Kind::SphedaRetry});
-                lua_pushboolean(vm, ok);
-                return 1;
-            }, "retry_sphida");
-            lua_setfield(lua, -2, "retry_sphida");
-            lua_pushcfunction(lua, [](lua_State *vm) {
-                lua_pushboolean(vm, dc2::sphida::CanRevisit());
-                return 1;
-            }, "can_revisit_sphida");
-            lua_setfield(lua, -2, "can_revisit_sphida");
-            lua_pushcfunction(lua, [](lua_State *vm) {
-                lua_pushboolean(vm, dc2::sphida::BeginRevisit());
-                return 1;
-            }, "begin_sphida_revisit");
-            lua_setfield(lua, -2, "begin_sphida_revisit");
-            lua_pushcfunction(lua, [](lua_State *vm) {
-                const auto *hole = GetSphidaPtr();
-                lua_pushboolean(vm, hole && !hole->omake_mode && balance::Get().guaranteed_spheda);
-                return 1;
-            }, "guaranteed_sphida_shot");
-            lua_setfield(lua, -2, "guaranteed_sphida_shot");
-            lua_pushcfunction(lua, [](lua_State *vm) {
-                auto *hole = GetSphidaPtr();
-                int shots = 0;
-                int best = 0;
-                if (hole && !hole->omake_mode && dc2::sphida::current_tee.par > 0) {
-                    if (lua_toboolean(vm, 3))
-                        shots = dc2::sphida::current_tee.par - hole->par_count;
-                    best = dc2::sphida::Best(PathsSaveRoot(), luaL_checkinteger(vm, 1),
-                                             luaL_checkinteger(vm, 2), balance::Get().guaranteed_spheda ? 0 : shots);
-                }
-                lua_pushinteger(vm, shots);
-                lua_pushinteger(vm, best);
-                return 2;
-            }, "sphida_best");
-            lua_setfield(lua, -2, "sphida_best");
-            lua_pushcfunction(lua, [](lua_State *vm) {
-                lua_pushboolean(vm, SetEventSpriteLabel(luaL_checkinteger(vm, 1), luaL_checkstring(vm, 2),
-                                                        luaL_optinteger(vm, 3, -1)));
-                return 1;
-            }, "set_event_sprite_label");
-            lua_setfield(lua, -2, "set_event_sprite_label");
-        }
-        lua_setreadonly(lua, -1, 1);
-        const std::string space(kind.space);
-        lua_setfield(lua, LUA_GLOBALSINDEX, space.c_str());
-    }
-}
-
-/**
- *
- * cmath.sinf: the C library's single-precision sine, which the interpreter's SIN calls.
- *
- */
-int Sinf(lua_State *lua) {
-    lua_pushnumber(lua, static_cast<double>(std::sin(static_cast<float>(luaL_checknumber(lua, 1)))));
+int Sinf(Values *args) {
+    args->emplace_back(static_cast<double>(std::sin(static_cast<float>(args->at(0).number()))));
     return 1;
 }
 
@@ -1222,8 +819,8 @@ int Sinf(lua_State *lua) {
  * cmath.cosf: the C library's single-precision cosine, which the interpreter's COS calls.
  *
  */
-int Cosf(lua_State *lua) {
-    lua_pushnumber(lua, static_cast<double>(std::cos(static_cast<float>(luaL_checknumber(lua, 1)))));
+int Cosf(Values *args) {
+    args->emplace_back(static_cast<double>(std::cos(static_cast<float>(args->at(0).number()))));
     return 1;
 }
 
@@ -1232,8 +829,8 @@ int Cosf(lua_State *lua) {
  * vmhost.skipping: whether the running script is in skip mode, running through its waits to the next skip end.
  *
  */
-int VmHostSkipping(lua_State *lua) {
-    lua_pushboolean(lua, ActiveScript(lua)->skip_wait != 0 ? 1 : 0);
+int VmHostSkipping(Values *args) {
+    args->emplace_back(bool(ActiveScript()->skip_wait != 0 ? 1 : 0));
     return 1;
 }
 
@@ -1242,12 +839,12 @@ int VmHostSkipping(lua_State *lua) {
  * vmhost.skip_end: counts a skip end; when the script was skipping it leaves skip mode and returns true, telling the module to suspend.
  *
  */
-int VmHostSkipEnd(lua_State *lua) {
-    CRunScript *script = ActiveScript(lua);
+int VmHostSkipEnd(Values *args) {
+    CRunScript *script = ActiveScript();
     ++script->skip_end_count;
     const bool was_skipping = script->skip_wait != 0;
     script->skip_wait = 0;
-    lua_pushboolean(lua, was_skipping ? 1 : 0);
+    args->emplace_back(bool(was_skipping ? 1 : 0));
     return 1;
 }
 
@@ -1256,198 +853,305 @@ int VmHostSkipEnd(lua_State *lua) {
  * vmhost.used_item: the item the use item menu wrote when it exited, once, or nil when it wrote none.
  *
  */
-int VmHostUsedItem(lua_State *lua) {
+int VmHostUsedItem(Values *args) {
     if (deferred_output.val.i == kUnwritten) {
-        lua_pushnil(lua);
+        args->emplace_back();
     } else {
-        lua_pushinteger(lua, deferred_output.val.i);
+        args->emplace_back(deferred_output.val.i);
         deferred_output.val.i = kUnwritten;
     }
     return 1;
 }
 
-/**
- *
- * Creates the global vmhost table: the machine state the vm library reads and writes for skip mode, and the item the use
- * item menu wrote.
- *
- */
-void RegisterVmHost(lua_State *lua) {
-    lua_createtable(lua, 0, 20);
-    lua_pushcfunction(lua, [](lua_State *vm) {
-        const auto swing = (dc2::script::gameplay::Swing{luaL_checknumber(vm, 1), luaL_checknumber(vm, 2),
-            luaL_checknumber(vm, 3), luaL_checknumber(vm, 4), native60::StepFraction()});
-        if (lua_gettop(vm) == 4) {
-            lua_pushboolean(vm, swing.CanChain());
-        } else {
-            const auto impulse = swing.Impulse(luaL_checknumber(vm, 5));
-            if (!impulse) return 0;
-            lua_pushnumber(vm, *impulse);
+void RegisterCommand(Host &host, std::string prefix, const luau_bindings::Command &command, Variant variant) {
+    const std::string name = std::format("{}{}", command.name, VariantSuffix(variant));
+    for (const luau_bindings::Signature &signature : command.signatures) {
+        if (variant != Variant::Catalogued && (signature.values || !HasTagged(signature))) {
+            continue;
         }
-        return 1;
-    }, "swing_window");
-    lua_setfield(lua, -2, "swing_window");
-    lua_pushcfunction(lua, [](lua_State *vm) {
-        using namespace dc2::script::gameplay;
-        const auto status = CheckDelivery(luaL_checkinteger(vm, 1), luaL_checkinteger(vm, 2));
-        lua_pushstring(vm, status == Delivery::Cancelled ? "cancel" : status == Delivery::Accepted ? "accept" : "wrong");
-        return 1;
-    }, "delivery");
-    lua_setfield(lua, -2, "delivery");
-    lua_pushcfunction(lua, [](lua_State *vm) {
-        const auto point = dc2::script::gameplay::Behind(float(luaL_checknumber(vm, 1)),
-            float(luaL_checknumber(vm, 2)), float(luaL_checknumber(vm, 3)));
-        lua_pushnumber(vm, point.x);
-        lua_pushnumber(vm, point.z);
-        return 2;
-    }, "camera_behind");
-    lua_setfield(lua, -2, "camera_behind");
-    lua_pushcfunction(lua, [](lua_State *vm) {
-        lua_pushboolean(vm, dc2::ai::Chase(float(luaL_checknumber(vm, 1)), float(luaL_checknumber(vm, 2)),
-                                           float(luaL_checknumber(vm, 3))));
-        return 1;
-    }, "monster_chase");
-    lua_setfield(lua, -2, "monster_chase");
-    lua_pushcfunction(lua, [](lua_State *vm) {
-        const auto intent = dc2::ai::ArmorIntent(luaL_checkinteger(vm, 1), float(luaL_checknumber(vm, 2)));
-        lua_pushstring(vm, intent == dc2::ai::Intent::Enraged ? "enraged" :
-                           intent == dc2::ai::Intent::Engage ? "engage" :
-                           intent == dc2::ai::Intent::Roam ? "roam" : "hold");
-        return 1;
-    }, "armor_intent");
-    lua_setfield(lua, -2, "armor_intent");
-    lua_pushcfunction(lua, [](lua_State *vm) {
-        lua_pushinteger(vm, int(dc2::ai::CheckFlight(float(luaL_checknumber(vm, 1)), float(luaL_checknumber(vm, 2)),
-                                                     float(luaL_checknumber(vm, 3)), float(luaL_checknumber(vm, 4)))));
-        return 1;
-    }, "flight_clearance");
-    lua_setfield(lua, -2, "flight_clearance");
-    lua_pushcfunction(lua, VmHostSkipping, "skipping");
-    lua_setfield(lua, -2, "skipping");
-    lua_pushcfunction(lua, VmHostSkipEnd, "skip_end");
-    lua_setfield(lua, -2, "skip_end");
-    lua_pushcfunction(lua, VmHostUsedItem, "used_item");
-    lua_setfield(lua, -2, "used_item");
-    lua_pushcfunction(lua, [](lua_State *vm) {
-        lua_pushboolean(vm, campaign::CanOfferPlus());
-        return 1;
-    }, "can_offer_plus");
-    lua_setfield(lua, -2, "can_offer_plus");
-    lua_pushcfunction(lua, [](lua_State *vm) {
-        lua_pushinteger(vm, campaign::CreatePlusAfterCredits());
-        return 1;
-    }, "create_plus");
-    lua_setfield(lua, -2, "create_plus");
-    lua_pushcfunction(lua, [](lua_State *vm) {
-        lua_pushnumber(vm, native60::StepFraction());
-        return 1;
-    }, "step_fraction");
-    lua_setfield(lua, -2, "step_fraction");
-    lua_pushcfunction(lua, [](lua_State *vm) {
-        const auto gun = balance::GunFor(luaL_checkinteger(vm, 1));
-        lua_pushnumber(vm, gun.interval);
-        lua_pushinteger(vm, gun.recovery);
-        return 2;
-    }, "gun_timing");
-    lua_setfield(lua, -2, "gun_timing");
-    lua_pushcfunction(lua, [](lua_State *vm) {
-        lua_pushboolean(vm, balance::Get().instant_cast);
-        return 1;
-    }, "instant_spells");
-    lua_setfield(lua, -2, "instant_spells");
-    lua_pushcfunction(lua, [](lua_State *vm) {
-        const int window = luaL_checkinteger(vm, 1);
-        if (window < 0 || !ConfigGet().dialogue_auto_advance) {
-            return 0;
-        }
-        auto *message = GetEventMessage(window);
-        if (message == nullptr) {
-            return 0;
-        }
-        const int state = message->State();
-        if (state != CLSMES_SHOWN && state != CLSMES_PAGE_WAIT) {
-            return 0;
-        }
-        const int characters = std::max(0, message->reveal_num - message->page_top);
-        const bool finished_voice = lua_toboolean(vm, 2) != 0 && state == CLSMES_SHOWN;
-        const auto seconds = dc2::script::gameplay::DialogueSeconds(ConfigGet().dialogue_auto_advance,
-            message->select >= 0, characters, finished_voice);
-        if (!seconds) return 0;
-        lua_pushnumber(vm, *seconds / native60::AuthoredStepSeconds());
-        return 1;
-    }, "dialogue_auto_delay");
-    lua_setfield(lua, -2, "dialogue_auto_delay");
-    lua_pushcfunction(lua, [](lua_State *vm) {
-        lua_pushboolean(vm, authored_tick_override ? *authored_tick_override : event_clock::IntegerStepDue());
-        return 1;
-    }, "authored_tick");
-    lua_setfield(lua, -2, "authored_tick");
-    lua_setreadonly(lua, -1, 1);
-    lua_setglobal(lua, "vmhost");
+        const std::string field = std::format("{}_{}{}", name, signature.argc, signature.values ? "v" : "");
+
+        host[prefix + field] = [&command, &signature, variant](Values *args) { return CallTyped(args, command, signature, variant); };
+    }
+    host[prefix + name] = [&command, variant](Values *args) { return CallCommand(args, command, variant); };
 }
 
-/**
- *
- * Creates the global cmath table of the C library's float functions the vm library calls.
- *
- */
-void RegisterCmath(lua_State *lua) {
-    lua_createtable(lua, 0, 2);
-    lua_pushcfunction(lua, Sinf, "sinf");
-    lua_setfield(lua, -2, "sinf");
-    lua_pushcfunction(lua, Cosf, "cosf");
-    lua_setfield(lua, -2, "cosf");
-    lua_setreadonly(lua, -1, 1);
-    lua_setglobal(lua, "cmath");
+const Host &Bindings() {
+    static const Host installed = []() {
+        Host host;
+        host["print"] = Print;
+        host["cmath.sinf"] = Sinf;
+        host["cmath.cosf"] = Cosf;
+        for (const luau_bindings::Kind &kind : luau_bindings::Kinds()) {
+
+            auto prefix = std::string(kind.space) + ".";
+            for (const luau_bindings::Command &command : kind.commands) {
+                RegisterCommand(host, prefix, command, Variant::Catalogued);
+                if (std::ranges::any_of(command.signatures, HasTagged)) {
+                    RegisterCommand(host, prefix, command, Variant::Int);
+                    RegisterCommand(host, prefix, command, Variant::Float);
+                }
+            }
+
+            host[prefix + "call_command"] = CallExt;
+            if (kind.space == "event") {
+                host["event.record_sphida_result"] = [](Values *vm) {
+                    const int result = ClampToInt(vm->at(0).number());
+                    switch (result) {
+                        case 0:
+                            dc2::events::Publish({.kind = dc2::events::Kind::SphedaLoss});
+                            break;
+                        case 1:
+                            dc2::events::Publish({.kind = dc2::events::Kind::SphedaWin});
+                            break;
+                        case 2:
+                            dc2::events::Publish({.kind = dc2::events::Kind::SphedaMedal});
+                            break;
+                        // The player can return to the ball for another stroke.
+                        case 3:
+                            dc2::events::Publish({.kind = dc2::events::Kind::SphedaUnfinished});
+                            break;
+                    }
+                    return 0;
+                };
+                host["event.finny_crystal_count"] = [](Values *vm) {
+                    vm->emplace_back(FinnyCrystalCount());
+                    return 1;
+                };
+                host["event.expedition"] = [](Values *vm) {
+                    const std::string_view op = vm->at(0).s.c_str();
+                    const int              id = ClampToInt(vm->at(1).number());
+                    const int              job = ClampToInt(vm->at(2).number());
+                    auto                  *user = GetUserDataMan();
+                    std::string            result;
+                    if (user && party::Expeditions()) {
+                        if (op == "offer" || op == "send") {
+                            if (const auto *save = GetSaveData()) {
+                                party::RefreshBoard(*user, save->day, save->now_time);
+                            }
+                        }
+                        if (op.starts_with("text.") || op.starts_with("pose.")) {
+                            result = party::Dialogue(op.substr(5), op.starts_with("pose."));
+                        } else if (op == "coordinate") {
+                            result = std::to_string(party::Coordinate(id));
+                        } else if (op == "train" || op == "mine") {
+                            const bool mine = op == "mine";
+                            if (party::Query(GM_SPAWN, {id, mine ? 0 : job, mine ? job : 0, mine})[0] == 1) {
+                                result = "yes";
+                            }
+                        } else if (op == "capacity") {
+                            result = party::CanDispatch(*user) ? "open" : "full";
+                        } else if (op == "model") {
+                            if (auto path = dc2::assets::Resolve(dc2::assets::Coordinator, "npc")) {
+                                result = *path;
+                            } else {
+                                result = datapacks::Asset("chara/expedition.gltf") ? "chara/expedition.gltf" : "chara/p00_07a.gltf";
+                            }
+                        } else if (op == "greeting") {
+                            result = std::to_string(party::CoordinatorState(*user).Next());
+                        } else if (op == "heard") {
+                            party::CoordinatorState(*user).Acknowledge(id);
+                        } else if (op == "bonus") {
+                            result = std::to_string(party::AbsPercent(user));
+                        } else if (op == "offer" && job >= 0 && job < 5) {
+                            const auto offer = party::Offers(*user)[job];
+                            if (offer != party::End) {
+                                result = std::to_string(offer);
+                            }
+                        } else if (op == "option") {
+                            if (const auto *reward = party::RewardAt(id, job)) {
+                                result = reward->label;
+                            }
+                        } else if (op == "duration" && job >= party::Gather && job < party::End) {
+                            result = std::to_string(party::jobs[job].floors);
+                        } else if (op == "job" && job >= party::Gather && job < party::End) {
+                            result = std::format("{} ({} floors)", party::jobs[job].name, party::jobs[job].floors);
+                        } else if (id > 0 && id < party::count) {
+                            auto      &member = user->party_chara[id - 1];
+                            const auto role = party::Role(member);
+                            if (member.status && !party::Active(member)) {
+                                if ((op == "name" || (op == "idle" && role == party::Free)) && GetNPCName(id)) {
+                                    result = GetNPCName(id);
+                                } else if (op == "send" && job >= party::Gather && job < party::End) {
+                                    if (party::Dispatch(*user, id, static_cast<party::Job>(job))) {
+                                        dc2::events::Publish({.kind = dc2::events::Kind::ExpeditionSent, .companion = id, .job = job});
+                                        result = "sent";
+                                    }
+                                } else if (role >= party::Gather) {
+                                    const int left = member.unk_6[4];
+                                    if (op == "away") {
+                                        result = std::to_string(left);
+                                    }
+                                    if (op == "route") {
+                                        result = std::to_string(role);
+                                    }
+                                    if (op == "status" && GetNPCName(id)) {
+                                        result = std::format("{} - {}", GetNPCName(id), left ? std::to_string(left) + " left" : "Ready");
+                                    }
+                                    if (op == "collect" && !left) {
+                                        const auto *reward = party::RewardAt(role, job);
+                                        if (reward) {
+                                            if (dc2::gameplay::CollectExpedition(*user, id, job)) {
+                                                result = reward->label;
+                                            } else {
+                                                result = "full";
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    vm->emplace_back(result.c_str());
+                    return 1;
+                };
+                host["event.retry_sphida"] = [](Values *vm) {
+                    auto *hole = GetSphidaPtr();
+                    bool  ok = hole && dc2::sphida::current_tee.Retry(*hole);
+                    if (ok) {
+                        dc2::events::Publish({.kind = dc2::events::Kind::SphedaRetry});
+                    }
+                    vm->emplace_back(bool(ok));
+                    return 1;
+                };
+                host["event.can_revisit_sphida"] = [](Values *vm) {
+                    vm->emplace_back(bool(dc2::sphida::CanRevisit()));
+                    return 1;
+                };
+                host["event.begin_sphida_revisit"] = [](Values *vm) {
+                    vm->emplace_back(bool(dc2::sphida::BeginRevisit()));
+                    return 1;
+                };
+                host["event.guaranteed_sphida_shot"] = [](Values *vm) {
+                    const auto *hole = GetSphidaPtr();
+                    vm->emplace_back(bool(hole && !hole->omake_mode && balance::Get().guaranteed_spheda));
+                    return 1;
+                };
+                host["event.sphida_best"] = [](Values *vm) {
+                    auto *hole = GetSphidaPtr();
+                    int   shots = 0;
+                    int   best = 0;
+                    if (hole && !hole->omake_mode && dc2::sphida::current_tee.par > 0) {
+                        if (vm->at(2).truth()) {
+                            shots = dc2::sphida::current_tee.par - hole->par_count;
+                        }
+                        best = dc2::sphida::Best(PathsSaveRoot(), ClampToInt(vm->at(0).number()),
+                                                 ClampToInt(vm->at(1).number()), balance::Get().guaranteed_spheda ? 0 : shots);
+                    }
+                    vm->emplace_back(shots);
+                    vm->emplace_back(best);
+                    return 2;
+                };
+                host["event.set_event_sprite_label"] = [](Values *vm) {
+                    vm->emplace_back(bool(SetEventSpriteLabel(ClampToInt(vm->at(0).number()), vm->at(1).s.c_str(),
+                                                              vm->size() < 3 ? -1 : ClampToInt(vm->at(2).number()))));
+                    return 1;
+                };
+            }
+        }
+        host["vmhost.swing_window"] = [](Values *vm) {
+            const auto swing = (dc2::script::gameplay::Swing{vm->at(0).number(), vm->at(1).number(),
+                                                             vm->at(2).number(), vm->at(3).number(), native60::StepFraction()});
+            if (int(vm->size()) == 4) {
+                vm->emplace_back(bool(swing.CanChain()));
+            } else {
+                const auto impulse = swing.Impulse(vm->at(4).number());
+                if (!impulse) {
+                    return 0;
+                }
+                vm->emplace_back(*impulse);
+            }
+            return 1;
+        };
+        host["vmhost.delivery"] = [](Values *vm) {
+            using namespace dc2::script::gameplay;
+            const auto status = CheckDelivery(ClampToInt(vm->at(0).number()), ClampToInt(vm->at(1).number()));
+            vm->emplace_back(status == Delivery::Cancelled ? "cancel" : status == Delivery::Accepted ? "accept"
+                                                                                                     : "wrong");
+            return 1;
+        };
+        host["vmhost.camera_behind"] = [](Values *vm) {
+            const auto point = dc2::script::gameplay::Behind(float(vm->at(0).number()),
+                                                             float(vm->at(1).number()), float(vm->at(2).number()));
+            vm->emplace_back(point.x);
+            vm->emplace_back(point.z);
+            return 2;
+        };
+        host["vmhost.monster_chase"] = [](Values *vm) {
+            vm->emplace_back(bool(dc2::ai::Chase(float(vm->at(0).number()), float(vm->at(1).number()),
+                                                 float(vm->at(2).number()))));
+            return 1;
+        };
+        host["vmhost.armor_intent"] = [](Values *vm) {
+            const auto intent = dc2::ai::ArmorIntent(ClampToInt(vm->at(0).number()), float(vm->at(1).number()));
+            vm->emplace_back(intent == dc2::ai::Intent::Enraged ? "enraged" : intent == dc2::ai::Intent::Engage ? "engage"
+                                                                          : intent == dc2::ai::Intent::Roam     ? "roam"
+                                                                                                                : "hold");
+            return 1;
+        };
+        host["vmhost.flight_clearance"] = [](Values *vm) {
+            vm->emplace_back(int(dc2::ai::CheckFlight(float(vm->at(0).number()), float(vm->at(1).number()),
+                                                      float(vm->at(2).number()), float(vm->at(3).number()))));
+            return 1;
+        };
+        host["vmhost.skipping"] = VmHostSkipping;
+        host["vmhost.skip_end"] = VmHostSkipEnd;
+        host["vmhost.used_item"] = VmHostUsedItem;
+        host["vmhost.can_offer_plus"] = [](Values *vm) {
+            vm->emplace_back(bool(campaign::CanOfferPlus()));
+            return 1;
+        };
+        host["vmhost.create_plus"] = [](Values *vm) {
+            vm->emplace_back(campaign::CreatePlusAfterCredits());
+            return 1;
+        };
+        host["vmhost.step_fraction"] = [](Values *vm) {
+            vm->emplace_back(native60::StepFraction());
+            return 1;
+        };
+        host["vmhost.gun_timing"] = [](Values *vm) {
+            const auto gun = balance::GunFor(ClampToInt(vm->at(0).number()));
+            vm->emplace_back(gun.interval);
+            vm->emplace_back(gun.recovery);
+            return 2;
+        };
+        host["vmhost.instant_spells"] = [](Values *vm) {
+            vm->emplace_back(bool(balance::Get().instant_cast));
+            return 1;
+        };
+        host["vmhost.dialogue_auto_delay"] = [](Values *vm) {
+            const int window = ClampToInt(vm->at(0).number());
+            if (window < 0 || !ConfigGet().dialogue_auto_advance) {
+                return 0;
+            }
+            auto *message = GetEventMessage(window);
+            if (message == nullptr) {
+                return 0;
+            }
+            const int state = message->State();
+            if (state != CLSMES_SHOWN && state != CLSMES_PAGE_WAIT) {
+                return 0;
+            }
+            const int  characters = std::max(0, message->reveal_num - message->page_top);
+            const bool finished_voice = vm->at(1).truth() != 0 && state == CLSMES_SHOWN;
+            const auto seconds = dc2::script::gameplay::DialogueSeconds(ConfigGet().dialogue_auto_advance,
+                                                                        message->select >= 0, characters, finished_voice);
+            if (!seconds) {
+                return 0;
+            }
+            vm->emplace_back(*seconds / native60::AuthoredStepSeconds());
+            return 1;
+        };
+        host["vmhost.authored_tick"] = [](Values *vm) {
+            vm->emplace_back(bool(authored_tick_override ? *authored_tick_override : event_clock::IntegerStepDue()));
+            return 1;
+        };
+
+        return host;
+    }();
+    return installed;
 }
 
-/**
- *
- * Creates the Luau state once: standard libraries, the interrupt hook, require, native namespaces and sandboxing.
- *
- */
-lua_State *EnsureState() {
-    if (state != nullptr) {
-        return state;
-    }
-    state = luaL_newstate();
-    if (state == nullptr) {
-        CT_LOG_ERROR(Script, "luau: cannot create a Luau state");
-        return nullptr;
-    }
-    luaL_openlibs(state);
-    lua_pushcfunction(state, Print, "print");
-    lua_setglobal(state, "print");
-    lua_callbacks(state)->interrupt = Interrupt;
-    lua_pushcfunction(state, Require, "require");
-    lua_setglobal(state, "require");
-    RegisterNamespaces(state);
-    RegisterCmath(state);
-    RegisterVmHost(state);
-
-    lua_createtable(state, 0, 0);
-    module_cache_ref = lua_ref(state, -1);
-    lua_pop(state, 1);
-    lua_createtable(state, 0, 0);
-    required_ref = lua_ref(state, -1);
-    lua_pop(state, 1);
-
-    luaL_sandbox(state);
-    // iOS lets an app make no executable memory without a JIT entitlement a sideloaded app does not get, so the
-    // scripts stay interpreted there.
-    codegen = luau_codegen_supported() != 0;
-    if (codegen) {
-        luau_codegen_create(state);
-    }
-    CT_LOG_INFO(Script, "luau: native code generation {}", codegen ? "on" : "off");
-    return state;
-}
-
-/**
- *
- * Finds the instance a script's current program belongs to, or null when Luau does not own it.
- *
- */
 std::shared_ptr<Instance> OwnedInstance(const CRunScript *script) {
     if (script == nullptr) {
         return nullptr;
@@ -1492,278 +1196,63 @@ std::string HandlerLabel(const Instance &instance, int no) {
     return std::format("{} ({})", *name, no);
 }
 
-/**
- *
- * Pushes the handler of program no from the instance's script table onto lua, found by its program name or else by
- * its number; reports whether it is a function.
- *
- */
-bool PushProgram(lua_State *lua, const Instance &instance, int no) {
-    lua_getref(lua, instance.script_ref);
-    if (const std::optional<std::string_view> name = ProgramName(instance, no)) {
-        lua_pushlstring(lua, name->data(), name->size());
-        lua_rawget(lua, -2);
-        if (lua_type(lua, -1) == LUA_TFUNCTION) {
-            lua_remove(lua, -2);
-            return true;
+Value FindHandler(const Instance &instance, int no) {
+    auto &table = instance.runner.exports.object();
+    if (auto name = ProgramName(instance, no)) {
+        auto value = table.get(std::string(*name));
+        if (value.kind == Kind::handler) {
+            return value;
         }
-        lua_pop(lua, 1);
     }
-    lua_rawgeti(lua, -1, no);
-    lua_remove(lua, -2);
-    return lua_type(lua, -1) == LUA_TFUNCTION;
+    return table.get(no);
 }
 
-/**
- *
- * Resumes a program's coroutine and records whether the script finished, failed or suspended.
- *
- */
-void Step(CRunScript *script, Instance &instance, lua_State *co, int nargs) {
-    const CurrentGuard guard(script);
-    remaining = budget;
-    instance.waiting_for_field = false;
-    instance.wait_elapsed = 0.0f;
-    const int status = lua_resume(co, nullptr, nargs);
+void Step(CRunScript *script, Instance &instance) {
+    CurrentGuard guard(script);
+    auto        &runner = instance.runner;
+    instance.wait_elapsed = 0;
+    bool failed = false;
+    try {
+        runner.step(budget);
+    } catch (const std::exception &e) {
+        failed = true;
+        runner.suspended = false;
+        if (dc2::script::ExecutionValid(script) && !(script->skip_wait && std::string_view(e.what()) == "sequence interrupted")) {
+            CT_LOG_ERROR(Script, "sequence: {}:{} {}: {}", instance.module, runner.line, instance.running_no, e.what());
+        }
+    }
     if (!dc2::script::ExecutionValid(script)) {
         instance.broken = true;
-        ReleaseRef(instance.thread_ref);
         return;
     }
+    instance.waiting_for_field = runner.suspended && runner.field;
     if (replay_timing::TracesScripts()) {
-        const bool field = status == LUA_YIELD && lua_gettop(co) == 1 && lua_type(co, 1) == LUA_TSTRING &&
-            std::string_view(lua_tostring(co, 1)) == "dc2-next-simulation-field";
         std::fprintf(stderr, "timing resume %d %s %d %s\n", replay_timing::TraceField(),
-                     instance.module.c_str(), instance.running_no, status == LUA_YIELD ? (field ? "field" : "plain")
-                     : (status == LUA_OK ? "complete" : "interrupt"));
+                     instance.module.c_str(), instance.running_no, runner.suspended ? (runner.field ? "field" : "plain") : failed ? "interrupt"
+                                                                                                                                  : "complete");
     }
-    if (status == LUA_YIELD) {
-        instance.waiting_for_field = lua_gettop(co) == 1 && lua_type(co, 1) == LUA_TSTRING &&
-            std::string_view(lua_tostring(co, 1)) == "dc2-next-simulation-field";
-        lua_settop(co, 0);
-        return;
-    }
-    script->end = 1;
-    if (status == LUA_OK) {
-        script->result = lua_type(co, 1) == LUA_TNUMBER ? ClampToInt(lua_tonumberx(co, 1, nullptr)) : 0;
-    } else if (script->skip_wait != 0 && lua_type(co, -1) != LUA_TSTRING) {
-        // A skip sentinel (a non-string error value raised by a wait in skip mode) that no section caught: retail would run on
-        // linearly to the end of the program without calling anything, so the program ends quietly.
-        CT_LOG_TRACE(Script, "luau: {}: skip reached the end of {}", ScriptLabel(instance.module), HandlerLabel(instance, instance.running_no));
-    } else {
-        const char       *raw = lua_tostring(co, -1);
-        const std::string message = raw != nullptr ? raw : "unknown error";
-        const char       *trace = lua_debugtrace(co);
-        CT_LOG_ERROR(Script, "luau: {}: {}: {}\n{}", ScriptLabel(instance.module), HandlerLabel(instance, instance.running_no), message,
-                     trace != nullptr ? trace : "");
-    }
-    ReleaseRef(instance.thread_ref);
-}
-
-/**
- *
- * Runs a module's chunk on a sandboxed thread and records the programs table it returns.
- *
- */
-void StartInstance(CRunScript *script, Instance &instance, const std::filesystem::path &file) {
-    lua_State *thread = lua_newthread(state);
-    luaL_sandboxthread(thread);
-    instance.env_ref = lua_ref(state, -1);
-    lua_pop(state, 1);
-
-    if (!PushModuleFunction(thread, file, ScriptLabel(instance.module))) {
-        instance.broken = true;
-        return;
-    }
-    lua_clonefunction(thread, -1);
-    lua_pushvalue(thread, LUA_GLOBALSINDEX);
-    lua_setfenv(thread, -2);
-    {
-        const CurrentGuard guard(script);
-        remaining = budget;
-        if (lua_pcall(thread, 0, 1, 0) != LUA_OK) {
-            const char       *raw = lua_tostring(thread, -1);
-            const std::string message = raw != nullptr ? raw : "unknown error";
-            CT_LOG_ERROR(Script, "luau: {}: {}", ScriptLabel(instance.module), message);
-            instance.broken = true;
-        } else if (lua_type(thread, -1) != LUA_TTABLE) {
-            CT_LOG_ERROR(Script, "luau: {}: module must return its script table", ScriptLabel(instance.module));
-            instance.broken = true;
-        } else {
-            instance.script_ref = lua_ref(thread, -1);
+    if (!runner.suspended) {
+        script->end = 1;
+        if (!failed) {
+            script->result = runner.output.kind == Kind::number ? ClampToInt(runner.output.n) : 0;
         }
     }
-    lua_settop(thread, 0);
 }
 
-/**
- *
- * Returns the length of a table that is a dense array of values keyed 1 through n, or nullopt when it has any other key.
- *
- */
-std::optional<std::size_t> DenseArrayLength(lua_State *lua, int index) {
-    const int         absolute_index = index < 0 ? lua_gettop(lua) + index + 1 : index;
-    const std::size_t length = lua_objlen(lua, absolute_index);
-    std::size_t       key_count = 0;
-    lua_pushnil(lua);
-    while (lua_next(lua, absolute_index) != 0) {
-        int          is_integer = 0;
-        const int    key = lua_tointegerx(lua, -2, &is_integer);
-        const double number = lua_tonumberx(lua, -2, nullptr);
-        if (lua_type(lua, -2) != LUA_TNUMBER || is_integer == 0 || number != static_cast<double>(key) || key < 1 ||
-            std::cmp_greater(key, length)) {
-            lua_pop(lua, 2);
-            return std::nullopt;
-        }
-        ++key_count;
-        lua_pop(lua, 1);
+std::optional<int32_t> Integer(const Value &v) {
+    if (v.kind != Kind::number || v.n != std::trunc(v.n) || v.n < INT32_MIN || v.n > INT32_MAX) {
+        return {};
     }
-    if (key_count != length) {
-        return std::nullopt;
-    }
-    return length;
+    return int32_t(v.n);
 }
 
-/**
- *
- * Reads the number at a stack index as a 32-bit integer, or nullopt when it is not an integral number in range.
- *
- */
-std::optional<std::int32_t> IntegerAt(lua_State *lua, int index) {
-    int          is_number = 0;
-    const double number = lua_tonumberx(lua, index, &is_number);
-    if (is_number == 0 || std::trunc(number) != number || number < -2147483648.0 || number > 2147483647.0) {
-        return std::nullopt;
+int Dense(const Value &v) {
+    int n = v.object().length();
+    if (size_t(n) != v.object().fields.size()) {
+        throw std::runtime_error("sparse argument array");
     }
-    return static_cast<std::int32_t>(number);
+    return n;
 }
-
-/**
- *
- * The value types an argument-data entry may declare.
- *
- */
-enum class EventArgType {
-    Int,
-    Float,
-    String,
-    Unknown,
-};
-
-/**
- *
- * Reads the declared type name at a stack index, or Unknown when it is not one of the argument value types.
- *
- */
-EventArgType EventArgTypeAt(lua_State *lua, int index) {
-    if (lua_type(lua, index) != LUA_TSTRING) {
-        return EventArgType::Unknown;
-    }
-    std::size_t            length = 0;
-    const char            *text = lua_tolstring(lua, index, &length);
-    const std::string_view name(text, length);
-    if (name == "int") {
-        return EventArgType::Int;
-    }
-    if (name == "float") {
-        return EventArgType::Float;
-    }
-    if (name == "string") {
-        return EventArgType::String;
-    }
-    return EventArgType::Unknown;
-}
-
-/**
- *
- * Reads the typed values of an entry's args table, which sits at an absolute stack index, or nullopt when one is malformed.
- *
- */
-std::optional<std::vector<luau_runtime::EventArgValue>> ParseEventArgValues(lua_State *lua, int table) {
-    const std::optional<std::size_t> count = DenseArrayLength(lua, table);
-    if (!count) {
-        return std::nullopt;
-    }
-    std::vector<luau_runtime::EventArgValue> values;
-    values.reserve(*count);
-    for (std::size_t index = 1; index <= *count; ++index) {
-        lua_rawgeti(lua, table, static_cast<int>(index));
-        if (lua_type(lua, -1) != LUA_TTABLE) {
-            return std::nullopt;
-        }
-        lua_getfield(lua, -1, "type");
-        const EventArgType type = EventArgTypeAt(lua, -1);
-        lua_pop(lua, 1);
-        lua_getfield(lua, -1, "value");
-        switch (type) {
-            case EventArgType::Int: {
-                const std::optional<std::int32_t> value = IntegerAt(lua, -1);
-                if (!value) {
-                    return std::nullopt;
-                }
-                values.emplace_back(*value);
-                break;
-            }
-            case EventArgType::Float: {
-                int          is_number = 0;
-                const double value = lua_tonumberx(lua, -1, &is_number);
-                if (is_number == 0) {
-                    return std::nullopt;
-                }
-                values.emplace_back(static_cast<float>(value));
-                break;
-            }
-            case EventArgType::String: {
-                if (lua_type(lua, -1) != LUA_TSTRING) {
-                    return std::nullopt;
-                }
-                std::size_t length = 0;
-                const char *text = lua_tolstring(lua, -1, &length);
-                values.emplace_back(std::string(text, length));
-                break;
-            }
-            case EventArgType::Unknown:
-                return std::nullopt;
-        }
-        lua_pop(lua, 2);
-    }
-    return values;
-}
-
-/**
- *
- * Reads the ordered commands of an argument-data array, which sits at an absolute stack index, or nullopt when one is malformed.
- *
- */
-std::optional<std::vector<luau_runtime::EventArgAction>> ParseEventArgActions(lua_State *lua, int table) {
-    const std::optional<std::size_t> count = DenseArrayLength(lua, table);
-    if (!count) {
-        return std::nullopt;
-    }
-    std::vector<luau_runtime::EventArgAction> actions;
-    actions.reserve(*count);
-    for (std::size_t index = 1; index <= *count; ++index) {
-        lua_rawgeti(lua, table, static_cast<int>(index));
-        if (lua_type(lua, -1) != LUA_TTABLE) {
-            return std::nullopt;
-        }
-        lua_getfield(lua, -1, "command");
-        const std::optional<std::int32_t> command = IntegerAt(lua, -1);
-        lua_pop(lua, 1);
-        lua_getfield(lua, -1, "args");
-        if (!command || lua_type(lua, -1) != LUA_TTABLE) {
-            return std::nullopt;
-        }
-        std::optional<std::vector<luau_runtime::EventArgValue>> args = ParseEventArgValues(lua, lua_gettop(lua));
-        if (!args) {
-            return std::nullopt;
-        }
-        lua_pop(lua, 2);
-        actions.push_back(luau_runtime::EventArgAction{*command, std::move(*args)});
-    }
-    return actions;
-}
-
 } // namespace
 
 namespace luau_runtime {
@@ -1808,52 +1297,43 @@ std::optional<std::string> ModuleForScript(std::string_view key) {
 }
 
 std::optional<std::vector<EventArgAction>> ReadEventArgData(std::string_view module) {
-    if (EnsureState() == nullptr) {
-        return std::nullopt;
-    }
-    EnsureIndex();
-    const auto found = modules.find(std::string(module));
-    if (found == modules.end()) {
-        CT_LOG_ERROR(Script, "luau: {}: module not found", ScriptLabel(module));
-        return std::nullopt;
-    }
 
-    // The data module runs on a throwaway sandboxed thread, released when the read ends.
-    lua_State *thread = lua_newthread(state);
-
-    struct ThreadReference {
-        int ref;
-
-        ~ThreadReference() {
-            ReleaseRef(ref);
+    try {
+        Host   none;
+        Runner reader(none, ReadProgram);
+        reader.init(ReadProgram(std::string(module)), budget);
+        std::vector<EventArgAction> actions;
+        int                         count = Dense(reader.exports);
+        for (int i = 1; i <= count; ++i) {
+            auto &entry = reader.exports.object().get(i).object();
+            auto  command = Integer(entry.get("command"));
+            if (!command) {
+                return {};
+            }
+            auto                       args = entry.get("args");
+            int                        argc = Dense(args);
+            std::vector<EventArgValue> values;
+            for (int j = 1; j <= argc; ++j) {
+                auto &arg = args.object().get(j).object();
+                auto  type = arg.get("type").s;
+                auto  v = arg.get("value");
+                if (type == "int" && Integer(v)) {
+                    values.emplace_back(*Integer(v));
+                } else if (type == "float" && v.kind == Kind::number) {
+                    values.emplace_back(float(v.n));
+                } else if (type == "string" && v.kind == Kind::text) {
+                    values.emplace_back(v.s);
+                } else {
+                    return {};
+                }
+            }
+            actions.push_back({*command, std::move(values)});
         }
-    } thread_reference{lua_ref(state, -1)};
-
-    luaL_sandboxthread(thread);
-    lua_pop(state, 1);
-
-    if (!PushModuleFunction(thread, found->second, ScriptLabel(module))) {
-        return std::nullopt;
+        return actions;
+    } catch (const std::exception &e) {
+        CT_LOG_ERROR(Script, "sequence: {}: {}", module, e.what());
+        return {};
     }
-    lua_clonefunction(thread, -1);
-    lua_pushvalue(thread, LUA_GLOBALSINDEX);
-    lua_setfenv(thread, -2);
-    remaining = budget;
-    if (lua_pcall(thread, 0, 1, 0) != LUA_OK) {
-        const char       *raw = lua_tostring(thread, -1);
-        const std::string message = raw != nullptr ? raw : "unknown error";
-        CT_LOG_ERROR(Script, "luau: {}: {}", ScriptLabel(module), message);
-        return std::nullopt;
-    }
-    if (lua_type(thread, -1) != LUA_TTABLE) {
-        CT_LOG_ERROR(Script, "luau: {}: argument data must return an array", ScriptLabel(module));
-        return std::nullopt;
-    }
-    std::optional<std::vector<EventArgAction>> actions = ParseEventArgActions(thread, lua_gettop(thread));
-    if (!actions) {
-        CT_LOG_ERROR(Script, "luau: {}: malformed argument data, expected {{command, args}} entries of typed values", ScriptLabel(module));
-    }
-    return actions;
 }
 
 void Load(CRunScript *script, std::string_view module) {
@@ -1864,17 +1344,12 @@ void Load(CRunScript *script, std::string_view module) {
     instance->kind = KindForModule(instance->module);
     Instances()[script] = instance;
 
-    if (EnsureState() == nullptr) {
+    CurrentGuard guard(script);
+    try {
+        instance->runner.init(ReadProgram(instance->module), budget);
+    } catch (const std::exception &e) {
         instance->broken = true;
-    } else {
-        EnsureIndex();
-        const auto found = modules.find(instance->module);
-        if (found == modules.end()) {
-            CT_LOG_ERROR(Script, "luau: {}: module not found", ScriptLabel(instance->module));
-            instance->broken = true;
-        } else {
-            StartInstance(script, *instance, found->second);
-        }
+        CT_LOG_ERROR(Script, "sequence: {}:{}: {}", module, instance->runner.line, e.what());
     }
     // As retail's load, this keeps the end and skip flags: a script that loads another and ends, leaving no program to
     // start, ends the event.
@@ -1909,32 +1384,28 @@ int Run(CRunScript *script, int no) {
         return -1;
     }
     const std::shared_ptr<Instance> instance = OwnedInstance(script);
-    if (!instance || instance->broken || state == nullptr) {
-        CT_LOG_TRACE(Script, "luau: program {} has no loaded module", no);
+    if (!instance || instance->broken) {
+        CT_LOG_TRACE(Script, "sequence: program {} has no loaded module", no);
         return -1;
     }
-    const int  top = lua_gettop(state);
-    const bool exists = PushProgram(state, *instance, no);
-    lua_settop(state, top);
+
+    auto handler = FindHandler(*instance, no);
+    bool exists = handler.kind == Kind::handler;
     if (!exists) {
         if (missing_programs.insert(std::format("{}#{}", instance->module, no)).second) {
-            CT_LOG_WARN(Script, "luau: {}: no handler {}", ScriptLabel(instance->module), HandlerLabel(*instance, no));
+            CT_LOG_WARN(Script, "sequence: {}: no handler {}", ScriptLabel(instance->module), HandlerLabel(*instance, no));
         }
         return -1;
     }
 
-    ReleaseRef(instance->thread_ref);
-    lua_State *co = lua_newthread(state);
-    instance->thread_ref = lua_ref(state, -1);
-    lua_pop(state, 1);
+    instance->runner.start(handler);
     instance->running_no = no;
-    PushProgram(co, *instance, no);
 
     script->end = 0;
     script->result = 0;
     script->skip_wait = 0;
     script->skip_end_count = 0;
-    Step(script, *instance, co, 0);
+    Step(script, *instance);
     if (!dc2::script::ExecutionValid(script)) {
         return -1;
     }
@@ -1946,16 +1417,10 @@ void Resume(CRunScript *script) {
         return;
     }
     const std::shared_ptr<Instance> instance = OwnedInstance(script);
-    if (!instance || instance->broken || !HasRef(instance->thread_ref) || state == nullptr) {
+    if (!instance || instance->broken || !instance->runner.suspended) {
         return;
     }
-    lua_getref(state, instance->thread_ref);
-    lua_State *co = lua_tothread(state, -1);
-    lua_pop(state, 1);
-    if (co == nullptr || lua_status(co) != LUA_YIELD) {
-        return;
-    }
-    Step(script, *instance, co, 0);
+    Step(script, *instance);
 }
 
 bool ResumeField(CRunScript *script) {
@@ -1974,7 +1439,7 @@ bool ResumeOnField(CRunScript *script, float elapsed, bool authored_tick) {
         return false;
     }
     if (CurrentGuard::Contains(script) || !dc2::script::ExecutionValid(script) || script->end != 0 ||
-        instance->broken || !HasRef(instance->thread_ref)) {
+        instance->broken || !instance->runner.suspended) {
         return true;
     }
     if (!instance->waiting_for_field) {
@@ -1986,8 +1451,10 @@ bool ResumeOnField(CRunScript *script, float elapsed, bool authored_tick) {
 
     struct RestoreTick {
         std::optional<bool> previous;
+
         ~RestoreTick() { authored_tick_override = previous; }
     } restore{std::exchange(authored_tick_override, authored_tick)};
+
     Resume(script);
     return true;
 }
@@ -1999,13 +1466,11 @@ void Skip(CRunScript *script) {
 
 bool HasProgram(const CRunScript *script, int no) {
     const std::shared_ptr<Instance> instance = OwnedInstance(script);
-    if (!instance || instance->broken || no < 0 || state == nullptr) {
+    if (!instance || instance->broken || no < 0) {
         return false;
     }
-    const int  top = lua_gettop(state);
-    const bool found = PushProgram(state, *instance, no);
-    lua_settop(state, top);
-    return found;
+
+    return FindHandler(*instance, no).kind == Kind::handler;
 }
 
 void SetScriptsRoot(const std::filesystem::path &root) {
@@ -2015,6 +1480,7 @@ void SetScriptsRoot(const std::filesystem::path &root) {
         root_override = root;
     }
     modules.clear();
+    programs.clear();
     modules_indexed = false;
 }
 
@@ -2024,15 +1490,9 @@ void SetInterruptBudget(std::int64_t interrupts) {
 
 void Shutdown() {
     Instances().clear();
-    if (state != nullptr) {
-        lua_close(state);
-    }
-    state = nullptr;
-    codegen = false;
-    module_cache_ref = LUA_NOREF;
-    required_ref = LUA_NOREF;
+
+    programs.clear();
     modules.clear();
     modules_indexed = false;
 }
-
 } // namespace luau_runtime

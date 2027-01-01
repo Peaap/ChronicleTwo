@@ -4,6 +4,7 @@
 // clang-format on
 
 #include "platform/content_registry.hpp"
+#include "platform/item_definitions.hpp"
 #include "save_json.hpp"
 #include "save_recovery.hpp"
 
@@ -1091,6 +1092,128 @@ Json ParseDocument(std::string_view text, bool verify, bool require_checksum = f
     return document;
 }
 
+// Per-instance escrow. Keep complete typed records outside the playable inventory
+// while their providers are absent. A reused number alone never proves ownership.
+using Slots = std::map<std::string, CGameDataUsed *>;
+Slots InventorySlots(CUserDataManager &user) {
+    Slots slots;
+    auto add = [&](const std::string &prefix, auto &items) {
+        int i = 0;
+        for (auto &item : items) slots.emplace(prefix + std::to_string(i++), &item);
+    };
+    add("bag.", user.used_data);
+    add("bait.", user.esa);
+    add("ridepod.", user.robo_data.parts);
+    int i = 0;
+    for (auto &character : user.chara_data) {
+        const auto prefix = std::to_string(i++) + ".";
+        add(prefix + "equip.", character.equip);
+        add(prefix + "quick.", character.active_item);
+    }
+    return slots;
+}
+
+template<class Visit>
+void ItemReferences(const CGameDataUsed &item, Visit visit) {
+    visit(item.item_no);
+    if (item.used_type == USED_ITEM_TYPE_GIFT_BOX) {
+        for (int id : item.data.giftbox.item_no) visit(id);
+    } else if (item.item_type == ITEM_DATA_SPECTOL) {
+        visit(item.data.attach.spectol_item_no);
+    }
+}
+
+void BindItems(OrderedJson &progress, CUserDataManager &user) {
+    if (!dc2::catalog::Ready()) return;
+    const auto &defs = dc2::catalog::RegisteredItems();
+    progress.erase("georamod_inventory");
+    if (defs.empty()) return;
+    for (const auto &[slot, item] : InventorySlots(user)) {
+        ItemReferences(*item, [&](int id) {
+            if (auto it = defs.find(id); it != defs.end())
+                progress["georamod_inventory"][slot][std::to_string(id)] =
+                    {{"key", it->second.key}, {"base", it->second.base}};
+        });
+    }
+}
+
+bool Available(const CGameDataUsed &item, const Json &bindings) {
+    if (!bindings.is_object() || bindings.empty() || bindings.size() > 4 ||
+        !item.used_type || ConvertUsedItemType(item.item_type) != item.used_type)
+        Fail(SaveJsonError::BadValue);
+    const auto &defs = dc2::catalog::RegisteredItems();
+    auto unchecked = bindings;
+    bool available = true;
+    ItemReferences(item, [&](int id) {
+        if (id <= 0) return;
+        const auto number = std::to_string(id);
+        auto found = defs.find(id);
+        if (!bindings.contains(number)) {
+            if (found != defs.end() || !GameItemDataManage.GetCommonData(id)) Fail(SaveJsonError::BadValue);
+            return;
+        }
+        const auto &binding = bindings.at(number);
+        const auto &key = binding.at("key").get_ref<const std::string &>();
+        const int base = Number<int>(binding.at("base"));
+        const int type = dc2::catalog::TemplateType(base);
+        if (id < 1024 || id > 32767 || !type || key.size() > 113 || key.find(':') == key.npos ||
+            (id == item.item_no && type != item.item_type)) Fail(SaveJsonError::BadValue);
+        unchecked.erase(number);
+        if (found == defs.end() || found->second.key != key || found->second.base != base) available = false;
+    });
+    if (!unchecked.empty()) Fail(SaveJsonError::BadValue);
+    return available;
+}
+
+void RestoreItems(SaveDocument &document) {
+    if (!dc2::catalog::Ready()) return;
+    auto progress = Json::parse(document.progress);
+    if (!progress.contains("georamod_inventory") && !progress.contains("georamod_held") &&
+        dc2::catalog::RegisteredItems().empty()) return;
+    auto &user = document.image.save_data.user_data;
+    const auto slots = InventorySlots(user);
+    const auto active = progress.value("georamod_inventory", Json::object());
+    auto held = progress.value("georamod_held", Json::array());
+    if (!active.is_object() || !held.is_array() || active.size() > slots.size()) Fail(SaveJsonError::BadValue);
+    for (const auto &[slot, refs] : active.items()) {
+        auto it = slots.find(slot);
+        if (it == slots.end()) Fail(SaveJsonError::BadValue);
+        auto &item = *it->second;
+        if (!Available(item, refs)) {
+            held.push_back({{"slot",slot},{"refs",refs},{"item",Writer::Value(item)}});
+            item.Init();
+        }
+    }
+    // Old raw-table IDs must never silently become somebody else's registered items.
+    for (const auto &[slot, item] : slots) {
+        if (!active.contains(slot)) ItemReferences(*item, [](int id) {
+            if (dc2::catalog::RegisteredItems().contains(id)) Fail(SaveJsonError::BadValue);
+        });
+    }
+    progress.erase("georamod_inventory");
+    progress.erase("georamod_held");
+    for (const auto &entry : held) {
+        auto it = slots.find(entry.at("slot").get<std::string>());
+        if (it == slots.end()) Fail(SaveJsonError::BadValue);
+        CGameDataUsed item;
+        Reader::Read(entry.at("item"), item);
+        if (Available(item, entry.at("refs"))) {
+            if (!dc2::catalog::ValidItem(item)) Fail(SaveJsonError::BadValue);
+            auto *dest = it->second;
+            if (dest->used_type) {
+                dest = nullptr;
+                for (int i = 0; i < user.GetItemBoardMaxNum(ITEM_BOARD_MAIN); ++i)
+                    if (!user.used_data[i].used_type) { dest = &user.used_data[i]; break; }
+            }
+            if (dest) {
+                *dest = item;
+                continue;
+            }
+        }
+        progress["georamod_held"].push_back(entry);
+    }
+    document.progress = progress.dump();
+}
 } // namespace
 
 std::string SaveJsonWrite(const SaveDocument &document) {
@@ -1110,6 +1233,7 @@ std::string SaveJsonWrite(const SaveDocument &document) {
 
     OrderedJson pc = OrderedJson::object();
     pc["progression"] = {{"version", kProgressVersion}, {"data", OrderedJson::parse(document.progress)}};
+    BindItems(pc["progression"]["data"], image.save_data.user_data);
     if (document.spawn) {
         pc["spawn"] = SpawnJson(*document.spawn);
     }
@@ -1166,6 +1290,7 @@ static SaveJsonError DecodeSave(std::string_view text, SaveDocument &document, b
                 document.spawn = ReadSpawn(*spawn, image.unique_counter);
             }
         }
+        RestoreItems(document);
         if (!dc2::catalog::ValidInventory(document)) return SaveJsonError::BadValue;
         return SaveJsonError::None;
     } catch (const Failure &failure) {

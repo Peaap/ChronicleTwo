@@ -1,0 +1,431 @@
+// dungeon/articles/eff01.assets/thrown_item
+/// Throws a held item from the owner's hand in an arc to a target point and triggers the effect for that item when it lands.
+
+let vm = import("@lib/vm")
+
+let script = {}
+
+/// Does nothing; the effect needs no load-time setup.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing; the effect needs no initialisation.
+fn script.init() { }
+
+/// Keeps the effect on the owner's item attachment point until the item is thrown.
+fn script.on_start() {
+	let owner_id = 0
+	let item_x = 0
+	let item_y = 0
+	let item_z = 0
+	owner_id = effect.get_owner_character() || owner_id
+	while true {
+		scope {
+			let out1, out2, out3 = effect.get_scene_character_frame_position(owner_id, "item")
+			item_x = out1 || item_x
+			item_y = out2 || item_y
+			item_z = out3 || item_z
+		}
+		effect.set_effect_character_position(item_x, item_y, item_z)
+		vm.wait(null, true)
+	}
+}
+
+/// Lobs the item toward the target with bouncing and collision, then spawns the effect matching the item type where it stops.
+fn script.on_finish() {
+	let step = vm.step_fraction()
+	let item_x = 0
+	let item_y = 0
+	let item_z = 0
+	let target_x = 0
+	let target_y = 0
+	let target_z = 0
+	let previous_x = 0
+	let previous_y = 0
+	let previous_z = 0
+	let velocity_x = 0
+	let velocity_y = 0
+	let velocity_z = 0
+	let owner_id = 0
+	let item_id = 0
+	let gravity = 0
+	let flight_time = 0
+	let has_item_collision_shape = 0
+	let gift_first_item = 0
+	let gift_second_item = 0
+	let gift_third_item = 0
+	let frame = 0
+	let hit_result = 0
+	let area_kind = 0
+	let foot_sound = 0
+	let footstep_cooldown = 0
+	let hit_x = 0
+	let hit_y = 0
+	let hit_z = 0
+	let normal_x = 0
+	let normal_y = 0
+	let normal_z = 0
+	let probe_x = 0
+	let probe_y = 0
+	let probe_z = 0
+	let speed = 0
+	let remaining_distance = 0
+	let travel_distance = 0
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		target_x = out1 || target_x
+		target_y = out2 || target_y
+		target_z = out3 || target_z
+	}
+	owner_id = effect.get_owner_character() || owner_id
+	effect.get_script_value(0)
+	item_id = effect.get_script_value(1) || item_id
+	scope {
+		let out1, out2, out3 = effect.get_scene_character_frame_position(owner_id, "item")
+		item_x = out1 || item_x
+		item_y = out2 || item_y
+		item_z = out3 || item_z
+	}
+	scope {
+		let out1, out2, out3 = effect.copy_vector(target_x, target_y, target_z)
+		velocity_x = out1 || velocity_x
+		velocity_y = out2 || velocity_y
+		velocity_z = out3 || velocity_z
+	}
+	scope {
+		let out1, out2, out3 = effect.subtract_vectors(velocity_x, velocity_y, velocity_z, item_x, item_y, item_z)
+		velocity_x = out1 || velocity_x
+		velocity_y = out2 || velocity_y
+		velocity_z = out3 || velocity_z
+	}
+	scope {
+		let out1, out2, out3 = effect.normalize_vector(velocity_x, velocity_y, velocity_z)
+		velocity_x = out1 || velocity_x
+		velocity_y = out2 || velocity_y
+		velocity_z = out3 || velocity_z
+	}
+	scope {
+		let out1, out2, out3 = effect.scale_vector(velocity_x, velocity_y, velocity_z, 6.0)
+		velocity_x = out1 || velocity_x
+		velocity_y = out2 || velocity_y
+		velocity_z = out3 || velocity_z
+	}
+	flight_time = effect.get_distance_between(item_x, item_y, item_z, target_x, target_y, target_z) || flight_time
+	gravity = vm.f32(-0.25 + vm.f32(flight_time * vm.f32(0.0004)))
+	flight_time = vm.f32(vm.f32(flight_time / 6.0) + 1.0)
+	velocity_y = vm.f32(
+		vm.fdiv(
+			vm.f32(vm.f32(vm.f32(target_y - item_y) * 2.0) - vm.f32(vm.f32(gravity * flight_time) * flight_time)),
+			vm.f32(flight_time * 2.0)
+		)
+	)
+	has_item_collision_shape = 0
+	if item_id == 304 {
+		effect.create_collision_primitive("ギフト")
+		gift_first_item = effect.get_script_value(2) || gift_first_item
+		gift_second_item = effect.get_script_value(3) || gift_second_item
+		gift_third_item = effect.get_script_value(4) || gift_third_item
+		effect.set_collision_primitive_gift(gift_first_item, gift_second_item, gift_third_item)
+		has_item_collision_shape = 1
+	}
+	if item_id == 287 {
+		effect.create_collision_primitive("ときめきチェリ")
+		has_item_collision_shape = 1
+	}
+	if item_id == 288 {
+		effect.create_collision_primitive("ストーンベリー")
+		has_item_collision_shape = 1
+	}
+	if item_id == 289 {
+		effect.create_collision_primitive("ネバピーチ")
+		has_item_collision_shape = 1
+	}
+	if item_id == 291 {
+		effect.create_collision_primitive("毒りんご")
+		has_item_collision_shape = 1
+	}
+	if item_id == 281 {
+		effect.create_collision_primitive("石コロ")
+		has_item_collision_shape = 1
+	}
+	if has_item_collision_shape == 0 {
+		effect.create_collision_primitive("円形チェック用")
+	}
+	footstep_cooldown = 0
+	frame = 0
+	while frame < 60 {
+		scope {
+			let out1, out2, out3 = effect.copy_vector(item_x, item_y, item_z)
+			previous_x = out1 || previous_x
+			previous_y = out2 || previous_y
+			previous_z = out3 || previous_z
+		}
+		scope {
+			let out1, out2, out3 = effect.add_vectors(
+				item_x, item_y, item_z,
+				velocity_x * step,
+				step * (velocity_y + gravity * (step - 1.0) * 0.5),
+				velocity_z * step
+			)
+			item_x = out1 || item_x
+			item_y = out2 || item_y
+			item_z = out3 || item_z
+		}
+		velocity_y = vm.f32(velocity_y + gravity * step)
+		speed = effect.get_vector_length(velocity_x, velocity_y, velocity_z) || speed
+		remaining_distance = speed * step
+		scope {
+			let out1, out2, out3 = effect.copy_vector(velocity_x, velocity_y, velocity_z)
+			probe_x = out1 || probe_x
+			probe_y = out2 || probe_y
+			probe_z = out3 || probe_z
+		}
+		scope {
+			let out1, out2, out3 = effect.normalize_vector(probe_x, probe_y, probe_z)
+			probe_x = out1 || probe_x
+			probe_y = out2 || probe_y
+			probe_z = out3 || probe_z
+		}
+		scope {
+			let out1, out2, out3 = effect.scale_vector(probe_x, probe_y, probe_z, 2.0)
+			probe_x = out1 || probe_x
+			probe_y = out2 || probe_y
+			probe_z = out3 || probe_z
+		}
+		scope {
+			let out1, out2, out3, out4, out5, out6, out7, out8, out9 = effect.get_intersection_point_16(
+				0,
+				previous_x,
+				previous_y,
+				previous_z,
+				vm.f32(item_x + probe_x) + velocity_x * step,
+				vm.f32(item_y + probe_y) + velocity_y * step,
+				vm.f32(item_z + probe_z) + velocity_z * step
+			)
+			hit_x = out1 || hit_x
+			hit_y = out2 || hit_y
+			hit_z = out3 || hit_z
+			normal_x = out4 || normal_x
+			normal_y = out5 || normal_y
+			normal_z = out6 || normal_z
+			hit_result = out7 || hit_result
+			area_kind = out8 || area_kind
+			foot_sound = out9 || foot_sound
+		}
+		if
+			footstep_cooldown <= 0
+			&& hit_result >= 0
+			&& (velocity_y < 0.0 && normal_y > 0.0)
+			&& (velocity_x > 0.0 && normal_x > 0.0 || velocity_x < 0.0 && normal_x < 0.0)
+			&& (velocity_z > 0.0 && normal_z > 0.0 || velocity_z < 0.0 && normal_z < 0.0)
+		{
+			if foot_sound == 1 || foot_sound == 13 {
+				effect.create_effect_1("足芝生")
+				effect.set_effect_first_work_vector(hit_x, hit_y, hit_z)
+				effect.create_effect_1("足砂煙")
+				effect.set_effect_first_work_vector(hit_x, hit_y, hit_z)
+			}
+			if foot_sound == 7 || foot_sound == 14 || foot_sound == 16 {
+				effect.create_effect_1("足砂煙")
+				effect.set_effect_first_work_vector(hit_x, hit_y, hit_z)
+			}
+			if foot_sound == 11 || foot_sound == 18 || (area_kind == 1 || area_kind == 7) {
+				effect.create_effect_1("足水パシャ")
+				effect.set_effect_first_work_vector(hit_x, hit_y, hit_z)
+			}
+			footstep_cooldown = 10
+		}
+		if footstep_cooldown > 0 {
+			footstep_cooldown = math.max(0.0, footstep_cooldown - step)
+		}
+		scope {
+			let out1, out2, out3, out4, out5, out6, out7 =
+				effect.get_intersection_point_14(4, previous_x, previous_y, previous_z, item_x + probe_x, item_y + probe_y, item_z + probe_z)
+			hit_x = out1 || hit_x
+			hit_y = out2 || hit_y
+			hit_z = out3 || hit_z
+			normal_x = out4 || normal_x
+			normal_y = out5 || normal_y
+			normal_z = out6 || normal_z
+			hit_result = out7 || hit_result
+		}
+		if hit_result >= 0 {
+			speed = vm.f32(speed * vm.f32(0.6))
+		}
+		while hit_result >= 0 {
+			scope {
+				let out1, out2, out3 = effect.copy_vector(-probe_x, -probe_y, -probe_z)
+				probe_x = out1 || probe_x
+				probe_y = out2 || probe_y
+				probe_z = out3 || probe_z
+			}
+			scope {
+				let out1, out2, out3 = effect.add_vectors(hit_x, hit_y, hit_z, probe_x, probe_y, probe_z)
+				hit_x = out1 || hit_x
+				hit_y = out2 || hit_y
+				hit_z = out3 || hit_z
+			}
+			scope {
+				let out1, out2, out3 = effect.copy_vector(hit_x, hit_y, hit_z)
+				item_x = out1 || item_x
+				item_y = out2 || item_y
+				item_z = out3 || item_z
+			}
+			travel_distance = effect.get_distance_between(previous_x, previous_y, previous_z, item_x, item_y, item_z) || travel_distance
+			scope {
+				let out1, out2, out3 = effect.copy_vector(normal_x, normal_y, normal_z)
+				velocity_x = out1 || velocity_x
+				velocity_y = out2 || velocity_y
+				velocity_z = out3 || velocity_z
+			}
+			scope {
+				let out1, out2, out3 = effect.scale_vector(velocity_x, velocity_y, velocity_z, speed)
+				velocity_x = out1 || velocity_x
+				velocity_y = out2 || velocity_y
+				velocity_z = out3 || velocity_z
+			}
+			remaining_distance = vm.f32(remaining_distance - travel_distance)
+			if remaining_distance <= 0.0 {
+				break
+			} else {
+				scope {
+					let out1, out2, out3 = effect.scale_vector(normal_x, normal_y, normal_z, remaining_distance)
+					normal_x = out1 || normal_x
+					normal_y = out2 || normal_y
+					normal_z = out3 || normal_z
+				}
+				scope {
+					let out1, out2, out3 = effect.copy_vector(item_x, item_y, item_z)
+					previous_x = out1 || previous_x
+					previous_y = out2 || previous_y
+					previous_z = out3 || previous_z
+				}
+				scope {
+					let out1, out2, out3 = effect.add_vectors(item_x, item_y, item_z, normal_x, normal_y, normal_z)
+					item_x = out1 || item_x
+					item_y = out2 || item_y
+					item_z = out3 || item_z
+				}
+				scope {
+					let out1, out2, out3 = effect.copy_vector(normal_x, normal_y, normal_z)
+					probe_x = out1 || probe_x
+					probe_y = out2 || probe_y
+					probe_z = out3 || probe_z
+				}
+				scope {
+					let out1, out2, out3 = effect.normalize_vector(probe_x, probe_y, probe_z)
+					probe_x = out1 || probe_x
+					probe_y = out2 || probe_y
+					probe_z = out3 || probe_z
+				}
+				scope {
+					let out1, out2, out3 = effect.scale_vector(probe_x, probe_y, probe_z, 2.0)
+					probe_x = out1 || probe_x
+					probe_y = out2 || probe_y
+					probe_z = out3 || probe_z
+				}
+				scope {
+					let out1, out2, out3, out4, out5, out6, out7 = effect.get_intersection_point_14(
+						4,
+						previous_x,
+						previous_y,
+						previous_z,
+						item_x + probe_x,
+						item_y + probe_y,
+						item_z + probe_z
+					)
+					hit_x = out1 || hit_x
+					hit_y = out2 || hit_y
+					hit_z = out3 || hit_z
+					normal_x = out4 || normal_x
+					normal_y = out5 || normal_y
+					normal_z = out6 || normal_z
+					hit_result = out7 || hit_result
+				}
+			}
+		}
+		scope {
+			let out1, out2, out3, out4 =
+				effect.get_intersection_point_11(4, item_x, item_y, item_z, item_x, item_y - vm.f32(1.9), item_z)
+			hit_x = out1 || hit_x
+			hit_y = out2 || hit_y
+			hit_z = out3 || hit_z
+			hit_result = out4 || hit_result
+		}
+		if hit_result >= 0 {
+			velocity_x = vm.f32(velocity_x * vm.f32(0.6))
+			velocity_y = -vm.f32(velocity_y * vm.f32(0.6))
+			velocity_z = vm.f32(velocity_z * vm.f32(0.6))
+			scope {
+				let out1, out2, out3 = effect.copy_vector(hit_x, hit_y + 2.0, hit_z)
+				item_x = out1 || item_x
+				item_y = out2 || item_y
+				item_z = out3 || item_z
+			}
+		}
+		effect.set_collision_primitive_shape(item_x, item_y, item_z, 5.0)
+		hit_result = effect.get_collision_primitive_hit_count() || hit_result
+		if hit_result > 0 {
+			break
+		} else {
+			effect.set_effect_character_position(item_x, item_y, item_z)
+			frame += step
+			vm.wait(null, true)
+		}
+	}
+	effect.delete_collision_primitive(-1)
+	if item_id == 276 {
+		effect.create_effect_1("魔石聖")
+		effect.set_effect_first_work_vector(item_x, item_y, item_z)
+		effect.set_effect_value(0, 2)
+	}
+	if item_id == 290 {
+		effect.create_effect_1("爆発")
+		effect.set_effect_first_work_vector(item_x, item_y, item_z)
+		effect.set_effect_value(0, 4)
+	}
+	if item_id == 280 {
+		effect.create_effect_1("爆発")
+		effect.set_effect_first_work_vector(item_x, item_y, item_z)
+		effect.set_effect_value(0, 1)
+	}
+	if item_id == 390 {
+		effect.create_effect_1("爆発")
+		effect.set_effect_first_work_vector(item_x, item_y, item_z)
+		effect.set_effect_value(0, 2)
+	}
+	if item_id == 391 {
+		effect.create_effect_1("ＦボムＨ")
+		effect.set_effect_first_work_vector(item_x, item_y, item_z)
+		effect.set_effect_value(0, 3)
+	}
+	if item_id == 307 {
+		effect.create_effect_1("電光石火")
+		effect.set_effect_first_work_vector(item_x, item_y, item_z)
+		effect.set_effect_value(0, 3)
+	}
+	if item_id == 282 {
+		effect.create_effect_1("魔石炎")
+		effect.set_effect_first_work_vector(item_x, item_y, item_z)
+	}
+	if item_id == 283 {
+		effect.create_effect_1("魔石冷")
+		effect.set_effect_first_work_vector(item_x, item_y, item_z)
+	}
+	if item_id == 284 {
+		effect.create_effect_1("魔石雷")
+		effect.set_effect_first_work_vector(item_x, item_y, item_z)
+	}
+	if item_id == 285 {
+		effect.create_effect_1("魔石風")
+		effect.set_effect_first_work_vector(item_x, item_y, item_z)
+	}
+	if item_id == 286 {
+		effect.create_effect_1("魔石聖")
+		effect.set_effect_first_work_vector(item_x, item_y, item_z)
+		effect.set_effect_value(0, 1)
+	}
+}
+
+return script

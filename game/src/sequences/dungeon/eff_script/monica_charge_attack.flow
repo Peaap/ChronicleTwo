@@ -1,0 +1,73 @@
+// dungeon/eff_script/monica_charge_attack
+/// Monica's charge-up pose model that follows the caster.
+
+let vm = import("@lib/vm")
+
+let script = {}
+
+/// Does nothing when the effect script is loaded.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing because this effect needs no initialisation.
+fn script.init() { }
+
+/// Plays the charge motion on the effect model and keeps it on the caster's position and facing.
+fn script.on_start() {
+	let owner_x = 0
+	let owner_y = 0
+	let owner_z = 0
+	let owner_rotation_x = 0
+	let owner_rotation_y = 0
+	let owner_rotation_z = 0
+	let step = vm.step_fraction()
+	let frame = 0
+	let owner_id = 0
+	effect.set_effect_character_motion("発動", -1, 6)
+	owner_id = effect.get_owner_character() || owner_id
+	frame = 0
+	scope {
+		let out1, out2, out3 = effect.get_scene_character_position(owner_id)
+		owner_x = out1 || owner_x
+		owner_y = out2 || owner_y
+		owner_z = out3 || owner_z
+	}
+	scope {
+		let out1, out2, out3 = effect.get_scene_character_rotation_4(owner_id)
+		owner_rotation_x = out1 || owner_rotation_x
+		owner_rotation_y = out2 || owner_rotation_y
+		owner_rotation_z = out3 || owner_rotation_z
+	}
+	effect.set_effect_character_position(owner_x, owner_y, owner_z)
+	effect.rotate_effect_character_toward(owner_rotation_x, owner_rotation_y, owner_rotation_z)
+	while frame < 24 {
+		frame += step
+		vm.wait(null, true)
+	}
+	scope {
+		let out1, out2, out3 = effect.get_scene_character_position(owner_id)
+		owner_x = out1 || owner_x
+		owner_y = out2 || owner_y
+		owner_z = out3 || owner_z
+	}
+	scope {
+		let out1, out2, out3 = effect.get_scene_character_rotation_4(owner_id)
+		owner_rotation_x = out1 || owner_rotation_x
+		owner_rotation_y = out2 || owner_rotation_y
+		owner_rotation_z = out3 || owner_rotation_z
+	}
+	effect.set_effect_character_position(owner_x, owner_y, owner_z)
+	effect.rotate_effect_character_toward(owner_rotation_x, owner_rotation_y, owner_rotation_z)
+	while frame < 68 {
+		frame += step
+		vm.wait(null, true)
+	}
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing when the effect ends.
+fn script.on_finish() { }
+
+return script

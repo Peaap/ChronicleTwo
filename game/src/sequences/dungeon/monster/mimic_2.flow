@@ -1,0 +1,273 @@
+// dungeon/monster/mimic_2
+/// Controls a Mimic variant, a treasure chest monster that lunges and sidesteps.
+
+let vm = import("@lib/vm")
+let combat = import("@lib/monster/combat")
+let death = import("@lib/monster/death")
+let motion = import("@lib/monster/motion")
+let movement = import("@lib/monster/movement")
+let reaction = import("@lib/monster/reaction")
+let sense = import("@lib/monster/sense")
+let state = import("@lib/monster/state")
+let timer = import("@lib/monster/timer")
+
+let ground_height = 0
+
+/// Records the monster's height and sets how far away it stays active.
+let fn configure_clip_distance() {
+	let boss = 0
+	ground_height = 0.0
+	boss = monster.is_boss() || boss
+	if boss == 0 {
+		scope {
+			let _, out2, _ = monster.get_position_3()
+			ground_height = out2 || ground_height
+		}
+		monster.set_clip_distance(35.0)
+	} else {
+		monster.set_clip_distance(999999.0)
+	}
+	ground_height = 0.0
+}
+
+/// Sidesteps around the target with collision disabled.
+let fn step_sideways(move_speed) {
+	let roll = 0
+	let target = 0
+	let target_y = 0
+	let target_3 = 0
+	let target_distance = 0
+	let offset_degrees = 0
+	target_distance = monster.get_target_distance() || target_distance
+	monster.set_motion("歩き", -1, 0)
+	movement.turn_toward_target_and_wait(6.0)
+	roll = monster.get_random(100) || roll
+	if roll < 50 {
+		monster.reset_motion()
+		monster.set_motion("歩き右", -1, 6)
+		offset_degrees = 30.0
+	} else {
+		monster.reset_motion()
+		monster.set_motion("歩き左", -1, 6)
+		offset_degrees = -30.0
+	}
+	target, target_y, target_3 = movement.get_approach_point(offset_degrees, target_distance, target, target_y, target_3)
+	sense.wait_until_target_in_arc(40.0, 45.0, 7)
+	monster.move_toward_position(target, ground_height, target_3, move_speed, move_speed)
+	monster.set_monster_attributes(32, 1)
+	sense.wait_until_target_in_arc(40.0, 45.0, 9)
+	monster.set_monster_attributes(32, 0)
+	monster.stop_moving()
+	motion.wait_until_finished()
+}
+
+/// Picks an action while the target is close: lunge, dodge or circle.
+let fn act_at_close_range() {
+	let roll = 0
+	let circle_degrees = 0
+	monster.get_life_int()
+	roll = monster.get_random(100) || roll
+	if roll < 50 {
+		combat.lunge_forward()
+	} else {
+		roll = monster.get_random(100) || roll
+		if roll < 40 {
+			roll = monster.get_random(100) || roll
+			if roll < 50 {
+				step_sideways(3.0)
+			} else {
+				movement.retreat_short(3.0)
+			}
+		} else {
+			monster.set_motion("歩き", -1, 0)
+			movement.turn_toward_target_and_wait(3.0)
+			roll = monster.get_random(100) || roll
+			if roll < 50 {
+				circle_degrees = -30.0
+				monster.set_motion("歩き左", -1, 0)
+			} else {
+				circle_degrees = 30.0
+				monster.set_motion("歩き右", -1, 0)
+			}
+			movement.circle_target(2.0, circle_degrees, 3.0, 45)
+			monster.set_motion("歩き", -1, 0)
+			movement.turn_toward_target_and_wait(3.0)
+			monster.set_motion("立ち", -1, 0)
+		}
+	}
+}
+
+/// Fights the target by distance until it leaves range or the monster becomes enraged.
+let fn fight_while_calm() {
+	let target_distance = 0
+	let priority = 0
+	let rage_hits_left = 0
+	while true {
+		vm.wait(null, true)
+		target_distance = monster.get_target_distance() || target_distance
+		if target_distance > 175.0 {
+			vm.wait(null, true)
+			return
+		}
+		rage_hits_left = vm.float_bits(monster.get_rage_hits_left()) || rage_hits_left
+		if rage_hits_left == 0 {
+			vm.wait(null, true)
+			return
+		}
+		priority = monster.get_priority() || priority
+		if priority > 1 {
+			movement.wander_step()
+			continue
+		}
+		if target_distance < 175.0 && target_distance >= 140.0 {
+			combat.choose_move_or_dash()
+		} elif target_distance < 140.0 && target_distance >= 90.0 {
+			combat.choose_dash_or_move()
+		} else {
+			act_at_close_range()
+		}
+	}
+}
+
+let script = {}
+
+/// Does nothing; the monster needs no load-time setup.
+fn script.setup() { }
+
+/// Registers the attack hits and sets the clip distance.
+fn script.init() {
+	monster.register_damage_hit("通常攻撃", 5.0, "攻撃１", 0.382, 0.697, 0)
+	monster.register_damage_hit("吹っ飛び攻撃", 6.0, "攻撃２", 0.522, 0.652, 1)
+	configure_clip_distance()
+}
+
+/// Wanders until the target is near, then fights it.
+fn script.loop() {
+	monster.set_mask_flags(1, 0)
+	monster.set_mask_flags(2, 0)
+	monster.set_action_status(0)
+	monster.get_rage_hits_left()
+	while true {
+		movement.wander_until_target_near()
+		fight_while_calm()
+		vm.wait(null, true)
+	}
+}
+
+/// Plays the damage reaction and recovers.
+fn script.on_damage() {
+	state.stop_and_clear_action()
+	monster.set_motion("ダメージ", -1, 6)
+	monster.start_knockback(4.0, 0.0, 3)
+	motion.wait_until_finished()
+	timer.wait_frames(12)
+	monster.set_motion("立ち")
+	state.do_nothing()
+}
+
+/// Plays the knockdown, lies on the ground and gets back up.
+fn script.on_knockdown() {
+	state.lock_and_face_target()
+	monster.set_motion("吹っ飛び", -1, 6)
+	monster.start_knockback(3.0, 0.05, 20)
+	motion.wait_until_finished()
+	monster.set_action_status(1)
+	timer.wait_frames(30)
+	monster.set_action_status(0)
+	monster.set_motion("起き上がり", -1, 6)
+	motion.wait_until_finished()
+	monster.set_motion("立ち")
+	state.unlock_and_clear_action()
+}
+
+/// Plays the guard animation, sometimes turning toward the target first.
+fn script.on_guard() {
+	let roll = 0
+	state.lock_and_stop_moving()
+	roll = monster.get_random(100) || roll
+	if roll < 65 {
+		monster.reset_motion()
+		monster.set_motion("ガード入り", -1, 6)
+		motion.wait_until_finished()
+		monster.set_motion("ガード", -1, 0)
+		monster.start_knockback(3.0, 0.0, 2)
+		timer.wait_frames(8)
+		monster.set_motion("ガード戻り", -1, 6)
+		motion.wait_until_finished()
+		monster.set_motion("立ち")
+	} else {
+		monster.set_motion("歩き", -1, 0)
+		movement.turn_toward_target_and_wait(15.0)
+		monster.reset_motion()
+		monster.set_motion("ガード入り", -1, 6)
+		motion.wait_until_finished()
+		monster.set_motion("ガード", -1, 0)
+		monster.start_knockback(3.0, 0.0, 2)
+		timer.wait_frames(60)
+		monster.set_motion("ガード戻り", -1, 6)
+		motion.wait_until_finished()
+		monster.set_motion("立ち")
+	}
+	state.unlock()
+}
+
+/// Steps back to dodge.
+fn script.on_dodge_1() {
+	state.lock_and_reset_motion()
+	movement.retreat_short(3.0)
+	monster.set_motion("立ち", -1, 0)
+	state.unlock()
+}
+
+/// Sidesteps to dodge.
+fn script.on_dodge_2() {
+	state.lock_and_reset_motion()
+	step_sideways(3.0)
+	monster.set_motion("立ち", -1, 0)
+	state.unlock()
+}
+
+/// Plays the death animation and death effects.
+fn script.on_death() {
+	death.begin()
+	monster.set_motion("死に", -1, 2)
+	motion.wait_until_finished()
+	monster.spawn_death_effects()
+	while true {
+		vm.wait(null, true)
+	}
+	death.play_effects()
+}
+
+/// Struggles while held.
+fn script.on_caught() {
+	monster.set_motion("じたばた", -1, 4)
+	while true {
+		vm.wait(null, true)
+	}
+}
+
+/// Recovers after landing from a throw.
+fn script.on_land() {
+	combat.finish_throw()
+	monster.stop_moving()
+	monster.end_throw()
+	timer.wait_frames(10)
+	monster.reset_motion()
+	monster.set_motion("起き上がり", -1, 6)
+	motion.wait_until_finished()
+	state.do_nothing_hook()
+	return 1
+}
+
+/// Falls, recovers and stays stunned until the stun ends.
+fn script.on_stun() {
+	state.clear_attribute_and_lock()
+	monster.set_motion("吹っ飛び", -1, 6)
+	motion.wait_until_finished()
+	monster.set_motion("起き上がり", -1, 6)
+	motion.wait_until_finished()
+	reaction.stun_until_recovered()
+}
+
+return script

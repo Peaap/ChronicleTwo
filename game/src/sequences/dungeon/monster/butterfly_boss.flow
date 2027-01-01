@@ -1,0 +1,758 @@
+// dungeon/monster/butterfly_boss
+/// Controls the butterfly boss that circles the arena, attacks with scale powder and a beam, and splits into and merges from a flock.
+
+let vm = import("@lib/vm")
+let calc = import("@lib/monster/calc")
+let motion = import("@lib/monster/motion")
+let sense = import("@lib/monster/sense")
+let timer = import("@lib/monster/timer")
+
+let is_camera_orbit_active = 0
+
+/// Requests the first-hit event script once the boss has been struck without damage.
+let fn trigger_first_hit_event() {
+	let value = 0
+	let no_damage_cnt = 0
+	value = monster.get_variable(18) || value
+	if value == 0 {
+		no_damage_cnt = monster.get_no_damage_hit_count() || no_damage_cnt
+		if 1 <= no_damage_cnt {
+			monster.set_variable(18, 1)
+			monster.request_event_script(507)
+		}
+	}
+}
+
+/// Computes the point at an angle and radius around a centre and stores it in the output arguments.
+let fn get_point_on_circle(center_x, center_z, angle, radius, out_x, out_z) {
+	let offset_x = 0
+	let offset_z = 0
+	offset_x = vm.f32(vm.sin(angle) * radius)
+	offset_z = vm.f32(vm.cos(angle) * radius)
+	offset_x = vm.f32(offset_x + center_x)
+	offset_z = vm.f32(offset_z + center_z)
+	out_x = offset_x
+	out_z = offset_z
+	return out_x, out_z
+}
+
+/// Places the camera on a circle around the arena centre, on the side facing the player, looking at the centre.
+let fn point_camera_at_arena_center() {
+	let target_x = 0
+	let target_z = 0
+	let camera_angle = 0
+	let x = 0
+	let z = 0
+	if is_camera_orbit_active == 0 {
+		return
+	}
+	scope {
+		let out1, _, out3 = monster.get_target_position()
+		target_x = out1 || target_x
+		target_z = out3 || target_z
+	}
+	camera_angle = monster.get_arc_tangent(target_x - vm.f32(268.8), target_z - vm.f32(-322.4)) || camera_angle
+	if camera_angle > vm.f32(3.1415927) {
+		camera_angle = vm.f32(camera_angle - vm.f32(6.2831855))
+	}
+	if camera_angle <= vm.f32(-3.1415927) {
+		camera_angle = vm.f32(camera_angle + vm.f32(6.2831855))
+	}
+	x, z = get_point_on_circle(vm.f32(268.8), vm.f32(-322.4), camera_angle, 800.0, x, z)
+	monster.set_camera_position(x, 850.0, z)
+	monster.set_camera_look_at(268.8, 1050.0, -322.4)
+}
+
+/// Walks the boss toward a height and facing, returning 5 when it is interrupted and 0 once both are reached.
+let fn settle_height_and_yaw(target_height, target_yaw, is_interruptible) {
+	let value = 0
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	let rotation_x = 0
+	let yaw = 0
+	let rotation_z = 0
+	let height_difference = 0
+	let yaw_difference = 0
+	monster.set_motion("歩き")
+	while true {
+		trigger_first_hit_event()
+		if is_interruptible != 0 {
+			value = monster.get_variable(8) || value
+			if value == 16 {
+				return 5
+			}
+		}
+		scope {
+			let out1, out2, out3 = monster.get_position_3()
+			pos_x = out1 || pos_x
+			pos_y = out2 || pos_y
+			pos_z = out3 || pos_z
+		}
+		scope {
+			let out1, out2, out3 = monster.get_rotation()
+			rotation_x = out1 || rotation_x
+			yaw = out2 || yaw
+			rotation_z = out3 || rotation_z
+		}
+		if pos_y == target_height && yaw == target_yaw {
+			return 0
+		}
+		height_difference = vm.f32(target_height - pos_y)
+		let elapsed = vm.step_fraction()
+		let height_step = 2.0 * elapsed
+		if math.abs(height_difference) <= height_step {
+			pos_y = target_height
+		} else {
+			pos_y = vm.f32(pos_y + math.clamp(height_difference, -height_step, height_step))
+		}
+		monster.set_position(pos_x, pos_y, pos_z)
+		yaw_difference = vm.f32(target_yaw - yaw)
+		if yaw_difference > vm.f32(3.1415927) {
+			yaw_difference = vm.f32(yaw_difference - vm.f32(6.2831855))
+		}
+		if yaw_difference <= vm.f32(-3.1415927) {
+			yaw_difference = vm.f32(yaw_difference + vm.f32(6.2831855))
+		}
+		let yaw_step = vm.f32(0.05) * elapsed
+		if math.abs(yaw_difference) <= yaw_step {
+			yaw = target_yaw
+		} else {
+			yaw = vm.f32(yaw + math.clamp(yaw_difference, -yaw_step, yaw_step))
+		}
+		if yaw > vm.f32(3.1415927) {
+			yaw = vm.f32(yaw - vm.f32(6.2831855))
+		}
+		if yaw <= vm.f32(-3.1415927) {
+			yaw = vm.f32(yaw + vm.f32(6.2831855))
+		}
+		monster.set_rotation(rotation_x, yaw, rotation_z)
+		point_camera_at_arena_center()
+		vm.wait(null, true)
+	}
+	return 0
+}
+
+/// Turns the boss at its current height until it faces the given yaw.
+let fn turn_to_yaw(target_yaw) {
+	let pos_y = 0
+	scope {
+		let _, out2, _ = monster.get_position_3()
+		pos_y = out2 || pos_y
+	}
+	settle_height_and_yaw(pos_y, target_yaw, 1)
+	return 0
+}
+
+/// Plays a sound of the boss's character.
+let fn play_butterfly_sound(sound) {
+	let chara_type = 0
+	chara_type = monster.get_character_number() || chara_type
+	monster.play_monster_sound(chara_type, sound)
+}
+
+/// Stops a sound of the boss's character.
+let fn stop_butterfly_sound(sound) {
+	let chara_type = 0
+	chara_type = monster.get_character_number() || chara_type
+	monster.stop_monster_sound(chara_type, sound)
+}
+
+/// Faces the player and sprinkles scale powder for two seconds, returning the next attack state.
+let fn attack_scale_powder() {
+	let target_x = 0
+	let target_z = 0
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	let rotation_x = 0
+	let rotation_z = 0
+	let target_yaw = 0
+	let result = 0
+	scope {
+		let out1, _, out3 = monster.get_target_position()
+		target_x = out1 || target_x
+		target_z = out3 || target_z
+	}
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		pos_x = out1 || pos_x
+		pos_y = out2 || pos_y
+		pos_z = out3 || pos_z
+	}
+	scope {
+		let out1, _, out3 = monster.get_rotation()
+		rotation_x = out1 || rotation_x
+		rotation_z = out3 || rotation_z
+	}
+	target_yaw = monster.get_arc_tangent(target_x - pos_x, target_z - pos_z) || target_yaw
+	result = turn_to_yaw(target_yaw)
+	if result == 5 {
+		return 5
+	}
+	monster.set_motion("りんぷん")
+	monster.set_positional_sound(1)
+	play_butterfly_sound(6)
+	for _ = 1, 2 {
+		monster.create_effect_1("蝶りんぷん")
+		monster.set_effect_first_vector(-1, pos_x, pos_y, pos_z)
+		monster.set_effect_second_vector(-1, rotation_x, target_yaw, rotation_z)
+		monster.set_effect_value(-1, 0, 24)
+		monster.set_effect_target(-1, 0)
+		timer.wait_frames(60)
+	}
+	motion.wait_until_ended()
+	stop_butterfly_sound(6)
+	monster.set_positional_sound(2)
+	return 2
+}
+
+/// Aims a sweeping beam at the player's position while spawning fire pillars along it, then returns to the arena ring.
+let fn attack_rainbow_beam() {
+	let target_x = 0
+	let target_z = 0
+	let pos_x = 0
+	let pos_z = 0
+	let target_yaw = 0
+	let result = 0
+	let aim_x = 0
+	let aim_y = 0
+	let aim_z = 0
+	let pos_x_2 = 0
+	let pos_y_2 = 0
+	let pos_z_2 = 0
+	let beam_start_x = 0
+	let beam_start_y = 0
+	let beam_start_z = 0
+	let beam_end_x = 0
+	let beam_end_y = 0
+	let beam_end_z = 0
+	let slot = 0
+	let emitter_x = 0
+	let emitter_y = 0
+	let emitter_z = 0
+	let attack = 0
+	let value = 0
+	let vector = 0
+	let vector_2 = 0
+	let vector_3 = 0
+	let pos_x_3 = 0
+	let pos_z_3 = 0
+	let angle_from_center = 0
+	let return_yaw = 0
+	scope {
+		let out1, _, out3 = monster.get_target_position()
+		target_x = out1 || target_x
+		target_z = out3 || target_z
+	}
+	scope {
+		let out1, _, out3 = monster.get_position_3()
+		pos_x = out1 || pos_x
+		pos_z = out3 || pos_z
+	}
+	target_yaw = monster.get_arc_tangent(target_x - pos_x, target_z - pos_z) || target_yaw
+	result = settle_height_and_yaw(1050.0, target_yaw, 1)
+	if result == 5 {
+		return 5
+	}
+	monster.set_motion("ビーム構え", -1, 2)
+	motion.wait_until_finished()
+	scope {
+		let out1, out2, out3 = monster.get_target_position()
+		aim_x = out1 || aim_x
+		aim_y = out2 || aim_y
+		aim_z = out3 || aim_z
+	}
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		pos_x_2 = out1 || pos_x_2
+		pos_y_2 = out2 || pos_y_2
+		pos_z_2 = out3 || pos_z_2
+	}
+	monster.set_motion("ビーム", -1, 4)
+	monster.set_positional_sound(1)
+	play_butterfly_sound(8)
+	beam_start_x = pos_x_2
+	beam_start_y = aim_y
+	beam_start_z = pos_z_2
+	beam_end_x = aim_x
+	beam_end_y = aim_y
+	beam_end_z = aim_z
+	slot = monster.create_effect_2("蝶ビーム") || slot
+	scope {
+		let out1, out2, out3 = monster.get_object_position("obj17")
+		emitter_x = out1 || emitter_x
+		emitter_y = out2 || emitter_y
+		emitter_z = out3 || emitter_z
+	}
+	monster.set_effect_first_vector(slot, emitter_x, emitter_y, emitter_z)
+	attack = monster.get_attack_power_1() || attack
+	let elapsed = 0
+	let next_pillar = 2
+	let beam_finished = false
+	while elapsed < 60 {
+		value = monster.get_variable(8) || value
+		if value == 16 {
+			if ! beam_finished {
+				monster.finish_effect(slot)
+			}
+			stop_butterfly_sound(8)
+			monster.set_positional_sound(2)
+			return 5
+		}
+		let progress = vm.f32(elapsed / 60)
+		vector = calc.interpolate(beam_start_x, beam_end_x, progress)
+		vector_2 = calc.interpolate(beam_start_y, beam_end_y, progress)
+		vector_3 = calc.interpolate(beam_start_z, beam_end_z, progress)
+		monster.set_effect_second_vector(slot, vector, vector_2, vector_3)
+		if elapsed >= next_pillar {
+			monster.create_effect_1("七色蝶の火柱")
+			monster.set_effect_first_vector(-1, vector, vector_2, vector_3)
+			monster.set_effect_value(-1, 0, attack)
+			next_pillar += 3
+		}
+		if ! beam_finished && elapsed >= 43 {
+			monster.finish_effect(slot)
+			beam_finished = true
+		}
+		elapsed += vm.step_fraction()
+		vm.wait(null, true)
+	}
+	stop_butterfly_sound(8)
+	monster.set_positional_sound(2)
+	monster.set_motion("ビーム戻り", -1, 6)
+	motion.wait_until_finished()
+	scope {
+		let out1, _, out3 = monster.get_position_3()
+		pos_x_3 = out1 || pos_x_3
+		pos_z_3 = out3 || pos_z_3
+	}
+	angle_from_center = monster.get_arc_tangent(pos_x_3 - vm.f32(268.8), pos_z_3 - vm.f32(-322.4)) || angle_from_center
+	return_yaw = vm.f32(angle_from_center + vm.f32(1.5707964))
+	if return_yaw > vm.f32(3.1415927) {
+		return_yaw = vm.f32(return_yaw - vm.f32(6.2831855))
+	}
+	if return_yaw <= vm.f32(-3.1415927) {
+		return_yaw = vm.f32(return_yaw + vm.f32(6.2831855))
+	}
+	let _ = settle_height_and_yaw(850.0, return_yaw, 1)
+	if result == 5 {
+		return 5
+	}
+	return 1
+}
+
+/// Integrates the next-step speed ramp over an elapsed number of authored frames.
+let fn orbit_ramp(elapsed) {
+	let steps = math.floor(elapsed)
+	return steps * (steps + 1) * 0.5 + (steps + 1) * (elapsed - steps)
+}
+
+/// Flies around the arena centre, speeding up and then slowing down, before choosing the next attack by distance to the player.
+let fn circle_arena() {
+	let pos_x = 0
+	let pos_z = 0
+	let orbit_angle = 0
+	let y = 0
+	let result = 0
+	let x = 0
+	let z = 0
+	let value = 0
+	let target_distance = 0
+	monster.set_motion("歩き")
+	scope {
+		let out1, _, out3 = monster.get_position_3()
+		pos_x = out1 || pos_x
+		pos_z = out3 || pos_z
+	}
+	orbit_angle = monster.get_arc_tangent(pos_x - vm.f32(268.8), pos_z - vm.f32(-322.4)) || orbit_angle
+	y = vm.f32(orbit_angle + vm.f32(1.5707964))
+	if y > vm.f32(3.1415927) {
+		y = vm.f32(y - vm.f32(6.2831855))
+	}
+	if y <= vm.f32(-3.1415927) {
+		y = vm.f32(y + vm.f32(6.2831855))
+	}
+	result = turn_to_yaw(y)
+	if result == 5 {
+		return 5
+	}
+	// The authored speed first crosses 0.02 at step 41, cruises through
+	// step 91, and then decelerates for another 41 steps.
+	let ramp_duration = 41
+	let cruise_end = 91
+	let elapsed = 0
+	let start_angle = orbit_angle
+	let acceleration = vm.f32(0.0005)
+	while elapsed < cruise_end + ramp_duration {
+		trigger_first_hit_event()
+		value = monster.get_variable(8) || value
+		if value == 16 {
+			return 5
+		}
+		let ramp_up = math.min(elapsed, ramp_duration)
+		let full_speed = math.max(0, elapsed - ramp_duration) * ramp_duration
+		let slow_down = orbit_ramp(math.max(0, elapsed - cruise_end))
+		orbit_angle = vm.f32(start_angle + acceleration * (orbit_ramp(ramp_up) + full_speed - slow_down))
+		if orbit_angle > vm.f32(3.1415927) {
+			orbit_angle = vm.f32(orbit_angle - vm.f32(6.2831855))
+		}
+		if orbit_angle <= vm.f32(-3.1415927) {
+			orbit_angle = vm.f32(orbit_angle + vm.f32(6.2831855))
+		}
+		y = vm.f32(orbit_angle + vm.f32(1.5707964))
+		if y > vm.f32(3.1415927) {
+			y = vm.f32(y - vm.f32(6.2831855))
+		}
+		if y <= vm.f32(-3.1415927) {
+			y = vm.f32(y + vm.f32(6.2831855))
+		}
+		x, z = get_point_on_circle(vm.f32(268.8), vm.f32(-322.4), orbit_angle, 800.0, x, z)
+		monster.set_position(x, 850.0, z)
+		monster.set_rotation(0.0, y, 0.0)
+		elapsed += vm.step_fraction()
+		vm.wait(null, true)
+	}
+	trigger_first_hit_event()
+	value = monster.get_variable(8) || value
+	if value == 16 {
+		return 5
+	}
+	target_distance = monster.get_target_distance() || target_distance
+	return pick_if target_distance < 1000.0 ? 6 : 2
+}
+
+/// Keeps the boss invisible until the butterflies are told to merge.
+let fn hide_until_merge() {
+	let value = 0
+	monster.set_alpha(0.0)
+	while true {
+		vm.wait(null, true)
+		value = monster.get_variable(8) || value
+		if value == 9 {
+			return 3
+		}
+	}
+	return 0
+}
+
+/// Starts or stops the scripted camera orbit and the pause flags that go with it.
+let fn set_camera_orbit(enabled) {
+	if enabled != 0 {
+		monster.set_pause_flags(6, 1)
+		is_camera_orbit_active = 1
+	} else {
+		monster.set_camera_follow(1)
+		monster.set_pause_flags(6, 0)
+		is_camera_orbit_active = 0
+	}
+}
+
+let fn update_camera_for_duration(duration) {
+	let elapsed = 0
+	while elapsed < duration {
+		point_camera_at_arena_center()
+		elapsed += vm.step_fraction()
+		vm.wait(null, true)
+	}
+}
+
+/// Turns toward a point on the ground and then moves to it in fixed steps.
+let fn walk_to_point(to, to_3) {
+	let pos_x = 0
+	let pos_z = 0
+	let rotation_x = 0
+	let rotation_y = 0
+	let rotation_z = 0
+	let turn_step = 0
+	let relative_angle = 0
+	let y = 0
+	let pos_x_2 = 0
+	let pos_y_2 = 0
+	let pos_z_2 = 0
+	let x = 0
+	let y_2 = 0
+	let z = 0
+	let remaining_distance = 0
+	let move_angle = 0
+	let step_x = 0
+	let step_z = 0
+	while true {
+		trigger_first_hit_event()
+		scope {
+			let out1, _, out3 = monster.get_position_3()
+			pos_x = out1 || pos_x
+			pos_z = out3 || pos_z
+		}
+		scope {
+			let out1, out2, out3 = monster.get_rotation()
+			rotation_x = out1 || rotation_x
+			rotation_y = out2 || rotation_y
+			rotation_z = out3 || rotation_z
+		}
+		relative_angle = sense.get_relative_angle_to_point(pos_x, pos_z, rotation_y, to, to_3)
+		if vm.f32(0.01) < relative_angle || relative_angle < vm.f32(-0.01) {
+			let max_turn = vm.f32(0.05) * vm.step_fraction()
+			turn_step = math.clamp(relative_angle, -max_turn, max_turn)
+		} else {
+			break
+		}
+		y = vm.f32(rotation_y + turn_step)
+		if y > vm.f32(3.1415927) {
+			y = vm.f32(y - vm.f32(6.2831855))
+		}
+		if y <= vm.f32(-3.1415927) {
+			y = vm.f32(y + vm.f32(6.2831855))
+		}
+		monster.set_rotation(rotation_x, y, rotation_z)
+		point_camera_at_arena_center()
+		vm.wait(null, true)
+	}
+	while true {
+		trigger_first_hit_event()
+		scope {
+			let out1, out2, out3 = monster.get_position_3()
+			pos_x_2 = out1 || pos_x_2
+			pos_y_2 = out2 || pos_y_2
+			pos_z_2 = out3 || pos_z_2
+		}
+		remaining_distance = monster.get_distance_between(pos_x_2, pos_y_2, pos_z_2, to, pos_y_2, to_3) || remaining_distance
+		if vm.f32(0.01) < remaining_distance {
+			let distance_step = 5.0 * vm.step_fraction()
+			if distance_step < remaining_distance {
+				move_angle = monster.get_arc_tangent(to - pos_x_2, to_3 - pos_z_2) || move_angle
+				step_x, step_z = calc.get_polar_offset(move_angle, distance_step, step_x, step_z)
+				x = vm.f32(pos_x_2 + step_x)
+				y_2 = pos_y_2
+				z = vm.f32(pos_z_2 + step_z)
+			} else {
+				x = to
+				y_2 = pos_y_2
+				z = to_3
+			}
+		} else {
+			return
+		}
+		monster.set_position(x, y_2, z)
+		point_camera_at_arena_center()
+		vm.wait(null, true)
+	}
+}
+
+/// Fades the merged boss in at the arena centre once all butterflies have been defeated.
+let fn merge_butterflies() {
+	let value = 0
+	let slot = 0
+	let value_2 = 0
+	let final_yaw = 0
+	timer.wait_frames(120)
+	set_camera_orbit(1)
+	monster.set_pause_flags(65536, 1)
+	while true {
+		value = monster.get_variable(8) || value
+		if value == 0 {
+			break
+		} else {
+			point_camera_at_arena_center()
+			vm.wait(null, true)
+		}
+	}
+	set_camera_orbit(0)
+	monster.set_pause_flags(65536, 0)
+	slot = monster.create_effect_2("蝶合体") || slot
+	monster.set_effect_first_vector(slot, 268.8, 1050.0, -322.4)
+	monster.request_event_script(513)
+	monster.set_positional_sound(1)
+	play_butterfly_sound(10)
+	update_camera_for_duration(60)
+	monster.set_position(268.8, 1050.0, -322.4)
+	monster.set_alpha(0.0)
+	monster.set_motion("合体")
+	let elapsed = 0
+	while elapsed < 90 {
+		value_2 = calc.interpolate(0.0, 1.0, vm.f32(elapsed / 90))
+		monster.set_alpha(value_2)
+		point_camera_at_arena_center()
+		elapsed += vm.step_fraction()
+		vm.wait(null, true)
+	}
+	monster.set_alpha(1.0)
+	monster.set_monster_attributes(1, 0)
+	monster.finish_effect(slot)
+	monster.request_event_script(510)
+	walk_to_point(vm.f32(268.8), vm.f32(477.6))
+	final_yaw = vm.f32(1.5707964)
+	settle_height_and_yaw(850.0, final_yaw, 1)
+	return 1
+}
+
+/// Fades the boss out at the arena centre so the butterfly flock takes over.
+let fn scatter_into_butterflies() {
+	let pos_x = 0
+	let pos_z = 0
+	let angle_from_center = 0
+	let slot = 0
+	let value = 0
+	let value_2 = 0
+	scope {
+		let out1, _, out3 = monster.get_position_3()
+		pos_x = out1 || pos_x
+		pos_z = out3 || pos_z
+	}
+	set_camera_orbit(1)
+	monster.set_pause_flags(65536, 1)
+	angle_from_center = monster.get_arc_tangent(pos_x - vm.f32(268.8), pos_z - vm.f32(-322.4)) || angle_from_center
+	monster.set_position(pos_x, 1050.0, pos_z)
+	monster.set_rotation(0.0, angle_from_center, 0.0)
+	monster.set_motion("歩き")
+	walk_to_point(vm.f32(268.8), vm.f32(-322.4))
+	slot = monster.create_effect_2("蝶合体") || slot
+	monster.set_effect_first_vector(slot, 268.8, 1050.0, -322.4)
+	monster.request_event_script(512)
+	monster.set_positional_sound(1)
+	play_butterfly_sound(9)
+	let elapsed = 0
+	while elapsed < 90 {
+		elapsed += vm.step_fraction()
+		value = calc.interpolate(1.0, 0.0, vm.f32(math.min(elapsed, 90) / 90))
+		monster.set_alpha(value)
+		point_camera_at_arena_center()
+		vm.wait(null, true)
+	}
+	monster.set_monster_attributes(1, 1)
+	monster.set_alpha(0.0)
+	monster.set_motion("歩き", -1, 1)
+	monster.finish_effect(slot)
+	monster.set_variable(8, 17)
+	monster.request_event_script(511)
+	update_camera_for_duration(60)
+	monster.set_variable(8, 1)
+	value_2 = monster.get_variable(18) || value_2
+	if value_2 == 0 {
+		point_camera_at_arena_center()
+		monster.set_variable(18, 1)
+		monster.request_event_script(502)
+		timer.wait_frames(1)
+	}
+	set_camera_orbit(0)
+	monster.set_pause_flags(65536, 0)
+	return 4
+}
+
+let script = {}
+
+/// Does nothing at load time.
+fn script.setup() { }
+
+/// Configures the boss attributes, arena position, effects and body.
+fn script.init() {
+	monster.set_visible_monster_limit(15)
+	monster.set_monster_attributes(8, 1)
+	monster.set_monster_attributes(16, 1)
+	monster.set_mask_flags(1, 0)
+	monster.set_mask_flags(2, 0)
+	monster.set_action_status(0)
+	monster.set_clip_distance(999999.9)
+	monster.set_monster_attributes(4, 1)
+	monster.set_position(260.0, 850.0, -320.0)
+	monster.load_effect_script("蝶ビーム")
+	monster.load_effect_script("七色蝶の火柱")
+	monster.load_effect_script("蝶合体")
+	monster.load_effect_script("蝶りんぷん")
+	monster.load_effect_script("蝶りんぷんＨ")
+	monster.load_effect_script("蝶ねばＬ")
+	monster.load_effect_script("ねばねばＨ")
+	monster.set_photo_opportunity("合体", 0.0, 1.0, 1015)
+	monster.register_entry_object(0, "body2--a40")
+	monster.set_body(0, 12.0)
+}
+
+/// Runs the boss's state machine of scale powder, beam, orbit, hidden, merge and scatter states.
+fn script.loop() {
+	let state = 0
+	let chara_type = 0
+	monster.set_positional_sound(2)
+	state = 1
+	while true {
+		is_camera_orbit_active = 0
+		if state == 6 {
+			state = attack_scale_powder()
+		}
+		if state == 2 {
+			state = attack_rainbow_beam()
+		}
+		if state == 1 {
+			state = circle_arena()
+		}
+		if state == 4 {
+			state = hide_until_merge()
+		}
+		if state == 3 {
+			state = merge_butterflies()
+		}
+		if state == 5 {
+			chara_type = monster.get_character_number() || chara_type
+			monster.clear_character_effects(chara_type)
+			state = scatter_into_butterflies()
+		}
+		if state == 0 {
+			monster.set_positional_sound(0)
+			return
+		}
+	}
+}
+
+/// Reacts to a hit that staggers it.
+// Defined empty, so the engine runs this instead of its default.
+/// Ignores staggering hits.
+fn script.on_damage() { }
+
+/// Reacts to a hit that knocks it over.
+// Defined empty, so the engine runs this instead of its default.
+/// Ignores knockdown hits.
+fn script.on_knockdown() { }
+
+/// Guards against a hit.
+// Defined empty, so the engine runs this instead of its default.
+/// Ignores guarding.
+fn script.on_guard() { }
+
+/// Dodges the target's first kind of attack.
+// Defined empty, so the engine runs this instead of its default.
+/// Ignores the first dodge.
+fn script.on_dodge_1() { }
+
+/// Dodges the target's second kind of attack.
+// Defined empty, so the engine runs this instead of its default.
+/// Ignores the second dodge.
+fn script.on_dodge_2() { }
+
+/// Runs the monster's death.
+// Defined empty, so the engine runs this instead of its default.
+/// Ignores the default death handling.
+fn script.on_death() { }
+
+/// Holds the boss still while it is caught.
+fn script.on_caught() {
+	while true {
+		vm.wait(null, true)
+	}
+}
+
+/// Waits for the boss to touch the ground after a throw and then resets its movement.
+fn script.on_land() {
+	let height = 0
+	while true {
+		height = monster.get_height_above_ground() || height
+		if height < vm.f32(0.1) {
+			timer.wait_frames(3)
+			monster.end_throw()
+			monster.stop_moving()
+			timer.wait_frames(30)
+			return 1
+		}
+		vm.wait(null, true)
+	}
+}
+
+return script

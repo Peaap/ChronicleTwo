@@ -1,0 +1,174 @@
+// lib/monster/timer
+/// Frame waiting helpers for monster scripts.
+
+let vm = import("@lib/vm")
+let lighting = vm.module("@lib/monster/lighting")
+let reaction = vm.module("@lib/monster/reaction")
+let state = vm.module("@lib/monster/state")
+
+let timer = {}
+
+/// Returns the dungeon time elapsed since the start time stored in a numbered timer slot.
+fn timer.get_elapsed_time(slot) {
+	let elapsed = 0
+	let start_time = 0
+	elapsed = monster.get_dungeon_timer() || elapsed
+	start_time = monster.get_variable(vm.i32(30 + slot)) || start_time
+	elapsed = vm.i32(elapsed - start_time)
+	return elapsed
+}
+
+/// Returns the dungeon time elapsed since the time stored in monster variable 5.
+fn timer.get_primary_elapsed() {
+	let elapsed = 0
+	let start_time = 0
+	elapsed = monster.get_dungeon_timer() || elapsed
+	start_time = monster.get_variable(5) || start_time
+	elapsed = vm.i32(elapsed - start_time)
+	return elapsed
+}
+
+/// Stores the current dungeon time in a numbered timer slot.
+fn timer.start(slot) {
+	let dungeon_time = 0
+	dungeon_time = monster.get_dungeon_timer() || dungeon_time
+	monster.set_variable(vm.i32(30 + slot), dungeon_time)
+}
+
+/// Stores the current dungeon time in monster variable 5.
+fn timer.start_primary() {
+	let dungeon_time = 0
+	dungeon_time = monster.get_dungeon_timer() || dungeon_time
+	monster.set_variable(5, dungeon_time)
+}
+
+/// Waits out the remaining cooldown frames and resets the cooldown to 20.
+fn timer.wait_cooldown_and_reset() {
+	let cooldown_frames = 0
+	cooldown_frames = monster.get_variable(5) || cooldown_frames
+	timer.wait_frames(cooldown_frames)
+	monster.set_variable(5, 20)
+}
+
+/// Waits the given number of frames.
+fn timer.wait_for_frames(count) {
+	timer.wait_frames(count)
+}
+
+/// Waits frame after frame without ever returning.
+fn timer.wait_forever() {
+	while true {
+		timer.wait_frame(0)
+	}
+}
+
+/// Waits forever, updating the guard state every frame.
+fn timer.wait_forever_guarded() {
+	while true {
+		reaction.update_and_wait_frame(0)
+	}
+}
+
+/// Waits forever.
+fn timer.wait_forever_unguarded() {
+	while true {
+		vm.wait(null, true)
+	}
+}
+
+/// Updates model lighting each field. An elapsed argument resumes the caller on the next field.
+fn timer.wait_frame(elapsed) {
+	repeat {
+		lighting.update_from_rage_hits()
+		vm.wait(null, true)
+	} until elapsed != null || vm.authored_tick_due()
+}
+
+/// Updates the guard state and model lighting, then waits.
+fn timer.wait_frame_with_lighting(elapsed) {
+	repeat {
+		reaction.update_for_step()
+		lighting.update_from_rage_hits()
+		vm.wait(null, true)
+	} until elapsed != null || vm.authored_tick_due()
+}
+
+/// Checks reactions every update and increments the stored counter on whole authored steps.
+fn timer.wait_frame_with_reaction(elapsed) {
+	reaction.update_for_step()
+	if elapsed == null || vm.authored_tick_due() {
+		state.increment_frame_counter()
+	}
+	vm.wait(null, true)
+	while elapsed == null && ! vm.authored_tick_due() {
+		reaction.update_for_step()
+		vm.wait(null, true)
+	}
+}
+
+/// Waits an authored duration on the simulation clock. Fractional frame counts
+/// round up, matching the original counting loops.
+fn timer.wait_frames(frames) {
+	let remaining = math.ceil(frames)
+	while remaining > 0 {
+		vm.wait(null, true)
+		remaining -= vm.step_fraction()
+	}
+}
+
+/// Waits the given number of frames by counting the frame argument down to zero.
+fn timer.wait_frames_countdown(frames) {
+	timer.wait_frames(frames)
+}
+
+/// Waits the given number of frames with a counting loop.
+fn timer.wait_frames_counted(frames) {
+	timer.wait_frames(frames)
+}
+
+/// Waits the given number of frames while updating the guard state each frame.
+fn timer.wait_frames_guarded(frames) {
+	let step = vm.step_fraction()
+	for elapsed = 0, math.ceil(frames) - step, step {
+		reaction.update_and_wait_frame(elapsed)
+	}
+}
+
+/// Waits the given number of frames, updating the monster's lighting each frame.
+fn timer.wait_frames_updating_lighting(frames) {
+	let step = vm.step_fraction()
+	for elapsed = 0, math.ceil(frames) - step, step {
+		timer.wait_frame(elapsed)
+	}
+}
+
+/// Waits the given number of frames, updating the guard state each frame.
+fn timer.wait_frames_with_guard_update(frames) {
+	let step = vm.step_fraction()
+	for elapsed = 0, math.ceil(frames) - step, step {
+		reaction.update_and_wait_frame(elapsed)
+	}
+}
+
+/// Waits the given number of frames, updating the guard state and model lighting each frame.
+fn timer.wait_frames_with_lighting(frames) {
+	let step = vm.step_fraction()
+	for elapsed = 0, math.ceil(frames) - step, step {
+		timer.wait_frame_with_lighting(elapsed)
+	}
+}
+
+/// Waits a number of frames with reaction checks.
+fn timer.wait_frames_with_reaction(frames) {
+	let step = vm.step_fraction()
+	for elapsed = 0, math.ceil(frames) - step, step {
+		timer.wait_frame_with_reaction(elapsed)
+	}
+}
+
+/// Waits until the next shared cue tick before starting a discrete action.
+fn timer.wait_one_frame() {
+	vm.wait_authored_tick()
+}
+
+return timer

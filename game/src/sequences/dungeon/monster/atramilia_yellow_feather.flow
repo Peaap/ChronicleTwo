@@ -1,0 +1,549 @@
+// dungeon/monster/atramilia_yellow_feather
+/// Holds an unused flying feather-throwing variant of the yellow Atramilia monster.
+
+let vm = import("@lib/vm")
+let calc = import("@lib/monster/calc")
+let combat = import("@lib/monster/combat")
+let death = import("@lib/monster/death")
+let movement = import("@lib/monster/movement")
+let reaction = import("@lib/monster/reaction")
+let state = import("@lib/monster/state")
+let timer = import("@lib/monster/timer")
+
+let home_x = 0
+let home_y = 0
+let home_z = 0
+
+/// Reads the current position and issues the stop commands that hold the monster there.
+let fn hold_position() {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	monster.keep_monster_loop_sound_3(position_x, position_y, position_z) // retail: argument 1 passes a reference where the handler reads a value, the low bits of the variable's address; the variable's value is passed; argument 2 passes a reference where the handler reads a value, the low bits of the variable's address; the variable's value is passed; argument 3 passes a reference where the handler reads a value, the low bits of the variable's address; the variable's value is passed
+	monster.call_command(70, position_x, position_y, position_z, 0.0, 0.0) // retail: the handler rejects 5 arguments
+	monster.call_command(72) // retail: the handler rejects 0 arguments
+}
+
+/// Records the current position as the home position.
+let fn record_home_position() {
+	monster.keep_monster_loop_sound_3(home_x, home_y, home_z) // retail: argument 1 passes a reference where the handler reads a value, the low bits of the variable's address; the variable's value is passed; argument 2 passes a reference where the handler reads a value, the low bits of the variable's address; the variable's value is passed; argument 3 passes a reference where the handler reads a value, the low bits of the variable's address; the variable's value is passed
+	home_y = 0.0
+}
+
+/// Glides toward a target point with a computed acceleration until it arrives, overshoots or runs out of frames.
+let fn glide_to_position(target_x, target_y, target_z, start_speed, stop_distance, distance_margin, travel_ratio, max_frames) {
+	let x = 0
+	let y = 0
+	let z = 0
+	let direction_x = 0
+	let direction_y = 0
+	let direction_z = 0
+	let step_x = 0
+	let step_y = 0
+	let step_z = 0
+	let scale = 0
+	let distance = 0
+	let acceleration = 0
+	let frame = 0
+	monster.keep_monster_loop_sound_3(x, y, z) // retail: argument 1 passes a reference where the handler reads a value, the low bits of the variable's address; the variable's value is passed; argument 2 passes a reference where the handler reads a value, the low bits of the variable's address; the variable's value is passed; argument 3 passes a reference where the handler reads a value, the low bits of the variable's address; the variable's value is passed
+	scope {
+		let out1, out2, out3 = monster.copy_vector(target_x, target_y, target_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = monster.subtract_vectors(direction_x, direction_y, direction_z, x, y, z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = monster.normalize_vector(direction_x, direction_y, direction_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	distance = monster.get_distance_between(target_x, target_y, target_z, x, y, z) || distance
+	acceleration = calc.get_acceleration(distance, scale, vm.f32(vm.fdiv(vm.f32(vm.f32(distance + distance_margin) * travel_ratio), start_speed)), acceleration)
+	scale = start_speed
+	frame = 0
+	while frame < max_frames {
+		monster.keep_monster_loop_sound_3(x, y, z) // retail: argument 1 passes a reference where the handler reads a value, the low bits of the variable's address; the variable's value is passed; argument 2 passes a reference where the handler reads a value, the low bits of the variable's address; the variable's value is passed; argument 3 passes a reference where the handler reads a value, the low bits of the variable's address; the variable's value is passed
+		scale = vm.f32(scale + acceleration)
+		scope {
+			let out1, out2, out3 = monster.copy_vector(direction_x, direction_y, direction_z)
+			step_x = out1 || step_x
+			step_y = out2 || step_y
+			step_z = out3 || step_z
+		}
+		scope {
+			let out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, scale)
+			step_x = out1 || step_x
+			step_y = out2 || step_y
+			step_z = out3 || step_z
+		}
+		scope {
+			let out1, out2, out3 = monster.add_vectors(x, y, z, step_x, step_y, step_z)
+			x = out1 || x
+			y = out2 || y
+			z = out3 || z
+		}
+		monster.set_positional_sound(x, y, z)
+		if scale < 0.0 {
+			return
+		}
+		distance = monster.get_distance_between(target_x, target_y, target_z, x, y, z) || distance
+		if distance < stop_distance {
+			return
+		}
+		monster.copy_vector(x, y, z)
+		vm.wait_authored_tick()
+		frame = frame + 1
+	}
+}
+
+/// Turns toward the target and glides to a hover point above the monster's place position.
+let fn fly_to_hover_point(speed, turn_speed_degrees, height_offset, distance_margin, max_frames) {
+	let place_x = 0
+	let place_y = 0
+	let place_z = 0
+	let hover_height = 0
+	let current_x = 0
+	let current_y = 0
+	let current_z = 0
+	movement.turn_toward_target_and_wait_variant(vm.f32(4.2))
+	monster.keep_monster_loop_sound_3(current_x, current_y, current_z) // retail: argument 1 passes a reference where the handler reads a value, the low bits of the variable's address; the variable's value is passed; argument 2 passes a reference where the handler reads a value, the low bits of the variable's address; the variable's value is passed; argument 3 passes a reference where the handler reads a value, the low bits of the variable's address; the variable's value is passed
+	monster.set_place_position(place_x, place_y, place_z) // retail: argument 1 passes a reference where the handler reads a value, the low bits of the variable's address; the variable's value is passed; argument 2 passes a reference where the handler reads a value, the low bits of the variable's address; the variable's value is passed; argument 3 passes a reference where the handler reads a value, the low bits of the variable's address; the variable's value is passed
+	hover_height = vm.bits_float(monster.is_move_finished()) || hover_height
+	hover_height = vm.f32(current_y - hover_height)
+	glide_to_position(place_x, vm.f32(hover_height + height_offset), place_z, speed, speed, distance_margin, vm.f32(1.9), max_frames)
+}
+
+/// Waits until the current motion reaches the given progress within a tolerance.
+let fn wait_for_motion_progress(target_progress, tolerance) {
+	let motion_progress = 0
+	let frame_count = 0
+	if tolerance == -1.0 {
+		tolerance = vm.f32(0.03)
+	}
+	frame_count = 0
+	while true {
+		vm.wait_authored_tick()
+		motion_progress = vm.bits_float(monster.get_no_damage_hit_count()) || motion_progress
+		if motion_progress < vm.f32(target_progress + tolerance) && motion_progress > vm.f32(target_progress - tolerance) {
+			break
+		} else {
+			frame_count = vm.i32(frame_count + 1)
+		}
+	}
+}
+
+/// Turns toward the target for the given number of frames and then holds the facing.
+let fn turn_toward_target_for_frames(turn_speed_degrees, frame_count) {
+	let turn_speed = 0
+	let _ = calc.degrees_to_radians(turn_speed_degrees)
+	for frame = 0, frame_count - 1 {
+		monster.call_command(75, turn_speed) // retail: the handler rejects 1 arguments
+		monster.call_command(69, turn_speed, turn_speed_degrees) // retail: command 69 is not registered
+		vm.wait_authored_tick()
+	}
+	movement.hold_current_facing_variant()
+}
+
+/// Turns toward the target every frame until the current motion finishes and then holds the facing.
+let fn turn_toward_target_until_finished(turn_speed_degrees) {
+	let turn_speed = 0
+	let motion_finished = 0
+	turn_speed_degrees = calc.degrees_to_radians(turn_speed_degrees)
+	while true {
+		monster.call_command(75, turn_speed) // retail: the handler rejects 1 arguments
+		monster.call_command(69, turn_speed, turn_speed_degrees) // retail: command 69 is not registered
+		vm.wait_authored_tick()
+		motion_finished = monster.get_life_int() || motion_finished
+		if motion_finished != 0 {
+			movement.hold_current_facing_variant()
+			break
+		}
+	}
+}
+
+/// Throws volleys of feathers from the wing joints in three directions while turning toward the target.
+let fn attack_feather_volley() {
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	let x = 0
+	let y = 0
+	let z = 0
+	monster.set_life("攻撃１in", -1, 2)
+	monster.set_life("攻撃１", -1, 6)
+	wait_for_motion_progress(vm.f32(0.262), -1.0)
+	for volley = 0, 3 {
+		scope {
+			let out1, out2, out3 = monster.get_frame_position("dcol00")
+			pos_x = out1 || pos_x
+			pos_y = out2 || pos_y
+			pos_z = out3 || pos_z
+		}
+		monster.set_place_position(x, y, z) // retail: argument 1 passes a reference where the handler reads a value, the low bits of the variable's address; the variable's value is passed; argument 2 passes a reference where the handler reads a value, the low bits of the variable's address; the variable's value is passed; argument 3 passes a reference where the handler reads a value, the low bits of the variable's address; the variable's value is passed
+		scope {
+			let out1, out2, out3 = monster.subtract_vectors(x, y, z, pos_x, pos_y, pos_z)
+			x = out1 || x
+			y = out2 || y
+			z = out3 || z
+		}
+		scope {
+			let out1, out2, out3 = monster.normalize_vector(x, y, z)
+			x = out1 || x
+			y = out2 || y
+			z = out3 || z
+		}
+		monster.call_command(171, "グリ羽根Ｌ１") // retail: the handler rejects 1 arguments
+		monster.call_command(174, -1, pos_x, pos_y, pos_z) // retail: the handler rejects 4 arguments
+		monster.set_entry_object_size(-1, x, y, z)
+		monster.call_command(174, -1, pos_x, pos_y, pos_z) // retail: the handler rejects 4 arguments
+		monster.set_entry_object_size(-1, x, y, z)
+		turn_toward_target_for_frames(vm.f32(4.2), 1)
+		scope {
+			let out1, out2, out3 = monster.get_frame_position("dcol00")
+			pos_x = out1 || pos_x
+			pos_y = out2 || pos_y
+			pos_z = out3 || pos_z
+		}
+		monster.set_place_position(x, y, z) // retail: argument 1 passes a reference where the handler reads a value, the low bits of the variable's address; the variable's value is passed; argument 2 passes a reference where the handler reads a value, the low bits of the variable's address; the variable's value is passed; argument 3 passes a reference where the handler reads a value, the low bits of the variable's address; the variable's value is passed
+		scope {
+			let out1, out2, out3 = monster.subtract_vectors(x, y, z, pos_x, pos_y, pos_z)
+			x = out1 || x
+			y = out2 || y
+			z = out3 || z
+		}
+		scope {
+			let out1, out2, out3 = monster.normalize_vector(x, y, z)
+			x = out1 || x
+			y = out2 || y
+			z = out3 || z
+		}
+		monster.call_command(171, "グリ羽根Ｌ１") // retail: the handler rejects 1 arguments
+		monster.call_command(
+			174,
+			-1,
+			pos_x + vm.f32(vm.sin(vm.f32(1.5707964)) * 20.0),
+			pos_y,
+			pos_z + vm.f32(vm.cos(vm.f32(1.5707964)) * 20.0)
+		) // retail: the handler rejects 4 arguments
+		monster.set_entry_object_size(-1, x, y, z)
+		turn_toward_target_for_frames(vm.f32(4.2), 1)
+		scope {
+			let out1, out2, out3 = monster.get_frame_position("dcol00")
+			pos_x = out1 || pos_x
+			pos_y = out2 || pos_y
+			pos_z = out3 || pos_z
+		}
+		monster.set_place_position(x, y, z) // retail: argument 1 passes a reference where the handler reads a value, the low bits of the variable's address; the variable's value is passed; argument 2 passes a reference where the handler reads a value, the low bits of the variable's address; the variable's value is passed; argument 3 passes a reference where the handler reads a value, the low bits of the variable's address; the variable's value is passed
+		scope {
+			let out1, out2, out3 = monster.subtract_vectors(x, y, z, pos_x, pos_y, pos_z)
+			x = out1 || x
+			y = out2 || y
+			z = out3 || z
+		}
+		scope {
+			let out1, out2, out3 = monster.normalize_vector(x, y, z)
+			x = out1 || x
+			y = out2 || y
+			z = out3 || z
+		}
+		monster.call_command(171, "グリ羽根Ｌ１") // retail: the handler rejects 1 arguments
+		monster.call_command(
+			174,
+			-1,
+			pos_x + vm.f32(vm.sin(vm.f32(-1.5707964)) * 20.0),
+			pos_y,
+			pos_z + vm.f32(vm.cos(vm.f32(-1.5707964)) * 20.0)
+		) // retail: the handler rejects 4 arguments
+		monster.set_entry_object_size(-1, x, y, z)
+		turn_toward_target_for_frames(vm.f32(4.2), 1)
+	}
+	turn_toward_target_until_finished(vm.f32(4.2))
+	monster.set_life("攻撃１out", -1, 2)
+	state.wait_until_alive()
+}
+
+/// Fires rounds of feathers with random speed and spread from the four wing joints.
+let fn attack_feather_rain() {
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	let initial_x = 0
+	let initial_y = 0
+	let initial_z = 0
+	let feather_speed = 0
+	let feather_spread = 0
+	let feather_angle = 0
+	let motion_index = 0
+	monster.set_life("攻撃１in", -1, 2)
+	state.wait_until_alive()
+	monster.set_life("攻撃１", -1, 2)
+	wait_for_motion_progress(vm.f32(0.262), -1.0)
+	for round = 0, 5 {
+		scope {
+			let out1, out2, out3 = monster.get_frame_position("dcol_l00")
+			pos_x = out1 || pos_x
+			pos_y = out2 || pos_y
+			pos_z = out3 || pos_z
+		}
+		feather_speed = monster.get_random_whole_number(10.0) || feather_speed
+		feather_spread = monster.get_random_whole_number(0.2) || feather_spread
+		feather_angle = monster.get_random_whole_number(180.0) || feather_angle
+		motion_index = monster.get_random(2) || motion_index
+		feather_speed = 12.0
+		feather_speed = vm.f32(feather_speed + 6.0)
+		feather_spread = vm.f32(feather_spread + vm.f32(0.15))
+		feather_angle = vm.f32(feather_angle * -1.0)
+		feather_angle = vm.f32(feather_angle - 90.0)
+		monster.call_command(171, "グリ羽根Ｌ２") // retail: the handler rejects 1 arguments
+		monster.call_command(174, -1, pos_x, pos_y, pos_z) // retail: the handler rejects 4 arguments
+		monster.set_entry_object_size(-1, initial_x, initial_y, initial_z)
+		monster.call_command(174, -1, pos_x, pos_y, pos_z) // retail: the handler rejects 4 arguments
+		monster.set_entry_object_size(-1, feather_speed, feather_spread, feather_angle)
+		monster.set_motion("", 1, motion_index) // retail: argument 1 is -1, an address that names nothing the handler finds
+		scope {
+			let out1, out2, out3 = monster.get_frame_position("dcol_l01")
+			pos_x = out1 || pos_x
+			pos_y = out2 || pos_y
+			pos_z = out3 || pos_z
+		}
+		feather_speed = monster.get_random_whole_number(10.0) || feather_speed
+		feather_spread = monster.get_random_whole_number(0.2) || feather_spread
+		feather_angle = monster.get_random_whole_number(180.0) || feather_angle
+		motion_index = monster.get_random(2) || motion_index
+		feather_speed = 12.0
+		feather_speed = vm.f32(feather_speed + 6.0)
+		feather_spread = vm.f32(feather_spread + vm.f32(0.15))
+		feather_angle = vm.f32(feather_angle * -1.0)
+		feather_angle = vm.f32(feather_angle - 90.0)
+		monster.call_command(171, "グリ羽根Ｌ２") // retail: the handler rejects 1 arguments
+		monster.call_command(174, -1, pos_x, pos_y, pos_z) // retail: the handler rejects 4 arguments
+		monster.set_entry_object_size(-1, initial_x, initial_y, initial_z)
+		monster.call_command(174, -1, pos_x, pos_y, pos_z) // retail: the handler rejects 4 arguments
+		monster.set_entry_object_size(-1, feather_speed, feather_spread, feather_angle)
+		monster.set_motion("", 1, motion_index) // retail: argument 1 is -1, an address that names nothing the handler finds
+		scope {
+			let out1, out2, out3 = monster.get_frame_position("dcol_r00")
+			pos_x = out1 || pos_x
+			pos_y = out2 || pos_y
+			pos_z = out3 || pos_z
+		}
+		feather_speed = monster.get_random_whole_number(10.0) || feather_speed
+		feather_spread = monster.get_random_whole_number(0.2) || feather_spread
+		feather_angle = monster.get_random_whole_number(180.0) || feather_angle
+		motion_index = monster.get_random(2) || motion_index
+		feather_speed = 12.0
+		feather_speed = vm.f32(feather_speed + 6.0)
+		feather_spread = vm.f32(feather_spread + vm.f32(0.15))
+		feather_angle = vm.f32(feather_angle - 90.0)
+		monster.call_command(171, "グリ羽根Ｌ２") // retail: the handler rejects 1 arguments
+		monster.call_command(174, -1, pos_x, pos_y, pos_z) // retail: the handler rejects 4 arguments
+		monster.set_entry_object_size(-1, initial_x, initial_y, initial_z)
+		monster.call_command(174, -1, pos_x, pos_y, pos_z) // retail: the handler rejects 4 arguments
+		monster.set_entry_object_size(-1, feather_speed, feather_spread, feather_angle)
+		monster.set_motion("", 1, motion_index) // retail: argument 1 is -1, an address that names nothing the handler finds
+		scope {
+			let out1, out2, out3 = monster.get_frame_position("dcol_r01")
+			pos_x = out1 || pos_x
+			pos_y = out2 || pos_y
+			pos_z = out3 || pos_z
+		}
+		feather_speed = monster.get_random_whole_number(10.0) || feather_speed
+		feather_spread = monster.get_random_whole_number(0.2) || feather_spread
+		feather_angle = monster.get_random_whole_number(180.0) || feather_angle
+		motion_index = monster.get_random(2) || motion_index
+		feather_speed = 12.0
+		feather_speed = vm.f32(feather_speed + 6.0)
+		feather_spread = vm.f32(feather_spread + vm.f32(0.15))
+		feather_angle = vm.f32(feather_angle - 90.0)
+		monster.call_command(171, "グリ羽根Ｌ２") // retail: the handler rejects 1 arguments
+		monster.call_command(174, -1, pos_x, pos_y, pos_z) // retail: the handler rejects 4 arguments
+		monster.set_entry_object_size(-1, initial_x, initial_y, initial_z)
+		monster.call_command(174, -1, pos_x, pos_y, pos_z) // retail: the handler rejects 4 arguments
+		monster.set_entry_object_size(-1, feather_speed, feather_spread, feather_angle)
+		monster.set_motion("", 1, motion_index) // retail: argument 1 is -1, an address that names nothing the handler finds
+		turn_toward_target_for_frames(vm.f32(4.2), 3)
+	}
+	turn_toward_target_until_finished(vm.f32(4.2))
+	monster.set_life("攻撃１out", -1, 2)
+	state.wait_until_alive()
+}
+
+/// Plays the energy-absorbing animation sequence.
+let fn attack_absorb_energy() {
+	monster.set_life("エネルギー吸収in", -1, 2)
+	state.wait_until_alive()
+	monster.set_life("エネルギー吸収", -1, 2)
+	state.wait_until_alive()
+	monster.set_life("エネルギー吸収out", 2)
+	state.wait_until_alive()
+}
+
+let script = {}
+
+/// Does nothing at load time.
+fn script.setup() { }
+
+/// Registers the feather effects and records the home position.
+fn script.init() {
+	monster.call_command(119, 1, 1) // retail: the handler rejects 2 arguments
+	monster.call_command(119, 2, 1) // retail: the handler rejects 2 arguments
+	hold_position()
+	monster.set_photo_opportunity(4, 1)
+	monster.set_photo_opportunity(8, 1)
+	monster.stop_palette_pulse(9999.9)
+	monster.set_camera_mode(0)
+	monster.call_command(106, "グリ羽根Ｌ１") // retail: the handler rejects 1 arguments
+	monster.call_command(106, "グリ羽根Ｌ２") // retail: the handler rejects 1 arguments
+	monster.call_command(106, "グリ羽根Ｈ") // retail: the handler rejects 1 arguments
+	record_home_position()
+}
+
+/// Flies to a hover point and cycles through the feather and energy-absorb attacks.
+fn script.loop() {
+	monster.set_model_lighting(0)
+	monster.set_life("飛び", -1, 0)
+	fly_to_hover_point(4.0, vm.f32(4.2), 60.0, 35.0, 90)
+	while true {
+		vm.wait(null, true)
+		movement.turn_toward_target_and_wait_variant(vm.f32(4.2))
+		attack_feather_volley()
+		monster.set_life("飛び", -1, 0)
+		timer.wait_frames(60)
+		movement.turn_toward_target_and_wait_variant(vm.f32(4.2))
+		attack_feather_rain()
+		monster.set_life("飛び", -1, 0)
+		timer.wait_frames(60)
+		attack_absorb_energy()
+		monster.set_life("飛び", -1, 0)
+		timer.wait_frames(20)
+	}
+}
+
+/// Plays the damage motion with knockback and waits for recovery.
+fn script.on_damage() {
+	state.stop_and_clear_action_variant()
+	monster.set_life("ダメージ", -1, 6)
+	monster.call_command(140, 4.0, 0.0, 3) // retail: the handler rejects 3 arguments
+	state.wait_until_alive()
+	timer.wait_frames(12)
+	// retail: monster.set_life("立ち") does nothing, since its handler ignores a string as argument 1
+	state.do_nothing()
+}
+
+/// Blows the monster away, then stands it back up.
+fn script.on_knockdown() {
+	state.lock_and_face_target_variant()
+	monster.set_life("吹っ飛び", -1, 6)
+	monster.call_command(140, 3.0, 0.05, 20) // retail: the handler rejects 3 arguments
+	state.wait_until_alive()
+	monster.set_model_lighting(1)
+	timer.wait_frames(30)
+	monster.set_model_lighting(0)
+	monster.set_life("起き上がり", -1, 6)
+	state.wait_until_alive()
+	// retail: monster.set_life("立ち") does nothing, since its handler ignores a string as argument 1
+	state.unlock_variant()
+}
+
+/// Plays the guard animation sequence with knockback.
+fn script.on_guard() {
+	state.stop_and_reset_motion_variant()
+	monster.set_life("歩き", -1, 0)
+	movement.turn_toward_target_and_wait_variant(21.0)
+	monster.get_attack_power_0()
+	monster.set_life("ガードin", -1, 6)
+	state.wait_until_alive()
+	monster.set_life("ガード", -1, 0)
+	monster.call_command(140, 3.0, 0.0, 2) // retail: the handler rejects 3 arguments
+	timer.wait_frames(30)
+	monster.set_life("ガードout", -1, 6)
+	state.wait_until_alive()
+	monster.set_life("立ち", 0)
+	state.do_nothing()
+}
+
+/// Turns to face the dodge direction and returns to the idle motion.
+fn script.on_dodge_1() {
+	let turn_angle = 0
+	state.lock_and_reset_motion_variant()
+	monster.call_command(75, turn_angle) // retail: the handler rejects 1 arguments
+	if turn_angle > vm.f32(3.1415927) {
+		turn_angle = vm.f32(turn_angle - vm.f32(6.2831855))
+	}
+	if turn_angle <= vm.f32(-3.1415927) {
+		turn_angle = vm.f32(turn_angle + vm.f32(6.2831855))
+	}
+	monster.call_command(68, 0.0, turn_angle, 0.0) // retail: command 68 is not registered
+	vm.wait_authored_tick()
+	monster.set_life("立ち", -1, 0)
+	state.unlock_variant()
+}
+
+/// Turns to face the dodge direction and returns to the idle motion.
+fn script.on_dodge_2() {
+	let turn_angle = 0
+	state.lock_and_reset_motion_variant()
+	monster.call_command(75, turn_angle) // retail: the handler rejects 1 arguments
+	if turn_angle > vm.f32(3.1415927) {
+		turn_angle = vm.f32(turn_angle - vm.f32(6.2831855))
+	}
+	if turn_angle <= vm.f32(-3.1415927) {
+		turn_angle = vm.f32(turn_angle + vm.f32(6.2831855))
+	}
+	monster.call_command(68, 0.0, turn_angle, 0.0) // retail: command 68 is not registered
+	vm.wait_authored_tick()
+	monster.set_life("立ち", -1, 0)
+	state.unlock_variant()
+}
+
+/// Plays the death motion and then idles forever.
+fn script.on_death() {
+	death.begin_variant()
+	monster.set_life("死に", -1, 2)
+	state.wait_until_alive()
+	monster.call_command(142) // retail: command 142 is not registered
+	while true {
+		vm.wait(null, true)
+	}
+	death.play_effects_variant()
+}
+
+/// Plays the struggling motion while the monster is held.
+fn script.on_caught() {
+	monster.set_life("じたばた", -1, 4)
+	while true {
+		vm.wait(null, true)
+	}
+}
+
+/// Recovers the monster after a throw and stands it back up.
+fn script.on_land() {
+	combat.finish_throw_variant()
+	monster.call_command(72) // retail: the handler rejects 0 arguments
+	monster.call_command(143) // retail: command 143 is not registered
+	timer.wait_frames(10)
+	monster.get_attack_power_0()
+	monster.set_life("起き上がり", -1, 6)
+	state.wait_until_alive()
+	state.do_nothing_hook()
+	return 1
+}
+
+/// Plays the blow-away and get-up motions, then waits out the stun.
+fn script.on_stun() {
+	state.clear_attribute_and_lock_variant()
+	monster.set_life("吹っ飛び", -1, 6)
+	state.wait_until_alive()
+	monster.set_life("起き上がり", -1, 6)
+	state.wait_until_alive()
+	reaction.stun_until_recovered_variant()
+}
+
+return script

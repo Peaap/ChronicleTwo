@@ -1,0 +1,198 @@
+// dungeon/eff_script/robot_missile
+/// A homing missile fired by a robot that explodes on contact with the player or the ground.
+
+let vm = import("@lib/vm")
+
+let script = {}
+
+/// Runs when the script is loaded and has nothing to set up.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Initialisation program that the engine never runs for this effect.
+fn script.init() { }
+
+/// Flies the missile toward the target, leaving a smoke trail, and spawns an explosion on impact or timeout.
+fn script.on_start() {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let rotation_x = 0
+	let rotation_y = 0
+	let rotation_z = 0
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	let direction_x = 0
+	let direction_y = 0
+	let direction_z = 0
+	let vector_x = 0
+	let vector_y = 0
+	let vector_z = 0
+	let scale = 0
+	let target_id = 0
+	let step = vm.step_fraction()
+	let turn_fraction = 1.0 - (5.0 / 6.0) ^ step
+	let frame = 0
+	let value = 0
+	let hit_result = 0
+	let hit_x = 0
+	let hit_y = 0
+	let hit_z = 0
+	let pitch = 0
+	let yaw = 0
+	let roll = 0
+	let is_facing_target = 0
+	let target_distance = 0
+	let trail_offset_x = 0
+	let trail_offset_y = 0
+	let trail_offset_z = 0
+	frame = 0
+	scale = 16.0
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	scope {
+		let out1, out2, out3 = effect.get_second_work_vector()
+		rotation_x = out1 || rotation_x
+		rotation_y = out2 || rotation_y
+		rotation_z = out3 || rotation_z
+	}
+	value = effect.get_script_value(0) || value
+	target_id = effect.get_target_character() || target_id
+	effect.set_effect_character_position(position_x, position_y, position_z)
+	effect.rotate_effect_character_toward(rotation_x, rotation_y, rotation_z)
+	scope {
+		let out1, out2, out3 = effect.copy_vector(position_x, position_y, position_z)
+		vector_x = out1 || vector_x
+		vector_y = out2 || vector_y
+		vector_z = out3 || vector_z
+	}
+	effect.play_owner_sound(10)
+	while true {
+		scope {
+			let out1, out2, out3 = effect.get_effect_character_direction()
+			direction_x = out1 || direction_x
+			direction_y = out2 || direction_y
+			direction_z = out3 || direction_z
+		}
+		scope {
+			let out1, out2, out3 = effect.scale_vector(direction_x, direction_y, direction_z, scale * step)
+			direction_x = out1 || direction_x
+			direction_y = out2 || direction_y
+			direction_z = out3 || direction_z
+		}
+		scope {
+			let out1, out2, out3 = effect.add_vectors(position_x, position_y, position_z, direction_x, direction_y, direction_z)
+			position_x = out1 || position_x
+			position_y = out2 || position_y
+			position_z = out3 || position_z
+		}
+		scope {
+			let out1, out2, out3, out4 =
+				effect.get_intersection_point_11(4, vector_x, vector_y, vector_z, position_x, position_y, position_z)
+			hit_x = out1 || hit_x
+			hit_y = out2 || hit_y
+			hit_z = out3 || hit_z
+			hit_result = out4 || hit_result
+		}
+		if hit_result >= 0 {
+			effect.create_effect_1("ロボミサイル爆発")
+			effect.set_effect_first_work_vector(hit_x, hit_y, hit_z)
+			effect.set_effect_value(0, value)
+			break
+		} else {
+			scope {
+				let out1, out2, out3 = effect.get_scene_character_position(target_id)
+				pos_x = out1 || pos_x
+				pos_y = out2 || pos_y
+				pos_z = out3 || pos_z
+			}
+			pos_y = vm.f32(pos_y + 25.0)
+			scope {
+				let out1, out2, out3 = effect.get_effect_character_rotation_toward(pos_x, pos_y, pos_z)
+				pitch = out1 || pitch
+				yaw = out2 || yaw
+				roll = out3 || roll
+			}
+			scope {
+				let out1, out2, out3 = effect.get_effect_character_rotation()
+				rotation_x = out1 || rotation_x
+				rotation_y = out2 || rotation_y
+				rotation_z = out3 || rotation_z
+			}
+			is_facing_target = effect.compare_angles(rotation_y, yaw, 0.76) || is_facing_target
+			effect.set_effect_character_position(position_x, position_y, position_z)
+			if is_facing_target == 0 {
+				if step == 1 {
+					effect.rotate_effect_character_toward(pitch, yaw, roll, 6)
+				} else {
+					let pitch_delta = effect.wrap_angle(pitch - rotation_x) || 0
+					let yaw_delta = effect.wrap_angle(yaw - rotation_y) || 0
+					let roll_delta = effect.wrap_angle(roll - rotation_z) || 0
+					effect.rotate_effect_character_toward(
+						rotation_x + pitch_delta * turn_fraction,
+						rotation_y + yaw_delta * turn_fraction,
+						rotation_z + roll_delta * turn_fraction
+					)
+				}
+			}
+			scope {
+				let out1, out2, out3 = effect.copy_vector(position_x, position_y, position_z)
+				vector_x = out1 || vector_x
+				vector_y = out2 || vector_y
+				vector_z = out3 || vector_z
+			}
+			target_distance = effect.get_distance_between(position_x, position_y, position_z, pos_x, pos_y, pos_z) || target_distance
+			if target_distance <= 24.0 {
+				effect.create_effect_1("ロボミサイル爆発")
+				effect.set_effect_first_work_vector(position_x, position_y, position_z)
+				effect.set_effect_value(0, value)
+				break
+			} else {
+				// Emit smoke every three authored frames at both update rates.
+				if (frame + step - 1) % 3 == 0 {
+					scope {
+						let out1, out2, out3 = effect.get_effect_character_direction()
+						trail_offset_x = out1 || trail_offset_x
+						trail_offset_y = out2 || trail_offset_y
+						trail_offset_z = out3 || trail_offset_z
+					}
+					trail_offset_x = -trail_offset_x
+					trail_offset_y = -trail_offset_y
+					trail_offset_z = -trail_offset_z
+					scope {
+						let out1, out2, out3 = effect.scale_vector(trail_offset_x, trail_offset_y, trail_offset_z, 40.0)
+						trail_offset_x = out1 || trail_offset_x
+						trail_offset_y = out2 || trail_offset_y
+						trail_offset_z = out3 || trail_offset_z
+					}
+					effect.create_effect_1("ロボミサイル煙")
+					effect.set_effect_first_work_vector(position_x + trail_offset_x, position_y + trail_offset_y, position_z + trail_offset_z)
+				}
+				if frame + step >= 151 {
+					effect.create_effect_1("ロボミサイル爆発")
+					effect.set_effect_first_work_vector(position_x, position_y, position_z)
+					effect.set_effect_value(0, value)
+					break
+				} else {
+					frame += step
+					vm.wait(null, true)
+				}
+			}
+		}
+	}
+	effect.stop_owner_sound(10)
+	effect.play_owner_sound(11)
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Runs when the effect ends; the effect has nothing to clean up.
+fn script.on_finish() { }
+
+return script

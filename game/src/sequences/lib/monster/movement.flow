@@ -1,0 +1,4684 @@
+// lib/monster/movement
+/// Moving, turning, chasing and stepping helpers for monster scripts.
+
+let vm = import("@lib/vm")
+let calc = vm.module("@lib/monster/calc")
+let motion = vm.module("@lib/monster/motion")
+let reaction = vm.module("@lib/monster/reaction")
+let sense = vm.module("@lib/monster/sense")
+let timer = vm.module("@lib/monster/timer")
+
+let movement = {}
+
+/// Faces the target and steps toward its position, stopping on arrival or when an obstacle is hit.
+fn movement.approach_target(speed, turn_speed_degrees, arrival_distance, height_offset, max_frames) {
+	let step = vm.step_fraction()
+	let target_x = 0
+	let target_y = 0
+	let target_z = 0
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let facing_angle = 0
+	let step_x = 0
+	let step_y = 0
+	let step_z = 0
+	let ground_y = 0
+	let distance = 0
+	let height_above_ground = 0
+	let obstacle_result = 0
+	distance = monster.get_target_distance() || distance
+	movement.turn_toward_target_until_facing_updating_lighting(turn_speed_degrees)
+	movement.stop_turning()
+	scope {
+		let out1, out2, out3 = monster.get_target_position()
+		target_x = out1 || target_x
+		target_y = out2 || target_y
+		target_z = out3 || target_z
+	}
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_y = out3 || position_y
+	}
+	ground_y = sense.get_ground_height(ground_y)
+	target_y = vm.f32(ground_y + height_offset)
+	scope {
+		let out1, out2, out3 = monster.copy_vector(target_x, target_y, target_z)
+		step_x = out1 || step_x
+		step_y = out2 || step_y
+		step_z = out3 || step_z
+	}
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	scope {
+		let out1, out2, out3 = monster.subtract_vectors(step_x, step_y, step_z, position_x, position_y, position_z)
+		step_x = out1 || step_x
+		step_y = out2 || step_y
+		step_z = out3 || step_z
+	}
+	scope {
+		let out1, out2, out3 = monster.normalize_vector(step_x, step_y, step_z)
+		step_x = out1 || step_x
+		step_y = out2 || step_y
+		step_z = out3 || step_z
+	}
+	scope {
+		let out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, speed * step)
+		step_x = out1 || step_x
+		step_y = out2 || step_y
+		step_z = out3 || step_z
+	}
+	scope {
+		let _, out2, _ = monster.get_rotation()
+		facing_angle = out2 || facing_angle
+	}
+	for elapsed = 0, max_frames - step, step {
+		scope {
+			let out1, out2, out3 = monster.add_vectors(position_x, position_y, position_z, step_x, step_y, step_z)
+			position_x = out1 || position_x
+			position_y = out2 || position_y
+			position_z = out3 || position_z
+		}
+		height_above_ground = monster.get_height_above_ground_at(position_x, position_y, position_z) || height_above_ground
+		if height_above_ground >= 30.0 || height_above_ground <= 0.0 {
+			position_y = vm.f32(position_y - step_y)
+			step_y = 0.0
+		}
+		distance = monster.get_distance_between(position_x, position_y, position_z, target_x, target_y, target_z) || distance
+		if distance < vm.f32(speed + arrival_distance) {
+			return
+		}
+		obstacle_result = sense.check_flight_destination(position_x, position_y, position_z, speed, facing_angle)
+		if obstacle_result != 0 {
+			print("hit------------------\n")
+			return
+		}
+		monster.set_position(position_x, position_y, position_z)
+		timer.wait_frame(elapsed)
+	}
+}
+
+/// Turns by a random angle, then advances along the new facing by a random distance.
+fn movement.approach_with_random_turn(
+	speed,
+	turn_speed_degrees,
+	base_distance,
+	turn_range_degrees,
+	distance_range,
+	arrival_distance,
+	height_offset,
+	max_frames
+) {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let facing_angle = 0
+	let distance = 0
+	let turn_degrees = 0
+	distance = monster.get_random_whole_number(distance_range) || distance
+	turn_degrees = monster.get_random_whole_number(turn_range_degrees) || turn_degrees
+	distance = vm.f32(distance + base_distance)
+	movement.turn_to_heading(turn_degrees, turn_speed_degrees)
+	movement.stop_turning()
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	scope {
+		let _, out2, _ = monster.get_rotation()
+		facing_angle = out2 || facing_angle
+	}
+	position_x = vm.f32(position_x + vm.f32(vm.sin(facing_angle) * distance))
+	position_z = vm.f32(position_z + vm.f32(vm.cos(facing_angle) * distance))
+	let _ = movement.move_toward_position(position_x, position_y, position_z, speed, arrival_distance, height_offset, max_frames)
+}
+
+/// Turns to a random heading, then runs after the target if it comes in front of the monster.
+fn movement.chase_if_target_ahead() {
+	let detected = 0
+	let turn_angle_degrees = 0
+	turn_angle_degrees = monster.get_random_whole_number(360.0) || turn_angle_degrees
+	monster.set_motion("歩き", -1, 0)
+	movement.turn_to_heading(turn_angle_degrees, vm.f32(4.8))
+	monster.set_motion("立ち", -1, 0)
+	timer.wait_frames_updating_lighting(9)
+	detected = sense.wait_until_target_in_front_updating_lighting(190.0, 45.0, 45)
+	if detected == 1 {
+		monster.set_motion("走り", -1, 0)
+		movement.chase_target_stopping_at_obstacle(3.0, vm.f32(4.8), 30.0, 5.0, 0, 150)
+		monster.set_motion("立ち", -1, 0)
+	}
+}
+
+/// Turns toward the target and then repeatedly steps toward it until within a stop distance or out of frames.
+fn movement.chase_target(speed, turn_speed_degrees, stop_distance, max_frames) {
+	let frame = 0
+	movement.turn_toward_target_and_wait(turn_speed_degrees)
+	turn_speed_degrees = calc.degrees_to_radians(turn_speed_degrees)
+	if turn_speed_degrees > vm.f32(3.1415927) {
+		turn_speed_degrees = vm.f32(turn_speed_degrees - vm.f32(6.2831855))
+	}
+	if turn_speed_degrees <= vm.f32(-3.1415927) {
+		turn_speed_degrees = vm.f32(turn_speed_degrees + vm.f32(6.2831855))
+	}
+	frame = 0
+	while frame < max_frames {
+		if ! vmhost.monster_chase(speed, turn_speed_degrees, stop_distance) {
+			movement.stop_turning()
+			monster.stop_moving()
+			return
+		}
+		vm.wait(null, true)
+		frame += vm.step_fraction()
+		monster.stop_moving()
+		movement.stop_turning()
+	}
+}
+
+/// Turns toward the target, then steps toward it along the ground until it is near, blocked or the step limit is reached.
+fn movement.chase_target_after_turning(step_length, turn_speed_degrees, stop_margin, height_offset, max_steps) {
+	let step = vm.step_fraction()
+	let target_x = 0
+	let target_y = 0
+	let target_z = 0
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let heading = 0
+	let step_x = 0
+	let step_y = 0
+	let step_z = 0
+	let ground_y = 0
+	let target_distance = 0
+	let ground_height = 0
+	let obstacle_result = 0
+	target_distance = monster.get_target_distance() || target_distance
+	movement.turn_toward_target_and_wait(turn_speed_degrees)
+	movement.stop_turning()
+	scope {
+		let out1, out2, out3 = monster.get_target_position()
+		target_x = out1 || target_x
+		target_y = out2 || target_y
+		target_z = out3 || target_z
+	}
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_y = out3 || position_y
+	}
+	ground_y = sense.get_ground_height(ground_y)
+	target_y = vm.f32(ground_y + height_offset)
+	scope {
+		let out1, out2, out3 = monster.copy_vector(target_x, target_y, target_z)
+		step_x = out1 || step_x
+		step_y = out2 || step_y
+		step_z = out3 || step_z
+	}
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	scope {
+		let out1, out2, out3 = monster.subtract_vectors(step_x, step_y, step_z, position_x, position_y, position_z)
+		step_x = out1 || step_x
+		step_y = out2 || step_y
+		step_z = out3 || step_z
+	}
+	scope {
+		let out1, out2, out3 = monster.normalize_vector(step_x, step_y, step_z)
+		step_x = out1 || step_x
+		step_y = out2 || step_y
+		step_z = out3 || step_z
+	}
+	scope {
+		let out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, step_length * step)
+		step_x = out1 || step_x
+		step_y = out2 || step_y
+		step_z = out3 || step_z
+	}
+	scope {
+		let _, out2, _ = monster.get_rotation()
+		heading = out2 || heading
+	}
+	for elapsed = 0, max_steps - step, step {
+		scope {
+			let out1, out2, out3 = monster.add_vectors(position_x, position_y, position_z, step_x, step_y, step_z)
+			position_x = out1 || position_x
+			position_y = out2 || position_y
+			position_z = out3 || position_z
+		}
+		ground_height = monster.get_height_above_ground_at(position_x, position_y, position_z) || ground_height
+		if ground_height >= 25.0 || ground_height <= 0.0 {
+			position_y = vm.f32(position_y - step_y)
+			step_y = 0.0
+		}
+		target_distance = monster.get_distance_between(position_x, position_y, position_z, target_x, target_y, target_z) || target_distance
+		if target_distance < vm.f32(step_length + stop_margin) {
+			return
+		}
+		obstacle_result = sense.check_flight_destination(position_x, position_y, position_z, step_length, heading)
+		if obstacle_result != 0 {
+			print("hit------------------\n")
+			return
+		}
+		monster.set_position(position_x, position_y, position_z)
+		vm.wait(null, true)
+	}
+}
+
+/// Turns toward the target and moves toward it frame by frame until it is within the stop distance or the frame limit passes.
+fn movement.chase_target_by_moving(move_speed, turn_speed, stop_distance, max_frames) {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let target_distance = 0
+	let target_angle = 0
+	let goal_x = 0
+	let goal_y = 0
+	let goal_z = 0
+	let frame = 0
+	movement.turn_toward_target_until_facing(turn_speed)
+	turn_speed = calc.degrees_to_radians(turn_speed)
+	if turn_speed > vm.f32(3.1415927) {
+		turn_speed = vm.f32(turn_speed - vm.f32(6.2831855))
+	}
+	if turn_speed <= vm.f32(-3.1415927) {
+		turn_speed = vm.f32(turn_speed + vm.f32(6.2831855))
+	}
+	frame = 0
+	while frame < max_frames {
+		target_distance = monster.get_target_distance() || target_distance
+		if target_distance < stop_distance {
+			movement.stop_turning()
+			monster.stop_moving()
+			return
+		}
+		target_angle = monster.get_target_angle() || target_angle
+		monster.turn_toward_angle(target_angle, turn_speed)
+		monster.get_target_position()
+		scope {
+			let out1, out2, out3 = monster.get_position_3()
+			position_x = out1 || position_x
+			position_y = out2 || position_y
+			position_z = out3 || position_z
+		}
+		monster.get_rotation()
+		monster.get_target_position()
+		scope {
+			let out1, out2, out3 = monster.get_target_position()
+			goal_x = out1 || goal_x
+			goal_y = out2 || goal_y
+			goal_z = out3 || goal_z
+		}
+		scope {
+			let out1, out2, out3 = monster.subtract_vectors(goal_x, goal_y, goal_z, position_x, position_y, position_z)
+			goal_x = out1 || goal_x
+			goal_y = out2 || goal_y
+			goal_z = out3 || goal_z
+		}
+		scope {
+			let out1, out2, out3 = monster.normalize_vector(goal_x, goal_y, goal_z)
+			goal_x = out1 || goal_x
+			goal_y = out2 || goal_y
+			goal_z = out3 || goal_z
+		}
+		scope {
+			let out1, out2, out3 = monster.scale_vector(goal_x, goal_y, goal_z, move_speed + stop_distance)
+			goal_x = out1 || goal_x
+			goal_y = out2 || goal_y
+			goal_z = out3 || goal_z
+		}
+		scope {
+			let out1, out2, out3 = monster.add_vectors(goal_x, goal_y, goal_z, position_x, position_y, position_z)
+			goal_x = out1 || goal_x
+			goal_y = out2 || goal_y
+			goal_z = out3 || goal_z
+		}
+		monster.move_toward_position(goal_x, position_y - 20.0, goal_z, move_speed, move_speed)
+		timer.wait_frame_with_reaction(frame)
+		frame += vm.step_fraction()
+		monster.stop_moving()
+		movement.stop_turning()
+	}
+}
+
+/// Chases the target frame by frame, returning -1 when it is near, -2 when the way is blocked or the number of frames spent when the limit passes.
+fn movement.chase_target_checking_clearance(move_speed, turn_speed, stop_distance, max_frames) {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let goal_x = 0
+	let goal_y = 0
+	let goal_z = 0
+	let target_distance = 0
+	let target_angle = 0
+	let origin_x = 0
+	let origin_y = 0
+	let origin_z = 0
+	let probe_x = 0
+	let probe_y = 0
+	let probe_z = 0
+	let clear_distance = 0
+	let frame = 0
+	movement.turn_toward_target_and_wait_guarded(turn_speed)
+	turn_speed = calc.degrees_to_radians(turn_speed)
+	if turn_speed > vm.f32(3.1415927) {
+		turn_speed = vm.f32(turn_speed - vm.f32(6.2831855))
+	}
+	if turn_speed <= vm.f32(-3.1415927) {
+		turn_speed = vm.f32(turn_speed + vm.f32(6.2831855))
+	}
+	frame = 0
+	while frame < max_frames {
+		target_distance = monster.get_target_distance() || target_distance
+		if target_distance < stop_distance {
+			movement.stop_turning()
+			monster.stop_moving()
+			return -1
+		}
+		scope {
+			let out1, out2, out3 = monster.get_position_3()
+			origin_x = out1 || origin_x
+			origin_y = out2 || origin_y
+			origin_z = out3 || origin_z
+		}
+		scope {
+			let out1, out2, out3 = monster.get_target_position()
+			probe_x = out1 || probe_x
+			probe_y = out2 || probe_y
+			probe_z = out3 || probe_z
+		}
+		origin_y = vm.f32(origin_y + 25.0)
+		probe_y = vm.f32(probe_y + 25.0)
+		scope {
+			let out1, out2, out3 = monster.subtract_vectors(probe_x, probe_y, probe_z, origin_x, origin_y, origin_z)
+			probe_x = out1 || probe_x
+			probe_y = out2 || probe_y
+			probe_z = out3 || probe_z
+		}
+		scope {
+			let out1, out2, out3 = monster.normalize_vector(probe_x, probe_y, probe_z)
+			probe_x = out1 || probe_x
+			probe_y = out2 || probe_y
+			probe_z = out3 || probe_z
+		}
+		scope {
+			let out1, out2, out3 = monster.scale_vector(probe_x, probe_y, probe_z, move_speed + stop_distance)
+			probe_x = out1 || probe_x
+			probe_y = out2 || probe_y
+			probe_z = out3 || probe_z
+		}
+		scope {
+			let out1, out2, out3 = monster.add_vectors(probe_x, probe_y, probe_z, origin_x, origin_y, origin_z)
+			probe_x = out1 || probe_x
+			probe_y = out2 || probe_y
+			probe_z = out3 || probe_z
+		}
+		clear_distance = monster.get_clear_distance_between(origin_x, origin_y, origin_z, probe_x, probe_y, probe_z) || clear_distance
+		if clear_distance < vm.f32(vm.f32(move_speed + stop_distance) - 1.0) {
+			movement.stop_turning()
+			monster.stop_moving()
+			return -2
+		}
+		target_angle = monster.get_target_angle() || target_angle
+		monster.turn_toward_angle(target_angle, turn_speed)
+		scope {
+			let out1, out2, out3 = monster.get_position_3()
+			position_x = out1 || position_x
+			position_y = out2 || position_y
+			position_z = out3 || position_z
+		}
+		monster.get_rotation()
+		monster.get_target_position()
+		scope {
+			let out1, out2, out3 = monster.get_target_position()
+			goal_x = out1 || goal_x
+			goal_y = out2 || goal_y
+			goal_z = out3 || goal_z
+		}
+		scope {
+			let out1, out2, out3 = monster.subtract_vectors(goal_x, goal_y, goal_z, position_x, position_y, position_z)
+			goal_x = out1 || goal_x
+			goal_y = out2 || goal_y
+			goal_z = out3 || goal_z
+		}
+		scope {
+			let out1, out2, out3 = monster.normalize_vector(goal_x, goal_y, goal_z)
+			goal_x = out1 || goal_x
+			goal_y = out2 || goal_y
+			goal_z = out3 || goal_z
+		}
+		scope {
+			let out1, out2, out3 = monster.scale_vector(goal_x, goal_y, goal_z, move_speed * 10.0)
+			goal_x = out1 || goal_x
+			goal_y = out2 || goal_y
+			goal_z = out3 || goal_z
+		}
+		scope {
+			let out1, out2, out3 = monster.add_vectors(goal_x, goal_y, goal_z, position_x, position_y, position_z)
+			goal_x = out1 || goal_x
+			goal_y = out2 || goal_y
+			goal_z = out3 || goal_z
+		}
+		monster.move_toward_position(goal_x, position_y - 20.0, goal_z, move_speed, move_speed)
+		reaction.update_and_wait_frame(frame)
+		frame += vm.step_fraction()
+		monster.stop_moving()
+		movement.stop_turning()
+	}
+	return frame
+}
+
+/// Turns toward the target and moves straight at its position each frame until within a stop distance or out of frames, without first waiting to face it.
+fn movement.chase_target_directly(speed, turn_speed_degrees, stop_distance, max_frames) {
+	let target_x = 0
+	let target_y = 0
+	let target_z = 0
+	let target_distance = 0
+	let target_angle = 0
+	let frame = 0
+	turn_speed_degrees = calc.degrees_to_radians(turn_speed_degrees)
+	if turn_speed_degrees > vm.f32(3.1415927) {
+		turn_speed_degrees = vm.f32(turn_speed_degrees - vm.f32(6.2831855))
+	}
+	if turn_speed_degrees <= vm.f32(-3.1415927) {
+		turn_speed_degrees = vm.f32(turn_speed_degrees + vm.f32(6.2831855))
+	}
+	frame = 0
+	while frame < max_frames {
+		target_distance = monster.get_target_distance() || target_distance
+		if target_distance < stop_distance {
+			movement.stop_turning()
+			monster.stop_moving()
+			return
+		}
+		target_angle = monster.get_target_angle() || target_angle
+		monster.turn_toward_angle(target_angle, turn_speed_degrees)
+		scope {
+			let out1, out2, out3 = monster.get_target_position()
+			target_x = out1 || target_x
+			target_y = out2 || target_y
+			target_z = out3 || target_z
+		}
+		monster.get_rotation()
+		monster.move_toward_position(target_x, target_y - 20.0, target_z, speed, speed)
+		vm.wait(null, true)
+		frame += vm.step_fraction()
+		monster.stop_moving()
+		movement.stop_turning()
+	}
+}
+
+/// Turns toward the target and steps toward it while updating the guard state, returning -1 when within the stop distance.
+fn movement.chase_target_guarded(speed, turn_speed_degrees, stop_distance, max_frames) {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let target_distance = 0
+	let target_angle = 0
+	let destination_x = 0
+	let destination_y = 0
+	let destination_z = 0
+	let frame = 0
+	movement.turn_toward_target_and_wait_guarded(turn_speed_degrees)
+	turn_speed_degrees = calc.degrees_to_radians(turn_speed_degrees)
+	if turn_speed_degrees > vm.f32(3.1415927) {
+		turn_speed_degrees = vm.f32(turn_speed_degrees - vm.f32(6.2831855))
+	}
+	if turn_speed_degrees <= vm.f32(-3.1415927) {
+		turn_speed_degrees = vm.f32(turn_speed_degrees + vm.f32(6.2831855))
+	}
+	frame = 0
+	while frame < max_frames {
+		target_distance = monster.get_target_distance() || target_distance
+		if target_distance < stop_distance {
+			movement.stop_turning()
+			monster.stop_moving()
+			return -1
+		}
+		target_angle = monster.get_target_angle() || target_angle
+		monster.turn_toward_angle(target_angle, turn_speed_degrees)
+		monster.get_target_position()
+		scope {
+			let out1, out2, out3 = monster.get_position_3()
+			position_x = out1 || position_x
+			position_y = out2 || position_y
+			position_z = out3 || position_z
+		}
+		monster.get_rotation()
+		monster.get_target_position()
+		scope {
+			let out1, out2, out3 = monster.get_target_position()
+			destination_x = out1 || destination_x
+			destination_y = out2 || destination_y
+			destination_z = out3 || destination_z
+		}
+		scope {
+			let out1, out2, out3 = monster.subtract_vectors(destination_x, destination_y, destination_z, position_x, position_y, position_z)
+			destination_x = out1 || destination_x
+			destination_y = out2 || destination_y
+			destination_z = out3 || destination_z
+		}
+		scope {
+			let out1, out2, out3 = monster.normalize_vector(destination_x, destination_y, destination_z)
+			destination_x = out1 || destination_x
+			destination_y = out2 || destination_y
+			destination_z = out3 || destination_z
+		}
+		scope {
+			let out1, out2, out3 = monster.scale_vector(destination_x, destination_y, destination_z, speed + stop_distance)
+			destination_x = out1 || destination_x
+			destination_y = out2 || destination_y
+			destination_z = out3 || destination_z
+		}
+		scope {
+			let out1, out2, out3 = monster.add_vectors(destination_x, destination_y, destination_z, position_x, position_y, position_z)
+			destination_x = out1 || destination_x
+			destination_y = out2 || destination_y
+			destination_z = out3 || destination_z
+		}
+		monster.move_toward_position(destination_x, position_y - 20.0, destination_z, speed, speed)
+		reaction.update_and_wait_frame(frame)
+		frame += vm.step_fraction()
+		monster.stop_moving()
+		movement.stop_turning()
+	}
+	return frame
+}
+
+/// Steps the monster toward the target's position each frame, optionally rotating to face its movement, until it arrives or hits an obstacle. It stops at obstacles.
+fn movement.chase_target_stopping_at_obstacle(speed, unused_turn_speed, arrival_distance, height_offset, face_movement, max_frames) {
+	let step = vm.step_fraction()
+	let target_x = 0
+	let target_y = 0
+	let target_z = 0
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let rotation_x = 0
+	let rotation_y = 0
+	let rotation_z = 0
+	let step_x = 0
+	let step_y = 0
+	let step_z = 0
+	let distance = 0
+	let ground_y = 0
+	let height_above_ground = 0
+	let obstacle_result = 0
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	for elapsed = 0, max_frames - step, step {
+		scope {
+			let out1, out2, out3 = monster.get_target_position()
+			target_x = out1 || target_x
+			target_y = out2 || target_y
+			target_z = out3 || target_z
+		}
+		ground_y = sense.get_ground_height(ground_y)
+		target_y = vm.f32(ground_y + height_offset)
+		scope {
+			let out1, out2, out3 = monster.copy_vector(target_x, target_y, target_z)
+			step_x = out1 || step_x
+			step_y = out2 || step_y
+			step_z = out3 || step_z
+		}
+		scope {
+			let out1, out2, out3 = monster.subtract_vectors(step_x, step_y, step_z, position_x, position_y, position_z)
+			step_x = out1 || step_x
+			step_y = out2 || step_y
+			step_z = out3 || step_z
+		}
+		scope {
+			let out1, out2, out3 = monster.normalize_vector(step_x, step_y, step_z)
+			step_x = out1 || step_x
+			step_y = out2 || step_y
+			step_z = out3 || step_z
+		}
+		scope {
+			let out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, speed * step)
+			step_x = out1 || step_x
+			step_y = out2 || step_y
+			step_z = out3 || step_z
+		}
+		scope {
+			let out1, out2, out3 = monster.add_vectors(position_x, position_y, position_z, step_x, step_y, step_z)
+			position_x = out1 || position_x
+			position_y = out2 || position_y
+			position_z = out3 || position_z
+		}
+		scope {
+			let out1, out2, out3 = monster.get_rotation_toward_6(position_x, position_y, position_z)
+			rotation_x = out1 || rotation_x
+			rotation_y = out2 || rotation_y
+			rotation_z = out3 || rotation_z
+		}
+		height_above_ground = monster.get_height_above_ground_at(position_x, position_y, position_z) || height_above_ground
+		if height_above_ground >= 30.0 || height_above_ground <= 0.0 {
+			position_y = vm.f32(position_y - step_y)
+			step_y = 0.0
+		}
+		distance = monster.get_distance_between(position_x, position_y, position_z, target_x, target_y, target_z) || distance
+		if distance < vm.f32(speed + arrival_distance) {
+			return
+		}
+		obstacle_result = sense.check_flight_destination(position_x, position_y, position_z, speed, rotation_y)
+		if obstacle_result != 0 {
+			print("hit------------------\n")
+			return
+		}
+		monster.set_position(position_x, position_y, position_z)
+		if face_movement != 0 {
+			monster.set_rotation(rotation_x, rotation_y, rotation_z)
+		} else {
+			monster.set_rotation(0.0, rotation_y, 0.0)
+		}
+		timer.wait_frame(elapsed)
+	}
+}
+
+/// Steps toward the moving target while rotating to face it, until it is near, blocked or the step limit is reached.
+fn movement.chase_target_with_rotation(step_length, unused, stop_margin, height_offset, tilt_toward_target, max_steps) {
+	let step = vm.step_fraction()
+	let target_x = 0
+	let target_y = 0
+	let target_z = 0
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let rotation_x = 0
+	let rotation_y = 0
+	let rotation_z = 0
+	let step_x = 0
+	let step_y = 0
+	let step_z = 0
+	let target_distance = 0
+	let ground_y = 0
+	let ground_height = 0
+	let obstacle_result = 0
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	for elapsed = 0, max_steps - step, step {
+		scope {
+			let out1, out2, out3 = monster.get_target_position()
+			target_x = out1 || target_x
+			target_y = out2 || target_y
+			target_z = out3 || target_z
+		}
+		ground_y = sense.get_ground_height(ground_y)
+		target_y = vm.f32(ground_y + height_offset)
+		scope {
+			let out1, out2, out3 = monster.copy_vector(target_x, target_y, target_z)
+			step_x = out1 || step_x
+			step_y = out2 || step_y
+			step_z = out3 || step_z
+		}
+		scope {
+			let out1, out2, out3 = monster.subtract_vectors(step_x, step_y, step_z, position_x, position_y, position_z)
+			step_x = out1 || step_x
+			step_y = out2 || step_y
+			step_z = out3 || step_z
+		}
+		scope {
+			let out1, out2, out3 = monster.normalize_vector(step_x, step_y, step_z)
+			step_x = out1 || step_x
+			step_y = out2 || step_y
+			step_z = out3 || step_z
+		}
+		scope {
+			let out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, step_length * step)
+			step_x = out1 || step_x
+			step_y = out2 || step_y
+			step_z = out3 || step_z
+		}
+		scope {
+			let out1, out2, out3 = monster.add_vectors(position_x, position_y, position_z, step_x, step_y, step_z)
+			position_x = out1 || position_x
+			position_y = out2 || position_y
+			position_z = out3 || position_z
+		}
+		scope {
+			let out1, out2, out3 = monster.get_rotation_toward_6(position_x, position_y, position_z)
+			rotation_x = out1 || rotation_x
+			rotation_y = out2 || rotation_y
+			rotation_z = out3 || rotation_z
+		}
+		ground_height = monster.get_height_above_ground_at(position_x, position_y, position_z) || ground_height
+		if ground_height >= 25.0 || ground_height <= 0.0 {
+			position_y = vm.f32(position_y - step_y)
+			step_y = 0.0
+		}
+		target_distance = monster.get_distance_between(position_x, position_y, position_z, target_x, target_y, target_z) || target_distance
+		if target_distance < vm.f32(step_length + stop_margin) {
+			return
+		}
+		obstacle_result = sense.check_flight_destination(position_x, position_y, position_z, step_length, rotation_y)
+		if obstacle_result != 0 {
+			print("hit------------------\n")
+			return
+		}
+		monster.set_position(position_x, position_y, position_z)
+		if tilt_toward_target != 0 {
+			monster.set_rotation(rotation_x, rotation_y, rotation_z)
+		} else {
+			monster.set_rotation(0.0, rotation_y, 0.0)
+		}
+		vm.wait(null, true)
+	}
+}
+
+/// Randomly stands idle, walks to a point near the target, or walks and plays a few idle motions.
+fn movement.choose_idle_action() {
+	let roll = 0
+	let offset_degrees = 0
+	let point_distance = 0
+	roll = monster.get_random(100) || roll
+	if roll < 50 {
+		monster.set_motion("立ち", -1, 0)
+		sense.wait_until_target_in_arc(49.0, 90.0, 30)
+	} else {
+		roll = monster.get_random(100) || roll
+		if roll < 50 {
+			roll = monster.get_random(100) || roll
+			offset_degrees = monster.get_random_whole_number(30.0) || offset_degrees
+			point_distance = monster.get_random_whole_number(30.0) || point_distance
+			point_distance = vm.f32(point_distance + 85.0)
+			if roll < 50 {
+				offset_degrees = vm.f32(-offset_degrees - 30.0)
+			} else {
+				offset_degrees = vm.f32(offset_degrees + 30.0)
+			}
+			monster.set_motion("歩き", 0.6, 0)
+			let _ = movement.walk_around_target(vm.f32(2.4), 4.0, offset_degrees, point_distance, 49.0, 40)
+			movement.turn_toward_target_and_wait(4.0)
+		} else {
+			monster.set_motion("歩き", 0.65, 0)
+			movement.turn_toward_target_and_wait(4.0)
+			roll = monster.get_random(2) || roll
+			movement.play_idle_wander(roll)
+		}
+	}
+}
+
+/// Moves toward a point at an angle offset around the target, shortened to the clear distance, and waits until it arrives.
+fn movement.circle_target(speed, angle_degrees, arrival_distance, max_frames) {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let point_x = 0
+	let point_y = 0
+	let point_z = 0
+	let direction_x = 0
+	let direction_y = 0
+	let direction_z = 0
+	let distance = 0
+	distance = monster.get_target_distance() || distance
+	point_x, point_y, point_z = movement.get_approach_point(angle_degrees, distance, point_x, point_y, point_z)
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	scope {
+		let out1, out2, out3 = monster.copy_vector(point_x, point_y, point_z) // retail: argument 5 passes a reference where the handler reads a value, the low bits of the variable's address; the variable's value is passed; argument 6 passes a reference where the handler reads a value, the low bits of the variable's address; the variable's value is passed
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = monster.subtract_vectors(direction_x, direction_y, direction_z, position_x, position_y, position_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = monster.normalize_vector(direction_x, direction_y, direction_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	distance = monster.get_clear_distance(100.0, 0.0) || distance
+	if distance < 100.0 {
+		point_x = vm.f32(position_x + vm.f32(direction_x * distance))
+		point_y = position_y
+		point_z = vm.f32(position_z + vm.f32(direction_z * distance))
+		distance = vm.f32(distance - arrival_distance)
+		if distance < arrival_distance {
+			return
+		}
+	}
+	monster.move_toward_position(point_x, position_y, point_z, speed, speed)
+	let _ = movement.wait_until_arrived_unguarded(arrival_distance, max_frames)
+	monster.stop_moving()
+}
+
+/// Faces the target, then dashes forward by the target's distance and waits until the monster arrives or gets close.
+fn movement.dash_toward_target(speed, turn_speed_degrees, arrival_distance, max_frames) {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let dash_x = 0
+	let dash_z = 0
+	let facing_angle = 0
+	let target_distance = 0
+	let clear_distance = 0
+	movement.turn_toward_target_until_facing_updating_lighting(turn_speed_degrees)
+	movement.stop_turning()
+	monster.get_target_position()
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	target_distance = monster.get_target_distance() || target_distance
+	clear_distance = monster.get_clear_distance(speed + arrival_distance, 0.0) || clear_distance
+	if clear_distance < vm.f32(speed + arrival_distance) {
+		return
+	}
+	scope {
+		let _, out2, _ = monster.get_rotation()
+		facing_angle = out2 || facing_angle
+	}
+	dash_x = vm.f32(position_x + vm.f32(vm.sin(facing_angle) * target_distance))
+	dash_z = vm.f32(position_z + vm.f32(vm.cos(facing_angle) * target_distance))
+	monster.move_toward_position(dash_x, position_y - 20.0, dash_z, speed, arrival_distance + speed)
+	let _ = movement.wait_for_move(arrival_distance, max_frames)
+	monster.stop_moving()
+}
+
+/// Sets the monster's rotation to face the target immediately.
+fn movement.face_target_instantly() {
+	let target_angle = 0
+	target_angle = monster.get_target_angle() || target_angle
+	monster.set_rotation(0.0, target_angle, 0.0)
+}
+
+/// Sets the monster's rotation to face the target immediately for monsters using the alternative command set.
+fn movement.face_target_instantly_variant() {
+	let target_angle = 0
+	monster.call_command(75, target_angle) // retail: the handler rejects 1 arguments
+	monster.call_command(68, 0.0, target_angle, 0.0) // retail: command 68 is not registered
+}
+
+/// Moves the monster toward the target position in fixed steps, stopping when close or blocked.
+fn movement.fly_toward_target(step_length, unused, stop_margin, height_offset, should_pitch, max_steps) {
+	let step = vm.step_fraction()
+	let target_x = 0
+	let target_y = 0
+	let target_z = 0
+	let x = 0
+	let y = 0
+	let z = 0
+	let facing_x = 0
+	let facing_y = 0
+	let facing_z = 0
+	let step_x = 0
+	let step_y = 0
+	let step_z = 0
+	let distance = 0
+	let target_height = 0
+	let ground_height = 0
+	let blocked = 0
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		x = out1 || x
+		y = out2 || y
+		z = out3 || z
+	}
+	for elapsed = 0, max_steps - step, step {
+		scope {
+			let out1, out2, out3 = monster.get_target_position()
+			target_x = out1 || target_x
+			target_y = out2 || target_y
+			target_z = out3 || target_z
+		}
+		target_height = sense.get_ground_height(target_height)
+		target_y = vm.f32(target_height + height_offset)
+		scope {
+			let out1, out2, out3 = monster.copy_vector(target_x, target_y, target_z)
+			step_x = out1 || step_x
+			step_y = out2 || step_y
+			step_z = out3 || step_z
+		}
+		scope {
+			let out1, out2, out3 = monster.subtract_vectors(step_x, step_y, step_z, x, y, z)
+			step_x = out1 || step_x
+			step_y = out2 || step_y
+			step_z = out3 || step_z
+		}
+		scope {
+			let out1, out2, out3 = monster.normalize_vector(step_x, step_y, step_z)
+			step_x = out1 || step_x
+			step_y = out2 || step_y
+			step_z = out3 || step_z
+		}
+		scope {
+			let out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, step_length * step)
+			step_x = out1 || step_x
+			step_y = out2 || step_y
+			step_z = out3 || step_z
+		}
+		scope {
+			let out1, out2, out3 = monster.add_vectors(x, y, z, step_x, step_y, step_z)
+			x = out1 || x
+			y = out2 || y
+			z = out3 || z
+		}
+		scope {
+			let out1, out2, out3 = monster.get_rotation_toward_6(x, y, z)
+			facing_x = out1 || facing_x
+			facing_y = out2 || facing_y
+			facing_z = out3 || facing_z
+		}
+		ground_height = monster.get_height_above_ground_at(x, y, z) || ground_height
+		if ground_height >= 50.0 || ground_height <= 0.0 {
+			y = vm.f32(y - step_y)
+			step_y = 0.0
+		}
+		distance = monster.get_distance_between(x, y, z, target_x, target_y, target_z) || distance
+		if distance < vm.f32(step_length + stop_margin) {
+			return
+		}
+		blocked = sense.check_flight_destination(x, y, z, step_length, facing_y)
+		if blocked != 0 {
+			print("hit------------------\n")
+			return
+		}
+		monster.set_position(x, y, z)
+		if should_pitch != 0 {
+			monster.set_rotation(facing_x, facing_y, facing_z)
+		} else {
+			monster.set_rotation(0.0, facing_y, 0.0)
+		}
+		vm.wait(null, true)
+	}
+}
+
+/// Returns the constant acceleration that covers a distance in a duration from an initial speed, or 0 when the duration is 0.
+fn movement.get_acceleration(distance, initial_speed, duration, acceleration) {
+	if duration == 0.0 {
+		acceleration = 0.0
+	} else {
+		acceleration = vm.f32(vm.fdiv(vm.f32(vm.fdiv(vm.f32(vm.f32(distance - vm.f32(initial_speed * duration)) * 2.0), duration)), duration))
+	}
+	return acceleration
+}
+
+/// Returns a point at a distance from the target, rotated by an angle around it from the line toward the monster.
+fn movement.get_approach_point(offset_degrees, distance, x, y, z) {
+	let offset_angle = 0
+	let point_angle = 0
+	offset_angle = vm.f32(offset_degrees * vm.f32(0.017453292))
+	point_angle = monster.get_target_angle() || point_angle
+	point_angle = vm.f32(point_angle - vm.f32(3.1415927))
+	point_angle = vm.f32(point_angle + offset_angle)
+	if point_angle > vm.f32(3.1415927) {
+		point_angle = vm.f32(point_angle - vm.f32(6.2831855))
+	}
+	if point_angle <= vm.f32(-3.1415927) {
+		point_angle = vm.f32(point_angle + vm.f32(6.2831855))
+	}
+	scope {
+		let out1, out2, out3 = monster.get_point_around_target(point_angle, distance)
+		x = out1 || x
+		y = out2 || y
+		z = out3 || z
+	}
+	return x, y, z
+}
+
+/// Returns the point at a distance from the target in a direction rotated by an angle in degrees from the line running from the target back toward the monster.
+fn movement.get_point_around_target(angle_degrees, distance, x, y, z) {
+	let angle_offset = 0
+	let angle = 0
+	angle_offset = vm.f32(angle_degrees * vm.f32(0.017453292))
+	angle = monster.get_target_angle() || angle
+	angle = vm.f32(angle - vm.f32(3.1415927))
+	angle = vm.f32(angle + angle_offset)
+	if angle > vm.f32(3.1415927) {
+		angle = vm.f32(angle - vm.f32(6.2831855))
+	}
+	if angle <= vm.f32(-3.1415927) {
+		angle = vm.f32(angle + vm.f32(6.2831855))
+	}
+	scope {
+		let out1, out2, out3 = monster.get_point_around_target(angle, distance)
+		x = out1 || x
+		y = out2 || y
+		z = out3 || z
+	}
+	return x, y, z
+}
+
+/// Returns a point at a distance from the target, rotated by an angle around it from the line toward the monster.
+fn movement.get_point_near_target(offset_degrees, distance, x, y, z) {
+	let offset_angle = 0
+	let point_angle = 0
+	offset_angle = vm.f32(offset_degrees * vm.f32(0.017453292))
+	point_angle = monster.get_target_angle() || point_angle
+	point_angle = vm.f32(point_angle - vm.f32(3.1415927))
+	point_angle = vm.f32(point_angle + offset_angle)
+	if point_angle > vm.f32(3.1415927) {
+		point_angle = vm.f32(point_angle - vm.f32(6.2831855))
+	}
+	if point_angle <= vm.f32(-3.1415927) {
+		point_angle = vm.f32(point_angle + vm.f32(6.2831855))
+	}
+	scope {
+		let out1, out2, out3 = monster.get_point_around_target(point_angle, distance)
+		x = out1 || x
+		y = out2 || y
+		z = out3 || z
+	}
+	return x, y, z
+}
+
+/// Returns the number of frames needed to reach a position at a given speed.
+fn movement.get_travel_frames(result, target_x, target_y, target_z, speed) {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let distance = 0
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	distance = monster.get_distance_between(position_x, position_y, position_z, target_x, target_y, target_z) || distance
+	result = vm.f32(vm.fdiv(distance, speed))
+	return result
+}
+
+/// Holds the monster's current facing angle for monsters using the alternative command set.
+fn movement.hold_current_facing_variant() {
+	let rotation_x = 0
+	let current_angle = 0
+	let rotation_z = 0
+	monster.call_command(67, rotation_x, current_angle, rotation_z) // retail: command 67 is not registered
+	monster.call_command(69, current_angle, 0) // retail: command 69 is not registered
+}
+
+/// Raises the monster to one unit above the ground when it is level with or below it.
+fn movement.lift_above_ground() {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let height = 0
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	height = monster.get_height_above_ground() || height
+	if height < 0.0 {
+		height = vm.f32(height * -1.0)
+		height = vm.f32(height + 1.0)
+		position_y = vm.f32(position_y + height)
+	}
+	if height == 0.0 {
+		position_y = vm.f32(position_y + 1.0)
+	}
+	monster.set_position(position_x, position_y, position_z)
+}
+
+/// Moves forward a distance along a heading and waits for the move to end or the target to be near.
+fn movement.move_along_heading(move_speed, heading_degrees, distance, near_distance, max_frames) {
+	let position_y = 0
+	let goal_x = 0
+	let goal_y = 0
+	let goal_z = 0
+	if distance < move_speed {
+		distance = vm.f32(move_speed + 1.0)
+	}
+	heading_degrees = calc.degrees_to_radians(heading_degrees)
+	if heading_degrees > vm.f32(3.1415927) {
+		heading_degrees = vm.f32(heading_degrees - vm.f32(6.2831855))
+	}
+	if heading_degrees <= vm.f32(-3.1415927) {
+		heading_degrees = vm.f32(heading_degrees + vm.f32(6.2831855))
+	}
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		goal_x = out1 || goal_x
+		goal_y = out2 || goal_y
+		goal_z = out3 || goal_z
+	}
+	goal_x = vm.f32(goal_x + vm.f32(vm.sin(heading_degrees) * distance))
+	goal_z = vm.f32(goal_z + vm.f32(vm.cos(heading_degrees) * distance))
+	scope {
+		let _, out2, _ = monster.get_position_3()
+		position_y = out2 || position_y
+	}
+	monster.move_toward_position(goal_x, position_y, goal_z, move_speed, move_speed + 1.0)
+	movement.wait_for_move_or_target_near(near_distance, max_frames)
+	monster.stop_moving()
+}
+
+/// Turns to a heading, moves forward a distance along it and waits for the move to end or the target to be near.
+fn movement.move_along_heading_turning(turn_speed_degrees, move_speed, heading_degrees, distance, near_distance, max_frames) {
+	let position_y = 0
+	let goal_x = 0
+	let goal_y = 0
+	let goal_z = 0
+	heading_degrees = calc.degrees_to_radians(heading_degrees)
+	if heading_degrees < calc.degrees_to_radians(turn_speed_degrees) {
+		heading_degrees = vm.f32(heading_degrees + calc.degrees_to_radians(turn_speed_degrees))
+	}
+	movement.turn_to_heading_with_reaction(calc.radians_to_degrees(heading_degrees), turn_speed_degrees)
+	movement.stop_turning()
+	if distance < move_speed {
+		distance = vm.f32(move_speed + 1.0)
+	}
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		goal_x = out1 || goal_x
+		goal_y = out2 || goal_y
+		goal_z = out3 || goal_z
+	}
+	goal_x = vm.f32(goal_x + vm.f32(vm.sin(heading_degrees) * distance))
+	goal_z = vm.f32(goal_z + vm.f32(vm.cos(heading_degrees) * distance))
+	scope {
+		let _, out2, _ = monster.get_position_3()
+		position_y = out2 || position_y
+	}
+	monster.move_toward_position(goal_x, position_y - 20.0, goal_z, move_speed, move_speed + 1.0)
+	let _ = movement.wait_for_move_or_target_near(near_distance, max_frames)
+	monster.stop_moving()
+}
+
+/// Moves the monster the given distance along a heading in degrees without turning first. It reports obstacle collisions.
+fn movement.move_along_heading_with_obstacle_check(speed, heading_degrees, distance, arrival_distance, height_offset, max_frames) {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	heading_degrees = calc.degrees_to_radians(heading_degrees)
+	if heading_degrees > vm.f32(3.1415927) {
+		heading_degrees = vm.f32(heading_degrees - vm.f32(6.2831855))
+	}
+	if heading_degrees <= vm.f32(-3.1415927) {
+		heading_degrees = vm.f32(heading_degrees + vm.f32(6.2831855))
+	}
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	position_x = vm.f32(position_x + vm.f32(vm.sin(heading_degrees) * distance))
+	position_z = vm.f32(position_z + vm.f32(vm.cos(heading_degrees) * distance))
+	let _ = movement.move_toward_position(position_x, position_y, position_z, speed, arrival_distance, height_offset, max_frames)
+}
+
+/// Turns toward a point at a radius and angle around a position and moves to it, waiting for the move to end or the target to be near.
+fn movement.move_around_position(
+	center_x,
+	center_y,
+	center_z,
+	move_speed,
+	turn_speed_degrees,
+	radius,
+	angle_offset_degrees,
+	near_distance,
+	max_frames
+) {
+	let point_x = 0
+	let point_y = 0
+	let point_z = 0
+	let position_y = 0
+	let offset_radians = 0
+	let angle = 0
+	offset_radians = vm.f32(angle_offset_degrees * vm.f32(0.017453292))
+	angle = monster.get_angle_to_position(center_x, center_y, center_z) || angle
+	angle = vm.f32(angle - vm.f32(3.1415927))
+	angle = vm.f32(angle + offset_radians)
+	if angle > vm.f32(3.1415927) {
+		angle = vm.f32(angle - vm.f32(6.2831855))
+	}
+	if angle <= vm.f32(-3.1415927) {
+		angle = vm.f32(angle + vm.f32(6.2831855))
+	}
+	point_x = vm.f32(center_x + vm.f32(radius * vm.sin(angle)))
+	point_y = center_y
+	point_z = vm.f32(center_z + vm.f32(radius * vm.cos(angle)))
+	scope {
+		let _, out2, _ = monster.get_position_3()
+		position_y = out2 || position_y
+	}
+	angle_offset_degrees = monster.get_angle_to_position(point_x, point_y, point_z) || angle_offset_degrees
+	movement.turn_to_heading_with_reaction(calc.radians_to_degrees(angle_offset_degrees), turn_speed_degrees)
+	movement.stop_turning()
+	monster.move_toward_position(point_x, position_y - 20.0, point_z, move_speed, move_speed)
+	let _ = movement.wait_for_move_or_target_near(near_distance, max_frames)
+	monster.stop_moving()
+}
+
+/// Turns toward a point at an angle offset and distance around a position and moves there. It reports obstacle collisions.
+fn movement.move_around_position_with_obstacle_check(
+	center_x,
+	center_y,
+	center_z,
+	speed,
+	turn_speed_degrees,
+	distance,
+	angle_degrees,
+	arrival_distance,
+	height_offset,
+	max_frames
+) {
+	let point_x = 0
+	let point_y = 0
+	let point_z = 0
+	let offset_radians = 0
+	let point_angle = 0
+	offset_radians = vm.f32(angle_degrees * vm.f32(0.017453292))
+	point_angle = monster.get_angle_to_position(center_x, center_y, center_z) || point_angle
+	point_angle = vm.f32(point_angle - vm.f32(3.1415927))
+	point_angle = vm.f32(point_angle + offset_radians)
+	if point_angle > vm.f32(3.1415927) {
+		point_angle = vm.f32(point_angle - vm.f32(6.2831855))
+	}
+	if point_angle <= vm.f32(-3.1415927) {
+		point_angle = vm.f32(point_angle + vm.f32(6.2831855))
+	}
+	point_x = vm.f32(center_x + vm.f32(distance * vm.sin(point_angle)))
+	point_y = 0.0
+	point_z = vm.f32(center_z + vm.f32(distance * vm.cos(point_angle)))
+	angle_degrees = monster.get_angle_to_position(point_x, point_y, point_z) || angle_degrees
+	movement.turn_to_heading(calc.radians_to_degrees(angle_degrees), turn_speed_degrees)
+	movement.stop_turning()
+	let _ = movement.move_toward_position(point_x, point_y, point_z, speed, arrival_distance, height_offset, max_frames)
+}
+
+/// Turns toward a point at an angle offset and distance around the target and moves there, returning the move result.
+fn movement.move_around_target(speed, turn_speed_degrees, angle_degrees, distance, arrival_distance, height_offset, max_frames) {
+	let point_x = 0
+	let point_y = 0
+	let point_z = 0
+	let result = 0
+	point_x, point_y, point_z = movement.get_approach_point(angle_degrees, distance, point_x, point_y, point_z)
+	angle_degrees = monster.get_angle_to_position(point_x, point_y, point_z) || angle_degrees
+	if angle_degrees > vm.f32(3.1415927) {
+		angle_degrees = vm.f32(angle_degrees - vm.f32(6.2831855))
+	}
+	if angle_degrees <= vm.f32(-3.1415927) {
+		angle_degrees = vm.f32(angle_degrees + vm.f32(6.2831855))
+	}
+	movement.turn_to_heading(calc.radians_to_degrees(angle_degrees), turn_speed_degrees)
+	movement.stop_turning()
+	result = movement.move_toward_position(point_x, point_y, point_z, speed, arrival_distance, height_offset, max_frames)
+	return result
+}
+
+/// Moves the monster toward a point behind its facing.
+fn movement.move_backward(speed, arrival_distance, height_offset, max_frames) {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let facing_angle = 0
+	let back_angle = 0
+	let distance = 0
+	monster.get_target_position()
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	scope {
+		let _, out2, _ = monster.get_rotation()
+		facing_angle = out2 || facing_angle
+	}
+	back_angle = vm.f32(facing_angle + vm.f32(3.1415927))
+	if back_angle > vm.f32(3.1415927) {
+		back_angle = vm.f32(back_angle - vm.f32(6.2831855))
+	}
+	if back_angle <= vm.f32(-3.1415927) {
+		back_angle = vm.f32(back_angle + vm.f32(6.2831855))
+	}
+	position_x = vm.f32(position_x + vm.f32(vm.sin(back_angle) * distance))
+	position_z = vm.f32(position_z + vm.f32(vm.cos(back_angle) * distance))
+	movement.move_toward_position(position_x, position_y, position_z, speed, arrival_distance, height_offset, max_frames)
+}
+
+/// Moves a distance in a direction given in degrees at the current height until arrival or the frame limit.
+fn movement.move_in_direction(move_speed, angle_degrees, distance, stop_distance, max_frames) {
+	let destination_y = 0
+	let destination_x = 0
+	let current_y = 0
+	let destination_z = 0
+	if distance < move_speed {
+		distance = vm.f32(move_speed + 1.0)
+	}
+	angle_degrees = calc.degrees_to_radians(angle_degrees)
+	if angle_degrees > vm.f32(3.1415927) {
+		angle_degrees = vm.f32(angle_degrees - vm.f32(6.2831855))
+	}
+	if angle_degrees <= vm.f32(-3.1415927) {
+		angle_degrees = vm.f32(angle_degrees + vm.f32(6.2831855))
+	}
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		destination_x = out1 || destination_x
+		current_y = out2 || current_y
+		destination_z = out3 || destination_z
+	}
+	destination_x = vm.f32(destination_x + vm.f32(vm.sin(angle_degrees) * distance))
+	destination_z = vm.f32(destination_z + vm.f32(vm.cos(angle_degrees) * distance))
+	scope {
+		let _, out2, _ = monster.get_position_3()
+		destination_y = out2 || destination_y
+	}
+	monster.move_toward_position(destination_x, destination_y, destination_z, move_speed, move_speed + 1.0)
+	movement.wait_until_arrived_unguarded(stop_distance, max_frames)
+	monster.stop_moving()
+}
+
+/// Moves a distance in a direction given in degrees and waits until the target is near, the move ends or the frame limit passes, updating the guard state.
+fn movement.move_in_direction_guarded(move_speed, angle_degrees, distance, stop_distance, max_frames) {
+	let destination_y = 0
+	let destination_x = 0
+	let current_y = 0
+	let destination_z = 0
+	if distance < move_speed {
+		distance = vm.f32(move_speed + 1.0)
+	}
+	angle_degrees = calc.degrees_to_radians(angle_degrees)
+	if angle_degrees > vm.f32(3.1415927) {
+		angle_degrees = vm.f32(angle_degrees - vm.f32(6.2831855))
+	}
+	if angle_degrees <= vm.f32(-3.1415927) {
+		angle_degrees = vm.f32(angle_degrees + vm.f32(6.2831855))
+	}
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		destination_x = out1 || destination_x
+		current_y = out2 || current_y
+		destination_z = out3 || destination_z
+	}
+	destination_x = vm.f32(destination_x + vm.f32(vm.sin(angle_degrees) * distance))
+	destination_z = vm.f32(destination_z + vm.f32(vm.cos(angle_degrees) * distance))
+	scope {
+		let _, out2, _ = monster.get_position_3()
+		destination_y = out2 || destination_y
+	}
+	monster.move_toward_position(destination_x, destination_y, destination_z, move_speed, move_speed + 1.0)
+	movement.wait_until_arrived(stop_distance, max_frames)
+	monster.stop_moving()
+}
+
+/// Turns by a random angle and moves forward a random distance, limited by the clear distance ahead.
+fn movement.move_in_random_direction(move_speed, turn_speed_degrees, base_distance, turn_range_degrees, distance_range, margin, max_frames) {
+	let position_y = 0
+	let heading = 0
+	let goal_x = 0
+	let goal_z = 0
+	let distance = 0
+	let turn_degrees = 0
+	let target_heading = 0
+	let clear_distance = 0
+	turn_range_degrees = calc.degrees_to_radians(turn_range_degrees)
+	distance = monster.get_random_whole_number(distance_range) || distance
+	turn_degrees = monster.get_random_whole_number(turn_range_degrees) || turn_degrees
+	scope {
+		let out1, _, out3 = monster.get_position_3()
+		goal_x = out1 || goal_x
+		goal_z = out3 || goal_z
+	}
+	scope {
+		let _, out2, _ = monster.get_rotation()
+		target_heading = out2 || target_heading
+	}
+	target_heading = vm.f32(target_heading + calc.degrees_to_radians(turn_degrees))
+	movement.turn_to_heading_with_reaction(calc.radians_to_degrees(target_heading), turn_speed_degrees)
+	movement.stop_turning()
+	scope {
+		let _, out2, _ = monster.get_rotation()
+		heading = out2 || heading
+	}
+	clear_distance = monster.get_clear_distance(100.0, 0.0) || clear_distance
+	if clear_distance == 100.0 {
+		distance = vm.f32(distance + vm.f32(base_distance + move_speed))
+		goal_x = vm.f32(goal_x + vm.f32(distance * vm.sin(heading)))
+		goal_z = vm.f32(goal_z + vm.f32(distance * vm.cos(heading)))
+	} else {
+		clear_distance = vm.f32(clear_distance - margin)
+		if clear_distance > 0.0 {
+			goal_x = vm.f32(goal_x + vm.f32(distance * vm.sin(heading)))
+			goal_z = vm.f32(goal_z + vm.f32(distance * vm.cos(heading)))
+		} else {
+			return
+		}
+	}
+	if distance < move_speed {
+		distance = vm.f32(distance + move_speed)
+	}
+	scope {
+		let _, out2, _ = monster.get_position_3()
+		position_y = out2 || position_y
+	}
+	monster.move_toward_position(goal_x, position_y - 20.0, goal_z, move_speed, move_speed)
+	let _ = movement.wait_for_move_or_target_near(margin, max_frames)
+	monster.stop_moving()
+}
+
+/// Turns toward a point around the target and moves to it, returning -1 when blocked.
+fn movement.move_to_point_around_target(move_speed, turn_speed_degrees, angle_offset_degrees, distance, near_distance, max_frames) {
+	let point_x = 0
+	let point_y = 0
+	let point_z = 0
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let direction_x = 0
+	let direction_y = 0
+	let direction_z = 0
+	let clear_distance = 0
+	let result = 0
+	point_x, point_y, point_z = movement.get_approach_point(angle_offset_degrees, distance, point_x, point_y, point_z)
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	angle_offset_degrees = monster.get_angle_to_position(point_x, point_y, point_z) || angle_offset_degrees
+	if angle_offset_degrees > vm.f32(3.1415927) {
+		angle_offset_degrees = vm.f32(angle_offset_degrees - vm.f32(6.2831855))
+	}
+	if angle_offset_degrees <= vm.f32(-3.1415927) {
+		angle_offset_degrees = vm.f32(angle_offset_degrees + vm.f32(6.2831855))
+	}
+	movement.turn_to_heading_with_reaction(calc.radians_to_degrees(angle_offset_degrees), turn_speed_degrees)
+	movement.stop_turning()
+	scope {
+		let out1, out2, out3 = monster.copy_vector(point_x, point_y, point_z) // retail: argument 5 passes a reference where the handler reads a value, the low bits of the variable's address; the variable's value is passed; argument 6 passes a reference where the handler reads a value, the low bits of the variable's address; the variable's value is passed
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = monster.subtract_vectors(direction_x, direction_y, direction_z, position_x, position_y, position_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = monster.normalize_vector(direction_x, direction_y, direction_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	clear_distance = monster.get_clear_distance(move_speed + near_distance, 0.0) || clear_distance
+	if clear_distance < vm.f32(move_speed + near_distance) {
+		point_x = vm.f32(position_x + vm.f32(vm.sin(angle_offset_degrees) * clear_distance))
+		point_y = position_y
+		point_z = vm.f32(position_z + vm.f32(vm.cos(angle_offset_degrees) * clear_distance))
+		clear_distance = vm.f32(clear_distance - near_distance)
+		if clear_distance < near_distance {
+			return -1
+		}
+	}
+	monster.move_toward_position(point_x, position_y - 20.0, point_z, move_speed, move_speed)
+	result = movement.wait_for_move_or_target_near(near_distance, max_frames)
+	monster.stop_moving()
+	return result
+}
+
+/// Moves to a point around the target without turning, stopping short where the way is blocked.
+fn movement.move_to_point_around_target_keeping_facing(move_speed, angle_offset_degrees, near_distance, max_frames) {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let point_x = 0
+	let point_y = 0
+	let point_z = 0
+	let direction_x = 0
+	let direction_y = 0
+	let direction_z = 0
+	let distance = 0
+	distance = monster.get_target_distance() || distance
+	point_x, point_y, point_z = movement.get_approach_point(angle_offset_degrees, distance, point_x, point_y, point_z)
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	scope {
+		let out1, out2, out3 = monster.copy_vector(point_x, point_y, point_z) // retail: argument 5 passes a reference where the handler reads a value, the low bits of the variable's address; the variable's value is passed; argument 6 passes a reference where the handler reads a value, the low bits of the variable's address; the variable's value is passed
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = monster.subtract_vectors(direction_x, direction_y, direction_z, position_x, position_y, position_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = monster.normalize_vector(direction_x, direction_y, direction_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	distance = monster.get_clear_distance(100.0, 0.0) || distance
+	if distance < 100.0 {
+		point_x = vm.f32(position_x + vm.f32(direction_x * distance))
+		point_y = position_y
+		point_z = vm.f32(position_z + vm.f32(direction_z * distance))
+		distance = vm.f32(distance - near_distance)
+		if distance < near_distance {
+			return
+		}
+	}
+	monster.move_toward_position(point_x, position_y, point_z, move_speed, move_speed)
+	let _ = movement.wait_until_arrived(near_distance, max_frames)
+	monster.stop_moving()
+}
+
+/// Moves the monster step by step toward a position at the ground height under the monster plus an offset, returning 1 on arrival, a nonzero obstacle code on collision, or 0 on timeout.
+fn movement.move_toward_position(target_x, unused_target_y, target_z, speed, arrival_distance, height_offset, max_frames) {
+	let step = vm.step_fraction()
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let target_angle = 0
+	let step_x = 0
+	let step_y = 0
+	let step_z = 0
+	let ground_y = 0
+	let distance_to_target = 0
+	let height_above_ground = 0
+	let obstacle_result = 0
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	ground_y = sense.get_ground_height(ground_y)
+	unused_target_y = vm.f32(ground_y + height_offset)
+	scope {
+		let out1, out2, out3 = monster.copy_vector(target_x, unused_target_y, target_z)
+		step_x = out1 || step_x
+		step_y = out2 || step_y
+		step_z = out3 || step_z
+	}
+	scope {
+		let out1, out2, out3 = monster.subtract_vectors(step_x, step_y, step_z, position_x, position_y, position_z)
+		step_x = out1 || step_x
+		step_y = out2 || step_y
+		step_z = out3 || step_z
+	}
+	scope {
+		let out1, out2, out3 = monster.normalize_vector(step_x, step_y, step_z)
+		step_x = out1 || step_x
+		step_y = out2 || step_y
+		step_z = out3 || step_z
+	}
+	scope {
+		let out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, speed * step)
+		step_x = out1 || step_x
+		step_y = out2 || step_y
+		step_z = out3 || step_z
+	}
+	monster.copy_vector(target_x, unused_target_y, target_z)
+	target_angle = monster.get_angle_to_position(position_x + step_x, position_y + step_y, position_z + step_z) || target_angle
+	for elapsed = 0, max_frames - step, step {
+		scope {
+			let out1, out2, out3 = monster.add_vectors(position_x, position_y, position_z, step_x, step_y, step_z)
+			position_x = out1 || position_x
+			position_y = out2 || position_y
+			position_z = out3 || position_z
+		}
+		height_above_ground = monster.get_height_above_ground_at(position_x, position_y, position_z) || height_above_ground
+		if height_above_ground >= 30.0 || height_above_ground <= 0.0 {
+			position_y = vm.f32(position_y - step_y)
+			step_y = 0.0
+		}
+		distance_to_target = monster.get_distance_between(position_x, position_y, position_z, target_x, unused_target_y, target_z) || distance_to_target
+		if distance_to_target < vm.f32(speed + arrival_distance) {
+			return 1
+		}
+		obstacle_result = sense.check_flight_destination(position_x, position_y, position_z, speed, target_angle)
+		if obstacle_result != 0 {
+			return obstacle_result
+		}
+		monster.set_position(position_x, position_y, position_z)
+		monster.copy_vector(position_x, position_y, position_z)
+		timer.wait_frame(elapsed)
+	}
+	return 0
+}
+
+/// Repeats an idle play motion with chances to walk and turn toward the target.
+fn movement.play_idle_wander(count) {
+	let result = 0
+	let roll = 0
+	for i = 0, count - 1 {
+		vm.wait_authored_tick()
+		monster.reset_motion()
+		monster.set_motion("遊び", -1, 2)
+		result = sense.wait_until_target_in_arc(49.0, 90.0, calc.pass_through(56))
+		if result == 1 {
+			roll = monster.get_random(100) || roll
+			if roll < 50 {
+				monster.set_motion("歩き", 0.65, 0)
+				movement.turn_toward_target_and_wait(4.0)
+				movement.step_backward_by_progress()
+				monster.set_motion("歩き", 0.65, 0)
+				movement.turn_toward_target_and_wait(4.0)
+				monster.set_motion("立ち", -1, 0)
+			}
+		}
+		monster.set_motion("立ち", -1, 0)
+		sense.wait_until_target_in_arc(49.0, 90.0, 30)
+	}
+}
+
+/// Repeatedly turns toward and moves to the target until it is within a stop distance or the frame limit passes, updating the guard state.
+fn movement.pursue_target_guarded(speed, turn_speed_degrees, stop_distance, max_frames) {
+	let target_x = 0
+	let target_y = 0
+	let target_z = 0
+	let target_distance = 0
+	let target_angle = 0
+	let frame = 0
+	turn_speed_degrees = calc.degrees_to_radians(turn_speed_degrees)
+	if turn_speed_degrees > vm.f32(3.1415927) {
+		turn_speed_degrees = vm.f32(turn_speed_degrees - vm.f32(6.2831855))
+	}
+	if turn_speed_degrees <= vm.f32(-3.1415927) {
+		turn_speed_degrees = vm.f32(turn_speed_degrees + vm.f32(6.2831855))
+	}
+	frame = 0
+	while frame < max_frames {
+		target_distance = monster.get_target_distance() || target_distance
+		if target_distance < stop_distance {
+			movement.stop_turning()
+			monster.stop_moving()
+			return
+		}
+		target_angle = monster.get_target_angle() || target_angle
+		monster.turn_toward_angle(target_angle, turn_speed_degrees)
+		scope {
+			let out1, out2, out3 = monster.get_target_position()
+			target_x = out1 || target_x
+			target_y = out2 || target_y
+			target_z = out3 || target_z
+		}
+		monster.get_rotation()
+		monster.move_toward_position(target_x, target_y - 20.0, target_z, speed, speed)
+		reaction.update_and_wait_frame(frame)
+		frame += vm.step_fraction()
+		monster.stop_moving()
+		movement.stop_turning()
+	}
+}
+
+/// Raises the monster one unit.
+fn movement.raise_one_unit() {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	monster.set_position(position_x, position_y + 1.0, position_z)
+}
+
+/// Plays the step-back motion and walks to a point farther from the target, then waits for the motion to finish.
+fn movement.retreat_from_target(step_length) {
+	let position_y = 0
+	let retreat_x = 0
+	let retreat_y = 0
+	let retreat_z = 0
+	let retreat_distance = 0
+	let random_distance = 0
+	monster.set_monster_attributes(32, 1)
+	retreat_distance = monster.get_target_distance() || retreat_distance
+	scope {
+		let out1, _, out3 = monster.get_target_rotation()
+		retreat_x = out1 || retreat_x
+		retreat_z = out3 || retreat_z
+	}
+	random_distance = monster.get_random_whole_number(10.0) || random_distance
+	retreat_distance = vm.f32(retreat_distance + vm.f32(30.0 + random_distance))
+	monster.reset_motion()
+	monster.set_motion("ステップ後", -1, 6)
+	retreat_x, retreat_y, retreat_z = movement.get_approach_point(0.0, retreat_distance, retreat_x, retreat_y, retreat_z)
+	timer.wait_frames(4)
+	scope {
+		let _, out2, _ = monster.get_position_3()
+		position_y = out2 || position_y
+	}
+	movement.walk_to_position(retreat_x, position_y, retreat_z, step_length, vm.f32(step_length + 1.0), 25.0, 10)
+	monster.set_monster_attributes(32, 0)
+	motion.wait_until_finished()
+	monster.stop_moving()
+}
+
+/// Backs away from the target to a point well beyond its current distance while invulnerable.
+fn movement.retreat_long(speed) {
+	let retreat_x = 0
+	let retreat_y = 0
+	let retreat_z = 0
+	let distance = 0
+	let random_extra = 0
+	let current_y = 0
+	monster.set_motion("歩き", -1, 0)
+	movement.turn_toward_target_and_wait(6.0)
+	monster.set_monster_attributes(32, 1)
+	distance = monster.get_target_distance() || distance
+	scope {
+		let out1, _, out3 = monster.get_target_rotation()
+		retreat_x = out1 || retreat_x
+		retreat_z = out3 || retreat_z
+	}
+	random_extra = monster.get_random_whole_number(10.0) || random_extra
+	distance = vm.f32(distance + vm.f32(100.0 + random_extra))
+	retreat_x, retreat_y, retreat_z = movement.get_approach_point(0.0, distance, retreat_x, retreat_y, retreat_z)
+	monster.set_motion("歩き後", -1, 6)
+	timer.wait_frames(17)
+	scope {
+		let _, out2, _ = monster.get_position_3()
+		current_y = out2 || current_y
+	}
+	monster.move_toward_position(retreat_x, current_y, retreat_z, speed, speed + 1.0)
+	timer.wait_frames(7)
+	monster.set_monster_attributes(32, 0)
+	monster.stop_moving()
+	motion.wait_until_finished()
+	monster.stop_moving()
+	monster.set_motion("立ち", -1)
+}
+
+/// Backs away from the target to a point slightly farther than its current distance while invulnerable.
+fn movement.retreat_short(speed) {
+	let retreat_x = 0
+	let retreat_y = 0
+	let retreat_z = 0
+	let distance = 0
+	let random_extra = 0
+	let current_y = 0
+	monster.set_motion("歩き", -1, 0)
+	movement.turn_toward_target_and_wait(6.0)
+	monster.set_monster_attributes(32, 1)
+	distance = monster.get_target_distance() || distance
+	scope {
+		let out1, _, out3 = monster.get_target_rotation()
+		retreat_x = out1 || retreat_x
+		retreat_z = out3 || retreat_z
+	}
+	random_extra = monster.get_random_whole_number(10.0) || random_extra
+	distance = vm.f32(distance + vm.f32(40.0 + random_extra))
+	retreat_x, retreat_y, retreat_z = movement.get_approach_point(0.0, distance, retreat_x, retreat_y, retreat_z)
+	monster.set_motion("歩き後", -1, 6)
+	timer.wait_frames(8)
+	scope {
+		let _, out2, _ = monster.get_position_3()
+		current_y = out2 || current_y
+	}
+	monster.move_toward_position(retreat_x, current_y, retreat_z, speed, speed + 1.0)
+	timer.wait_frames(8)
+	monster.set_monster_attributes(32, 0)
+	monster.stop_moving()
+	motion.wait_until_finished()
+	monster.stop_moving()
+	monster.set_motion("立ち", -1)
+}
+
+/// Plays the walk motion and moves straight up or down toward 38 units above the ground.
+fn movement.rise_to_hover_height() {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let ground_y = 0
+	monster.set_motion("歩き", -1, 0)
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	ground_y = sense.get_ground_height(ground_y)
+	movement.walk_to_position(position_x, position_y, position_z, 2.0, 35.0, 38.0, 120)
+}
+
+/// Plays the run motion while moving between speeds 3.2 and 4.2 for 120 frames, then returns to standing.
+fn movement.run_in_place_range() {
+	monster.set_motion("走り", -1, 0)
+	movement.chase_target_guarded(vm.f32(3.2), vm.f32(4.2), 40.0, 120)
+	monster.set_motion("立ち", -1, 0)
+}
+
+/// Turns to face the target and moves forward by the target distance if the path is clear.
+fn movement.rush_forward(move_speed, turn_speed_degrees, stop_distance, max_frames) {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let destination_x = 0
+	let destination_z = 0
+	let heading = 0
+	let target_distance = 0
+	let clear_distance = 0
+	movement.turn_toward_target_and_wait(turn_speed_degrees)
+	movement.stop_turning()
+	monster.get_target_position()
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	target_distance = monster.get_target_distance() || target_distance
+	clear_distance = monster.get_clear_distance(move_speed + stop_distance, 0.0) || clear_distance
+	if clear_distance < vm.f32(move_speed + stop_distance) {
+		return
+	}
+	scope {
+		let _, out2, _ = monster.get_rotation()
+		heading = out2 || heading
+	}
+	destination_x = vm.f32(position_x + vm.f32(vm.sin(heading) * target_distance))
+	destination_z = vm.f32(position_z + vm.f32(vm.cos(heading) * target_distance))
+	monster.move_toward_position(destination_x, position_y - 20.0, destination_z, move_speed, stop_distance + move_speed)
+	let _ = movement.wait_until_arrived_unguarded(stop_distance, max_frames)
+	monster.stop_moving()
+}
+
+/// Turns to face the target and moves forward by the target distance if the path is clear, updating the guard state.
+fn movement.rush_forward_guarded(move_speed, turn_speed_degrees, stop_distance, max_frames) {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let destination_x = 0
+	let destination_z = 0
+	let heading = 0
+	let target_distance = 0
+	let clear_distance = 0
+	movement.turn_toward_target_and_wait_guarded(turn_speed_degrees)
+	movement.stop_turning()
+	monster.get_target_position()
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	target_distance = monster.get_target_distance() || target_distance
+	clear_distance = monster.get_clear_distance(move_speed + stop_distance, 0.0) || clear_distance
+	if clear_distance < vm.f32(move_speed + stop_distance) {
+		return
+	}
+	scope {
+		let _, out2, _ = monster.get_rotation()
+		heading = out2 || heading
+	}
+	destination_x = vm.f32(position_x + vm.f32(vm.sin(heading) * target_distance))
+	destination_z = vm.f32(position_z + vm.f32(vm.cos(heading) * target_distance))
+	monster.move_toward_position(destination_x, position_y - 20.0, destination_z, move_speed, stop_distance + move_speed)
+	let _ = movement.wait_until_arrived(stop_distance, max_frames)
+	monster.stop_moving()
+}
+
+/// Turns to face the target and moves forward by the target distance if the path is clear, updating model lighting.
+fn movement.rush_forward_with_lighting(move_speed, turn_speed_degrees, stop_distance, max_frames) {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let destination_x = 0
+	let destination_z = 0
+	let heading = 0
+	let target_distance = 0
+	let clear_distance = 0
+	movement.turn_toward_target_and_wait_with_lighting(turn_speed_degrees)
+	movement.stop_turning()
+	monster.get_target_position()
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	target_distance = monster.get_target_distance() || target_distance
+	clear_distance = monster.get_clear_distance(move_speed + stop_distance, 0.0) || clear_distance
+	if clear_distance < vm.f32(move_speed + stop_distance) {
+		return
+	}
+	scope {
+		let _, out2, _ = monster.get_rotation()
+		heading = out2 || heading
+	}
+	destination_x = vm.f32(position_x + vm.f32(vm.sin(heading) * target_distance))
+	destination_z = vm.f32(position_z + vm.f32(vm.cos(heading) * target_distance))
+	monster.move_toward_position(destination_x, position_y - 20.0, destination_z, move_speed, stop_distance + move_speed)
+	let _ = movement.wait_until_arrived_with_lighting(stop_distance, max_frames)
+	monster.stop_moving()
+}
+
+/// Steps sideways to a random side.
+fn movement.sidestep() {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let heading = 0
+	let target_x = 0
+	let target_y = 0
+	let target_z = 0
+	let step_distance = 0
+	let roll = 0
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	scope {
+		let _, out2, _ = monster.get_rotation()
+		heading = out2 || heading
+	}
+	roll = monster.get_random(100) || roll
+	if roll < 50 {
+		monster.set_motion("ステップ左", -1, 2)
+		heading = vm.f32(heading + vm.f32(1.5707964))
+	} else {
+		monster.set_motion("ステップ右", -1, 2)
+		heading = vm.f32(heading - vm.f32(1.5707964))
+	}
+	step_distance = 100.0
+	target_x = vm.f32(position_x + vm.f32(vm.sin(heading) * step_distance))
+	target_y = vm.f32(position_y - 20.0)
+	target_z = vm.f32(position_z + vm.f32(vm.cos(heading) * step_distance))
+	motion.wait_until_progress_reached(vm.f32(0.27), -1.0)
+	monster.set_monster_attributes(32, 1)
+	monster.move_toward_position(target_x, target_y, target_z, 2.25, 2.25)
+	motion.wait_until_progress_reached(vm.f32(0.63), -1.0)
+	monster.set_monster_attributes(32, 0)
+	monster.stop_moving()
+	motion.wait_until_finished()
+	monster.set_motion("立ち", -1, 0)
+}
+
+/// Steps sideways to a random side while updating the guard state.
+fn movement.sidestep_guarded() {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let heading = 0
+	let target_x = 0
+	let target_y = 0
+	let target_z = 0
+	let step_distance = 0
+	let roll = 0
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	scope {
+		let _, out2, _ = monster.get_rotation()
+		heading = out2 || heading
+	}
+	roll = monster.get_random(100) || roll
+	if roll < 50 {
+		monster.set_motion("ステップ左", -1, 2)
+		heading = vm.f32(heading + vm.f32(1.5707964))
+	} else {
+		monster.set_motion("ステップ右", -1, 2)
+		heading = vm.f32(heading - vm.f32(1.5707964))
+	}
+	step_distance = 100.0
+	target_x = vm.f32(position_x + vm.f32(vm.sin(heading) * step_distance))
+	target_y = vm.f32(position_y - 20.0)
+	target_z = vm.f32(position_z + vm.f32(vm.cos(heading) * step_distance))
+	motion.wait_until_progress(vm.f32(0.27), -1.0)
+	monster.set_monster_attributes(32, 1)
+	monster.move_toward_position(target_x, target_y, target_z, 2.25, 2.25)
+	motion.wait_until_progress(vm.f32(0.63), -1.0)
+	monster.set_monster_attributes(32, 0)
+	monster.stop_moving()
+	motion.wait_until_finished_guarded()
+	monster.set_motion("立ち", -1, 0)
+}
+
+/// Moves sideways relative to the monster's facing, to the right or left, toward a point 300 units away. The side is chosen by an argument.
+fn movement.sidestep_toward_side(speed, arrival_distance, height_offset, step_right, max_frames) {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let facing_angle = 0
+	let step_angle = 0
+	let step_distance = 0
+	step_distance = 300.0
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	scope {
+		let _, out2, _ = monster.get_rotation()
+		facing_angle = out2 || facing_angle
+	}
+	if step_right != 0 {
+		step_angle = vm.f32(facing_angle - vm.f32(1.5707964))
+	} else {
+		step_angle = vm.f32(facing_angle + vm.f32(1.5707964))
+	}
+	position_x = vm.f32(position_x + vm.f32(vm.sin(step_angle) * step_distance))
+	position_z = vm.f32(position_z + vm.f32(vm.cos(step_angle) * step_distance))
+	movement.move_toward_position(position_x, position_y, position_z, speed, arrival_distance, height_offset, max_frames)
+}
+
+/// Steps backward from the monster's facing while updating the guard state, then returns to the standing motion.
+fn movement.step_back_guarded() {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let heading = 0
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	scope {
+		let _, out2, _ = monster.get_rotation()
+		heading = out2 || heading
+	}
+	heading = vm.f32(heading + vm.f32(3.1415927))
+	position_x = vm.f32(position_x + vm.f32(100.0 * vm.sin(heading)))
+	position_z = vm.f32(position_z + vm.f32(100.0 * vm.cos(heading)))
+	monster.set_motion("ステップ後", -1, 2)
+	motion.wait_until_progress(vm.f32(0.28), -1.0)
+	monster.set_monster_attributes(32, 1)
+	monster.move_toward_position(position_x, position_y, position_z, 2.5, 2.5)
+	motion.wait_until_progress(vm.f32(0.8), -1.0)
+	monster.set_monster_attributes(32, 0)
+	monster.stop_moving()
+	motion.wait_until_finished_guarded()
+	monster.set_motion("立ち", -1, 0)
+}
+
+/// Steps backward 100 units while invulnerable and returns to standing.
+fn movement.step_backward() {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let back_angle = 0
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	scope {
+		let _, out2, _ = monster.get_rotation()
+		back_angle = out2 || back_angle
+	}
+	back_angle = vm.f32(back_angle + vm.f32(3.1415927))
+	position_x = vm.f32(position_x + vm.f32(100.0 * vm.sin(back_angle)))
+	position_z = vm.f32(position_z + vm.f32(100.0 * vm.cos(back_angle)))
+	monster.set_monster_attributes(32, 1)
+	monster.set_motion("ステップ後", -1, 6)
+	timer.wait_frames_with_guard_update(calc.pass_through(7))
+	monster.move_toward_position(position_x, position_y, position_z, 3.7, 3.7)
+	timer.wait_frames_with_guard_update(calc.pass_through(9))
+	monster.set_monster_attributes(32, 0)
+	monster.stop_moving()
+	motion.wait_until_finished_guarded()
+	monster.set_motion("立ち", -1, 0)
+}
+
+/// Steps 100 units backward with the step-back motion while attribute bit 32 is set.
+fn movement.step_backward_by_progress() {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let back_angle = 0
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	scope {
+		let _, out2, _ = monster.get_rotation()
+		back_angle = out2 || back_angle
+	}
+	back_angle = vm.f32(back_angle + vm.f32(3.1415927))
+	position_x = vm.f32(position_x + vm.f32(100.0 * vm.sin(back_angle)))
+	position_z = vm.f32(position_z + vm.f32(100.0 * vm.cos(back_angle)))
+	monster.set_motion("ステップ後", -1, 2)
+	motion.wait_until_progress_reached(vm.f32(0.28), -1.0)
+	monster.set_monster_attributes(32, 1)
+	monster.move_toward_position(position_x, position_y, position_z, 2.5, 2.5)
+	motion.wait_until_progress_reached(vm.f32(0.8), -1.0)
+	monster.set_monster_attributes(32, 0)
+	monster.stop_moving()
+	motion.wait_until_finished()
+	monster.set_motion("立ち", -1, 0)
+}
+
+/// Steps 100 units backward with the step-back motion while attribute bit 32 is set, updating the guard state while waiting.
+fn movement.step_backward_guarded() {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let rotation_y = 0
+	let back_angle = 0
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	scope {
+		let _, out2, _ = monster.get_rotation()
+		rotation_y = out2 || rotation_y
+	}
+	back_angle = vm.f32(rotation_y + vm.f32(3.1415927))
+	if back_angle > vm.f32(3.1415927) {
+		back_angle = vm.f32(back_angle - vm.f32(6.2831855))
+	}
+	if back_angle <= vm.f32(-3.1415927) {
+		back_angle = vm.f32(back_angle + vm.f32(6.2831855))
+	}
+	position_x = vm.f32(position_x + vm.f32(100.0 * vm.sin(back_angle)))
+	position_z = vm.f32(position_z + vm.f32(100.0 * vm.cos(back_angle)))
+	monster.set_monster_attributes(32, 1)
+	monster.set_motion("ステップ後", -1, 2)
+	monster.move_toward_position(position_x, position_y, position_z, 6.0, 6.0)
+	motion.wait_until_finished_guarded()
+	monster.stop_moving()
+	monster.set_monster_attributes(32, 0)
+	monster.set_motion("立ち", -1, 0)
+}
+
+/// Steps 100 units to a random side while invulnerable and returns to standing.
+fn movement.step_sideways() {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let step_angle = 0
+	let step_x = 0
+	let step_y = 0
+	let step_z = 0
+	let step_distance = 0
+	let roll = 0
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	scope {
+		let _, out2, _ = monster.get_rotation()
+		step_angle = out2 || step_angle
+	}
+	roll = monster.get_random(100) || roll
+	if roll < 50 {
+		monster.set_motion("ステップ左", -1, 6)
+		step_angle = vm.f32(step_angle + vm.f32(1.5707964))
+	} else {
+		monster.set_motion("ステップ右", -1, 6)
+		step_angle = vm.f32(step_angle - vm.f32(1.5707964))
+	}
+	step_distance = 100.0
+	step_x = vm.f32(position_x + vm.f32(vm.sin(step_angle) * step_distance))
+	step_y = vm.f32(position_y - 20.0)
+	step_z = vm.f32(position_z + vm.f32(vm.cos(step_angle) * step_distance))
+	timer.wait_frames_with_guard_update(calc.pass_through(8))
+	monster.set_monster_attributes(32, 1)
+	monster.move_toward_position(step_x, step_y, step_z, 3.7, 3.7)
+	timer.wait_frames_with_guard_update(calc.pass_through(8))
+	monster.set_monster_attributes(32, 0)
+	monster.stop_moving()
+	motion.wait_until_finished_guarded()
+	monster.set_motion("立ち", -1, 0)
+}
+
+/// Steps 100 units to a random side with the matching left or right step motion while attribute bit 32 is set, updating the guard state while waiting.
+fn movement.step_sideways_guarded() {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let rotation_y = 0
+	let destination_x = 0
+	let destination_y = 0
+	let destination_z = 0
+	let distance = 0
+	let step_angle = 0
+	let roll = 0
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	scope {
+		let _, out2, _ = monster.get_rotation()
+		rotation_y = out2 || rotation_y
+	}
+	roll = monster.get_random(100) || roll
+	if roll < 50 {
+		monster.set_motion("ステップ左", -1, 6)
+		step_angle = vm.f32(rotation_y + vm.f32(1.5707964))
+	} else {
+		monster.set_motion("ステップ右", -1, 6)
+		step_angle = vm.f32(rotation_y - vm.f32(1.5707964))
+	}
+	distance = 100.0
+	if step_angle > vm.f32(3.1415927) {
+		step_angle = vm.f32(step_angle - vm.f32(6.2831855))
+	}
+	if step_angle <= vm.f32(-3.1415927) {
+		step_angle = vm.f32(step_angle + vm.f32(6.2831855))
+	}
+	destination_x = vm.f32(position_x + vm.f32(vm.sin(step_angle) * distance))
+	destination_y = vm.f32(position_y - 20.0)
+	destination_z = vm.f32(position_z + vm.f32(vm.cos(step_angle) * distance))
+	monster.set_monster_attributes(32, 1)
+	monster.move_toward_position(destination_x, destination_y, destination_z, 6.0, 6.0)
+	monster.set_monster_attributes(32, 0)
+	motion.wait_until_finished_guarded()
+	monster.stop_moving()
+	monster.set_motion("立ち", -1, 0)
+}
+
+/// Stops moving and turning and resets the motion.
+fn movement.stop_and_reset_motion() {
+	monster.stop_moving()
+	movement.stop_turning()
+	monster.reset_motion()
+}
+
+/// Moves the monster to its own position and stops it there.
+fn movement.stop_at_current_position() {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	monster.move_toward_position(position_x, position_y, position_z, 0.0, 0.0)
+	monster.stop_moving()
+}
+
+/// Stops the monster turning by turning toward its current facing angle.
+fn movement.stop_turning() {
+	let current_angle = 0
+	scope {
+		let _, out2, _ = monster.get_rotation()
+		current_angle = out2 || current_angle
+	}
+	monster.turn_toward_angle(current_angle, 0)
+}
+
+/// Either walks along a randomly offset path or stands still for 30 frames.
+fn movement.strafe_or_stand() {
+	let roll = 0
+	let offset_angle = 0
+	let offset_distance = 0
+	roll = monster.get_random(100) || roll
+	if roll < 50 {
+		roll = monster.get_random(100) || roll
+		offset_angle = monster.get_random_whole_number(30.0) || offset_angle
+		offset_distance = monster.get_random_whole_number(30.0) || offset_distance
+		offset_distance = vm.f32(offset_distance + 90.0)
+		if roll < 50 {
+			offset_angle = vm.f32(-offset_angle - 30.0)
+		} else {
+			offset_angle = vm.f32(offset_angle + 30.0)
+		}
+		monster.set_motion("歩き", -1, 0)
+		let _ = movement.walk_to_point_near_target(1.75, vm.f32(4.2), offset_angle, offset_distance, 40.0, 30)
+		movement.turn_toward_target_and_wait_guarded(vm.f32(4.2))
+		monster.set_motion("立ち", -1, 0)
+	} else {
+		monster.set_motion("立ち", -1, 0)
+		sense.wait_until_target_in_front(40.0, 45.0, 30)
+	}
+}
+
+/// Either strafes around the target and faces it, or stands and waits for the target to come in front.
+fn movement.strafe_or_wait() {
+	let roll = 0
+	let strafe_angle_degrees = 0
+	let unused_distance = 0
+	roll = monster.get_random(100) || roll
+	if roll < 50 {
+		roll = monster.get_random(100) || roll
+		strafe_angle_degrees = monster.get_random_whole_number(30.0) || strafe_angle_degrees
+		unused_distance = monster.get_random_whole_number(30.0) || unused_distance
+		unused_distance = vm.f32(unused_distance + 90.0)
+		if roll < 50 {
+			strafe_angle_degrees = vm.f32(-strafe_angle_degrees - 30.0)
+		} else {
+			strafe_angle_degrees = vm.f32(strafe_angle_degrees + 30.0)
+		}
+		monster.set_motion("歩き", -1, 0)
+		let _ = movement.move_around_target(1.75, vm.f32(4.8), strafe_angle_degrees, 60.0, 1.0, 30.0, 50)
+		movement.turn_toward_target_until_facing_updating_lighting(vm.f32(4.8))
+		monster.set_motion("立ち", -1, 0)
+	} else {
+		monster.set_motion("立ち", -1, 0)
+		sense.wait_until_target_in_front_updating_lighting(30.0, 45.0, 30)
+	}
+}
+
+/// Either strafes around the target at a fast speed and faces it, or stands and waits for the target to come in front.
+fn movement.strafe_or_wait_fast() {
+	let roll = 0
+	let strafe_angle_degrees = 0
+	let unused_distance = 0
+	roll = monster.get_random(100) || roll
+	if roll < 50 {
+		roll = monster.get_random(100) || roll
+		strafe_angle_degrees = monster.get_random_whole_number(30.0) || strafe_angle_degrees
+		unused_distance = monster.get_random_whole_number(30.0) || unused_distance
+		unused_distance = vm.f32(unused_distance + 120.0)
+		if roll < 50 {
+			strafe_angle_degrees = vm.f32(-strafe_angle_degrees - 30.0)
+		} else {
+			strafe_angle_degrees = vm.f32(strafe_angle_degrees + 30.0)
+		}
+		monster.set_motion("歩き", -1, 0)
+		let _ = movement.move_around_target(2.0, vm.f32(4.8), strafe_angle_degrees, 60.0, 1.0, 30.0, 50)
+		movement.turn_toward_target_until_facing_updating_lighting(vm.f32(4.8))
+		monster.set_motion("立ち", -1, 0)
+	} else {
+		monster.set_motion("立ち", -1, 0)
+		sense.wait_until_target_in_front_updating_lighting(30.0, 45.0, 30)
+	}
+}
+
+/// Turns toward the target every frame for a number of frames and then stops turning.
+fn movement.track_target(turn_speed, frames) {
+	let target_angle = 0
+	let _ = calc.degrees_to_radians(turn_speed)
+	let elapsed = 0.0
+	while elapsed < frames {
+		target_angle = monster.get_target_angle() || target_angle
+		monster.turn_toward_angle(target_angle, turn_speed)
+		vm.wait(null, true)
+		elapsed += vm.step_fraction()
+	}
+	movement.stop_turning()
+	return 0
+}
+
+/// Turns toward the target every frame for the given number of frames, then stops turning.
+fn movement.track_target_for_frames(turn_speed_degrees, frames) {
+	let target_angle = 0
+	let _ = calc.degrees_to_radians(turn_speed_degrees)
+	let step = vm.step_fraction()
+	for elapsed = 0, frames - step, step {
+		target_angle = monster.get_target_angle() || target_angle
+		monster.turn_toward_angle(target_angle, turn_speed_degrees)
+		timer.wait_frame_with_reaction(elapsed)
+	}
+	movement.stop_turning()
+	return 0
+}
+
+/// Turns toward the target every frame for a number of frames while updating the guard state.
+fn movement.track_target_guarded(turn_speed, frames) {
+	let target_angle = 0
+	let _ = calc.degrees_to_radians(turn_speed)
+	let step = vm.step_fraction()
+	for elapsed = 0, frames - step, step {
+		target_angle = monster.get_target_angle() || target_angle
+		monster.turn_toward_angle(target_angle, turn_speed)
+		reaction.update_and_wait_frame(elapsed)
+	}
+	movement.stop_turning()
+	return 0
+}
+
+/// Turns toward the target each frame until the current motion's progress is within a tolerance of the given value.
+fn movement.track_target_until_progress(turn_speed_degrees, progress, tolerance) {
+	let target_angle = 0
+	let current_progress = 0
+	let turn_speed = 0
+	if tolerance == -1.0 {
+		tolerance = vm.f32(0.05)
+	}
+	turn_speed = calc.degrees_to_radians(turn_speed_degrees)
+	if turn_speed > vm.f32(3.1415927) {
+		turn_speed = vm.f32(turn_speed - vm.f32(6.2831855))
+	}
+	if turn_speed <= vm.f32(-3.1415927) {
+		turn_speed = vm.f32(turn_speed + vm.f32(6.2831855))
+	}
+	while true {
+		target_angle = monster.get_target_angle() || target_angle
+		monster.turn_toward_angle(target_angle, turn_speed)
+		current_progress = monster.get_motion_progress() || current_progress
+		if current_progress < vm.f32(progress + tolerance) && current_progress > vm.f32(progress - tolerance) {
+			break
+		} else {
+			timer.wait_frame(0)
+		}
+	}
+	movement.stop_turning()
+}
+
+/// Turns to an angle in degrees and moves a distance in that direction until arrival or the frame limit.
+fn movement.turn_and_move_in_direction(turn_speed_degrees, move_speed, angle_degrees, distance, stop_distance, max_frames) {
+	let destination_y = 0
+	let destination_x = 0
+	let current_y = 0
+	let destination_z = 0
+	angle_degrees = calc.degrees_to_radians(angle_degrees)
+	if angle_degrees < calc.degrees_to_radians(turn_speed_degrees) {
+		angle_degrees = vm.f32(angle_degrees + calc.degrees_to_radians(turn_speed_degrees))
+	}
+	movement.turn_to_angle(calc.radians_to_degrees(angle_degrees), turn_speed_degrees)
+	movement.stop_turning()
+	if distance < move_speed {
+		distance = vm.f32(move_speed + 1.0)
+	}
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		destination_x = out1 || destination_x
+		current_y = out2 || current_y
+		destination_z = out3 || destination_z
+	}
+	destination_x = vm.f32(destination_x + vm.f32(vm.sin(angle_degrees) * distance))
+	destination_z = vm.f32(destination_z + vm.f32(vm.cos(angle_degrees) * distance))
+	scope {
+		let _, out2, _ = monster.get_position_3()
+		destination_y = out2 || destination_y
+	}
+	monster.move_toward_position(destination_x, destination_y - 20.0, destination_z, move_speed, move_speed + 1.0)
+	let _ = movement.wait_until_arrived_unguarded(stop_distance, max_frames)
+	monster.stop_moving()
+}
+
+/// Turns to an angle in degrees and moves a distance in that direction until arrival or the frame limit, updating the guard state.
+fn movement.turn_and_move_in_direction_guarded(turn_speed_degrees, move_speed, angle_degrees, distance, stop_distance, max_frames) {
+	let destination_y = 0
+	let destination_x = 0
+	let current_y = 0
+	let destination_z = 0
+	angle_degrees = calc.degrees_to_radians(angle_degrees)
+	if angle_degrees < calc.degrees_to_radians(turn_speed_degrees) {
+		angle_degrees = vm.f32(angle_degrees + calc.degrees_to_radians(turn_speed_degrees))
+	}
+	movement.turn_to_angle_and_wait(calc.radians_to_degrees(angle_degrees), turn_speed_degrees)
+	movement.stop_turning()
+	if distance < move_speed {
+		distance = vm.f32(move_speed + 1.0)
+	}
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		destination_x = out1 || destination_x
+		current_y = out2 || current_y
+		destination_z = out3 || destination_z
+	}
+	destination_x = vm.f32(destination_x + vm.f32(vm.sin(angle_degrees) * distance))
+	destination_z = vm.f32(destination_z + vm.f32(vm.cos(angle_degrees) * distance))
+	scope {
+		let _, out2, _ = monster.get_position_3()
+		destination_y = out2 || destination_y
+	}
+	monster.move_toward_position(destination_x, destination_y - 20.0, destination_z, move_speed, move_speed + 1.0)
+	let _ = movement.wait_until_arrived(stop_distance, max_frames)
+	monster.stop_moving()
+}
+
+/// Turns to a heading in degrees, then moves the given distance along that heading.
+fn movement.turn_and_move_straight(turn_speed_degrees, speed, heading_degrees, distance, arrival_distance, height_offset, max_frames) {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	movement.turn_to_heading(heading_degrees, turn_speed_degrees)
+	movement.stop_turning()
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	position_x = vm.f32(position_x + vm.f32(vm.sin(vm.f32(heading_degrees * vm.f32(0.017453292))) * distance))
+	position_z = vm.f32(position_z + vm.f32(vm.cos(vm.f32(heading_degrees * vm.f32(0.017453292))) * distance))
+	let _ = movement.move_toward_position(position_x, position_y, position_z, speed, arrival_distance, height_offset, max_frames)
+}
+
+/// Turns the monster to a target angle in degrees at a given speed and waits until the turn finishes.
+fn movement.turn_to_angle(target_angle_degrees, speed_degrees) {
+	target_angle_degrees = calc.degrees_to_radians(target_angle_degrees)
+	if target_angle_degrees > vm.f32(3.1415927) {
+		target_angle_degrees = vm.f32(target_angle_degrees - vm.f32(6.2831855))
+	}
+	if target_angle_degrees <= vm.f32(-3.1415927) {
+		target_angle_degrees = vm.f32(target_angle_degrees + vm.f32(6.2831855))
+	}
+	speed_degrees = calc.degrees_to_radians(speed_degrees)
+	if speed_degrees > vm.f32(3.1415927) {
+		speed_degrees = vm.f32(speed_degrees - vm.f32(6.2831855))
+	}
+	if speed_degrees <= vm.f32(-3.1415927) {
+		speed_degrees = vm.f32(speed_degrees + vm.f32(6.2831855))
+	}
+	monster.turn_toward_angle(target_angle_degrees, speed_degrees)
+	let _ = movement.wait_until_facing(
+		calc.radians_to_degrees(target_angle_degrees),
+		calc.radians_to_degrees(speed_degrees),
+		vm.f32(vm.fdiv(360.0, calc.radians_to_degrees(speed_degrees)))
+	)
+	movement.stop_turning()
+}
+
+/// Turns to a heading given in degrees at a rotation speed and waits until facing it.
+fn movement.turn_to_angle_and_wait(target_degrees, turn_speed_degrees) {
+	target_degrees = calc.degrees_to_radians(target_degrees)
+	if target_degrees > vm.f32(3.1415927) {
+		target_degrees = vm.f32(target_degrees - vm.f32(6.2831855))
+	}
+	if target_degrees <= vm.f32(-3.1415927) {
+		target_degrees = vm.f32(target_degrees + vm.f32(6.2831855))
+	}
+	turn_speed_degrees = calc.degrees_to_radians(turn_speed_degrees)
+	if turn_speed_degrees > vm.f32(3.1415927) {
+		turn_speed_degrees = vm.f32(turn_speed_degrees - vm.f32(6.2831855))
+	}
+	if turn_speed_degrees <= vm.f32(-3.1415927) {
+		turn_speed_degrees = vm.f32(turn_speed_degrees + vm.f32(6.2831855))
+	}
+	monster.turn_toward_angle(target_degrees, turn_speed_degrees)
+	let _ = movement.wait_until_facing_guarded(
+		calc.radians_to_degrees(target_degrees),
+		calc.radians_to_degrees(turn_speed_degrees),
+		vm.f32(vm.fdiv(360.0, calc.radians_to_degrees(turn_speed_degrees)))
+	)
+	movement.stop_turning()
+}
+
+/// Turns the monster to a target angle in degrees at a given speed, updating model lighting while waiting.
+fn movement.turn_to_angle_with_lighting(target_angle_degrees, speed_degrees) {
+	target_angle_degrees = calc.degrees_to_radians(target_angle_degrees)
+	if target_angle_degrees > vm.f32(3.1415927) {
+		target_angle_degrees = vm.f32(target_angle_degrees - vm.f32(6.2831855))
+	}
+	if target_angle_degrees <= vm.f32(-3.1415927) {
+		target_angle_degrees = vm.f32(target_angle_degrees + vm.f32(6.2831855))
+	}
+	speed_degrees = calc.degrees_to_radians(speed_degrees)
+	if speed_degrees > vm.f32(3.1415927) {
+		speed_degrees = vm.f32(speed_degrees - vm.f32(6.2831855))
+	}
+	if speed_degrees <= vm.f32(-3.1415927) {
+		speed_degrees = vm.f32(speed_degrees + vm.f32(6.2831855))
+	}
+	monster.turn_toward_angle(target_angle_degrees, speed_degrees)
+	let _ = movement.wait_until_facing_with_lighting(
+		calc.radians_to_degrees(target_angle_degrees),
+		calc.radians_to_degrees(speed_degrees),
+		vm.f32(vm.fdiv(360.0, calc.radians_to_degrees(speed_degrees)))
+	)
+	movement.stop_turning()
+}
+
+/// Turns the monster to an angle given in degrees at a turn speed given in degrees per frame and waits until the rotation is reached.
+fn movement.turn_to_heading(angle_degrees, turn_speed_degrees) {
+	angle_degrees = calc.degrees_to_radians(angle_degrees)
+	if angle_degrees > vm.f32(3.1415927) {
+		angle_degrees = vm.f32(angle_degrees - vm.f32(6.2831855))
+	}
+	if angle_degrees <= vm.f32(-3.1415927) {
+		angle_degrees = vm.f32(angle_degrees + vm.f32(6.2831855))
+	}
+	turn_speed_degrees = calc.degrees_to_radians(turn_speed_degrees)
+	if turn_speed_degrees > vm.f32(3.1415927) {
+		turn_speed_degrees = vm.f32(turn_speed_degrees - vm.f32(6.2831855))
+	}
+	if turn_speed_degrees <= vm.f32(-3.1415927) {
+		turn_speed_degrees = vm.f32(turn_speed_degrees + vm.f32(6.2831855))
+	}
+	monster.turn_toward_angle(angle_degrees, turn_speed_degrees)
+	let _ = movement.wait_until_facing_updating_lighting(
+		calc.radians_to_degrees(angle_degrees),
+		calc.radians_to_degrees(turn_speed_degrees),
+		vm.f32(vm.fdiv(360.0, calc.radians_to_degrees(turn_speed_degrees)))
+	)
+	movement.stop_turning()
+}
+
+/// Turns to a heading at a speed and waits until the turn is done while reactions keep running.
+fn movement.turn_to_heading_with_reaction(heading_degrees, turn_speed_degrees) {
+	heading_degrees = calc.degrees_to_radians(heading_degrees)
+	if heading_degrees > vm.f32(3.1415927) {
+		heading_degrees = vm.f32(heading_degrees - vm.f32(6.2831855))
+	}
+	if heading_degrees <= vm.f32(-3.1415927) {
+		heading_degrees = vm.f32(heading_degrees + vm.f32(6.2831855))
+	}
+	turn_speed_degrees = calc.degrees_to_radians(turn_speed_degrees)
+	if turn_speed_degrees > vm.f32(3.1415927) {
+		turn_speed_degrees = vm.f32(turn_speed_degrees - vm.f32(6.2831855))
+	}
+	if turn_speed_degrees <= vm.f32(-3.1415927) {
+		turn_speed_degrees = vm.f32(turn_speed_degrees + vm.f32(6.2831855))
+	}
+	monster.turn_toward_angle(heading_degrees, turn_speed_degrees)
+	let _ = movement.wait_until_facing_with_reaction(
+		calc.radians_to_degrees(heading_degrees),
+		calc.radians_to_degrees(turn_speed_degrees),
+		vm.f32(vm.fdiv(360.0, calc.radians_to_degrees(turn_speed_degrees)))
+	)
+	movement.stop_turning()
+}
+
+/// Turns toward another monster for a number of frames.
+fn movement.turn_toward_monster(monster_index, turn_speed, max_frames) {
+	let other_x = 0
+	let other_y = 0
+	let other_z = 0
+	let angle_to_monster = 0
+	turn_speed = calc.degrees_to_radians(turn_speed)
+	let step = vm.step_fraction()
+	for elapsed = 0, max_frames - step, step {
+		scope {
+			let out1, out2, out3 = monster.get_monster_position(monster_index)
+			other_x = out1 || other_x
+			other_y = out2 || other_y
+			other_z = out3 || other_z
+		}
+		angle_to_monster = monster.get_angle_to_position(other_x, other_y, other_z) || angle_to_monster
+		monster.turn_toward_angle(angle_to_monster, turn_speed)
+		timer.wait_frame_with_reaction(elapsed)
+	}
+	movement.stop_turning()
+}
+
+/// Turns the monster toward the target at the given rotation speed.
+fn movement.turn_toward_target(turn_speed) {
+	let target_angle = 0
+	target_angle = monster.get_target_angle() || target_angle
+	monster.turn_toward_angle(target_angle, turn_speed)
+}
+
+/// Turns toward the target and waits until facing it, returning the frames waited.
+fn movement.turn_toward_target_and_wait(turn_speed_degrees) {
+	let target_angle = 0
+	let frames_waited = 0
+	movement.turn_toward_target(calc.degrees_to_radians(turn_speed_degrees))
+	target_angle = monster.get_target_angle() || target_angle
+	frames_waited = movement.wait_until_facing(calc.radians_to_degrees(target_angle), turn_speed_degrees, 360.0)
+	movement.stop_turning()
+	return frames_waited
+}
+
+/// Turns toward the target and waits until facing it while updating the guard state.
+fn movement.turn_toward_target_and_wait_guarded(turn_speed_degrees) {
+	let target_angle = 0
+	movement.turn_toward_target(calc.degrees_to_radians(turn_speed_degrees))
+	target_angle = monster.get_target_angle() || target_angle
+	let _ = movement.wait_until_facing_guarded(calc.radians_to_degrees(target_angle), turn_speed_degrees, 360.0)
+	movement.stop_turning()
+}
+
+/// Turns toward the target and waits until facing it for monsters using the alternative command set.
+fn movement.turn_toward_target_and_wait_variant(turn_speed_degrees) {
+	let target_angle = 0
+	movement.turn_toward_target_variant(calc.degrees_to_radians(turn_speed_degrees))
+	monster.call_command(75, target_angle) // retail: the handler rejects 1 arguments
+	let _ = movement.wait_until_facing_variant(calc.radians_to_degrees(target_angle), turn_speed_degrees, 360.0)
+	movement.hold_current_facing_variant()
+}
+
+/// Turns toward the target at a speed in degrees and waits until facing it, updating model lighting.
+fn movement.turn_toward_target_and_wait_with_lighting(turn_speed_degrees) {
+	let target_angle = 0
+	movement.turn_toward_target(calc.degrees_to_radians(turn_speed_degrees))
+	target_angle = monster.get_target_angle() || target_angle
+	let _ = movement.wait_until_facing_with_lighting(calc.radians_to_degrees(target_angle), turn_speed_degrees, 360.0)
+	movement.stop_turning()
+}
+
+/// Turns toward the target at a speed and waits until it is facing it. It keeps reactions running while waiting.
+fn movement.turn_toward_target_until_facing(turn_speed_degrees) {
+	let target_angle = 0
+	movement.turn_toward_target(calc.degrees_to_radians(turn_speed_degrees))
+	target_angle = monster.get_target_angle() || target_angle
+	let _ = movement.wait_until_facing_with_reaction(calc.radians_to_degrees(target_angle), turn_speed_degrees, 360.0)
+	movement.stop_turning()
+}
+
+/// Turns the monster toward the target and waits until it is facing it. It updates the lighting each frame.
+fn movement.turn_toward_target_until_facing_updating_lighting(turn_speed_degrees) {
+	let target_angle = 0
+	movement.turn_toward_target(calc.degrees_to_radians(turn_speed_degrees))
+	target_angle = monster.get_target_angle() || target_angle
+	let _ = movement.wait_until_facing_updating_lighting(calc.radians_to_degrees(target_angle), turn_speed_degrees, 360.0)
+	movement.stop_turning()
+}
+
+/// Turns the monster toward the target at a rotation speed for monsters using the alternative command set.
+fn movement.turn_toward_target_variant(turn_speed) {
+	let target_angle = 0
+	monster.call_command(75, target_angle) // retail: the handler rejects 1 arguments
+	monster.call_command(69, target_angle, turn_speed) // retail: command 69 is not registered
+}
+
+/// Turns toward the target, sometimes offset to a random side, and waits until facing.
+fn movement.turn_toward_target_with_offset(turn_speed_degrees, offset_degrees, offset_chance) {
+	let turn_angle = 0
+	let roll = 0
+	roll = monster.get_random(100) || roll
+	turn_angle = monster.get_target_angle() || turn_angle
+	offset_degrees = calc.degrees_to_radians(offset_degrees)
+	turn_speed_degrees = calc.degrees_to_radians(turn_speed_degrees)
+	if roll < offset_chance {
+		roll = monster.get_random(100) || roll
+		if roll < 50 {
+			turn_angle = vm.f32(turn_angle + offset_degrees)
+		} else {
+			turn_angle = vm.f32(turn_angle - offset_degrees)
+		}
+	}
+	monster.turn_toward_angle(turn_angle, turn_speed_degrees)
+	let _ = movement.wait_until_facing(calc.radians_to_degrees(turn_angle), calc.radians_to_degrees(turn_speed_degrees), 360.0)
+	movement.stop_turning()
+}
+
+/// Turns toward the target, sometimes offset to a random side, and waits until facing while updating the guard state.
+fn movement.turn_toward_target_with_offset_guarded(turn_speed_degrees, offset_degrees, offset_chance) {
+	let turn_angle = 0
+	let roll = 0
+	roll = monster.get_random(100) || roll
+	turn_angle = monster.get_target_angle() || turn_angle
+	offset_degrees = calc.degrees_to_radians(offset_degrees)
+	turn_speed_degrees = calc.degrees_to_radians(turn_speed_degrees)
+	if roll < offset_chance {
+		roll = monster.get_random(100) || roll
+		if roll < 50 {
+			turn_angle = vm.f32(turn_angle + offset_degrees)
+		} else {
+			turn_angle = vm.f32(turn_angle - offset_degrees)
+		}
+	}
+	monster.turn_toward_angle(turn_angle, turn_speed_degrees)
+	let _ = movement.wait_until_facing_guarded(calc.radians_to_degrees(turn_angle), calc.radians_to_degrees(turn_speed_degrees), 360.0)
+	movement.stop_turning()
+}
+
+/// Turns toward the target until the current motion reaches the given progress within a tolerance, then stops turning.
+fn movement.turn_until_motion_progress(turn_speed_degrees, progress, tolerance) {
+	let target_angle = 0
+	let motion_progress = 0
+	let turn_speed_radians = 0
+	if tolerance == -1.0 {
+		tolerance = vm.f32(0.05)
+	}
+	turn_speed_radians = calc.degrees_to_radians(turn_speed_degrees)
+	if turn_speed_radians > vm.f32(3.1415927) {
+		turn_speed_radians = vm.f32(turn_speed_radians - vm.f32(6.2831855))
+	}
+	if turn_speed_radians <= vm.f32(-3.1415927) {
+		turn_speed_radians = vm.f32(turn_speed_radians + vm.f32(6.2831855))
+	}
+	while true {
+		target_angle = monster.get_target_angle() || target_angle
+		monster.turn_toward_angle(target_angle, turn_speed_radians)
+		motion_progress = monster.get_motion_progress() || motion_progress
+		if motion_progress < vm.f32(progress + tolerance) && motion_progress > vm.f32(progress - tolerance) {
+			break
+		} else {
+			reaction.update_and_wait_frame(0)
+		}
+	}
+	movement.stop_turning()
+}
+
+/// Waits up to the given frames and returns 1 when the target is within range, 2 when the move finishes, or 0 on timeout.
+fn movement.wait_for_move(target_range, max_frames) {
+	let i = 0
+	let arrived = 0
+	let target_distance = 0
+	i = 0
+	while i < math.ceil(max_frames) {
+		arrived = monster.is_move_finished() || arrived
+		target_distance = monster.get_target_distance() || target_distance
+		if target_distance < target_range {
+			monster.stop_moving()
+			return 1
+		}
+		if arrived == 0 {
+			timer.wait_frame(i)
+		} else {
+			monster.stop_moving()
+			return 2
+		}
+		if arrived == 1 {
+			monster.stop_moving()
+			return 1
+		}
+		i += vm.step_fraction()
+	}
+	return 0
+}
+
+/// Waits until the move finishes or the target comes near, returning 1 for near, 2 for finished and 0 on timeout.
+fn movement.wait_for_move_or_target_near(near_distance, max_frames) {
+	let frame = 0
+	let arrived = 0
+	let target_distance = 0
+	frame = 0
+	while frame < math.ceil(max_frames) {
+		arrived = monster.is_move_finished() || arrived
+		target_distance = monster.get_target_distance() || target_distance
+		if target_distance < near_distance {
+			monster.stop_moving()
+			return 1
+		}
+		if arrived == 0 {
+			timer.wait_frame_with_reaction(frame)
+		} else {
+			monster.stop_moving()
+			return 2
+		}
+		if arrived == 1 {
+			monster.stop_moving()
+			return 1
+		}
+		frame += vm.step_fraction()
+	}
+	return 0
+}
+
+/// Waits for the current move to end, returning 1 when near the target, 2 when the move finished and 0 on timeout.
+fn movement.wait_until_arrived(stop_distance, max_frames) {
+	let i = 0
+	let arrived = 0
+	let target_distance = 0
+	i = 0
+	while i < math.ceil(max_frames) {
+		arrived = monster.is_move_finished() || arrived
+		target_distance = monster.get_target_distance() || target_distance
+		if target_distance < stop_distance {
+			monster.stop_moving()
+			return 1
+		}
+		if arrived == 0 {
+			reaction.update_and_wait_frame(i)
+		} else {
+			monster.stop_moving()
+			return 2
+		}
+		if arrived == 1 {
+			monster.stop_moving()
+			return 1
+		}
+		i += vm.step_fraction()
+	}
+	return 0
+}
+
+/// Waits up to a frame limit for the current move, returning 1 when the target comes within a distance, 2 when the move finishes first and 0 on timeout.
+fn movement.wait_until_arrived_unguarded(stop_distance, max_frames) {
+	let frame = 0
+	let arrived = 0
+	let target_distance = 0
+	frame = 0
+	while frame < math.ceil(max_frames) {
+		arrived = monster.is_move_finished() || arrived
+		target_distance = monster.get_target_distance() || target_distance
+		if target_distance < stop_distance {
+			monster.stop_moving()
+			return 1
+		}
+		if arrived == 0 {
+			vm.wait(null, true)
+		} else {
+			monster.stop_moving()
+			return 2
+		}
+		if arrived == 1 {
+			monster.stop_moving()
+			return 1
+		}
+		frame += vm.step_fraction()
+	}
+	return 0
+}
+
+/// Waits up to a frame limit for the current move, returning 1 when the target comes within a distance, 2 when the move finishes first and 0 on timeout, updating model lighting.
+fn movement.wait_until_arrived_with_lighting(stop_distance, max_frames) {
+	let frame = 0
+	let arrived = 0
+	let target_distance = 0
+	frame = 0
+	while frame < math.ceil(max_frames) {
+		arrived = monster.is_move_finished() || arrived
+		target_distance = monster.get_target_distance() || target_distance
+		if target_distance < stop_distance {
+			monster.stop_moving()
+			return 1
+		}
+		if arrived == 0 {
+			timer.wait_frame_with_lighting(frame)
+		} else {
+			monster.stop_moving()
+			return 2
+		}
+		if arrived == 1 {
+			monster.stop_moving()
+			return 1
+		}
+		frame += vm.step_fraction()
+	}
+	return 0
+}
+
+/// Waits until the monster faces a heading within a tolerance and returns the frames waited.
+fn movement.wait_until_facing(target_angle_degrees, tolerance_degrees, max_frames) {
+	let current_angle = 0
+	let frames_waited = 0
+	let frame_limit = 0
+	let widened_tolerance = 0
+	target_angle_degrees = calc.degrees_to_radians(target_angle_degrees)
+	if target_angle_degrees > vm.f32(3.1415927) {
+		target_angle_degrees = vm.f32(target_angle_degrees - vm.f32(6.2831855))
+	}
+	if target_angle_degrees <= vm.f32(-3.1415927) {
+		target_angle_degrees = vm.f32(target_angle_degrees + vm.f32(6.2831855))
+	}
+	tolerance_degrees = calc.degrees_to_radians(tolerance_degrees)
+	frame_limit = max_frames
+	if tolerance_degrees < 3.0 {
+		widened_tolerance = calc.degrees_to_radians(3.0)
+	} else {
+		widened_tolerance = tolerance_degrees
+	}
+	frames_waited = 0.0
+	while frames_waited < frame_limit {
+		scope {
+			let _, out2, _ = monster.get_rotation()
+			current_angle = out2 || current_angle
+		}
+		if current_angle > vm.f32(target_angle_degrees - widened_tolerance) && current_angle < vm.f32(target_angle_degrees + widened_tolerance) {
+			movement.stop_turning()
+			break
+		} elif calc.compare_angles(target_angle_degrees, current_angle, tolerance_degrees) == 0 {
+			movement.stop_turning()
+			break
+		} elif frames_waited >= max_frames {
+			movement.stop_turning()
+			break
+		} else {
+			vm.wait(null, true)
+			frames_waited += vm.step_fraction()
+		}
+	}
+	movement.stop_turning()
+	return frames_waited
+}
+
+/// Waits until the monster faces a heading within a tolerance while updating the guard state, returning the frames waited.
+fn movement.wait_until_facing_guarded(target_angle_degrees, tolerance_degrees, max_frames) {
+	let current_angle = 0
+	let frames_waited = 0
+	let frame_limit = 0
+	let widened_tolerance = 0
+	target_angle_degrees = calc.degrees_to_radians(target_angle_degrees)
+	if target_angle_degrees > vm.f32(3.1415927) {
+		target_angle_degrees = vm.f32(target_angle_degrees - vm.f32(6.2831855))
+	}
+	if target_angle_degrees <= vm.f32(-3.1415927) {
+		target_angle_degrees = vm.f32(target_angle_degrees + vm.f32(6.2831855))
+	}
+	tolerance_degrees = calc.degrees_to_radians(tolerance_degrees)
+	frame_limit = max_frames
+	if tolerance_degrees < 3.0 {
+		widened_tolerance = calc.degrees_to_radians(3.0)
+	} else {
+		widened_tolerance = tolerance_degrees
+	}
+	frames_waited = 0.0
+	while frames_waited < frame_limit {
+		scope {
+			let _, out2, _ = monster.get_rotation()
+			current_angle = out2 || current_angle
+		}
+		if current_angle > vm.f32(target_angle_degrees - widened_tolerance) && current_angle < vm.f32(target_angle_degrees + widened_tolerance) {
+			movement.stop_turning()
+			break
+		} elif calc.compare_angles(target_angle_degrees, current_angle, tolerance_degrees) == 0 {
+			movement.stop_turning()
+			break
+		} elif frames_waited >= max_frames {
+			movement.stop_turning()
+			break
+		} else {
+			reaction.update_and_wait_frame(frames_waited)
+			frames_waited = vm.f32(frames_waited + vm.step_fraction())
+		}
+	}
+	movement.stop_turning()
+	return frames_waited
+}
+
+/// Waits until the monster's rotation is within a tolerance of an angle or the frame limit passes, and returns the frames waited. It updates the lighting each frame.
+fn movement.wait_until_facing_updating_lighting(angle_degrees, tolerance_degrees, max_frames) {
+	let facing_angle = 0
+	let frame_count = 0
+	let frame_limit = 0
+	let tolerance_radians = 0
+	angle_degrees = calc.degrees_to_radians(angle_degrees)
+	if angle_degrees > vm.f32(3.1415927) {
+		angle_degrees = vm.f32(angle_degrees - vm.f32(6.2831855))
+	}
+	if angle_degrees <= vm.f32(-3.1415927) {
+		angle_degrees = vm.f32(angle_degrees + vm.f32(6.2831855))
+	}
+	tolerance_degrees = calc.degrees_to_radians(tolerance_degrees)
+	frame_limit = max_frames
+	if tolerance_degrees < 3.0 {
+		tolerance_radians = calc.degrees_to_radians(3.0)
+	} else {
+		tolerance_radians = tolerance_degrees
+	}
+	frame_count = 0.0
+	while frame_count < frame_limit {
+		scope {
+			let _, out2, _ = monster.get_rotation()
+			facing_angle = out2 || facing_angle
+		}
+		if facing_angle > vm.f32(angle_degrees - tolerance_radians) && facing_angle < vm.f32(angle_degrees + tolerance_radians) {
+			movement.stop_turning()
+			break
+		} elif calc.compare_angles(angle_degrees, facing_angle, tolerance_degrees) == 0 {
+			movement.stop_turning()
+			break
+		} elif frame_count >= max_frames {
+			movement.stop_turning()
+			break
+		} else {
+			timer.wait_frame(frame_count)
+			frame_count = vm.f32(frame_count + vm.step_fraction())
+		}
+	}
+	movement.stop_turning()
+	return frame_count
+}
+
+/// Waits until the monster faces a heading within a tolerance and returns the frames waited for monsters using the alternative command set.
+fn movement.wait_until_facing_variant(target_angle_degrees, tolerance_degrees, max_frames) {
+	let rotation_x = 0
+	let current_angle = 0
+	let rotation_z = 0
+	let frames_waited = 0
+	let frame_limit = 0
+	target_angle_degrees = calc.degrees_to_radians(target_angle_degrees)
+	if target_angle_degrees > vm.f32(3.1415927) {
+		target_angle_degrees = vm.f32(target_angle_degrees - vm.f32(6.2831855))
+	}
+	if target_angle_degrees <= vm.f32(-3.1415927) {
+		target_angle_degrees = vm.f32(target_angle_degrees + vm.f32(6.2831855))
+	}
+	tolerance_degrees = calc.degrees_to_radians(tolerance_degrees)
+	frame_limit = math.ceil(max_frames)
+	frames_waited = 0.0
+	while frames_waited < frame_limit {
+		monster.call_command(67, rotation_x, current_angle, rotation_z) // retail: command 67 is not registered
+		if current_angle > vm.f32(target_angle_degrees - tolerance_degrees) && current_angle < vm.f32(target_angle_degrees + tolerance_degrees) {
+			movement.hold_current_facing_variant()
+			break
+		} elif calc.compare_angles(target_angle_degrees, current_angle, tolerance_degrees) == 0 {
+			movement.hold_current_facing_variant()
+			break
+		} elif frames_waited >= max_frames {
+			movement.hold_current_facing_variant()
+			break
+		} else {
+			vm.wait(null, true)
+			frames_waited = vm.f32(frames_waited + vm.step_fraction())
+		}
+	}
+	movement.hold_current_facing_variant()
+	return frames_waited
+}
+
+/// Waits until the monster faces a heading in degrees within a tolerance, updating model lighting, and returns the frames waited.
+fn movement.wait_until_facing_with_lighting(target_angle_degrees, speed_degrees, max_frames) {
+	let current_angle = 0
+	let frame = 0
+	let frame_limit = 0
+	let tolerance = 0
+	target_angle_degrees = calc.degrees_to_radians(target_angle_degrees)
+	if target_angle_degrees > vm.f32(3.1415927) {
+		target_angle_degrees = vm.f32(target_angle_degrees - vm.f32(6.2831855))
+	}
+	if target_angle_degrees <= vm.f32(-3.1415927) {
+		target_angle_degrees = vm.f32(target_angle_degrees + vm.f32(6.2831855))
+	}
+	speed_degrees = calc.degrees_to_radians(speed_degrees)
+	frame_limit = max_frames
+	if speed_degrees < 3.0 {
+		tolerance = calc.degrees_to_radians(3.0)
+	} else {
+		tolerance = speed_degrees
+	}
+	frame = 0.0
+	while frame < frame_limit {
+		scope {
+			let _, out2, _ = monster.get_rotation()
+			current_angle = out2 || current_angle
+		}
+		if current_angle > vm.f32(target_angle_degrees - tolerance) && current_angle < vm.f32(target_angle_degrees + tolerance) {
+			movement.stop_turning()
+			break
+		} elif calc.compare_angles(target_angle_degrees, current_angle, speed_degrees) == 0 {
+			movement.stop_turning()
+			break
+		} elif frame >= max_frames {
+			movement.stop_turning()
+			break
+		} else {
+			timer.wait_frame_with_lighting(frame)
+			frame = vm.f32(frame + vm.step_fraction())
+		}
+	}
+	movement.stop_turning()
+	return frame
+}
+
+/// Waits until the monster faces a heading or the frame limit passes, and returns the frames waited. It keeps reactions running while waiting.
+fn movement.wait_until_facing_with_reaction(heading_degrees, turn_speed_degrees, max_frames) {
+	let current_heading = 0
+	let frame = 0
+	let frame_limit = 0
+	let tolerance = 0
+	heading_degrees = calc.degrees_to_radians(heading_degrees)
+	if heading_degrees > vm.f32(3.1415927) {
+		heading_degrees = vm.f32(heading_degrees - vm.f32(6.2831855))
+	}
+	if heading_degrees <= vm.f32(-3.1415927) {
+		heading_degrees = vm.f32(heading_degrees + vm.f32(6.2831855))
+	}
+	turn_speed_degrees = calc.degrees_to_radians(turn_speed_degrees)
+	frame_limit = max_frames
+	if turn_speed_degrees < 3.0 {
+		tolerance = calc.degrees_to_radians(3.0)
+	} else {
+		tolerance = turn_speed_degrees
+	}
+	frame = 0.0
+	while frame < frame_limit {
+		scope {
+			let _, out2, _ = monster.get_rotation()
+			current_heading = out2 || current_heading
+		}
+		if current_heading > vm.f32(heading_degrees - tolerance) && current_heading < vm.f32(heading_degrees + tolerance) {
+			movement.stop_turning()
+			break
+		} elif calc.compare_angles(heading_degrees, current_heading, turn_speed_degrees) == 0 {
+			movement.stop_turning()
+			break
+		} elif frame >= max_frames {
+			movement.stop_turning()
+			break
+		} else {
+			timer.wait_frame_with_reaction(frame)
+			frame = vm.f32(frame + vm.step_fraction())
+		}
+	}
+	movement.stop_turning()
+	return frame
+}
+
+/// Waits until the current move finishes or the frame limit expires, then stops moving.
+fn movement.wait_until_move_finished(max_frames) {
+	let arrived = 0
+	let remaining = math.max(1, math.ceil(max_frames))
+	arrived = monster.is_move_finished() || arrived
+	while arrived == 0 {
+		vm.wait(null, true)
+		arrived = monster.is_move_finished() || arrived
+		remaining -= vm.step_fraction()
+		if remaining <= 0 {
+			monster.stop_moving()
+			return
+		}
+	}
+	monster.stop_moving()
+}
+
+/// Waits up to a number of frames for the current move to finish. It does not stop the monster afterwards.
+fn movement.wait_until_move_finished_without_stopping(max_frames) {
+	let arrived = 0
+	let step = vm.step_fraction()
+	for elapsed = 0, max_frames - step, step {
+		arrived = monster.is_move_finished() || arrived
+		if arrived == 0 {
+			vm.wait(null, true)
+		} else {
+			return
+		}
+	}
+}
+
+/// Walks forward a distance along a heading without turning first.
+fn movement.walk_along_heading(step_length, heading_degrees, distance, arrive_distance, height_offset, max_steps) {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	heading_degrees = calc.degrees_to_radians(heading_degrees)
+	if heading_degrees > vm.f32(3.1415927) {
+		heading_degrees = vm.f32(heading_degrees - vm.f32(6.2831855))
+	}
+	if heading_degrees <= vm.f32(-3.1415927) {
+		heading_degrees = vm.f32(heading_degrees + vm.f32(6.2831855))
+	}
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	position_x = vm.f32(position_x + vm.f32(vm.sin(heading_degrees) * distance))
+	position_z = vm.f32(position_z + vm.f32(vm.cos(heading_degrees) * distance))
+	let _ = movement.walk_to_position(position_x, position_y, position_z, step_length, arrive_distance, height_offset, max_steps)
+}
+
+/// Turns toward a point at a radius and angle around a position and walks to it.
+fn movement.walk_around_position(
+	center_x,
+	center_y,
+	center_z,
+	step_length,
+	turn_speed_degrees,
+	radius,
+	angle_offset_degrees,
+	arrive_distance,
+	height_offset,
+	max_steps
+) {
+	let point_x = 0
+	let point_y = 0
+	let point_z = 0
+	let offset_radians = 0
+	let angle = 0
+	offset_radians = vm.f32(angle_offset_degrees * vm.f32(0.017453292))
+	angle = monster.get_angle_to_position(center_x, center_y, center_z) || angle
+	angle = vm.f32(angle - vm.f32(3.1415927))
+	angle = vm.f32(angle + offset_radians)
+	if angle > vm.f32(3.1415927) {
+		angle = vm.f32(angle - vm.f32(6.2831855))
+	}
+	if angle <= vm.f32(-3.1415927) {
+		angle = vm.f32(angle + vm.f32(6.2831855))
+	}
+	point_x = vm.f32(center_x + vm.f32(radius * vm.sin(angle)))
+	point_y = 0.0
+	point_z = vm.f32(center_z + vm.f32(radius * vm.cos(angle)))
+	angle_offset_degrees = monster.get_angle_to_position(point_x, point_y, point_z) || angle_offset_degrees
+	movement.turn_to_angle(calc.radians_to_degrees(angle_offset_degrees), turn_speed_degrees)
+	movement.stop_turning()
+	let _ = movement.walk_to_position(point_x, point_y, point_z, step_length, arrive_distance, height_offset, max_steps)
+}
+
+/// Walks to a point at a radius and angle around a position until arrival or the frame limit, updating the guard state.
+fn movement.walk_around_position_guarded(
+	center_x,
+	center_y,
+	center_z,
+	speed,
+	turn_speed_degrees,
+	radius,
+	angle_degrees,
+	stop_distance,
+	max_frames
+) {
+	let destination_x = 0
+	let destination_y = 0
+	let destination_z = 0
+	let current_y = 0
+	let offset_radians = 0
+	let angle = 0
+	offset_radians = vm.f32(angle_degrees * vm.f32(0.017453292))
+	angle = monster.get_angle_to_position(center_x, center_y, center_z) || angle
+	angle = vm.f32(angle - vm.f32(3.1415927))
+	angle = vm.f32(angle + offset_radians)
+	if angle > vm.f32(3.1415927) {
+		angle = vm.f32(angle - vm.f32(6.2831855))
+	}
+	if angle <= vm.f32(-3.1415927) {
+		angle = vm.f32(angle + vm.f32(6.2831855))
+	}
+	destination_x = vm.f32(center_x + vm.f32(radius * vm.sin(angle)))
+	destination_y = center_y
+	destination_z = vm.f32(center_z + vm.f32(radius * vm.cos(angle)))
+	scope {
+		let _, out2, _ = monster.get_position_3()
+		current_y = out2 || current_y
+	}
+	angle_degrees = monster.get_angle_to_position(destination_x, destination_y, destination_z) || angle_degrees
+	movement.turn_to_angle_and_wait(calc.radians_to_degrees(angle_degrees), turn_speed_degrees)
+	movement.stop_turning()
+	monster.move_toward_position(destination_x, current_y - 20.0, destination_z, speed, speed)
+	let _ = movement.wait_until_arrived(stop_distance, max_frames)
+	monster.stop_moving()
+}
+
+/// Walks to a point at a radius and angle around a position and waits until arrival or the frame limit.
+fn movement.walk_around_position_unguarded(
+	center_x,
+	center_y,
+	center_z,
+	speed,
+	turn_speed_degrees,
+	radius,
+	angle_degrees,
+	stop_distance,
+	max_frames
+) {
+	let destination_x = 0
+	let destination_y = 0
+	let destination_z = 0
+	let current_y = 0
+	let offset_radians = 0
+	let angle = 0
+	offset_radians = vm.f32(angle_degrees * vm.f32(0.017453292))
+	angle = monster.get_angle_to_position(center_x, center_y, center_z) || angle
+	angle = vm.f32(angle - vm.f32(3.1415927))
+	angle = vm.f32(angle + offset_radians)
+	if angle > vm.f32(3.1415927) {
+		angle = vm.f32(angle - vm.f32(6.2831855))
+	}
+	if angle <= vm.f32(-3.1415927) {
+		angle = vm.f32(angle + vm.f32(6.2831855))
+	}
+	destination_x = vm.f32(center_x + vm.f32(radius * vm.sin(angle)))
+	destination_y = center_y
+	destination_z = vm.f32(center_z + vm.f32(radius * vm.cos(angle)))
+	scope {
+		let _, out2, _ = monster.get_position_3()
+		current_y = out2 || current_y
+	}
+	angle_degrees = monster.get_angle_to_position(destination_x, destination_y, destination_z) || angle_degrees
+	movement.turn_to_angle(calc.radians_to_degrees(angle_degrees), turn_speed_degrees)
+	movement.stop_turning()
+	monster.move_toward_position(destination_x, current_y - 20.0, destination_z, speed, speed)
+	let _ = movement.wait_until_arrived_unguarded(stop_distance, max_frames)
+	monster.stop_moving()
+}
+
+/// Turns toward and walks to a point at an angle and distance around the target, returning the arrival result or -1 when blocked.
+fn movement.walk_around_target(speed, turn_speed_degrees, angle_degrees, distance, stop_distance, max_frames) {
+	let destination_x = 0
+	let destination_y = 0
+	let destination_z = 0
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let direction_x = 0
+	let direction_y = 0
+	let direction_z = 0
+	let clear_distance = 0
+	let arrival_result = 0
+	destination_x, destination_y, destination_z = movement.get_approach_point(angle_degrees, distance, destination_x, destination_y, destination_z)
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	angle_degrees = monster.get_angle_to_position(destination_x, destination_y, destination_z) || angle_degrees
+	if angle_degrees > vm.f32(3.1415927) {
+		angle_degrees = vm.f32(angle_degrees - vm.f32(6.2831855))
+	}
+	if angle_degrees <= vm.f32(-3.1415927) {
+		angle_degrees = vm.f32(angle_degrees + vm.f32(6.2831855))
+	}
+	movement.turn_to_angle(calc.radians_to_degrees(angle_degrees), turn_speed_degrees)
+	movement.stop_turning()
+	scope {
+		let out1, out2, out3 = monster.copy_vector(destination_x, destination_y, destination_z) // retail: argument 5 passes a reference where the handler reads a value, the low bits of the variable's address; the variable's value is passed; argument 6 passes a reference where the handler reads a value, the low bits of the variable's address; the variable's value is passed
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = monster.subtract_vectors(direction_x, direction_y, direction_z, position_x, position_y, position_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = monster.normalize_vector(direction_x, direction_y, direction_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	clear_distance = monster.get_clear_distance(speed + stop_distance, 0.0) || clear_distance
+	if clear_distance < vm.f32(speed + stop_distance) {
+		destination_x = vm.f32(position_x + vm.f32(vm.sin(angle_degrees) * clear_distance))
+		destination_y = position_y
+		destination_z = vm.f32(position_z + vm.f32(vm.cos(angle_degrees) * clear_distance))
+		clear_distance = vm.f32(clear_distance - stop_distance)
+		if clear_distance < stop_distance {
+			return -1
+		}
+	}
+	monster.move_toward_position(destination_x, position_y - 20.0, destination_z, speed, speed)
+	arrival_result = movement.wait_until_arrived_unguarded(stop_distance, max_frames)
+	monster.stop_moving()
+	return arrival_result
+}
+
+/// Turns to a random heading and walks forward a random distance.
+fn movement.walk_random_heading(
+	step_length,
+	turn_speed_degrees,
+	base_distance,
+	heading_range_degrees,
+	distance_range,
+	arrive_distance,
+	height_offset,
+	max_steps
+) {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let heading = 0
+	let distance = 0
+	let heading_degrees = 0
+	distance = monster.get_random_whole_number(distance_range) || distance
+	heading_degrees = monster.get_random_whole_number(heading_range_degrees) || heading_degrees
+	distance = vm.f32(distance + base_distance)
+	movement.turn_to_angle(heading_degrees, turn_speed_degrees)
+	movement.stop_turning()
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	scope {
+		let _, out2, _ = monster.get_rotation()
+		heading = out2 || heading
+	}
+	position_x = vm.f32(position_x + vm.f32(vm.sin(heading) * distance))
+	position_z = vm.f32(position_z + vm.f32(vm.cos(heading) * distance))
+	let _ = movement.walk_to_position(position_x, position_y, position_z, step_length, arrive_distance, height_offset, max_steps)
+}
+
+/// Turns toward a point at an angle and distance around the target, walks to it and returns the walk result.
+fn movement.walk_to_point_around_target(step_length, turn_speed_degrees, angle_offset_degrees, distance, arrive_distance, height_offset, max_steps) {
+	let point_x = 0
+	let point_y = 0
+	let point_z = 0
+	let result = 0
+	point_x, point_y, point_z = movement.get_approach_point(angle_offset_degrees, distance, point_x, point_y, point_z)
+	angle_offset_degrees = monster.get_angle_to_position(point_x, point_y, point_z) || angle_offset_degrees
+	if angle_offset_degrees > vm.f32(3.1415927) {
+		angle_offset_degrees = vm.f32(angle_offset_degrees - vm.f32(6.2831855))
+	}
+	if angle_offset_degrees <= vm.f32(-3.1415927) {
+		angle_offset_degrees = vm.f32(angle_offset_degrees + vm.f32(6.2831855))
+	}
+	movement.turn_to_angle(calc.radians_to_degrees(angle_offset_degrees), turn_speed_degrees)
+	movement.stop_turning()
+	result = movement.walk_to_position(point_x, point_y, point_z, step_length, arrive_distance, height_offset, max_steps)
+	return result
+}
+
+/// Turns toward a point near the target and walks to it, returning the arrival result or -1 when blocked.
+fn movement.walk_to_point_near_target(speed, turn_speed_degrees, offset_degrees, distance, stop_distance, max_frames) {
+	let dest_x = 0
+	let dest_y = 0
+	let dest_z = 0
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let direction_x = 0
+	let direction_y = 0
+	let direction_z = 0
+	let clear_distance = 0
+	let result = 0
+	dest_x, dest_y, dest_z = movement.get_approach_point(offset_degrees, distance, dest_x, dest_y, dest_z)
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	offset_degrees = monster.get_angle_to_position(dest_x, dest_y, dest_z) || offset_degrees
+	if offset_degrees > vm.f32(3.1415927) {
+		offset_degrees = vm.f32(offset_degrees - vm.f32(6.2831855))
+	}
+	if offset_degrees <= vm.f32(-3.1415927) {
+		offset_degrees = vm.f32(offset_degrees + vm.f32(6.2831855))
+	}
+	movement.turn_to_angle_and_wait(calc.radians_to_degrees(offset_degrees), turn_speed_degrees)
+	movement.stop_turning()
+	scope {
+		let out1, out2, out3 = monster.copy_vector(dest_x, dest_y, dest_z) // retail: argument 5 passes a reference where the handler reads a value, the low bits of the variable's address; the variable's value is passed; argument 6 passes a reference where the handler reads a value, the low bits of the variable's address; the variable's value is passed
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = monster.subtract_vectors(direction_x, direction_y, direction_z, position_x, position_y, position_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = monster.normalize_vector(direction_x, direction_y, direction_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	clear_distance = monster.get_clear_distance(speed + stop_distance, 0.0) || clear_distance
+	if clear_distance < vm.f32(speed + stop_distance) {
+		dest_x = vm.f32(position_x + vm.f32(vm.sin(offset_degrees) * clear_distance))
+		dest_y = position_y
+		dest_z = vm.f32(position_z + vm.f32(vm.cos(offset_degrees) * clear_distance))
+		clear_distance = vm.f32(clear_distance - stop_distance)
+		if clear_distance < stop_distance {
+			return -1
+		}
+	}
+	monster.move_toward_position(dest_x, position_y - 20.0, dest_z, speed, speed)
+	result = movement.wait_until_arrived(stop_distance, max_frames)
+	monster.stop_moving()
+	return result
+}
+
+/// Steps toward a position over the ground and returns 1 on arrival, a negative value when blocked or 0 when the step limit runs out.
+fn movement.walk_to_position(goal_x, goal_y, goal_z, step_length, arrive_distance, height_offset, max_steps) {
+	let step = vm.step_fraction()
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let heading = 0
+	let step_x = 0
+	let step_y = 0
+	let step_z = 0
+	let ground_y = 0
+	let goal_distance = 0
+	let ground_height = 0
+	let obstacle_result = 0
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	ground_y = sense.get_ground_height(ground_y)
+	goal_y = vm.f32(ground_y + height_offset)
+	scope {
+		let out1, out2, out3 = monster.copy_vector(goal_x, goal_y, goal_z)
+		step_x = out1 || step_x
+		step_y = out2 || step_y
+		step_z = out3 || step_z
+	}
+	scope {
+		let out1, out2, out3 = monster.subtract_vectors(step_x, step_y, step_z, position_x, position_y, position_z)
+		step_x = out1 || step_x
+		step_y = out2 || step_y
+		step_z = out3 || step_z
+	}
+	scope {
+		let out1, out2, out3 = monster.normalize_vector(step_x, step_y, step_z)
+		step_x = out1 || step_x
+		step_y = out2 || step_y
+		step_z = out3 || step_z
+	}
+	scope {
+		let out1, out2, out3 = monster.scale_vector(step_x, step_y, step_z, step_length * step)
+		step_x = out1 || step_x
+		step_y = out2 || step_y
+		step_z = out3 || step_z
+	}
+	monster.copy_vector(goal_x, goal_y, goal_z)
+	heading = monster.get_angle_to_position(position_x + step_x, position_y + step_y, position_z + step_z) || heading
+	for elapsed = 0, math.ceil(max_steps) - step, step {
+		scope {
+			let out1, out2, out3 = monster.add_vectors(position_x, position_y, position_z, step_x, step_y, step_z)
+			position_x = out1 || position_x
+			position_y = out2 || position_y
+			position_z = out3 || position_z
+		}
+		ground_height = monster.get_height_above_ground_at(position_x, position_y, position_z) || ground_height
+		if ground_height >= 25.0 || ground_height <= 0.0 {
+			position_y = vm.f32(position_y - step_y)
+			step_y = 0.0
+		}
+		goal_distance = monster.get_distance_between(position_x, position_y, position_z, goal_x, goal_y, goal_z) || goal_distance
+		if goal_distance < vm.f32(step_length + arrive_distance) {
+			return 1
+		}
+		obstacle_result = sense.check_flight_destination(position_x, position_y, position_z, step_length, heading)
+		if obstacle_result != 0 {
+			return obstacle_result
+		}
+		monster.set_position(position_x, position_y, position_z)
+		monster.copy_vector(position_x, position_y, position_z)
+		vm.wait(null, true)
+	}
+	return 0
+}
+
+/// Turns to a heading and walks forward a distance along it.
+fn movement.walk_toward_heading(turn_speed_degrees, step_length, heading_degrees, distance, arrive_distance, height_offset, max_steps) {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	movement.turn_to_angle(heading_degrees, turn_speed_degrees)
+	movement.stop_turning()
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	position_x = vm.f32(position_x + vm.f32(vm.sin(vm.f32(heading_degrees * vm.f32(0.017453292))) * distance))
+	position_z = vm.f32(position_z + vm.f32(vm.cos(vm.f32(heading_degrees * vm.f32(0.017453292))) * distance))
+	let _ = movement.walk_to_position(position_x, position_y, position_z, step_length, arrive_distance, height_offset, max_steps)
+}
+
+/// Turns a random amount and walks a random distance if the way is clear.
+fn movement.wander(speed, turn_speed_degrees, base_distance, turn_range_degrees, distance_range, stop_distance, max_frames) {
+	let position_y = 0
+	let heading = 0
+	let position_x = 0
+	let position_z = 0
+	let distance = 0
+	let turn_offset = 0
+	let new_angle = 0
+	let clear_distance = 0
+	turn_range_degrees = calc.degrees_to_radians(turn_range_degrees)
+	distance = monster.get_random_whole_number(distance_range) || distance
+	turn_offset = monster.get_random_whole_number(turn_range_degrees) || turn_offset
+	scope {
+		let out1, _, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_z = out3 || position_z
+	}
+	scope {
+		let _, out2, _ = monster.get_rotation()
+		new_angle = out2 || new_angle
+	}
+	new_angle = vm.f32(new_angle + calc.degrees_to_radians(turn_offset))
+	movement.turn_to_angle_and_wait(calc.radians_to_degrees(new_angle), turn_speed_degrees)
+	movement.stop_turning()
+	scope {
+		let _, out2, _ = monster.get_rotation()
+		heading = out2 || heading
+	}
+	clear_distance = monster.get_clear_distance(100.0, 0.0) || clear_distance
+	if clear_distance == 100.0 {
+		distance = vm.f32(distance + vm.f32(base_distance + speed))
+		position_x = vm.f32(position_x + vm.f32(distance * vm.sin(heading)))
+		position_z = vm.f32(position_z + vm.f32(distance * vm.cos(heading)))
+	} else {
+		clear_distance = vm.f32(clear_distance - stop_distance)
+		if clear_distance > 0.0 {
+			position_x = vm.f32(position_x + vm.f32(distance * vm.sin(heading)))
+			position_z = vm.f32(position_z + vm.f32(distance * vm.cos(heading)))
+		} else {
+			return
+		}
+	}
+	if distance < speed {
+		distance = vm.f32(distance + speed)
+	}
+	scope {
+		let _, out2, _ = monster.get_position_3()
+		position_y = out2 || position_y
+	}
+	monster.move_toward_position(position_x, position_y - 20.0, position_z, speed, speed)
+	let _ = movement.wait_until_arrived(stop_distance, max_frames)
+	monster.stop_moving()
+}
+
+/// Picks a random walking, turning or waiting behavior that keeps the monster around its home position and near the target.
+fn movement.wander_around_home() {
+	let roll = 0
+	let result = 0
+	let unused_state = 0
+	let distance = 0
+	let turn_angle_degrees = 0
+	let home_x = 0
+	let home_y = 0
+	let home_z = 0
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let facing_angle = 0
+	let clear_distance = 0
+	let arc_angle_degrees = 0
+	let exit_turn_degrees = 0
+	let strafe_angle_degrees = 0
+	let strafe_distance = 0
+	let target_distance = 0
+	let final_turn_degrees = 0
+	timer.wait_one_frame()
+	monster.set_variable(0, 0)
+	monster.get_target_distance()
+	scope {
+		let out1, out2, out3 = monster.get_place_position_3()
+		home_x = out1 || home_x
+		home_y = out2 || home_y
+		home_z = out3 || home_z
+	}
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	distance = monster.get_distance_between(position_x, position_y, position_z, home_x, home_y, home_z) || distance
+	scope {
+		let _, out2, _ = monster.get_rotation()
+		facing_angle = out2 || facing_angle
+	}
+	clear_distance = monster.get_clear_distance(100.0, 0.0) || clear_distance
+	if clear_distance < 64.0 {
+		turn_angle_degrees = monster.get_random_whole_number(360.0) || turn_angle_degrees
+		monster.set_motion("歩き", 0.45, 0)
+		movement.turn_to_angle(turn_angle_degrees, vm.f32(4.2))
+		clear_distance = monster.get_clear_distance(100.0, 0.0) || clear_distance
+		clear_distance = vm.f32(clear_distance - 64.0)
+		if clear_distance > 0.0 {
+			movement.turn_and_move_in_direction(vm.f32(4.2), 1.75, turn_angle_degrees, clear_distance, 64.0, 30)
+		}
+		monster.set_motion("立ち", -1, 0)
+	}
+	if distance > 300.0 {
+		roll = monster.get_random(100) || roll
+		if roll < 90 {
+			if distance > 800.0 {
+				scope {
+					let out1, out2, out3 = monster.get_position_3()
+					position_x = out1 || position_x
+					position_y = out2 || position_y
+					position_z = out3 || position_z
+				}
+				monster.set_place_position(position_x, position_y, position_z)
+			}
+			roll = monster.get_random(100) || roll
+			if roll < 30 {
+				monster.set_variable(0, 4)
+				roll = monster.get_random(100) || roll
+				arc_angle_degrees = monster.get_random_whole_number(360.0) || arc_angle_degrees
+				distance = monster.get_random_whole_number(150.0) || distance
+				if roll < 50 {
+					arc_angle_degrees = vm.f32(-arc_angle_degrees - 30.0)
+				} else {
+					arc_angle_degrees = vm.f32(arc_angle_degrees + 30.0)
+				}
+				monster.set_motion("歩き", -1.0, 0)
+				movement.walk_around_position_unguarded(home_x, home_y, home_z, 1.75, vm.f32(4.2), distance, arc_angle_degrees, 64.0, 60)
+				exit_turn_degrees = monster.get_random_whole_number(180.0) || exit_turn_degrees
+				roll = monster.get_random(100) || roll
+				if roll < 50 {
+					exit_turn_degrees = vm.f32(exit_turn_degrees * -1.0)
+				}
+				movement.turn_to_angle(exit_turn_degrees, vm.f32(4.2))
+				monster.set_motion("立ち", -1, 0)
+			} else {
+				monster.set_variable(0, 8)
+				monster.set_motion("立ち", -1, 0)
+				result = sense.wait_until_target_threatening(100.0, 50.0, 35.0, vm.f32(1.2), 30)
+				if result == 1 {
+					return
+				}
+			}
+			monster.get_random(100, roll)
+			return
+		}
+	}
+	roll = monster.get_random(100) || roll
+	if roll < 40 {
+		roll = monster.get_random(100) || roll
+		if roll < 80 {
+			monster.set_variable(0, 8)
+			monster.set_motion("立ち", -1, 0)
+			sense.wait_until_target_threatening(100.0, 50.0, 35.0, vm.f32(1.2), 30)
+		} else {
+			monster.set_variable(0, 16)
+			turn_angle_degrees = monster.get_random_whole_number(180.0) || turn_angle_degrees
+			roll = monster.get_random(100) || roll
+			if roll < 50 {
+				turn_angle_degrees = vm.f32(turn_angle_degrees * -1.0)
+			}
+			monster.set_motion("歩き", 0.45, 0)
+			movement.turn_to_angle(turn_angle_degrees, vm.f32(4.2))
+			monster.set_motion("立ち", -1, 0)
+		}
+	} else {
+		roll = monster.get_random(100) || roll
+		if roll < 50 {
+			roll = monster.get_random(100) || roll
+			if roll < 50 {
+				roll = monster.get_random(100) || roll
+				if roll < 50 {
+					monster.set_variable(0, 4)
+					roll = monster.get_random(100) || roll
+					strafe_angle_degrees = monster.get_random_whole_number(180.0) || strafe_angle_degrees
+					strafe_distance = monster.get_random_whole_number(30.0) || strafe_distance
+					target_distance = monster.get_target_distance() || target_distance
+					strafe_distance = vm.f32(strafe_distance + target_distance)
+					if roll < 50 {
+						strafe_angle_degrees = vm.f32(strafe_angle_degrees * -1.0)
+					}
+					roll = monster.get_random(100) || roll
+					if roll < 50 {
+						strafe_angle_degrees = vm.f32(-strafe_angle_degrees - 30.0)
+					} else {
+						strafe_angle_degrees = vm.f32(strafe_angle_degrees + 30.0)
+					}
+					monster.set_motion("歩き", -1.0, 0)
+					result = movement.walk_around_target(1.75, vm.f32(4.2), strafe_angle_degrees, strafe_distance, 64.0, 60)
+					final_turn_degrees = monster.get_random_whole_number(360.0) || final_turn_degrees
+					roll = monster.get_random(100) || roll
+					if roll < 50 {
+						final_turn_degrees = vm.f32(final_turn_degrees * -1.0)
+					}
+					movement.turn_to_angle(final_turn_degrees, vm.f32(4.2))
+					monster.set_motion("立ち", -1, 0)
+				} else {
+					monster.set_variable(0, 32)
+					monster.set_motion("歩き", -1.0, 0)
+					scope {
+						let _, out2, _ = monster.get_rotation()
+						facing_angle = out2 || facing_angle
+					}
+					turn_angle_degrees = calc.radians_to_degrees(facing_angle)
+					if turn_angle_degrees > vm.f32(3.1415927) {
+						turn_angle_degrees = vm.f32(turn_angle_degrees - vm.f32(6.2831855))
+					}
+					if turn_angle_degrees <= vm.f32(-3.1415927) {
+						turn_angle_degrees = vm.f32(turn_angle_degrees + vm.f32(6.2831855))
+					}
+					movement.move_in_direction(1.75, turn_angle_degrees, 1000.0, 64.0, 60)
+					monster.set_motion("立ち", -1, 0)
+				}
+			} else {
+				monster.set_variable(0, 8)
+				monster.set_motion("立ち", -1, 0)
+				result = sense.wait_until_target_threatening(100.0, 50.0, 35.0, vm.f32(1.2), 30)
+				if result == 1 {
+					return
+				}
+			}
+		} elif unused_state == 8 {
+			monster.set_variable(0, 1)
+			roll = monster.get_random(120) || roll
+			distance = monster.get_target_distance() || distance
+			roll = vm.i32(roll + 15)
+			monster.set_motion("歩き", -1.0, 0)
+			movement.wander_unguarded(1.75, vm.f32(4.2), distance, 360.0, 40.0, 64.0, roll)
+			monster.set_motion("立ち", -1, 0)
+		}
+	}
+}
+
+/// Picks a random flying, turning or waiting behavior that keeps the monster around its home position and near the target.
+fn movement.wander_flying_around_home() {
+	let roll = 0
+	let result = 0
+	let unused_state = 0
+	let distance = 0
+	let turn_angle = 0
+	let home_x = 0
+	let home_y = 0
+	let home_z = 0
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let facing_angle = 0
+	let clear_distance = 0
+	let target_y = 0
+	let arc_angle_degrees = 0
+	let exit_turn_degrees = 0
+	let strafe_angle_degrees = 0
+	let strafe_distance = 0
+	let target_distance = 0
+	let final_turn_degrees = 0
+	timer.wait_frame()
+	roll = monster.get_random(100) || roll
+	if roll < 10 {
+	} else {
+	}
+	monster.set_secondary_variable(0, 0)
+	monster.get_target_distance()
+	scope {
+		let out1, out2, out3 = monster.get_place_position_3()
+		home_x = out1 || home_x
+		home_y = out2 || home_y
+		home_z = out3 || home_z
+	}
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	distance = monster.get_distance_between(position_x, position_y, position_z, home_x, home_y, home_z) || distance
+	scope {
+		let _, out2, _ = monster.get_rotation()
+		facing_angle = out2 || facing_angle
+	}
+	clear_distance = monster.get_clear_distance(100.0, 0.0) || clear_distance
+	if clear_distance < 30.0 {
+		print("1------------------------------------------------\n")
+		turn_angle = monster.get_random_whole_number(360.0) || turn_angle
+		monster.set_motion("歩き", -1, 0)
+		movement.turn_to_heading(turn_angle, vm.f32(4.8))
+		clear_distance = monster.get_clear_distance(100.0, 0.0) || clear_distance
+		clear_distance = vm.f32(clear_distance - 30.0)
+		if clear_distance > 0.0 {
+			movement.turn_and_move_straight(vm.f32(4.8), 1.75, turn_angle, clear_distance, 30.0, 30.0, 30)
+		}
+		monster.set_motion("立ち", -1, 0)
+	}
+	if distance > 300.0 {
+		roll = monster.get_random(100) || roll
+		if roll < 90 {
+			if distance > 800.0 {
+				scope {
+					let out1, out2, out3 = monster.get_position_3()
+					position_x = out1 || position_x
+					position_y = out2 || position_y
+					position_z = out3 || position_z
+				}
+				scope {
+					let _, out2, _ = monster.get_target_position()
+					target_y = out2 || target_y
+				}
+				monster.set_place_position(position_x, target_y + 30.0, position_z)
+			}
+			roll = monster.get_random(100) || roll
+			if roll < 30 {
+				print("2------------------------------------------------\n")
+				monster.set_secondary_variable(0, 4)
+				roll = monster.get_random(100) || roll
+				arc_angle_degrees = monster.get_random_whole_number(360.0) || arc_angle_degrees
+				distance = monster.get_random_whole_number(150.0) || distance
+				if roll < 50 {
+					arc_angle_degrees = vm.f32(-arc_angle_degrees - 30.0)
+				} else {
+					arc_angle_degrees = vm.f32(arc_angle_degrees + 30.0)
+				}
+				monster.set_motion("歩き", -1, 0)
+				movement.move_around_position_with_obstacle_check(home_x, home_y, home_z, 1.75, vm.f32(4.8), distance, arc_angle_degrees, 30.0, 30.0, 60)
+				exit_turn_degrees = monster.get_random_whole_number(180.0) || exit_turn_degrees
+				roll = monster.get_random(100) || roll
+				if roll < 50 {
+					exit_turn_degrees = vm.f32(exit_turn_degrees * -1.0)
+				}
+				movement.turn_to_heading(exit_turn_degrees, vm.f32(4.8))
+				monster.set_motion("立ち", -1, 0)
+			} else {
+				print("3------------------------------------------------\n")
+				monster.set_secondary_variable(0, 8)
+				monster.set_motion("立ち", -1, 0)
+				result = sense.wait_for_target_engagement(100.0, 50.0, 35.0, vm.f32(1.2), 30)
+				if result == 1 {
+					return
+				}
+			}
+			monster.get_random(100, roll)
+			return
+		}
+	}
+	roll = monster.get_random(100) || roll
+	if roll < 40 {
+		roll = monster.get_random(100) || roll
+		if roll < 80 {
+			monster.set_secondary_variable(0, 8)
+			monster.set_motion("立ち", -1, 0)
+			sense.wait_for_target_engagement(100.0, 50.0, 35.0, vm.f32(1.2), 30)
+		} else {
+			print("4------------------------------------------------\n")
+			monster.set_secondary_variable(0, 16)
+			turn_angle = monster.get_random_whole_number(180.0) || turn_angle
+			roll = monster.get_random(100) || roll
+			if roll < 50 {
+				turn_angle = vm.f32(turn_angle * -1.0)
+			}
+			monster.set_motion("歩き", -1, 0)
+			movement.turn_to_heading(turn_angle, vm.f32(4.8))
+			monster.set_motion("立ち", -1, 0)
+		}
+	} else {
+		roll = monster.get_random(100) || roll
+		if roll < 50 {
+			roll = monster.get_random(100) || roll
+			if roll < 50 {
+				roll = monster.get_random(100) || roll
+				if roll < 50 {
+					print("5------------------------------------------------\n")
+					monster.set_secondary_variable(0, 4)
+					roll = monster.get_random(100) || roll
+					strafe_angle_degrees = monster.get_random_whole_number(180.0) || strafe_angle_degrees
+					strafe_distance = monster.get_random_whole_number(30.0) || strafe_distance
+					target_distance = monster.get_target_distance() || target_distance
+					strafe_distance = vm.f32(strafe_distance + target_distance)
+					if roll < 50 {
+						strafe_angle_degrees = vm.f32(strafe_angle_degrees * -1.0)
+					}
+					roll = monster.get_random(100) || roll
+					if roll < 50 {
+						strafe_angle_degrees = vm.f32(-strafe_angle_degrees - 30.0)
+					} else {
+						strafe_angle_degrees = vm.f32(strafe_angle_degrees + 30.0)
+					}
+					monster.set_motion("歩き", -1, 0)
+					result = movement.move_around_target(1.75, vm.f32(4.8), strafe_angle_degrees, strafe_distance, 30.0, 30.0, 60)
+					final_turn_degrees = monster.get_random_whole_number(360.0) || final_turn_degrees
+					roll = monster.get_random(100) || roll
+					if roll < 50 {
+						final_turn_degrees = vm.f32(final_turn_degrees * -1.0)
+					}
+					movement.turn_to_heading(final_turn_degrees, vm.f32(4.8))
+					monster.set_motion("立ち", -1, 0)
+				} else {
+					print("6------------------------------------------------\n")
+					monster.set_secondary_variable(0, 32)
+					monster.set_motion("歩き", -1, 0)
+					scope {
+						let _, out2, _ = monster.get_rotation()
+						facing_angle = out2 || facing_angle
+					}
+					turn_angle = calc.radians_to_degrees(facing_angle)
+					if turn_angle > vm.f32(3.1415927) {
+						turn_angle = vm.f32(turn_angle - vm.f32(6.2831855))
+					}
+					if turn_angle <= vm.f32(-3.1415927) {
+						turn_angle = vm.f32(turn_angle + vm.f32(6.2831855))
+					}
+					movement.move_along_heading_with_obstacle_check(1.75, turn_angle, 1000.0, 30.0, 30.0, 60)
+					monster.set_motion("立ち", -1, 0)
+				}
+			} else {
+				monster.set_secondary_variable(0, 8)
+				monster.set_motion("立ち", -1, 0)
+				result = sense.wait_for_target_engagement(100.0, 50.0, 35.0, vm.f32(1.2), 30)
+				if result == 1 {
+					return
+				}
+			}
+		} elif unused_state == 8 {
+			print("7------------------------------------------------\n")
+			monster.set_variable(0, 1)
+			roll = monster.get_random(120) || roll
+			distance = monster.get_target_distance() || distance
+			roll = vm.i32(roll + 15)
+			monster.set_motion("歩き", -1, 0)
+			movement.approach_with_random_turn(1.75, vm.f32(4.8), distance, 360.0, 40.0, 30.0, 30.0, roll)
+			monster.set_motion("立ち", -1, 0)
+		}
+	}
+}
+
+/// Picks a random wander, turn, orbit or guard behavior near the monster's home position at walking speed 4.2.
+fn movement.wander_near_home_fast() {
+	let roll = 0
+	let result = 0
+	let unused_state = 0
+	let distance = 0
+	let turn_angle = 0
+	let home_x = 0
+	let home_y = 0
+	let home_z = 0
+	let x = 0
+	let y = 0
+	let z = 0
+	let yaw = 0
+	let clear_distance = 0
+	let arc_angle = 0
+	let turn_angle_2 = 0
+	let orbit_angle = 0
+	let orbit_distance = 0
+	let target_distance = 0
+	let turn_angle_3 = 0
+	reaction.update_and_wait_frame()
+	monster.set_variable(0, 0)
+	monster.get_target_distance()
+	scope {
+		let out1, out2, out3 = monster.get_place_position_3()
+		home_x = out1 || home_x
+		home_y = out2 || home_y
+		home_z = out3 || home_z
+	}
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		x = out1 || x
+		y = out2 || y
+		z = out3 || z
+	}
+	distance = monster.get_distance_between(x, y, z, home_x, home_y, home_z) || distance
+	scope {
+		let _, out2, _ = monster.get_rotation()
+		yaw = out2 || yaw
+	}
+	clear_distance = monster.get_clear_distance(100.0, 0.0) || clear_distance
+	if clear_distance < 40.0 {
+		turn_angle = monster.get_random_whole_number(360.0) || turn_angle
+		monster.set_motion("歩き", -1.0, 0)
+		movement.turn_to_angle_and_wait(turn_angle, vm.f32(4.2))
+		clear_distance = monster.get_clear_distance(100.0, 0.0) || clear_distance
+		clear_distance = vm.f32(clear_distance - 40.0)
+		if clear_distance > 0.0 {
+			movement.turn_and_move_in_direction_guarded(vm.f32(4.2), 1.75, turn_angle, clear_distance, 40.0, 30)
+		}
+		monster.set_motion("立ち", -1, 0)
+	}
+	if distance > 300.0 {
+		roll = monster.get_random(100) || roll
+		if roll < 90 {
+			if distance > 800.0 {
+				scope {
+					let out1, out2, out3 = monster.get_position_3()
+					x = out1 || x
+					y = out2 || y
+					z = out3 || z
+				}
+				monster.set_place_position(x, y, z)
+			}
+			roll = monster.get_random(100) || roll
+			if roll < 30 {
+				monster.set_variable(0, 4)
+				roll = monster.get_random(100) || roll
+				arc_angle = monster.get_random_whole_number(360.0) || arc_angle
+				distance = monster.get_random_whole_number(150.0) || distance
+				if roll < 50 {
+					arc_angle = vm.f32(-arc_angle - 30.0)
+				} else {
+					arc_angle = vm.f32(arc_angle + 30.0)
+				}
+				monster.set_motion("歩き", -1.0, 0)
+				movement.walk_around_position_guarded(home_x, home_y, home_z, 1.75, vm.f32(4.2), distance, arc_angle, 40.0, 60)
+				turn_angle_2 = monster.get_random_whole_number(180.0) || turn_angle_2
+				roll = monster.get_random(100) || roll
+				if roll < 50 {
+					turn_angle_2 = vm.f32(turn_angle_2 * -1.0)
+				}
+				movement.turn_to_angle_and_wait(turn_angle_2, vm.f32(4.2))
+				monster.set_motion("立ち", -1, 0)
+			} else {
+				monster.set_variable(0, 8)
+				monster.set_motion("立ち", -1, 0)
+				result = sense.wait_until_target_threatening_guarded(100.0, 50.0, 35.0, vm.f32(1.2), 30)
+				if result == 1 {
+					return
+				}
+			}
+			monster.get_random(100, roll)
+			return
+		}
+	}
+	roll = monster.get_random(100) || roll
+	if roll < 75 {
+		roll = monster.get_random(100) || roll
+		if roll < 80 {
+			monster.set_variable(0, 8)
+			monster.set_motion("立ち", -1, 0)
+			sense.wait_until_target_threatening_guarded(100.0, 50.0, 35.0, vm.f32(1.2), 30)
+		} else {
+			monster.set_variable(0, 16)
+			turn_angle = monster.get_random_whole_number(180.0) || turn_angle
+			roll = monster.get_random(100) || roll
+			if roll < 50 {
+				turn_angle = vm.f32(turn_angle * -1.0)
+			}
+			monster.set_motion("歩き", -1.0, 0)
+			movement.turn_to_angle_and_wait(turn_angle, vm.f32(4.2))
+			monster.set_motion("立ち", -1, 0)
+		}
+	} else {
+		roll = monster.get_random(100) || roll
+		if roll < 50 {
+			roll = monster.get_random(100) || roll
+			if roll < 50 {
+				roll = monster.get_random(100) || roll
+				if roll < 50 {
+					monster.set_variable(0, 4)
+					roll = monster.get_random(100) || roll
+					orbit_angle = monster.get_random_whole_number(180.0) || orbit_angle
+					orbit_distance = monster.get_random_whole_number(30.0) || orbit_distance
+					target_distance = monster.get_target_distance() || target_distance
+					orbit_distance = vm.f32(orbit_distance + target_distance)
+					if roll < 50 {
+						orbit_angle = vm.f32(orbit_angle * -1.0)
+					}
+					roll = monster.get_random(100) || roll
+					if roll < 50 {
+						orbit_angle = vm.f32(-orbit_angle - 30.0)
+					} else {
+						orbit_angle = vm.f32(orbit_angle + 30.0)
+					}
+					monster.set_motion("歩き", -1.0, 0)
+					result = movement.walk_to_point_near_target(1.75, vm.f32(4.2), orbit_angle, orbit_distance, 40.0, 60)
+					turn_angle_3 = monster.get_random_whole_number(360.0) || turn_angle_3
+					roll = monster.get_random(100) || roll
+					if roll < 50 {
+						turn_angle_3 = vm.f32(turn_angle_3 * -1.0)
+					}
+					movement.turn_to_angle_and_wait(turn_angle_3, vm.f32(4.2))
+					monster.set_motion("立ち", -1, 0)
+				} else {
+					monster.set_variable(0, 32)
+					monster.set_motion("歩き", -1.0, 0)
+					scope {
+						let _, out2, _ = monster.get_rotation()
+						yaw = out2 || yaw
+					}
+					turn_angle = calc.radians_to_degrees(yaw)
+					if turn_angle > vm.f32(3.1415927) {
+						turn_angle = vm.f32(turn_angle - vm.f32(6.2831855))
+					}
+					if turn_angle <= vm.f32(-3.1415927) {
+						turn_angle = vm.f32(turn_angle + vm.f32(6.2831855))
+					}
+					movement.move_in_direction_guarded(1.75, turn_angle, 1000.0, 40.0, 60)
+					monster.set_motion("立ち", -1, 0)
+				}
+			} else {
+				monster.set_variable(0, 8)
+				monster.set_motion("立ち", -1, 0)
+				result = sense.wait_until_target_threatening_guarded(100.0, 50.0, 35.0, vm.f32(1.2), 30)
+				if result == 1 {
+					return
+				}
+			}
+		} elif unused_state == 8 {
+			monster.set_variable(0, 1)
+			roll = monster.get_random(120) || roll
+			distance = monster.get_target_distance() || distance
+			roll = vm.i32(roll + 15)
+			monster.set_motion("歩き", -1.0, 0)
+			movement.wander(1.75, vm.f32(4.2), distance, 360.0, 40.0, 40.0, roll)
+			monster.set_motion("立ち", -1, 0)
+		}
+	}
+}
+
+/// Picks a random wander, turn, orbit or guard behavior near the monster's home position at walking speed 3.0.
+fn movement.wander_near_home_slow() {
+	let roll = 0
+	let result = 0
+	let unused_state = 0
+	let distance = 0
+	let turn_angle = 0
+	let home_x = 0
+	let home_y = 0
+	let home_z = 0
+	let x = 0
+	let y = 0
+	let z = 0
+	let yaw = 0
+	let clear_distance = 0
+	let arc_angle = 0
+	let turn_angle_2 = 0
+	let orbit_angle = 0
+	let orbit_distance = 0
+	let target_distance = 0
+	let turn_angle_3 = 0
+	reaction.update_and_wait_frame()
+	monster.set_variable(0, 0)
+	monster.get_target_distance()
+	scope {
+		let out1, out2, out3 = monster.get_place_position_3()
+		home_x = out1 || home_x
+		home_y = out2 || home_y
+		home_z = out3 || home_z
+	}
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		x = out1 || x
+		y = out2 || y
+		z = out3 || z
+	}
+	distance = monster.get_distance_between(x, y, z, home_x, home_y, home_z) || distance
+	scope {
+		let _, out2, _ = monster.get_rotation()
+		yaw = out2 || yaw
+	}
+	clear_distance = monster.get_clear_distance(100.0, 0.0) || clear_distance
+	if clear_distance < 45.0 {
+		turn_angle = monster.get_random_whole_number(360.0) || turn_angle
+		monster.set_motion("歩き", -1.0, 0)
+		movement.turn_to_angle_and_wait(turn_angle, 3.0)
+		clear_distance = monster.get_clear_distance(100.0, 0.0) || clear_distance
+		clear_distance = vm.f32(clear_distance - 45.0)
+		if clear_distance > 0.0 {
+			movement.turn_and_move_in_direction_guarded(3.0, 2.0, turn_angle, clear_distance, 45.0, 30)
+		}
+		monster.set_motion("立ち", -1, 0)
+	}
+	if distance > 300.0 {
+		roll = monster.get_random(100) || roll
+		if roll < 90 {
+			if distance > 800.0 {
+				scope {
+					let out1, out2, out3 = monster.get_position_3()
+					x = out1 || x
+					y = out2 || y
+					z = out3 || z
+				}
+				monster.set_place_position(x, y, z)
+			}
+			roll = monster.get_random(100) || roll
+			if roll < 30 {
+				monster.set_variable(0, 4)
+				roll = monster.get_random(100) || roll
+				arc_angle = monster.get_random_whole_number(360.0) || arc_angle
+				distance = monster.get_random_whole_number(150.0) || distance
+				if roll < 50 {
+					arc_angle = vm.f32(-arc_angle - 30.0)
+				} else {
+					arc_angle = vm.f32(arc_angle + 30.0)
+				}
+				monster.set_motion("歩き", -1.0, 0)
+				movement.walk_around_position_guarded(home_x, home_y, home_z, 2.0, 3.0, distance, arc_angle, 45.0, 60)
+				turn_angle_2 = monster.get_random_whole_number(180.0) || turn_angle_2
+				roll = monster.get_random(100) || roll
+				if roll < 50 {
+					turn_angle_2 = vm.f32(turn_angle_2 * -1.0)
+				}
+				movement.turn_to_angle_and_wait(turn_angle_2, 3.0)
+				monster.set_motion("立ち", -1, 0)
+			} else {
+				monster.set_variable(0, 8)
+				monster.set_motion("立ち", -1, 0)
+				result = sense.wait_until_target_threatening_guarded(100.0, 50.0, 35.0, vm.f32(1.2), 30)
+				if result == 1 {
+					return
+				}
+			}
+			monster.get_random(100, roll)
+			return
+		}
+	}
+	roll = monster.get_random(100) || roll
+	if roll < 70 {
+		roll = monster.get_random(100) || roll
+		if roll < 80 {
+			monster.set_variable(0, 8)
+			monster.set_motion("立ち", -1, 0)
+			sense.wait_until_target_threatening_guarded(100.0, 50.0, 35.0, vm.f32(1.2), 30)
+		} else {
+			monster.set_variable(0, 16)
+			turn_angle = monster.get_random_whole_number(180.0) || turn_angle
+			roll = monster.get_random(100) || roll
+			if roll < 50 {
+				turn_angle = vm.f32(turn_angle * -1.0)
+			}
+			monster.set_motion("歩き", -1.0, 0)
+			movement.turn_to_angle_and_wait(turn_angle, 3.0)
+			monster.set_motion("立ち", -1, 0)
+		}
+	} else {
+		roll = monster.get_random(100) || roll
+		if roll < 50 {
+			roll = monster.get_random(100) || roll
+			if roll < 50 {
+				roll = monster.get_random(100) || roll
+				if roll < 50 {
+					monster.set_variable(0, 4)
+					roll = monster.get_random(100) || roll
+					orbit_angle = monster.get_random_whole_number(180.0) || orbit_angle
+					orbit_distance = monster.get_random_whole_number(30.0) || orbit_distance
+					target_distance = monster.get_target_distance() || target_distance
+					orbit_distance = vm.f32(orbit_distance + target_distance)
+					if roll < 50 {
+						orbit_angle = vm.f32(orbit_angle * -1.0)
+					}
+					roll = monster.get_random(100) || roll
+					if roll < 50 {
+						orbit_angle = vm.f32(-orbit_angle - 30.0)
+					} else {
+						orbit_angle = vm.f32(orbit_angle + 30.0)
+					}
+					monster.set_motion("歩き", -1.0, 0)
+					result = movement.walk_to_point_near_target(2.0, 3.0, orbit_angle, orbit_distance, 45.0, 60)
+					turn_angle_3 = monster.get_random_whole_number(360.0) || turn_angle_3
+					roll = monster.get_random(100) || roll
+					if roll < 50 {
+						turn_angle_3 = vm.f32(turn_angle_3 * -1.0)
+					}
+					movement.turn_to_angle_and_wait(turn_angle_3, 3.0)
+					monster.set_motion("立ち", -1, 0)
+				} else {
+					monster.set_variable(0, 32)
+					monster.set_motion("歩き", -1.0, 0)
+					scope {
+						let _, out2, _ = monster.get_rotation()
+						yaw = out2 || yaw
+					}
+					turn_angle = calc.radians_to_degrees(yaw)
+					if turn_angle > vm.f32(3.1415927) {
+						turn_angle = vm.f32(turn_angle - vm.f32(6.2831855))
+					}
+					if turn_angle <= vm.f32(-3.1415927) {
+						turn_angle = vm.f32(turn_angle + vm.f32(6.2831855))
+					}
+					movement.move_in_direction_guarded(2.0, turn_angle, 1000.0, 45.0, 60)
+					monster.set_motion("立ち", -1, 0)
+				}
+			} else {
+				monster.set_variable(0, 8)
+				monster.set_motion("立ち", -1, 0)
+				result = sense.wait_until_target_threatening_guarded(100.0, 50.0, 35.0, vm.f32(1.2), 30)
+				if result == 1 {
+					return
+				}
+			}
+		} elif unused_state == 8 {
+			monster.set_variable(0, 1)
+			roll = monster.get_random(120) || roll
+			distance = monster.get_target_distance() || distance
+			roll = vm.i32(roll + 15)
+			monster.set_motion("歩き", -1.0, 0)
+			movement.wander(2.0, 3.0, distance, 360.0, 40.0, 45.0, roll)
+			monster.set_motion("立ち", -1, 0)
+		}
+	}
+}
+
+/// Randomly strafes around the target, watches for it, or plays the idle animation.
+fn movement.wander_step() {
+	let roll = 0
+	let strafe_angle_degrees = 0
+	let distance = 0
+	roll = monster.get_random(100) || roll
+	if roll < 50 {
+		roll = monster.get_random(100) || roll
+		if roll < 50 {
+			roll = monster.get_random(100) || roll
+			strafe_angle_degrees = monster.get_random_whole_number(30.0) || strafe_angle_degrees
+			distance = monster.get_random_whole_number(30.0) || distance
+			distance = vm.f32(distance + 90.0)
+			if roll < 50 {
+				strafe_angle_degrees = vm.f32(-strafe_angle_degrees - 30.0)
+			} else {
+				strafe_angle_degrees = vm.f32(strafe_angle_degrees + 30.0)
+			}
+			monster.set_motion("歩き", -1, 0)
+			let _ = movement.walk_around_target(2.0, 3.0, strafe_angle_degrees, distance, 40.0, 30)
+			movement.turn_toward_target_and_wait(3.0)
+			monster.set_motion("立ち", -1, 0)
+		} else {
+			monster.set_motion("立ち", -1, 0)
+			sense.wait_until_target_in_arc(40.0, 45.0, 30)
+		}
+	} else {
+		motion.play_idle_and_watch_near()
+	}
+}
+
+/// Randomly strafes around the target slowly, watches for it, or plays the idle animation.
+fn movement.wander_step_slow() {
+	let roll = 0
+	let strafe_angle_degrees = 0
+	let distance = 0
+	roll = monster.get_random(100) || roll
+	if roll < 50 {
+		roll = monster.get_random(100) || roll
+		if roll < 50 {
+			roll = monster.get_random(100) || roll
+			strafe_angle_degrees = monster.get_random_whole_number(30.0) || strafe_angle_degrees
+			distance = monster.get_random_whole_number(30.0) || distance
+			distance = vm.f32(distance + 100.0)
+			if roll < 50 {
+				strafe_angle_degrees = vm.f32(-strafe_angle_degrees - 30.0)
+			} else {
+				strafe_angle_degrees = vm.f32(strafe_angle_degrees + 30.0)
+			}
+			monster.set_motion("歩き", -1, 0)
+			let _ = movement.walk_around_target(vm.f32(1.7), 3.0, strafe_angle_degrees, distance, 60.0, 30)
+			movement.turn_toward_target_and_wait(3.0)
+			monster.set_motion("立ち", -1, 0)
+		} else {
+			monster.set_motion("立ち", -1, 0)
+			sense.wait_until_target_in_arc(60.0, 45.0, 30)
+		}
+	} else {
+		motion.play_idle_and_watch_far()
+	}
+}
+
+/// Turns a random amount and walks a random distance forward if the path is clear.
+fn movement.wander_unguarded(speed, turn_speed_degrees, base_distance, turn_range_degrees, distance_range, stop_distance, max_frames) {
+	let destination_y = 0
+	let heading = 0
+	let destination_x = 0
+	let destination_z = 0
+	let distance = 0
+	let turn_offset = 0
+	let turn_angle = 0
+	let clear_distance = 0
+	turn_range_degrees = calc.degrees_to_radians(turn_range_degrees)
+	distance = monster.get_random_whole_number(distance_range) || distance
+	turn_offset = monster.get_random_whole_number(turn_range_degrees) || turn_offset
+	scope {
+		let out1, _, out3 = monster.get_position_3()
+		destination_x = out1 || destination_x
+		destination_z = out3 || destination_z
+	}
+	scope {
+		let _, out2, _ = monster.get_rotation()
+		turn_angle = out2 || turn_angle
+	}
+	turn_angle = vm.f32(turn_angle + calc.degrees_to_radians(turn_offset))
+	movement.turn_to_angle(calc.radians_to_degrees(turn_angle), turn_speed_degrees)
+	movement.stop_turning()
+	scope {
+		let _, out2, _ = monster.get_rotation()
+		heading = out2 || heading
+	}
+	clear_distance = monster.get_clear_distance(100.0, 0.0) || clear_distance
+	if clear_distance == 100.0 {
+		distance = vm.f32(distance + vm.f32(base_distance + speed))
+		destination_x = vm.f32(destination_x + vm.f32(distance * vm.sin(heading)))
+		destination_z = vm.f32(destination_z + vm.f32(distance * vm.cos(heading)))
+	} else {
+		clear_distance = vm.f32(clear_distance - stop_distance)
+		if clear_distance > 0.0 {
+			destination_x = vm.f32(destination_x + vm.f32(distance * vm.sin(heading)))
+			destination_z = vm.f32(destination_z + vm.f32(distance * vm.cos(heading)))
+		} else {
+			return
+		}
+	}
+	if distance < speed {
+		distance = vm.f32(distance + speed)
+	}
+	scope {
+		let _, out2, _ = monster.get_position_3()
+		destination_y = out2 || destination_y
+	}
+	monster.move_toward_position(destination_x, destination_y - 20.0, destination_z, speed, speed)
+	let _ = movement.wait_until_arrived_unguarded(stop_distance, max_frames)
+	monster.stop_moving()
+}
+
+/// Repeats slow wander steps until the target is within 200 units.
+fn movement.wander_until_target_in_range() {
+	let target_distance = 0
+	while true {
+		vm.wait(null, true)
+		target_distance = monster.get_target_distance() || target_distance
+		if target_distance < 200.0 {
+			vm.wait(null, true)
+			return
+		}
+		movement.wander_step_slow()
+	}
+}
+
+/// Repeats wander steps until the target is within 175 units.
+fn movement.wander_until_target_near() {
+	let target_distance = 0
+	while true {
+		vm.wait(null, true)
+		target_distance = monster.get_target_distance() || target_distance
+		if target_distance < 175.0 {
+			vm.wait(null, true)
+			return
+		}
+		movement.wander_step()
+	}
+}
+
+/// Idles and walks toward the player in a loop until the player is no longer transformed.
+fn movement.wander_while_player_transformed(unused) {
+	let transform_id = 0
+	monster.set_motion("立ち", -1, 4)
+	while true {
+		reaction.update_and_wait_frame(0)
+		transform_id = monster.get_player_transform_id() || transform_id
+		if transform_id == -1 {
+			break
+		} else {
+			if sense.is_facing_target_within_angle(60.0) == 0 {
+				monster.set_motion("歩き", -1.0, 0)
+				movement.turn_toward_target_and_wait_guarded(vm.f32(4.2))
+			}
+			monster.set_motion("立ち", -1, 0)
+		}
+	}
+}
+
+return movement

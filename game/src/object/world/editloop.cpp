@@ -1,5 +1,6 @@
 #include "platform/party_policy.hpp"
 #include "common.h"
+#include "platform/world_packs.hpp"
 
 #include <cmath>
 #include <cstdio>
@@ -47,7 +48,6 @@
 #include "nowload.hpp"
 #include "object/world/data_packets.hpp"
 #include "padcontrol.hpp"
-#include "platform/ray_gi_areas.hpp"
 #include "render/renderer.hpp"
 #include "savedata.hpp"
 #include "scene.hpp"
@@ -602,7 +602,8 @@ void EditInit(INIT_LOOP_ARG arg) {
     read_buffer_end = read_buffer + 260000;
     WorkBuffer.stSetChildBuffer(*main_stack, main_stack->stAlloc64(10000 * static_cast<int>(sizeof(mgSORT_PACKET)) / 16), 10000 * static_cast<int>(sizeof(mgSORT_PACKET)) / 16);
     textures = &mgTexManager;
-    textures->SetTableBuffer(350, 221, &TotalDataBuff);
+    const bool visitors=!dc2::packs::Active().npcs.empty();
+    textures->SetTableBuffer(visitors ? 478 : 350, visitors ? 225 : 221, &TotalDataBuff);
     textures->Initialize(GetVramTopAddress(), -1);
     ConfigureDataPackets(dc2::world::DataPacketMode::Bootstrap);
 
@@ -953,6 +954,7 @@ void EditInit(INIT_LOOP_ARG arg) {
 }
 
 void EditExit() {
+    dc2::packs::ResetWorld();
     dc2::world::CancelSubmap(*MainScene);
     sndSeAllStop(1);
     MainScene->InitSeSrc();
@@ -1060,6 +1062,15 @@ int EditLoop() {
      *
      */
     static float show_time_step = 0.0f;
+    if (!PauseFlag && LoopMode==EDIT_LOOP_WALK && !dc2::packs::Active().scenes.empty()) dc2::packs::SceneTick();
+    if (!dc2::packs::Active().npcs.empty() && dc2::packs::Tick(*MainScene,GetUserData(),
+        GetSaveData() ? GetGameChapter(GetSaveData()->game_progress) : 0,
+        LoopCounter>2 && !PauseFlag && LoopMode==EDIT_LOOP_WALK && ControlMode==EDIT_CONTROL_PLAYER &&
+        !LockChara && !MainScene->event_run && IsWalkMode() && !NowTakePhoto() && !SubGameRunning())) {
+        mgFlushRenderInfo();
+        EditDraw();
+        return 0;
+    }
 
     if (PauseFlag == 0 && IsLightingEditMode() == 0) {
         CMap *time_map = MainScene->GetMap(MainScene->active_map);
@@ -2253,6 +2264,7 @@ void editLoadSound(int map_no) {
 }
 
 int EditMapJump(int map_no) {
+    dc2::packs::ResetWorld();
     int                file_size = {};
     int                sub_map_no = {};
     char              *map_name = {};
@@ -2808,13 +2820,6 @@ int EditDrawCore() {
 
     gfx::SceneCamera scene_camera{};
     if (camera != nullptr) {
-        if (DebugFlag != 0 && GetMainMapNo() == 10 && !InInterior() && std::getenv("DC2_RTGI_REPLAY_LAMP")) {
-            // Face the authored exterior lamp on Palm Brinks part p01_e01h08-3.
-            float eye[4]{104.0f, 46.0f, 44.0f, 1.0f};
-            float target[4]{108.0f, 38.0f, 139.0f, 1.0f};
-            camera->SetPos(eye);
-            camera->SetRef(target);
-        }
         sceVu0FVECTOR camera_pos = {0.0f, 0.0f, 100.0f, 0.0f};
         sceVu0FVECTOR camera_dir;
         camera->GetCameraMatrix(view_matrix);
@@ -2828,6 +2833,7 @@ int EditDrawCore() {
     }
 
     MainScene->DrawSky(-1);
+    dc2::packs::BeginLighting(*MainScene);
     map = MainScene->GetMap(MainScene->active_map);
     edit_map = nullptr;
 
@@ -2998,9 +3004,11 @@ int EditDrawCore() {
         }
 
         EditDrawChara(MainScene);
+        dc2::packs::DrawActors();
     }
 
     sgDrawSubGameChara();
+    dc2::packs::EndLighting();
     mgSetPkTextureRepeat(1);
 
     if (map_draw != 0) {
@@ -3086,12 +3094,6 @@ int EditDrawCore() {
     }
 
     if (camera != nullptr && map_draw != 0 && !NowTakePhoto() && !SubGameRunning()) {
-        scene_camera.allow_ray_gi = ControlMode != EDIT_CONTROL_EVENT && ControlMode != EDIT_CONTROL_EVENT_EDIT &&
-                                    EventScreenEffect.raster.state == RASTER_OFF && EventScreenEffect.sepia == 0 &&
-                                    EventScreenEffect.mono_flash == 0;
-        if (scene_camera.allow_ray_gi && dc2::render::RayGiAreasEnabled()) {
-            scene_camera.ray_gi_area = dc2::render::TownRayGiArea(MainScene->GetMapName(MainScene->active_map), InInterior() != 0);
-        }
         gfx::MarkSceneBeforeHud(gfx::WorldScene::Town, scene_camera);
     }
 
@@ -3221,6 +3223,8 @@ int EditDrawCore() {
     if (!menu_capture && map_draw && LoopMode == EDIT_LOOP_WALK && ControlMode == EDIT_CONTROL_PLAYER &&
         !LockChara && !MainScene->event_run && IsWalkMode() && !NowTakePhoto() && !SubGameRunning()) {
         DrawMineCoordinatorName();
+        dc2::packs::DrawEffects(*MainScene);
+        dc2::packs::DrawPanel();
     }
     for (auto *message : {&EventMes1, GetSystemMessage(), GetSystemMessage(1), GetSystemMessage(2)}) {
         if (!menu_capture || !message->npc_name_mode) message->DrawMesWin(false);

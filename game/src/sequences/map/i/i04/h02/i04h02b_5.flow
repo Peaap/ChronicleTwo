@@ -1,0 +1,20 @@
+// map/i/i04/h02/i04h02b_5
+/// Girard House town house interior script that handles the defeat message.
+
+let cutscene = import("@lib/event/cutscene")
+let message = import("@lib/event/message")
+
+let script = {}
+
+/// Runs once when the script loads and needs no setup.
+fn script.setup() { }
+
+/// The event the engine runs on entering a town or interior, jumping to a map and leaving it, and the one an omitted event number means.
+script.default_event = cutscene.noop
+
+/// Shows the defeat message.
+fn script.key_open() {
+	message.show_defeat_message(0)
+}
+
+return script

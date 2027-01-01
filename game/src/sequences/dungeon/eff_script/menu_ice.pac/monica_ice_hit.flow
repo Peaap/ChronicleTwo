@@ -1,0 +1,128 @@
+// dungeon/eff_script/menu_ice.pac/monica_ice_hit
+/// Impact effect of Monica's ice magic that scatters frost sprites around the hit position.
+
+let vm = import("@lib/vm")
+
+let script = {}
+
+/// Performs no setup for the ice hit.
+fn script.setup() { }
+
+/// Scatters frost sprites around the hit point while a spinning ice shard fades out.
+fn script.on_start() {
+	let shard_x = 0
+	let shard_y = 0
+	let shard_z = 0
+	let hit_x = 0
+	let hit_y = 0
+	let hit_z = 0
+	let charge_level = 0
+	let shard_yaw = 0
+	let delta_x = 0
+	let delta_y = 0
+	let delta_z = 0
+	let step = vm.step_fraction()
+	let position_step = pick_if step == 1 ? 1.0 : 2.0 * (1.0 - 0.5 ^ step)
+	let frame = 0
+	let sprite_angle = 0
+	let sprite_radius = 0
+	let sprite_height_offset = 0
+	let sprite_x = 0
+	let sprite_y = 0
+	let sprite_z = 0
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		hit_x = out1 || hit_x
+		hit_y = out2 || hit_y
+		hit_z = out3 || hit_z
+	}
+	scope {
+		let out1, out2, out3 = effect.copy_vector(hit_x, hit_y, hit_z)
+		shard_x = out1 || shard_x
+		shard_y = out2 || shard_y
+		shard_z = out3 || shard_z
+	}
+	hit_y = vm.f32(hit_y + 2.0)
+	shard_y = vm.f32(shard_y - 30.0)
+	charge_level = effect.get_script_value_float(0) || charge_level
+	shard_yaw = effect.get_random_number(6.2831855) || shard_yaw
+	shard_yaw = vm.f32(shard_yaw - vm.f32(3.1415927))
+	effect.rotate_effect_character_toward(0.0, shard_yaw, 0.0)
+	effect.set_effect_character_scale(4.0 + vm.f32(4.0 * charge_level), 4.0 + vm.f32(4.0 * charge_level), 4.0 + vm.f32(4.0 * charge_level))
+	effect.set_effect_character_visible(1, 1, 0.0625)
+	effect.allocate_sprites_1(10)
+	effect.set_sprite_texture("c02cold")
+	effect.reset_sprites(0, 10)
+	effect.set_sprite_visible(0, 1, 10)
+	effect.set_sprite_blend_mode(0, 2, 10)
+	effect.set_sprite_size(0, 6.0, 6.0, 10)
+	effect.set_sprite_texture_rect(0, 0.0, 64.0, 64.0, 64.0, 10)
+	effect.set_sprite_color(0, 128.0, 128.0, 128.0, 0.0, 10)
+	frame = 0
+	while frame < 10 {
+		scope {
+			let out1, out2, out3 = effect.copy_vector(hit_x, hit_y, hit_z)
+			delta_x = out1 || delta_x
+			delta_y = out2 || delta_y
+			delta_z = out3 || delta_z
+		}
+		scope {
+			let out1, out2, out3 = effect.subtract_vectors(delta_x, delta_y, delta_z, shard_x, shard_y, shard_z)
+			delta_x = out1 || delta_x
+			delta_y = out2 || delta_y
+			delta_z = out3 || delta_z
+		}
+		scope {
+			let out1, out2, out3 = effect.divide_vector(delta_x, delta_y, delta_z, 2.0)
+			delta_x = out1 || delta_x
+			delta_y = out2 || delta_y
+			delta_z = out3 || delta_z
+		}
+		scope {
+			let out1, out2, out3 = effect.add_vectors(shard_x, shard_y, shard_z, delta_x * position_step, delta_y * position_step, delta_z * position_step)
+			shard_x = out1 || shard_x
+			shard_y = out2 || shard_y
+			shard_z = out3 || shard_z
+		}
+		effect.set_effect_character_position(shard_x, shard_y, shard_z)
+		if frame % 1 == 0 {
+			sprite_angle = effect.get_random_number(6.2831855) || sprite_angle
+			sprite_angle = vm.f32(sprite_angle - vm.f32(3.1415927))
+			sprite_radius = effect.get_random_number(2.0) || sprite_radius
+			sprite_radius = vm.f32(sprite_radius + vm.f32(6.0 + vm.f32(6.0 * charge_level)))
+			sprite_height_offset = effect.get_random_number(10.0 + vm.f32(10.0 * charge_level)) || sprite_height_offset
+			sprite_height_offset = vm.f32(sprite_height_offset - vm.f32(vm.f32(10.0 + vm.f32(10.0 * charge_level)) / 2.0))
+			sprite_x = vm.f32(vm.f32(vm.sin(sprite_angle) * sprite_radius) + shard_x)
+			sprite_y = vm.f32(sprite_height_offset + shard_y)
+			sprite_z = vm.f32(vm.f32(vm.cos(sprite_angle) * sprite_radius) + shard_z)
+			effect.set_sprite_position(frame, sprite_x, sprite_y, sprite_z)
+			effect.set_sprite_color(frame, 128.0, 128.0, 128.0, 92.0)
+			effect.ease_sprite_color(frame, 128.0, 128.0, 128.0, 0.0, 8.0)
+			effect.set_sprite_scale(frame, 2.0 + vm.f32(2.0 * charge_level), 2.0 + vm.f32(2.0 * charge_level))
+			effect.ease_sprite_scale(frame, 4.0 + vm.f32(4.0 * charge_level), 4.0 + vm.f32(4.0 * charge_level), 6.0)
+			sprite_angle = effect.get_random_number(6.2831855) || sprite_angle
+			sprite_angle = vm.f32(sprite_angle - vm.f32(3.1415927))
+			effect.set_sprite_rotation(frame, sprite_angle)
+		}
+		frame += step
+		vm.wait(null, true)
+	}
+	frame = 0
+	while frame < 10 {
+		frame += step
+		vm.wait(null, true)
+	}
+	effect.set_effect_character_visible(0, 1, 0.2)
+	frame = 0
+	while frame < 5 {
+		frame += step
+		vm.wait(null, true)
+	}
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing when the effect ends.
+fn script.on_finish() { }
+
+return script

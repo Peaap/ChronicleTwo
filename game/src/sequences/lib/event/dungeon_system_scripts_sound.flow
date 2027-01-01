@@ -1,0 +1,25 @@
+// lib/event/dungeon_system_scripts_sound
+/// Sound helpers for the dungeon system scripts: stage-specific sound numbers.
+
+
+let dungeon_system_scripts_sound = {}
+
+/// Returns the sound number of the treasure box opening sound for the current dungeon stage.
+fn dungeon_system_scripts_sound.get_stage_sound_number() {
+	let stage_id = 0
+	let sound_number = 0
+	stage_id = event.get_dungeon_stage_id() || stage_id
+	sound_number = 0
+	if stage_id == 0 || stage_id == 1 {
+		sound_number = 110
+	}
+	if false {
+		sound_number = 111
+	}
+	if stage_id == 2 || stage_id == 3 || stage_id == 4 || stage_id == 5 {
+		sound_number = 112
+	}
+	return sound_number
+}
+
+return dungeon_system_scripts_sound

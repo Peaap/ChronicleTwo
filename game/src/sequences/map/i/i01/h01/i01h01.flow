@@ -1,0 +1,360 @@
+// map/i/i01/h01/i01h01
+/// Event script for the interior of the Palm Brinks shop house covering entries, exits and story scenes.
+
+let vm = import("@lib/vm")
+let cutscene = import("@lib/event/cutscene")
+let inventory = import("@lib/event/inventory")
+let message = import("@lib/event/message")
+let palm_brinks_shop_house = import("@lib/event/palm_brinks_shop_house")
+let wait = import("@lib/event/wait")
+
+/// Runs the house owner dialogue that depends on the repair, invention and story progress flags.
+let fn talk_to_house_owner(owner_slot, talk_target) {
+	let flag = 0
+	let item_count = 0
+	let player_chara = 0
+	let selected_choice = 0
+	let argc = 0
+	let argc_2 = 0
+	let argc_3 = 0
+	event.set_character_motion(0, "立ち", 0)
+	wait.for_frame_count(9)
+	flag = event.get_save_flag(7) || flag
+	if flag == 1 {
+		event.set_villager_ai_enabled(0, 24)
+		message.set_window_mode(0, 1)
+		cutscene.begin_talk(owner_slot, 0, 0)
+		player_chara = event.get_player_character_slot() || player_chara
+		event.open_message_window_2(0, "スティーブの調子はどうじゃ？")
+		message.say_bubble(0, -1, owner_slot, player_chara, 0)
+		event.set_character_motion(owner_slot, "立ち")
+		event.set_message_bubble_tail(0, 0)
+		event.set_message_selection_top_line(0, 0)
+		event.set_message_window_option(0, 0, 1)
+		event.open_message_window_2(0, "ねんりょう補給\nコアのパワーアップ")
+		selected_choice = message.ask_choice(0, -1, 5, 256, 208, 2, 0)
+		event.set_message_window_option(0, 0, 0)
+		event.set_message_bubble_tail(0, 1)
+		if selected_choice == 0 {
+			event.set_save_data_value(2)
+			event.open_message_window_2(0, "よし、これで\n修理完了じゃ！")
+			message.say_bubble(0, -1, owner_slot, player_chara, 0)
+		}
+		if selected_choice == 1 {
+			event.fade_out_screen(25)
+			wait.for_frame_count(30)
+			event.open_event_menu(6, 23)
+			vm.wait(7)
+			event.fade_in_screen(25)
+		}
+		event.set_villager_ai_enabled(1, 24)
+		return
+	}
+	flag = event.get_save_flag(107) || flag
+	if flag == 1 {
+		event.set_villager_ai_enabled(0, 24)
+		event.open_message_window_2(
+			0,
+			"こんなことであきらめるのか？\nなにごともネバーギブアップじゃ。"
+		)
+		cutscene.talk(owner_slot, -1, 0, 0)
+		event.set_villager_ai_enabled(1, 24)
+		return
+	}
+	flag = event.get_save_flag(20) || flag
+	if flag == 1 {
+		vm.wait(9)
+		event.load_event_script("i01h01/i01h01c.stb", 500)
+		return
+	}
+	item_count = event.get_item_count(165) || item_count
+	if item_count > 0 {
+		event.set_save_flag(20, 1)
+		vm.wait(10)
+		event.load_event_script("i01h01/i01h01b.stb", 520)
+		return
+	}
+	argc = event.get_item_count(224) || argc
+	argc_2 = event.get_item_count(245) || argc_2
+	argc_3 = event.get_item_count(227) || argc_3
+	item_count = event.is_invention_created(165) || item_count
+	if argc >= 20 && argc_2 >= 1 && argc_3 >= 2 && item_count != -1 {
+		vm.wait(11)
+		event.load_event_script("i01h01/i01h01b.stb", 520)
+		return
+	}
+	flag = event.get_save_flag(19) || flag
+	if flag == 1 {
+		event.set_villager_ai_enabled(0, 24)
+		event.open_message_window_2(
+			0,
+			"ここをでて、目の前にあるかぼちゃの\nかんばんの店がアイテム屋じゃ。<page>鉄クズ２０個、銅のかたまり２個、\nそれとぶあつい皮じゃぞ。\n早く買ってくるのじゃ。"
+		)
+		cutscene.talk(owner_slot, -1, 0, 0)
+		event.set_villager_ai_enabled(1, 24)
+		return
+	}
+	item_count = event.is_invention_created(165) || item_count
+	if item_count != -1 {
+		vm.wait(13)
+		event.load_event_script("i01h01/i01h01b.stb", 520)
+		return
+	}
+	item_count = event.has_invention_ideas(165) || item_count
+	if item_count == 1 {
+		vm.wait(14)
+		event.load_event_script("i01h01/i01h01b.stb", 520)
+		return
+	}
+	flag = event.get_save_flag(17) || flag
+	if flag == 1 {
+		vm.wait(15)
+		event.load_event_script("i01h01/i01h01b.stb", 510)
+		return
+	}
+	flag = event.get_save_flag(105) || flag
+	if flag == 0 {
+		event.open_message_window_2(0, "ユリス、バイトをサボるんじゃないぞ。\nわかったな！")
+		cutscene.talk(owner_slot, -1, 0, 0)
+		return
+	}
+	event.set_villager_ai_enabled(0, 24)
+	event.open_message_window_2(0, "まずは自分の力で、\nやってみるのじゃ。")
+	cutscene.talk(owner_slot, -1, 0, 0)
+	event.open_message_window_2(0, "どうしても解らなければ、\nヒントをだしてやる。")
+	cutscene.talk(owner_slot, -1, 0, 0)
+	event.open_message_window_2(0, "さあ、行け！")
+	cutscene.talk(owner_slot, -1, 0, 0)
+	event.set_villager_ai_enabled(1, 24)
+}
+
+/// Dispatches the triggered talk event to the house owner dialogue or the Steve scene.
+let fn handle_talk_event() {
+	let owner_slot = 0
+	let talk_target = 0
+	let flag = 0
+	let flag_2 = 0
+	event.set_message_window_mode(0, 1)
+	owner_slot = event.get_triggered_event_data_2(13) || owner_slot
+	talk_target = event.get_triggered_event_data_2(14) || talk_target
+	print("[talk_chara]", talk_target, "\n")
+	print("[talk_chara_id]", talk_target, "\n")
+	if talk_target == 1 {
+		talk_to_house_owner(owner_slot, talk_target)
+	}
+	if talk_target == -1 {
+		flag = event.get_save_flag(6) || flag
+		flag_2 = event.get_save_flag(7) || flag_2
+		if flag == 1 && flag_2 == 0 {
+			vm.wait(2)
+			event.load_event_script("i01h01/i01h01c.stb", 520)
+		}
+	}
+}
+
+let script = {}
+
+/// Runs when the script is loaded and does nothing.
+fn script.setup() { }
+
+/// Initializes the house with Steve and fades in.
+fn script.default_event() {
+	print("i01h01--------start event----------\n")
+	palm_brinks_shop_house.initialize_house_with_steve()
+	event.fade_in_screen(30)
+}
+
+/// Runs event 151 of the follow-up script instead of the default handler.
+fn script.key_open() {
+	vm.wait(1)
+	event.load_event_script("i01h01/i01h01c.stb", 151)
+}
+
+/// Fixes up music and flags and goes out to the town map.
+fn script.exit_to_outside() {
+	let flag = 0
+	let flag_2 = 0
+	let flag_3 = 0
+	flag = event.get_save_flag(18) || flag
+	if flag == 1 {
+		flag = event.get_save_flag(17) || flag
+		if flag == 0 {
+			event.play_music(0)
+			event.set_save_flag(17, 1)
+		}
+	}
+	flag_2 = event.get_save_flag(105) || flag_2
+	flag_3 = event.get_save_flag(109) || flag_3
+	flag = event.get_save_flag(56) || flag
+	if flag_2 != 0 && flag_3 == 0 && flag == 0 {
+		event.skip_next_music_load()
+	}
+	event.fade_out_screen(1)
+	vm.wait(1)
+	event.fade_in_screen(30)
+	vm.wait(2)
+	event.go_to_outside_map(-1, "m01")
+	vm.wait(3)
+}
+script[200] = script.exit_to_outside
+
+/// Hides the memo and starts the camera gift scene.
+fn script.start_camera_gift_scene() {
+	palm_brinks_shop_house.initialize_event_hiding_memo()
+	event.set_function_point_enabled("", "fc_event_e108c", 0)
+	print("e105a i01h01.stb-------------------\n")
+	event.load_event_script("i01h01/i01h01b.stb", 500)
+	vm.wait(1)
+}
+script[500] = script.start_camera_gift_scene
+
+/// Loads Steve and runs the follow-up scene about fighting Flotsam again.
+fn script.start_flotsam_rematch_scene() {
+	let resume_step = 0
+	return vm.guard(fn() {
+		palm_brinks_shop_house.initialize_event_hiding_memo()
+		event.load_character(4, "event/e100/e105/e105_steve.gltf", "info", 25)
+		event.set_character_active(1, 25)
+		event.set_character_active(0, 24)
+		event.set_character_position(25, -120.88, -13.05, -215.36)
+		event.set_character_rotation(25, 0.0, 0.0, 0.0)
+		resume_step = 1
+		palm_brinks_shop_house.wait_for_corridor_load(1)
+		print("スティーブ読み込んだ-------------\n")
+		event.load_event_script("i01h01/i01h01c.stb", 510)
+		print("いべんとe108b--------------\n")
+		resume_step = 2
+		vm.wait(2)
+		return
+	}, fn(received) {
+		if resume_step <= 2 {
+			if resume_step <= 1 {
+				print("スティーブ読み込んだ-------------\n")
+				print("いべんとe108b--------------\n")
+			}
+			return 0
+		}
+		return null
+	})
+}
+script[510] = script.start_flotsam_rematch_scene
+
+/// Hides the memo and runs the follow-up scene that sends the party into the dungeon with Steve.
+fn script.start_steve_dungeon_trip() {
+	palm_brinks_shop_house.initialize_event_hiding_memo()
+	event.load_event_script("i01h01/i01h01c.stb", 520)
+	vm.wait(1)
+}
+script[520] = script.start_steve_dungeon_trip
+
+/// Makes the player face the trigger point and gives item 386.
+fn script.receive_item_386() {
+	let target_x = 0
+	let target_y = 0
+	let target_z = 0
+	event.initialize_event()
+	scope {
+		let out1, out2, out3 = event.get_triggered_event_data_4(10)
+		target_x = out1 || target_x
+		target_y = out2 || target_y
+		target_z = out3 || target_z
+	}
+	event.attach_object_handle_to_character(0, 0)
+	event.clear_object_sequence(0)
+	event.set_object_sequence_object(0, 0)
+	event.set_object_sequence_motion(0, "歩き")
+	event.delay_object_sequence_motion_track(0, 10)
+	event.set_object_sequence_motion(0, "立ち")
+	event.turn_object_sequence_toward(0, target_x, target_y, target_z, 10)
+	wait.for_frame_count(10)
+	inventory.announce_received(386, 1)
+	event.add_inventory_item(386)
+	inventory.resolve_overflow(1)
+	palm_brinks_shop_house.initialize_event_hiding_memo()
+}
+script[590] = script.receive_item_386
+
+/// Hides the memo pickup once the player owns the memo item.
+fn script.hide_owned_memo() {
+	print("event_610-------\n")
+	palm_brinks_shop_house.initialize_event_hiding_memo()
+}
+script[610] = script.hide_owned_memo
+
+/// Starts the dialogue with Starbre, the house owner.
+fn script.talk_to_starbre() {
+	let resume_step = 0
+	return vm.guard(fn() {
+		event.initialize_event()
+		resume_step = 1
+		vm.wait(1)
+		resume_step = 2
+		handle_talk_event()
+		return
+	}, fn(received) {
+		if resume_step <= 2 {
+			if resume_step <= 1 {
+				palm_brinks_shop_house.handle_talk_event()
+			}
+			return 0
+		}
+		return null
+	})
+}
+script[1000] = script.talk_to_starbre
+
+/// Replays the camera gift scene.
+fn script.replay_camera_gift_scene() {
+	vm.wait(1)
+	event.load_event_script("i01h01/i01h01b.stb", 500)
+	vm.wait(2)
+}
+script[11051] = script.replay_camera_gift_scene
+
+/// Replays the flashback scene.
+fn script.replay_flashback_scene() {
+	palm_brinks_shop_house.initialize_house_with_steve()
+	event.set_character_active(1, 25)
+	vm.wait(1)
+	event.load_event_script("i01h01/i01h01b.stb", 510)
+	vm.wait(2)
+}
+script[11052] = script.replay_flashback_scene
+
+/// Resets the backpack flag and replays the backpack request scene.
+fn script.replay_backpack_request() {
+	palm_brinks_shop_house.initialize_house_with_steve()
+	event.set_save_flag(20, 0)
+	event.set_character_active(1, 25)
+	vm.wait(1)
+	event.load_event_script("i01h01/i01h01b.stb", 11053)
+	vm.wait(2)
+}
+script[11053] = script.replay_backpack_request
+
+/// Replays the scene that introduces Steve and sends the party into the dungeon.
+fn script.replay_steve_introduction_scene() {
+	palm_brinks_shop_house.initialize_house_with_steve()
+	event.set_character_active(1, 25)
+	vm.wait(1)
+	event.load_event_script("i01h01/i01h01c.stb", 500)
+	vm.wait(2)
+}
+script[11060] = script.replay_steve_introduction_scene
+
+/// Sets the story flags and replays the scene that sends the party into the dungeon with Steve.
+fn script.replay_steve_dungeon_trip() {
+	event.set_party_member(2, 1)
+	event.set_save_flag(25, 1)
+	event.set_save_flag(108, 0)
+	event.set_save_flag(103, 1)
+	event.set_save_flag(107, 1)
+	event.set_save_flag(7, 0)
+	event.set_save_flag(6, 1)
+	vm.wait(1)
+	event.load_event_script("i01h01/i01h01c.stb", 520)
+	vm.wait(2)
+}
+script[11083] = script.replay_steve_dungeon_trip
+
+return script

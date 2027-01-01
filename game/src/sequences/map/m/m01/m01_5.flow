@@ -1,0 +1,706 @@
+// map/m/m01/m01_5
+/// Event script for the Palm Brinks town map, covering entry placement, house doors, the dungeon gate, the fishing contest prompt and story cutscenes.
+
+let vm = import("@lib/vm")
+let expedition = import("@lib/event/expedition")
+let character = import("@lib/event/character")
+let cutscene = import("@lib/event/cutscene")
+let menu = import("@lib/event/menu")
+let message = import("@lib/event/message")
+let palm_brinks_town = import("@lib/event/palm_brinks_town")
+let villager_dialogue = import("@lib/event/spanish/villager_dialogue")
+let wait = import("@lib/event/wait")
+
+/// Shows the system-style message window with the message the map already holds.
+let fn show_system_message() {
+	event.set_character_motion(0, "立ち")
+	event.apply_message_window_preset(0, 4)
+	event.set_message_window_mode(0, 4)
+	message.show(0, -1, 8, 0, 0)
+	event.set_message_window_mode(0, 1)
+}
+
+/// Asks whether to enter the contest and either runs the player off to it or walks back, returning 1 when the player goes.
+let fn confirm_fishing_contest_entry() {
+	let contest_type = 0
+	let choice = 0
+	let start_x = 0
+	let start_y = 0
+	let current_y = 0
+	let current_z = 0
+	let stage = 0
+	return vm.guard(fn() {
+		print("00000000000000000000000000\n")
+		event.initialize_event()
+		event.attach_object_handle_to_character(0, 0)
+		event.clear_object_sequence(0)
+		event.set_object_sequence_object(0, 0)
+		event.set_character_motion(0, "立ち", 4)
+		event.set_message_window_mode(0, 5)
+		contest_type = event.get_menu_value_2(1) || contest_type
+		if contest_type == 1 {
+			event.open_message_window_2(0, "[UNI00bf]Ir al Concurso de Pesca?")
+		} else {
+			event.open_message_window_2(0, "[UNI00bf]Ir al Finny Frenzy?")
+		}
+		print("11111111111111111111111111111111\n")
+		stage = 1
+		choice = message.ask_choice_signed(0, -1, 8, 256, 208, 2, 1)
+		if choice == 0 {
+			event.set_camera_sequence_position(1332.56, 67.86, 1494.1)
+			event.set_camera_sequence_look_at(1508.0, 12.6, 1425.04)
+			event.move_camera_sequence_eased(1332.56, 97.86, 1494.1, 1508.0, 42.6, 1425.04, 48, 2, 0.4)
+			event.set_object_sequence_motion(0, "走り", 4, -1.0, 1)
+			scope {
+				let out1, out2, _ = event.get_character_position(0)
+				start_x = out1 || start_x
+				start_y = out2 || start_y
+			}
+			event.set_object_sequence_position(0, start_x, start_y, 1415.0)
+			event.set_object_sequence_rotation(0, 0.0, 1.57, 0.0)
+			event.move_object_sequence(0, 1800.0, start_y, 1415.0, 90)
+			stage = 2
+			wait.frames(15)
+			event.fade_out_screen(30)
+			stage = 3
+			wait.frames(30)
+			return 1
+		}
+		event.set_object_sequence_motion(0, "歩き", 4, -1.0, 1)
+		event.rotate_object_sequence(0, 0.0, -1.57, 0.0, 15)
+		stage = 4
+		wait.frames(15)
+		scope {
+			let _, out2, out3 = event.get_character_position(0)
+			current_y = out2 || current_y
+			current_z = out3 || current_z
+		}
+		event.move_object_sequence(0, 1480.0, current_y, current_z, 45)
+		stage = 5
+		wait.frames(45)
+		event.set_object_sequence_motion(0, "立ち", 4, -1.0, 1)
+		return 0
+	}, fn(received) {
+		if stage <= 3 {
+			if stage == 1 {
+				choice = received[1] @one
+			}
+			if stage <= 1 {
+				wait.frames_skipping(15)
+			}
+			if stage <= 2 {
+				wait.frames_skipping(30)
+			}
+			return 1
+		}
+		if stage <= 5 {
+			if stage <= 4 {
+				wait.frames_skipping(45)
+			}
+			return 0
+		}
+		return null
+	})
+}
+
+/// Shows the note from Ferdinand about the cancelled party when the matching quest request is active.
+let fn show_party_cancelled_note() {
+	let request_status = 0
+	let note_counter = 0
+	request_status = event.get_quest_request_status(0, 8) || request_status
+	if request_status == 1 {
+		note_counter = event.get_save_counter(12) || note_counter
+		if 0 < note_counter {
+			if note_counter == 1 {
+				event.set_save_counter(12, 2)
+			}
+			character.turn_to_rotation(0, vm.f32(-1.57))
+			message.set_window_mode(0, 1)
+			event.open_message_window_2(
+				0,
+				'Hay una nota:<page>"Se cancela la fiesta de hoy por\nproblemas con el queso.\n                 Ferdinand."'
+			)
+			message.show(0, -1, 5, 256, 208)
+			event.request_town_edit_event(1)
+			vm.wait(3)
+		}
+	}
+}
+
+/// Plays the dawn cutscene, repositions the player and enters the interior i01h01.
+let fn cutscene_dawn_then_enter_house() {
+	event.set_function_point_enabled("p01_e01g01-0", "invent_36-0", 1)
+	palm_brinks_town.play_dawn_cutscene()
+	event.set_camera_position(345.12, 84.74, -31.95)
+	event.set_camera_look_at(351.66, 70.52, 137.18)
+	event.set_character_position(0, 350.13, 52.0, 148.02)
+	event.set_character_rotation(0, 0.0, -3.12, 0.0)
+	event.skip_next_music_play()
+	vm.wait(2)
+	event.go_to_interior_map(-1, "i01h01", 500, 1)
+	vm.wait(3)
+}
+
+let script = {}
+
+/// Does nothing at load time.
+fn script.setup() { }
+
+/// Event 99, which map data, a script or the engine runs by number.
+script[99] = palm_brinks_town.refresh_bridge_state
+
+/// Places the player and restores music according to how the map was entered, and plays the chapter eight opening after a load when its flags are set.
+fn script.default_event() {
+	let memory_card_loaded = 0
+	let cutscene_ready_flag = 0
+	let cutscene_done_flag = 0
+	let default_music_number = 0
+	let exit_index = 0
+	let required_flag = 0
+	let blocking_flag = 0
+	let music_switched_flag = 0
+	let active_music_number = 0
+	let old_map_no = 0
+	let old_map_type = 0
+	let needs_default_spawn = 0
+	let spawn_override_flag = 0
+	let previous_interior_map_no = 0
+	palm_brinks_town.refresh_bridge_state()
+	memory_card_loaded = event.take_memory_card_load_state() || memory_card_loaded
+	if memory_card_loaded == 1 {
+		cutscene_ready_flag = event.get_save_flag(736) || cutscene_ready_flag
+		cutscene_done_flag = event.get_save_flag(800) || cutscene_done_flag
+		if cutscene_ready_flag == 1 && cutscene_done_flag == 0 {
+			event.fade_out_screen(0)
+			palm_brinks_town.play_e800_cutscene()
+			event.set_save_data_value(0, 10)
+			event.stop_all_sounds()
+			event.set_sound_reverb_enabled(0)
+			event.show_chapter_title(8)
+			vm.wait(2)
+			event.set_sound_reverb_enabled(1)
+			event.load_map_sounds(1000)
+			default_music_number = event.get_default_music_number(10) || default_music_number
+			event.load_music(default_music_number)
+			event.play_music(0)
+			event.set_music_volume_follows_time_of_day(1)
+			expedition.spawnAtMine()
+			event.set_character_position(0, 1640.0, -48.8, -1700.0)
+			event.set_character_rotation(0, 0.0, 0.0, 0.0)
+			event.reset_follow_camera(1, 0.0, 10.0)
+			event.fade_in_screen(30)
+			return
+		}
+		exit_index = event.get_save_counter(4) || exit_index
+		if exit_index == 0 {
+			event.set_character_position(0, 560.0, 4.1, 120.0)
+			event.set_character_rotation(0, 0.0, 3.14, 0.0)
+		}
+		if exit_index == 1 {
+			event.set_character_position(0, 2095.0, 0.0, 2100.0)
+			event.set_character_rotation(0, 0.0, 0.0, 0.0)
+		}
+		if exit_index == 2 {
+			event.set_character_position(0, -4260.0, 350.0, 2810.0)
+			event.set_character_rotation(0, 0.0, 2.86, 0.0)
+		}
+		if exit_index == 3 {
+			event.set_character_position(0, -3770.0, 359.4, -1640.0)
+			event.set_character_rotation(0, 0.0, 1.57, 0.0)
+		}
+		event.set_character_motion(0, "立ち", 4)
+		event.update_character_motion(0)
+		event.reset_character_cloth_and_hair(0)
+		event.reset_follow_camera(1, 0.0, 20.0)
+	} else {
+		required_flag = event.get_save_flag(105) || required_flag
+		blocking_flag = event.get_save_flag(109) || blocking_flag
+		music_switched_flag = event.get_save_flag(56) || music_switched_flag
+		if required_flag != 0 && blocking_flag == 0 && music_switched_flag == 0 {
+			event.get_active_music_number(active_music_number)
+			event.get_music_master_volume()
+			if active_music_number != 10 {
+				event.fade_out_screen(0)
+				event.load_map_sounds(1000)
+				active_music_number = event.get_default_music_number(10) || active_music_number
+				event.stop_music(0)
+				wait.frames(4)
+				event.load_music(active_music_number)
+				event.play_music(0)
+				event.set_save_flag(56, 1)
+				event.set_music_volume_follows_time_of_day(1)
+				event.fade_in_screen(30)
+			}
+		}
+		old_map_no = event.get_previous_map() || old_map_no
+		old_map_type = event.get_map_type(old_map_no) || old_map_type
+		if old_map_type != -1 {
+			if old_map_type == 7 || old_map_type == 8 {
+				character.place_standing_and_reset_cloth(vm.f32(-4197.9), 350.0, 2835.5, vm.f32(3.14))
+				event.reset_follow_camera(1, 0.0, 10.0)
+			} else {
+				needs_default_spawn = 1
+				spawn_override_flag = event.get_save_flag(40) || spawn_override_flag
+				if spawn_override_flag == 1 {
+					if old_map_no == 34 {
+						needs_default_spawn = 0
+						event.set_character_position(0, 1645.1, -41.3, -1812.6)
+						event.set_character_rotation(0, 0.0, -0.09, 0.0)
+						event.reset_follow_camera(1)
+					}
+					if old_map_no == 22 {
+						needs_default_spawn = 0
+						palm_brinks_town.place_player_at_entrance_a()
+					}
+				}
+				previous_interior_map_no = event.get_previous_interior_map() || previous_interior_map_no
+				if 0 <= previous_interior_map_no {
+					needs_default_spawn = 0
+				} elif old_map_no == 121 {
+					needs_default_spawn = 0
+					event.set_character_position(0, 1450.0, 0.0, 1420.0)
+					event.set_character_rotation(0, 0.0, -1.57, 0.0)
+					event.reset_follow_camera(1, 3.1415927)
+				}
+				if needs_default_spawn != 0 {
+					palm_brinks_town.place_player_at_entrance_b()
+				}
+			}
+		}
+	}
+	expedition.spawnAtMine()
+	event.set_save_flag(40, 0)
+	event.fade_in_screen(30)
+}
+
+/// The event the town walk runs when the square button is pressed, after reloading the map script.
+script.key_open = palm_brinks_town.start_night_walk_scene
+
+/// Enters the interior i01h01, or shows the system message while the story progress value is 100.
+fn script.enter_house_i01h01() {
+	let story_progress = 0
+	story_progress = event.get_save_data_value(0) || story_progress
+	if story_progress == 100 {
+		show_system_message()
+		event.request_town_edit_event(1)
+		vm.wait(2)
+		return
+	}
+	event.set_character_rotation(0, 0.0, 0.0, 0.0)
+	vm.wait(3)
+	event.go_to_interior_map(-1, "i01h01", 100, 1)
+	vm.wait(4)
+}
+script[200] = script.enter_house_i01h01
+
+/// Asks to enter the contest and jumps to map s45 when accepted.
+fn script.enter_fishing_contest() {
+	let stage = 0
+	return vm.guard(fn() {
+		print("aaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n")
+		stage = 1
+		if confirm_fishing_contest_entry() != 0 {
+			print("bbbbbbbbbbbbbbbbbbbbbbbbbbb\n")
+			event.fade_out_screen(0)
+			stage = 2
+			vm.wait(2)
+			event.jump_to_map_2(-1, "s45")
+			return
+		}
+		print("ccccccccccccccccccccccccccc\n")
+		return
+	}, fn(received) {
+		if stage <= 2 {
+			if stage == 1 {
+				let _ = received[1] @one
+			}
+			if stage <= 1 {
+				print("bbbbbbbbbbbbbbbbbbbbbbbbbbb\n")
+			}
+			return 0
+		}
+		return null
+	})
+}
+script[201] = script.enter_fishing_contest
+
+/// Jumps to the interior i02h01, or shows the system message while the story progress value is 100.
+fn script.enter_house_i02h01() {
+	let story_progress = 0
+	story_progress = event.get_save_data_value(0) || story_progress
+	if story_progress == 100 {
+		show_system_message()
+		event.request_town_edit_event(1)
+		vm.wait(2)
+		return
+	}
+	event.jump_to_map_2(-1, "i02h01")
+	vm.wait(3)
+}
+script[204] = script.enter_house_i02h01
+
+/// Shows the system message while the story progress value is 100, otherwise does nothing.
+fn script.examine_door_210() {
+	let story_progress = 0
+	story_progress = event.get_save_data_value(0) || story_progress
+	if story_progress == 100 {
+		show_system_message()
+		event.request_town_edit_event(1)
+		vm.wait(2)
+	}
+}
+script[210] = script.examine_door_210
+
+/// Event 211, which map data, a script or the engine runs by number.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing.
+fn script.ignore_event_211() { }
+script[211] = script.ignore_event_211
+
+/// Event 212, which map data, a script or the engine runs by number.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing.
+fn script.ignore_event_212() { }
+script[212] = script.ignore_event_212
+
+/// Event 213, which map data, a script or the engine runs by number.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing.
+fn script.ignore_event_213() { }
+script[213] = script.ignore_event_213
+
+/// Shows the system message while the story progress value is 100, otherwise does nothing.
+fn script.examine_door_214() {
+	let story_progress = 0
+	story_progress = event.get_save_data_value(0) || story_progress
+	if story_progress == 100 {
+		show_system_message()
+		event.request_town_edit_event(1)
+		vm.wait(2)
+	}
+}
+script[214] = script.examine_door_214
+
+/// Shows the system message while the story progress value is 100, otherwise does nothing.
+fn script.examine_door_215() {
+	let story_progress = 0
+	story_progress = event.get_save_data_value(0) || story_progress
+	if story_progress == 100 {
+		show_system_message()
+		event.request_town_edit_event(1)
+		vm.wait(2)
+	}
+}
+script[215] = script.examine_door_215
+
+/// Shows the system message while the story progress value is 100, otherwise does nothing.
+fn script.examine_door_216() {
+	let story_progress = 0
+	story_progress = event.get_save_data_value(0) || story_progress
+	if story_progress == 100 {
+		show_system_message()
+		event.request_town_edit_event(1)
+		vm.wait(2)
+	}
+}
+script[216] = script.examine_door_216
+
+/// Event 217, which map data, a script or the engine runs by number.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing.
+fn script.ignore_event_217() { }
+script[217] = script.ignore_event_217
+
+/// Shows the system message while the story progress value is 100, otherwise does nothing.
+fn script.examine_door_218() {
+	let story_progress = 0
+	story_progress = event.get_save_data_value(0) || story_progress
+	if story_progress == 100 {
+		show_system_message()
+		event.request_town_edit_event(1)
+		vm.wait(2)
+	}
+}
+script[218] = script.examine_door_218
+
+/// Shows the system message while the story progress value is 100, otherwise does nothing.
+fn script.examine_door_219() {
+	let story_progress = 0
+	story_progress = event.get_save_data_value(0) || story_progress
+	if story_progress == 100 {
+		show_system_message()
+		event.request_town_edit_event(1)
+		vm.wait(2)
+	}
+}
+script[219] = script.examine_door_219
+
+/// Shows the system message while the story progress value is 100, otherwise does nothing.
+fn script.examine_door_220() {
+	let story_progress = 0
+	story_progress = event.get_save_data_value(0) || story_progress
+	if story_progress == 100 {
+		show_system_message()
+		event.request_town_edit_event(1)
+		vm.wait(2)
+	}
+}
+script[220] = script.examine_door_220
+
+/// Shows the system message while the story progress value is 100, otherwise does nothing.
+fn script.examine_door_221() {
+	let story_progress = 0
+	story_progress = event.get_save_data_value(0) || story_progress
+	if story_progress == 100 {
+		show_system_message()
+		event.request_town_edit_event(1)
+		vm.wait(2)
+	}
+}
+script[221] = script.examine_door_221
+
+/// Shows the system message while the story progress value is 100, otherwise reads the party-cancelled note.
+fn script.examine_party_cancelled_note() {
+	let story_progress = 0
+	story_progress = event.get_save_data_value(0) || story_progress
+	if story_progress == 100 {
+		show_system_message()
+		event.request_town_edit_event(1)
+		vm.wait(2)
+	} else {
+		show_party_cancelled_note()
+	}
+}
+script[222] = script.examine_party_cancelled_note
+
+/// Shows the system message while the story progress value is 100 and skips the next music load when the e305 flags are set.
+fn script.examine_door_223() {
+	let story_progress = 0
+	let cutscene_ready_flag = 0
+	let cutscene_done_flag = 0
+	story_progress = event.get_save_data_value(0) || story_progress
+	if story_progress == 100 {
+		show_system_message()
+		event.request_town_edit_event(1)
+		vm.wait(2)
+	}
+	cutscene_ready_flag = event.get_save_flag(304) || cutscene_ready_flag
+	cutscene_done_flag = event.get_save_flag(305) || cutscene_done_flag
+	if cutscene_ready_flag == 1 && cutscene_done_flag == 0 {
+		event.skip_next_music_load()
+	}
+}
+script[223] = script.examine_door_223
+
+script.show_system_message = show_system_message
+script[248] = script.show_system_message
+
+/// Confirms entry, opens the dungeon floor menu and starts the chosen dungeon floor.
+fn script.enter_dungeon_gate() {
+	let unlocked_flag = 0
+	let floor = 0
+	unlocked_flag = event.get_save_flag(800) || unlocked_flag
+	if unlocked_flag == 0 {
+		return
+	}
+	if palm_brinks_town.confirm_dungeon_entry_160() != 0 {
+		event.set_dungeon_stage_id(6)
+		event.open_event_menu(3, 6)
+		vm.wait(2)
+		scope {
+			let _, _, out3, _ = event.get_menu_results_4()
+			floor = out3 || floor
+		}
+		if floor == 0 {
+			event.fade_in_screen(30)
+			return
+		} else {
+			if floor == 37 {
+				event.skip_next_music_load()
+			}
+			event.go_to_dungeon(6, floor, 1010)
+		}
+	}
+}
+script[290] = script.enter_dungeon_gate
+
+/// Stores the exit the player took and opens the event menu.
+fn script.open_menu_at_exit() {
+	let exit_index = 0
+	exit_index = event.get_triggered_event_data_2(15) || exit_index
+	event.set_save_counter(4, exit_index)
+	menu.open_with_fade()
+}
+script[400] = script.open_menu_at_exit
+
+/// Shows the remark about boarding the train without permission, or the Blinkhorn reminder on the first visit.
+fn script.examine_train_without_permission() {
+	let active_character = 0
+	let quest_counter = 0
+	event.set_character_motion(0, "立ち")
+	event.set_message_window_mode(0, 1)
+	event.set_message_bubble_tail(0, 0)
+	active_character = event.get_playable_character() || active_character
+	quest_counter = event.get_save_counter(7) || quest_counter
+	if active_character == 0 && quest_counter == 1 {
+		event.set_save_counter(7, 2)
+		event.open_message_window_2(0, "[UNI00a1]Bien! Ahora vuelve con\nel Sheriff Blinkhorn.")
+	} else {
+		event.open_message_window_2(0, "Si me cuelo sin permiso,\n[UNI00bf]me meter[UNI00e9] en problemas?")
+	}
+	message.show(0, -1, 5, 256, 208)
+	event.set_message_bubble_tail(0, 1)
+}
+script[401] = script.examine_train_without_permission
+
+/// Confirms entry and jumps to the dungeon map d01e01.
+fn script.enter_dungeon_d01e01() {
+	if palm_brinks_town.confirm_dungeon_entry_55() != 0 {
+		event.jump_to_map_3(-1, "d01e01", 100)
+	}
+}
+script[510] = script.enter_dungeon_d01e01
+
+script.cutscene_dawn_then_enter_house = cutscene_dawn_then_enter_house
+script[530] = script.cutscene_dawn_then_enter_house
+
+/// Fades out, repositions the player and re-enters the interior i01h01 after losing to the elephant.
+fn script.on_lost_to_elephant() {
+	let stage = 0
+	return vm.guard(fn() {
+		event.fade_out_screen(0)
+		event.set_camera_position(345.12, 84.74, -31.95)
+		event.set_camera_look_at(351.66, 70.52, 137.18)
+		event.set_character_position(0, 350.13, 52.0, 148.02)
+		event.set_character_rotation(0, 0.0, -3.12, 0.0)
+		print("ぞうにまけた---------------------\n")
+		stage = 1
+		vm.wait_sequence_frame(1)
+		event.go_to_interior_map(-1, "i01h01", 510, 1)
+		stage = 2
+		vm.wait(2)
+		print("じゃんぷ------------------\n")
+		return
+	}, fn(received) {
+		if stage <= 2 {
+			print("じゃんぷ------------------\n")
+			return 0
+		}
+		return null
+	})
+}
+script[531] = script.on_lost_to_elephant
+
+/// Plays the Starbre walk cutscene and jumps to the interior i03h01a without reloading the music.
+fn script.cutscene_starbre_walk_keep_music() {
+	palm_brinks_town.start_starbre_walk_cutscene()
+}
+script[540] = script.cutscene_starbre_walk_keep_music
+
+/// Has the two guards warn the player away from the restricted area and moves the player back unless the story progress value is 100.
+fn script.talk_to_gate_guards() {
+	let story_progress = 0
+	let first_guard_slot = 0
+	let second_guard_slot = 0
+	story_progress = event.get_save_data_value(0) || story_progress
+	if story_progress == 100 {
+		return
+	}
+	event.set_camera_position(1300.0, 50.0, 763.0)
+	event.set_camera_look_at(1300.0, 30.0, 968.18)
+	event.set_character_motion(0, "立ち")
+	first_guard_slot = event.find_scene_character_slot(50) || first_guard_slot
+	second_guard_slot = vm.i32(first_guard_slot + 1)
+	event.set_villager_ai_enabled(0, second_guard_slot)
+	event.set_villager_ai_enabled(0, first_guard_slot)
+	event.open_message_window_2(0, "[UNI00a1]Eh! Prohibido\nel paso.")
+	cutscene.talk_to_character(first_guard_slot, -1, 0, 0)
+	event.open_message_window_2(0, "Mejor te vuelves por donde has venido\nsi sabes lo que te conviene.")
+	cutscene.talk_to_character(second_guard_slot, -1, 0, 0)
+	event.fade_out_screen(20)
+	wait.frames(20)
+	event.set_character_position(0, 1302, 0, 951)
+	event.set_character_rotation(0, 0, 3.14, 0)
+	event.set_villager_ai_enabled(1, second_guard_slot)
+	event.set_villager_ai_enabled(1, first_guard_slot)
+	event.fade_in_screen(20)
+}
+script[550] = script.talk_to_gate_guards
+
+/// Event 560, which map data, a script or the engine runs by number.
+script[560] = palm_brinks_town.refresh_bridge_state
+
+/// Talks to the triggered villager unless the story progress value is 100.
+fn script.talk_to_villager() {
+	if expedition.talkAtMine() { return }
+	let story_progress = 0
+	story_progress = event.get_save_data_value(0) || story_progress
+	if story_progress == 100 {
+		return
+	}
+	villager_dialogue.talk_to_triggered_villager()
+}
+script[1000] = script.talk_to_villager
+
+/// Event 11051, which map data, a script or the engine runs by number.
+script[11051] = script.cutscene_dawn_then_enter_house
+
+/// Resets save flag 105 and the story progress value and re-enters the interior i01h01 to replay the Steve scene.
+fn script.reenter_i01h01_11052() {
+	event.set_save_flag(105, 0)
+	event.set_save_data_value(0, 3)
+	vm.wait(1)
+	event.go_to_interior_map(-1, "i01h01", 11052, 1)
+	vm.wait(2)
+}
+script[11052] = script.reenter_i01h01_11052
+
+/// Resets save flag 105 and the story progress value and re-enters the interior i01h01 to replay the Steve scene.
+fn script.reenter_i01h01_11053() {
+	event.set_save_flag(105, 0)
+	event.set_save_data_value(0, 3)
+	vm.wait(1)
+	event.go_to_interior_map(-1, "i01h01", 11053, 1)
+	vm.wait(2)
+}
+script[11053] = script.reenter_i01h01_11053
+
+/// Sets story flags and re-enters the interior i01h01 to replay the Steve scene.
+fn script.reenter_i01h01_11060() {
+	event.set_save_flag(103, 1)
+	event.set_save_flag(106, 0)
+	event.set_save_flag(107, 0)
+	event.set_save_data_value(0, 3)
+	vm.wait(1)
+	event.go_to_interior_map(-1, "i01h01", 11060, 1)
+	vm.wait(2)
+}
+script[11060] = script.reenter_i01h01_11060
+
+/// Plays the Starbre walk cutscene and jumps to the interior i03h01a.
+fn script.cutscene_starbre_walk_then_enter_house() {
+	palm_brinks_town.start_starbre_walk_cutscene()
+}
+script[11091] = script.cutscene_starbre_walk_then_enter_house
+
+/// Plays the chapter eight opening and restarts the town music at the new spawn.
+fn script.cutscene_chapter_eight_start() {
+	palm_brinks_town.play_e800_cutscene()
+	event.set_save_data_value(0, 10)
+	event.stop_all_sounds()
+	event.set_sound_reverb_enabled(0)
+	event.show_chapter_title(8)
+	vm.wait(2)
+	event.set_sound_reverb_enabled(1)
+	event.load_music(0)
+	event.load_map_sounds(1000)
+	event.play_music(0)
+	expedition.spawnAtMine()
+	event.set_character_position(0, 1640.0, -48.8, -1700.0)
+	event.set_character_rotation(0, 0.0, 0.0, 0.0)
+	event.reset_follow_camera(1, 0.0, 10.0)
+	event.fade_in_screen(30)
+}
+script[18000] = script.cutscene_chapter_eight_start
+
+return script

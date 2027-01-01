@@ -193,7 +193,7 @@ def main():
         def setup(profile):
             manifest(profile, wasm(profile, "trail", example, settings=[setting]), install(profile, dll))
 
-        menu = ["down"] * 6 + ["cross", "r1"]
+        menu = ["down"] * 5 + ["cross", "r1"]
         for safe in (False, True):
             folder = home(build, args.data.resolve(), menu, "safe" if safe else "plugins",
                           safe_mode=safe, phase="r13", size="1280x720", plugin_fixture=setup)

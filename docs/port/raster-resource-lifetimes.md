@@ -1,4 +1,4 @@
-# Pre-RT Vulkan resource lifetimes
+# Vulkan raster resource lifetimes
 
 The renderer records bounded image graphs in submission order. Display-list callbacks, upload commands and draw commands remain separate ordering boundaries. The startup wait stays enabled.
 

@@ -200,9 +200,9 @@
  void Check(VkResult result, const char *call) {
      if (result != VK_SUCCESS) {
 +        if (result == VK_ERROR_DEVICE_LOST) ReportDeviceLost(call);
-         if (optional_ray_gi_setup && RayGiFailure(result) == RayGiFailureAction::Bypass) {
-             throw RayGiSetupFailure{result, call};
-         }
+         Fatal("%s failed (%d)", call, static_cast<int>(result));
+     }
+ }
 @@ -1503,6 +1697,19 @@
  VKAPI_ATTR VkBool32 VKAPI_CALL DebugCallback(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
                                               VkDebugUtilsMessageTypeFlagsEXT             types,
@@ -333,9 +333,8 @@
      if (trace) {
          const auto now = TimingClock::now();
          NoteFramePhase(&sample, FramePhase::Transients, phase_start, now);
-@@ -3128,6 +3391,7 @@
+@@ -3128,5 +3391,6 @@
      if (frame.upload_open) {
-         FinishRayShadowUploadTiming(frame.upload_cmd);
          KZ_PROFILE_GPU_END(upload_zone);
 +        StartupMarker(frame.upload_cmd, 1);
          Check(vkEndCommandBuffer(frame.upload_cmd), "vkEndCommandBuffer");
@@ -403,15 +402,12 @@
      OpenGuardedQueries(CurrentFrame().draw_cmd);
      OpenFragmentInvocationQueries(CurrentFrame().draw_cmd);
      OpenTimestamps(CurrentFrame().draw_cmd, role == FrameRole::CanonicalRender);
-@@ -4206,6 +4484,7 @@
+@@ -4013,15 +4290,17 @@
      ReleaseTarget();
      PlotFrameCounters();
      if (canonical) {
 +        StartupMarker(cmd, 3);
-         if (RayGiAutoQualityEnabled() && frame.ray_gi_sample_epoch == 0) {
-             g.ray_gi_adaptive.Invalidate();
-         }
-@@ -4213,11 +4492,12 @@
+         {
              KZ_PROFILE_GPU_ZONE(cmd, "Kazarov depth queries");
              RecordDepthQueries(cmd);
          }
@@ -455,14 +451,14 @@
 +    return a;
 +}
  Allocation AllocateMemory(const VkMemoryRequirements &requirements, VkMemoryPropertyFlags required,
-                           VkMemoryPropertyFlags preferred, bool linear, VkImage dedicated_image, bool addressable, bool transient) {
+                           VkMemoryPropertyFlags preferred, bool linear, VkImage dedicated_image, bool transient) {
      AssertDeviceThread(__func__);
 @@ -298,6 +306,7 @@
          }
          Check(vkBindBufferMemory(g.device, buffer.buffer, buffer.memory.memory, buffer.memory.offset),
                "vkBindBufferMemory");
 +        NoteResource("buffer",(uint64_t)buffer.buffer,(uint64_t)buffer.memory.memory,buffer.memory.offset,buffer.memory.size,0,0,usage);
-     } catch (const RayGiSetupFailure &) {
+     } catch (...) {
          DestroyBuffer(buffer);
          throw;
 @@ -312,6 +321,7 @@
@@ -515,7 +511,7 @@
 +            format == kColorFormat && g.frame_serial == 1 && (usage & VK_IMAGE_USAGE_SAMPLED_BIT) &&
 +            !(usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
 +        image.memory = separate ? ProbePrivate(requirements.memoryRequirements) : AllocateMemory(requirements.memoryRequirements, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 0,
-                                       false, use_dedicated ? image.image : VK_NULL_HANDLE, false, target_storage);
+                                       false, use_dedicated ? image.image : VK_NULL_HANDLE, target_storage);
          Check(vkBindImageMemory(g.device, image.image, image.memory.memory, image.memory.offset), "vkBindImageMemory");
          Check(vkCreateImageView(g.device, &view, nullptr, &image.view), "vkCreateImageView");
 @@ -368,6 +380,13 @@
@@ -548,8 +544,8 @@
      ImageState &from = image.state;
      if (from.layout == to.layout && !(from.access & kWriteAccess) && !(to.access & kWriteAccess)) {
          from.stage |= to.stage;
-@@ -1367,6 +1388,7 @@
- #endif
+@@ -1279,6 +1300,7 @@
+         }
          WriteTextureDescriptor(slot, texture.image.view);
          handle = MakeHandle(texture.generation, slot);
 +        NoteResource("texture",(uint64_t)texture.image.image,handle,0,0,texture.image.width,texture.image.height,slot);
@@ -564,11 +560,10 @@
      });
      return handle;
  }
-@@ -1610,6 +1633,7 @@
+@@ -1610,5 +1633,6 @@
          region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, mip, 0, 1};
          region.imageOffset = {static_cast<int32_t>(x), static_cast<int32_t>(y), 0};
          region.imageExtent = {w, h, 1};
 +        NoteResource("copy",(uint64_t)image.image,(uint64_t)staging.buffer,staging.offset,0,w,h,mip);
          vkCmdCopyBufferToImage(cmd, staging.buffer, image.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1,
                                 &region);
-         ++texture->content_revision;

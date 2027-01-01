@@ -53,23 +53,13 @@ bool          g_drain = false;
 struct StartupGraphics {
     ConfigRenderThread render_thread;
     gfx::DlssMode dlss;
-    bool ray_traced_shadows;
-    gfx::RayGiQuality ray_traced_gi;
-    bool ray_gi_auto_quality;
-    ConfigRayGiStyle ray_gi_style;
 
     explicit StartupGraphics(const Config &config)
-        : render_thread(config.render_thread), dlss(config.dlss), ray_traced_shadows(config.ray_traced_shadows),
-          ray_traced_gi(config.ray_traced_gi), ray_gi_auto_quality(config.ray_gi_auto_quality),
-          ray_gi_style(config.ray_gi_style) {}
+        : render_thread(config.render_thread), dlss(config.dlss) {}
 
     void Apply(Config &config) const {
         config.render_thread = render_thread;
         config.dlss = dlss;
-        config.ray_traced_shadows = ray_traced_shadows;
-        config.ray_traced_gi = ray_traced_gi;
-        config.ray_gi_auto_quality = ray_gi_auto_quality;
-        config.ray_gi_style = ray_gi_style;
     }
 
     bool operator==(const StartupGraphics &) const = default;

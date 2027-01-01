@@ -1,0 +1,118 @@
+// dungeon/articles/eff01.assets/muzzle_flash
+/// Shows a flash of light at a gun muzzle, in the default yellow or a supplied colour.
+
+let vm = import("@lib/vm")
+
+let script = {}
+
+/// Does nothing; the effect needs no load-time setup.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing; the effect needs no initialisation.
+fn script.init() { }
+
+/// Flashes the muzzle sprites for five frames, using the default or the supplied colour.
+fn script.on_start() {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let flash_scale = 0
+	let red = 0
+	let green = 0
+	let blue = 0
+	let alpha = 0
+	let colour_mode = 0
+	let alpha_step = 0
+	let step = vm.step_fraction()
+	let frame = 0
+	let custom_alpha_step = 0
+	let custom_frame = 0
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	effect.set_sprite_texture("effect00")
+	effect.allocate_sprites_1(2)
+	colour_mode = 0
+	scope {
+		let out1, out2, out3 = effect.copy_vector(0.0, 0.0, 0.0)
+		red = out1 || red
+		green = out2 || green
+		blue = out3 || blue
+	}
+	alpha = 0.0
+	colour_mode = effect.get_script_value(0) || colour_mode
+	red = effect.get_script_value_float(1) || red
+	green = effect.get_script_value_float(2) || green
+	blue = effect.get_script_value_float(3) || blue
+	alpha = effect.get_script_value_float(4) || alpha
+	if colour_mode == 0 {
+		effect.reset_sprites(0)
+		effect.set_sprite_blend_mode(0, 2)
+		effect.set_sprite_visible(0, 1)
+		effect.set_sprite_position(0, position_x, position_y, position_z)
+		effect.set_sprite_size(0, 28.0, 28.0)
+		effect.set_sprite_texture_rect(0, 193.0, 1.0, 62.0, 62.0)
+		effect.set_sprite_color(0, 128.0, 128.0, 128.0, 255.0)
+		effect.set_sprite_color_velocity(0, 0.0, 0.0, 0.0, -51.0)
+		flash_scale = 0.5
+		effect.reset_sprites(1)
+		effect.set_sprite_blend_mode(1, 2)
+		effect.set_sprite_visible(1, 1)
+		effect.set_sprite_position(1, position_x, position_y, position_z)
+		effect.set_sprite_size(1, 64.0, 64.0)
+		effect.set_sprite_texture_rect(1, 65.0, 65.0, 62.0, 62.0)
+		effect.set_sprite_color(1, 128.0, 108.0, 40.0, 72.0)
+		alpha_step = 24.0
+		frame = 0
+		while frame < 5 {
+			effect.set_sprite_scale(0, flash_scale, flash_scale)
+			flash_scale = vm.f32(flash_scale + vm.f32(0.1 * step))
+			if frame % 1 == 0 {
+				if frame == 2 {
+					effect.offset_sprite_color(1, 128.0, 108.0, 40.0, alpha_step)
+				} else {
+					alpha_step = 56.0
+					effect.offset_sprite_color(1, 128.0, 108.0, 40.0, -alpha_step)
+				}
+			}
+			frame += step
+			vm.wait(null, true)
+		}
+	}
+	if colour_mode == 1 {
+		flash_scale = 0.5
+		effect.reset_sprites(1)
+		effect.set_sprite_blend_mode(1, 2)
+		effect.set_sprite_visible(1, 1)
+		effect.set_sprite_position(1, position_x, position_y, position_z)
+		effect.set_sprite_size(1, 64.0, 64.0)
+		effect.set_sprite_texture_rect(1, 65.0, 65.0, 62.0, 62.0)
+		effect.set_sprite_color(1, red, green, blue, alpha)
+		custom_alpha_step = 24.0
+		custom_frame = 0
+		while custom_frame < 5 {
+			if custom_frame % 1 == 0 {
+				if custom_frame == 2 {
+					effect.offset_sprite_color(1, red, green, blue, custom_alpha_step)
+				} else {
+					custom_alpha_step = 56.0
+					effect.offset_sprite_color(1, red, green, blue, -custom_alpha_step)
+				}
+			}
+			custom_frame += step
+			vm.wait(null, true)
+		}
+	}
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing; the effect needs no finish handling.
+fn script.on_finish() { }
+
+return script

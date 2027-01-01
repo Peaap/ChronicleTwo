@@ -61,6 +61,8 @@ def stage():
         if not entry:
             continue
         stamp, size, name = entry.split(' ', 2)
+        if name.lower() == "luau-license.txt" or (name.startswith("scripts/") and not name.endswith(".seq")):
+            continue
         if name == test_exe and not stage_tests:
             continue
         if name == "dc2data_bridge_test.exe" and not validation:

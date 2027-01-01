@@ -72,7 +72,6 @@
 #include "photo.hpp"
 #include "platform/config.hpp"
 #include "platform/first_floor_trial.hpp"
-#include "platform/ray_gi_areas.hpp"
 #include "pot.hpp"
 #include "prespr.hpp"
 #include "profile.hpp"
@@ -1759,19 +1758,6 @@ void DngMainDraw() {
     }
 
     if (!NowTakePhoto() && !SubGameRunning() && sphida == nullptr) {
-        scene_camera.allow_ray_gi = DngStatus.mode != DNG_STATUS_EVENT && DngStatus.mode != DNG_STATUS_EVENT_EDIT &&
-                                    DngStatus.mode != DNG_STATUS_EVENT_MENU && !BattleAreaScene->script.running &&
-                                    EventScreenEffect.raster.state == RASTER_OFF && EventScreenEffect.sepia == 0 &&
-                                    EventScreenEffect.mono_flash == 0;
-        if (scene_camera.allow_ray_gi && DngSaveDataDungeon != nullptr && dc2::render::RayGiAreasEnabled()) {
-            const int stage = DngSaveDataDungeon->stage_id;
-            if (stage >= 0 && stage < SAVE_DUNGEON_NUM) {
-                const int floor = DngSaveDataDungeon->floor_id[stage];
-                const auto *room = BattleAreaScene->floor_manager.GetDngMapFloorInfo(floor);
-                const bool boss = room ? (room->flag & DNGMAP_ROOM_FLAG_BOSS) != 0 : BattleAreaScene->boss_map != 0;
-                scene_camera.ray_gi_area = dc2::render::DungeonRayGiArea(stage, floor, boss);
-            }
-        }
         gfx::MarkSceneBeforeHud(gfx::WorldScene::Dungeon, scene_camera);
     }
 

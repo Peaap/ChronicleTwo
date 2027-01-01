@@ -163,7 +163,7 @@ private:
 
 class VisualRenderer {
 public:
-    VisualRenderer(int width, int height, bool ray_traced_shadows = false) {
+    VisualRenderer(int width, int height) {
         SetEnv("VK_LAYER_VALIDATE_SYNC", "1", 0);
         WindowConfig window{.width = width, .height = height, .headless = true};
         window.vulkan = false;
@@ -177,7 +177,6 @@ public:
         config.validation = true;
         config.offscreen = true;
         config.prog0_meshes = true;
-        config.ray_traced_shadows = ray_traced_shadows;
         config.pipeline_cache = std::filesystem::temp_directory_path() / "dc_gfx_test" /
                                 ("mg_visual_" + std::to_string(ProcessId()) + ".bin");
         gfx::RendererInit(WindowHandle(), config);
@@ -630,119 +629,6 @@ TEST(MgVisual, RecordedDrawIsKeyedByFrame) {
     ASSERT_EQ(list->records.size(), 1u);
     EXPECT_EQ(list->records[0].key, KeyOf(&frame));
     EXPECT_NE(list->records[0].key, KeyOf(&visual));
-}
-
-TEST(MgVisual, RaySceneIncludesOffCameraMapMeshWithStructuralParent) {
-    VisualRenderer renderer(64, 48, true);
-    if (!gfx::RaySceneSupported()) {
-        GTEST_SKIP() << "Vulkan acceleration structures and ray queries are unavailable";
-    }
-    SetCamera();
-
-    MdtFile         file(CentreTriangle(false));
-    MemoryPool      pool;
-    mgCVisualFixMDT visual;
-    ASSERT_EQ(visual.DataAssignMDT(file.bytes(), &pool.memory(), nullptr), 1);
-
-    mgCFrameAttr attr;
-    attr.z_write = MG_ZBUF_WRITE;
-    attr.no_light = 1;
-    attr.alpha_test = static_cast<int>(gfx::AlphaFunc::Greater);
-    attr.alpha_ref = 64;
-    mgCFrame root;
-    mgCFrame mesh;
-    mesh.attr = &attr;
-    mesh.SetVisual(&visual);
-    mesh.SetPosition(3.0f, 0.0f, 0.0f);
-    root.SetChild(&mesh);
-
-    CList<CMapPiece> part_piece;
-    part_piece.data.draw_enable = 1;
-    part_piece.data.frame = &root;
-    part_piece.data.SetPosition(2.0f, 0.0f, 0.0f);
-    CMap map;
-    ASSERT_TRUE(map.SetPlacePartsBuff(&pool.memory(), 1));
-    auto &part = map.place_parts[0];
-    part.name[0] = 'a';
-    part.piece_list = &part_piece;
-    part.in_screen = 0;
-    part.SetPosition(11.0f, 0.0f, 0.0f);
-
-    CSceneMap slot;
-    auto owned_map = std::make_unique<CEditMap>();
-    CMap &other_map = *owned_map;
-    char other_name[] = "other";
-    ASSERT_EQ(slot.AssignData(&other_map, other_name), 1);
-    ASSERT_TRUE(slot.OwnEditMap(std::move(owned_map)));
-    ASSERT_TRUE(other_map.SetPlacePartsBuff(&pool.memory(), 1));
-    other_map.place_parts[0].name[0] = 'b';
-    other_map.place_parts[0].piece_list = &part_piece;
-
-    mgBeginFrame(nullptr);
-    map.PlacePartsEnd();
-    other_map.PlacePartsEnd();
-    mgEndFrame(nullptr);
-
-    mgBeginFrame(nullptr);
-    map.DrawSub(0);
-    map.DrawSub(0);
-    mgEndFrame(nullptr);
-
-    const gfx::DisplayList *list = mgPortLastList();
-    ASSERT_NE(list, nullptr);
-    EXPECT_TRUE(list->ray_scene_snapshot);
-    ASSERT_EQ(list->ray_scene_meshes.size(), 1u);
-    EXPECT_FALSE(part.in_screen);
-    EXPECT_EQ(list->ray_scene_meshes[0].index_count, 3u);
-    EXPECT_FLOAT_EQ(list->ray_scene_meshes[0].world[12], 16.0f);
-    const auto shared_mesh = list->ray_scene_meshes[0].mesh;
-
-    // An untextured range still undergoes the GS alpha test. An opaque color
-    // fails the upper bound, and the piece material can lower alpha for a lower bound.
-    attr.alpha_test = static_cast<int>(gfx::AlphaFunc::Less);
-    mgBeginFrame(nullptr);
-    map.DrawSub(0);
-    mgEndFrame(nullptr);
-    ASSERT_NE(mgPortLastList(), nullptr);
-    EXPECT_TRUE(mgPortLastList()->ray_scene_meshes.empty());
-
-    attr.alpha_test = static_cast<int>(gfx::AlphaFunc::Greater);
-    PieceMaterial alpha_override;
-    alpha_override.material = visual.GetMaterial(0);
-    alpha_override.color[3] = 0.25f;
-    part_piece.data.SetMaterial(&alpha_override, 1);
-    mgBeginFrame(nullptr);
-    map.DrawSub(0);
-    mgEndFrame(nullptr);
-    ASSERT_NE(mgPortLastList(), nullptr);
-    EXPECT_TRUE(mgPortLastList()->ray_scene_meshes.empty());
-    part_piece.data.SetMaterial(nullptr, 0);
-
-    part.draw_off = 1;
-    mgBeginFrame(nullptr);
-    map.DrawSub(0);
-    mgEndFrame(nullptr);
-    list = mgPortLastList();
-    ASSERT_NE(list, nullptr);
-    EXPECT_TRUE(list->ray_scene_snapshot);
-    EXPECT_TRUE(list->ray_scene_meshes.empty());
-
-    map.Initialize();
-    mgBeginFrame(nullptr);
-    other_map.CMap::DrawSub(0);
-    mgEndFrame(nullptr);
-    list = mgPortLastList();
-    ASSERT_NE(list, nullptr);
-    ASSERT_EQ(list->ray_scene_meshes.size(), 1u);
-    EXPECT_EQ(list->ray_scene_meshes[0].mesh, shared_mesh);
-
-    slot.Initialize();
-    // CPU model data remains alive in the fixture. The group cache can build a fresh
-    // batch from it, but should no longer own the old GPU mesh after the last map releases it.
-    ASSERT_NE(visual.face_group, nullptr);
-    const auto *fresh_group = mgVisualPortGroupMesh(visual.face_group, visual.face_group->next);
-    ASSERT_NE(fresh_group, nullptr);
-    EXPECT_EQ(fresh_group->mesh, gfx::kNullMesh);
 }
 
 namespace {

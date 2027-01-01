@@ -59,11 +59,14 @@ $z=[IO.Compression.ZipFile]::OpenRead("$b/assets/data.zip")
 try {if(!$z.Entries.Count -or @($z.Entries | Where-Object {$_.FullName -notmatch '^gameplay/.+\.json$' -or $_.FullName.Contains('..')}).Count){throw 'unexpected gameplay seed'}}finally{$z.Dispose()}
 $keys=(Get-Content "$b/staged.json" -Raw|ConvertFrom-Json -AsHashtable).Keys
 foreach($name in $keys){
-    if($name -notmatch '^((dc2data|ffmpeg)\.exe|[\w.+-]+\.dll|[\w.-]+license[^/]*\.txt|assets/data\.zip|scripts/.+\.luau|fonts/[^/]+|glyphs/[^/]+\.(png|json)|ui/(game-menus\.json|menu-backdrop\.(png|json))|notifications/(autosave|update)\.png)$'){continue}
+    if($name -eq "Luau-LICENSE.txt"){continue}
+    if($name -notmatch '^((dc2data|ffmpeg)\.exe|[\w.+-]+\.dll|[\w.-]+license[^/]*\.txt|assets/data\.zip|scripts/.+\.seq|fonts/[^/]+|glyphs/[^/]+\.(png|json)|ui/(game-menus\.json|menu-backdrop\.(png|json))|notifications/(autosave|update|chronicle2|georamod)\.png)$'){continue}
     if($name.Contains('..') -or $name.Contains('\')){throw $name}
     [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName("$game/$name"))
     [IO.File]::Copy("$b/$name","$game/$name",$true)
 }
+python -B tools/georamod/catalog.py --database "$tmp/catalog.sqlite" --output "$game/assets/mod-catalog"
+if($LASTEXITCODE){throw 'Catalog build failed'}
 $extraInstructions=''
 if($CoordinatorPack){
     $pack=[IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath $CoordinatorPack).Path)
@@ -80,7 +83,7 @@ if($CoordinatorPack){
     $extraInstructions=@'
 Optional coordinator model
 If you have legacy packs, first use Home > GeoraMod > Import legacy datapacks.
-Close the game. Open %LOCALAPPDATA%\chronicletwo\GeoraMod
+Close the game. Open %LOCALAPPDATA%\chronicletwo\playtest\GeoraMod
 in Explorer, creating the folder if needed. Copy Rose Scout.zip from
 Game\Extras into that folder. Leave the inner ZIP compressed.
 For a fresh install, also copy Game\Extras\mods.json there.
@@ -107,7 +110,7 @@ or prepares a previous version. Download first, then confirm Install.
 If an update is interrupted, reopen DarkChronicle.Launcher.exe.
 You can also extract the new ZIP into a fresh folder.
 Back up saves before switching versions. Updates replace the Game folder.
-Keep custom content in %LOCALAPPDATA%\chronicletwo\GeoraMod, outside Game.
+Keep custom content under %LOCALAPPDATA%\chronicletwo\playtest, outside Game.
 The previous installation stays in a .ct-previous-* folder for rollback.
 Release page: https://github.com/Peaap/ChronicleTwo-Releases/releases
 
@@ -116,9 +119,20 @@ separate .NET installation are needed. This preview is unsigned.
 Native 60 Hz is on by default with interpolation off. Gameplay defaults
 to Enhanced. Choose Original in Gameplay for the earlier balance.
 
+What's new
+Open Information > Release Notes for the full list of changes.
+Use Home > GeoraMod > Mod Browser to install a mod. Installed mods start
+disabled. Enable a mod in Mods and choose Apply & Restart to review it.
+Use Home > GeoraMod to review local mods, adjust settings and check
+for conflicts. Custom mods and music are separate from this download.
+
 Your files
 Paste %LOCALAPPDATA%\chronicletwo into File Explorer.
-Game data and GeoraMod content are shared with other Chronicle Two installations.
+Only imported game data is shared with the development build.
+Copy older GeoraMod packs and mods.json to playtest\GeoraMod before loading
+a modded save. Texture-only ZIPs or folders containing textures/*.png can go
+in playtest\TexturePacks. Both folders use playtest\GeoraMod\mods.json.
+Use unique pack names across both folders. Keep mixed packs in GeoraMod.
 Saves are under playtest\saves\saves. Choose Profile to back up saves.
 Optional music: open Profile > Title music, download and extract the Title
 folder from MEGA, then choose Import local folder. Reopen Home for playback.
@@ -154,7 +168,7 @@ foreach($file in Get-ChildItem -LiteralPath $out -Recurse -File | Sort-Object Fu
     if(!$groups.ContainsKey($group)){$groups[$group]=[Collections.Generic.List[object]]::new()}
     $groups[$group].Add([ordered]@{path=$path; size=$file.Length; hash=(Get-FileHash -LiteralPath $file.FullName).Hash})
 }
-foreach($required in 'Game/scripts/mainchr/max.luau','Game/scripts/mainchr/monica.luau','Game/assets/data.zip','Game/SDL3.dll','Game/vulkan-1.dll','Game/dc2data.exe','Game/ffmpeg.exe','Game/ui/game-menus.json','Game/discord_partner_sdk.dll','Game/Discord-LICENSE.txt'){
+foreach($required in 'Game/scripts/mainchr/max.seq','Game/scripts/mainchr/monica.seq','Game/assets/data.zip','Game/notifications/chronicle2.png','Game/notifications/georamod.png','Game/soft_oal.dll','Game/OpenAL-Soft-LICENSE.txt','Game/WAMR-LICENSE.txt','Game/SDL3.dll','Game/vulkan-1.dll','Game/dc2data.exe','Game/ffmpeg.exe','Game/ui/game-menus.json','Game/discord_partner_sdk.dll','Game/Discord-LICENSE.txt'){
     if(!(Test-Path -LiteralPath "$out/$required")){throw "Missing $required"}
 }
 $parts=foreach($group in $groups.Keys | Sort-Object){

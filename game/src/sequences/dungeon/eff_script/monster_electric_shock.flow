@@ -1,0 +1,60 @@
+// dungeon/eff_script/monster_electric_shock
+/// Shows an electric shock that follows a character.
+
+let vm = import("@lib/vm")
+
+let script = {}
+
+/// Runs when the script loads; the effect needs no load-time setup.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Empty initialisation program that the engine never runs.
+fn script.init() { }
+
+/// Plays the shock animation on the owner character for a fixed time, then fades it out.
+fn script.on_start() {
+	let attach_x = 0
+	let attach_y = 0
+	let attach_z = 0
+	let step = vm.step_fraction()
+	let frame = 0
+	let owner_id = 0
+	owner_id = effect.get_owner_character() || owner_id
+	effect.set_effect_character_motion("ループ", -1, 6)
+	effect.set_effect_character_visible(1, 1)
+	effect.set_effect_character_scale(2.0, 2.0, 2.0)
+	frame = 0
+	while frame < 30 {
+		scope {
+			let out1, out2, out3 = effect.get_scene_character_frame_position(owner_id, "marioa_null")
+			attach_x = out1 || attach_x
+			attach_y = out2 || attach_y
+			attach_z = out3 || attach_z
+		}
+		effect.set_effect_character_position(attach_x, attach_y - 15.0, attach_z)
+		vm.wait(null, true)
+		frame += step
+	}
+	effect.set_effect_character_visible(0, 1, -0.2)
+	while frame < 30 {
+		scope {
+			let out1, out2, out3 = effect.get_scene_character_frame_position(owner_id, "marioa_null")
+			attach_x = out1 || attach_x
+			attach_y = out2 || attach_y
+			attach_z = out3 || attach_z
+		}
+		effect.set_effect_character_position(attach_x, attach_y - 15.0, attach_z)
+		vm.wait(null, true)
+		frame += step
+	}
+	effect.set_effect_character_visible(0, 0)
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Empty finish handler; the effect needs no cleanup.
+fn script.on_finish() { }
+
+return script

@@ -1,0 +1,155 @@
+// dungeon/eff_script/seagura_sweep
+/// The dust cloud swept along the ground by Seagura's sweeping attack.
+
+let vm = import("@lib/vm")
+
+let script = {}
+
+/// Runs when the script is loaded and has nothing to set up.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Initialisation program that the engine never runs for this effect.
+fn script.init() { }
+
+/// Lays down a line of growing dust sprites between two points while a damaging hitbox covers the sweep.
+fn script.on_start() {
+	let work_vect1_x = 0
+	let work_vect1_y = 0
+	let work_vect1_z = 0
+	let work_vect2_x = 0
+	let work_vect2_y = 0
+	let work_vect2_z = 0
+	let value = 0
+	let value_2 = 0
+	let hit_num = 0
+	let step = vm.step_fraction()
+	let frame = 0
+	let sprite_cursor = 0
+	let puff_x = 0
+	let puff_y = 0
+	let puff_z = 0
+	let step_x = 0
+	let step_y = 0
+	let step_z = 0
+	let value_3 = 0
+	let value_4 = 0
+	hit_num = 0
+	value_2 = 0
+	value = 0.0
+	value_2 = effect.get_script_value(0) || value_2
+	value = effect.get_script_value_float(1) || value
+	effect.set_sprite_texture("base_eff2")
+	effect.allocate_sprites_1(80)
+	effect.reset_sprites(0, 80)
+	effect.set_sprite_blend_mode(0, 1, 80)
+	effect.set_sprite_visible(0, 1, 80)
+	effect.set_sprite_size(0, 10.24, 8.32, 80)
+	effect.set_sprite_texture_rect(0, 65.0, 1.0, 62.0, 62.0, 80)
+	effect.set_sprite_color(0, 128.0, 128.0, 128.0, 0.0, 80)
+	effect.create_collision_primitive("強線形敵")
+	effect.set_collision_primitive_damage(value_2)
+	frame = 0
+	sprite_cursor = 0
+	while true {
+		scope {
+			let out1, out2, out3 = effect.get_first_work_vector()
+			work_vect1_x = out1 || work_vect1_x
+			work_vect1_y = out2 || work_vect1_y
+			work_vect1_z = out3 || work_vect1_z
+		}
+		scope {
+			let out1, out2, out3 = effect.get_second_work_vector()
+			work_vect2_x = out1 || work_vect2_x
+			work_vect2_y = out2 || work_vect2_y
+			work_vect2_z = out3 || work_vect2_z
+		}
+		if frame % 4 == 0 {
+			scope {
+				let out1, out2, out3 = effect.copy_vector(work_vect2_x, work_vect2_y, work_vect2_z)
+				step_x = out1 || step_x
+				step_y = out2 || step_y
+				step_z = out3 || step_z
+			}
+			scope {
+				let out1, out2, out3 = effect.subtract_vectors(step_x, step_y, step_z, work_vect1_x, work_vect1_y, work_vect1_z)
+				step_x = out1 || step_x
+				step_y = out2 || step_y
+				step_z = out3 || step_z
+			}
+			scope {
+				let out1, out2, out3 = effect.divide_vector(step_x, step_y, step_z, 10)
+				step_x = out1 || step_x
+				step_y = out2 || step_y
+				step_z = out3 || step_z
+			}
+			scope {
+				let out1, out2, out3 = effect.copy_vector(work_vect1_x, work_vect1_y, work_vect1_z)
+				puff_x = out1 || puff_x
+				puff_y = out2 || puff_y
+				puff_z = out3 || puff_z
+			}
+			for step_index = 0, 9 {
+				effect.set_sprite_position(sprite_cursor, puff_x, puff_y, puff_z)
+				effect.set_sprite_color(sprite_cursor, 128.0, 128.0, 128.0, 16.0)
+				effect.set_sprite_color_velocity(sprite_cursor, 0.0, 0.0, 0.0, 10.24)
+				effect.set_sprite_color_acceleration(sprite_cursor, 0.0, 0.0, 0.0, -0.8)
+				effect.set_sprite_scale(sprite_cursor, 10.0, 10.0)
+				effect.ease_sprite_scale(sprite_cursor, 40.0, 40.0, 30.0)
+				value_3 = effect.get_random_number(6.2831855) || value_3
+				value_3 = vm.f32(value_3 - vm.f32(3.1415927))
+				effect.set_sprite_rotation(sprite_cursor, value_3)
+				value_4 = effect.get_random_number_int(100) || value_4
+				if value_4 < 50 {
+					value_3 = vm.f32(0.14)
+				} else {
+					value_3 = vm.f32(-0.14)
+				}
+				effect.set_sprite_angular_velocity(sprite_cursor, value_3)
+				effect.set_sprite_angular_acceleration(sprite_cursor, -vm.f32(value_3 * vm.f32(0.02)))
+				scope {
+					let out1, out2, out3 = effect.add_vectors(puff_x, puff_y, puff_z, step_x, step_y, step_z)
+					puff_x = out1 || puff_x
+					puff_y = out2 || puff_y
+					puff_z = out3 || puff_z
+				}
+				sprite_cursor = vm.i32(sprite_cursor + 1)
+			}
+			if sprite_cursor >= 80 {
+				sprite_cursor = 0
+			}
+		}
+		if hit_num <= 0 {
+			effect.set_collision_primitive_shape(
+				work_vect1_x,
+				work_vect1_y,
+				work_vect1_z,
+				work_vect2_x,
+				work_vect2_y,
+				work_vect2_z,
+				value
+			)
+			hit_num = effect.get_collision_primitive_hit_count() || hit_num
+			if hit_num > 0 {
+				effect.delete_collision_primitive(-1)
+			}
+		}
+		frame += step
+		vm.wait(null, true)
+	}
+}
+
+/// Removes the sweep hitbox and waits for the dust to settle.
+fn script.on_finish() {
+	let step = vm.step_fraction()
+	let frame = 0
+	effect.delete_collision_primitive(-1)
+	frame = 0
+	while frame < 30 {
+		frame += step
+		vm.wait(null, true)
+	}
+}
+
+return script

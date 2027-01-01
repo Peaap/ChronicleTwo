@@ -1,6 +1,7 @@
 #include "platform/georamod_rules.hpp"
 #include "save_recovery.hpp"
 #include "platform/gameplay_events.hpp"
+#include "platform/native_plugins.hpp"
 #include "platform/runtime_ownership.hpp"
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
@@ -318,6 +319,100 @@ struct MenuRig {
     }
 };
 } // namespace
+
+TEST_F(SaveSlotTest, GeoraModCampaignRoundTrip) {
+    const char *profile = std::getenv("DC2_TEST_CAMPAIGN_PLUGINS");
+    if (!profile) GTEST_SKIP() << "Run test_plugin_campaign.py";
+    namespace p = dc2::plugins;
+    using Kind = dc2::events::Kind;
+    using Json = nlohmann::json;
+    struct Cleanup { ~Cleanup() { p::Shutdown(); } } cleanup;
+    image->program_loop_no = LOOP_EDIT;
+    const auto a = SaveSlotPath(0), b = SaveSlotPath(1);
+    Write(a);
+    Write(b);
+    const auto unmodified = Bytes(b);
+    int row = 0;
+    auto load = [&](const char *pack, const fs::path &file) {
+        p::Start(fs::path(profile) / pack);
+        ASSERT_EQ(p::Report().size(), 2u);
+        for (const auto &r : p::Report())
+            ASSERT_EQ(r.loaded, std::string_view(pack) != "off") << r.detail;
+        SaveSlots = SaveSlotScan(false);
+        row = 0;
+        while (row < int(SaveSlots.saves.size()) && SaveSlots.saves[row].path != file) ++row;
+        campaign::Destination dest{};
+        ASSERT_TRUE(campaign::Load(row, dest));
+        p::Enter(false);
+    };
+    auto save = [&](const fs::path &file) {
+        ASSERT_TRUE(campaign::Save(row, false, LOOP_EDIT));
+        p::Leave();
+        ASSERT_EQ(SaveSlotRead(file, *document), SaveSlotState::Ready);
+    };
+    auto inspect = [&](int schema, int first, int second) {
+        const auto progress = Json::parse(document->progress);
+        for (auto id : {"field_ledger", "ledger_wasm"}) {
+            const auto &rec = progress.at("georamod").at(id);
+            EXPECT_EQ(rec.at("schema"), schema);
+            EXPECT_EQ(rec.at("words")[0], first);
+            EXPECT_EQ(rec.at("words")[1], second);
+        }
+    };
+    ASSERT_NO_FATAL_FAILURE(load("v1", a));
+    p::Observe({.kind = Kind::FloorClear});
+    p::Observe({.kind = Kind::FloorClear});
+    ASSERT_NO_FATAL_FAILURE(save(a));
+    inspect(1, 2, 0);
+    const auto records = Json::parse(document->progress);
+    ASSERT_NO_FATAL_FAILURE(load("off", a));
+    live->user_data.money = 737;
+    p::Observe({.kind = Kind::FloorClear});
+    ASSERT_NO_FATAL_FAILURE(save(a));
+    EXPECT_EQ(Json::parse(document->progress), records);
+    EXPECT_EQ(Bytes(b), unmodified);
+    const auto before = Bytes(a);
+    ASSERT_NO_FATAL_FAILURE(load("v2", a));
+    EXPECT_EQ(live->user_data.money, 737);
+    EXPECT_EQ(Bytes(a), before);
+    p::Observe({.kind = Kind::MonsterDefeated, .credited = true});
+    p::Observe({.kind = Kind::FloorClear});
+    ASSERT_TRUE(SaveSlotWriteAutosave(LOOP_EDIT, nullptr));
+    ASSERT_EQ(SaveSlotRead(SaveSlotAutosavePath(), *document), SaveSlotState::Ready);
+    inspect(2, 1, 3);
+    ASSERT_NO_FATAL_FAILURE(save(a));
+    inspect(2, 1, 3);
+    const auto migrated = Json::parse(document->progress);
+    for (const char *variant : {"v1", "decline", "off", "unaware"}) {
+        ASSERT_NO_FATAL_FAILURE(load(variant, a));
+        for (const auto &r : p::Report()) EXPECT_FALSE(r.loaded);
+        p::Observe({.kind = Kind::FloorClear});
+        ASSERT_NO_FATAL_FAILURE(save(a));
+        EXPECT_EQ(Json::parse(document->progress), migrated);
+    }
+    ASSERT_NO_FATAL_FAILURE(load("v2", b));
+    ASSERT_NO_FATAL_FAILURE(save(b));
+    inspect(2, 0, 0);
+    ASSERT_NO_FATAL_FAILURE(load("v2", a));
+    p::Observe({.kind = Kind::FloorClear});
+    ASSERT_NO_FATAL_FAILURE(save(a));
+    inspect(2, 1, 4);
+    auto mixed = Json::parse(document->progress);
+    mixed["georamod"]["absent"] = {{"custom", "kept"}};
+    mixed["georamod"]["ledger_wasm"]["words"][0] = -1;
+    mixed["mods"]["counter"] = {{"version", 1}, {"data", {{"visits", 9}}}};
+    document->progress = mixed.dump();
+    ASSERT_EQ(SaveSlotWrite(a, *document, true), FilesResult::kWritten);
+    ASSERT_NO_FATAL_FAILURE(load("v2", a));
+    p::Observe({.kind = Kind::FloorClear});
+    ASSERT_NO_FATAL_FAILURE(save(a));
+    mixed["georamod"]["field_ledger"]["words"][1] = 5;
+    EXPECT_EQ(Json::parse(document->progress), mixed);
+    campaign::ResetProgress();
+    for (const auto &r : p::Report()) EXPECT_TRUE(r.loaded);
+    const auto fresh = Json::parse(p::SnapshotCampaign("{}"));
+    EXPECT_EQ(fresh["georamod"]["ledger_wasm"]["words"][1], 0);
+}
 
 TEST_F(SaveSlotTest, NewGamePlusCreatesAnIndependentCampaign) {
     auto &source = image->save_data;

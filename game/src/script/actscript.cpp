@@ -739,7 +739,7 @@ int _GET_BTN(dc2::script::RunArguments stack, int argc) {
 
     int button = GetStackInt(stack++);
     int state = PadCtrl.Btn(button);
-    // lib/action/attack.luau reads 56 in both melee windup and ready.
+    // lib/action/attack.flow reads 56 in both melee windup and ready.
     // Keep the same logical button untouched for firing, catching and Ridepod.
     if (button == PAD_BTN_ACTION_HELD && action_info.chara &&
         (action_info.chara->prog == 1200 || action_info.chara->prog == 1201)) {

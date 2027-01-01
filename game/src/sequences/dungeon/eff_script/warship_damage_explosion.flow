@@ -1,0 +1,59 @@
+// dungeon/eff_script/warship_damage_explosion
+/// Plays the explosion shown when a warship gun is damaged.
+
+let vm = import("@lib/vm")
+
+let script = {}
+
+/// Performs no load-time setup; the effect needs none.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Leaves the default initialisation program empty so nothing runs before the effect starts.
+fn script.init() { }
+
+/// Places the explosion model with the second work vector's rotation and plays its motion for 47 frames.
+fn script.on_start() {
+	let work_vect1_x = 0
+	let work_vect1_y = 0
+	let work_vect1_z = 0
+	let pitch = 0
+	let yaw = 0
+	let roll = 0
+	let step = vm.step_fraction()
+	let frame = 0
+	scope {
+		let out1, out2, out3 = effect.copy_vector(0.0, 0.0, 0.0)
+		pitch = out1 || pitch
+		yaw = out2 || yaw
+		roll = out3 || roll
+	}
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		work_vect1_x = out1 || work_vect1_x
+		work_vect1_y = out2 || work_vect1_y
+		work_vect1_z = out3 || work_vect1_z
+	}
+	scope {
+		let out1, out2, out3 = effect.get_second_work_vector()
+		pitch = out1 || pitch
+		yaw = out2 || yaw
+		roll = out3 || roll
+	}
+	effect.set_effect_character_position(work_vect1_x, work_vect1_y, work_vect1_z)
+	effect.rotate_effect_character_toward(pitch, yaw, roll)
+	effect.set_effect_character_motion("ｴﾌｪｸﾄ_バギー爆発", -1, 6)
+	frame = 0
+	while frame < 47 {
+		frame += step
+		vm.wait(null, true)
+	}
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing when the effect ends.
+fn script.on_finish() { }
+
+return script

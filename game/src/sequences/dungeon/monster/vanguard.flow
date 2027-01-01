@@ -1,0 +1,368 @@
+// dungeon/monster/vanguard
+/// Drives the Vanguard family of armoured robot monsters that charge, spin and slam the player.
+
+let vm = import("@lib/vm")
+let behavior = import("@lib/monster/behavior")
+let calc = import("@lib/monster/calc")
+let motion = import("@lib/monster/motion")
+let movement = import("@lib/monster/movement")
+let reaction = import("@lib/monster/reaction")
+let sense = import("@lib/monster/sense")
+let state = import("@lib/monster/state")
+let timer = import("@lib/monster/timer")
+
+/// Starts the story event the first time the player hits a Vanguard.
+let fn request_first_hit_event() {
+	let is_event_seen = 0
+	let attack_type = 0
+	is_event_seen = monster.is_save_flag_set(51) || is_event_seen
+	if is_event_seen == 0 {
+		attack_type = monster.get_last_attack_type() || attack_type
+		if attack_type == 0 {
+			monster.set_save_flag(51, 1)
+			monster.request_event_script(2510)
+		}
+	}
+}
+
+/// Walks toward the target until it should turn, attack, guard or give up, and returns which.
+let fn walk_toward_target_until_action() {
+	let action_code = 0
+	let target_distance = 0
+	let priority = 0
+	let roll = 0
+	let target_x = 0
+	let target_z = 0
+	let position_y = 0
+	let elapsed = 0.0
+	let step = vm.step_fraction()
+	while true {
+		request_first_hit_event()
+		if sense.is_facing_target_degrees(0, 180.0) == 0 {
+			action_code = 1
+			break
+		}
+		target_distance = monster.get_target_distance() || target_distance
+		if target_distance > 360.0 {
+			break
+		}
+		priority = monster.get_priority() || priority
+		if priority > 3 && target_distance < 120.0 {
+			action_code = 4
+			break
+		}
+		if sense.is_facing_target_degrees(0, 60.0) != 0 {
+			if target_distance < 60.0 {
+				action_code = 2
+				break
+			}
+			// The spin roll is a probability per authored step. Range and steering respond every field.
+			if elapsed % 1.0 == 0.0 {
+				roll = monster.get_random(200) || roll
+				if roll < 1 {
+					action_code = 3
+					break
+				}
+			}
+		}
+		monster.set_motion("歩き", -1.0, 0)
+		scope {
+			let out1, _, out3 = monster.get_target_position()
+			target_x = out1 || target_x
+			target_z = out3 || target_z
+		}
+		movement.turn_toward_target(vm.f32(0.05235988))
+		scope {
+			let _, out2, _ = monster.get_position_3()
+			position_y = out2 || position_y
+		}
+		monster.move_toward_position(target_x, position_y - 20.0, target_z, 1.5, 1.5)
+		vm.wait(null, true)
+		elapsed += step
+	}
+	if elapsed > 0.0 {
+		monster.stop_moving()
+	}
+	return action_code
+}
+
+/// Turns the monster until it faces the target.
+let fn turn_to_face_target() {
+	let current_rotation = 0
+	let target_angle = 0
+	monster.set_motion("歩き", -1.0, 0)
+	while true {
+		movement.turn_toward_target(vm.f32(0.07853982))
+		scope {
+			let _, out2, _ = monster.get_rotation()
+			current_rotation = out2 || current_rotation
+		}
+		target_angle = monster.get_target_angle() || target_angle
+		if calc.compare_angles(target_angle, current_rotation, vm.f32(0.1)) == 0 {
+			movement.stop_turning()
+			break
+		} else {
+			vm.wait(null, true)
+		}
+	}
+}
+
+/// Picks and performs an attack by target distance and returns the recovery time in frames.
+let fn attack_target() {
+	let attack = 0
+	let target_distance = 0
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let target_x = 0
+	let target_y = 0
+	let target_z = 0
+	let character_type = 0
+	target_distance = monster.get_target_distance() || target_distance
+	attack = monster.get_attack_power_1() || attack
+	if target_distance < 40.0 {
+		monster.set_motion("攻撃２", -1, 2)
+		motion.wait_until_progress_reached(vm.f32(0.711), -1.0)
+		scope {
+			let out1, out2, out3 = monster.get_position_3()
+			position_x = out1 || position_x
+			position_y = out2 || position_y
+			position_z = out3 || position_z
+		}
+		monster.create_effect_1("ヴァンガード衝撃波")
+		monster.set_effect_first_vector(-1, position_x, position_y, position_z)
+		monster.set_effect_value(-1, 0, attack)
+		motion.wait_until_finished()
+		return 30
+	}
+	if target_distance < 60.0 {
+		monster.stop_moving()
+		monster.set_motion("攻撃１", -1, 2)
+		motion.wait_until_finished()
+		return 30
+	}
+	if target_distance < 120.0 {
+		movement.face_target_instantly()
+		timer.wait_frames(1)
+		monster.set_motion("攻撃３in", -1, 6)
+		motion.wait_until_finished()
+		monster.set_motion("攻撃３", -1, 4)
+		scope {
+			let out1, out2, out3 = monster.get_target_position()
+			target_x = out1 || target_x
+			target_y = out2 || target_y
+			target_z = out3 || target_z
+		}
+		monster.get_position_3()
+		monster.move_toward_position(target_x, target_y, target_z, 3.5, 10.0)
+		character_type = monster.get_character_number() || character_type
+		monster.create_effect_1("スピン")
+		monster.set_effect_owner(-1, character_type)
+		monster.set_effect_value(-1, 1, vm.ftoi(vm.f32(target_distance / 3.5)))
+		monster.set_effect_value_float(-1, 2, 1.0)
+		movement.wait_until_move_finished(vm.f32(target_distance / 3.5))
+		motion.wait_until_ended()
+		monster.stop_moving()
+		monster.set_motion("攻撃３out", -1, 6)
+		motion.wait_until_finished()
+		return 12
+	}
+	return 0
+}
+
+let script = {}
+
+/// Runs when the script is loaded and has nothing to set up.
+fn script.setup() { }
+
+/// Registers the attack hit windows, loads the attack effects and the photo opportunity.
+fn script.init() {
+	let grade = 0
+	monster.register_damage_hit("弱攻撃", 4.0, "攻撃１", 0.3, 0.5, 1)
+	monster.register_damage_hit("弱攻撃", 4.0, "攻撃１", 0.3, 0.5, 2)
+	monster.register_damage_hit("吹っ飛び攻撃", 4.5, "攻撃３", 0.0, 1.0, 1)
+	monster.register_damage_hit("吹っ飛び攻撃", 4.5, "攻撃３", 0.0, 1.0, 2)
+	monster.register_damage_hit("吹っ飛び攻撃", 4.5, "攻撃３out", 0.1, 0.5, 1)
+	monster.register_damage_hit("吹っ飛び攻撃", 4.5, "攻撃３out", 0.1, 0.5, 2)
+	monster.load_effect_script("ヴァンガード衝撃波")
+	monster.load_effect_script("スピン")
+	grade = monster.get_monster_grade_2(-1) || grade
+	if grade == 0 {
+		monster.set_photo_opportunity("攻撃２", 0.267, 0.622, 1018)
+	}
+}
+
+/// Walks toward the target, attacks when it is near, and idles when it is far.
+fn script.loop() {
+	let action_code = 0
+	let idle_frames = 0
+	let target_distance = 0
+	let current_rotation = 0
+	let target_angle = 0
+	let attack_recovery_frames = 0
+	let attack_recovery_frames_2 = 0
+	let roll = 0
+	monster.set_mask_flags(2, 0)
+	monster.set_action_status(0)
+	monster.get_rage_hits_left()
+	while true {
+		behavior.try_face_transformed_player_plain_speed_3()
+		vm.wait(null, true)
+		request_first_hit_event()
+		target_distance = monster.get_target_distance() || target_distance
+		if target_distance < 360.0 {
+			action_code = walk_toward_target_until_action()
+		}
+		if target_distance >= 360.0 {
+			action_code = 0
+		}
+		if action_code == 0 {
+			monster.set_motion("立ち")
+			idle_frames = vm.i32(idle_frames - 1)
+			if idle_frames > 0 {
+				continue
+			}
+			idle_frames = monster.get_random(60) || idle_frames
+			idle_frames = vm.i32(idle_frames + 30)
+			scope {
+				let _, out2, _ = monster.get_rotation()
+				current_rotation = out2 || current_rotation
+			}
+			target_angle = monster.get_target_angle() || target_angle
+			if calc.compare_angles(target_angle, current_rotation, vm.f32(0.1)) == 0 {
+				continue
+			}
+			monster.set_motion("歩き")
+			while true {
+				movement.turn_toward_target(vm.f32(0.05235988))
+				scope {
+					let _, out2, _ = monster.get_rotation()
+					current_rotation = out2 || current_rotation
+				}
+				target_angle = monster.get_target_angle() || target_angle
+				if calc.compare_angles(target_angle, current_rotation, vm.f32(0.1)) == 0 {
+					movement.stop_turning()
+					break
+				} else {
+					vm.wait(null, true)
+				}
+			}
+			monster.set_motion("立ち")
+		}
+		if action_code == 1 {
+			turn_to_face_target()
+		}
+		if action_code == 2 {
+			attack_recovery_frames = attack_target()
+			monster.set_motion("立ち")
+			timer.wait_frames(attack_recovery_frames)
+		}
+		if action_code == 3 {
+			turn_to_face_target()
+			attack_recovery_frames_2 = attack_target()
+			monster.set_motion("立ち")
+			timer.wait_frames(attack_recovery_frames_2)
+		}
+		if action_code == 4 {
+			monster.stop_moving()
+			movement.stop_turning()
+			monster.set_motion("立ち")
+			if sense.is_facing_target_degrees(0, 60) == 0 {
+				roll = monster.get_random(100) || roll
+				if roll < 2 {
+					monster.set_motion("歩き")
+					turn_to_face_target()
+					monster.set_motion("立ち")
+				}
+			}
+		}
+	}
+}
+
+/// Holds the monster in its damage pose until its status ailment wears off.
+fn script.on_status_hit() {
+	let has_status_ailment = 0
+	state.stop_and_clear_action()
+	print("damage stop action-------------\n")
+	monster.set_motion("ダメージ", -1, 6)
+	monster.start_knockback(0.0, 0.0, 0)
+	has_status_ailment = 1
+	while has_status_ailment != 0 {
+		has_status_ailment = monster.get_status_ailments(40) || has_status_ailment
+		vm.wait(null, true)
+	}
+	monster.set_motion("立ち")
+	state.do_nothing()
+}
+
+/// Staggers the monster back when it takes a hit.
+fn script.on_damage() {
+	monster.stop_moving()
+	movement.stop_turning()
+	monster.set_motion("ダメージ", -1, 6)
+	monster.start_knockback(4.0, 0.0, 3)
+	motion.wait_until_finished()
+	timer.wait_frames(8)
+}
+
+/// Staggers the monster back when it is knocked down.
+fn script.on_knockdown() {
+	monster.stop_moving()
+	movement.stop_turning()
+	monster.set_motion("ダメージ", -1, 6)
+	monster.start_knockback(4.0, 0.0, 3)
+	motion.wait_until_finished()
+	timer.wait_frames(8)
+}
+
+/// Guards against a hit.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing so the engine does not run its default guard.
+fn script.on_guard() { }
+
+/// Occasionally becomes invulnerable and counterattacks.
+fn script.on_dodge_1() {
+	let roll = 0
+	monster.set_mask_flags(2, 1)
+	roll = monster.get_random(100) || roll
+	if roll < 10 {
+		monster.set_invulnerable_time(30)
+		attack_target()
+	}
+	monster.set_mask_flags(2, 0)
+}
+
+/// Dodges the target's second kind of attack.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing so the engine does not run its default dodge.
+fn script.on_dodge_2() { }
+
+/// Plays the monster's death animation and effects.
+fn script.on_death() {
+	monster.stop_moving()
+	movement.stop_turning()
+	monster.start_death()
+	monster.set_motion("吹っ飛び", -1, 6)
+	motion.wait_until_finished()
+	monster.spawn_death_effects()
+	while true {
+		vm.wait(null, true)
+	}
+}
+
+/// Staggers the monster and keeps it stunned until it recovers.
+fn script.on_stun() {
+	monster.set_mask_flags(1, 1)
+	monster.set_mask_flags(2, 1)
+	monster.stop_moving()
+	movement.stop_turning()
+	monster.set_motion("ダメージ", -1, 6)
+	motion.wait_until_finished()
+	timer.wait_frames(8)
+	monster.set_motion("気絶", -1)
+	reaction.wait_for_stun_end()
+	monster.set_mask_flags(1, 0)
+	monster.set_mask_flags(2, 0)
+}
+
+return script

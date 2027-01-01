@@ -1,0 +1,156 @@
+// dungeon/eff_script/pumpkinhead_bomb
+/// A bomb thrown by a pumpkin-headed enemy that arcs through the air and explodes on landing.
+
+let vm = import("@lib/vm")
+
+let script = {}
+
+/// Runs when the script is loaded and has nothing to set up.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Initialisation program that the engine never runs for this effect.
+fn script.init() { }
+
+/// Throws the bomb along a parabolic path with a damaging hitbox until it lands and spawns a small explosion.
+fn script.on_start() {
+	let work_vect1_x = 0
+	let work_vect1_y = 0
+	let work_vect1_z = 0
+	let rot_x = 0
+	let rot_y = 0
+	let rot_z = 0
+	let direction_x = 0
+	let direction_y = 0
+	let direction_z = 0
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let hit_x = 0
+	let hit_y = 0
+	let hit_z = 0
+	let horizontal_distance = 0
+	let height = 0
+	let work_vect2_y = 0
+	let work_vect2_x = 0
+	let work_vect2_z = 0
+	let step = vm.step_fraction()
+	let frame = 0
+	let hit_result = 0
+	let value = 0
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		work_vect1_x = out1 || work_vect1_x
+		work_vect1_y = out2 || work_vect1_y
+		work_vect1_z = out3 || work_vect1_z
+	}
+	scope {
+		let out1, out2, out3 = effect.get_second_work_vector()
+		work_vect2_x = out1 || work_vect2_x
+		work_vect2_y = out2 || work_vect2_y
+		work_vect2_z = out3 || work_vect2_z
+	}
+	hit_result = effect.get_target_character() || hit_result
+	value = effect.get_script_value(0) || value
+	scope {
+		let out1, out2, out3 = effect.get_scene_character_rotation_4(hit_result)
+		rot_x = out1 || rot_x
+		rot_y = out2 || rot_y
+		rot_z = out3 || rot_z
+	}
+	scope {
+		let out1, out2, out3 = effect.get_direction_vector(rot_x, rot_y, rot_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = effect.normalize_vector(direction_x, direction_y, direction_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = effect.copy_vector(direction_x, direction_y, direction_z)
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	scope {
+		let out1, out2, out3 = effect.scale_vector(position_x, position_y, position_z, work_vect2_x)
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	effect.set_effect_character_position(work_vect1_x, work_vect1_y, work_vect1_z)
+	effect.rotate_effect_character_toward(rot_x, rot_y, rot_z)
+	effect.set_effect_character_scale(1.5, 1.5, 1.5)
+	effect.set_effect_character_visible(1, 1, 1.0)
+	effect.create_collision_primitive("吹っ飛び攻撃")
+	effect.set_collision_primitive_damage(value)
+	scope {
+		let out1, out2, out3 = effect.copy_vector(work_vect1_x, work_vect1_y, work_vect1_z)
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	work_vect2_y = vm.f32(vm.f32(work_vect2_y / 180.0) * vm.f32(3.1415927))
+	rot_x = vm.cos(work_vect2_y)
+	rot_y = vm.sin(work_vect2_y)
+	work_vect2_z = -work_vect2_z
+	frame = 0
+	while frame < 60 {
+		scope {
+			let out1, out2, out3 = effect.copy_vector(position_x, position_y, position_z)
+			hit_x = out1 || hit_x
+			hit_y = out2 || hit_y
+			hit_z = out3 || hit_z
+		}
+		height = vm.f32(work_vect2_x * frame)
+		horizontal_distance = vm.f32(height * rot_x)
+		height = vm.f32(vm.f32(height * rot_y) + vm.f32(vm.f32(vm.f32(work_vect2_z * frame) * frame) * 0.5))
+		scope {
+			let out1, out2, out3 = effect.copy_vector(direction_x, direction_y, direction_z)
+			position_x = out1 || position_x
+			position_y = out2 || position_y
+			position_z = out3 || position_z
+		}
+		position_y = 1.0
+		position_x = vm.f32(position_x * horizontal_distance)
+		position_z = vm.f32(position_z * horizontal_distance)
+		position_y = vm.f32(position_y * height)
+		scope {
+			let out1, out2, out3 = effect.add_vectors(position_x, position_y, position_z, work_vect1_x, work_vect1_y, work_vect1_z)
+			position_x = out1 || position_x
+			position_y = out2 || position_y
+			position_z = out3 || position_z
+		}
+		scope {
+			let out1, out2, out3, out4 = effect.get_intersection_point_11(4, hit_x, hit_y, hit_z, position_x, position_y, position_z)
+			hit_x = out1 || hit_x
+			hit_y = out2 || hit_y
+			hit_z = out3 || hit_z
+			hit_result = out4 || hit_result
+		}
+		if hit_result >= 0 {
+			effect.delete_collision_primitive(-1)
+			effect.create_effect_1("Ｍ小爆発")
+			effect.set_effect_first_work_vector(hit_x, hit_y + 1.0, hit_z)
+			break
+		} else {
+			effect.set_effect_character_position(position_x, position_y, position_z)
+			effect.set_collision_primitive_shape(position_x, position_y, position_z, 10.0)
+			vm.wait(null, true)
+			frame += step
+		}
+	}
+	effect.delete_collision_primitive(-1)
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Runs when the effect ends; the effect has nothing to clean up.
+fn script.on_finish() { }
+
+return script

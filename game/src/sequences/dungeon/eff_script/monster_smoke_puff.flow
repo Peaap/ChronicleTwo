@@ -1,0 +1,50 @@
+// dungeon/eff_script/monster_smoke_puff
+/// Plays a puff of smoke of a given scale at the spawn position.
+
+let vm = import("@lib/vm")
+
+let script = {}
+
+/// Runs once when the script is loaded and has nothing to prepare.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Empty initialisation program that the engine never runs.
+fn script.init() { }
+
+/// Plays the smoke motion at the spawn position, defaulting to unit scale, and waits for it to finish.
+fn script.on_start() {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let scale = 0
+	let is_motion_finished = 0
+	scale = 0.0
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	scale = effect.get_script_value_float(0) || scale
+	if scale == 0.0 {
+		scale = 1.0
+	}
+	effect.set_effect_character_position(position_x, position_y, position_z)
+	effect.set_effect_character_motion("煙", -1, 6)
+	effect.set_effect_character_scale(scale, scale, scale)
+	effect.set_effect_character_visible(1, 1, 0.1)
+	is_motion_finished = 0
+	while is_motion_finished == 0 {
+		vm.wait(null, true)
+		is_motion_finished = effect.is_effect_character_motion_finished() || is_motion_finished
+	}
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing when the effect ends.
+fn script.on_finish() { }
+
+return script

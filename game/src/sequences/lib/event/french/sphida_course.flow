@@ -1,0 +1,137 @@
+// lib/event/french/sphida_course
+/// French text and flow for ending Sphida course holes.
+
+let vm = import("@lib/vm")
+let message = vm.module("@lib/event/message")
+let minigame = vm.module("@lib/event/minigame")
+let wait = vm.module("@lib/event/wait")
+
+let sphida_course = {}
+
+/// Ends a Sphida hole by resetting the player and camera, awarding the dungeon floor medal or recording the bonus course score, and loading the next hole or the final results.
+fn sphida_course.finish_hole(hole_cleared) {
+	if hole_cleared == 1 {
+		event.record_sphida_result(1)
+	}
+	let is_bonus_course = 0
+	let saved_hole = 0
+	let par = 0
+	let next_saved_hole = 0
+	let stage_id = 0
+	let floor_number = 0
+	let floor_state = 0
+	let reward_camera_x = 0
+	let reward_camera_y = 0
+	let reward_camera_z = 0
+	let current_par = 0
+	let sphere_lost_camera_x = 0
+	let sphere_lost_camera_y = 0
+	let sphere_lost_camera_z = 0
+	event.set_sphida_status_panel_visible(0)
+	event.delete_character(12)
+	event.clear_effect_manager()
+	event.delete_character_extension_packs(0)
+	event.set_character_motion(0, "立ち", 4)
+	event.update_character_motion(0)
+	event.reset_character_cloth_and_hair(0)
+	event.attach_object_handle_to_character(0, 2)
+	event.set_object_handle_visible(0, 1)
+	event.set_camera_control_enabled(1)
+	event.delete_sword_afterimage()
+	is_bonus_course = event.is_sphida_bonus_course() || is_bonus_course
+	saved_hole = event.get_sphida_saved_hole() || saved_hole
+	if hole_cleared == 1 && is_bonus_course == 1 {
+		par = event.get_sphida_par() || par
+		if saved_hole != 8 {
+			event.set_sphida_hole_score(-1, vm.i32(par + 3))
+		}
+		minigame.delete_sphida_objects()
+		next_saved_hole = event.get_sphida_saved_hole() || next_saved_hole
+		if next_saved_hole == 8 {
+			minigame.open_sphida_menu()
+			return
+		} else {
+			minigame.load_saved_sphida_hole_script()
+		}
+		return
+	}
+	if is_bonus_course == 0 {
+		event.show_dungeon_status_bar(1, 0.1)
+	}
+	event.start_crossfade(15)
+	if hole_cleared == 1 {
+		if is_bonus_course == 0 {
+			stage_id = event.get_dungeon_stage_id() || stage_id
+			floor_number = event.get_dungeon_floor() || floor_number
+			floor_state = event.get_dungeon_floor_info(stage_id, floor_number, 4) || floor_state
+			if floor_state == 1 && bit32.band(event.get_dungeon_floor_info(stage_id, floor_number, 5) || 0, 128) == 0 {
+				event.set_dungeon_floor_info(stage_id, floor_number, 5, 128)
+				event.add_yarikomi_medals(1)
+				event.record_sphida_result(2)
+				scope {
+					let out1, out2, out3 = event.get_previous_camera_next_position()
+					reward_camera_x = out1 || reward_camera_x
+					reward_camera_y = out2 || reward_camera_y
+					reward_camera_z = out3 || reward_camera_z
+				}
+				event.set_camera_position(reward_camera_x, reward_camera_y, reward_camera_z)
+				scope {
+					let out1, out2, out3 = event.get_previous_camera_next_look_at()
+					reward_camera_x = out1 || reward_camera_x
+					reward_camera_y = out2 || reward_camera_y
+					reward_camera_z = out3 || reward_camera_z
+				}
+				event.set_camera_look_at(reward_camera_x, reward_camera_y, reward_camera_z)
+				event.set_message_window_mode(0, 4)
+				message.show_and_wait(0, 2010, 8, 0, 0)
+				event.reset_follow_camera(0)
+			}
+		}
+	}
+	if hole_cleared == 1 && is_bonus_course == 0 { minigame.dungeon_sphida_result(true) }
+	current_par = event.get_sphida_par() || current_par
+	if hole_cleared == 0 && current_par > 0 {
+		event.record_sphida_result(3)
+	}
+	if hole_cleared == 0 && current_par <= 0 {
+		event.record_sphida_result(0)
+		scope {
+			let out1, out2, out3 = event.get_previous_camera_next_position()
+			sphere_lost_camera_x = out1 || sphere_lost_camera_x
+			sphere_lost_camera_y = out2 || sphere_lost_camera_y
+			sphere_lost_camera_z = out3 || sphere_lost_camera_z
+		}
+		event.set_camera_position(sphere_lost_camera_x, sphere_lost_camera_y, sphere_lost_camera_z)
+		scope {
+			let out1, out2, out3 = event.get_previous_camera_next_look_at()
+			sphere_lost_camera_x = out1 || sphere_lost_camera_x
+			sphere_lost_camera_y = out2 || sphere_lost_camera_y
+			sphere_lost_camera_z = out3 || sphere_lost_camera_z
+		}
+		event.set_camera_look_at(sphere_lost_camera_x, sphere_lost_camera_y, sphere_lost_camera_z)
+		event.set_message_window_mode(0, 4)
+		if is_bonus_course == 0 {
+			minigame.dungeon_sphida_result(false)
+		} else {
+			if saved_hole == 8 {
+				message.show_and_wait(0, 2003, 8, 0, 0)
+				minigame.show_sphida_hole_score()
+				minigame.delete_sphida_objects()
+				minigame.open_sphida_menu()
+				return
+			} else {
+				event.open_message_window_2(0, "La sph[UNI00e8]re a disparu.\nPasse au parcours suivant.")
+				message.show_and_wait(0, -1, 8, 0, 0)
+			}
+			event.fade_out_screen(30)
+			wait.frames(30)
+			minigame.delete_sphida_objects()
+			minigame.load_saved_sphida_hole_script()
+			return
+		}
+		event.reset_follow_camera(0)
+	}
+	event.finish_event()
+}
+
+return sphida_course

@@ -13,8 +13,7 @@ constexpr Apply Timing(std::string_view key) {
     if (key == "audio.soundtrack") return Apply::NextTrack;
     if (key == "game.monster_density") return Apply::NextFloor;
     if (key == "launcher.discord_enabled" || key == "launcher.language" || key == "game.debug_mode" ||
-        key == "video.render_thread" || key == "video.dlss" ||
-        key == "video.ray_traced_shadows" || key == "video.ray_traced_gi" || key.starts_with("video.ray_gi_"))
+        key == "video.render_thread" || key == "video.dlss")
         return Apply::Restart;
     return Apply::Live;
 }

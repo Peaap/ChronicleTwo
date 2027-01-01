@@ -1,0 +1,468 @@
+// lib/event/german/palm_brinks_talk
+/// German conversation routing for the NPCs of the Palm Brinks houses.
+
+let vm = import("@lib/vm")
+let cutscene = vm.module("@lib/event/cutscene")
+let message = vm.module("@lib/event/message")
+let npc_chatter = vm.module("@lib/event/german/npc_chatter")
+let npc_dialogue = vm.module("@lib/event/german/npc_dialogue")
+let npc_recruit = vm.module("@lib/event/german/npc_recruit")
+let palm_brinks_quests = vm.module("@lib/event/german/palm_brinks_quests")
+let palm_brinks_villagers = vm.module("@lib/event/german/palm_brinks_villagers")
+let quest_dialogue = vm.module("@lib/event/german/quest_dialogue")
+let scoop_exchange = vm.module("@lib/event/german/scoop_exchange")
+let swordsmith = vm.module("@lib/event/german/swordsmith")
+let villager_dialogue = vm.module("@lib/event/german/villager_dialogue")
+let villager_recruitment = vm.module("@lib/event/german/villager_recruitment")
+let wait = vm.module("@lib/event/wait")
+
+let palm_brinks_talk = {}
+
+/// Routes a Firbit's conversation by main quest progress, a story flag and the Fish Race request state.
+fn palm_brinks_talk.talk_to_firbit_npc(npc, player) {
+	let quest_status = 0
+	let story_flag = 0
+	quest_status = event.get_quest_request_status(0, 0) || quest_status
+	story_flag = event.get_save_flag(424) || story_flag
+	if quest_status != 2 || story_flag == 0 {
+		palm_brinks_villagers.explain_firbit_favours(npc, player)
+		return
+	}
+	quest_status = event.get_quest_request_status(0, 16) || quest_status
+	if quest_status == 0 {
+		villager_recruitment.give_fish_race_challenge(npc, player)
+		return
+	}
+	if quest_status == 1 {
+		npc_recruit.judge_race_result(npc, player)
+		return
+	}
+	if quest_status == 2 {
+		villager_dialogue.talk_about_fabio(npc, player)
+		return
+	}
+}
+
+/// Routes the flower expert's conversation by main quest progress and the flower-photo request state.
+fn palm_brinks_talk.talk_to_flower_expert(npc, player) {
+	let quest_status = 0
+	quest_status = event.get_quest_request_status(0, 0) || quest_status
+	if quest_status != 2 {
+		palm_brinks_villagers.talk_about_leaving_town(npc, player)
+		return
+	}
+	quest_status = event.get_quest_request_status(0, 4) || quest_status
+	if quest_status == 0 {
+		villager_recruitment.refuse_until_flower_photo(npc, player)
+		return
+	}
+	if quest_status == 1 {
+		palm_brinks_quests.check_flower_photos(npc, player)
+		return
+	}
+	if quest_status == 2 {
+		npc_chatter.talk_railroad_fan(npc, player)
+		return
+	}
+}
+
+/// Routes the old woman's conversation by main quest progress and the request state of her phrase-entry recruitment.
+fn palm_brinks_talk.talk_to_granny(npc, player) {
+	let quest_status = 0
+	quest_status = event.get_quest_request_status(0, 0) || quest_status
+	if quest_status != 2 {
+		npc_dialogue.chat_hard_of_hearing(npc, player)
+		return
+	}
+	quest_status = event.get_quest_request_status(0, 19) || quest_status
+	if quest_status == 0 {
+		villager_recruitment.ask_phrase_to_join(npc, player)
+		return
+	}
+	if quest_status == 1 {
+		villager_recruitment.recruit_old_woman(npc, player)
+		return
+	}
+	if quest_status == 2 {
+		palm_brinks_villagers.talk_old_granny(npc, player)
+		return
+	}
+}
+
+/// Routes Mena's conversation by a story flag and the time-distortion request state.
+fn palm_brinks_talk.talk_to_mena(npc, player) {
+	let story_flag = 0
+	let quest_status = 0
+	story_flag = event.get_save_flag(314) || story_flag
+	if story_flag == 0 {
+		npc_dialogue.chat_feeling_unwell(npc, player)
+		return
+	}
+	quest_status = event.get_quest_request_status(0, 17) || quest_status
+	if quest_status == 0 {
+		palm_brinks_quests.explain_time_distortions(npc, player)
+		return
+	}
+	if quest_status == 1 {
+		npc_recruit.judge_recovery_progress(npc, player)
+		return
+	}
+	if quest_status == 2 {
+		npc_dialogue.chat_bug_averse(npc, player)
+		return
+	}
+}
+
+/// Routes Milane's conversation by active character, main quest progress and the sword-upgrade request state.
+fn palm_brinks_talk.talk_to_milane(npc, player) {
+	let playable_character = 0
+	let quest_status = 0
+	playable_character = event.get_playable_character() || playable_character
+	if playable_character == 0 {
+		npc_chatter.talk_swordsmith_max(npc, player)
+		return
+	}
+	quest_status = event.get_quest_request_status(0, 0) || quest_status
+	if quest_status != 2 {
+		npc_dialogue.chat_blade_shop(npc, player)
+		return
+	}
+	quest_status = event.get_quest_request_status(0, 10) || quest_status
+	if quest_status == 0 {
+		villager_recruitment.give_gladius_challenge(npc, player)
+		return
+	}
+	if quest_status == 1 {
+		palm_brinks_quests.recruit_milane(npc, player)
+		return
+	}
+	if quest_status == 2 {
+		swordsmith.chat_about_swords(npc, player)
+		return
+	}
+}
+
+/// Routes the pastry chef's conversation by active character, main quest progress and the Castagnaccio request state.
+fn palm_brinks_talk.talk_to_pastry_chef(npc, player) {
+	let playable_character = 0
+	let quest_status = 0
+	playable_character = event.get_playable_character() || playable_character
+	if playable_character == 1 {
+		palm_brinks_villagers.talk_aspiring_chef(npc, player)
+		return
+	}
+	quest_status = event.get_quest_request_status(0, 0) || quest_status
+	if quest_status != 2 {
+		palm_brinks_villagers.talk_cooking_experiments(npc, player)
+		return
+	}
+	quest_status = event.get_quest_request_status(0, 3) || quest_status
+	if quest_status == 0 {
+		palm_brinks_villagers.request_chestnuts(npc, player)
+		return
+	}
+	if quest_status == 1 {
+		npc_recruit.receive_chestnuts(npc, player)
+		return
+	}
+	if quest_status == 2 {
+		npc_chatter.talk_candy_maker_done(npc, player)
+		return
+	}
+}
+
+/// Routes Rufio's conversation by main quest progress and the moon-photo request state.
+fn palm_brinks_talk.talk_to_rufio(npc, player) {
+	let quest_status = 0
+	quest_status = event.get_quest_request_status(0, 0) || quest_status
+	if quest_status != 2 {
+		villager_dialogue.talk_about_moon(npc, player)
+		return
+	}
+	quest_status = event.get_quest_request_status(0, 14) || quest_status
+	if quest_status == 0 {
+		villager_recruitment.refuse_until_moon_photo(npc, player)
+		return
+	}
+	if quest_status == 1 {
+		palm_brinks_quests.recruit_rufio_with_moon_photo(npc, player)
+		return
+	}
+	if quest_status == 2 {
+		npc_dialogue.chat_about_moon_picture(npc, player)
+		return
+	}
+}
+
+/// Dispatches the triggered villager's conversation by NPC id, chapter and recruitment request progress.
+fn palm_brinks_talk.talk_to_villager(npc, player) {
+	let chapter = 0
+	let npc_id = 0
+	let submap = 0
+	let story_flag = 0
+	let shop_answer = 0
+	let friend_answer = 0
+	let main_status_12 = 0
+	let request_8_status = 0
+	let answer_12 = 0
+	let main_status_15 = 0
+	let request_10_status = 0
+	let answer_15 = 0
+	let main_status_18 = 0
+	let request_13_status = 0
+	let answer_18 = 0
+	let request_8_status_33 = 0
+	let playable_character = 0
+	let answer_33 = 0
+	event.apply_message_window_preset(0, 0)
+	event.set_message_bubble_tail(0, 1)
+	chapter = event.get_chapter() || chapter
+	npc_id = event.get_triggered_event_data_2(14) || npc_id
+	event.get_current_map()
+	submap = event.get_current_submap() || submap
+	event.stop_camera_control_movement()
+	event.set_villager_ai_enabled(0, npc)
+	if npc_id == 3 {
+		npc_recruit.talk_gordon(npc, player)
+	}
+	if npc_id == 5 {
+		villager_recruitment.route_request_1_talk(npc, player)
+	}
+	if npc_id == 4 {
+		story_flag = event.get_save_flag(104) || story_flag
+		if story_flag == 0 {
+			event.open_message_window_2(0, "Lass mich einkaufen.\nEinen Kn[UNI00fc]ller aufsp[UNI00fc]ren.")
+			shop_answer = cutscene.ask_character_choice(npc, -1, 2, 0, 0, 0)
+			if shop_answer < 0 {
+				event.set_villager_ai_enabled(1, npc)
+				return
+			}
+			if shop_answer == 1 {
+				if scoop_exchange.report_scoops_and_answer_menu(0) != 0 {
+					event.fade_out_screen(25)
+					wait.frames(30)
+					event.open_event_menu(6, 33)
+					vm.wait(6)
+					event.fade_in_screen(30)
+				}
+				event.set_villager_ai_enabled(1, npc)
+				return
+			} else {
+				palm_brinks_villagers.open_shop_after_greeting()
+			}
+		} else {
+			event.open_message_window_2(0, "Sei mein Freund!\nEinen Kn[UNI00fc]ller aufsp[UNI00fc]ren.")
+			friend_answer = cutscene.ask_character_choice(npc, -1, 2, 0, 0, 0)
+			if friend_answer < 0 {
+				event.set_villager_ai_enabled(1, npc)
+				return
+			}
+			if friend_answer == 1 {
+				if scoop_exchange.report_scoops_and_answer_menu(0) != 0 {
+					event.fade_out_screen(25)
+					wait.frames(30)
+					event.open_event_menu(6, 33)
+					vm.wait(11)
+					event.fade_in_screen(30)
+				}
+				event.set_villager_ai_enabled(1, npc)
+				return
+			} else {
+				villager_recruitment.route_request_2_talk(npc, player)
+			}
+		}
+	}
+	if npc_id == 7 {
+		palm_brinks_talk.talk_to_pastry_chef(npc, player)
+	}
+	if npc_id == 8 {
+		palm_brinks_talk.talk_to_flower_expert(npc, player)
+	}
+	if npc_id == 10 {
+		villager_recruitment.route_request_6_talk(npc, player)
+	}
+	if npc_id == 11 {
+		villager_recruitment.route_request_7_talk(npc, player)
+	}
+	if npc_id == 12 {
+		main_status_12 = event.get_quest_request_status(0, 0) || main_status_12
+		request_8_status = event.get_quest_request_status(0, 8) || request_8_status
+		if main_status_12 == 2 && request_8_status != 2 {
+			event.set_character_motion(player, "立ち")
+			event.open_message_window_2(0, "Hallo.\nSei mein Freund!")
+			answer_12 = message.ask_choice_signed(0, -1, 5, 256, 208, 2, 1)
+			if answer_12 < 0 {
+				event.set_villager_ai_enabled(1, npc)
+				return
+			}
+			if answer_12 == 1 {
+				villager_recruitment.route_request_8_talk(npc, player)
+				event.set_villager_ai_enabled(1, npc)
+				return
+			}
+		}
+		if submap == 28 {
+			palm_brinks_villagers.open_shop_after_greeting()
+		} else {
+			villager_recruitment.route_request_8_talk(npc, player)
+		}
+	}
+	if npc_id == 14 {
+		villager_recruitment.route_request_9_talk(npc, player)
+	}
+	if npc_id == 15 {
+		main_status_15 = event.get_quest_request_status(0, 0) || main_status_15
+		request_10_status = event.get_quest_request_status(0, 10) || request_10_status
+		if main_status_15 == 2 && request_10_status != 2 {
+			event.set_character_motion(player, "立ち")
+			event.open_message_window_2(0, "Hallo.\nSei mein Freund!")
+			answer_15 = message.ask_choice_signed(0, -1, 5, 256, 208, 2, 1)
+			if answer_15 < 0 {
+				event.set_villager_ai_enabled(1, npc)
+				return
+			}
+			if answer_15 == 1 {
+				palm_brinks_talk.talk_to_milane(npc, player)
+				event.set_villager_ai_enabled(1, npc)
+				return
+			}
+		}
+		if submap == 30 {
+			palm_brinks_villagers.open_shop_after_greeting()
+		} else {
+			palm_brinks_talk.talk_to_milane(npc, player)
+		}
+	}
+	if npc_id == 16 {
+		npc_recruit.talk_gun_fighter(npc, player)
+	}
+	if npc_id == 17 {
+		npc_recruit.talk_mayor(npc, player)
+	}
+	if npc_id == 18 {
+		main_status_18 = event.get_quest_request_status(0, 0) || main_status_18
+		request_13_status = event.get_quest_request_status(0, 13) || request_13_status
+		if main_status_18 == 2 && request_13_status != 2 {
+			event.set_character_motion(player, "立ち")
+			event.open_message_window_2(0, "Hallo.\nSei mein Freund!")
+			answer_18 = message.ask_choice_signed(0, -1, 5, 256, 208, 2, 1)
+			if answer_18 < 0 {
+				event.set_villager_ai_enabled(1, npc)
+				return
+			}
+			if answer_18 == 1 {
+				npc_recruit.talk_priest(npc, player)
+				event.set_villager_ai_enabled(1, npc)
+				return
+			}
+		}
+		if submap == 33 {
+			palm_brinks_villagers.open_shop_after_greeting()
+		} else {
+			npc_recruit.talk_priest(npc, player)
+		}
+	}
+	if npc_id == 19 {
+		palm_brinks_talk.talk_to_rufio(npc, player)
+	}
+	if npc_id == 20 {
+		quest_dialogue.talk_by_request_status(npc, player)
+	}
+	if npc_id == 21 {
+		palm_brinks_talk.talk_to_firbit_npc(npc, player)
+	}
+	if npc_id == 23 {
+		palm_brinks_talk.talk_to_mena(npc, player)
+	}
+	if npc_id == 24 {
+		villager_recruitment.route_request_18_talk(npc, player)
+	}
+	if npc_id == 25 {
+		palm_brinks_talk.talk_to_granny(npc, player)
+	}
+	if npc_id == 33 {
+		request_8_status_33 = event.get_quest_request_status(0, 8) || request_8_status_33
+		playable_character = event.get_playable_character() || playable_character
+		if request_8_status_33 == 1 && playable_character == 0 {
+			event.set_character_motion(player, "立ち")
+			event.open_message_window_2(0, "Lass mich einkaufen.\nHallo.")
+			answer_33 = message.ask_choice_signed(0, -1, 5, 256, 208, 2, 1)
+			if answer_33 < 0 {
+				event.set_villager_ai_enabled(1, npc)
+				return
+			}
+			if answer_33 == 1 {
+				quest_dialogue.talk_bread_delivery_recipient(npc, player)
+				event.set_villager_ai_enabled(1, npc)
+				return
+			}
+		}
+		palm_brinks_villagers.open_shop_after_greeting()
+	}
+	if npc_id == 1 {
+		event.apply_message_window_preset(0, 0)
+		if chapter != 8 {
+			event.open_message_window_2(
+				0,
+				"Ich hab in letzter Zeit Probleme,\ndie kleinen Teile zu sehen.<page>Ich werde wohl auch\nnicht j[UNI00fc]nger ..."
+			)
+		} else {
+			event.open_message_window_2(
+				0,
+				"Need und ich tr[UNI00e4]umen davon, dass\ndie Blackstone-Bahn den ganzen\nKontinent bef[UNI00e4]hrt.<page>Du hilft uns doch, oder?"
+			)
+		}
+		cutscene.talk_to_character(npc, -1, 0, 0)
+	}
+	if npc_id == 2 {
+		event.apply_message_window_preset(0, 0)
+		if chapter != 8 {
+			event.open_message_window_2(0, "Wenn ich nicht immer\nwas zu tun habe,\nwerde ich unausstehlich.")
+		} else {
+			event.open_message_window_2(
+				0,
+				"Wenn sie Zelmit finden, bin ich\nauch besch[UNI00e4]ftigt. Dann w[UNI00fc]rde\nich buddeln, buddeln, buddeln!"
+			)
+		}
+		cutscene.talk_to_character(npc, -1, 0, 0)
+	}
+	if npc_id == 6 {
+		event.apply_message_window_preset(0, 0)
+		if chapter != 8 {
+			event.open_message_window_2(0, "Ich habe in letzter Zeit viel\nUngeziefer im Gefieder,\ndas juckt schrecklich.")
+		} else {
+			event.open_message_window_2(
+				0,
+				"Wenn du Zelmit suchen willst,\nmach das ruhig. Aber\n[UNI00fc]beranstrenge dich nicht, Kleiner."
+			)
+		}
+		cutscene.talk_to_character(npc, -1, 0, 0)
+	}
+	if npc_id == 13 {
+		event.apply_message_window_preset(0, 0)
+		if chapter != 8 {
+			event.open_message_window_2(
+				0,
+				"Ich liebe Schwarzpulver-Duft!\nDas ist echt mein Traumjob.<page>Aber mein Boss ist ziemlich\nstur und altmodisch.\nAch, na ja."
+			)
+		} else {
+			event.open_message_window_2(0, "Diese Abenteuer machen dir\neinen Riesenspa[UNI00df], was?")
+		}
+		cutscene.talk_to_character(npc, -1, 0, 0)
+	}
+	if npc_id == 22 {
+		event.apply_message_window_preset(0, 0)
+		if chapter != 8 {
+			event.open_message_window_2(
+				0,
+				"Abgesehen davon, dass ich als\nGem[UNI00e4]lde zur Welt kam, bin\nich genau wie alle anderen."
+			)
+		} else {
+			event.open_message_window_2(0, "Ich hab ein dummes Gef[UNI00fc]hl bei der\nZelmit-Mine. Sei vorsichtig, ja?")
+		}
+		cutscene.talk_to_character(npc, -1, 0, 0)
+	}
+	event.set_villager_ai_enabled(1, npc)
+}
+
+return palm_brinks_talk

@@ -1,0 +1,100 @@
+// lib/effect/particles
+/// Spawns and configures sprite particles such as sparks and smoke.
+
+let vm = import("@lib/vm")
+
+let particles = {}
+
+/// Places a sprite at a random point around a position and launches it along a heading with a slow spin while it fades.
+fn particles.spawn_smoke(sprite, center_x, center_y, center_z, heading, range) {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let velocity_x = 0
+	let velocity_y = 0
+	let velocity_z = 0
+	let fade_rate = 0
+	let radius = 0
+	let angle_radians = 0
+	let spin_speed = 0
+	let rise_speed = 0
+	radius = effect.get_random_number(range) || radius
+	angle_radians = effect.get_random_number(360.0) || angle_radians
+	spin_speed = effect.get_random_number(0.01) || spin_speed
+	rise_speed = effect.get_random_number(1.25) || rise_speed
+	rise_speed = vm.f32(rise_speed + 2.0)
+	angle_radians = vm.f32(vm.f32(angle_radians / 180.0) * vm.f32(3.1415927))
+	spin_speed = vm.f32(spin_speed + vm.f32(0.024543693))
+	position_x = vm.f32(center_x + vm.f32(vm.sin(angle_radians) * radius))
+	position_y = center_y
+	position_z = vm.f32(center_z + vm.f32(vm.cos(angle_radians) * radius))
+	velocity_x = vm.f32(vm.f32(0.8) * vm.sin(heading))
+	velocity_y = rise_speed
+	velocity_z = vm.f32(vm.f32(0.8) * vm.cos(heading))
+	effect.set_sprite_visible(sprite, 1)
+	effect.set_sprite_position(sprite, position_x, position_y, position_z)
+	effect.set_sprite_color(sprite, 128.0, 128.0, 128.0, 0.0)
+	effect.set_sprite_scale(sprite, 1.0, 1.0)
+	effect.set_sprite_velocity(sprite, velocity_x, velocity_y, velocity_z)
+	fade_rate = effect.get_random_number(3.0) || fade_rate
+	effect.set_sprite_color_velocity(sprite, 0.0, 0.0, 0.0, fade_rate + 3.0)
+	effect.set_sprite_angular_velocity(sprite, spin_speed)
+	effect.set_sprite_scale_velocity(sprite, 0.01, 0.01)
+}
+
+/// Places a sprite at a random point around a center and launches it upward and outward while it fades.
+fn particles.spawn_spark(sprite, range, center_x, center_y, center_z) {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let x = 0
+	let y = 0
+	let z = 0
+	let angle_radians = 0
+	let radius = 0
+	let height_offset = 0
+	let scale = 0
+	let unused_speed = 0
+	let rise_speed = 0
+	unused_speed = effect.get_random_number(150.0) || unused_speed
+	unused_speed = vm.f32(unused_speed / 100.0)
+	unused_speed = vm.f32(unused_speed + 2.0)
+	scale = effect.get_random_number(6.0) || scale
+	scale = vm.f32(scale + 1.0)
+	scale = vm.f32(scale * 2.0)
+	angle_radians = 1.0
+	radius = 1.0
+	height_offset = 1.0
+	angle_radians = effect.get_random_number(360.0) || angle_radians
+	radius = effect.get_random_number(range) || radius
+	height_offset = effect.get_random_number(8.0) || height_offset
+	angle_radians = vm.f32(vm.f32(angle_radians / 180.0) * vm.f32(3.1415927))
+	x = vm.f32(vm.sin(angle_radians) * radius)
+	y = 0.0
+	z = vm.f32(vm.cos(angle_radians) * radius)
+	position_x = vm.f32(center_x + x)
+	position_y = vm.f32(vm.f32(center_y - height_offset) + 4.0)
+	position_z = vm.f32(center_z + z)
+	scope {
+		let out1, out2, out3 = effect.normalize_vector(x, y, z)
+		x = out1 || x
+		y = out2 || y
+		z = out3 || z
+	}
+	scope {
+		let out1, out2, out3 = effect.scale_vector(x, y, z, 1.2)
+		x = out1 || x
+		y = out2 || y
+		z = out3 || z
+	}
+	effect.set_sprite_position(sprite, position_x, position_y, position_z)
+	effect.set_sprite_color(sprite, 128.0, 128.0, 128.0, 128.0)
+	effect.set_sprite_visible(sprite, 1)
+	effect.set_sprite_scale(sprite, scale, scale)
+	rise_speed = effect.get_random_number(4.0) || rise_speed
+	rise_speed = vm.f32(rise_speed + 1.0)
+	effect.set_sprite_velocity(sprite, x, rise_speed, z)
+	effect.set_sprite_color_velocity(sprite, 0.0, 0.0, 0.0, -2.0)
+}
+
+return particles

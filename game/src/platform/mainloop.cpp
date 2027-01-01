@@ -4,6 +4,7 @@
 #include "developer.hpp"
 #include "platform/native_60.hpp"
 #include "platform/replay_timing.hpp"
+#include "platform/world_packs.hpp"
 #include "common.h"
 #include "desktop_ui.hpp"
 #include "audio/manager.hpp"
@@ -1737,6 +1738,7 @@ dc2::session::Outcome MainLoop() {
     auto observe_mod_event = [](const dc2::events::Event &event) noexcept {
         if (dc2::dev::trace) dc2::dev::Observe(event);
         dc2::mods::Observe(event);
+        dc2::packs::Observe(event);
         dc2::plugins::Observe(event);
     };
     dc2::events::Subscription mod_events(observe_mod_event);
@@ -1889,6 +1891,7 @@ dc2::session::Outcome MainLoop() {
     }
     GamePrepareJump(PortLoopNo, InitArg);
     dc2::plugins::Start(dc2::profile::Root());
+    campaign::BindPlugins();
     int memory_visit = 0, controlled_fields = 0;
     ColdBaseline baseline;
     const bool cold = (replay_timing::Scenario() == "cold-create" || replay_timing::Scenario() == "cold-load") &&
@@ -2366,10 +2369,19 @@ dc2::session::Outcome MainLoop() {
                 break;
             }
             if (PortLoopNo == LOOP_DUNGEON) dc2::floor::ResumeStep();
-            if (dc2::plugins::PendingRewards() && !control.stopping && !dc2::floor::InTrial() && GetSaveData() &&
+            if ((dc2::plugins::PendingRewards() || campaign::PendingStarterItems()) &&
+                !control.stopping && !dc2::floor::InTrial() && GetSaveData() &&
                 ((PortLoopNo == LOOP_DUNGEON && PortDungeonFieldControl()) ||
-                 (PortLoopNo == LOOP_EDIT && PortTownFieldControl())))
-                dc2::plugins::Flush(GetSaveData()->user_data);
+                 (PortLoopNo == LOOP_EDIT && PortTownFieldControl()))) {
+                campaign::GrantStarterItems(GetSaveData()->user_data);
+                if (dc2::plugins::PendingRewards()) dc2::plugins::Flush(GetSaveData()->user_data);
+            }
+            if (!control.stopping && dc2::plugins::StateRequested()) {
+                auto *scene = GetMainScene();
+                auto *save = GetSaveData();
+                if (scene && save && scene->save_data == save)
+                    dc2::plugins::PublishState(*save, *scene, dc2::floor::BackFloor(), dc2::floor::InTrial());
+            }
             if (!control.stopping) PortAutosaveStep(PortLoopNo);
             GamePerfStep(PortLoopNo);
             UpdatePresence(PortLoopNo);

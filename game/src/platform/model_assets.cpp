@@ -1630,16 +1630,6 @@ void Clear() {
     FrameConventions().clear();
 }
 
-bool HasLiveMorphStreams(const mgCVisualMDT &visual) {
-    const auto found = native_morphs.find(visual.vertex);
-    if (found == native_morphs.end()) {
-        return false;
-    }
-    const auto &morph = found->second;
-    return morph.normal_stream == visual.normal && std::cmp_equal(visual.vertex_num, morph.positions.size()) &&
-           std::cmp_equal(visual.normal_num, morph.normals.size()) && morph.lifetime.IsLive();
-}
-
 bool UsesStandardScaleOrder(const mgCFrame *frame) {
     const auto found = FrameConventions().find(frame);
     return found != FrameConventions().end() && found->second.standard_scale;

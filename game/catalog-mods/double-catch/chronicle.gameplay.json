@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "metadata": {
+    "id": "peaap.double-catch",
+    "name": "Double Catch",
+    "author": "Peaap",
+    "version": "1.0",
+    "description": "Earn twice the base fishing points for each catch. Bites and reeling stay at your current settings.",
+    "tags": [
+      "Fishing",
+      "Gameplay"
+    ]
+  },
+  "rules": {
+    "fp_percent": 200
+  }
+}

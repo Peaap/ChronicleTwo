@@ -1,0 +1,58 @@
+// dungeon/eff_script/magic_stone_fire
+/// Shows a magic stone fire area effect at the spawn position that damages characters inside it.
+
+let vm = import("@lib/vm")
+let motion = import("@lib/effect/motion")
+
+let script = {}
+
+/// Runs once when the script is loaded and has nothing to prepare.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Empty initialisation program that the engine never runs.
+fn script.init() { }
+
+/// Plays the fire effect and sound, keeps a damage area until it hits something or frame 30 and waits for the motion to finish.
+fn script.on_start() {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let step = vm.step_fraction()
+	let frame = 0
+	let hit_count = 0
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	effect.get_script_value(0)
+	effect.set_effect_character_position(position_x, position_y, position_z)
+	effect.set_effect_character_motion("炎", -1, 6)
+	effect.play_battle_sound(11, position_x, position_y, position_z)
+	hit_count = 0
+	frame = 0
+	effect.create_collision_primitive("魔石炎")
+	effect.set_collision_primitive_shape(position_x, position_y, position_z, 15.0)
+	while frame < 40 {
+		if hit_count <= 0 {
+			hit_count = effect.get_collision_primitive_hit_count() || hit_count
+			if hit_count > 0 || frame == 30 {
+				hit_count = 1
+				effect.delete_collision_primitive(-1)
+			}
+		}
+		frame += step
+		vm.wait(null, true)
+	}
+	motion.wait_until_finished()
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing when the effect ends.
+fn script.on_finish() { }
+
+return script

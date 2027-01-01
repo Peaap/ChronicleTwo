@@ -1,0 +1,90 @@
+// dungeon/act_script/kotore_form
+/// Drives the charging attack of the Kotore monster form.
+
+let vm = import("@lib/vm")
+let timing = import("@lib/action/timing")
+
+/// Runs the charging attack when the program value is 100.
+let fn run_charge_attack() {
+	let motion_status = 0
+	let program_value = 0
+	action.call_command(7, program_value) // retail: command 7 is not registered
+	if program_value == 100 {
+		action.release_held_object("特攻", -1, 6)
+		vm.wait()
+		action.call_command(103, motion_status) // retail: the handler rejects 1 arguments
+		if motion_status == 4 {
+			action.call_command(6, 0) // retail: command 6 is not registered
+			timing.wait_frames(8)
+		}
+		return
+	}
+}
+
+let script = {}
+
+/// Does nothing at load time.
+fn script.setup() { }
+
+/// Registers the character's frames, attack damage, effects and sounds.
+fn script.init() {
+	action.start_palette_flash(0, "dcol00")
+	action.start_palette_flash(2, "bcol00")
+	action.shake_camera(0, "基本攻撃", 2.5, "特攻", 0.1, 0.9)
+	action.get_equipped_item(2, 5.0)
+}
+
+/// Runs the charging attack when the attack status bit is set.
+fn script.loop() {
+	let status_flags = 0
+	let program_value = 0
+	action.call_command(6, 0) // retail: command 6 is not registered
+	while true {
+		action.call_command(7, program_value) // retail: command 7 is not registered
+		action.set_program_value(status_flags) // retail: argument 1 passes a reference where the handler reads a value, the low bits of the variable's address; the variable's value is passed
+		action.reset_script_entries_1()
+		if program_value >= 100 && program_value < 199 {
+			action.call_command(13) // retail: command 13 is not registered
+			run_charge_attack()
+		}
+		action.call_command(7, program_value) // retail: command 7 is not registered
+		if program_value == 0 {
+			action.run_carry_movement()
+			if bit32.band(status_flags, 32) != 0 {
+				program_value = 100
+			}
+			action.call_command(6, program_value) // retail: command 6 is not registered
+		}
+		vm.wait()
+	}
+}
+
+/// Staggers the character briefly.
+fn script.on_small_damage() {
+	action.get_button_state_1(0)
+	action.call_command(35, 5.0, 0.0, 3) // retail: the handler rejects 3 arguments
+	action.call_command(33, 0) // retail: the handler rejects 1 arguments
+	action.release_held_object("ダメージ", -1, 2)
+	timing.wait_frames(8)
+	action.call_command(6, 0) // retail: command 6 is not registered
+}
+
+/// Knocks the character back and stands it up again.
+fn script.on_large_damage() {
+	action.get_button_state_1(0)
+	action.call_command(35, 8.0, 0.0, 3) // retail: the handler rejects 3 arguments
+	action.call_command(33, 0) // retail: the handler rejects 1 arguments
+	action.release_held_object("ダメージ", -1, 2)
+	timing.wait_frames(8)
+	action.call_command(6, 0) // retail: command 6 is not registered
+}
+
+/// Recoils after a melee hit.
+fn script.on_melee_hit() {
+	action.call_command(35, 3.0, 0.0, 4) // retail: the handler rejects 3 arguments
+	action.fire_magic_sword_shot(null) // retail: argument 1 is 0.0, which the handler reads as no string
+	timing.wait_frames(10)
+	action.call_command(6, 0) // retail: command 6 is not registered
+}
+
+return script

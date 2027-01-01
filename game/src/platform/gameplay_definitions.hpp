@@ -1,4 +1,5 @@
 #pragma once
+#include "object/dun/enemy_behavior.hpp"
 
 #include <optional>
 #include <string>
@@ -13,6 +14,7 @@ struct EnemyDefinition {
     std::optional<int> hp, attack, defense, abs_reward, gilda, rage_hits;
     int rage_percent = 130;
     int rage_duration = 900;
+    enemy::Behavior behavior;
 };
 
 // Only ordinary floor placements call this. Return by value across script calls.

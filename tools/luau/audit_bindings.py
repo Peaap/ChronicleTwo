@@ -1,4 +1,4 @@
-"""Audit numeric Luau calls against current C++ registrations and typed signatures.
+"""Audit numeric sequence calls against current C++ registrations and typed signatures.
 
 Use --json for every call site. Exit nonzero if a generic call needs review.
 A retail annotation alone cannot suppress an accepted output command.
@@ -16,22 +16,22 @@ from stb import catalog, sources
 
 
 ROOT = Path(__file__).resolve().parents[2]
-MODULES = ROOT / "game/src/luau"
+MODULES = ROOT / "game/src/sequences"
 CALL = re.compile(r"\b(\w+)\.call_command\s*\(")
 NON_CODE = re.compile(
-    r"(?:--)?\[(=*)\[.*?\]\1\]|--[^\n]*|"
+    r"/\*.*?\*/|//[^\n]*|"
     r'''"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\x60(?:\\.|[^\x60\\])*\x60''',
     re.S,
 )
 
 
 def calls():
-    for path in sorted(MODULES.rglob("*.luau")):
+    for path in sorted(MODULES.rglob("*.flow")):
         text = path.read_text(encoding="utf-8-sig")
         if "call_command" not in text:
             continue
         # Preserve offsets for multiline calls, and leave a placeholder for string arguments.
-        code = NON_CODE.sub(lambda m: (" " if m[0].startswith("--") else "s") + " " * (len(m[0]) - 1), text)
+        code = NON_CODE.sub(lambda m: (" " if m[0].startswith("/") else "s") + " " * (len(m[0]) - 1), text)
         for match in CALL.finditer(code):
             args, end = sources._call_args(code, match.end() - 1)
             if args and not args[-1]:
@@ -44,7 +44,7 @@ def calls():
                 "kind": match[1],
                 "id": number,
                 "argc": len(args) - 1,
-                "retail": tail.removeprefix("-- retail: ") if tail.startswith("-- retail: ") else "",
+                "retail": tail.removeprefix("// retail: ") if tail.startswith("// retail: ") else "",
             }
 
 

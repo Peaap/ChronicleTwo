@@ -1,0 +1,190 @@
+// dungeon/eff_script/monster_sticky_goo_flight
+/// Shoots a sticky goo blob that hops forward from the caster, spawns a splat on impact and shows a guard effect if a guard blocks it.
+
+let vm = import("@lib/vm")
+
+let script = {}
+
+/// Runs once when the script is loaded and has nothing to prepare.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Empty initialisation program that the engine never runs.
+fn script.init() { }
+
+/// Moves the goo blob forward with a small vertical hop each frame until it hits a character, a guard or the map.
+fn script.on_start() {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let pitch = 0
+	let yaw = 0
+	let roll = 0
+	let direction_x = 0
+	let direction_y = 0
+	let direction_z = 0
+	let velocity_x = 0
+	let velocity_y = 0
+	let velocity_z = 0
+	let previous_x = 0
+	let previous_y = 0
+	let previous_z = 0
+	let frame = 0
+	let step = vm.step_fraction()
+	let damage = 0
+	let was_reflected = 0
+	let speed = 0
+	let vertical_step = 0
+	let previous_velocity_y = 0
+	let impact_x = 0
+	let impact_y = 0
+	let impact_z = 0
+	let hit_count = 0
+	effect.get_owner_character()
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	scope {
+		let out1, out2, out3 = effect.get_second_work_vector()
+		pitch = out1 || pitch
+		yaw = out2 || yaw
+		roll = out3 || roll
+	}
+	damage = effect.get_script_value(0) || damage
+	scope {
+		let out1, out2, out3 = effect.get_direction_vector(pitch, yaw, roll)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = effect.normalize_vector(direction_x, direction_y, direction_z)
+		direction_x = out1 || direction_x
+		direction_y = out2 || direction_y
+		direction_z = out3 || direction_z
+	}
+	scope {
+		let out1, out2, out3 = effect.copy_vector(direction_x, direction_y, direction_z)
+		velocity_x = out1 || velocity_x
+		velocity_y = out2 || velocity_y
+		velocity_z = out3 || velocity_z
+	}
+	scope {
+		let out1, out2, out3 = effect.scale_vector(velocity_x, velocity_y, velocity_z, 3.0)
+		velocity_x = out1 || velocity_x
+		velocity_y = out2 || velocity_y
+		velocity_z = out3 || velocity_z
+	}
+	effect.set_effect_character_position(position_x, position_y, position_z)
+	effect.rotate_effect_character_toward(pitch, yaw, roll)
+	effect.set_effect_character_motion("ネバネバ液（ループ）")
+	effect.set_effect_character_visible(1, 1, 0.1)
+	effect.set_effect_character_scale(1.5, 1.5, 1.5)
+	position_y = vm.f32(position_y - 1.0)
+	vertical_step = vm.f32(0.3)
+	speed = 5.0
+	frame = 0
+	let armed = false
+	while frame < 100 {
+		if ! armed && frame >= 5 {
+			armed = true
+			effect.create_collision_primitive("ねば攻撃")
+			effect.set_collision_primitive_damage(damage)
+		}
+		previous_velocity_y = velocity_y
+		scope {
+			let out1, out2, out3 = effect.copy_vector(direction_x, direction_y, direction_z)
+			velocity_x = out1 || velocity_x
+			velocity_y = out2 || velocity_y
+			velocity_z = out3 || velocity_z
+		}
+		scope {
+			let out1, out2, out3 = effect.scale_vector(velocity_x, velocity_y, velocity_z, speed + 0.0025 * (1.0 - step))
+			velocity_x = out1 || velocity_x
+			velocity_y = out2 || velocity_y
+			velocity_z = out3 || velocity_z
+		}
+		let gravity = vertical_step
+		velocity_y = vm.f32(previous_velocity_y + gravity * step)
+		let next_frame = frame + step
+		if next_frame == math.floor(next_frame) && velocity_y > vm.f32(2.2) {
+			vertical_step = vm.f32(-0.65)
+		}
+		speed = vm.f32(speed - vm.f32(0.005) * step)
+		scope {
+			let out1, out2, out3 = effect.copy_vector(position_x, position_y, position_z)
+			previous_x = out1 || previous_x
+			previous_y = out2 || previous_y
+			previous_z = out3 || previous_z
+		}
+		scope {
+			let out1, out2, out3 = effect.add_vectors(
+				position_x, position_y, position_z, velocity_x * step,
+				(velocity_y + gravity * (1.0 - step) * 0.5) * step, velocity_z * step
+			)
+			position_x = out1 || position_x
+			position_y = out2 || position_y
+			position_z = out3 || position_z
+		}
+		scope {
+			let out1, out2, out3 = effect.get_effect_character_rotation_toward(position_x, position_y, position_z)
+			pitch = out1 || pitch
+			yaw = out2 || yaw
+			roll = out3 || roll
+		}
+		if frame >= 6 {
+			scope {
+				let out1, _, _, _ = effect.get_collision_primitive_knockback()
+				was_reflected = out1 || was_reflected
+			}
+			if was_reflected > 0 {
+				effect.create_effect_1("ガードエフェクトＡ")
+				effect.set_effect_first_work_vector(position_x, position_y, position_z)
+				effect.create_effect_1("ねばねばＨ")
+				effect.set_effect_first_work_vector(position_x, position_y, position_z)
+				break
+			}
+		}
+		scope {
+			let out1, out2, out3, out4 =
+				effect.get_intersection_point_11(4, previous_x, previous_y, previous_z, position_x, position_y, position_z)
+			impact_x = out1 || impact_x
+			impact_y = out2 || impact_y
+			impact_z = out3 || impact_z
+			hit_count = out4 || hit_count
+		}
+		if hit_count >= 0 {
+			effect.create_effect_1("ねばねばＨ")
+			effect.set_effect_first_work_vector(impact_x, impact_y + 1.0, impact_z)
+			break
+		} else {
+			if frame >= 6 {
+				hit_count = effect.get_collision_primitive_hit_count() || hit_count
+				if hit_count > 0 {
+					effect.create_effect_1("ねばねばＨ")
+					effect.set_effect_first_work_vector(position_x, position_y, position_z)
+					break
+				}
+			}
+			effect.set_effect_character_position(position_x, position_y, position_z)
+			effect.rotate_effect_character_toward(pitch, yaw, roll)
+			if frame >= 6 {
+				effect.set_collision_primitive_shape(position_x, position_y, position_z, 8.400001)
+			}
+			vm.wait(null, true)
+			frame += step
+		}
+	}
+	effect.delete_collision_primitive(-1)
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing when the effect ends.
+fn script.on_finish() { }
+
+return script

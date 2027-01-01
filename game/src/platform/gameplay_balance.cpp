@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdio>
+#include <cstdlib>
 #include <nlohmann/json.hpp>
 
 namespace balance {
@@ -279,33 +280,37 @@ void ValidateTable(std::string_view key, const Json &table) {
 }
 } // namespace
 
+Package ParseMetadata(const Json &meta) {
+    Package pkg;
+    Keys(meta, {"id","name","author","version","description","tags"});
+    auto text = [](const Json &v, size_t limit) {
+        auto str = v.get<std::string>();
+        Require(!str.empty() && str.size() <= limit &&
+            std::ranges::none_of(str, [](unsigned char c){return c < 32;}), "package text");
+        return str;
+    };
+    pkg.id = text(meta.at("id"),64);
+    Require(pkg.id.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789._-") == pkg.id.npos, "package id");
+    pkg.title = text(meta.at("name"),80);
+    pkg.author = text(meta.at("author"),64);
+    pkg.version = text(meta.at("version"),24);
+    pkg.description = text(meta.at("description"),512);
+    if (meta.contains("tags")) {
+        const auto &tags = meta.at("tags");
+        Require(tags.is_array() && tags.size() <= 8, "tags");
+        for (const auto &tag : tags) pkg.tags.push_back(text(tag,24));
+    }
+    return pkg;
+}
+
 Package ParsePackage(const Json &doc, const std::string &source, const Overrides &previous) {
-    Keys(doc, {"schema_version","metadata","rules","party","balance","build-up","enemies","placements"});
+    Keys(doc, {"schema_version","metadata","rules","party","balance","build-up","enemies","placements","items","world"});
     Number(doc.at("schema_version"),1,1);
     Package pkg;
-    pkg.title = pkg.source = source;
-    if (doc.contains("metadata")) {
-        const auto &meta = doc.at("metadata");
-        Keys(meta, {"id","name","author","version","description","tags"});
-        auto text = [](const Json &v, size_t limit) {
-            auto str = v.get<std::string>();
-            Require(!str.empty() && str.size() <= limit &&
-                std::ranges::none_of(str, [](unsigned char c){return c < 32;}), "package text");
-            return str;
-        };
-        pkg.id = text(meta.at("id"),64);
-        Require(pkg.id.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789._-") == pkg.id.npos, "package id");
-        pkg.title = text(meta.at("name"),80);
-        pkg.author = text(meta.at("author"),64);
-        pkg.version = text(meta.at("version"),24);
-        pkg.description = text(meta.at("description"),512);
-        if (meta.contains("tags")) {
-            const auto &tags = meta.at("tags");
-            Require(tags.is_array() && tags.size() <= 8, "tags");
-            for (const auto &tag : tags) pkg.tags.push_back(text(tag,24));
-        }
-    }
-    Require(doc.contains("rules") || doc.contains("enemies"), "empty gameplay document");
+    if (doc.contains("metadata")) pkg = ParseMetadata(doc.at("metadata"));
+    else pkg.title = source;
+    pkg.source = source;
+    Require(doc.contains("rules") || doc.contains("enemies") || doc.contains("items") || doc.contains("world"), "empty gameplay document");
     if (doc.contains("rules")) {
         const auto &rules = doc.at("rules");
         Require(rules.is_object() && !rules.empty(),"gameplay rules");
@@ -481,6 +486,8 @@ void PublishRules(Overrides rules, bool safe, std::string provider) {
     ++ctx.revision;
     ctx.safe = safe;
     Active() = Resolve(ctx.profile);
+    if (!ctx.safe && !ctx.mounted.empty() && std::getenv("DC2_TRACE_BALANCE"))
+        std::fprintf(stderr,"balance: mounted %zu external rules, effective FP=%d%%\n",ctx.mounted.size(),Get().fp_percent);
 }
 
 const Rules &Get() { return Active().rules; }
@@ -640,6 +647,7 @@ void Load(const std::filesystem::path &profile) {
         Current().profile = Json::object();
         Active() = Resolve(Current().profile);
     }
+    if (!std::getenv("DC2_TRACE_BALANCE")) return;
     const auto &r = Get();
     std::fprintf(stderr, "balance: %s FP=%d%% lure=%dx ABS growth=%d%% overflow=%s\n",
                  r.preset.c_str(), r.fp_percent, r.lure_multiplier, r.abs_growth_percent,

@@ -2,6 +2,7 @@
 #include "platform/event_clock.hpp"
 #include "object/dun/minimap_layout.hpp"
 #include "object/dun/floor_snapshot.hpp"
+#include "platform/world_packs.hpp"
 #include "object/dun/dng_hud_layout.hpp"
 #include "ui/hud_anchor.hpp"
 // clang-format off
@@ -1979,117 +1980,136 @@ void CAutoMapGen::RandomMapMainProc() {
     srand(seed);
     floor_id = DngSaveDataDungeon->floor_id[DngSaveDataDungeon->stage_id];
     manager = &BattleAreaScene->floor_manager;
-
-    for (i = 0; i < grid_w * grid_h; i++) {
-        grid[i].Initialize();
-    }
-
-    for (n = 0; n < AUTOMAP_ROOM_MAX; n++) {
-        room[n].no_door = false;
-    }
-
-    do {
-        if (gen_flag & AUTOMAP_GEN_FIXED_START) {
-            CreatFixedMap(0);
-            n = true;
-        } else {
-            n = CreatRoom(iRand(grid_w - 2) + 1, iRand(grid_h - 2) + 1, 0, -1);
-        }
-    } while (!n);
-
-    while (!CreatRoom(iRand(grid_w - 2) + 1, iRand(grid_h - 2) + 1, 1, -1)) {
-    }
-
-    RoomLink(0, 1);
-
-    rooms = 2;
+    const auto &plans = dc2::packs::Active().floors;
+    const auto plan = plans.find({DngSaveDataDungeon->stage_id, floor_id});
     const bool back = dc2::floor::BackFloor() || dc2::floor::BuildingBackArea();
-    goal = (back || dungeon_lab::active) ? 3 : iRand(3) + 4;
-    round = 0;
+    auto *recipe = plan != plans.end() && this == &AutoMapGen && !back && !dc2::floor::TrialTier() &&
+                           !(gen_flag & (AUTOMAP_GEN_FIXED_START | AUTOMAP_GEN_NO_IN_OUT)) &&
+                           manager->GetDngMapNextRoot(floor_id)
+                       ? &plan->second
+                       : nullptr;
+    for (int attempt = 0;; ++attempt) {
+        if (attempt == 8)
+            recipe = nullptr;
 
-    while (rooms < goal) {
-        failures = 0;
+        for (i = 0; i < grid_w * grid_h; i++) {
+            grid[i].Initialize();
+        }
+
+        for (n = 0; n < AUTOMAP_ROOM_MAX; n++) {
+            room[n].no_door = false;
+        }
 
         do {
-            result = CreatRoom(iRand(grid_w - 2) + 1, iRand(grid_h - 2) + 1, rooms, -1);
-            link = iRand(rooms);
-
-            if ((gen_flag & AUTOMAP_GEN_FIXED_START) && link == 0) {
-                link++;
+            if (gen_flag & AUTOMAP_GEN_FIXED_START) {
+                CreatFixedMap(0);
+                n = true;
+            } else {
+                n = CreatRoom(iRand(grid_w - 2) + 1, iRand(grid_h - 2) + 1, 0, -1);
             }
+        } while (!n);
 
-            if (result) {
-                RoomLink(rooms, link);
-                rooms++;
-                round = 0;
+        while (!CreatRoom(iRand(grid_w - 2) + 1, iRand(grid_h - 2) + 1, 1, -1)) {
+        }
+
+        RoomLink(0, 1);
+
+        rooms = 2;
+        goal = recipe ? recipe->rooms : (back || dungeon_lab::active) ? 3 : iRand(3) + 4;
+        round = 0;
+
+        while (rooms < goal) {
+            failures = 0;
+
+            do {
+                result = CreatRoom(iRand(grid_w - 2) + 1, iRand(grid_h - 2) + 1, rooms, -1);
+                link = iRand(rooms);
+
+                if ((gen_flag & AUTOMAP_GEN_FIXED_START) && link == 0) {
+                    link++;
+                }
+
+                if (result) {
+                    RoomLink(rooms, link);
+                    rooms++;
+                    round = 0;
+                    break;
+                }
+
+                failures++;
+            } while (failures < 128);
+
+            if (round > 128) {
                 break;
             }
 
-            failures++;
-        } while (failures < 128);
-
-        if (round > 128) {
-            break;
+            round++;
         }
 
-        round++;
-    }
+        room_num = rooms;
 
-    room_num = rooms;
+        n = recipe ? recipe->links : iRand(3) + 1;
 
-    n = iRand(3) + 1;
+        for (link = 0; link < n;) {
+            result = iRand(rooms);
+            to = iRand(rooms);
 
-    for (link = 0; link < n;) {
-        result = iRand(rooms);
-        to = iRand(rooms);
-
-        if ((!(gen_flag & AUTOMAP_GEN_FIXED_START) || (result != 0 && to != 0)) && result != to) {
-            RoomLink(result, to);
-            link++;
+            if ((!(gen_flag & AUTOMAP_GEN_FIXED_START) || (result != 0 && to != 0)) && result != to) {
+                RoomLink(result, to);
+                link++;
+            }
         }
+
+        dummy_roots = recipe ? recipe->branches : iRand(3) + 1;
+
+        for (i = 0; i < dummy_roots; i++) {
+            CreatDummyRoot(i + 50);
+        }
+
+        CreatTermParts();
+        CreatTermParts();
+        CreatTermParts();
+        SetPartsIndex();
+
+        if (!(gen_flag & AUTOMAP_GEN_NO_IN_OUT)) {
+            SetInOutPartsIndex(4);
+        }
+
+        // The cache has no campaign door key or onward route.
+        if (back || dungeon_lab::active)
+            door_room = -1;
+        else
+            CreatDoorRoom();
+
+        if (!back && (dungeon_lab::active || (!(gen_flag & AUTOMAP_GEN_NO_HEALING) && (!recipe || recipe->healing)))) {
+            SetHealingPointIndex();
+        }
+
+        exits = back ? 0 : manager->GetDngMapNextRoot(floor_id);
+
+        if (exits & 1) {
+            SetInOutPartsIndex(8);
+        }
+
+        if (exits & 2) {
+            SetInOutPartsIndex(12);
+        }
+
+        if (exits & 4) {
+            SetInOutPartsIndex(16);
+        }
+
+        if (exits & 8) {
+            SetInOutPartsIndex(20);
+        }
+
+        if (recipe && (rooms != recipe->rooms || !dc2::floor::GeneratedRoutes(exits)))
+            continue;
+        if (recipe || attempt)
+            std::fprintf(stderr, "world floor stage=%d floor=%d rooms=%d exits=%d attempt=%d custom=%d\n",
+                         int(DngSaveDataDungeon->stage_id), floor_id, rooms, exits, attempt, int(recipe != nullptr));
+        break;
     }
-
-    dummy_roots = iRand(3) + 1;
-
-    for (i = 0; i < dummy_roots; i++) {
-        CreatDummyRoot(i + 50);
-    }
-
-    CreatTermParts();
-    CreatTermParts();
-    CreatTermParts();
-    SetPartsIndex();
-
-    if (!(gen_flag & AUTOMAP_GEN_NO_IN_OUT)) {
-        SetInOutPartsIndex(4);
-    }
-
-    // The cache has no campaign door key or onward route.
-    if (back || dungeon_lab::active) door_room = -1;
-    else CreatDoorRoom();
-
-    if (!back && (dungeon_lab::active || !(gen_flag & AUTOMAP_GEN_NO_HEALING))) {
-        SetHealingPointIndex();
-    }
-
-    exits = back ? 0 : manager->GetDngMapNextRoot(floor_id);
-
-    if (exits & 1) {
-        SetInOutPartsIndex(8);
-    }
-
-    if (exits & 2) {
-        SetInOutPartsIndex(12);
-    }
-
-    if (exits & 4) {
-        SetInOutPartsIndex(16);
-    }
-
-    if (exits & 8) {
-        SetInOutPartsIndex(20);
-    }
-
     IndexToPartsPlace();
 }
 

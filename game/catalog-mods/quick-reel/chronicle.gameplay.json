@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "metadata": {
+    "id": "peaap.quick-reel",
+    "name": "Quick Reel",
+    "author": "Peaap",
+    "version": "1.0",
+    "description": "Use faster bites, reeling and results during auto fishing. Turn on auto fishing at the rod as usual.",
+    "tags": [
+      "Fishing",
+      "Gameplay"
+    ]
+  },
+  "rules": {
+    "auto_fishing": true,
+    "fast_fishing": true,
+    "fish_wait_rate": 6,
+    "fish_fight_rate": 3,
+    "fish_result_rate": 3
+  }
+}

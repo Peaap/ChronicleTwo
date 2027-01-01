@@ -10,7 +10,6 @@
 #include "editmap.hpp"
 #include "editriver.hpp"
 #include "funcpoint.hpp"
-#include "gfx/gfx.hpp"
 #include "log/game_output.hpp"
 #include "mapload.hpp"
 #include "mdslist.hpp"
@@ -1702,12 +1701,7 @@ int CEditMap::DrawSub(int mode) {
                 mgSetAmbient(pulsed);
             }
 
-            {
-                // Rivers are drawn with the placement system but are water, even if their material writes depth.
-                const bool river = part->info && (part->info->attr & EDIT_PARTS_ATR_RIVER) != 0;
-                const gfx::ScopedRayGiCaster caster(river ? gfx::RayGiCasterClass::None : gfx::RayGiCasterClass::Placed, part);
-                total += mode != 0 ? part->DrawDirect() : part->Draw();
-            }
+            total += mode != 0 ? part->DrawDirect() : part->Draw();
 
             if (i == focus_parts) {
                 mgSetAmbient(ambient);

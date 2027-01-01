@@ -61,7 +61,7 @@ def home_input(scripted_exit=False, count=3):
 
 
 def launch(root, data, name, jump, slots=None, selected=None, shutdown=None, home=None, count=3,
-           plugin_fixture=None):
+           plugin_fixture=None, field_frames=600):
     profile = root / name
     saves = profile / "saves"
     catalog = saves / "saves"
@@ -119,7 +119,7 @@ def launch(root, data, name, jump, slots=None, selected=None, shutdown=None, hom
             env["DC2_LAUNCH_SAVE"] = selected
     command = [root.parent / "darkchronicle-raster-build.exe", "--offscreen", "--window", "640x360",
                "--fast-load", "--run-dir", profile, "--save", saves, "--data", data,
-               "--input", schedule, "--seed", "1234", "--frames", str(460*count-40) if home else "1200" if shutdown == "quit" else "600",
+               "--input", schedule, "--seed", "1234", "--frames", str(460*count-40) if home else "1200" if shutdown == "quit" else str(field_frames),
                "--skip-events", "--invincible"]
     if jump:
         command.extend(["--jump", jump])

@@ -127,6 +127,7 @@ void Run(const std::string &operation, std::string argument) {
 } // namespace
 
 const Status &Get() { return App().view; }
+bool Packaged() { return !App().root.empty(); }
 
 bool Configure(int argc, const char **argv) {
     auto &s = App();
@@ -141,8 +142,19 @@ bool Configure(int argc, const char **argv) {
         if (arg.starts_with("--save") || arg.starts_with("--run-dir")) custom = true;
     }
     if (!custom && !std::getenv("DC2_SAVE")) {
-        if (const auto *base = _wgetenv(L"LOCALAPPDATA"))
-            PathsSetSaveRoot(fs::path(base) / "chronicletwo" / "playtest" / "saves");
+        const auto *base = _wgetenv(L"LOCALAPPDATA");
+        if (!base || !fs::path(base).is_absolute()) {
+            MessageBoxW(nullptr, L"Cannot locate the local playtest profile.", L"Dark Chronicle", MB_ICONERROR);
+            return false;
+        }
+        const auto profile = fs::path(base) / "chronicletwo" / "playtest";
+        PathsSetSaveRoot(profile / "saves");
+        fs::create_directories(profile / "GeoraMod", ec);
+        if (!ec) fs::create_directories(profile / "TexturePacks", ec);
+        if (ec) {
+            MessageBoxW(nullptr, L"Cannot open the playtest content folders.", L"Dark Chronicle", MB_ICONERROR);
+            return false;
+        }
     }
     _putenv_s("DC2_NATIVE_HOME","1");
     s.lock = CreateFileW((s.root/".ct-install.lock").c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,

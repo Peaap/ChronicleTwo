@@ -753,14 +753,19 @@ TEST(ActorRegistry, MonsterComponentsRespectCapacityReuseAndTeardown) {
         ASSERT_TRUE(id);
         EXPECT_FALSE(actors.Combat(previous));
         EXPECT_FALSE(actors.Combat(id));
-        ASSERT_TRUE(actors.BindMonster(id, {"demo.guard", 40, 150, 600}));
+        dc2::world::MonsterCombat guard{"demo.guard", 40, 150, 600};
+        guard.behavior.steps = {{dc2::enemy::Motion::Hold, 4, 0}};
+        ASSERT_TRUE(actors.BindMonster(id, guard));
         ASSERT_NE(actors.Combat(id), nullptr);
+        EXPECT_EQ(actors.Combat(id)->cursor.elapsed, 0);
+        actors.Combat(id)->cursor.Advance(actors.Combat(id)->behavior, 10, 10, 50, 1);
         EXPECT_EQ(actors.Combat(id)->Attack(0, true), 60);
         EXPECT_EQ(actors.Combat(id)->Attack(1, false), 50);
         actors.Suspend(id,true);
         EXPECT_FALSE(actors.Combat(id));
         actors.Suspend(id,false);
         ASSERT_NE(actors.Combat(id), nullptr);
+        EXPECT_EQ(actors.Combat(id)->cursor.elapsed, 1);
         if (i % 2 == 0) {
             actors.Retire(id);
             EXPECT_FALSE(actors.Combat(id));

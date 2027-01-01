@@ -1,0 +1,51 @@
+// dungeon/eff_script/sun_warp
+/// Plays a warp motion that follows the owning character.
+
+let vm = import("@lib/vm")
+
+let script = {}
+
+/// Does nothing; the effect needs no load-time setup.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing; the engine never runs this program.
+fn script.init() { }
+
+/// Plays the warp motion and keeps it just above the owner for a while.
+fn script.on_start() {
+	let warp_x = 0
+	let warp_y = 0
+	let warp_z = 0
+	let owner_id = 0
+	owner_id = effect.get_owner_character() || owner_id
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		warp_x = out1 || warp_x
+		warp_y = out2 || warp_y
+		warp_z = out3 || warp_z
+	}
+	effect.set_effect_character_position(warp_x, warp_y, warp_z)
+	effect.set_effect_character_motion("ワープ")
+	let elapsed = 0
+	while elapsed < 36 {
+		scope {
+			let out1, out2, out3 = effect.get_scene_character_position(owner_id)
+			warp_x = out1 || warp_x
+			warp_y = out2 || warp_y
+			warp_z = out3 || warp_z
+		}
+		effect.set_effect_character_position(warp_x, warp_y + 8.0, warp_z)
+		vm.wait(null, true)
+		elapsed += vm.step_fraction()
+	}
+	effect.delete_collision_primitive(-1)
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing; the effect has no finish handling.
+fn script.on_finish() { }
+
+return script

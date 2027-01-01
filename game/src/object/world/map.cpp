@@ -34,7 +34,6 @@
 #include "mglib.hpp"
 #include "object.hpp"
 #include "pot.hpp"
-#include "render/visual_mesh.hpp"
 #include "text/bounded.hpp"
 #include "water.hpp"
 
@@ -230,7 +229,6 @@ int CMap::SerachEmptyPartsGroupNo() {
 }
 
 void CMap::Initialize() {
-    ReleaseRayGeometry();
     if (resource_dependencies != nullptr) {
         resource_dependencies->clear();
     }
@@ -625,13 +623,9 @@ void CMap::PlacePartsEnd() {
             }
         }
     }
-    if (gfx::RaySceneSupported()) {
-        CollectRayGeometry(false);
-    }
 }
 
 void CMap::ClearPlaceParts() {
-    ReleaseRayGeometry();
     int i = {};
     int j = {};
     place_parts_num = place_parts_max;
@@ -1013,298 +1007,6 @@ void CMap::ResetFuncPLight(int num) {
     }
 }
 
-void CMap::ReleaseRayGeometry() {
-    if (owns_ray_geometry) {
-        mgVisualPortReleaseRayMap(this);
-        owns_ray_geometry = false;
-    }
-}
-
-struct PointAlphaProof {
-    bool nonnegative = true;
-    bool zero = true;
-};
-
-static PointAlphaProof GetPointAlphaProof(const CFuncPointMngr &points) {
-    PointAlphaProof proof;
-    for (auto *node = points.list[FUNC_POINT_PLIGHT]; node; node = node->next) {
-        const auto &light = node->data.plight;
-        if (light.light_type == FUNC_PLIGHT_POINT) {
-            proof.nonnegative &= light.color[3] >= 0.0f && std::isfinite(light.color[3]) &&
-                                 light.flicker_depth <= 1.0f && std::isfinite(light.flicker_depth);
-            proof.zero &= light.color[3] == 0.0f && std::isfinite(light.flicker_depth);
-        }
-    }
-    // GetLight converts a burning point into a random point light with depth 0.2.
-    for (const auto type : {FUNC_POINT_FIRE, FUNC_POINT_FLARE}) {
-        for (auto *node = points.list[type]; node; node = node->next) {
-            const auto &fire = node->data.fire;
-            if (fire.cast_light) {
-                proof.nonnegative &= fire.color[3] >= 0.0f && std::isfinite(fire.color[3]);
-                proof.zero &= fire.color[3] == 0.0f;
-            }
-        }
-    }
-    return proof;
-}
-
-static bool IsMovingDungeonPot(const CMapParts *part) {
-    return part == BTsubo.parts && (BTsubo.state == POT_STATE_HOLD || BTsubo.state == POT_STATE_FLY);
-}
-
-namespace {
-
-bool IsPalmBrinksLamp(std::string_view placement, const CFuncPoint &point) {
-    if (!point.name || point.start != 20.0f || point.end != 5.0f || point.fire.effect_off) {
-        return false;
-    }
-    const std::string_view name = point.name;
-    const auto at = [&](float x, float y, float z) {
-        return std::abs(point.position[0] - x) < 0.01f && std::abs(point.position[1] - y) < 0.01f &&
-               std::abs(point.position[2] - z) < 0.01f;
-    };
-    const size_t separator = placement.find('-');
-    const auto definition = placement.substr(0, separator);
-    return (definition == "p01_e01a21" && ((name == "func" && at(17.0f, 85.0f, 0.0f)) ||
-                                          (name == "func0" && at(-17.0f, 85.0f, 0.0f)))) ||
-           (definition == "p01_e01h08" && name == "func" && at(2.1f, 42.16f, 152.93f)) ||
-           (definition == "p01_e01h04" && name == "func" && at(61.77f, 44.88f, 104.08f));
-}
-
-// The night piece of the Palm Brinks house front holds its lit window panes.
-bool IsPalmBrinksLitWindow(std::string_view placement, const CMapPiece &piece) {
-    if (!piece.name) {
-        return false;
-    }
-    const auto definition = placement.substr(0, placement.find('-'));
-    const std::string_view name = piece.name;
-    return (definition == "p01_e01h09" && name == "e01h09_03-m0") ||
-           (definition == "p01_e01h10" && name == "e01h10_03-m0");
-}
-
-// DC2_RTGI_WINDOWS=0 keeps lit windows out of the ray scene for control captures.
-bool RayGiWindowsEnabled() {
-    static const bool enabled = [] {
-        const char *value = std::getenv("DC2_RTGI_WINDOWS");
-        return !value || std::string_view(value) != "0";
-    }();
-    return enabled;
-}
-
-// DC2_RTGI_FADE_PIECES=0 restores the earlier rule that kept every far-fading piece out of the ray scene.
-bool RayGiFadePiecesEnabled() {
-    static const bool enabled = [] {
-        const char *value = std::getenv("DC2_RTGI_FADE_PIECES");
-        return !value || std::string_view(value) != "0";
-    }();
-    return enabled;
-}
-
-std::array<float, 3> EmitterRadiance(const float *color, float weight) {
-    std::array<float, 3> result{};
-    const float scale = std::max({128.0f, color[0], color[1], color[2]});
-    for (size_t channel = 0; channel < result.size(); ++channel) {
-        const float authored = std::clamp(color[channel] / scale, 0.0f, 1.0f);
-        result[channel] = weight * (authored <= 0.04045f
-            ? authored / 12.92f : std::pow((authored + 0.055f) / 1.055f, 2.4f));
-    }
-    return result;
-}
-
-void RecordMapPointEmitters(CFuncPointMngr &points, CFuncPointCheck &check, float (*world)[4],
-                            std::string_view placement, float animation_time) {
-    for (const auto type : {FUNC_POINT_FIRE, FUNC_POINT_FLARE, FUNC_POINT_PLIGHT}) {
-        for (auto *node = points.list[type]; node != nullptr; node = node->next) {
-            auto &point = node->data;
-            // Raster updates the active cache only for on-screen parts. Use
-            // the same authored check here so off-screen emitters stay valid.
-            if (!point.Check(&check)) {
-                continue;
-            }
-            gfx::RayGiLightSource source;
-            const float *color;
-            float radius;
-            float weight = GetLightAnimeWeight(&point, animation_time);
-            if (type == FUNC_POINT_PLIGHT) {
-                if (point.plight.light_type != FUNC_PLIGHT_POINT || point.plight.power == 0.0f ||
-                    (point.plight.no_map_light && !point.plight.light_chara)) {
-                    continue;
-                }
-                source = gfx::RayGiLightSource::Placed;
-                color = point.plight.color;
-                radius = std::clamp(0.04f * std::abs(point.plight.power), 1.0f, 8.0f);
-                weight *= 0.55f;
-            } else {
-                const bool palm = type == FUNC_POINT_FLARE && IsPalmBrinksLamp(placement, point);
-                if (!point.fire.cast_light && !palm) {
-                    continue;
-                }
-                source = palm ? gfx::RayGiLightSource::PalmLamp :
-                    type == FUNC_POINT_FIRE ? gfx::RayGiLightSource::Fire : gfx::RayGiLightSource::Flare;
-                color = point.fire.color;
-                radius = 3.5f * std::max(std::abs(point.scale[0]), std::abs(point.scale[1]));
-                weight *= palm ? 1.35f : 1.15f;
-            }
-            sceVu0FVECTOR local{point.position[0], point.position[1], point.position[2], 1.0f};
-            sceVu0FVECTOR position;
-            sceVu0ApplyMatrix(position, world, local);
-            gfx::RecordRayGiEmitter(source, position, radius, EmitterRadiance(color, weight));
-        }
-    }
-}
-
-} // namespace
-
-void RecordMapPartRayGiLights(CMapParts &part, CFuncPointCheck check, float animation_time) {
-    if (part.fixed_time >= 0.0f) {
-        check.time = part.fixed_time;
-    }
-    sceVu0FMATRIX world;
-    part.GetLWMatrix(world);
-    RecordMapPointEmitters(part.func_point_mngr, check, world, dc2::text::View(part.name), animation_time);
-}
-
-void CMap::CollectRayGeometry(bool record_instances) {
-    if (record_instances) {
-        gfx::BeginRaySceneSnapshot(this);
-    }
-    const bool capture_lights = record_instances && gfx::RayGiLightsEnabled();
-    CFuncPointCheck light_check{};
-    if (capture_lights) {
-        CreateFuncCheck(&light_check);
-        sceVu0FMATRIX identity;
-        mgUnitMatrix(identity);
-        RecordMapPointEmitters(func_point, light_check, identity, {}, anime_time);
-    }
-    const auto parts = PlacedParts();
-    const auto count = std::min(parts.size(), static_cast<std::size_t>(std::max(place_parts_num, 0)));
-    if (count == 0) {
-        return;
-    }
-    owns_ray_geometry = true;
-    const auto time = record_instances ? GetNowTime() : 0.0f;
-    PointAlphaProof scene_alpha;
-    if (record_instances) {
-        scene_alpha = GetPointAlphaProof(func_point);
-        for (const auto &light : mgRenderInfo.GetpLightInfo()->point_light) {
-            scene_alpha.nonnegative &= light.color[3] >= 0.0f && std::isfinite(light.color[3]);
-            scene_alpha.zero &= light.color[3] == 0.0f;
-        }
-    }
-    // The placement table includes rooms culled from the raster draw list.
-    std::vector<const CMapParts *> disabled;
-    for (int group = 0; group < parts_group_max; ++group) {
-        if (parts_group[group].name && parts_group[group].off) {
-            for (auto *entry = parts_group[group].list; entry != nullptr; entry = entry->next) {
-                disabled.push_back(entry->data.parts);
-            }
-        }
-    }
-    const bool dynamic_gi = gfx::RayGiDynamicEnabled();
-    const bool fade_pieces = gfx::RayGiMaterialEnabled() && RayGiFadePiecesEnabled();
-    for (auto &part : parts.first(count)) {
-        if (part.name[0] == 0 || part.show == 0 || part.draw_off != 0 ||
-            std::ranges::find(disabled, &part) != disabled.end()) {
-            continue;
-        }
-        if (dynamic_gi && IsMovingDungeonPot(&part)) {
-            continue;
-        }
-        if (record_instances) {
-            part.UpDatePosition();
-        }
-        std::array<mgPOINT_LIGHT, 4> point_slots{};
-        std::span<const mgPOINT_LIGHT> authored_points;
-        if (capture_lights) {
-            RecordMapPartRayGiLights(part, light_check, anime_time);
-            if (!part.no_light && !part.no_plight) {
-                std::ranges::copy(mgRenderInfo.GetpLightInfo()->point_light, point_slots.begin());
-                sceVu0FVECTOR sphere;
-                if ((func_point.flag & FUNC_POINT_MNGR_LIGHT) && part.GetBoundSphere(sphere)) {
-                    CFuncPoint points[3];
-                    const int found = func_point.GetLight(sphere, points, std::size(points), &light_check, 0);
-                    for (int index = 0; index < found; ++index) {
-                        auto &point = points[index];
-                        auto &slot = point_slots[3 - index];
-                        std::ranges::copy(point.position, slot.pos);
-                        sceVu0ScaleVector(slot.color, point.plight.color, GetLightAnimeWeight(&point, anime_time));
-                        slot.power = point.plight.power;
-                    }
-                }
-                authored_points = point_slots;
-            }
-        }
-        const auto part_alpha = GetPointAlphaProof(part.func_point_mngr);
-        for (auto *node = part.piece_list; node != nullptr; node = node->next) {
-            auto &piece = node->data;
-            // The fragment model is only eligible through the active, opaque dungeon breakage draw.
-            if (dynamic_gi && &part == BTsubo2.parts && &piece == BTsubo2.piece) {
-                continue;
-            }
-            const bool window = gfx::RayGiLightsEnabled() && RayGiWindowsEnabled() &&
-                                IsPalmBrinksLitWindow(dc2::text::View(part.name), piece);
-            // Most town pieces fade out at their far clip. With GI on they join the ray scene unless they
-            // are partly or fully faded. Off-screen parts reset to a negative alpha and count as shown.
-            // The load-time pass warms their meshes regardless.
-            const bool fading = piece.fade &&
-                !(fade_pieces && (!record_instances || piece.fade_alpha == 1.0f || piece.fade_alpha < 0.0f));
-            if (!piece.frame || piece.frame->parent || !piece.draw_enable ||
-                !piece.show || fading || (piece.draw_off & ~1) || piece.material_num < 0 ||
-                (piece.material_num > 0 && piece.material == nullptr) ||
-                (record_instances && !CheckTime(time, piece.time_start, piece.time_end))) {
-                continue;
-            }
-            if (window && capture_lights) {
-                // The window also lights nearby surfaces directly, as an area light over its panes.
-                mgVu0FBOX box;
-                if (piece.GetBoundBox(&box)) {
-                    sceVu0FVECTOR centre;
-                    float extent = 0.0f;
-                    for (int axis = 0; axis < 3; ++axis) {
-                        centre[axis] = 0.5f * (box.max[axis] + box.min[axis]);
-                        extent = std::max(extent, box.max[axis] - box.min[axis]);
-                    }
-                    centre[3] = 1.0f;
-                    static int traces = 0; // TEMP-WINDOW-TRACE
-                    if (traces++ < 4) {
-                        std::fprintf(stderr, "rtgi-window-light %s centre=%g,%g,%g size=%g,%g,%g\n", piece.name, centre[0],
-                                     centre[1], centre[2], box.max[0] - box.min[0], box.max[1] - box.min[1],
-                                     box.max[2] - box.min[2]);
-                    }
-                    gfx::RecordRayGiEmitter(gfx::RayGiLightSource::Window, centre, 0.5f * extent, {0.90f, 0.70f, 0.30f});
-                }
-            }
-            const bool moon_crystal = capture_lights && dc2::text::View(part.name) == "moon_crystal" &&
-                piece.name && std::string_view(piece.name) == "moon_crystal_m";
-            if (moon_crystal && piece.type == MDS_TYPE_CHARA) {
-                // This asset is a character piece and typically does not join the TLAS.
-                sceVu0FVECTOR position;
-                sceVu0FVECTOR local;
-                piece.GetPosition(local);
-                local[3] = 1.0f;
-                part.frame.GetWorldPosition(position, local);
-                gfx::RecordRayGiEmitter(gfx::RayGiLightSource::MoonCrystal, position, 16.0f, {0.15f, 0.85f, 0.70f});
-            }
-            if (piece.type != MDS_TYPE_MODEL) {
-                continue;
-            }
-            if (record_instances) {
-                piece.UpDatePosition();
-                piece.frame->SetReference(&part.frame);
-            }
-            const auto materials = std::span(piece.material, static_cast<std::size_t>(piece.material_num));
-            mgVisualPortCollectRayFrame(*piece.frame, record_instances, this, materials,
-                                        scene_alpha.nonnegative && part_alpha.nonnegative,
-                                        scene_alpha.zero && part_alpha.zero, authored_points,
-                                        moon_crystal ? gfx::RayGiLightSource::MoonCrystal :
-                                        window ? gfx::RayGiLightSource::Window : gfx::RayGiLightSource{});
-            if (record_instances) {
-                piece.frame->DeleteReference();
-            }
-        }
-    }
-}
-
 int CMap::DrawSub(int direct) {
     int             plight_enable = mgGetPlightEnable();
     int             lighting = mgActiveLighting(2, 1);
@@ -1322,10 +1024,6 @@ int CMap::DrawSub(int direct) {
     list = draw_parts;
     GetNowTime();
 
-    if (gfx::RaySceneEnabled()) {
-        CollectRayGeometry(true);
-    }
-
     for (i = 0; i < draw_parts_num; i++, list++) {
         parts = *list;
         parts->CopyFuncPointCheck(check);
@@ -1341,12 +1039,7 @@ int CMap::DrawSub(int direct) {
             mgPlightEnable(1);
         }
 
-        {
-            const bool spawn = gfx::RayGiDynamicEnabled() &&
-                (IsMovingDungeonPot(parts) || (parts == BTsubo2.parts && BTsubo2.HasOpaqueFragments()));
-            const gfx::ScopedRayGiCaster caster(spawn ? gfx::RayGiCasterClass::Spawned : gfx::RayGiCasterClass::None, parts);
-            drawn = direct != 0 ? parts->DrawDirect() : parts->Draw();
-        }
+        drawn = direct != 0 ? parts->DrawDirect() : parts->Draw();
 
         total += drawn;
         ResetFuncPLight(light_count);

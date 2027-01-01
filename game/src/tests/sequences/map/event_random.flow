@@ -1,0 +1,10 @@
+let script = {}
+
+// An integer range must reach the handler as an integer and come back as one; a fractional range stays a float.
+fn script.event_3() {
+    let whole = event.get_random_number_int(10)
+    let fraction = event.get_random_number(6.25)
+    event.call_command(1, whole || -1, fraction || -1)
+}
+
+return script

@@ -1,0 +1,323 @@
+// dungeon/monster/cursed_rose
+/// Controls the Cursed Rose plant monster: it turns toward the player to spit poison, strike and fidget, spitting from farther away once enraged.
+
+let vm = import("@lib/vm")
+let behavior = import("@lib/monster/behavior")
+let combat = import("@lib/monster/combat")
+let death = import("@lib/monster/death")
+let motion = import("@lib/monster/motion")
+let movement = import("@lib/monster/movement")
+let reaction = import("@lib/monster/reaction")
+let sense = import("@lib/monster/sense")
+let state = import("@lib/monster/state")
+let timer = import("@lib/monster/timer")
+
+/// Sets the clip distance, using an unlimited distance for bosses.
+let fn apply_default_clip_distance() {
+	let boss = 0
+	boss = monster.is_boss() || boss
+	if boss == 0 {
+		monster.get_position_3()
+		monster.set_clip_distance(35.0)
+	} else {
+		monster.set_clip_distance(999999.0)
+	}
+}
+
+/// Spits poison at the player, waits for the player to be in range or fidgets.
+let fn act_at_long_range() {
+	let roll = 0
+	vm.wait_authored_tick()
+	roll = monster.get_random(100) || roll
+	if roll < 50 {
+		monster.set_motion("立ち", -1, 0)
+		movement.turn_toward_target_and_wait(10.0)
+		combat.spit_poison(12.0, 20.0, 0.5, 30)
+		monster.set_motion("立ち", -1, 0)
+		timer.wait_frames(15)
+	} else {
+		roll = monster.get_random(100) || roll
+		if roll < 50 {
+			monster.set_motion("立ち", -1, 0)
+			sense.wait_until_target_in_arc(100.0, 45.0, 30)
+		} else {
+			monster.set_motion("立ち", -1, 0)
+			movement.turn_toward_target_and_wait(10.0)
+			motion.play_fidget()
+		}
+	}
+}
+
+/// Spits poison at the player, strikes or fidgets at medium range.
+let fn act_at_mid_range() {
+	let roll = 0
+	vm.wait_authored_tick()
+	roll = monster.get_random(100) || roll
+	if roll < 50 {
+		monster.set_motion("立ち", -1, 0)
+		movement.turn_toward_target_and_wait(10.0)
+		combat.spit_poison(9.0, 10.0, 0.5, 30)
+		monster.set_motion("立ち", -1, 0)
+		timer.wait_frames(15)
+	} else {
+		roll = monster.get_random(100) || roll
+		if roll < 50 {
+			monster.set_motion("立ち", -1, 0)
+			movement.turn_toward_target_and_wait(10.0)
+			combat.play_primary_attack()
+		} else {
+			monster.set_motion("立ち", -1, 0)
+			movement.turn_toward_target_and_wait(10.0)
+			motion.play_fidget()
+		}
+	}
+}
+
+/// Strikes with a repeated follow-up when the player is close, or spits poison at the player.
+let fn act_at_close_range() {
+	let roll = 0
+	let target_distance = 0
+	monster.get_life_int()
+	roll = monster.get_random(100) || roll
+	if roll < 50 {
+		monster.set_motion("立ち", -1, 0)
+		movement.turn_toward_target_and_wait(10.0)
+		combat.play_primary_attack()
+		target_distance = monster.get_target_distance() || target_distance
+		if target_distance < 50.0 {
+			roll = monster.get_random(3) || roll
+			combat.repeat_attack_then_tire(vm.i32(1 + roll))
+			monster.set_motion("立ち", -1, 0)
+		}
+	} else {
+		monster.set_motion("立ち", -1, 0)
+		movement.turn_toward_target_and_wait(10.0)
+		combat.spit_poison(4.0, 0.0, 0.5, 32)
+		monster.set_motion("立ち", -1, 0)
+		timer.wait_frames(15)
+	}
+}
+
+/// Picks a spit or strike by distance while the player is in range, until the player leaves range or the rose enrages.
+let fn fight_in_range() {
+	let target_distance = 0
+	let priority = 0
+	let rage_hits_left = 0
+	while true {
+		vm.wait(null, true)
+		behavior.try_face_transformed_player_plain_speed_4()
+		target_distance = monster.get_target_distance() || target_distance
+		if target_distance > 280.0 {
+			vm.wait(null, true)
+			return
+		}
+		rage_hits_left = vm.float_bits(monster.get_rage_hits_left()) || rage_hits_left
+		if rage_hits_left == 0 {
+			vm.wait(null, true)
+			return
+		}
+		priority = monster.get_priority() || priority
+		if priority > 4 {
+			behavior.choose_idle_action()
+			continue
+		}
+		if target_distance < 280.0 && target_distance >= 150.0 {
+			act_at_long_range()
+		} elif target_distance < 150.0 && target_distance >= 80.0 {
+			act_at_mid_range()
+		} else {
+			act_at_close_range()
+		}
+		vm.wait_authored_tick()
+	}
+}
+
+/// Strikes at close range and spits poison at longer range while the player is in range.
+let fn fight_while_enraged() {
+	let target_distance = 0
+	let priority = 0
+	let roll = 0
+	let strike_target_distance = 0
+	while true {
+		vm.wait(null, true)
+		target_distance = monster.get_target_distance() || target_distance
+		if target_distance > 280.0 {
+			vm.wait(null, true)
+			return
+		}
+		priority = monster.get_priority() || priority
+		if priority > 5 {
+			behavior.choose_idle_action()
+			continue
+		}
+		if target_distance < 80.0 {
+			roll = monster.get_random(100) || roll
+			if roll < 40 {
+				monster.set_motion("立ち", -1, 0)
+				movement.turn_toward_target_and_wait(10.0)
+				combat.play_primary_attack()
+				strike_target_distance = monster.get_target_distance() || strike_target_distance
+				if strike_target_distance < 50.0 {
+					roll = monster.get_random(3) || roll
+					combat.repeat_attack_then_tire(vm.i32(1 + roll))
+					monster.set_motion("立ち", -1, 0)
+				}
+			} else {
+				monster.set_motion("立ち", -1, 0)
+				movement.turn_toward_target_and_wait(10.0)
+				combat.spit_poison(4.0, 0.0, 0.5, 32)
+				monster.set_motion("立ち", -1, 0)
+			}
+		} elif target_distance <= 280.0 && target_distance > 150.0 {
+			monster.set_motion("立ち", -1, 0)
+			movement.turn_toward_target_and_wait(10.0)
+			combat.spit_poison(12.0, 20.0, 0.5, 30)
+			monster.set_motion("立ち", -1, 0)
+			timer.wait_frames(2)
+		} else {
+			monster.set_motion("立ち", -1, 0)
+			movement.turn_toward_target_and_wait(10.0)
+			combat.spit_poison(9.0, 10.0, 0.5, 30)
+			monster.set_motion("立ち", -1, 0)
+			timer.wait_frames(2)
+		}
+	}
+}
+
+let script = {}
+
+/// Does nothing because the monster needs no load-time setup.
+fn script.setup() { }
+
+/// Registers the plant's attack hit windows, loads the poison effects and applies the clip-distance default.
+fn script.init() {
+	let free_texture_block = 0
+	let low_effect_handle = 0
+	let high_effect_handle = 0
+	monster.register_damage_hit("Ｍ連撃１", 6.6, "攻撃１", 0.25, 0.38, 0)
+	monster.register_damage_hit("Ｍ連撃１", 6.6, "攻撃１", 0.438, 0.59, 1)
+	free_texture_block = monster.get_free_texture_block() || free_texture_block
+	if free_texture_block != -1 {
+		low_effect_handle = monster.load_effect_script("毒液2L", free_texture_block) || low_effect_handle
+		high_effect_handle = monster.load_effect_script("毒液H", free_texture_block) || high_effect_handle
+		if (pick_if low_effect_handle != 0 ? 1 : high_effect_handle) != 0 {
+			monster.reserve_texture_block()
+		}
+	}
+	apply_default_clip_distance()
+}
+
+/// Clears the mask flags and repeatedly picks between the normal and enraged routines.
+fn script.loop() {
+	let rage_hits_left = 0
+	monster.set_mask_flags(1, 1)
+	monster.set_mask_flags(2, 0)
+	monster.set_action_status(0)
+	monster.set_monster_attributes(128, 1)
+	while true {
+		vm.wait(null, true)
+		rage_hits_left = vm.float_bits(monster.get_rage_hits_left()) || rage_hits_left
+		if rage_hits_left > 0 {
+			behavior.try_face_transformed_player_plain_speed_4()
+			sense.wait_until_target_near()
+			fight_in_range()
+		} else {
+			fight_while_enraged()
+		}
+	}
+}
+
+/// Plays the damage motion and waits until the status ailment wears off.
+fn script.on_status_hit() {
+	let status_ailments = 0
+	state.stop_and_clear_action()
+	print("damage stop action-------------\n")
+	monster.set_motion("ダメージ", -1, 6)
+	monster.start_knockback(0.0, 0.0, 0)
+	status_ailments = 1
+	while status_ailments != 0 {
+		status_ailments = monster.get_status_ailments(40) || status_ailments
+		vm.wait(null, true)
+	}
+	monster.set_motion("立ち")
+	state.do_nothing()
+}
+
+/// Plays the damage motion, knocks the rose back and stays staggered briefly.
+fn script.on_damage() {
+	state.stop_and_clear_action()
+	monster.set_motion("ダメージ", -1, 6)
+	monster.start_knockback(4.0, 0.0, 3)
+	motion.wait_until_finished()
+	timer.wait_frames(12)
+	monster.set_motion("立ち")
+	state.do_nothing()
+}
+
+/// Plays the damage motion, knocks the rose back, waits and recovers.
+fn script.on_knockdown() {
+	state.lock_and_face_target()
+	monster.set_motion("ダメージ", -1, 6)
+	monster.start_knockback(4.0, 0.0, 3)
+	motion.wait_until_finished()
+	timer.wait_frames(12)
+	monster.set_motion("立ち")
+	state.unlock_and_clear_action()
+}
+
+/// Plays the guard-in and guard motions and then returns to the idle state.
+fn script.on_guard() {
+	state.lock_and_stop_moving()
+	monster.reset_motion()
+	monster.set_motion("ガード入り", -1, 6)
+	motion.wait_until_finished()
+	monster.set_motion("ガード", -1, 0)
+	timer.wait_frames(8)
+	monster.set_motion("立ち")
+	state.unlock()
+}
+
+/// Locks and unlocks the monster without dodging.
+fn script.on_dodge_1() {
+	state.lock_and_reset_motion()
+	state.unlock()
+}
+
+/// Answers the player's attack by spitting poison at the player.
+fn script.on_dodge_2() {
+	state.lock_and_reset_motion()
+	monster.set_motion("立ち", -1, 0)
+	movement.turn_toward_target_and_wait(10.0)
+	combat.spit_poison(12.0, 20.0, 0.5, 30)
+	monster.set_motion("立ち", -1, 0)
+	timer.wait_frames(15)
+	state.unlock()
+}
+
+/// Plays the death motion and then the death effects.
+fn script.on_death() {
+	death.begin()
+	monster.set_motion("死に", -1, 6)
+	motion.wait_until_finished()
+	death.play_effects()
+}
+
+/// Reacts to being caught by a frame that lifts it.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing so the engine's default is not used.
+fn script.on_caught() { }
+
+/// Lands the monster after it has been thrown.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing so the engine's default is not used.
+fn script.on_land() { }
+
+/// Plays the damage motion and stays stunned until it recovers.
+fn script.on_stun() {
+	state.clear_attribute_and_lock()
+	monster.set_motion("ダメージ", -1, 6)
+	motion.wait_until_finished()
+	reaction.stun_until_recovered()
+}
+
+return script

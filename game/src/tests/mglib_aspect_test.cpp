@@ -1487,10 +1487,16 @@ TEST(MglibAspect, PcSettingsClicksReachTheFittedEntryAndBackAt150Percent) {
     };
     const auto click = [&](options::Point page) {
         const auto view = options::CurrentView(options::g_screen);
-        ASSERT_LT(view.scale, 1.0f);
-        const auto                at = view.ToUi(page);
-        const auto                from = MenuMouseTake();
-        const gfx::LogicalMapping ui = gfx::GetUiMapping(gfx::kMainTarget);
+        const auto ui = gfx::GetUiMapping(gfx::kMainTarget);
+        auto       at = view.ToUi(page);
+        if (options::g_screen.open) {
+            // The open page draws on the unscaled backdrop. Mouse deltas still use the UI mapping.
+            ASSERT_FLOAT_EQ(view.scale, 1.0f);
+            at = dc2::ui::RemapPointer(at, gfx::GetLogicalMapping(gfx::kMainTarget), ui);
+        } else {
+            ASSERT_LT(view.scale, 1.0f);
+        }
+        const auto from = MenuMouseTake();
         InputSetScriptedDevices({.mouse_dx = (at.x - from.x) * ui.scale_x, .mouse_dy = (at.y - from.y) * ui.scale_y});
         tick();
         EXPECT_NEAR(MenuMouseTake().x, at.x, 1e-2f);

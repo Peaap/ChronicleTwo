@@ -76,7 +76,7 @@ Do not add these rows. The same explosion can be a registry entry, model, Luau m
 
 ## Renderer contract
 
-Paths starting with `gfx/` below are relative to `tools/kazarov/src/cpp/`. Windows configures raster with KZ_PORT_RAY_TRACING and KZ_PORT_NRD off (`tools/windows/configure.ps1:38`, `tools/kazarov/cmake/KazarovPort.cmake:10,132`). Code present for optional features does not establish that a particular executable runs them. The local profile requests async rendering, interpolation off, supersampling, DLSS Quality and RT off. `game/src/main.cpp:344–361,628–654` handles overrides and disables interpolation for native 60 or DLSS. Headless/screenshot modes force the render thread off. The compiled Streamline path depends on SDK provisioning and device support (`gfx/streamline.cpp:374`). Actual live DLSS activation was not verified.
+Paths starting with `gfx/` below are relative to `tools/kazarov/src/cpp/`. The Windows build uses the Vulkan raster renderer. `game/src/main.cpp` handles overrides and disables interpolation for native 60 or DLSS. Headless and screenshot modes force the render thread off. The Streamline path depends on SDK provisioning and device support (`gfx/streamline.cpp`).
 
 ### From gameplay to the GPU
 

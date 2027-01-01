@@ -1,0 +1,69 @@
+// dungeon/eff_script/dragon_fire_pillar
+/// Raises a fire pillar that burns characters, using the dragon fireball attack.
+
+let vm = import("@lib/vm")
+let motion = import("@lib/effect/motion")
+
+let script = {}
+
+/// Runs when the script loads; the effect needs no load-time setup.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Empty initialisation program that the engine never runs.
+fn script.init() { }
+
+/// Plays the fire pillar animation at the impact position and holds a dragon fireball collision for a short time or until it hits.
+fn script.on_start() {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let damage = 0
+	let is_collision_deleted = 0
+	let step = vm.step_fraction()
+	let frame = 0
+	let hit_count = 0
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	effect.set_effect_character_position(position_x, position_y, position_z)
+	damage = effect.get_script_value(0) || damage
+	effect.play_battle_sound(76, position_x, position_y, position_z)
+	effect.set_effect_character_motion("火柱", -1, 6)
+	is_collision_deleted = 0
+	frame = 0
+	effect.create_collision_primitive("ドラゴン火弾")
+	effect.set_collision_primitive_damage(damage)
+	effect.set_collision_primitive_shape(position_x, position_y, position_z, 20.0)
+	while frame < 40 {
+		if is_collision_deleted == 0 {
+			hit_count = effect.get_collision_primitive_hit_count() || hit_count
+			if hit_count > 0 {
+				is_collision_deleted = 1
+				effect.delete_collision_primitive(-1)
+				break
+			}
+		}
+		if frame == 13 {
+			is_collision_deleted = 1
+			effect.delete_collision_primitive(-1)
+		}
+		vm.wait(null, true)
+		frame += step
+	}
+	motion.wait_until_finished()
+	if is_collision_deleted == 0 {
+		effect.delete_collision_primitive(-1)
+	}
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Empty finish handler; the effect needs no cleanup.
+fn script.on_finish() { }
+
+return script

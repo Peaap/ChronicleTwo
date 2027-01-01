@@ -53,13 +53,13 @@ def main() -> int:
                           "400 l1 l2 r1 r2 r3\n406\n900 r3\n906\n1400 l3\n1406\n1900 r3\n1906\n2400 r3\n2406\n2900 l3\n2906\n3200 up\n3300\n3350 cross\n3356\n"),
         "party-town": ("town:10", 2900, party_script),
         "party-dungeon": ("event:26010", 2900, party_script),
-        # Skips the tutorial, equips the spawned Big Bucks Hammer from the bag and closes the menu, which reloads
-        # Max's body for the hammer's stance.
+        # The spawned LEGEND hammer is in row two, column three of the three-column inventory.
+        # Equipping it reloads Max's body for the hammer stance.
         "equip-dungeon": ("dungeon:0:1", 3600,
                           "300 cross\n306\n520 cross\n526\n900 start\n906\n940 triangle\n946\n1100 cross\n1106\n1250 cross\n1256\n"
                           "1400 cross\n1406\n1550 cross\n1556\n1700 cross\n1706\n1850 cross\n1856\n2000 cross\n2006\n2200 128 0 128 128\n2260\n"
-                          "2400 triangle\n2406\n2520 cross\n2526\n2700 right\n2706\n2740 right\n2746\n2780 right\n2786\n2820 right\n2826\n"
-                          "2860 right\n2866\n2950 cross\n2956\n3050 cross\n3056\n3150 circle\n3156\n3300 circle\n3306\n"),
+                          "2400 triangle\n2406\n2520 cross\n2526\n2700 down\n2706\n2770 right\n2776\n2840 right\n2846\n"
+                          "2950 cross\n2956\n3050 cross\n3056\n3150 circle\n3156\n3300 circle\n3306\n3420 circle\n3426\n"),
         # Skips the tutorial, views Max's equipped Classic Gun from Items and backs out of the menu, whose exit
         # reloads the scene player part by part after the menu's preview body.
         "weapon-view-dungeon": ("dungeon:0:1", 4300,

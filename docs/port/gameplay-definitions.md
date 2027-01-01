@@ -10,7 +10,7 @@ Use versioned JSON for content and compiled C++ for behavior. Share small packs 
 
 ## Try a variant
 
-Use the R11 build. Copy [dockyard](examples/dockyard/chronicle.gameplay.json) as a directory under the `GeoraMod` folder beside the converted data, or put `chronicle.gameplay.json` at the root of a **Store** ZIP called `dockyard.zip`. Add `dockyard` to the existing load order in `GeoraMod/mods.json`. An empty test setup looks like this.
+Copy [dockyard](examples/dockyard/chronicle.gameplay.json) as a directory under the `GeoraMod` folder beside the converted data, or put `chronicle.gameplay.json` at the root of a **Store** ZIP called `dockyard.zip`. Add `dockyard` to the existing load order in `GeoraMod/mods.json`. An empty test setup looks like this.
 
 ~~~json
 {"schema_version":1,"load_order":["dockyard"]}
@@ -38,13 +38,29 @@ The root object contains integer `schema_version` 1, a nonempty `enemies` array 
 | rage_percent | 100–300, default 130 |
 | rage_duration | 1–3600 in the existing rage timer units, default 900 |
 
+## R19 movement
+
+The public SDK includes `examples/shore-patrol` and `docs/enemies.md`. Check the example with `python tools/chronicle_mod.py check examples/shore-patrol` from the SDK root. An enemy can inherit its parent's `behavior` or replace it as a unit.
+
+~~~json
+{"range":600,"hp_percent":50,"steps":[
+  {"motion":"retreat","speed":3,"ticks":30},
+  {"motion":"hold","ticks":12},
+  {"motion":"native","ticks":90}
+]}
+~~~
+
+The optional `range` (1–10000) and `hp_percent` (1–100) default to their maxima. The actor starts at step zero when both thresholds are met. The sequence repeats and resets outside the thresholds. Each of 1–8 steps runs for 1–3600 ticks at 60 Hz. Moving steps require integer `speed` 1–8 in original movement units. Choose `pursue`, `retreat`, `strafe_left` or `strafe_right`. Omit speed for `hold` and `native`.
+
 ## Runtime boundary
 
-The ordinary floor generator passes a resolved definition by value into the activation path. Each monster keeps its own parameters. The shared base table, species identity, model, scripts, AI and save IDs stay intact. A variant has no separate bestiary entry or persistent identity. Removing a pack changes future spawns without remapping save IDs.
+Ordinary floors and Dungeon Lab pass a resolved definition by value into activation. Each monster keeps its own parameters and movement cursor. Lab places one of each species, so it uses occurrence zero. Steering runs after script execution and handle validation, before collision. Only the live main program can override horizontal intent. Other programs keep control during hit reactions, guard and death. The shared base table, species identity, model, script and save IDs stay intact. Removing a pack changes future spawns without remapping save IDs.
 
 Phase 19 attaches a monster combat component to a generation-checked scene handle before initialization scripts run. It holds the variant ID, attack and rage settings. The game still owns mutable health, damage and timers. Suspended actors cannot be queried, retirement clears the component and reusing a slot starts clean. Do not retain a component pointer across spawns, script calls or scene changes.
 
 ## Verification
+
+For R19 run `python -B tools/pc-build/test_registered_enemies.py --build path/to/stage --data path/to/data.zip --sdk path/to/GeoraMod`. It runs offscreen with disposable profiles and seed 1234. `DC2_LAB_SIMULATE_ROSTER=1` lets actors outside the camera update in the Lab only. `DC2_TRACE_AI=1` records behavior and actual positions. Keep the stage on the same volume as the archive.
 
 Run the following from source with a test executable and converted data. Choose an output directory on the same volume as the ZIP for the temporary read-only use of a hard link. The adjacent `data.json` is required. Each capture gets its own profile.
 

@@ -1,0 +1,93 @@
+// dungeon/act_script/bomber_head_form
+/// Drives the actions of the Bomber Head monster form: a melee attack and a self-destruct explosion.
+
+let vm = import("@lib/vm")
+let attack = import("@lib/action/attack")
+let reaction = import("@lib/action/reaction")
+
+/// Explodes and drops the monster to five percent health when its health is at least half, otherwise ends the program.
+let fn explode_if_healthy() {
+	let rate = 0
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	rate = action.get_hp_ratio() || rate
+	if rate < 0.5 {
+		action.set_program_value(0)
+		return
+	}
+	scope {
+		let out1, out2, out3 = action.get_position()
+		pos_x = out1 || pos_x
+		pos_y = out2 || pos_y
+		pos_z = out3 || pos_z
+	}
+	action.create_effect_1("爆発")
+	action.set_effect_first_vector(-1, pos_x, pos_y, pos_z)
+	action.set_effect_value(-1, 0, 2)
+	action.set_hp_to_five_percent()
+	action.set_program_value(0)
+}
+
+let script = {}
+
+/// Does nothing at load time.
+fn script.setup() { }
+
+/// Registers the attack damage of the Bomber Head form.
+fn script.init() {
+	action.add_motion_damage("dcol0", "", "モンスター攻撃", 2.5, 1.0, "攻撃１", 0.3, 0.5)
+	action.add_motion_damage("dcol1", "", "モンスター攻撃", 2.5, 1.0, "攻撃１", 0.35, 0.45)
+}
+
+/// Starts the Bomber Head form's attacks when the attack or special button is pressed.
+fn script.loop() {
+	let prog = 0
+	let attack_button = 0
+	let special_button = 0
+	action.set_program_value(0)
+	while true {
+		prog = action.get_program_value() || prog
+		if prog >= 100 && prog < 199 {
+			action.turn_toward_target(40.0, 5.0)
+			attack.run_first_attack()
+		}
+		if prog >= 200 && prog < 299 {
+			action.turn_toward_target(40.0, 5.0)
+			explode_if_healthy()
+		}
+		prog = action.get_program_value() || prog
+		if prog == 0 {
+			action.run_movement()
+			attack_button = action.get_button_state_2(50) || attack_button
+			special_button = action.get_button_state_2(51) || special_button
+			if attack_button != 0 {
+				prog = 100
+			}
+			if special_button != 0 {
+				prog = 200
+			}
+			action.set_program_value(prog)
+		}
+		vm.wait()
+	}
+}
+
+/// Reacts to a small hit.
+script.on_small_damage = reaction.take_damage
+
+/// Holds the character in place.
+script.on_hold = reaction.take_damage
+
+/// Reacts to a large hit.
+script.on_large_damage = reaction.get_blown_away
+
+/// Follows up a melee hit that the character has landed.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing, replacing the engine's default melee hit reaction.
+fn script.on_melee_hit() { }
+
+/// Runs the character's death.
+script.on_death = reaction.die
+
+return script

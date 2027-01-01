@@ -77,17 +77,15 @@ file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/generated/include/icon/chronicletwo.hp
     CONTENT "#pragma once\n#include <cstdint>\ninline constexpr int kIconSize = 128;\ninline constexpr std::uint8_t kIconRgba[] = {${icon_bytes}};\n")
 
 include(${KZ_ROOT}/cmake/KazarovPort.cmake)
-if(NOT KZ_PORT_RAY_TRACING)
-    add_compile_definitions(KZ_PORT_RASTER_ONLY)
-    include(FetchContent)
-    FetchContent_Declare(yoga
-        URL https://codeload.github.com/facebook/yoga/tar.gz/refs/tags/v3.2.1
-        URL_HASH SHA256=86b399ac31fd820d8ffa823c3fae31bb690b6fc45301b2a8a966c09b5a088b55
-        SOURCE_SUBDIR yoga
-        DOWNLOAD_EXTRACT_TIMESTAMP FALSE)
-    FetchContent_MakeAvailable(yoga)
-    configure_file("${yoga_SOURCE_DIR}/LICENSE" "${CMAKE_BINARY_DIR}/Yoga-LICENSE.txt" COPYONLY)
-endif()
+add_compile_definitions(KZ_PORT_RASTER_ONLY)
+include(FetchContent)
+FetchContent_Declare(yoga
+    URL https://codeload.github.com/facebook/yoga/tar.gz/refs/tags/v3.2.1
+    URL_HASH SHA256=86b399ac31fd820d8ffa823c3fae31bb690b6fc45301b2a8a966c09b5a088b55
+    SOURCE_SUBDIR yoga
+    DOWNLOAD_EXTRACT_TIMESTAMP FALSE)
+FetchContent_MakeAvailable(yoga)
+configure_file("${yoga_SOURCE_DIR}/LICENSE" "${CMAKE_BINARY_DIR}/Yoga-LICENSE.txt" COPYONLY)
 
 option(CT_ENABLE_TRACY "Build Tracy support into the native port" ON)
 if(CT_ENABLE_TRACY)
@@ -442,10 +440,7 @@ function(ct_link_game target)
     endif()
     target_sources(${target} PRIVATE $<TARGET_OBJECTS:ct_port> $<TARGET_OBJECTS:ct_port_bridge> $<TARGET_OBJECTS:ct_host> $<TARGET_OBJECTS:ct_native>)
     target_link_libraries(${target} PRIVATE ct_options kz_port_headers SDL3::SDL3 kz::vulkan fastgltf::fastgltf)
-    if(KZ_PORT_NRD AND KZ_PORT_RAY_TRACING)
-        target_link_libraries(${target} PRIVATE NRD)
-    endif()
-        target_link_libraries(${target} PRIVATE kazarov_bridge kazarov_core)
+    target_link_libraries(${target} PRIVATE kazarov_bridge kazarov_core)
     if(CT_ENABLE_TRACY)
         target_link_libraries(${target} PRIVATE Tracy::TracyClient)
         target_compile_definitions(${target} PRIVATE CT_ENABLE_TRACY)
@@ -453,7 +448,7 @@ function(ct_link_game target)
     target_include_directories(${target} PRIVATE ${PORT_DIR})
     target_link_options(${target} PRIVATE ${CT_LINK_OPTIONS})
         # The Rust host UI uses Windows input, theme, OpenGL and desktop-composition APIs.
-        target_link_libraries(${target} PRIVATE imm32 uxtheme opengl32 dwmapi gdi32 comdlg32 mfuuid ole32 dxgi psapi bcrypt)
+        target_link_libraries(${target} PRIVATE imm32 uxtheme opengl32 dwmapi gdi32 comdlg32 mfuuid ole32 dxgi psapi bcrypt winhttp)
 endfunction()
 
 add_executable(darkchronicle ${PORT_DIR}/main.cpp)
@@ -506,14 +501,9 @@ endif()
 
 # Assets copied beside the executable: the button symbols (docs/GLYPHS.md), the art of TheMoonPeople/Chronicle's
 # port/glyphs, to glyphs/; and the text fonts (docs/PC.md "Message font"), with their licences and the notice of what
-# was changed, to fonts/. The ray GI area tuning ships in rtgi/.
+# was changed, to fonts/. The Home menu artwork ships in ui/.
 # Each copy is a declared output, so an up-to-date build runs nothing and a deleted copy is restored.
-set(ct_asset_dirs glyphs fonts notifications)
-if(KZ_PORT_RAY_TRACING)
-    list(APPEND ct_asset_dirs rtgi)
-else()
-    list(APPEND ct_asset_dirs ui)
-endif()
+set(ct_asset_dirs glyphs fonts notifications ui)
 foreach(asset_dir IN LISTS ct_asset_dirs)
     file(GLOB asset_sources CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/assets/${asset_dir}/*)
     set(asset_copies "")
@@ -559,7 +549,7 @@ function(ct_quiet_dependency_directory directory)
         ct_quiet_dependency_directory(${subdirectory})
     endforeach()
 endfunction()
-foreach(dependency IN ITEMS cpptrace fastgltf googletest libdwarf luau nlohmann_json quill simdjson tracy)
+foreach(dependency IN ITEMS cpptrace fastgltf googletest libdwarf nlohmann_json quill simdjson tracy)
     FetchContent_GetProperties(${dependency})
     # Installed packages have no FetchContent source directory.
     if(${dependency}_POPULATED AND IS_DIRECTORY "${${dependency}_SOURCE_DIR}")

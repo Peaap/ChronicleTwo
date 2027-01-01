@@ -1,0 +1,168 @@
+// lib/event/dungeon_system_scripts_character
+/// Character helpers for the dungeon system scripts: turning characters toward a rotation or each other.
+
+let vm = import("@lib/vm")
+let calc = vm.module("@lib/event/calc")
+
+let dungeon_system_scripts_character = {}
+
+/// Turns the player and another character to face each other, optionally with the talk camera.
+fn dungeon_system_scripts_character.face_each_other(player_slot, npc_character, unused_value, use_talk_camera) {
+	let player_goal_angle = 0
+	let npc_goal_angle = 0
+	let player_x = 0
+	let player_y = 0
+	let player_z = 0
+	let npc_x = 0
+	let npc_y = 0
+	let npc_z = 0
+	let player_rotation_y = 0
+	let npc_rotation_y = 0
+	let camera_x = 0
+	let camera_y = 0
+	let camera_z = 0
+	let look_at_x = 0
+	let look_at_y = 0
+	let look_at_z = 0
+	let delta_x = 0
+	let delta_z = 0
+	let player_start_rotation = 0
+	let player_goal_rotation = 0
+	let player_rotation_delta = 0
+	let player_step_rotation = 0
+	let npc_start_rotation = 0
+	let npc_goal_rotation = 0
+	let npc_rotation_delta = 0
+	let npc_step_rotation = 0
+	let frame = 0
+	let frame_count = 0
+	event.initialize_event()
+	event.attach_object_handle_to_character(0, npc_character)
+	scope {
+		let out1, out2, out3 = event.get_character_position(player_slot)
+		player_x = out1 || player_x
+		player_y = out2 || player_y
+		player_z = out3 || player_z
+	}
+	scope {
+		let _, out2, _ = event.get_character_rotation(player_slot)
+		player_rotation_y = out2 || player_rotation_y
+	}
+	scope {
+		let out1, out2, out3 = event.get_object_handle_position(0)
+		npc_x = out1 || npc_x
+		npc_y = out2 || npc_y
+		npc_z = out3 || npc_z
+	}
+	scope {
+		let _, out2, _ = event.get_object_handle_rotation(0)
+		npc_rotation_y = out2 || npc_rotation_y
+	}
+	delta_x = vm.f32(npc_x - player_x)
+	delta_z = vm.f32(npc_z - player_z)
+	player_goal_angle = event.get_look_angle(delta_x, delta_z) || player_goal_angle
+	npc_goal_angle = event.get_look_angle(-delta_x, -delta_z) || npc_goal_angle
+	if use_talk_camera != 0 {
+		scope {
+			let out1, out2, out3, out4, out5, out6 = event.get_talk_camera_points(player_x, player_y, player_z, npc_x, npc_y, npc_z, player_goal_angle)
+			camera_x = out1 || camera_x
+			camera_y = out2 || camera_y
+			camera_z = out3 || camera_z
+			look_at_x = out4 || look_at_x
+			look_at_y = out5 || look_at_y
+			look_at_z = out6 || look_at_z
+		}
+		event.set_camera_position(camera_x, camera_y, camera_z)
+		event.set_camera_look_at(look_at_x, look_at_y, look_at_z)
+		event.start_crossfade(10)
+	}
+	player_start_rotation = player_rotation_y
+	player_goal_rotation = player_goal_angle
+	player_rotation_delta = vm.f32(player_goal_rotation - player_start_rotation)
+	if player_rotation_delta < vm.f32(-3.1415927) {
+		player_rotation_delta = vm.f32(player_rotation_delta + vm.f32(6.2831855))
+	}
+	if vm.f32(3.1415927) < player_rotation_delta {
+		player_rotation_delta = vm.f32(player_rotation_delta - vm.f32(6.2831855))
+	}
+	npc_start_rotation = npc_rotation_y
+	npc_goal_rotation = npc_goal_angle
+	npc_rotation_delta = vm.f32(npc_goal_rotation - npc_start_rotation)
+	if npc_rotation_delta < vm.f32(-3.1415927) {
+		npc_rotation_delta = vm.f32(npc_rotation_delta + vm.f32(6.2831855))
+	}
+	if vm.f32(3.1415927) < npc_rotation_delta {
+		npc_rotation_delta = vm.f32(npc_rotation_delta - vm.f32(6.2831855))
+	}
+	if -0.5 < player_rotation_delta && player_rotation_delta < 0.5 {
+		event.set_character_motion(player_slot, "立ち")
+	} else {
+		event.set_character_motion(player_slot, "歩き")
+	}
+	if -0.5 < npc_rotation_delta && npc_rotation_delta < 0.5 {
+	} else {
+		event.set_character_motion(npc_character, "歩き")
+	}
+	frame = 0.0
+	frame_count = vm.f32(calc.max(calc.absolute(player_rotation_delta), calc.absolute(npc_rotation_delta)) * 8.0)
+	let step = vm.step_fraction()
+	while frame < math.ceil(frame_count) {
+		let sample = math.min(frame, frame_count)
+		player_step_rotation = calc.interpolate(0.0, player_rotation_delta, sample, frame_count)
+		player_step_rotation = vm.f32(player_step_rotation + player_start_rotation)
+		event.set_character_rotation(player_slot, 0.0, player_step_rotation, 0.0)
+		npc_step_rotation = calc.interpolate(0.0, npc_rotation_delta, sample, frame_count)
+		npc_step_rotation = vm.f32(npc_step_rotation + npc_start_rotation)
+		event.set_object_handle_rotation(0, 0.0, npc_step_rotation, 0.0)
+		frame += step
+		vm.wait(1, true)
+	}
+	event.set_character_motion(player_slot, "立ち")
+	event.set_character_motion(npc_character, "会話")
+	event.set_character_rotation(player_slot, 0.0, player_goal_angle, 0.0)
+	event.set_object_handle_rotation(0, 0.0, npc_goal_angle, 0.0)
+}
+
+/// Smoothly turns a character over ten frames until it faces the target rotation, walking if the turn is large.
+fn dungeon_system_scripts_character.turn_character_to_rotation(character, target_rotation) {
+	let current_rotation = 0
+	let start_rotation = 0
+	let goal_rotation = 0
+	let rotation_delta = 0
+	let step_rotation = 0
+	let frame = 0
+	let frame_count = 0
+	event.attach_object_handle_to_character(0, character)
+	event.get_object_handle_position(0)
+	scope {
+		let _, out2, _ = event.get_object_handle_rotation(0)
+		current_rotation = out2 || current_rotation
+	}
+	start_rotation = current_rotation
+	goal_rotation = target_rotation
+	rotation_delta = vm.f32(goal_rotation - start_rotation)
+	if rotation_delta < vm.f32(-3.1415927) {
+		rotation_delta = vm.f32(rotation_delta + vm.f32(6.2831855))
+	}
+	if vm.f32(3.1415927) < rotation_delta {
+		rotation_delta = vm.f32(rotation_delta - vm.f32(6.2831855))
+	}
+	if -0.5 < rotation_delta && rotation_delta < 0.5 {
+		event.set_character_motion(character, "立ち")
+	} else {
+		event.set_character_motion(character, "歩き")
+	}
+	frame = 0.0
+	frame_count = 10.0
+	let step = vm.step_fraction()
+	while frame < frame_count + 1.0 {
+		step_rotation = calc.interpolate(0.0, rotation_delta, math.min(frame, frame_count), frame_count)
+		step_rotation = vm.f32(step_rotation + start_rotation)
+		event.set_object_handle_rotation(0, 0.0, step_rotation, 0.0)
+		frame += step
+		vm.wait(1, true)
+	}
+	event.set_object_handle_rotation(0, 0.0, target_rotation, 0.0)
+}
+
+return dungeon_system_scripts_character

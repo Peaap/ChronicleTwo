@@ -869,6 +869,28 @@ static std::vector<int> RouteDistances(int start, CMap *templates = nullptr) {
     return distance;
 }
 
+bool GeneratedRoutes(int expected) {
+    const auto cells = AutoMapGen.GridCells();
+    int start = -1;
+    for (int i = 0; i < int(cells.size()); ++i)
+        if (cells[i].parts_no >= 32 && cells[i].parts_no < 36)
+            start = i;
+    auto *map = DngMainScene->GetMap(0);
+    if (!map || start < 0)
+        return false;
+    const auto steps = RouteDistances(start, map);
+    int exits = 0;
+    for (int i = 0; i < int(cells.size()); ++i) {
+        const int part = cells[i].parts_no;
+        if (part < 36 || part >= 52)
+            continue;
+        if (steps[i] < 1)
+            return false;
+        exits |= 1 << ((part - 36) / 4);
+    }
+    return exits == expected && exits != 0;
+}
+
 // Reserve an unused terminus after the normal routes have been assigned.
 // way28..31 and way36..39 have matching orientations. Preset maps without
 // a spare terminus get a one-cell spur from a matching road junction.

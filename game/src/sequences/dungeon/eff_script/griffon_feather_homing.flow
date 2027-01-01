@@ -1,0 +1,273 @@
+// dungeon/eff_script/griffon_feather_homing
+/// Fires a feather that curves toward the player, damages on contact and fades away.
+
+let vm = import("@lib/vm")
+
+let script = {}
+
+/// Does nothing; the effect needs no load-time setup.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing; the engine never runs this program.
+fn script.init() { }
+
+/// Curves the feather around the player along a rotated heading, spawning the hit effect on contact and fading it out.
+fn script.on_start() {
+	let feather_x = 0
+	let feather_y = 0
+	let feather_z = 0
+	let player_x = 0
+	let player_y = 0
+	let player_z = 0
+	let step_x = 0
+	let step_y = 0
+	let step_z = 0
+	let to_player_x = 0
+	let to_player_y = 0
+	let to_player_z = 0
+	let heading_x = 0
+	let heading_y = 0
+	let heading_z = 0
+	let scratch_x = 0
+	let scratch_y = 0
+	let scratch_z = 0
+	let previous_x = 0
+	let previous_y = 0
+	let previous_z = 0
+	let speed = 0
+	let homing_weight = 0
+	let turn_angle = 0
+	let cosine = 0
+	let sine = 0
+	let angle_term = 0
+	let step = vm.step_fraction()
+	let frame = 0
+	let intersection_result = 0
+	let tracks_player = 0
+	let damage = 0
+	let hit_count = 0
+	tracks_player = 0
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		feather_x = out1 || feather_x
+		feather_y = out2 || feather_y
+		feather_z = out3 || feather_z
+	}
+	scope {
+		let out1, out2, out3 = effect.get_second_work_vector()
+		speed = out1 || speed
+		homing_weight = out2 || homing_weight
+		turn_angle = out3 || turn_angle
+	}
+	tracks_player = effect.get_script_value(1) || tracks_player
+	scope {
+		let out1, out2, out3 = effect.get_scene_character_position(0)
+		player_x = out1 || player_x
+		player_y = out2 || player_y
+		player_z = out3 || player_z
+	}
+	scope {
+		let out1, out2, out3 = effect.copy_vector(player_x, player_y, player_z)
+		to_player_x = out1 || to_player_x
+		to_player_y = out2 || to_player_y
+		to_player_z = out3 || to_player_z
+	}
+	scope {
+		let out1, out2, out3 = effect.subtract_vectors(to_player_x, to_player_y, to_player_z, feather_x, feather_y, feather_z)
+		to_player_x = out1 || to_player_x
+		to_player_y = out2 || to_player_y
+		to_player_z = out3 || to_player_z
+	}
+	scope {
+		let out1, out2, out3 = effect.normalize_vector(to_player_x, to_player_y, to_player_z)
+		to_player_x = out1 || to_player_x
+		to_player_y = out2 || to_player_y
+		to_player_z = out3 || to_player_z
+	}
+	damage = effect.get_script_value(0) || damage
+	effect.create_collision_primitive("グリ羽根")
+	effect.set_collision_primitive_damage(damage)
+	angle_term = vm.f32(1.5707964)
+	cosine = vm.cos(angle_term)
+	sine = vm.sin(angle_term)
+	heading_x = vm.f32(vm.f32(to_player_x * cosine) + vm.f32(to_player_z * sine))
+	heading_y = to_player_y
+	heading_z = vm.f32(vm.f32(to_player_x * -sine) + vm.f32(to_player_z * cosine))
+	scope {
+		let out1, out2, out3 = effect.normalize_vector(heading_x, heading_y, heading_z)
+		heading_x = out1 || heading_x
+		heading_y = out2 || heading_y
+		heading_z = out3 || heading_z
+	}
+	turn_angle = vm.f32(vm.f32(turn_angle / 180.0) * vm.f32(3.1415927))
+	cosine = vm.cos(turn_angle)
+	sine = vm.sin(turn_angle)
+	angle_term = vm.f32(1.0 - cosine)
+	scratch_x = vm.f32(
+		vm.f32(
+			vm.f32(heading_x * vm.f32(cosine + vm.f32(vm.f32(angle_term * to_player_x) * to_player_x)))
+				+ vm.f32(heading_y * vm.f32(vm.f32(vm.f32(angle_term * to_player_x) * to_player_y) + vm.f32(to_player_z * sine)))
+		) + vm.f32(heading_z * vm.f32(vm.f32(vm.f32(angle_term * to_player_x) * to_player_z) + vm.f32(to_player_y * sine)))
+	)
+	scratch_y = vm.f32(
+		vm.f32(
+			vm.f32(heading_x * vm.f32(vm.f32(vm.f32(angle_term * to_player_x) * to_player_y) - vm.f32(to_player_z * sine)))
+				+ vm.f32(heading_y * vm.f32(cosine + vm.f32(vm.f32(angle_term * to_player_y) * to_player_y)))
+		) + vm.f32(heading_z * vm.f32(vm.f32(vm.f32(angle_term * to_player_y) * to_player_z) + vm.f32(to_player_x * sine)))
+	)
+	scratch_z = vm.f32(
+		vm.f32(
+			vm.f32(heading_x * vm.f32(vm.f32(vm.f32(angle_term * to_player_z) * to_player_x) + vm.f32(to_player_y * sine)))
+				+ vm.f32(heading_y * vm.f32(vm.f32(vm.f32(angle_term * to_player_y) * to_player_z) - vm.f32(to_player_x * sine)))
+		) + vm.f32(heading_z * vm.f32(cosine + vm.f32(vm.f32(angle_term * to_player_z) * to_player_z)))
+	)
+	scope {
+		let out1, out2, out3 = effect.copy_vector(scratch_x, scratch_y, scratch_z)
+		heading_x = out1 || heading_x
+		heading_y = out2 || heading_y
+		heading_z = out3 || heading_z
+	}
+	scope {
+		let out1, out2, out3 = effect.normalize_vector(heading_x, heading_y, heading_z)
+		heading_x = out1 || heading_x
+		heading_y = out2 || heading_y
+		heading_z = out3 || heading_z
+	}
+	scope {
+		let out1, out2, out3 = effect.copy_vector(feather_x, feather_y, feather_z)
+		previous_x = out1 || previous_x
+		previous_y = out2 || previous_y
+		previous_z = out3 || previous_z
+	}
+	frame = 0
+	let steering_weight = pick_if step == 1 ? homing_weight : 1.0 - (1.0 - math.clamp(homing_weight, 0.0, 1.0)) ^ step
+	let collision_active = true
+	while frame < 90 {
+		if tracks_player == 1 {
+			scope {
+				let out1, out2, out3 = effect.get_scene_character_position(0)
+				player_x = out1 || player_x
+				player_y = out2 || player_y
+				player_z = out3 || player_z
+			}
+		}
+		to_player_x = vm.f32(player_x - feather_x)
+		to_player_y = vm.f32(player_y - feather_y)
+		to_player_z = vm.f32(player_z - feather_z)
+		scope {
+			let out1, out2, out3 = effect.normalize_vector(to_player_x, to_player_y, to_player_z)
+			to_player_x = out1 || to_player_x
+			to_player_y = out2 || to_player_y
+			to_player_z = out3 || to_player_z
+		}
+		scope {
+			let out1, out2, out3 = effect.scale_vector(to_player_x, to_player_y, to_player_z, steering_weight * 100.0)
+			to_player_x = out1 || to_player_x
+			to_player_y = out2 || to_player_y
+			to_player_z = out3 || to_player_z
+		}
+		scope {
+			let out1, out2, out3 = effect.scale_vector(heading_x, heading_y, heading_z, vm.f32(1.0 - steering_weight) * 100.0)
+			heading_x = out1 || heading_x
+			heading_y = out2 || heading_y
+			heading_z = out3 || heading_z
+		}
+		scope {
+			let out1, out2, out3 = effect.add_vectors(heading_x, heading_y, heading_z, to_player_x, to_player_y, to_player_z)
+			heading_x = out1 || heading_x
+			heading_y = out2 || heading_y
+			heading_z = out3 || heading_z
+		}
+		scope {
+			let out1, out2, out3 = effect.normalize_vector(heading_x, heading_y, heading_z)
+			heading_x = out1 || heading_x
+			heading_y = out2 || heading_y
+			heading_z = out3 || heading_z
+		}
+		scope {
+			let out1, out2, out3 = effect.copy_vector(heading_x, heading_y, heading_z)
+			step_x = out1 || step_x
+			step_y = out2 || step_y
+			step_z = out3 || step_z
+		}
+		scope {
+			let out1, out2, out3 = effect.scale_vector(step_x, step_y, step_z, speed)
+			step_x = out1 || step_x
+			step_y = out2 || step_y
+			step_z = out3 || step_z
+		}
+		scope {
+			let out1, out2, out3 = effect.add_vectors(feather_x, feather_y, feather_z, step_x * step, step_y * step, step_z * step)
+			feather_x = out1 || feather_x
+			feather_y = out2 || feather_y
+			feather_z = out3 || feather_z
+		}
+		if frame >= 11 {
+			scope {
+				let out1, out2, out3, out4 =
+					effect.get_intersection_point_11(4, previous_x, previous_y, previous_z, feather_x, feather_y, feather_z)
+				scratch_x = out1 || scratch_x
+				scratch_y = out2 || scratch_y
+				scratch_z = out3 || scratch_z
+				intersection_result = out4 || intersection_result
+			}
+			if intersection_result >= 0 && frame < 83 {
+				effect.create_effect_1("グリ羽根Ｈ")
+				effect.set_effect_first_work_vector(scratch_x, scratch_y, scratch_z)
+				break
+			}
+		}
+		if collision_active {
+			hit_count = effect.get_collision_primitive_hit_count() || hit_count
+		}
+		if hit_count > 0 {
+			effect.create_effect_1("グリ羽根Ｈ")
+			effect.set_effect_first_work_vector(feather_x, feather_y, feather_z)
+			break
+		} else {
+			scope {
+				let out1, out2, out3 = effect.get_effect_character_rotation_toward(feather_x, feather_y, feather_z)
+				scratch_x = out1 || scratch_x
+				scratch_y = out2 || scratch_y
+				scratch_z = out3 || scratch_z
+			}
+			effect.set_effect_character_position(feather_x, feather_y, feather_z)
+			effect.rotate_effect_character_toward(scratch_x, scratch_y, scratch_z)
+			if collision_active {
+				effect.set_collision_primitive_shape(feather_x, feather_y, feather_z, 12.0)
+			}
+			if frame == 77 {
+				collision_active = false
+				effect.set_effect_character_visible(0, 1, -10.0)
+				effect.delete_collision_primitive(-1)
+			}
+			scope {
+				let out1, out2, out3 = effect.copy_vector(feather_x, feather_y, feather_z)
+				previous_x = out1 || previous_x
+				previous_y = out2 || previous_y
+				previous_z = out3 || previous_z
+			}
+			frame += step
+			vm.wait(null, true)
+		}
+	}
+	frame = 0
+	effect.set_effect_character_visible(0, 1, -0.1)
+	while frame < 15 {
+		vm.wait(null, true)
+		frame += step
+	}
+	effect.set_effect_character_visible(0, 0)
+	if collision_active {
+		effect.delete_collision_primitive(-1)
+	}
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing; the effect has no finish handling.
+fn script.on_finish() { }
+
+return script

@@ -76,7 +76,7 @@ protected:
         game["profiles"]["p00_23a"]["commands"] = Json::array({command});
         dc::test::WriteNativeDocument(root / "data/dungeon/monster/p00_23a.game.json", game);
         std::filesystem::create_directories(root / "scripts/dungeon/monster");
-        std::ofstream(root / "scripts/dungeon/monster/native_fixture.luau") << "return { setup = function() end }\n";
+        std::ofstream(root / "scripts/dungeon/monster/native_fixture.flow") << "return { setup = fn() {} }\n";
         luau_runtime::SetScriptsRoot(root / "scripts");
         DataReadIndex(root / "data");
         std::memset(scratch.data(), 0xA5, sizeof(scratch));

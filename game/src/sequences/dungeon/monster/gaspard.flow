@@ -1,0 +1,713 @@
+// dungeon/monster/gaspard
+/// Controls the Gaspard boss fight: a sword-and-magic duelist who circles the arena, slashes, casts spells and dodges with a moonsault.
+
+let vm = import("@lib/vm")
+let calc = import("@lib/monster/calc")
+let gaspard_movement = import("@lib/monster/gaspard_movement")
+let motion = import("@lib/monster/motion")
+let movement = import("@lib/monster/movement")
+let sense = import("@lib/monster/sense")
+let timer = import("@lib/monster/timer")
+
+/// Performs the two-hit sword attack while turning toward the player.
+let fn attack_double_slash() {
+	monster.set_motion("2連続攻撃", -1, 2)
+	gaspard_movement.track_target(18)
+	motion.wait_until_finished()
+	monster.stop_moving()
+	monster.set_motion("立ち")
+	timer.wait_frames(3)
+}
+
+/// Dashes at the player in short bursts while performing the mid-range sword attack.
+let fn attack_mid_range_slash() {
+	monster.set_motion("中距離攻撃", -1, 2)
+	timer.wait_frames(14)
+	gaspard_movement.lunge(6)
+	timer.wait_frames(4)
+	monster.stop_moving()
+	movement.stop_turning()
+	motion.wait_until_finished()
+	monster.set_motion("立ち")
+	timer.wait_frames(3)
+}
+
+/// Casts one or two magic projectiles toward the player and stays untouchable briefly.
+let fn cast_magic_burst() {
+	let attack = 0
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	let rotation_x = 0
+	let rotation_y = 0
+	let rotation_z = 0
+	let roll = 0
+	monster.set_mask_flags(1, 0)
+	monster.set_mask_flags(2, 0)
+	attack = monster.get_attack_power_1() || attack
+	attack = vm.ftoi(vm.f32(attack * vm.f32(1.2)))
+	monster.set_motion("魔法", -1, 2)
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		pos_x = out1 || pos_x
+		pos_y = out2 || pos_y
+		pos_z = out3 || pos_z
+	}
+	scope {
+		let out1, out2, out3 = monster.get_rotation()
+		rotation_x = out1 || rotation_x
+		rotation_y = out2 || rotation_y
+		rotation_z = out3 || rotation_z
+	}
+	print("magic---------------------\n")
+	roll = monster.get_random(100) || roll
+	if roll < 50 {
+		rotation_y = vm.f32(rotation_y - vm.f32(0.62831855))
+		monster.create_effect_1("ギル魔法２")
+		monster.set_effect_first_vector(-1, pos_x, pos_y, pos_z)
+		monster.set_effect_second_vector(-1, rotation_x, rotation_y, rotation_z)
+		monster.set_effect_value(-1, 0, attack)
+		monster.set_effect_target(-1, 0)
+		rotation_y = vm.f32(rotation_y + vm.f32(1.2566371))
+		monster.create_effect_1("ギル魔法２")
+		monster.set_effect_first_vector(-1, pos_x, pos_y, pos_z)
+		monster.set_effect_second_vector(-1, rotation_x, rotation_y, rotation_z)
+		monster.set_effect_value(-1, 0, attack)
+		monster.set_effect_target(-1, 0)
+	} else {
+		monster.create_effect_1("ギル魔法２")
+		monster.set_effect_first_vector(-1, pos_x, pos_y, pos_z)
+		monster.set_effect_second_vector(-1, rotation_x, rotation_y, rotation_z)
+		monster.set_effect_value(-1, 0, attack)
+		monster.set_effect_target(-1, 0)
+	}
+	monster.set_monster_attributes(32, 1)
+	timer.wait_frames(48)
+	monster.set_monster_attributes(32, 0)
+	monster.set_mask_flags(1, 1)
+	monster.set_mask_flags(2, 1)
+	monster.set_motion("立ち")
+	timer.wait_frames(3)
+}
+
+/// Casts a series of magic shots at the player, or a burst when the player is close.
+let fn cast_homing_magic() {
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	let rotation_x = 0
+	let rotation_y = 0
+	let rotation_z = 0
+	let target_distance = 0
+	let character_number = 0
+	let attack = 0
+	let cast_index = 0
+	let roll = 0
+	target_distance = monster.get_target_distance() || target_distance
+	if target_distance < 90.0 {
+		cast_magic_burst()
+		return
+	}
+	monster.set_motion("魔法2", -1, 6)
+	motion.wait_until_finished()
+	roll = monster.get_random(2) || roll
+	cast_index = 0
+	while cast_index < vm.i32(roll + 3) {
+		monster.set_motion("魔法2発動", -1, 6)
+		monster.create_effect_1("ギル２魔法Ｌ")
+		scope {
+			let out1, out2, out3 = monster.get_frame_position("magic")
+			pos_x = out1 || pos_x
+			pos_y = out2 || pos_y
+			pos_z = out3 || pos_z
+		}
+		scope {
+			let out1, out2, out3 = monster.get_rotation()
+			rotation_x = out1 || rotation_x
+			rotation_y = out2 || rotation_y
+			rotation_z = out3 || rotation_z
+		}
+		attack = monster.get_attack_power_1() || attack
+		attack = vm.ftoi(vm.f32(attack * vm.f32(1.1)))
+		character_number = monster.get_character_number(-1) || character_number
+		monster.set_effect_first_vector(-1, pos_x, pos_y, pos_z)
+		monster.set_effect_second_vector(-1, rotation_x, rotation_y, rotation_z)
+		monster.set_effect_owner(-1, character_number)
+		monster.set_effect_target(-1, 0)
+		monster.set_effect_value(-1, 0, 1)
+		monster.set_effect_value(-1, 1, attack)
+		motion.wait_until_finished()
+		monster.set_motion("魔法2L", -1, 0)
+		timer.wait_frames(9)
+		cast_index = cast_index + 1
+	}
+	monster.set_motion("魔法2戻り", -1, 6)
+	motion.wait_until_finished()
+	monster.set_motion("立ち", -1, 0)
+}
+
+/// Flips backward away from the player and may follow up with a spell or sword attack.
+let fn perform_moonsault() {
+	let target_distance = 0
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	let destination_x = 0
+	let destination_y = 0
+	let destination_z = 0
+	let target_angle = 0
+	let angle = 0
+	let roll = 0
+	monster.set_mask_flags(1, 0)
+	monster.set_mask_flags(2, 0)
+	monster.stop_moving()
+	movement.stop_turning()
+	timer.wait_frames(1)
+	target_distance = monster.get_target_distance() || target_distance
+	if target_distance < 40.0 {
+		monster.reset_motion()
+		monster.set_motion("ムーンサルト", -1, 2)
+		timer.wait_frames(8)
+		monster.set_monster_attributes(49, 1)
+		target_angle = monster.get_target_angle() || target_angle
+		angle = vm.f32(target_angle - vm.f32(3.1415927))
+		angle = monster.wrap_angle(angle) || angle
+		monster.turn_toward_angle(angle, 0.1308997)
+		scope {
+			let out1, out2, out3 = monster.get_position_3()
+			pos_x = out1 || pos_x
+			pos_y = out2 || pos_y
+			pos_z = out3 || pos_z
+		}
+		target_distance = vm.f32(target_distance * 2.5)
+		destination_x = vm.f32(vm.f32(vm.sin(target_angle) * target_distance) + pos_x)
+		destination_y = vm.f32(0.0 + pos_y)
+		destination_z = vm.f32(vm.f32(vm.cos(target_angle) * target_distance) + pos_z)
+		target_distance = vm.f32(target_distance / 24.0)
+		monster.move_toward_position(destination_x, destination_y, destination_z, target_distance, target_distance)
+		timer.wait_frames(28)
+		monster.set_monster_attributes(49, 0)
+		if sense.is_facing_target_degrees(0, 45.0) != 0 {
+			roll = monster.get_random(100) || roll
+			if roll < 50 {
+				roll = monster.get_random(100) || roll
+				if roll < 50 {
+					cast_magic_burst()
+				} else {
+					cast_homing_magic()
+				}
+			}
+		}
+		timer.wait_frames(10)
+		monster.set_motion("立ち", -1, 4)
+		timer.wait_frames(1)
+		target_distance = monster.get_target_distance() || target_distance
+		if (pick_if target_distance < 80.0 ? sense.is_facing_target_degrees(0, 45.0) : 0) != 0 {
+			if target_distance < 50.0 {
+				attack_double_slash()
+			} else {
+				attack_mid_range_slash()
+			}
+			timer.wait_frames(3)
+		}
+	}
+	monster.set_mask_flags(1, 1)
+	monster.set_mask_flags(2, 1)
+}
+
+/// Runs up to a distant player, then attacks or performs the moonsault.
+let fn run_to_target_and_attack() {
+	let target_distance = 0
+	let target_x = 0
+	let target_y = 0
+	let target_z = 0
+	let arrived = 0
+	let roll = 0
+	let close_distance = 0
+	target_distance = monster.get_target_distance() || target_distance
+	if target_distance > 80.0 {
+		monster.set_motion("走り")
+		while true {
+			scope {
+				let out1, out2, out3 = monster.get_target_position()
+				target_x = out1 || target_x
+				target_y = out2 || target_y
+				target_z = out3 || target_z
+			}
+			monster.move_toward_position(target_x, target_y, target_z, 6.8, 40.0)
+			movement.turn_toward_target(vm.f32(0.19634955))
+			arrived = monster.is_move_finished() || arrived
+			if arrived != 0 {
+				monster.set_motion("立ち")
+				break
+			}
+			vm.wait(null, true)
+		}
+	}
+	roll = monster.get_random(100) || roll
+	if roll > 95 {
+		close_distance = monster.get_target_distance() || close_distance
+		if close_distance < 50.0 {
+			attack_double_slash()
+		} else {
+			attack_mid_range_slash()
+		}
+	} else {
+		perform_moonsault()
+	}
+	timer.wait_frames(3)
+}
+
+/// Hops backward away from a close player and casts a spell.
+let fn back_step_and_cast() {
+	let target_distance = 0
+	let target_angle = 0
+	let destination_x = 0
+	let destination_y = 0
+	let destination_z = 0
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	let roll = 0
+	target_distance = monster.get_target_distance() || target_distance
+	if target_distance < 180.0 {
+		target_angle = monster.get_target_angle() || target_angle
+		scope {
+			let out1, out2, out3 = monster.get_position_3()
+			pos_x = out1 || pos_x
+			pos_y = out2 || pos_y
+			pos_z = out3 || pos_z
+		}
+		target_angle = vm.f32(target_angle - vm.f32(3.1415927))
+		target_angle = monster.wrap_angle(target_angle) || target_angle
+		destination_x = vm.f32(vm.f32(vm.sin(target_angle) * 80.0) + pos_x)
+		destination_y = vm.f32(0.0 + pos_y)
+		destination_z = vm.f32(vm.f32(vm.cos(target_angle) * 80.0) + pos_z)
+		monster.set_motion("ステップ後", -1, 2)
+		timer.wait_frames(10)
+		monster.move_toward_position(destination_x, destination_y, destination_z, 8.0, 8.0)
+		gaspard_movement.track_target(20)
+		monster.stop_moving()
+		movement.stop_turning()
+	} elif sense.is_facing_target_degrees(0, 90) == 0 {
+		run_to_target_and_attack()
+		return
+	}
+	roll = monster.get_random(100) || roll
+	if roll < 50 {
+		cast_magic_burst()
+	} else {
+		cast_homing_magic()
+	}
+}
+
+/// Moves to the ring around the arena center, leaping when badly hurt, then casts a spell.
+let fn reposition_around_arena_center() {
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	let distance_from_center = 0
+	let target_x = 0
+	let target_y = 0
+	let target_z = 0
+	let target_distance_from_center = 0
+	let angle_from_center = 0
+	let target_angle_from_center = 0
+	let destination_x = 0
+	let destination_y = 0
+	let destination_z = 0
+	let life = 0
+	let angle = 0
+	let leap_radius = 0
+	let roll = 0
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		pos_x = out1 || pos_x
+		pos_y = out2 || pos_y
+		pos_z = out3 || pos_z
+	}
+	scope {
+		let out1, out2, out3 = monster.get_target_position()
+		target_x = out1 || target_x
+		target_y = out2 || target_y
+		target_z = out3 || target_z
+	}
+	target_distance_from_center = monster.get_distance_between(target_x, target_y, target_z, -2195.0, 488.0, -475.0) || target_distance_from_center
+	distance_from_center = monster.get_distance_between(pos_x, pos_y, pos_z, -2195.0, 488.0, -475.0) || distance_from_center
+	angle_from_center = monster.get_angle_between_positions(-2195.0, 488.0, -475.0, pos_x, pos_y, pos_z) || angle_from_center
+	target_angle_from_center = monster.get_angle_between_positions(-2195.0, 488.0, -475.0, target_x, target_y, target_z) || target_angle_from_center
+	life = 1.0
+	life = monster.get_life() || life
+	if life < vm.f32(0.4) {
+		angle = vm.f32(angle_from_center - vm.f32(3.1415927))
+		angle = monster.wrap_angle(angle) || angle
+		leap_radius = vm.f32(340.0 - distance_from_center)
+		if leap_radius > 270.0 {
+			leap_radius = 270.0
+		}
+		destination_x = vm.f32(vm.f32(vm.sin(angle) * leap_radius) + -2195.0)
+		destination_y = 488.0
+		destination_z = vm.f32(vm.f32(vm.cos(angle) * leap_radius) + -475.0)
+		monster.reset_motion()
+		monster.set_motion("ムーンサルト", -1, 2)
+		timer.wait_frames(8)
+		monster.set_monster_attributes(53, 1)
+		monster.turn_toward_angle(angle_from_center, 0.19634955)
+		gaspard_movement.moonsault(pos_x, pos_y, pos_z, destination_x, destination_y, destination_z)
+		timer.wait_frames(28)
+		monster.set_monster_attributes(53, 0)
+		timer.wait_frames(10)
+		monster.set_motion("立ち", -1, 4)
+		timer.wait_frames(1)
+	} else {
+		monster.set_motion("走り")
+		if target_distance_from_center < distance_from_center {
+			gaspard_movement.run_around_arena(distance_from_center, angle_from_center, target_angle_from_center, pos_x, pos_y, pos_z)
+			timer.wait_frames(6)
+			monster.stop_moving()
+		} else {
+			if calc.compare_angles(angle_from_center, target_angle_from_center, vm.f32(1.5707964)) == 0 {
+				angle_from_center = vm.f32(angle_from_center - vm.f32(3.1415927))
+			}
+			angle_from_center = monster.wrap_angle(angle_from_center) || angle_from_center
+			destination_x = vm.f32(vm.f32(vm.sin(angle_from_center) * 300.0) + -2195.0)
+			destination_y = 488.0
+			destination_z = vm.f32(vm.f32(vm.cos(angle_from_center) * 300.0) + -475.0)
+			distance_from_center = monster.get_distance_between(pos_x, pos_y, pos_z, destination_x, destination_y, destination_z) || distance_from_center
+			angle_from_center = monster.get_angle_between_positions(pos_x, pos_y, pos_z, destination_x, destination_y, destination_z) || angle_from_center
+			monster.turn_toward_angle(angle_from_center, 0.19634955)
+			monster.move_toward_position(destination_x, destination_y, destination_z, 6.8, 6.8)
+			movement.wait_until_move_finished(vm.f32(vm.f32(distance_from_center / vm.f32(6.8)) - 10.0))
+			movement.turn_toward_target(vm.f32(0.19634955))
+			timer.wait_frames(16)
+			monster.stop_moving()
+		}
+	}
+	movement.stop_turning()
+	roll = monster.get_random(100) || roll
+	if roll < 50 {
+		cast_magic_burst()
+	} else {
+		cast_homing_magic()
+	}
+}
+
+/// Sidesteps around the player, then attacks if close or performs the moonsault if not facing them.
+let fn sidestep_and_attack() {
+	let target_distance = 0
+	let roll = 0
+	let sidestep_x = 0
+	let sidestep_y = 0
+	let sidestep_z = 0
+	let sidestep_speed = 0
+	let side_roll = 0
+	let side_angle_degrees = 0
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	target_distance = monster.get_target_distance() || target_distance
+	roll = monster.get_random(100) || roll
+	if roll < 50 {
+		side_roll = monster.get_random(100) || side_roll
+		if side_roll < 50 {
+			side_angle_degrees = 90
+			monster.reset_motion()
+			monster.set_motion("ステップ右", -1, 2)
+		} else {
+			side_angle_degrees = -90
+			monster.reset_motion()
+			monster.set_motion("ステップ左", -1, 2)
+		}
+		if target_distance < 30.0 {
+			target_distance = 30.0
+		}
+		sidestep_x, sidestep_y, sidestep_z = movement.get_point_near_target(side_angle_degrees, target_distance, sidestep_x, sidestep_y, sidestep_z)
+		timer.wait_frames(8)
+		scope {
+			let out1, out2, out3 = monster.get_position_3()
+			pos_x = out1 || pos_x
+			pos_y = out2 || pos_y
+			pos_z = out3 || pos_z
+		}
+		sidestep_speed = monster.get_distance_between(sidestep_x, sidestep_y, sidestep_z, pos_x, pos_y, pos_z) || sidestep_speed
+		sidestep_speed = vm.f32(sidestep_speed / 10.0)
+		monster.move_toward_position(sidestep_x, sidestep_y, sidestep_z, sidestep_speed, sidestep_speed)
+		gaspard_movement.track_target(13)
+		monster.stop_moving()
+		movement.stop_turning()
+	}
+	if target_distance < 60.0 {
+		if sense.is_facing_target_degrees(0, 45.0) != 0 {
+			if target_distance < 50.0 {
+				attack_double_slash()
+			} else {
+				attack_mid_range_slash()
+			}
+			timer.wait_frames(16)
+		} else {
+			perform_moonsault()
+		}
+	}
+}
+
+/// Walks to the point behind the player as seen from the arena center, returning 1 when the player is far and 0 when in position.
+let fn approach_far_side_of_target() {
+	let idle_frames = 0.0
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	let destination_x = 0
+	let destination_y = 0
+	let destination_z = 0
+	let target_x = 0
+	let target_y = 0
+	let target_z = 0
+	let facing_angle = 0
+	let target_angle_from_center = 0
+	let distance = 0
+	let self_angle_from_center = 0
+	let arrived = 0
+	let move_speed = 0
+	while true {
+		scope {
+			let out1, out2, out3 = monster.get_position_3()
+			pos_x = out1 || pos_x
+			pos_y = out2 || pos_y
+			pos_z = out3 || pos_z
+		}
+		scope {
+			let _, out2, _ = monster.get_rotation()
+			facing_angle = out2 || facing_angle
+		}
+		scope {
+			let out1, out2, out3 = monster.get_target_position()
+			target_x = out1 || target_x
+			target_y = out2 || target_y
+			target_z = out3 || target_z
+		}
+		target_angle_from_center = monster.get_angle_between_positions(target_x, target_y, target_z, -2195.0, 488.0, -475.0) || target_angle_from_center
+		self_angle_from_center = monster.get_angle_between_positions(pos_x, pos_y, pos_z, -2195.0, 488.0, -475.0) || self_angle_from_center
+		if calc.compare_angles(target_angle_from_center, self_angle_from_center, vm.f32(0.3926991)) == 0 {
+			monster.stop_moving()
+			movement.stop_turning()
+			return 0
+		}
+		distance = monster.get_target_distance() || distance
+		if distance > 120.0 {
+			return 1
+		}
+		destination_x = vm.f32(vm.f32(vm.sin(target_angle_from_center) * 140.0) + target_x)
+		destination_y = vm.f32(0.0 + target_y)
+		destination_z = vm.f32(vm.f32(vm.cos(target_angle_from_center) * 140.0) + target_z)
+		distance = monster.get_distance_between(pos_x, pos_y, pos_z, destination_x, destination_y, destination_z) || distance
+		if distance <= 22.0 {
+			arrived = monster.is_move_finished() || arrived
+			if arrived != 0 {
+				monster.set_motion("立ち")
+			}
+			if idle_frames >= 91 {
+				return 0
+			}
+			idle_frames += vm.step_fraction()
+			vm.wait(null, true)
+			continue
+		}
+		idle_frames = 0
+		move_speed = vm.f32(distance / 30.0)
+		if move_speed > 1.5 {
+			move_speed = 1.5
+		}
+		monster.move_toward_position(destination_x, destination_y, destination_z, move_speed, move_speed)
+		movement.turn_toward_target(vm.f32(0.19634955))
+		target_angle_from_center = monster.get_angle_between_positions(pos_x, pos_y, pos_z, destination_x, destination_y, destination_z) || target_angle_from_center
+		target_angle_from_center = monster.wrap_angle(target_angle_from_center) || target_angle_from_center
+		gaspard_movement.set_battle_walk_motion(facing_angle, target_angle_from_center)
+		vm.wait(null, true)
+	}
+	return 0
+}
+
+/// Picks an approach, back step, sidestep or spell by the player's distance and the monster's life.
+let fn choose_action(unused_state) {
+	let roll = 0
+	let target_distance = 0
+	let life_fraction = 0
+	let close_range_threshold = 0
+	let life = 0
+	let approach_result = 0
+	target_distance = monster.get_target_distance() || target_distance
+	life_fraction = monster.get_monster_life_fraction(-1) || life_fraction
+	if life_fraction < 0.5 {
+		close_range_threshold = 45.0
+	} else {
+		close_range_threshold = 60.0
+	}
+	if target_distance > close_range_threshold {
+		roll = monster.get_random(100) || roll
+		if roll < 30 {
+			back_step_and_cast()
+		}
+	}
+	if target_distance < 60.0 {
+		life = 1.0
+		life = monster.get_life() || life
+		monster.get_random_whole_number(100.0)
+		if life < vm.f32(0.4) {
+		} else {
+		}
+		if false {
+			reposition_around_arena_center()
+		} else {
+			sidestep_and_attack()
+		}
+		return
+	}
+	approach_result = approach_far_side_of_target()
+	if approach_result == 0 {
+		run_to_target_and_attack()
+	}
+	if approach_result == 1 {
+		back_step_and_cast()
+	}
+}
+
+let script = {}
+
+/// Does nothing at load time.
+fn script.setup() { }
+
+/// Registers the sword, the attack hit windows and sword trails, and loads the magic and shield effects.
+fn script.init() {
+	monster.register_entry_object(1, "ken")
+	monster.register_entry_object(2, "obj86")
+	monster.register_damage_hit("Ｍ連撃２", 6.0, "2連続攻撃", 0.283, 0.391, 0)
+	monster.register_damage_hit("Ｍ連撃２", 6.0, "2連続攻撃", 0.609, 0.696, 0)
+	monster.register_damage_hit("通常攻撃", 6.0, "中距離攻撃", 0.5, 0.611, 0)
+	monster.add_sword_trail(0, "2連続攻撃", 0.2, 0.26, "ken01", "ken00", 77, 20, 20)
+	monster.add_sword_trail(0, "2連続攻撃", 0.58, 0.6, "ken01", "ken00", 77, 20, 20)
+	monster.add_sword_trail(0, "中距離攻撃", 0.41, 0.45, "ken01", "ken00", 77, 20, 20)
+	monster.add_sword_trail(0, "ムーンサルト", 0.1, 0.3, "ken01", "ken00", 77, 40, 20)
+	monster.set_camera_mode(0)
+	monster.load_effect_script("ギルトーニシールド")
+	monster.load_effect_script("ギル魔法２")
+	monster.load_effect_script("ギル魔法サブ２")
+	monster.load_effect_script("ギル２魔法Ｌ")
+	monster.load_effect_script("ギル２魔法Ｈ")
+	monster.set_clip_distance(9999.0)
+}
+
+/// Keeps choosing actions every frame.
+fn script.loop() {
+	let unused_state = 0
+	monster.set_mask_flags(1, 0)
+	monster.set_mask_flags(2, 0)
+	monster.set_action_status(0)
+	while true {
+		choose_action(unused_state)
+		timer.wait_frames(1)
+	}
+}
+
+/// Faces the player and plays a short flinch.
+fn script.on_damage() {
+	monster.stop_moving()
+	movement.stop_turning()
+	movement.face_target_instantly()
+	timer.wait_frames(1)
+	monster.set_motion("ダメージ", -1, 6)
+	monster.start_knockback(4.0, 0.0, 3)
+	timer.wait_frames(16)
+}
+
+/// Faces the player, is blown backward, lies down and gets back up.
+fn script.on_knockdown() {
+	monster.stop_moving()
+	movement.stop_turning()
+	movement.face_target_instantly()
+	timer.wait_frames(1)
+	monster.set_motion("吹っ飛び", -1, 6)
+	monster.start_knockback(5.0, 0.05, 20)
+	motion.wait_until_finished()
+	monster.set_action_status(1)
+	timer.wait_frames(30)
+	monster.set_action_status(0)
+	monster.set_mask_flags(1, 0)
+	monster.set_mask_flags(2, 0)
+	monster.set_monster_attributes(32, 1)
+	monster.set_motion("起き上がり", -1, 6)
+	motion.wait_until_finished()
+	monster.set_monster_attributes(32, 0)
+	monster.set_mask_flags(1, 1)
+	monster.set_mask_flags(2, 1)
+}
+
+/// Faces the player and raises a magic shield while guarding.
+fn script.on_guard() {
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	let rotation_x = 0
+	let rotation_y = 0
+	let rotation_z = 0
+	monster.stop_moving()
+	movement.stop_turning()
+	movement.face_target_instantly()
+	timer.wait_frames(1)
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		pos_x = out1 || pos_x
+		pos_y = out2 || pos_y
+		pos_z = out3 || pos_z
+	}
+	scope {
+		let out1, out2, out3 = monster.get_rotation()
+		rotation_x = out1 || rotation_x
+		rotation_y = out2 || rotation_y
+		rotation_z = out3 || rotation_z
+	}
+	monster.create_effect_1("ギルトーニシールド")
+	monster.set_effect_first_vector(-1, pos_x, pos_y, pos_z)
+	monster.set_effect_second_vector(-1, rotation_x, rotation_y, rotation_z)
+	monster.set_motion("ガード", -1, 6)
+	monster.start_knockback(3.0, 0.0, 2)
+	motion.wait_until_finished()
+	timer.wait_frames(8)
+	monster.set_motion("立ち")
+}
+
+/// Dodges the target's first kind of attack.
+script.on_dodge_1 = perform_moonsault
+
+/// Dodges the target's second kind of attack.
+// Defined empty, so the engine runs this instead of its default.
+/// Leaves the second dodge to the engine default by defining nothing.
+fn script.on_dodge_2() { }
+
+/// Plays the death motion, then requests the defeat event.
+fn script.on_death() {
+	monster.stop_moving()
+	movement.stop_turning()
+	monster.set_monster_attributes(2, 1)
+	monster.set_mask_flags(1, 1)
+	monster.set_mask_flags(2, 1)
+	monster.start_death()
+	monster.set_motion("死に", -1, 6)
+	motion.wait_until_finished()
+	timer.wait_frames(30)
+	monster.request_event_script(560)
+	while true {
+		vm.wait(null, true)
+	}
+}
+
+/// Reacts to being caught by a frame that lifts it.
+// Defined empty, so the engine runs this instead of its default.
+/// Leaves being caught to the engine default by defining nothing.
+fn script.on_caught() { }
+
+/// Lands the monster after it has been thrown.
+// Defined empty, so the engine runs this instead of its default.
+/// Leaves landing to the engine default by defining nothing.
+fn script.on_land() { }
+
+return script

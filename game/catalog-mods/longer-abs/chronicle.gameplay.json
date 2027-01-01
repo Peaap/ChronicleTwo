@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "metadata": {
+    "id": "peaap.longer-abs",
+    "name": "Extra Pickup Time",
+    "author": "Peaap",
+    "version": "1.0",
+    "description": "Leave dropped ABS on the ground for a full minute so you can finish a fight before collecting it.",
+    "tags": [
+      "Combat",
+      "Gameplay"
+    ]
+  },
+  "rules": {
+    "abs_ground_seconds": 60
+  }
+}

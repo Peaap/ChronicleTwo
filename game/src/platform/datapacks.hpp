@@ -34,12 +34,12 @@ void TrackReplacement(DecodedTexture &image, const vfs::Ref &file);
 void ReportUploads(std::span<const Replacement> replacements);
 
 /**
- * Mounts a converted-data directory or ZIP archive as the base and loads the sibling GeoraMod/mods.json.
+ * Mounts converted data and reads the active installation's GeoraMod/mods.json.
  */
 void Load(const std::filesystem::path &native_root);
 
 /**
- * Uses an open base mount and loads GeoraMod/mods.json beside native_root; later load_order packs win.
+ * Uses an open base mount. Later load_order entries win across both package folders.
  */
 void Load(std::shared_ptr<const vfs::Mount> base, const std::filesystem::path &native_root);
 

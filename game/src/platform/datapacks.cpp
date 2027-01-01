@@ -5,12 +5,15 @@
 #include "platform/pack_manager.hpp"
 #include "platform/asset_catalog.hpp"
 #include "platform/gameplay_definitions.hpp"
+#include "platform/item_definitions.hpp"
+#include <set>
 #include <tuple>
 #include "platform/jobs.hpp"
 #include "platform/mod_api.hpp"
 #include "platform/texture_report.hpp"
 
 #include <nlohmann/json.hpp>
+#include "gamedata.hpp"
 
 #include <algorithm>
 #include <array>
@@ -40,6 +43,7 @@
 #include "platform/archive_mount.hpp"
 #include "platform/paths.hpp"
 
+#include "platform/world_packs.hpp"
 namespace dc2::mods {
 namespace {
 using Json = nlohmann::json;
@@ -80,6 +84,7 @@ Module Parse(const Json &j, const std::vector<Module> &loaded) {
 } // namespace
 
 void Restore(const std::string &progress) {
+    packs::Restore(progress);
     if (modules.empty()) return;
     const auto root = Json::parse(progress, nullptr, false);
     for (auto &mod : modules) {
@@ -99,7 +104,8 @@ void Restore(const std::string &progress) {
     }
 }
 
-std::string Snapshot(const std::string &progress) {
+std::string Snapshot(const std::string &input) {
+    const auto progress = packs::Snapshot(input);
     if (modules.empty()) return progress;
     auto root = Json::parse(progress);
     if (!root.is_object() || (root.contains("mods") && !root.at("mods").is_object())) return progress;
@@ -124,6 +130,9 @@ struct Placement {
     int every;
 };
 struct Definitions {
+    packs::Registry world;
+    Items items;
+    std::set<std::string> item_keys;
     balance::Overrides rules;
     std::map<std::string, EnemyDefinition> enemies;
     std::map<std::tuple<int, int, int>, Placement> placements;
@@ -155,20 +164,101 @@ std::string Id(const Json &value) {
     return id;
 }
 
+enemy::Behavior ParseBehavior(const Json &spec) {
+    using enemy::Motion;
+    static const std::map<std::string, Motion> motions{
+        {"native", Motion::Native}, {"hold", Motion::Hold}, {"pursue", Motion::Pursue},
+        {"retreat", Motion::Retreat}, {"strafe_left", Motion::Left}, {"strafe_right", Motion::Right}};
+    Keys(spec, {"range", "hp_percent", "steps"});
+    enemy::Behavior plan;
+    if (spec.contains("range")) plan.range = Number(spec, "range", 1, 10000);
+    if (spec.contains("hp_percent")) plan.hpPercent = Number(spec, "hp_percent", 1, 100);
+    const auto &steps = spec.at("steps");
+    if (!steps.is_array() || steps.empty() || steps.size() > 8)
+        throw std::runtime_error("enemy behavior requires 1 to 8 steps");
+    for (const auto &step : steps) {
+        Keys(step, {"motion", "ticks", "speed"});
+        const auto it = motions.find(step.at("motion").get<std::string>());
+        if (it == motions.end()) throw std::runtime_error("unknown enemy motion");
+        const bool moves = it->second != Motion::Native && it->second != Motion::Hold;
+        if (moves != step.contains("speed")) throw std::runtime_error("expected speed only for moving steps");
+        plan.steps.push_back({it->second, Number(step, "ticks", 1, 3600), moves ? Number(step, "speed", 1, 8) : 0});
+    }
+    return plan;
+}
+
 // Stage each pack as a transaction. Parents may be forward references or
 // earlier accepted definitions. Never let an invalid pack reserve a name.
 Definitions ParseGameplay(const Json &root, const Definitions &previous, const std::string &source) {
     auto package = balance::ParsePackage(root,source,previous.rules);
     Definitions result;
+    if (root.contains("world")) result.world = packs::Parse(root.at("world"),package.id,previous.world);
+    if (root.contains("items")) {
+        const auto &items = root.at("items");
+        if (package.id.empty() || !items.is_array() || items.empty())
+            throw std::runtime_error("items require package metadata and a nonempty array");
+        for (const auto &row : items) {
+            Keys(row, {"id","key","name","base","starter","attack","whp","defense","energy","abs","value","build_up"});
+            const int id = Number(row, "id", 1024, 32767);
+            const auto key = row.at("key").get<std::string>();
+            ItemDefinition def;
+            def.key = package.id + ":" + key;
+            def.name = row.at("name").get<std::string>();
+            if (key.empty() || key.size() > 48 || key.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789._-") != key.npos ||
+                def.name.empty() || def.name.size() > 31 ||
+                std::ranges::any_of(def.name, [](unsigned char c){ return c < 32 || c == 127 || c == '%'; }))
+                throw std::runtime_error("invalid item key or display name");
+            if (previous.item_keys.contains(def.key) || !result.item_keys.emplace(def.key).second)
+                throw std::runtime_error("duplicate item key " + def.key);
+            def.base = Number(row, "base", 1, 430);
+            const int type = catalog::TemplateType(def.base);
+            const bool weapon = type >= ITEM_DATA_MAX_MELEE && type <= ITEM_DATA_MONICA_MAGIC;
+            const bool gear = type >= ITEM_DATA_MAX_CLOTHES && type <= ITEM_DATA_MONICA_BOOTS;
+            const bool part = type >= ITEM_DATA_ROBO_BODY && type <= ITEM_DATA_ROBO_ENERGY_PACK;
+            const bool usable = type == ITEM_DATA_RECOVERY || type == ITEM_DATA_THROWING ||
+                                type == ITEM_DATA_POWDER || type == ITEM_DATA_GEORAMA_MATERIAL;
+            if (!weapon && !gear && !part && !usable)
+                throw std::runtime_error("unsupported item template " + std::to_string(def.base));
+            auto stat = [&](const char *field, bool allowed, int min, int max) -> std::optional<int> {
+                if (!row.contains(field)) return {};
+                if (!allowed) throw std::runtime_error(def.key + ": incompatible " + field);
+                return Number(row, field, min, max);
+            };
+            def.starter = stat("starter", true, 1, usable ? 99 : 1).value_or(0);
+            def.attack = stat("attack", weapon || type == ITEM_DATA_ROBO_ARM, 1, 999);
+            def.whp = stat("whp", weapon || type == ITEM_DATA_ROBO_ARM, 1, 999);
+            def.abs = stat("abs", weapon, 1, 9999);
+            def.defense = stat("defense", gear || type == ITEM_DATA_ROBO_BODY, 0, 999);
+            def.energy = stat("energy", type == ITEM_DATA_ROBO_ENERGY_PACK, 1, 9999);
+            def.value = stat("value", usable, 0, 9999);
+            if (row.contains("build_up")) {
+                const auto &routes = row.at("build_up");
+                if (!weapon || !routes.is_array() || routes.size() > 3)
+                    throw std::runtime_error("expected up to three weapon routes");
+                for (const auto &ref : routes) {
+                    auto target = ref.get<std::string>();
+                    const auto sep = target.find(':');
+                    if (!sep || sep == target.npos || sep > 64 || target.size() <= sep + 1 ||
+                        target.size() > sep + 49 || target.rfind(':') != sep ||
+                        target.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789._-:") != target.npos ||
+                        target == def.key || std::ranges::find(def.routes, target) != def.routes.end())
+                        throw std::runtime_error("invalid Build Up target " + target);
+                    def.routes.push_back(std::move(target));
+                }
+            }
+            if (previous.items.contains(id) || !result.items.emplace(id, std::move(def)).second)
+                throw std::runtime_error("duplicate item ID " + std::to_string(id));
+        }
+    }
     if (root.contains("rules")) {
         result.rules = std::move(package.rules);
-        if (!root.contains("enemies") && !root.contains("placements")) return result;
     }
+    if (!root.contains("enemies") && !root.contains("placements")) return result;
     const auto &rows = root.at("enemies");
     if (!rows.is_array() || rows.empty()) throw std::runtime_error("expected enemy definitions");
     std::map<std::string, const Json *> pending;
     for (const auto &row : rows) {
-        Keys(row, {"id", "base", "extends", "name", "stats"});
+        Keys(row, {"id", "base", "extends", "name", "stats", "behavior"});
         const auto id = Id(row.at("id"));
         if (previous.enemies.contains(id) || !pending.emplace(id, &row).second)
             throw std::runtime_error("duplicate enemy ID " + id);
@@ -207,6 +297,7 @@ Definitions ParseGameplay(const Json &root, const Definitions &previous, const s
         for (const auto &[key, ptr] : std::views::reverse(chain)) {
             const auto &row = *ptr;
             def.id = key;
+            if (row.contains("behavior")) def.behavior = ParseBehavior(row.at("behavior"));
             if (row.contains("name")) {
                 const auto name = row.at("name").get<std::string>();
                 if (name.empty() || name.size() > 31 || name.find_first_not_of(
@@ -250,6 +341,8 @@ Definitions ParseGameplay(const Json &root, const Definitions &previous, const s
 }
 } // namespace
 
+const Items &MountedItems() { return active.items; }
+
 std::optional<EnemyDefinition> FloorEnemy(int dungeon, int floor, int base, int occurrence) {
     auto it = active.placements.find({dungeon, floor, base});
     if (it == active.placements.end() || occurrence < 0 || occurrence % it->second.every != 0)
@@ -257,6 +350,8 @@ std::optional<EnemyDefinition> FloorEnemy(int dungeon, int floor, int base, int 
     return active.enemies.at(it->second.enemy);
 }
 } // namespace dc2::content
+
+const dc2::packs::Registry &dc2::packs::Active() { return content::active.world; }
 
 namespace dc2::assets {
 namespace {
@@ -269,7 +364,8 @@ Catalog catalog;
 
 // The compiler emits dependencies first. This also rules out cycles without recursion.
 Catalog Parse(const std::shared_ptr<const vfs::Mount> &mount, const Catalog &previous,
-              datapacks::manager::Review *review, const std::string &pack) {
+              datapacks::manager::Review *review, const std::string &pack,
+              std::unordered_set<std::string> &model_textures) {
     Catalog local;
     auto manifest = vfs::Find(mount, "chronicle.assets.json");
     if (!manifest) return local;
@@ -299,8 +395,11 @@ Catalog Parse(const std::shared_ptr<const vfs::Mount> &mount, const Catalog &pre
             if (review) review->dependencies.push_back({id + "   /   " + name,
                 local.contains(name) ? "Ready" : "Missing or out of order",
                 pack + "\n" + id + " needs " + name + " earlier in this catalog"});
-            if (!local.contains(name))
+            const auto dependency = local.find(name);
+            if (dependency == local.end())
                 throw std::runtime_error(id + " requires missing or out-of-order asset " + name);
+            if (review && (kind == "npc" || kind == "model") && dependency->second.kind == "texture")
+                model_textures.insert(vfs::FoldKey(dependency->second.path));
         }
         if (kind == "npc") {
             auto stem = path.substr(0, path.rfind('.'));
@@ -335,6 +434,8 @@ namespace {
 struct Pack {
     std::filesystem::path             location; /**< Pack folder or ZIP archive. */
     std::shared_ptr<const vfs::Mount> mount;    /**< Pack contents. */
+    // Review only. A model in one pack must not hide an unmatched file in another.
+    std::unordered_set<std::string> model_textures{};
 };
 
 /** Converted-data location given to Load. */
@@ -531,7 +632,7 @@ const std::vector<vfs::Ref> *Overrides(std::string_view relative) {
 /**
  * Mounts one load_order entry: an archive named by the entry or by the entry plus .zip, else a folder.
  */
-std::optional<Pack> OpenPack(const std::filesystem::path &directory, const std::filesystem::path &name) {
+std::optional<Pack> OpenFrom(const std::filesystem::path &directory, const std::filesystem::path &name) {
     std::error_code error;
     const auto      path = directory / name;
     if (vfs::FoldKey(Display(name)).ends_with(".zip") && std::filesystem::is_regular_file(path, error)) {
@@ -546,6 +647,21 @@ std::optional<Pack> OpenPack(const std::filesystem::path &directory, const std::
         return Pack{.location = path, .mount = vfs::OpenDirectory(path, true)};
     }
     return std::nullopt;
+}
+
+// The two folders share one order. An ambiguous name must never silently
+// replace an approved package when a player installs a texture pack.
+std::optional<Pack> OpenPack(const std::filesystem::path &directory, const std::filesystem::path &name) {
+    auto mod = OpenFrom(directory, name);
+    auto textures = OpenFrom(manager::TextureDirectory(directory), name);
+    if (!textures) return mod;
+    if (mod) throw std::runtime_error("Same pack name in GeoraMod and TexturePacks. Rename one.");
+    for (size_t i = 0; i < textures->mount->Count(); ++i) {
+        const auto key = vfs::FoldKey(textures->mount->Name(i));
+        if (key!="preview.png" && (!key.starts_with("textures/") || !key.ends_with(".png")))
+            throw std::runtime_error("Place mixed content packs in GeoraMod. TexturePacks accepts textures/*.png.");
+    }
+    return textures;
 }
 
 /**
@@ -757,6 +873,7 @@ std::vector<uint8_t> Downsample(const std::vector<uint8_t> &pixels, uint32_t wid
 void Clear() {
     balance::PublishRules({}, manager::SafeMode());
     dc2::content::active = {};
+    dc2::packs::Restore("{}");
     dc2::assets::catalog.clear();
     dc2::mods::modules.clear();
     ClearDecodeCache();
@@ -808,13 +925,22 @@ Prepared Prepare(const std::filesystem::path &directory, const manager::Order &p
                 throw std::runtime_error("unsafe pack name");
             auto pack = OpenPack(directory, PathsFromUtf8(folder));
             if (!pack) throw std::runtime_error("missing pack");
-            auto entries = dc2::assets::Parse(pack->mount, result.catalog, review, folder);
+            auto entries = dc2::assets::Parse(pack->mount, result.catalog, review, folder, pack->model_textures);
             dc2::content::Definitions additions;
             if (auto file = vfs::Find(pack->mount, "chronicle.gameplay.json")) {
                 std::vector<uint8_t> bytes;
                 if (!ReadFileBytes(file, bytes, 1024 * 1024))
                     throw std::runtime_error("unreadable or oversized gameplay definitions");
                 additions = dc2::content::ParseGameplay(nlohmann::json::parse(bytes), result.definitions, folder);
+                for (const auto &[id,npc] : additions.world.npcs) {
+                    if (npc.asset.empty()) continue;
+                    auto valid = [&](const auto &catalog) {
+                        auto it = catalog.find(npc.asset);
+                        return it!=catalog.end() && it->second.kind=="npc";
+                    };
+                    if (!valid(entries) && !valid(result.catalog))
+                        throw std::runtime_error("missing NPC asset " + npc.asset);
+                }
                 if (auto it = additions.rules.find("expeditions"); it != additions.rules.end() &&
                     !it->second.table.is_null() && it->second.table.at("policy") == "standard") {
                     // The public standard policy can be distributed with the art.
@@ -841,7 +967,10 @@ Prepared Prepare(const std::filesystem::path &directory, const manager::Order &p
                 result.accepted.push_back(dc2::mods::Parse(doc, result.accepted));
             }
             result.definitions.rules.merge(additions.rules);
+            result.definitions.items.merge(additions.items);
+            result.definitions.item_keys.merge(additions.item_keys);
             result.definitions.enemies.merge(additions.enemies);
+            result.definitions.world.Merge(std::move(additions.world));
             result.definitions.placements.merge(additions.placements);
             result.catalog.merge(entries);
             result.configured.push_back(std::move(*pack));
@@ -872,7 +1001,7 @@ Prepared Prepare(const std::filesystem::path &directory, const manager::Order &p
 }
 
 void CheckTexture(manager::Review &review, const vfs::Ref &file, const vfs::Ref &original,
-                  const std::string &label) {
+                  const std::string &label, bool model_texture) {
     ++review.textures;
     uint32_t w = 0, h = 0;
     std::string error;
@@ -882,8 +1011,12 @@ void CheckTexture(manager::Review &review, const vfs::Ref &file, const vfs::Ref 
         return;
     }
     review.assets.back().summary = std::format("PNG   {} x {}", w, h);
-    // New models may supply their own images. Unmatched paths and nonstandard
-    // scales are advisory, since model overlays and catalog textures differ.
+    // Only additions lack a retail image by design. Keep validating the PNG
+    // above and checking replacement scales even when a model also uses it.
+    if (!original && model_texture) {
+        review.assets.back().summary += "   /   Model texture";
+        return;
+    }
     std::array<uint8_t, 24> header{};
     if (!original || !vfs::ReadPrefix(original, header)) {
         review.warnings.push_back(label + " - no base PNG");
@@ -913,6 +1046,15 @@ std::vector<manager::Listing> manager::Browse(const Draft &draft, const std::ato
                     throw std::runtime_error("Unsafe package name");
                 auto pack = OpenPack(draft.directory,PathsFromUtf8(name));
                 if (!pack) throw std::runtime_error("Missing package");
+                std::error_code ec;
+                const auto modified = std::filesystem::last_write_time(pack->location,ec);
+                if (!ec) row.modified = std::chrono::duration_cast<std::chrono::seconds>(
+                    decltype(modified)::clock::to_sys(modified).time_since_epoch()).count();
+                row.cover = vfs::Find(pack->mount,"preview.png");
+                // Embedded art and audio belong to the gameplay mod that ships them.
+                const bool gameplay = vfs::Find(pack->mount,"chronicle.gameplay.json") ||
+                                      vfs::Find(pack->mount,"chronicle.mod.json");
+                bool media = bool(vfs::Find(pack->mount,"chronicle.assets.json"));
                 auto manifest = [&](const char *key, size_t max) {
                     auto file = vfs::Find(pack->mount,key);
                     if (!file) return nlohmann::json{};
@@ -931,10 +1073,13 @@ std::vector<manager::Listing> manager::Browse(const Draft &draft, const std::ato
                 for (size_t i=0; i<row.files; ++i) {
                     if (cancel) return {};
                     const auto key = vfs::FoldKey(pack->mount->Name(i));
-                    row.textures += key.ends_with(".png");
+                    row.textures += key.ends_with(".png") && key!="preview.png";
                     row.recordings += key.ends_with(".wav");
+                    media |= key.starts_with("movie/") || key.starts_with("chara/") ||
+                             key.starts_with("audio/") || key.starts_with("sound/");
                     row.bytes += vfs::Size(vfs::Ref(pack->mount,i)).value_or(0);
                 }
+                row.asset_pack = !gameplay && (media || row.textures || row.recordings);
                 if (!row.files) row.issue = "Empty package";
             } catch (const std::exception &e) { row.issue = e.what(); }
             pkg.enabled = group == &draft.priority;
@@ -952,8 +1097,39 @@ manager::Review manager::Validate(const Draft &draft, std::shared_ptr<const vfs:
         if (!review.modified.contains(path))
             review.modified.emplace(path, std::filesystem::last_write_time(path));
     };
-    if (!draft.priority.empty() && std::filesystem::exists(draft.directory)) remember(draft.directory);
+    if (!draft.priority.empty()) {
+        for (const auto &dir : {draft.directory, TextureDirectory(draft.directory)})
+            if (std::filesystem::exists(dir)) remember(dir);
+    }
     const auto prepared = Prepare(draft.directory, draft.priority, &review);
+    std::map<std::string, int> templates;
+    for (const auto &[id, item] : prepared.definitions.items)
+        templates.emplace(item.key, dc2::catalog::TemplateType(item.base));
+    for (const auto &[id, item] : prepared.definitions.items) {
+        if (cancel) return review;
+        auto detail = std::format("{}\nTemplate {}\nStarter quantity {}", item.key, item.base, item.starter);
+        for (const auto &key : item.routes) {
+            auto target = templates.find(key);
+            const bool available = target != templates.end() && target->second == templates.at(item.key);
+            const char *status = available ? "Ready" : "Route unavailable";
+            review.dependencies.push_back({item.key, status, "Build Up to " + key});
+            if (!available) review.warnings.push_back(item.key + " - unavailable Build Up target " + key);
+            detail += "\nBuild Up to " + key + " (" + status + ")";
+        }
+        review.items.push_back({item.name, std::format("New item #{}", id), std::move(detail)});
+    }
+    for (const auto &[id,npc] : prepared.definitions.world.npcs)
+        review.dependencies.push_back({id,"Ready",std::format("{} / {} dialogue pages / {} placements",npc.name,npc.pages.size(),npc.places.size())});
+    for (const auto &[key, floor] : prepared.definitions.world.floors)
+        review.dependencies.push_back({std::format("Dungeon {} / floor {}",key.first,key.second),"Ready",
+            std::format("{} rooms / {} links / {} branches",floor.rooms,floor.links,floor.branches)});
+    for (const auto &[map, scene] : prepared.definitions.world.scenes)
+        review.dependencies.push_back({map,"Ready",std::format("Scene lighting / {} emitters",scene.emitters.size())});
+    for (const auto &[id, definition] : prepared.definitions.enemies) {
+        if (cancel) return review;
+        review.dependencies.push_back({id, "Ready", std::format("Enemy base {} / {} behavior steps",
+            definition.base, definition.behavior.steps.size())});
+    }
     game_audio::AudioReview audio_review;
     std::unordered_map<std::string, std::string> owners;
     std::unordered_set<std::string> locations;
@@ -980,7 +1156,7 @@ manager::Review manager::Validate(const Draft &draft, std::shared_ptr<const vfs:
                 remember(*loose);
                 remember(loose->parent_path());
             }
-            if (key == "chronicle.assets.json" || key == "chronicle.gameplay.json" ||
+            if (key == "preview.png" || key == "chronicle.assets.json" || key == "chronicle.gameplay.json" ||
                 key == "chronicle.mod.json") continue;
             const auto label = name + " / " + path;
             const auto original = vfs::Find(originals, path);
@@ -990,7 +1166,7 @@ manager::Review manager::Validate(const Draft &draft, std::shared_ptr<const vfs:
             if (audio_review.Inspect(key, file, review.assets.back().summary, audio_error)) {
                 if (!audio_error.empty()) review.errors.push_back(label + " - " + audio_error);
             } else if (key.ends_with(".png")) {
-                CheckTexture(review, file, original, label);
+                CheckTexture(review, file, original, label, pack.model_textures.contains(key));
             } else if (vfs::Size(file).value_or(0) > kMaxFileBytes) {
                 review.warnings.push_back(label + " - streaming asset exceeds scan limit");
             } else {
@@ -1034,13 +1210,15 @@ void Load(std::shared_ptr<const vfs::Mount> base_mount, const std::filesystem::p
         return;
     }
     if (manager::SafeMode()) return;
-    const auto directory = retail_root.parent_path() / "GeoraMod";
+    const auto directory = manager::Directory();
     try {
         auto prepared = Prepare(directory, manager::ReadOrder(directory), nullptr);
         std::unordered_map<std::string, std::vector<vfs::Ref>> merged;
         for (const auto &pack : std::views::reverse(prepared.configured)) {
-            for (std::size_t i = 0; i < pack.mount->Count(); ++i)
-                merged[vfs::FoldKey(pack.mount->Name(i))].emplace_back(pack.mount, i);
+            for (std::size_t i = 0; i < pack.mount->Count(); ++i) {
+                auto key = vfs::FoldKey(pack.mount->Name(i));
+                if (key!="preview.png") merged[key].emplace_back(pack.mount,i);
+            }
         }
         balance::PublishRules(std::move(prepared.definitions.rules), false, manager::PartyProvider(directory));
         dc2::content::active = std::move(prepared.definitions);

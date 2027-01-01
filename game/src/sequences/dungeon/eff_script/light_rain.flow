@@ -1,0 +1,111 @@
+// dungeon/eff_script/light_rain
+/// Rains small drifting light flakes over an area given by the second work vector.
+
+let vm = import("@lib/vm")
+
+let script = {}
+
+/// Performs no load-time setup; the effect needs none.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Leaves the default initialisation program empty so nothing runs before the effect starts.
+fn script.init() { }
+
+/// Spawns recycled flake sprites at random positions inside the area every other frame and never finishes on its own.
+fn script.on_start() {
+	let sprite_count = 0
+	let work_vect1_x = 0
+	let work_vect1_y = 0
+	let work_vect1_z = 0
+	let work_vect2_x = 0
+	let work_vect2_z = 0
+	let flake_x = 0
+	let flake_y = 0
+	let random_value = 0
+	let step = vm.step_fraction()
+	let frame_counter = 0
+	let sprite_index = 0
+	let texture_cell = 0
+	let flake_scale = 0
+	let is_flake_scale_int = true
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		work_vect1_x = out1 || work_vect1_x
+		work_vect1_y = out2 || work_vect1_y
+		work_vect1_z = out3 || work_vect1_z
+	}
+	scope {
+		let out1, _, out3 = effect.get_second_work_vector()
+		work_vect2_x = out1 || work_vect2_x
+		work_vect2_z = out3 || work_vect2_z
+	}
+	sprite_count = effect.get_script_value(0) || sprite_count
+	effect.set_sprite_texture("e732_snow")
+	effect.allocate_sprites_1(sprite_count)
+	effect.reset_sprites(0, sprite_count)
+	effect.set_sprite_blend_mode(0, 2, sprite_count)
+	effect.set_sprite_visible(0, 1, sprite_count)
+	effect.set_sprite_color(0, 128.0, 128.0, 128.0, 0.0, sprite_count)
+	effect.set_sprite_size(0, 8.0, 8.0, sprite_count)
+	effect.set_sprite_texture_rect(0, 0.0, 0.0, 64.0, 64.0, sprite_count)
+	sprite_index = 0
+	frame_counter = 0
+	while true {
+		if frame_counter % 2 == 0 {
+			for i = 0, 3 {
+				texture_cell = effect.get_random_number_int(4) || texture_cell
+				effect.set_sprite_texture_rect(
+					sprite_index,
+					vm.i32(vm.imod(texture_cell, 2) * 32),
+					vm.i32(vm.idiv(texture_cell, 2) * 32),
+					32.0,
+					32.0
+				)
+				flake_x = effect.get_random_number(work_vect2_x) || flake_x
+				flake_x = vm.f32(vm.f32(flake_x - vm.f32(work_vect2_x / 2.0)) + work_vect1_x)
+				flake_y = work_vect1_y
+				random_value = effect.get_random_number(work_vect2_z) || random_value
+				random_value = vm.f32(vm.f32(random_value - vm.f32(work_vect2_z / 2.0)) + work_vect1_z)
+				effect.set_sprite_position(sprite_index, flake_x, flake_y, random_value)
+				flake_scale = (pick_if is_flake_scale_int ? vm.float_bits(effect.get_random_number(1.0)) : effect.get_random_number(1.0)) || flake_scale
+				flake_scale = vm.f32(flake_scale - 0.5)
+				is_flake_scale_int = false
+				effect.set_sprite_scale(sprite_index, flake_scale, flake_scale)
+				effect.set_sprite_color(sprite_index, 128.0, 128.0, 128.0, 64.0)
+				effect.set_sprite_blinking(sprite_index, 0.0, 0.0, 0.0, 64.0, 0.3926991)
+				flake_y = effect.get_random_number(-0.3) || flake_y
+				flake_y = vm.f32(flake_y - vm.f32(0.3))
+				effect.set_sprite_velocity(sprite_index, 0.0, flake_y, 0.0)
+				random_value = effect.get_random_number(6.2831855) || random_value
+				random_value = vm.f32(random_value - vm.f32(3.1415927))
+				random_value = effect.wrap_angle(random_value) || random_value
+				effect.set_sprite_rotation(sprite_index, random_value)
+				if texture_cell != 3 {
+					random_value = effect.get_random_number(0.4) || random_value
+					random_value = vm.f32(random_value - vm.f32(0.2))
+					effect.set_sprite_angular_velocity(sprite_index, random_value)
+				}
+				sprite_index = vm.i32(sprite_index + 1)
+				if sprite_index >= sprite_count {
+					sprite_index = 0
+				}
+			}
+		}
+		frame_counter += step
+		vm.wait(null, true)
+	}
+	frame_counter = 0
+	while frame_counter < 30 {
+		frame_counter += step
+		vm.wait(null, true)
+	}
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing when the effect ends.
+fn script.on_finish() { }
+
+return script

@@ -1,0 +1,280 @@
+// dungeon/eff_script/sun_rose
+/// Flies a rose toward a point, sways in place, then lunges at a target and damages it.
+
+let vm = import("@lib/vm")
+
+let script = {}
+
+/// Does nothing; the effect needs no load-time setup.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing; the engine never runs this program.
+fn script.init() { }
+
+/// Moves the rose to its destination, sways until signalled, then flies it at the target and spawns the hit effect.
+fn script.on_start() {
+	let rose_x = 0
+	let rose_y = 0
+	let rose_z = 0
+	let pitch = 0
+	let yaw = 0
+	let roll = 0
+	let step_x = 0
+	let step_y = 0
+	let step_z = 0
+	let anchor_x = 0
+	let anchor_y = 0
+	let anchor_z = 0
+	let speed = 0
+	let distance = 0
+	let orbit_speed = 0
+	let bob_speed = 0
+	let step = vm.step_fraction()
+	let frame = 0
+	let damage = 0
+	let flight_frames = 0
+	let signal_flag = 0
+	let owner_id = 0
+	let bob_angle = 0
+	let orbit_angle = 0
+	let bob_offset_y = 0
+	let orbit_offset_x = 0
+	let orbit_offset_z = 0
+	let hit_result = 0
+	damage = 0
+	flight_frames = 0
+	speed = 0.0
+	orbit_speed = 0.0
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		rose_x = out1 || rose_x
+		rose_y = out2 || rose_y
+		rose_z = out3 || rose_z
+	}
+	scope {
+		let out1, out2, out3 = effect.get_second_work_vector()
+		step_x = out1 || step_x
+		step_y = out2 || step_y
+		step_z = out3 || step_z
+	}
+	owner_id = effect.get_owner_character() || owner_id
+	damage = effect.get_script_value(0) || damage
+	speed = effect.get_script_value_float(1) || speed
+	flight_frames = effect.get_script_value(2) || flight_frames
+	signal_flag = effect.get_script_value(7) || signal_flag
+	effect.set_effect_character_position(rose_x, rose_y, rose_z)
+	distance = effect.get_distance_between(step_x, step_y, step_z, rose_x, rose_y, rose_z) || distance
+	speed = vm.f32(vm.fdiv(distance, flight_frames))
+	scope {
+		let out1, out2, out3 = effect.subtract_vectors(step_x, step_y, step_z, rose_x, rose_y, rose_z)
+		step_x = out1 || step_x
+		step_y = out2 || step_y
+		step_z = out3 || step_z
+	}
+	scope {
+		let out1, out2, out3 = effect.normalize_vector(step_x, step_y, step_z)
+		step_x = out1 || step_x
+		step_y = out2 || step_y
+		step_z = out3 || step_z
+	}
+	scope {
+		let out1, out2, out3 = effect.scale_vector(step_x, step_y, step_z, speed)
+		step_x = out1 || step_x
+		step_y = out2 || step_y
+		step_z = out3 || step_z
+	}
+	scope {
+		let out1, out2, out3 = effect.copy_vector(rose_x, rose_y, rose_z)
+		anchor_x = out1 || anchor_x
+		anchor_y = out2 || anchor_y
+		anchor_z = out3 || anchor_z
+	}
+	frame = 0
+	while frame < flight_frames {
+		scope {
+			let out1, out2, out3 = effect.add_vectors(rose_x, rose_y, rose_z, step_x * step, step_y * step, step_z * step)
+			rose_x = out1 || rose_x
+			rose_y = out2 || rose_y
+			rose_z = out3 || rose_z
+		}
+		scope {
+			let out1, out2, out3 = effect.get_effect_character_rotation_toward(rose_x, rose_y, rose_z)
+			pitch = out1 || pitch
+			yaw = out2 || yaw
+			roll = out3 || roll
+		}
+		effect.set_effect_character_position(rose_x, rose_y, rose_z)
+		effect.rotate_effect_character_toward(pitch, yaw, roll)
+		scope {
+			let out1, out2, out3 = effect.copy_vector(rose_x, rose_y, rose_z)
+			anchor_x = out1 || anchor_x
+			anchor_y = out2 || anchor_y
+			anchor_z = out3 || anchor_z
+		}
+		vm.wait(null, true)
+		frame += step
+	}
+	while true {
+		signal_flag = effect.get_script_value(7) || signal_flag
+		if signal_flag == 1 {
+			effect.set_script_value_int(7, 0)
+			break
+		} else {
+			vm.wait(null, true)
+		}
+	}
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		anchor_x = out1 || anchor_x
+		anchor_y = out2 || anchor_y
+		anchor_z = out3 || anchor_z
+	}
+	scope {
+		let out1, out2, out3 = effect.get_effect_character_position()
+		rose_x = out1 || rose_x
+		rose_y = out2 || rose_y
+		rose_z = out3 || rose_z
+	}
+	speed = effect.get_script_value_float(1) || speed
+	orbit_speed = effect.get_script_value_float(3) || orbit_speed
+	bob_speed = effect.get_script_value_float(4) || bob_speed
+	bob_angle = 0.0
+	orbit_angle = 0.0
+	orbit_angle = effect.get_script_value_float(5) || orbit_angle
+	frame = 0
+	while true {
+		bob_offset_y = vm.f32(vm.sin(bob_angle) * 30.0)
+		orbit_offset_x = vm.f32(vm.sin(orbit_angle) * 30.0)
+		orbit_offset_z = vm.f32(vm.cos(orbit_angle) * 30.0)
+		step_x = vm.f32(anchor_x + orbit_offset_x)
+		step_y = vm.f32(anchor_y + bob_offset_y)
+		step_z = vm.f32(anchor_z + orbit_offset_z)
+		scope {
+			let out1, out2, out3 = effect.get_effect_character_rotation_toward(step_x, step_y, step_z)
+			pitch = out1 || pitch
+			yaw = out2 || yaw
+			roll = out3 || roll
+		}
+		effect.set_effect_character_position(step_x, step_y, step_z)
+		effect.rotate_effect_character_toward(pitch, yaw, roll)
+		bob_angle = vm.f32(bob_angle + bob_speed * step)
+		orbit_angle = vm.f32(orbit_angle + orbit_speed * step)
+		vm.wait(null, true)
+		signal_flag = effect.get_script_value(7) || signal_flag
+		if signal_flag == 1 {
+			effect.set_script_value_int(7, 0)
+			break
+		} else {
+			frame += step
+		}
+	}
+	scope {
+		let out1, out2, out3 = effect.get_effect_character_position()
+		rose_x = out1 || rose_x
+		rose_y = out2 || rose_y
+		rose_z = out3 || rose_z
+	}
+	scope {
+		let out1, out2, out3 = effect.copy_vector(rose_x, rose_y, rose_z)
+		anchor_x = out1 || anchor_x
+		anchor_y = out2 || anchor_y
+		anchor_z = out3 || anchor_z
+	}
+	scope {
+		let out1, out2, out3 = effect.get_second_work_vector()
+		step_x = out1 || step_x
+		step_y = out2 || step_y
+		step_z = out3 || step_z
+	}
+	damage = effect.get_script_value(0) || damage
+	speed = effect.get_script_value_float(1) || speed
+	flight_frames = effect.get_script_value(2) || flight_frames
+	scope {
+		let out1, out2, out3 = effect.subtract_vectors(step_x, step_y, step_z, rose_x, rose_y, rose_z)
+		step_x = out1 || step_x
+		step_y = out2 || step_y
+		step_z = out3 || step_z
+	}
+	scope {
+		let out1, out2, out3 = effect.normalize_vector(step_x, step_y, step_z)
+		step_x = out1 || step_x
+		step_y = out2 || step_y
+		step_z = out3 || step_z
+	}
+	scope {
+		let out1, out2, out3 = effect.scale_vector(step_x, step_y, step_z, speed)
+		step_x = out1 || step_x
+		step_y = out2 || step_y
+		step_z = out3 || step_z
+	}
+	effect.create_collision_primitive("サン薔薇")
+	effect.set_collision_primitive_damage(damage)
+	frame = 0
+	while frame < flight_frames {
+		scope {
+			let out1, out2, out3 = effect.add_vectors(rose_x, rose_y, rose_z, step_x * step, step_y * step, step_z * step)
+			rose_x = out1 || rose_x
+			rose_y = out2 || rose_y
+			rose_z = out3 || rose_z
+		}
+		scope {
+			let out1, out2, out3 = effect.get_effect_character_rotation_toward(rose_x, rose_y, rose_z)
+			pitch = out1 || pitch
+			yaw = out2 || yaw
+			roll = out3 || roll
+		}
+		effect.set_effect_character_position(rose_x, rose_y, rose_z)
+		effect.rotate_effect_character_toward(pitch - vm.f32(1.5707964), yaw, roll)
+		effect.set_collision_primitive_shape(rose_x, rose_y, rose_z, 10.0)
+		hit_result = effect.get_intersection_point_8(4, anchor_x, anchor_y, anchor_z, rose_x, rose_y, rose_z) || hit_result
+		if hit_result >= 0 {
+			break
+		} else {
+			hit_result = effect.get_collision_primitive_hit_count() || hit_result
+			if hit_result > 0 {
+				scope {
+					let out1, out2, out3 = effect.get_collision_primitive_hit_position()
+					anchor_x = out1 || anchor_x
+					anchor_y = out2 || anchor_y
+					anchor_z = out3 || anchor_z
+				}
+				break
+			} else {
+				scope {
+					let out1, out2, out3 = effect.copy_vector(rose_x, rose_y, rose_z)
+					anchor_x = out1 || anchor_x
+					anchor_y = out2 || anchor_y
+					anchor_z = out3 || anchor_z
+				}
+				vm.wait(null, true)
+				frame += step
+			}
+		}
+	}
+	effect.delete_collision_primitive(-1)
+	effect.create_effect_1("バラヒット")
+	effect.set_effect_first_work_vector(anchor_x, anchor_y, anchor_z)
+	effect.set_effect_value(0, damage)
+	effect.set_effect_value(1, owner_id)
+}
+
+/// Shrinks the rose away over a few frames.
+fn script.on_finish() {
+	let scale = 0
+	let scale_step = 0
+	effect.delete_collision_primitive(-1)
+	scale = 1.0
+	scale_step = vm.f32(0.11111111)
+	let step = vm.step_fraction()
+	let elapsed = 0
+	while elapsed < 9 {
+		effect.set_effect_character_scale(scale, scale, scale)
+		scale = vm.f32(scale - scale_step * step)
+		elapsed += step
+		vm.wait(null, true)
+	}
+}
+
+return script

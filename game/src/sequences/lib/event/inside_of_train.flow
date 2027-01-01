@@ -1,0 +1,83 @@
+// lib/event/inside_of_train
+/// Passenger setup for the Inside of Train map.
+
+let vm = import("@lib/vm")
+let expedition = vm.module("@lib/event/expedition")
+let character = vm.module("@lib/event/character")
+
+let inside_of_train = {}
+
+/// Loads the NPCs assigned to the current train car and places them at their seats.
+fn inside_of_train.load_passengers() {
+	let train_car = 0
+	let character_slot = 0
+	let npc_id = 0
+	let chapter = 0
+	let save_counter_1 = 0
+	let party_status = 0
+	let assigned_car = 0
+	let flag_254 = 0
+	train_car = event.get_save_counter(0) || train_car
+	event.assign_memory_stack(4)
+	event.clear_memory_stack(4)
+	event.assign_memory_stack(5)
+	event.clear_memory_stack(5)
+	character_slot = 8
+	event.clear_local_event_counters()
+	npc_id = 1
+	while npc_id <= 25 {
+		chapter = event.get_chapter() || chapter
+		if npc_id == 1 {
+			save_counter_1 = event.get_save_counter(1) || save_counter_1
+			if chapter != 8 || save_counter_1 != 1 {
+				npc_id = npc_id + 1
+				continue
+			}
+		}
+		if chapter < 5 {
+			if npc_id == 2 || npc_id == 13 {
+				npc_id = npc_id + 1
+				continue
+			}
+		}
+		party_status = event.get_npc_party_status(npc_id) || party_status
+		if party_status == 0 || event.expedition("away", npc_id, 0) != "" {
+			npc_id = npc_id + 1
+			continue
+		}
+		if bit32.band(party_status, 4) != 0 {
+			npc_id = npc_id + 1
+			continue
+		}
+		assigned_car = event.get_villager_training_value(0, npc_id) || assigned_car
+		if train_car != assigned_car {
+			npc_id = npc_id + 1
+			continue
+		}
+		event.load_npc_character(1, 5, npc_id, character_slot)
+		character.sit_at_train_seat(character_slot, npc_id)
+		event.set_local_event_counter(character_slot, npc_id)
+		event.set_scene_character_number(character_slot, npc_id)
+		if bit32.band(party_status, 1) != 0 {
+			event.set_character_active(0, character_slot)
+		} else {
+			event.set_character_active(character_slot)
+		}
+		character_slot = vm.i32(character_slot + 1)
+		npc_id = npc_id + 1
+	}
+	flag_254 = event.get_save_flag(254) || flag_254
+	if flag_254 != 0 && train_car == 3 {
+		event.load_character(5, "event/train/tp02_01a.gltf", "info", character_slot)
+		event.set_character_position(character_slot, 0.0, 56.0, -200.0)
+		event.set_character_rotation(character_slot, 0.0, 0.0, 0.0)
+		event.set_character_motion(character_slot, "立ち", 4)
+		event.set_local_event_counter(character_slot, 34)
+		event.set_scene_character_number(character_slot, 34)
+		event.set_character_active(character_slot)
+		character_slot = vm.i32(character_slot + 1)
+	}
+	expedition.spawn(character_slot, 56.0)
+}
+
+return inside_of_train

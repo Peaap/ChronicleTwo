@@ -1,0 +1,149 @@
+// dungeon/eff_script/cannon_shell
+/// Lobs a cannon shell along a gravity arc to its target and explodes on contact.
+
+let vm = import("@lib/vm")
+
+let script = {}
+
+/// Performs no load-time setup; the effect needs none.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Leaves the default initialisation program empty so nothing runs before the effect starts.
+fn script.init() { }
+
+/// Flies the shell along a ballistic arc until it hits geometry or a character, then spawns a large explosion.
+fn script.on_start() {
+	let shell_x = 0
+	let shell_y = 0
+	let shell_z = 0
+	let work_vect2_x = 0
+	let work_vect2_y = 0
+	let work_vect2_z = 0
+	let previous_x = 0
+	let previous_y = 0
+	let previous_z = 0
+	let velocity_x = 0
+	let velocity_y = 0
+	let velocity_z = 0
+	let damage = 0
+	let blast_type = 0
+	let gravity = 0
+	let distance = 0
+	let step = vm.step_fraction()
+	let frame = 0
+	let hit_result = 0
+	let surface_x = 0
+	let surface_y = 0
+	let surface_z = 0
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		shell_x = out1 || shell_x
+		shell_y = out2 || shell_y
+		shell_z = out3 || shell_z
+	}
+	scope {
+		let out1, out2, out3 = effect.get_second_work_vector()
+		work_vect2_x = out1 || work_vect2_x
+		work_vect2_y = out2 || work_vect2_y
+		work_vect2_z = out3 || work_vect2_z
+	}
+	damage = effect.get_script_value(0) || damage
+	blast_type = effect.get_script_value(1) || blast_type
+	effect.set_effect_character_scale(0.5, 0.5, 0.5)
+	scope {
+		let out1, out2, out3 = effect.copy_vector(work_vect2_x, work_vect2_y, work_vect2_z)
+		velocity_x = out1 || velocity_x
+		velocity_y = out2 || velocity_y
+		velocity_z = out3 || velocity_z
+	}
+	scope {
+		let out1, out2, out3 = effect.subtract_vectors(velocity_x, velocity_y, velocity_z, shell_x, shell_y, shell_z)
+		velocity_x = out1 || velocity_x
+		velocity_y = out2 || velocity_y
+		velocity_z = out3 || velocity_z
+	}
+	scope {
+		let out1, out2, out3 = effect.normalize_vector(velocity_x, velocity_y, velocity_z)
+		velocity_x = out1 || velocity_x
+		velocity_y = out2 || velocity_y
+		velocity_z = out3 || velocity_z
+	}
+	scope {
+		let out1, out2, out3 = effect.scale_vector(velocity_x, velocity_y, velocity_z, 30.0)
+		velocity_x = out1 || velocity_x
+		velocity_y = out2 || velocity_y
+		velocity_z = out3 || velocity_z
+	}
+	distance = effect.get_distance_between(shell_x, shell_y, shell_z, work_vect2_x, work_vect2_y, work_vect2_z) || distance
+	gravity = vm.f32(vm.f32(-1.1999999) + vm.f32(distance * vm.f32(0.0004)))
+	distance = vm.f32(vm.f32(distance / 30.0) + 1.0)
+	velocity_y = vm.f32(
+		vm.fdiv(
+			vm.f32(vm.f32(vm.f32(work_vect2_y - shell_y) * 2.0) - vm.f32(vm.f32(gravity * distance) * distance)),
+			vm.f32(distance * 2.0)
+		)
+	)
+	effect.create_collision_primitive("円形チェック用")
+	frame = 0
+	while frame < 120 {
+		scope {
+			let out1, out2, out3 = effect.copy_vector(shell_x, shell_y, shell_z)
+			previous_x = out1 || previous_x
+			previous_y = out2 || previous_y
+			previous_z = out3 || previous_z
+		}
+		scope {
+			let out1, out2, out3 = effect.add_vectors(shell_x, shell_y, shell_z, velocity_x * step, step * (velocity_y + gravity * (step - 1.0) * 0.5), velocity_z * step)
+			shell_x = out1 || shell_x
+			shell_y = out2 || shell_y
+			shell_z = out3 || shell_z
+		}
+		velocity_y = vm.f32(velocity_y + gravity * step)
+		scope {
+			let out1, out2, out3, out4 = effect.get_intersection_point_11(4, previous_x, previous_y, previous_z, shell_x, shell_y, shell_z)
+			surface_x = out1 || surface_x
+			surface_y = out2 || surface_y
+			surface_z = out3 || surface_z
+			hit_result = out4 || hit_result
+		}
+		if hit_result >= 0 {
+			scope {
+				let out1, out2, out3 = effect.copy_vector(surface_x, surface_y, surface_z)
+				previous_x = out1 || previous_x
+				previous_y = out2 || previous_y
+				previous_z = out3 || previous_z
+			}
+			break
+		} else {
+			effect.set_collision_primitive_shape(shell_x, shell_y, shell_z, 4.0)
+			hit_result = effect.get_collision_primitive_hit_count() || hit_result
+			if hit_result > 0 {
+				scope {
+					let out1, out2, out3 = effect.get_collision_primitive_hit_position()
+					previous_x = out1 || previous_x
+					previous_y = out2 || previous_y
+					previous_z = out3 || previous_z
+				}
+				break
+			} else {
+				effect.set_effect_character_position(shell_x, shell_y, shell_z)
+				frame += step
+				vm.wait(null, true)
+			}
+		}
+	}
+	effect.delete_collision_primitive(-1)
+	effect.create_effect_1("Ｍ爆発大")
+	effect.set_effect_first_work_vector(previous_x, previous_y, previous_z)
+	effect.set_effect_value(0, damage)
+	effect.set_effect_value(1, blast_type)
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing when the effect ends.
+fn script.on_finish() { }
+
+return script

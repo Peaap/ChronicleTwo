@@ -1,0 +1,455 @@
+// dungeon/act_script/ridepod
+/// Drives the Ridepod robot's actions: melee combo, ranged weapon fire, guard and kick.
+
+let vm = import("@lib/vm")
+let timing = import("@lib/action/timing")
+
+let next_arm = 0
+let fire_elapsed = 0.0
+
+/// Runs the robot's two-arm melee combo, advancing a hit when the attack button is pressed in the given timing windows.
+let fn run_melee_combo(first_window_start, first_window_end, second_window_start, second_window_end) {
+	let attack_queued = 0
+	let status = 0
+	let prog = 0
+	let result = 0
+	prog = action.get_program_value() || prog
+	action.run_ridepod_movement(0)
+	action.set_menu_allowed(0)
+	if prog == 100 {
+		action.play_motion("右手攻撃", -1, 6, "arm")
+		result = action.get_motion_progress("arm") || result
+		if result >= first_window_start && result <= first_window_end {
+			attack_queued = action.get_button_history() || attack_queued
+			if attack_queued != 0 {
+				action.play_motion("左手攻撃", -1, 6, "arm")
+				action.set_program_value(prog + 1)
+				action.reset_button_history()
+			}
+		} else {
+			status = action.get_motion_status("arm") || status
+			if status == 4 {
+				action.set_program_value(0)
+			}
+		}
+		return
+	}
+	if prog == 101 {
+		result = action.get_motion_progress("arm") || result
+		if result >= second_window_start && result <= second_window_end {
+			attack_queued = action.get_button_history() || attack_queued
+			if attack_queued != 0 {
+				action.play_motion("両手攻撃", -1, 6, "arm")
+				action.set_program_value(prog + 1)
+				action.reset_button_history()
+			}
+		} else {
+			status = action.get_motion_status("arm") || status
+			if status == 4 {
+				action.set_program_value(0)
+			}
+		}
+		return
+	}
+	if prog == 102 {
+		status = action.get_motion_status("arm") || status
+		if status == 4 {
+			action.set_program_value(0)
+		}
+		return
+	}
+}
+
+/// Fires one shot from the robot's weapon on the arm whose turn it is, then swaps arms for the next shot, for the first attack type.
+let fn run_alternating_arm_shot() {
+	let status = 0
+	let prog = 0
+	let result = 0
+	prog = action.get_program_value() || prog
+	action.run_ridepod_movement(0)
+	action.set_menu_allowed(0)
+	if prog == 100 {
+		if next_arm == 0 {
+			action.play_motion("右手攻撃", -1, 6, "arm")
+		} else {
+			action.play_motion("左手攻撃", -1, 6, "arm")
+		}
+		status = action.get_motion_status("arm") || status
+		result = action.get_motion_progress("arm") || result
+		if result > vm.f32(0.3) && result < vm.f32(0.4) {
+			action.fire_ridepod_weapon(next_arm)
+		}
+		if status == 4 {
+			action.set_program_value(0)
+			if next_arm == 0 {
+				next_arm = 1
+			} else {
+				next_arm = 0
+			}
+		}
+		return
+	}
+}
+
+/// Fires once per authored interval and gives the final shot one interval before recovery.
+let fn update_burst_fire(duration) {
+	let previous = fire_elapsed
+	fire_elapsed += vm.step_fraction()
+	if previous < duration && math.floor(fire_elapsed) > math.floor(previous) {
+		action.fire_ridepod_weapon(0)
+	}
+	if fire_elapsed >= duration + 1.0 {
+		action.play_motion("攻撃１out", -1, 6, "arm")
+		action.set_program_value(110)
+	}
+}
+
+/// Winds up and fires the robot's weapon for a fixed number of frames.
+let fn run_timed_burst_fire() {
+	let prog = 0
+	let status = 0
+	prog = action.get_program_value() || prog
+	action.run_ridepod_movement(0)
+	action.set_menu_allowed(0)
+	action.get_button_state_2(56)
+	if prog == 100 {
+		action.play_motion("攻撃１in", -1, 6, "arm")
+		action.set_program_value(prog + 1)
+		return
+	}
+	if prog == 101 {
+		status = action.get_motion_status("arm") || status
+		if status == 4 {
+			action.play_motion("攻撃１", -1, 0, "arm")
+			fire_elapsed = 0.0
+			action.set_program_value(prog + 1)
+		}
+		return
+	}
+	if prog == 102 {
+		update_burst_fire(30.0)
+		return
+	}
+	if prog == 110 {
+		status = action.get_motion_status("arm") || status
+		if status == 4 {
+			action.set_program_value(0)
+		}
+		return
+	}
+}
+
+/// Fires the robot's weapon every few frames while the fire button is held.
+let fn run_rapid_fire() {
+	let prog = 0
+	let fire_button = 0
+	prog = action.get_program_value() || prog
+	action.run_ridepod_movement(0)
+	action.set_menu_allowed(0)
+	fire_button = action.get_button_state_2(56) || fire_button
+	if prog == 100 {
+		action.play_motion("攻撃１", -1, 4, "arm")
+		action.set_program_value(101)
+		fire_elapsed = 0.0
+		return
+	}
+	if prog == 101 {
+		if fire_button == 0 {
+			action.set_program_value(0)
+			return
+		} else {
+			fire_elapsed += vm.step_fraction()
+			if fire_elapsed >= 3.0 {
+				fire_elapsed -= 3.0
+				action.fire_ridepod_weapon(0)
+			}
+		}
+		return
+	}
+}
+
+/// Winds up and fires the robot's weapon for a short burst.
+let fn run_short_burst_fire() {
+	let prog = 0
+	let status = 0
+	prog = action.get_program_value() || prog
+	action.run_ridepod_movement(0)
+	action.set_menu_allowed(0)
+	action.get_button_state_2(56)
+	if prog == 100 {
+		action.play_motion("攻撃１in", -1, 6, "arm")
+		action.set_program_value(prog + 1)
+		return
+	}
+	if prog == 101 {
+		status = action.get_motion_status("arm") || status
+		if status == 4 {
+			action.play_motion("攻撃１r", -1, 2, "arm")
+			fire_elapsed = 0.0
+			action.set_program_value(prog + 1)
+		}
+		return
+	}
+	if prog == 102 {
+		update_burst_fire(15.0)
+		return
+	}
+	if prog == 110 {
+		status = action.get_motion_status("arm") || status
+		if status == 4 {
+			action.set_program_value(0)
+		}
+		return
+	}
+}
+
+/// Fires one shot from the robot's weapon on the arm whose turn it is, then swaps arms for the next shot.
+let fn run_alternating_single_shot() {
+	let status = 0
+	let prog = 0
+	let result = 0
+	prog = action.get_program_value() || prog
+	action.run_ridepod_movement(0)
+	action.set_menu_allowed(0)
+	if prog == 100 {
+		if next_arm == 0 {
+			action.play_motion("右手攻撃", -1, 6, "arm")
+		} else {
+			action.play_motion("左手攻撃", -1, 6, "arm")
+		}
+		status = action.get_motion_status("arm") || status
+		result = action.get_motion_progress("arm") || result
+		if result > vm.f32(0.3) && result < vm.f32(0.4) {
+			action.fire_ridepod_weapon(next_arm)
+		}
+		if status == 4 {
+			action.set_program_value(0)
+			if next_arm == 0 {
+				next_arm = 1
+			} else {
+				next_arm = 0
+			}
+		}
+		return
+	}
+}
+
+/// Holds the robot's guard while the guard button is held.
+let fn run_guard() {
+	let prog = 0
+	let guard_button = 0
+	guard_button = action.get_button_state_2(54) || guard_button
+	prog = action.get_program_value() || prog
+	action.run_ridepod_movement(0)
+	action.set_menu_allowed(0)
+	if prog == 900 {
+		action.play_motion("ガード", -1, 2, "arm")
+		action.set_guarding(1)
+		if guard_button == 0 {
+			action.set_guarding(0)
+			action.set_program_value(0)
+		}
+		return
+	}
+}
+
+/// Kicks and catches or hits a nearby object.
+let fn run_kick() {
+	let status = 0
+	let prog = 0
+	let result = 0
+	prog = action.get_program_value() || prog
+	if prog == 1000 {
+		action.play_motion("蹴り", -1, 6, "leg")
+		vm.wait()
+		result = action.get_motion_progress("leg") || result
+		if result > vm.f32(0.35) {
+			action.catch_or_kick("keri_R", 1)
+			action.set_program_value(1001)
+		}
+		return
+	}
+	if prog == 1001 {
+		status = action.get_motion_status("leg") || status
+		if status == 4 {
+			action.set_program_value(0)
+		}
+		return
+	}
+}
+
+let script = {}
+
+/// Does nothing at load time.
+fn script.setup() { }
+
+/// Registers the robot's attack damage for its attack type and picks its idle motion for its movement type.
+fn script.init() {
+	let attack_type = 0
+	let move_type = 0
+	action.reset_script_entries_0()
+	next_arm = 0
+	attack_type = action.get_attack_type() || attack_type
+	if attack_type == 0 {
+		action.add_motion_damage("dcol00", "", "ロボパンチ１", 5.0, 1.0, "右手攻撃", 0.36, 0.44, "arm")
+		action.add_motion_damage("dcol01", "", "ロボパンチ１", 5.0, 1.1, "左手攻撃", 0.25, 0.36, "arm")
+		action.add_motion_damage("dcol00", "", "ロボパンチ１", 6.0, 1.2, "両手攻撃", 0.38, 0.42, "arm")
+	}
+	if attack_type == 20 {
+		action.add_motion_damage("dcol_r02", "dcol_r00", "サムライソード", 4.0, 1.0, "右手攻撃", 0.31, 0.47, "arm")
+		action.add_motion_damage("dcol_l02", "dcol_l00", "サムライソード", 4.0, 1.0, "左手攻撃", 0.34, 0.5, "arm")
+		action.add_motion_damage("dcol_r02", "dcol_r00", "サムライソード", 4.0, 1.0, "両手攻撃", 0.35, 0.52, "arm")
+		action.add_sword_effect(0, "右手攻撃", 0.3, 0.35, "dcol_r00", "dcol_r02", 77, 10, 16, "arm")
+		action.add_sword_effect(0, "左手攻撃", 0.13, 0.16, "dcol_l00", "dcol_l02", 77, 10, 16, "arm")
+		action.add_sword_effect(0, "両手攻撃", 0.28, 0.3, "dcol_r00", "dcol_r02", 77, 10, 16, "arm")
+	}
+	if attack_type == 50 {
+		action.add_motion_damage("dcol00", "", "ロボパンチ１", 5.0, 1.0, "右手攻撃", 0.36, 0.44, "arm")
+		action.add_motion_damage("dcol01", "", "ロボパンチ１", 5.0, 1.1, "左手攻撃", 0.25, 0.36, "arm")
+		action.add_motion_damage("dcol00", "", "ロボパンチ１", 6.0, 1.2, "両手攻撃", 0.38, 0.42, "arm")
+	}
+	if attack_type == 60 {
+		action.add_motion_damage("dcol00", "", "ロボパンチ１", 5.0, 1.0, "右手攻撃", 0.32, 0.407, "arm")
+		action.add_motion_damage("dcol01", "", "ロボパンチ１", 5.0, 1.1, "左手攻撃", 0.48, 0.6, "arm")
+		action.add_motion_damage("dcol00", "", "ロボパンチ１", 6.0, 1.2, "両手攻撃", 0.3, 0.35, "arm")
+	}
+	if attack_type == 80 {
+		action.add_motion_damage("dcol00", "", "ドリルアーム", 5.0, 1.0, "右手攻撃", 0.27, 0.69, "arm")
+		action.add_motion_damage("dcol01", "", "ドリルアーム", 5.0, 1.1, "左手攻撃", 0.27, 0.69, "arm")
+		action.add_motion_damage("dcol00", "", "ドリルアーム", 6.0, 1.2, "両手攻撃", 0.32, 0.64, "arm")
+	}
+	if attack_type == 10 {
+		action.add_object_frame(0, "dcol00")
+		action.add_object_frame(1, "dcol01")
+	}
+	move_type = action.get_move_type() || move_type
+	if move_type == 1 {
+		action.set_default_motion("立ち-足")
+	}
+	if move_type == 2 {
+		action.set_default_motion("立ち-キャタピラ")
+	}
+}
+
+/// Starts the robot's attack, guard and kick programs from the attack and guard buttons.
+fn script.loop() {
+	let attack_button = 0
+	let guard_button = 0
+	let prog = 0
+	let attack_type = 0
+	let move_type = 0
+	let found = 0
+	let attack_type_2 = 0
+	action.set_program_value(0)
+	while true {
+		prog = action.get_program_value() || prog
+		attack_button = action.get_button_state_2(50) || attack_button
+		guard_button = action.get_button_state_2(54) || guard_button
+		if prog >= 100 && prog < 199 {
+			attack_type = action.get_attack_type() || attack_type
+			if attack_type == 0 {
+				run_melee_combo(vm.f32(0.462), 0.5, vm.f32(0.341), vm.f32(0.386))
+			}
+			if attack_type == 20 {
+				run_melee_combo(vm.f32(0.476), vm.f32(0.529), vm.f32(0.45), 0.5)
+			}
+			if attack_type == 50 {
+				run_melee_combo(vm.f32(0.462), vm.f32(0.538), vm.f32(0.386), vm.f32(0.455))
+			}
+			if attack_type == 60 {
+				run_melee_combo(vm.f32(0.6), vm.f32(0.68), vm.f32(0.72), vm.f32(0.9))
+			}
+			if attack_type == 80 {
+				run_melee_combo(vm.f32(0.65), vm.f32(0.7), vm.f32(0.65), vm.f32(0.7))
+			}
+			if attack_type == 10 {
+				run_alternating_arm_shot()
+			}
+			if attack_type == 70 {
+				run_timed_burst_fire()
+			}
+			if attack_type == 30 {
+				run_rapid_fire()
+			}
+			if attack_type == 40 {
+				run_short_burst_fire()
+			}
+			if attack_type == 90 {
+				run_alternating_single_shot()
+			}
+		}
+		if prog >= 900 && prog < 999 {
+			run_guard()
+		}
+		if prog >= 1000 && prog < 1099 {
+			run_kick()
+		}
+		prog = action.get_program_value() || prog
+		if prog == 0 {
+			action.run_ridepod_movement(1)
+			move_type = action.get_move_type() || move_type
+			if attack_button != 0 {
+				found = 0
+				if move_type == 1 {
+					found = action.catch_or_kick("keri_R", 0) || found
+				}
+				if found == 0 {
+					prog = 100
+					action.reset_button_history()
+				} else {
+					prog = 1000
+				}
+			}
+			if guard_button != 0 {
+				attack_type_2 = action.get_attack_type() || attack_type_2
+				if attack_type_2 == 0 {
+					prog = 900
+				}
+				if attack_type_2 == 20 {
+					prog = 900
+				}
+				if attack_type_2 == 50 {
+					prog = 900
+				}
+				if attack_type_2 == 60 {
+					prog = 900
+				}
+				if attack_type_2 == 80 {
+					prog = 900
+				}
+			}
+			action.set_program_value(prog)
+		}
+		vm.wait()
+	}
+}
+
+/// Drops the guard and ends the current program.
+fn script.on_small_damage() {
+	action.set_guarding(0)
+	action.set_program_value(0)
+	vm.wait()
+}
+
+/// Knocks the robot back and plays its idle motion for its movement type.
+fn script.on_large_damage() {
+	let move_type = 0
+	action.start_knockback(5.0, 0.0, 6)
+	action.face_against_knockback()
+	action.set_guarding(0)
+	move_type = action.get_move_type() || move_type
+	if move_type == 1 {
+		action.play_motion("立ち-足", -1, 4)
+	} else {
+		action.play_motion("立ち-キャタピラ", -1, 4)
+	}
+	timing.wait_frames(6)
+	action.set_program_value(0)
+}
+
+/// Ends the current program after a melee hit.
+fn script.on_melee_hit() {
+	action.set_program_value(0)
+}
+
+return script

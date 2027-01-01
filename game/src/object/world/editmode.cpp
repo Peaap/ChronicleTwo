@@ -1057,15 +1057,6 @@ int PlaceEditParts(CEditMap *map, float *pos, float *rot, EP_PLACE_INFO *place_i
         RemainPartsNum -= 1;
         GetSaveData()->AddBuildPartsNum(PartsInfoID, -1);
 
-        if (placed != nullptr && DebugFlag != 0) {
-            if (const char *capture = std::getenv("DC2_RTGI_GEORAMA_CAPTURE"); capture && *capture) {
-                const int frame = mgPortFrameCount() + 1;
-                dc2::log::PrintGame("GI placement committed on frame %d: part=%d slot=%d stock=%d\n",
-                                    frame, PartsInfoID, build_no, GetSaveData()->GetBuildPartsNum(PartsInfoID));
-                mgPortExitAfterFrames(frame, capture);
-            }
-        }
-
         if (RemainPartsNum <= 0) {
             RemainPartsNum = 0;
             PartsInfoID = -1;

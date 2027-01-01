@@ -1,0 +1,69 @@
+// lib/monster/death
+/// Monster death helpers.
+
+let vm = import("@lib/vm")
+let movement = vm.module("@lib/monster/movement")
+let timer = vm.module("@lib/monster/timer")
+
+let death = {}
+
+/// Stops the monster, halts its turning and starts its death.
+fn death.begin() {
+	monster.stop_moving()
+	movement.stop_turning()
+	monster.start_death()
+}
+
+/// Stops the monster, holds its facing and starts its death for monsters using the alternative command set.
+fn death.begin_variant() {
+	monster.call_command(72) // retail: the handler rejects 0 arguments
+	movement.hold_current_facing_variant()
+	monster.call_command(141) // retail: command 141 is not registered
+}
+
+/// Spawns the death effects and then keeps ticking forever.
+fn death.play_death_effects_forever() {
+	monster.spawn_death_effects()
+	while true {
+		timer.wait_one_frame()
+	}
+}
+
+/// Spawns the death effects and then waits forever.
+fn death.play_effects() {
+	monster.spawn_death_effects()
+	while true {
+		vm.wait(null, true)
+	}
+}
+
+/// Plays the death effects and then waits forever for monsters using the alternative command set.
+fn death.play_effects_variant() {
+	monster.call_command(142) // retail: command 142 is not registered
+	while true {
+		vm.wait(null, true)
+	}
+}
+
+/// Starts the death sequence, turns the flying attributes off and plays the damage motion until the monster lands, for up to 900 frames.
+fn death.start_death_and_fall() {
+	let height = 0
+	let step = vm.step_fraction()
+	monster.stop_moving()
+	movement.stop_turning()
+	monster.start_death()
+	monster.set_monster_attributes(4, 0)
+	monster.set_monster_attributes(256, 0)
+	monster.set_monster_attributes(8, 0)
+	monster.set_motion("ダメージ", -1, 0)
+	for _ = 0, 900 - step, step {
+		vm.wait(null, true)
+		monster.get_position_3()
+		height = monster.get_height_above_ground() || height
+		if height <= 0.0 {
+			break
+		}
+	}
+}
+
+return death

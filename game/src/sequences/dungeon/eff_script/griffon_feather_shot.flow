@@ -1,0 +1,137 @@
+// dungeon/eff_script/griffon_feather_shot
+/// Fires a feather that flies straight, damages on contact and fades away.
+
+let vm = import("@lib/vm")
+
+let script = {}
+
+/// Does nothing; the effect needs no load-time setup.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing; the engine never runs this program.
+fn script.init() { }
+
+/// Flies the feather along its direction, spawning the hit effect when it touches a character or a wall, then fades it out.
+fn script.on_start() {
+	let feather_x = 0
+	let feather_y = 0
+	let feather_z = 0
+	let pitch = 0
+	let yaw = 0
+	let roll = 0
+	let velocity_x = 0
+	let velocity_y = 0
+	let velocity_z = 0
+	let previous_x = 0
+	let previous_y = 0
+	let previous_z = 0
+	let step = vm.step_fraction()
+	let frame = 0
+	let damage = 0
+	let speed_bonus = 0
+	let hit_result = 0
+	let hit_x = 0
+	let hit_y = 0
+	let hit_z = 0
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		feather_x = out1 || feather_x
+		feather_y = out2 || feather_y
+		feather_z = out3 || feather_z
+	}
+	scope {
+		let out1, out2, out3 = effect.get_second_work_vector()
+		velocity_x = out1 || velocity_x
+		velocity_y = out2 || velocity_y
+		velocity_z = out3 || velocity_z
+	}
+	damage = effect.get_script_value(0) || damage
+	scope {
+		let out1, out2, out3 = effect.normalize_vector(velocity_x, velocity_y, velocity_z)
+		velocity_x = out1 || velocity_x
+		velocity_y = out2 || velocity_y
+		velocity_z = out3 || velocity_z
+	}
+	speed_bonus = 0.0
+	speed_bonus = effect.get_random_number(10.0) || speed_bonus
+	scope {
+		let out1, out2, out3 = effect.scale_vector(velocity_x, velocity_y, velocity_z, 10.0 + speed_bonus)
+		velocity_x = out1 || velocity_x
+		velocity_y = out2 || velocity_y
+		velocity_z = out3 || velocity_z
+	}
+	effect.set_effect_character_position(feather_x, feather_y, feather_z)
+	effect.create_collision_primitive("グリ羽根")
+	effect.set_collision_primitive_damage(damage)
+	scope {
+		let out1, out2, out3 = effect.copy_vector(feather_x, feather_y, feather_z)
+		previous_x = out1 || previous_x
+		previous_y = out2 || previous_y
+		previous_z = out3 || previous_z
+	}
+	frame = 0
+	while frame < 90 {
+		scope {
+			let out1, out2, out3 = effect.add_vectors(feather_x, feather_y, feather_z, velocity_x * step, velocity_y * step, velocity_z * step)
+			feather_x = out1 || feather_x
+			feather_y = out2 || feather_y
+			feather_z = out3 || feather_z
+		}
+		scope {
+			let out1, out2, out3 = effect.get_effect_character_rotation_toward(feather_x, feather_y, feather_z)
+			pitch = out1 || pitch
+			yaw = out2 || yaw
+			roll = out3 || roll
+		}
+		effect.set_effect_character_position(feather_x, feather_y, feather_z)
+		effect.rotate_effect_character_toward(pitch, yaw, roll)
+		effect.set_collision_primitive_shape(feather_x, feather_y, feather_z, 8.0)
+		hit_result = effect.get_collision_primitive_hit_count() || hit_result
+		if hit_result > 0 {
+			effect.create_effect_1("グリ羽根Ｈ")
+			effect.set_effect_first_work_vector(feather_x, feather_y, feather_z)
+			break
+		} else {
+			scope {
+				let out1, out2, out3, out4 =
+					effect.get_intersection_point_11(4, previous_x, previous_y, previous_z, feather_x, feather_y, feather_z)
+				hit_x = out1 || hit_x
+				hit_y = out2 || hit_y
+				hit_z = out3 || hit_z
+				hit_result = out4 || hit_result
+			}
+			if hit_result >= 0 {
+				effect.create_effect_1("グリ羽根Ｈ")
+				effect.set_effect_first_work_vector(hit_x, hit_y, hit_z)
+				break
+			} else {
+				scope {
+					let out1, out2, out3 = effect.copy_vector(feather_x, feather_y, feather_z)
+					previous_x = out1 || previous_x
+					previous_y = out2 || previous_y
+					previous_z = out3 || previous_z
+				}
+				vm.wait(null, true)
+				frame += step
+			}
+		}
+	}
+	effect.delete_collision_primitive(-1)
+	effect.set_effect_character_visible(0, 1, -0.1)
+	frame = 0
+	while frame < 30 {
+		vm.wait(null, true)
+		frame += step
+	}
+	effect.set_effect_character_visible(0, 0)
+	effect.set_effect_character_position(0.0, -100.0, 0.0)
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing; the effect has no finish handling.
+fn script.on_finish() { }
+
+return script

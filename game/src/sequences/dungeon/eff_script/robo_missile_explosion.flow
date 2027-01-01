@@ -1,0 +1,53 @@
+// dungeon/eff_script/robo_missile_explosion
+/// Shows an explosion that damages nearby characters, used for the robo missile and the treasure box explosions.
+
+let vm = import("@lib/vm")
+let motion = import("@lib/effect/motion")
+
+let script = {}
+
+/// Runs when the script loads; the effect needs no load-time setup.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Empty initialisation program that the engine never runs.
+fn script.init() { }
+
+/// Plays the explosion animation at the given position with a damaging collision that lasts part of the animation.
+fn script.on_start() {
+	let damage = 0
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let step = vm.step_fraction()
+	let frame = 0
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	damage = effect.get_script_value(0) || damage
+	effect.set_effect_character_position(position_x, position_y, position_z)
+	effect.set_effect_character_motion("爆発", -1, 6)
+	effect.create_collision_primitive("鼻爆弾", 0)
+	effect.set_collision_primitive_shape(position_x, position_y, position_z, 20.0)
+	effect.set_collision_primitive_damage(damage)
+	frame = 0
+	while frame < 40 {
+		if frame == 30 {
+			effect.delete_collision_primitive(-1)
+		}
+		frame += step
+		vm.wait(null, true)
+	}
+	motion.wait_until_finished()
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Empty finish handler; the effect needs no cleanup.
+fn script.on_finish() { }
+
+return script

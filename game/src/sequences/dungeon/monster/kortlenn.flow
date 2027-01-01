@@ -1,0 +1,387 @@
+// dungeon/monster/kortlenn
+/// Controls a Kortlenn, a suicide attacker that runs at the target and explodes on contact or after a time limit.
+
+let vm = import("@lib/vm")
+let calc = import("@lib/monster/calc")
+let motion = import("@lib/monster/motion")
+let movement = import("@lib/monster/movement")
+let reaction = import("@lib/monster/reaction")
+let state = import("@lib/monster/state")
+let timer = import("@lib/monster/timer")
+
+/// Limits how far away the monster stays active unless it is a boss.
+let fn set_clip_distance_for_boss() {
+	let boss = 0
+	boss = monster.is_boss() || boss
+	if boss == 0 {
+		monster.get_position_3()
+		monster.set_clip_distance(35.0)
+	} else {
+		monster.set_clip_distance(999999.0)
+	}
+}
+
+/// Plays the death motion and the death effects, then idles forever.
+let fn die() {
+	monster.stop_moving()
+	movement.stop_turning()
+	movement.face_target_instantly()
+	vm.wait_authored_tick()
+	monster.start_death()
+	monster.set_motion("死に", -1, 6)
+	motion.wait_until_finished()
+	monster.spawn_death_effects()
+	while true {
+		vm.wait(null, true)
+	}
+}
+
+/// Starts the death sequence when the death flag is set.
+let fn die_if_flagged() {
+	let death_flag = 0
+	death_flag = monster.get_variable(64) || death_flag
+	if death_flag != 0 {
+		die()
+	}
+}
+
+/// Checks for the death flag and waits one frame.
+let fn check_death_and_wait_frame() {
+	die_if_flagged()
+	vm.wait(null, true)
+}
+
+/// Waits until the monster faces a target angle or the frame limit passes, and returns the frames waited.
+let fn wait_until_facing(target_angle, turn_speed, max_frames) {
+	let current_angle = 0
+	let elapsed_frames = 0
+	let frame_limit = 0
+	let angle_tolerance = 0
+	target_angle = calc.degrees_to_radians(target_angle)
+	if target_angle > vm.f32(3.1415927) {
+		target_angle = vm.f32(target_angle - vm.f32(6.2831855))
+	}
+	if target_angle <= vm.f32(-3.1415927) {
+		target_angle = vm.f32(target_angle + vm.f32(6.2831855))
+	}
+	turn_speed = calc.degrees_to_radians(turn_speed)
+	frame_limit = max_frames
+	if turn_speed < 3.0 {
+		angle_tolerance = calc.degrees_to_radians(3.0)
+	} else {
+		angle_tolerance = turn_speed
+	}
+	elapsed_frames = 0.0
+	while elapsed_frames < frame_limit {
+		scope {
+			let _, out2, _ = monster.get_rotation()
+			current_angle = out2 || current_angle
+		}
+		if current_angle > vm.f32(target_angle - angle_tolerance) && current_angle < vm.f32(target_angle + angle_tolerance) {
+			movement.stop_turning()
+			break
+		} elif calc.compare_angles(target_angle, current_angle, turn_speed) == 0 {
+			movement.stop_turning()
+			break
+		} elif elapsed_frames >= max_frames {
+			movement.stop_turning()
+			break
+		} else {
+			check_death_and_wait_frame()
+			elapsed_frames = vm.f32(elapsed_frames + 1.0)
+		}
+	}
+	movement.stop_turning()
+	return elapsed_frames
+}
+
+/// Turns toward the target at a given speed and waits until facing it.
+let fn turn_toward_target_and_wait(turn_speed_degrees) {
+	let target_angle = 0
+	movement.turn_toward_target(calc.degrees_to_radians(turn_speed_degrees))
+	target_angle = monster.get_target_angle() || target_angle
+	let _ = wait_until_facing(calc.radians_to_degrees(target_angle), turn_speed_degrees, 360.0)
+	movement.stop_turning()
+}
+
+/// Chases the target at a given speed until within range or the frame limit passes.
+let fn run_toward_target(speed, turn_speed, stop_distance, max_frames) {
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let target_distance = 0
+	let target_angle = 0
+	let destination_x = 0
+	let destination_y = 0
+	let destination_z = 0
+	let frame_index = 0
+	turn_toward_target_and_wait(turn_speed)
+	turn_speed = calc.degrees_to_radians(turn_speed)
+	if turn_speed > vm.f32(3.1415927) {
+		turn_speed = vm.f32(turn_speed - vm.f32(6.2831855))
+	}
+	if turn_speed <= vm.f32(-3.1415927) {
+		turn_speed = vm.f32(turn_speed + vm.f32(6.2831855))
+	}
+	frame_index = 0
+	while frame_index < max_frames {
+		target_distance = monster.get_target_distance() || target_distance
+		if target_distance < stop_distance {
+			movement.stop_turning()
+			monster.stop_moving()
+			return
+		}
+		target_angle = monster.get_target_angle() || target_angle
+		monster.turn_toward_angle(target_angle, turn_speed)
+		monster.get_target_position()
+		scope {
+			let out1, out2, out3 = monster.get_position_3()
+			position_x = out1 || position_x
+			position_y = out2 || position_y
+			position_z = out3 || position_z
+		}
+		monster.get_rotation()
+		monster.get_target_position()
+		scope {
+			let out1, out2, out3 = monster.get_target_position()
+			destination_x = out1 || destination_x
+			destination_y = out2 || destination_y
+			destination_z = out3 || destination_z
+		}
+		scope {
+			let out1, out2, out3 = monster.subtract_vectors(destination_x, destination_y, destination_z, position_x, position_y, position_z)
+			destination_x = out1 || destination_x
+			destination_y = out2 || destination_y
+			destination_z = out3 || destination_z
+		}
+		scope {
+			let out1, out2, out3 = monster.normalize_vector(destination_x, destination_y, destination_z)
+			destination_x = out1 || destination_x
+			destination_y = out2 || destination_y
+			destination_z = out3 || destination_z
+		}
+		scope {
+			let out1, out2, out3 = monster.scale_vector(destination_x, destination_y, destination_z, speed + stop_distance)
+			destination_x = out1 || destination_x
+			destination_y = out2 || destination_y
+			destination_z = out3 || destination_z
+		}
+		scope {
+			let out1, out2, out3 = monster.add_vectors(destination_x, destination_y, destination_z, position_x, position_y, position_z)
+			destination_x = out1 || destination_x
+			destination_y = out2 || destination_y
+			destination_z = out3 || destination_z
+		}
+		monster.move_toward_position(destination_x, position_y - 20.0, destination_z, speed, speed)
+		check_death_and_wait_frame()
+		frame_index = frame_index + 1
+		monster.stop_moving()
+		movement.stop_turning()
+	}
+}
+
+/// Charges at the target and explodes on contact, or when the time limit passes.
+let fn charge_and_explode() {
+	let target_distance = 0
+	let has_wound_up = 0
+	let attack_power = 0
+	let roll = 0
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let monster_count = 0
+	if timer.get_primary_elapsed() > 300 {
+		monster.stop_moving()
+		movement.stop_turning()
+		monster.start_death()
+		scope {
+			let out1, out2, out3 = monster.get_position_3()
+			position_x = out1 || position_x
+			position_y = out2 || position_y
+			position_z = out3 || position_z
+		}
+		monster.create_effect_1("Ｍ小爆発")
+		monster.set_effect_first_vector(-1, position_x, position_y, position_z)
+		monster.set_effect_value(-1, 0, attack_power)
+		monster.set_motion("死に", -1, 6)
+		motion.wait_until_finished()
+		monster.spawn_death_effects()
+		while true {
+			vm.wait(null, true)
+		}
+	}
+	attack_power = monster.get_attack_power_1() || attack_power
+	vm.wait_authored_tick()
+	has_wound_up = monster.get_variable(0) || has_wound_up
+	if has_wound_up == 0 {
+		movement.stop_turning()
+		monster.reset_motion()
+		monster.set_motion("歩き", -1, 0)
+		turn_toward_target_and_wait(4.5)
+		monster.reset_motion()
+		monster.set_motion("攻撃１out", -1, 6)
+		motion.wait_until_finished()
+		monster.set_variable(0, 1)
+	}
+	roll = monster.get_random(100) || roll
+	if roll < 50 {
+		monster.set_motion("攻撃１", -1, 0)
+		run_toward_target(4.5, 4.5, 21.0, 100)
+	}
+	target_distance = monster.get_target_distance() || target_distance
+	if target_distance < 42.0 {
+		monster.stop_moving()
+		movement.stop_turning()
+		monster.start_death()
+		scope {
+			let out1, out2, out3 = monster.get_position_3()
+			position_x = out1 || position_x
+			position_y = out2 || position_y
+			position_z = out3 || position_z
+		}
+		monster.create_effect_1("Ｍ小爆発")
+		monster.set_effect_first_vector(-1, position_x, position_y, position_z)
+		monster.set_effect_value(-1, 0, attack_power)
+		monster.set_motion("死に", -1, 6)
+		motion.wait_until_finished()
+		monster_count = monster.get_monster_count() || monster_count
+		if monster_count <= 1 {
+			monster.request_event_script(510)
+		}
+		monster.spawn_death_effects()
+		while true {
+			vm.wait(null, true)
+		}
+	}
+	monster.reset_motion()
+	monster.set_motion("攻撃１out", -1, 6)
+	motion.wait_until_finished()
+	monster.set_motion("立ち", -1, 0)
+	vm.wait_authored_tick()
+}
+
+let script = {}
+
+/// Does nothing.
+fn script.setup() { }
+
+/// Registers the attack hit window and starts the explosion timer.
+fn script.init() {
+	monster.register_damage_hit("コトレン攻撃", 4.5, "攻撃１", 0.0, 1.0, 0)
+	monster.reset_dungeon_timer()
+	timer.start_primary()
+	monster.set_variable(0, 0)
+	monster.set_variable(1, 0)
+	monster.set_variable(2, 0)
+	monster.set_variable(3, 0)
+	set_clip_distance_for_boss()
+	monster.set_monster_attributes(16, 1)
+	monster.set_clip_distance(10000000.0)
+}
+
+/// Repeatedly charges the target.
+fn script.loop() {
+	monster.set_mask_flags(1, 0)
+	monster.set_mask_flags(2, 0)
+	monster.set_action_status(0)
+	while true {
+		vm.wait(null, true)
+		charge_and_explode()
+	}
+}
+
+/// Plays the damage motion and waits until the status ailments clear.
+fn script.on_status_hit() {
+	let has_status = 0
+	state.stop_and_clear_action()
+	print("damage stop action-------------\n")
+	monster.set_motion("ダメージ", -1, 6)
+	monster.start_knockback(0.0, 0.0, 0)
+	has_status = 1
+	while has_status != 0 {
+		has_status = monster.get_status_ailments(40) || has_status
+		vm.wait(null, true)
+	}
+	monster.set_motion("立ち")
+	state.do_nothing()
+}
+
+/// Plays the damage motion with a small knockback.
+fn script.on_damage() {
+	monster.stop_moving()
+	movement.stop_turning()
+	monster.set_motion("ダメージ", -1, 6)
+	monster.start_knockback(4.0, 0.0, 3)
+	motion.wait_until_finished()
+	timer.wait_frames(12)
+	monster.set_motion("立ち")
+}
+
+/// Plays the death motion and the death effects, then idles forever.
+fn script.on_knockdown() {
+	monster.stop_moving()
+	movement.stop_turning()
+	movement.face_target_instantly()
+	vm.wait_authored_tick()
+	monster.start_death()
+	monster.set_motion("死に", -1, 6)
+	motion.wait_until_finished()
+	monster.spawn_death_effects()
+	while true {
+		vm.wait(null, true)
+	}
+}
+
+/// Guards against a hit.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing, which suppresses the default guard reaction.
+fn script.on_guard() { }
+
+/// Dodges the target's first kind of attack.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing, which suppresses the default dodge reaction.
+fn script.on_dodge_1() { }
+
+/// Dodges the target's second kind of attack.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing, which suppresses the default dodge reaction.
+fn script.on_dodge_2() { }
+
+/// Plays the death motion and the death effects, then idles forever.
+fn script.on_death() {
+	monster.stop_moving()
+	movement.stop_turning()
+	monster.start_death()
+	monster.set_motion("死に", -1, 2)
+	motion.wait_until_finished()
+	monster.spawn_death_effects()
+	while true {
+		vm.wait(null, true)
+	}
+}
+
+/// Struggles while caught.
+fn script.on_caught() {
+	monster.set_motion("じたばた", -1, 4)
+	while true {
+		vm.wait(null, true)
+	}
+}
+
+/// Recovers after being thrown.
+fn script.on_land() {
+	monster.stop_moving()
+	monster.end_throw()
+	timer.wait_frames(10)
+	return 1
+}
+
+/// Plays the damage motion and stays stunned until recovered.
+fn script.on_stun() {
+	monster.set_motion("ダメージ", -1, 6)
+	timer.wait_frames(12)
+	monster.set_motion("気絶", -1)
+	reaction.wait_for_stun_end()
+}
+
+return script

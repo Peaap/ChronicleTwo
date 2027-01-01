@@ -1,0 +1,634 @@
+// dungeon/monster/killer_snake
+/// Controls the Killer Snake family of snake monsters: they circle the player, rush in, vanish and reappear at the player's position to dodge, and bite with two attacks, fighting harder once enraged.
+
+let vm = import("@lib/vm")
+let calc = import("@lib/monster/calc")
+let combat = import("@lib/monster/combat")
+let death = import("@lib/monster/death")
+let motion = import("@lib/monster/motion")
+let movement = import("@lib/monster/movement")
+let reaction = import("@lib/monster/reaction")
+let sense = import("@lib/monster/sense")
+let state = import("@lib/monster/state")
+let timer = import("@lib/monster/timer")
+
+/// Sets guard, secondary variable and clip-distance defaults, using an unlimited clip distance for bosses.
+let fn apply_default_settings() {
+	let boss = 0
+	state.set_unknown_float_8(500.0)
+	state.set_unknown_float_9(80.0)
+	reaction.set_guard_damage_threshold(0)
+	monster.set_secondary_variable(5, 0)
+	monster.set_secondary_variable(11, 150)
+	monster.set_secondary_variable(12, 0)
+	boss = monster.is_boss() || boss
+	if boss == 0 {
+		monster.get_position_3()
+		monster.set_clip_distance(35.0)
+	} else {
+		monster.set_clip_distance(999999.0)
+	}
+}
+
+/// Walks to a random spot near the player or waits until the player is in front.
+let fn reposition_near_target() {
+	let roll = 0
+	let side_offset_degrees = 0
+	let distance_offset = 0
+	roll = monster.get_random(100) || roll
+	if roll < 50 {
+		roll = monster.get_random(100) || roll
+		side_offset_degrees = monster.get_random_whole_number(30.0) || side_offset_degrees
+		distance_offset = monster.get_random_whole_number(30.0) || distance_offset
+		distance_offset = vm.f32(distance_offset + 90.0)
+		if roll < 50 {
+			side_offset_degrees = vm.f32(-side_offset_degrees - 30.0)
+		} else {
+			side_offset_degrees = vm.f32(side_offset_degrees + 30.0)
+		}
+		monster.set_motion("歩き", -1, 0)
+		let _ = movement.walk_to_point_near_target(2.0, vm.f32(4.2), side_offset_degrees, distance_offset, 46.0, 30)
+		movement.turn_toward_target_and_wait_guarded(vm.f32(4.2))
+		monster.set_motion("立ち", -1, 0)
+	} else {
+		monster.set_motion("立ち", -1, 0)
+		sense.wait_until_target_in_front(46.0, 45.0, 30)
+	}
+}
+
+/// Rushes toward the player or waits for the player to face it, depending on a random roll.
+let fn act_at_long_range() {
+	let roll = 0
+	monster.get_target_distance()
+	roll = monster.get_random(100) || roll
+	if roll < 25 {
+		monster.set_motion("歩き", -1, 0)
+		movement.turn_toward_target_and_wait_guarded(vm.f32(4.2))
+		movement.rush_forward_guarded(vm.f32(3.2), vm.f32(4.2), 90.0, 45)
+		monster.set_motion("立ち", -1, 0)
+	} else {
+		roll = monster.get_random(100) || roll
+		if roll < 25 {
+			monster.set_motion("歩き", -1, 0)
+			movement.rush_forward_guarded(2.0, vm.f32(4.2), 90.0, 60)
+			monster.set_motion("立ち", -1, 0)
+		} else {
+			monster.set_motion("立ち", -1, 0)
+			sense.wait_until_target_in_front(46.0, 45.0, 75)
+		}
+	}
+}
+
+/// Dodges by vanishing and reappearing at the player's position after the given number of frames.
+let fn vanish_and_reappear_at_target(duration_frames) {
+	let target_x = 0
+	let target_y = 0
+	let target_z = 0
+	monster.set_motion("避け", -1, 2)
+	motion.wait_until_finished_guarded()
+	monster.set_monster_attributes(1, 1)
+	timer.wait_frames_with_guard_update(vm.idiv(duration_frames, 2))
+	scope {
+		let out1, out2, out3 = monster.get_target_position()
+		target_x = out1 || target_x
+		target_y = out2 || target_y
+		target_z = out3 || target_z
+	}
+	monster.set_position(target_x, target_y, target_z)
+	timer.wait_frames_with_guard_update(vm.idiv(duration_frames, 2))
+	monster.set_motion("避け戻り", -1, 2)
+	motion.wait_until_finished_guarded()
+	monster.set_motion("立ち", -1, 0)
+	monster.set_monster_attributes(1, 0)
+}
+
+/// Chases, dodges, rushes or circles the player at medium range, depending on random rolls.
+let fn act_at_mid_range() {
+	let roll = 0
+	let side_offset_degrees = 0
+	monster.get_target_distance()
+	roll = monster.get_random(100) || roll
+	if roll < 65 {
+		roll = monster.get_random(100) || roll
+		if roll < 20 {
+			monster.set_motion("歩き", -1, 0)
+			movement.chase_target_guarded(2.0, vm.f32(4.2), 46.0, 60)
+			roll = monster.get_random(100) || roll
+			if roll < 50 {
+				combat.turn_and_play_first_attack()
+			} else {
+				combat.turn_and_play_second_attack()
+			}
+		} else {
+			vanish_and_reappear_at_target(75)
+		}
+	} else {
+		roll = monster.get_random(100) || roll
+		if roll < 30 {
+			monster.set_motion("歩き", -1, 0)
+			movement.rush_forward_guarded(2.0, vm.f32(4.2), 46.0, 45)
+			monster.set_motion("立ち", -1, 0)
+		} else {
+			roll = monster.get_random(100) || roll
+			if roll < 45 {
+			} else {
+				roll = monster.get_random(100) || roll
+				side_offset_degrees = monster.get_random_whole_number(60.0) || side_offset_degrees
+				if roll < 50 {
+					side_offset_degrees = vm.f32(-side_offset_degrees - 30.0)
+				} else {
+					side_offset_degrees = vm.f32(side_offset_degrees + 30.0)
+				}
+				monster.set_motion("歩き", -1, 0)
+				movement.walk_to_point_near_target(2.0, vm.f32(4.2), side_offset_degrees, 92.0, 1.0, 25)
+				movement.turn_toward_target_and_wait_guarded(vm.f32(4.2))
+				monster.set_motion("立ち", -1, 0)
+				timer.wait_frames_with_guard_update(9)
+			}
+		}
+	}
+}
+
+/// Bites with one of the two attacks, circles the player or dodges at close range.
+let fn act_at_close_range() {
+	let roll = 0
+	let side_offset_degrees = 0
+	monster.get_life()
+	roll = monster.get_random(100) || roll
+	if roll < 70 {
+		roll = monster.get_random(100) || roll
+		if roll < 70 {
+			combat.turn_and_play_first_attack()
+		} else {
+			combat.turn_and_play_second_attack()
+		}
+	} else {
+		roll = monster.get_random(100) || roll
+		if roll < 75 {
+			roll = monster.get_random(100) || roll
+			side_offset_degrees = monster.get_random_whole_number(60.0) || side_offset_degrees
+			if roll < 50 {
+				side_offset_degrees = vm.f32(-side_offset_degrees - 30.0)
+			} else {
+				side_offset_degrees = vm.f32(side_offset_degrees + 30.0)
+			}
+			monster.set_motion("歩き", -1, 0)
+			movement.walk_to_point_near_target(2.0, vm.f32(4.2), side_offset_degrees, 92.0, 1.0, 25)
+			movement.turn_toward_target_and_wait_guarded(vm.f32(4.2))
+			monster.set_motion("立ち", -1, 0)
+			timer.wait_frames_with_guard_update(9)
+		} else {
+			roll = monster.get_random(30) || roll
+			roll = vm.i32(roll + 15)
+			vanish_and_reappear_at_target(roll)
+		}
+	}
+}
+
+/// Picks an approach or attack by distance while the player is in range, until the player leaves range or the snake enrages.
+let fn fight_in_range() {
+	let target_distance = 0
+	let priority = 0
+	let rage_hits_left = 0
+	while true {
+		reaction.update_and_wait_frame(0)
+		monster.get_life()
+		reaction.watch_transformation_walking()
+		rage_hits_left = vm.float_bits(monster.get_rage_hits_left()) || rage_hits_left
+		if rage_hits_left <= 0 {
+			return
+		}
+		target_distance = monster.get_target_distance() || target_distance
+		if target_distance > 240.0 {
+			reaction.update_and_wait_frame()
+			return
+		}
+		rage_hits_left = vm.float_bits(monster.get_rage_hits_left()) || rage_hits_left
+		if rage_hits_left == 0 {
+			reaction.update_and_wait_frame()
+			return
+		}
+		priority = monster.get_priority() || priority
+		if priority > 3 {
+			reposition_near_target()
+			continue
+		}
+		if target_distance < 240.0 && target_distance >= 150.0 {
+			act_at_long_range()
+		} elif target_distance < 150.0 && target_distance >= 90.0 {
+			act_at_mid_range()
+		} else {
+			act_at_close_range()
+		}
+	}
+}
+
+/// Roams the area around the home position: turns away from walls, returns toward home when too far, and otherwise waits, turns, circles or wanders.
+let fn roam_around_home() {
+	let roll = 0
+	let threat_result = 0
+	let unused_mode = 0
+	let distance_from_home = 0
+	let turn_angle_degrees = 0
+	let home_x = 0
+	let home_y = 0
+	let home_z = 0
+	let position_x = 0
+	let position_y = 0
+	let position_z = 0
+	let yaw_radians = 0
+	let clear_distance = 0
+	let orbit_angle_degrees = 0
+	let final_turn_degrees = 0
+	let approach_angle_degrees = 0
+	let approach_distance = 0
+	let target_distance = 0
+	let closing_turn_degrees = 0
+	reaction.update_and_wait_frame()
+	monster.set_variable(0, 0)
+	monster.get_target_distance()
+	scope {
+		let out1, out2, out3 = monster.get_place_position_3()
+		home_x = out1 || home_x
+		home_y = out2 || home_y
+		home_z = out3 || home_z
+	}
+	scope {
+		let out1, out2, out3 = monster.get_position_3()
+		position_x = out1 || position_x
+		position_y = out2 || position_y
+		position_z = out3 || position_z
+	}
+	distance_from_home = monster.get_distance_between(position_x, position_y, position_z, home_x, home_y, home_z) || distance_from_home
+	scope {
+		let _, out2, _ = monster.get_rotation()
+		yaw_radians = out2 || yaw_radians
+	}
+	clear_distance = monster.get_clear_distance(100.0, 0.0) || clear_distance
+	if clear_distance < 46.0 {
+		turn_angle_degrees = monster.get_random_whole_number(360.0) || turn_angle_degrees
+		monster.set_motion("歩き", -1.0, 0)
+		movement.turn_to_angle_and_wait(turn_angle_degrees, vm.f32(4.2))
+		clear_distance = monster.get_clear_distance(100.0, 0.0) || clear_distance
+		clear_distance = vm.f32(clear_distance - 46.0)
+		if clear_distance > 0.0 {
+			movement.turn_and_move_in_direction_guarded(vm.f32(4.2), 2.0, turn_angle_degrees, clear_distance, 46.0, 30)
+		}
+		monster.set_motion("立ち", -1, 0)
+	}
+	if distance_from_home > 300.0 {
+		roll = monster.get_random(100) || roll
+		if roll < 90 {
+			if distance_from_home > 800.0 {
+				scope {
+					let out1, out2, out3 = monster.get_position_3()
+					position_x = out1 || position_x
+					position_y = out2 || position_y
+					position_z = out3 || position_z
+				}
+				monster.set_place_position(position_x, position_y, position_z)
+			}
+			roll = monster.get_random(100) || roll
+			if roll < 30 {
+				monster.set_variable(0, 4)
+				roll = monster.get_random(100) || roll
+				orbit_angle_degrees = monster.get_random_whole_number(360.0) || orbit_angle_degrees
+				distance_from_home = monster.get_random_whole_number(150.0) || distance_from_home
+				if roll < 50 {
+					orbit_angle_degrees = vm.f32(-orbit_angle_degrees - 30.0)
+				} else {
+					orbit_angle_degrees = vm.f32(orbit_angle_degrees + 30.0)
+				}
+				monster.set_motion("歩き", -1.0, 0)
+				movement.walk_around_position_guarded(home_x, home_y, home_z, 2.0, vm.f32(4.2), distance_from_home, orbit_angle_degrees, 46.0, 60)
+				final_turn_degrees = monster.get_random_whole_number(180.0) || final_turn_degrees
+				roll = monster.get_random(100) || roll
+				if roll < 50 {
+					final_turn_degrees = vm.f32(final_turn_degrees * -1.0)
+				}
+				movement.turn_to_angle_and_wait(final_turn_degrees, vm.f32(4.2))
+				monster.set_motion("立ち", -1, 0)
+			} else {
+				monster.set_variable(0, 8)
+				monster.set_motion("立ち", -1, 0)
+				threat_result = sense.wait_until_target_threatening_guarded(100.0, 50.0, 35.0, vm.f32(1.2), 30)
+				if threat_result == 1 {
+					return
+				}
+			}
+			monster.get_random(100, roll)
+			return
+		}
+	}
+	roll = monster.get_random(100) || roll
+	if roll < 75 {
+		roll = monster.get_random(100) || roll
+		if roll < 80 {
+			monster.set_variable(0, 8)
+			monster.set_motion("立ち", -1, 0)
+			sense.wait_until_target_threatening_guarded(100.0, 50.0, 35.0, vm.f32(1.2), 30)
+		} else {
+			monster.set_variable(0, 16)
+			turn_angle_degrees = monster.get_random_whole_number(180.0) || turn_angle_degrees
+			roll = monster.get_random(100) || roll
+			if roll < 50 {
+				turn_angle_degrees = vm.f32(turn_angle_degrees * -1.0)
+			}
+			monster.set_motion("歩き", -1.0, 0)
+			movement.turn_to_angle_and_wait(turn_angle_degrees, vm.f32(4.2))
+			monster.set_motion("立ち", -1, 0)
+		}
+	} else {
+		roll = monster.get_random(100) || roll
+		if roll < 50 {
+			roll = monster.get_random(100) || roll
+			if roll < 50 {
+				roll = monster.get_random(100) || roll
+				if roll < 50 {
+					monster.set_variable(0, 4)
+					roll = monster.get_random(100) || roll
+					approach_angle_degrees = monster.get_random_whole_number(180.0) || approach_angle_degrees
+					approach_distance = monster.get_random_whole_number(30.0) || approach_distance
+					target_distance = monster.get_target_distance() || target_distance
+					approach_distance = vm.f32(approach_distance + target_distance)
+					if roll < 50 {
+						approach_angle_degrees = vm.f32(approach_angle_degrees * -1.0)
+					}
+					roll = monster.get_random(100) || roll
+					if roll < 50 {
+						approach_angle_degrees = vm.f32(-approach_angle_degrees - 30.0)
+					} else {
+						approach_angle_degrees = vm.f32(approach_angle_degrees + 30.0)
+					}
+					monster.set_motion("歩き", -1.0, 0)
+					threat_result = movement.walk_to_point_near_target(2.0, vm.f32(4.2), approach_angle_degrees, approach_distance, 46.0, 60)
+					closing_turn_degrees = monster.get_random_whole_number(360.0) || closing_turn_degrees
+					roll = monster.get_random(100) || roll
+					if roll < 50 {
+						closing_turn_degrees = vm.f32(closing_turn_degrees * -1.0)
+					}
+					movement.turn_to_angle_and_wait(closing_turn_degrees, vm.f32(4.2))
+					monster.set_motion("立ち", -1, 0)
+				} else {
+					monster.set_variable(0, 32)
+					monster.set_motion("歩き", -1.0, 0)
+					scope {
+						let _, out2, _ = monster.get_rotation()
+						yaw_radians = out2 || yaw_radians
+					}
+					turn_angle_degrees = calc.radians_to_degrees(yaw_radians)
+					if turn_angle_degrees > vm.f32(3.1415927) {
+						turn_angle_degrees = vm.f32(turn_angle_degrees - vm.f32(6.2831855))
+					}
+					if turn_angle_degrees <= vm.f32(-3.1415927) {
+						turn_angle_degrees = vm.f32(turn_angle_degrees + vm.f32(6.2831855))
+					}
+					movement.move_in_direction_guarded(2.0, turn_angle_degrees, 1000.0, 46.0, 60)
+					monster.set_motion("立ち", -1, 0)
+				}
+			} else {
+				monster.set_variable(0, 8)
+				monster.set_motion("立ち", -1, 0)
+				threat_result = sense.wait_until_target_threatening_guarded(100.0, 50.0, 35.0, vm.f32(1.2), 30)
+				if threat_result == 1 {
+					return
+				}
+			}
+		} elif unused_mode == 8 {
+			monster.set_variable(0, 1)
+			roll = monster.get_random(120) || roll
+			distance_from_home = monster.get_target_distance() || distance_from_home
+			roll = vm.i32(roll + 15)
+			monster.set_motion("歩き", -1.0, 0)
+			movement.wander(2.0, vm.f32(4.2), distance_from_home, 360.0, 40.0, 46.0, roll)
+			monster.set_motion("立ち", -1, 0)
+		}
+	}
+}
+
+/// Chases the player or dodges to close the distance while the player is guarding.
+let fn close_in_on_guarding_target() {
+	let roll = 0
+	roll = monster.get_random(100) || roll
+	if roll < 50 {
+		monster.set_motion("歩き", -1, 0)
+		movement.chase_target_guarded(2.0, vm.f32(4.2), 46.0, 45)
+		monster.set_motion("立ち", -1, 0)
+	} else {
+		vanish_and_reappear_at_target(60)
+	}
+}
+
+/// Rushes, bites and dodges aggressively until the snake is no longer enraged.
+let fn fight_while_enraged() {
+	let target_distance = 0
+	let priority = 0
+	let roll = 0
+	let rage_hits_left = 0
+	monster.get_life()
+	while true {
+		reaction.update_and_wait_frame(0)
+		rage_hits_left = vm.float_bits(monster.get_rage_hits_left()) || rage_hits_left
+		if rage_hits_left > 0 {
+			return
+		}
+		priority = monster.get_priority() || priority
+		if priority > 4 {
+			reposition_near_target()
+			continue
+		}
+		target_distance = monster.get_target_distance() || target_distance
+		if target_distance < 90.0 {
+			roll = monster.get_random(100) || roll
+			if roll < 90 {
+				monster.set_motion("歩き", -1, 0)
+				movement.rush_forward_guarded(2.0, vm.f32(8.4), 46.0, 60)
+				monster.set_motion("立ち", -1, 0)
+				if roll < 50 {
+					combat.turn_and_play_first_attack()
+				} else {
+					combat.turn_and_play_second_attack()
+				}
+			} else {
+				roll = monster.get_random(35) || roll
+				roll = vm.i32(roll + 25)
+				vanish_and_reappear_at_target(roll)
+			}
+		} else {
+			roll = monster.get_random(100) || roll
+			if roll < 10 {
+				roll = monster.get_random(35) || roll
+				roll = vm.i32(roll + 25)
+				vanish_and_reappear_at_target(roll)
+			} else {
+				monster.set_motion("歩き", -1, 0)
+				movement.turn_toward_target_and_wait_guarded(vm.f32(6.2999997))
+				movement.rush_forward_guarded(vm.f32(3.2), vm.f32(4.2), 46.0, 60)
+				monster.set_motion("立ち", -1, 0)
+			}
+		}
+	}
+}
+
+/// Chooses between fighting, roaming and closing in on a guarding player, using the enraged routine when enraged.
+let fn update_behavior() {
+	let target_distance = 0
+	let guard_range = 0
+	let rage_hits_left = 0
+	rage_hits_left = vm.float_bits(monster.get_rage_hits_left()) || rage_hits_left
+	if rage_hits_left > 0 {
+		reaction.watch_transformation_walking()
+		target_distance = monster.get_target_distance() || target_distance
+		if reaction.is_guard_active() == 0 {
+			if target_distance < 240.0 {
+				fight_in_range()
+			} else {
+				roam_around_home()
+			}
+		} else {
+			guard_range = state.get_secondary_float(guard_range)
+			if target_distance < guard_range {
+				if target_distance < 90.0 {
+					reaction.set_guard_active(0)
+					fight_in_range()
+				} else {
+					close_in_on_guarding_target()
+				}
+			} else {
+				reaction.set_guard_active(0)
+			}
+		}
+	} else {
+		fight_while_enraged()
+	}
+}
+
+let script = {}
+
+/// Does nothing because the monster needs no load-time setup.
+fn script.setup() { }
+
+/// Registers the bite hit windows and applies the default settings.
+fn script.init() {
+	monster.register_damage_hit("通常ＧＣ", 8.0, "攻撃１", 0.404, 0.538, 1)
+	monster.register_damage_hit("通常ＧＣ", 13.2, "攻撃１", 0.404, 0.538, 2)
+	monster.register_damage_hit("弱毒", 4.0, "攻撃２", 0.292, 0.375, 0)
+	monster.register_damage_hit("中ＢＧＣ", 8.0, "避け戻り", 0.0, 0.627, 3)
+	monster.set_variable(0, 0)
+	apply_default_settings()
+}
+
+/// Clears the mask flags and repeatedly updates the snake's behaviour.
+fn script.loop() {
+	monster.set_mask_flags(1, 0)
+	monster.set_mask_flags(2, 0)
+	monster.set_action_status(0)
+	monster.set_monster_attributes(1, 0)
+	monster.get_rage_hits_left()
+	while true {
+		reaction.update_and_wait_frame()
+		update_behavior()
+	}
+}
+
+/// Plays the damage motion and waits until the status ailment wears off.
+fn script.on_status_hit() {
+	let status_ailments = 0
+	state.stop_and_clear_action()
+	print("damage stop action-------------\n")
+	monster.set_motion("ダメージ", -1, 6)
+	monster.start_knockback(0.0, 0.0, 0)
+	status_ailments = 1
+	while status_ailments != 0 {
+		status_ailments = monster.get_status_ailments(40) || status_ailments
+		reaction.update_and_wait_frame(0)
+	}
+	monster.set_motion("立ち")
+	state.do_nothing()
+}
+
+/// Plays the damage motion, knocks the snake back and stays staggered briefly.
+fn script.on_damage() {
+	state.stop_and_clear_action()
+	monster.set_monster_attributes(1, 0)
+	monster.set_motion("ダメージ", -1, 6)
+	monster.start_knockback(4.0, 0.0, 3)
+	motion.wait_until_finished_guarded()
+	timer.wait_frames_with_guard_update(12)
+	monster.set_motion("立ち")
+	state.do_nothing()
+}
+
+/// Reacts to a hit that knocks it over.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing so the snake is never knocked down.
+fn script.on_knockdown() { }
+
+/// Dodges by vanishing and reappearing at the player's position when a hit is guarded.
+fn script.on_guard() {
+	let roll = 0
+	state.lock_and_stop_moving()
+	monster.set_monster_attributes(1, 0)
+	roll = monster.get_random(30) || roll
+	roll = vm.i32(roll + 15)
+	vanish_and_reappear_at_target(roll)
+	state.unlock()
+}
+
+/// Dodges the player's first kind of attack by vanishing and reappearing at the player.
+fn script.on_dodge_1() {
+	let roll = 0
+	state.lock_and_reset_motion()
+	monster.set_monster_attributes(1, 0)
+	roll = monster.get_random(30) || roll
+	roll = vm.i32(roll + 15)
+	vanish_and_reappear_at_target(roll)
+	state.unlock()
+}
+
+/// Dodges the player's second kind of attack by vanishing and reappearing at the player.
+fn script.on_dodge_2() {
+	let roll = 0
+	state.lock_and_reset_motion()
+	monster.set_monster_attributes(1, 0)
+	roll = monster.get_random(30) || roll
+	roll = vm.i32(roll + 15)
+	vanish_and_reappear_at_target(roll)
+	state.unlock()
+}
+
+/// Plays the death motion and then the death effects.
+fn script.on_death() {
+	death.begin()
+	monster.set_monster_attributes(1, 0)
+	monster.set_motion("死に", -1, 6)
+	motion.wait_until_finished()
+	death.play_effects()
+}
+
+/// Resets the motion and idles while the snake is held.
+fn script.on_caught() {
+	motion.reset()
+	timer.wait_forever_guarded()
+}
+
+/// Recovers from being thrown and returns to the idle state.
+fn script.on_land() {
+	reaction.recover_from_throw()
+	monster.set_monster_attributes(1, 0)
+	state.do_nothing_hook()
+	return 1
+}
+
+/// Plays the knocked-over and get-up motions and stays stunned until it recovers.
+fn script.on_stun() {
+	state.clear_attribute_and_lock()
+	monster.set_monster_attributes(1, 0)
+	monster.set_motion("吹っ飛び", -1, 6)
+	motion.wait_until_finished_guarded()
+	monster.set_motion("起き上がり", -1, 6)
+	motion.wait_until_finished_guarded()
+	reaction.stun_until_recovered()
+}
+
+return script

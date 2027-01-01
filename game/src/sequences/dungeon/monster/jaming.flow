@@ -1,0 +1,349 @@
+// dungeon/monster/jaming
+/// Controls the Jaming boss, which floats around the arena center swaying and launching attacks, getting faster as it takes damage.
+
+let vm = import("@lib/vm")
+let death = import("@lib/monster/death")
+let state = import("@lib/monster/state")
+let timer = import("@lib/monster/timer")
+
+/// Stores the angle of the boss orbit.
+let fn set_orbit_angle(angle) {
+	monster.set_variable_float(0, angle)
+}
+
+/// Stores the last attack type and the damage just taken.
+let fn record_last_attack(current_life, previous_life) {
+	let attack_type = 0
+	attack_type = monster.get_last_attack_type() || attack_type
+	monster.set_variable(6, attack_type)
+	monster.set_variable(7, vm.i32(previous_life - current_life))
+}
+
+/// Limits how far away the monster stays active unless it is a boss.
+let fn set_clip_distance_for_boss() {
+	let boss = 0
+	boss = monster.is_boss() || boss
+	if boss == 0 {
+		monster.get_position_3()
+		monster.set_clip_distance(35.0)
+	} else {
+		monster.set_clip_distance(999999.0)
+	}
+}
+
+/// Counts the hits the boss has taken and records the last attack.
+let fn track_damage_count() {
+	let life = 0
+	let previous_life = 0
+	let damage_count = 0
+	previous_life = monster.get_variable(9) || previous_life
+	life = monster.get_monster_life(-1) || life
+	if life <= 0 {
+		monster.set_variable(9, life)
+		return
+	}
+	if vm.i32(life - previous_life) < 0 {
+		monster.set_variable(9, life)
+		record_last_attack(life, previous_life)
+		damage_count = monster.get_variable(8) || damage_count
+		monster.set_variable(8, vm.i32(damage_count + 1))
+		print("dmg_cnt = ", vm.i32(damage_count + 1), "--------------------\n")
+		return
+	}
+	monster.set_variable(9, life)
+}
+
+/// Returns the stored orbit angle.
+let fn get_orbit_angle(orbit_angle) {
+	let stored_angle = 0
+	stored_angle = monster.get_variable_float(0) || stored_angle
+	orbit_angle = stored_angle
+	return orbit_angle
+}
+
+/// Places the boss on its swaying orbit around a point, facing the point.
+let fn orbit_around_point(step, at_authored_boundary) {
+	let pivot_x = 0
+	let pivot_y = 0
+	let pivot_z = 0
+	let x = 0
+	let y = 0
+	let z = 0
+	let orbit_angle = 0
+	let facing_angle = 0
+	let sway_angle = 0
+	let sway_velocity = 0
+	let sway_limit = 0
+	monster.get_monster_life_fraction(-1)
+	pivot_x = 250.0
+	pivot_y = 0.0
+	pivot_z = 250.0
+	facing_angle = monster.get_angle_to_position(pivot_x, pivot_y, pivot_z) || facing_angle
+	orbit_angle = get_orbit_angle(orbit_angle)
+	x = vm.f32(pivot_x + vm.f32(vm.sin(orbit_angle) * 180.0))
+	y = vm.f32(pivot_y + 105.0)
+	z = vm.f32(pivot_z + vm.f32(vm.cos(orbit_angle) * 180.0))
+	monster.set_position(x, y, z)
+	monster.set_rotation(0.0, facing_angle, 0.0)
+	sway_velocity = monster.get_variable_float(1) || sway_velocity
+	sway_angle = monster.get_variable_float(2) || sway_angle
+	sway_limit = monster.get_variable_float(3) || sway_limit
+	if at_authored_boundary && (sway_angle > sway_limit || sway_angle < -sway_limit) {
+		sway_limit = monster.get_random_whole_number(0.011635529) || sway_limit
+		if sway_angle > vm.f32(0.023271058) {
+			sway_limit = vm.f32(-sway_limit + vm.f32(0.023271058))
+			sway_angle = sway_limit
+		} else {
+			sway_limit = vm.f32(sway_limit + vm.f32(0.023271058))
+			sway_angle = -sway_limit
+		}
+		sway_velocity = vm.f32(sway_velocity * -1.0)
+		monster.set_variable_float(1, sway_velocity)
+		monster.set_variable_float(3, sway_limit)
+	}
+	sway_angle = vm.f32(sway_angle + sway_velocity * step)
+	monster.set_variable_float(2, sway_angle)
+	// Retain the original end-of-step sway integration across a full authored interval.
+	let orbit_delta = vm.f32((sway_angle + sway_velocity * (1.0 - step) * 0.5) * step)
+	set_orbit_angle(vm.f32(orbit_angle + orbit_delta))
+}
+
+/// Tracks damage, speeds up the sway at higher damage counts and moves the boss along its orbit.
+let fn update_boss(step, at_authored_boundary) {
+	let damage_count = 0
+	track_damage_count()
+	damage_count = monster.get_variable(8) || damage_count
+	if at_authored_boundary && damage_count >= 3 {
+		if damage_count == 3 {
+			monster.set_variable_float(10, 0.004363323)
+			monster.set_variable_float(1, 9.3499795e-05)
+			print("3\n")
+		}
+		if damage_count == 4 {
+			monster.set_variable_float(10, 0.0058177644)
+			monster.set_variable_float(1, 0.00012466639)
+		}
+		if damage_count == 5 {
+			monster.set_variable_float(10, 0.008726646)
+			monster.set_variable_float(1, 0.00018699959)
+		}
+	}
+	orbit_around_point(step, at_authored_boundary)
+}
+
+/// Updates the boss and waits for the next simulation field.
+let fn update_and_wait_frame() {
+	let step = vm.step_fraction()
+	let orbit_phase = monster.get_variable_float(11) || 0.0
+	update_boss(step, orbit_phase == 0.0)
+	monster.set_variable_float(11, (orbit_phase + step) % 1.0)
+	vm.wait(null, true)
+}
+
+/// Updates the boss each frame until the current motion finishes.
+let fn wait_until_motion_finished() {
+	let is_finished = 0
+	while true {
+		update_and_wait_frame()
+		is_finished = monster.is_motion_finished() || is_finished
+		if is_finished != 0 {
+			return
+		}
+	}
+}
+
+/// Raises the flag of a numbered attack slot.
+let fn raise_attack_slot(slot_index) {
+	monster.set_variable(vm.i32(slot_index + 20), 1)
+}
+
+/// Plays the attack motion and raises a random number of attack slots.
+let fn perform_attack() {
+	let random_value = 0
+	let slot_count = 0
+	let slot_index = 0
+	random_value = monster.get_random(100) || random_value
+	if random_value < 50 {
+		monster.play_sound(4)
+	} else {
+		monster.play_sound(5)
+	}
+	monster.set_motion("攻撃１", -1, 6)
+	wait_until_motion_finished()
+	random_value = monster.get_random(120) || random_value
+	slot_count = vm.imod(random_value, 6)
+	slot_index = 0
+	while slot_index < vm.i32(slot_count + 1) {
+		random_value = monster.get_random(120) || random_value
+		raise_attack_slot(vm.imod(random_value, 6))
+		slot_index = slot_index + 1
+	}
+}
+
+/// Updates the boss for a number of frames.
+let fn wait_frames(frame_count) {
+	let remaining = math.ceil(frame_count)
+	while remaining > 0 {
+		update_and_wait_frame()
+		remaining -= vm.step_fraction()
+	}
+}
+
+let script = {}
+
+/// Does nothing.
+fn script.setup() { }
+
+/// Initialises the sway and damage state and shows the boss map parts.
+fn script.init() {
+	let character_type = 0
+	let life = 0
+	monster.set_monster_attributes(1, 1)
+	monster.set_monster_attributes(4, 1)
+	monster.set_camera_mode(4)
+	character_type = monster.get_character_number() || character_type
+	monster.set_variable(30, character_type)
+	monster.set_variable(5, 0)
+	set_orbit_angle(0.0)
+	monster.set_variable_float(1, 6.2333194e-05)
+	monster.set_variable_float(2, 0.011635529)
+	monster.set_variable_float(3, 0.034906585)
+	life = monster.get_monster_life(-1) || life
+	monster.set_variable(9, life)
+	monster.set_variable(8, 0)
+	monster.set_variable_float(10, 0.0)
+	monster.set_variable_float(11, 0.0)
+	record_last_attack(life, life)
+	monster.set_map_part_visible("p01_boss", "boss02-a0", 1)
+	monster.set_map_part_visible("p01_boss", "boss02-a1", 1)
+	monster.set_map_part_visible("p01_boss", "boss02-a2", 1)
+	monster.set_map_part_visible("p01_boss", "boss02-a3", 1)
+	monster.set_map_part_visible("p01_boss", "boss02-a4", 1)
+	monster.set_map_part_visible("p01_boss", "boss02-a5", 1)
+	monster.set_map_part_visible("p01_boss", "boss02-c0", 1)
+	monster.set_map_part_visible("p01_boss", "boss02-c1", 1)
+	monster.set_map_part_visible("p01_boss", "boss02-c2", 1)
+	monster.set_map_part_visible("p01_boss", "boss02-c3", 1)
+	monster.set_map_part_visible("p01_boss", "boss02-c4", 1)
+	monster.set_map_part_visible("p01_boss", "boss02-c5", 1)
+	monster.set_photo_opportunity(1027)
+	set_clip_distance_for_boss()
+}
+
+/// Starts the boss sound once, then plays the idle motion and launches an attack every 90 frames.
+fn script.loop() {
+	let sound_started = 0
+	let elapsed = 0.0
+	monster.set_mask_flags(1, 1)
+	monster.set_mask_flags(2, 1)
+	monster.set_action_status(0)
+	sound_started = monster.get_variable(5) || sound_started
+	if sound_started == 0 {
+		monster.play_sound(2)
+		monster.set_variable(5, 1)
+	}
+	monster.reset_motion()
+	while true {
+		if elapsed % 1.0 == 0.0 {
+			monster.set_motion("あそび", -1, 0)
+		}
+		if elapsed == 0.0 {
+			perform_attack()
+		}
+		update_and_wait_frame()
+		elapsed = (elapsed + vm.step_fraction()) % 90.0
+	}
+}
+
+/// Plays the damage motion and waits until the status ailments clear.
+fn script.on_status_hit() {
+	let has_status = 0
+	state.stop_and_clear_action()
+	print("damage stop action-------------\n")
+	monster.set_motion("ダメージ", -1, 6)
+	monster.start_knockback(0.0, 0.0, 0)
+	has_status = 1
+	while has_status != 0 {
+		has_status = monster.get_status_ailments(40) || has_status
+		vm.wait(null, true)
+	}
+	monster.set_motion("立ち")
+	state.do_nothing()
+}
+
+/// Plays the damage motion with a small knockback.
+fn script.on_damage() {
+	state.stop_and_clear_action()
+	print("damage action-----------\n")
+	monster.reset_motion()
+	monster.set_motion("ダメージ", -1, 6)
+	monster.start_knockback(4.0, 0.0, 3)
+	wait_until_motion_finished()
+	wait_frames(12)
+	monster.set_motion("あそび")
+	state.do_nothing()
+}
+
+/// Prints a debug message and does nothing else.
+fn script.on_knockdown() {
+	print("blow damage----------\n")
+}
+
+/// Prints a debug message and does nothing else.
+fn script.on_guard() {
+	print("guard-----------\n")
+}
+
+/// Prints a debug message and does nothing else.
+fn script.on_dodge_1() {
+	print("sword escape-----------\n")
+}
+
+/// Prints a debug message and does nothing else.
+fn script.on_dodge_2() {
+	print("shot escape------------\n")
+}
+
+/// Hides the boss map parts, plays the death motion and requests the defeat event.
+fn script.on_death() {
+	monster.set_map_part_visible("p01_boss", "boss02-a0", 0)
+	monster.set_map_part_visible("p01_boss", "boss02-a1", 0)
+	monster.set_map_part_visible("p01_boss", "boss02-a2", 0)
+	monster.set_map_part_visible("p01_boss", "boss02-a3", 0)
+	monster.set_map_part_visible("p01_boss", "boss02-a4", 0)
+	monster.set_map_part_visible("p01_boss", "boss02-a5", 0)
+	monster.set_map_part_visible("p01_boss", "boss02-c0", 0)
+	monster.set_map_part_visible("p01_boss", "boss02-c1", 0)
+	monster.set_map_part_visible("p01_boss", "boss02-c2", 0)
+	monster.set_map_part_visible("p01_boss", "boss02-c3", 0)
+	monster.set_map_part_visible("p01_boss", "boss02-c4", 0)
+	monster.set_map_part_visible("p01_boss", "boss02-c5", 0)
+	timer.wait_frames(1)
+	death.begin()
+	monster.play_sound(23)
+	monster.stop_sound(2)
+	monster.request_event_script(501)
+	monster.set_motion("死に", -1, 2)
+	wait_until_motion_finished()
+	monster.spawn_death_effects()
+	while true {
+		update_and_wait_frame()
+	}
+}
+
+/// Reacts to being caught by a frame that lifts it.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing, which suppresses the default caught reaction.
+fn script.on_caught() { }
+
+/// Lands the monster after it has been thrown.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing, which suppresses the default landing reaction.
+fn script.on_land() { }
+
+/// Stuns the monster.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing, which suppresses the default stun reaction.
+fn script.on_stun() { }
+
+return script

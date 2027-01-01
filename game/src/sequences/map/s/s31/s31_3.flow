@@ -1,0 +1,190 @@
+// map/s/s31/s31_3
+/// Moon Flower Palace train stop with arrival, departure and boarding handling.
+
+let vm = import("@lib/vm")
+let character = import("@lib/event/character")
+let cutscene = import("@lib/event/cutscene")
+let menu = import("@lib/event/menu")
+let moon_flower_palace_stop_s31 = import("@lib/event/moon_flower_palace_stop_s31")
+let object = import("@lib/event/object")
+let town_prompt = import("@lib/event/german/town_prompt")
+let train = import("@lib/event/train")
+let wait = import("@lib/event/wait")
+
+/// Resets the train car parts when the map starts.
+let fn reset_map() {
+	print("map_init-------------------------\n")
+	object.reset_train_car_parts()
+}
+
+let script = {}
+
+/// Does nothing at load time.
+fn script.setup() { }
+
+script.reset_map = reset_map
+script[99] = script.reset_map
+
+/// Places the player by how the map was entered.
+fn script.default_event() {
+	let memory_card_load_state = 0
+	let previous_map_number = 0
+	let previous_map_type = 0
+	let boarding_stop = 0
+	let resume_step = 0
+	return vm.guard(fn() {
+		event.initialize_event()
+		reset_map()
+		print("start_event--------------------------------------------\n")
+		memory_card_load_state = event.take_memory_card_load_state() || memory_card_load_state
+		if memory_card_load_state == 1 {
+			moon_flower_palace_stop_s31.load_stage_character()
+			character.place_standing_and_reset_cloth(vm.f32(94.2), vm.f32(34.8), vm.f32(2842.4), 0.0)
+			event.reset_follow_camera(1, 0.0, 20.0)
+			event.fade_in_screen(30)
+		} else {
+			previous_map_number = event.get_previous_map() || previous_map_number
+			previous_map_type = event.get_map_type(previous_map_number) || previous_map_type
+			if previous_map_type != -1 {
+				if previous_map_number == 77 {
+					moon_flower_palace_stop_s31.load_stage_character()
+					character.place_standing_and_reset_cloth(0.0, 80.0, 2560.0, 0.0)
+					event.reset_follow_camera(1, 0.0, 20.0)
+					event.fade_in_screen(30)
+				} else {
+					boarding_stop = event.get_save_counter(1) || boarding_stop
+					if
+						(previous_map_number == 18 || previous_map_number == 23 || previous_map_number == 120 || previous_map_number == 108)
+						&& boarding_stop == 8
+					{
+						moon_flower_palace_stop_s31.load_stage_character()
+						resume_step = 1
+						moon_flower_palace_stop_s31.exit_train()
+						train.place_player_at_saved_platform()
+						event.fade_in_screen(15)
+						event.reset_follow_camera(1, 0.0)
+					} else {
+						resume_step = 2
+						moon_flower_palace_stop_s31.arrive_by_train()
+						moon_flower_palace_stop_s31.load_stage_character()
+					}
+				}
+			}
+			event.set_character_motion(0, "立ち")
+		}
+		return
+	}, fn(received) {
+		if resume_step <= 2 {
+			if resume_step <= 1 {
+				train.skip_place_player_at_saved_platform()
+				wait.skip_long_pause()
+			}
+			cutscene.noop()
+			return 0
+		}
+		return null
+	})
+}
+
+/// The event the town walk runs when the square button is pressed, after reloading the map script.
+script.key_open = moon_flower_palace_stop_s31.play_sun_despair_scene
+
+/// Asks to depart and jumps to s33.
+fn script.leave_for_s33() {
+	if moon_flower_palace_stop_s31.ask_to_depart() != 0 {
+		event.jump_to_map_2(-1, "s33")
+		vm.wait(2)
+	}
+}
+script[200] = script.leave_for_s33
+
+/// Asks whether to board and enters the train.
+fn script.board_train() {
+	let choice = 0
+	let route_index = 0
+	let resume_step = 0
+	return vm.guard(fn() {
+		resume_step = 1
+		choice = town_prompt.ask_enter_or_leave()
+		if choice != 1 {
+			return
+		}
+		event.set_save_counter(1, 8)
+		route_index = event.get_triggered_event_data_2(3) || route_index
+		if route_index <= 1 {
+			resume_step = 2
+			train.board_short_train()
+			event.stop_music(0)
+			resume_step = 3
+			vm.wait(3)
+			event.jump_to_map_2(-1, "s37")
+			resume_step = 4
+			vm.wait(4)
+		} else {
+			resume_step = 5
+			train.board_train_via_gangway()
+			event.stop_music(0)
+			event.jump_to_map_2(100, "s38")
+		}
+		return
+	}, fn(received) {
+		if resume_step <= 1 {
+			if resume_step == 1 {
+				choice = received[1] @one
+			}
+			return 0
+		}
+		if resume_step <= 5 {
+			if resume_step <= 4 {
+				train.board_train_via_gangway_skipping()
+			}
+			return 0
+		}
+		return null
+	})
+}
+script[250] = script.board_train
+
+/// Event 400, which map data, a script or the engine runs by number.
+script[400] = menu.open_with_fade
+
+/// Event 499, which map data, a script or the engine runs by number.
+script[499] = moon_flower_palace_stop_s31.arrive_by_train
+
+/// Plays the arrival meeting scene.
+fn script.cutscene_arrival_meeting() {
+	object.reset_train_car_parts()
+	moon_flower_palace_stop_s31.play_arrival_meeting_scene()
+	moon_flower_palace_stop_s31.load_stage_character()
+}
+script[500] = script.cutscene_arrival_meeting
+
+/// Plays the spikes rising scene and loads s35.
+fn script.cutscene_spikes_rising() {
+	moon_flower_palace_stop_s31.play_spikes_rising_scene()
+	event.load_dungeon_map("s35")
+	event.load_event_script("s35/s35.stb", 500)
+	vm.wait(2)
+}
+script[510] = script.cutscene_spikes_rising
+
+/// Plays the Sun despair scene and loads d06b01.
+fn script.cutscene_sun_despair() {
+	moon_flower_palace_stop_s31.play_sun_despair_scene()
+	event.load_dungeon_map("d06b01")
+	event.load_event_script("d06b01/d06b01.stb", 511)
+	vm.wait(2)
+}
+script[520] = script.cutscene_sun_despair
+
+/// Says the waiting-outside line when the triggering character is the one waiting.
+fn script.talk_to_waiting_character() {
+	let character_slot = 0
+	character_slot = event.get_triggered_event_data_2(13) || character_slot
+	if character_slot == 8 {
+		town_prompt.say_waiting_outside()
+	}
+}
+script[1000] = script.talk_to_waiting_character
+
+return script

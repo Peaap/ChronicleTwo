@@ -1,0 +1,101 @@
+// map/s/s44/s44_1
+/// Moon Flower Palace flashback scenes.
+
+let vm = import("@lib/vm")
+let moon_flower_palace_flashback = import("@lib/event/moon_flower_palace_flashback")
+let wait = import("@lib/event/wait")
+
+let script = {}
+
+/// Does nothing at load time.
+fn script.setup() { }
+
+/// Waits for a button press.
+fn script.key_open() {
+	event.initialize_event()
+	vm.wait(1)
+	event.set_camera_sequence_position(31.07, 49.02, 53.789978)
+	event.set_camera_sequence_look_at(-33.5, 41.8, 200.70001)
+	vm.wait(2)
+	wait.until_button_pressed(64)
+	event.clear_effect_manager()
+	event.finish_event()
+}
+
+/// Plays the embrace scene and jumps to d06b03.
+fn script.cutscene_sun_andrea_embrace() {
+	moon_flower_palace_flashback.play_sun_andrea_embrace()
+	event.jump_to_map_3(-1, "d06b03", 510)
+}
+script[500] = script.cutscene_sun_andrea_embrace
+
+/// Plays the dialogue scene and loads d06b01.
+fn script.cutscene_sun_andrea_dialogue() {
+	moon_flower_palace_flashback.play_sun_andrea_dialogue()
+	event.skip_next_music_load()
+	event.skip_next_map_sound_load()
+	vm.wait(2)
+	event.load_dungeon_map("d06b01")
+	event.load_event_script("d06b01/d06b01.stb", 512)
+}
+script[510] = script.cutscene_sun_andrea_dialogue
+
+/// Plays the hide and seek scene and jumps to g05.
+fn script.cutscene_sun_andrea_hide_and_seek() {
+	moon_flower_palace_flashback.play_sun_andrea_hide_and_seek()
+	event.jump_to_map_3(-1, "g05", 550)
+	vm.wait(2)
+}
+script[550] = script.cutscene_sun_andrea_hide_and_seek
+
+/// Plays the soldier escort scene and jumps to g05.
+fn script.cutscene_sun_soldier_escort() {
+	moon_flower_palace_flashback.play_sun_soldier_escort_scene()
+	event.jump_to_map_3(-1, "g05", 560)
+	vm.wait(2)
+}
+script[560] = script.cutscene_sun_soldier_escort
+
+/// Plays the hide and seek and escort scenes in order.
+fn script.cutscene_hide_and_seek_then_soldier_escort() {
+	let resume_step = 0
+	return vm.guard(fn() {
+		resume_step = 1
+		moon_flower_palace_flashback.play_sun_andrea_hide_and_seek()
+		resume_step = 2
+		moon_flower_palace_flashback.play_sun_soldier_escort_scene()
+		event.jump_to_map_3(-1, "g05", 560)
+		resume_step = 3
+		vm.wait(3)
+		return
+	}, fn(received) {
+		if resume_step <= 3 {
+			if resume_step <= 1 {
+				resume_step = 2
+				moon_flower_palace_flashback.play_sun_soldier_escort_scene()
+				return vm.continue_with(fn() {
+					event.jump_to_map_3(-1, "g05", 560)
+					resume_step = 3
+					vm.wait(3)
+					return
+				})
+			}
+			return 0
+		}
+		return null
+	})
+}
+script[570] = script.cutscene_hide_and_seek_then_soldier_escort
+
+/// Event 17440, which map data, a script or the engine runs by number.
+script[17440] = moon_flower_palace_flashback.play_sun_andrea_hide_and_seek
+
+/// Replays the soldier escort scene and jumps to g05.
+fn script.replay_sun_soldier_escort() {
+	moon_flower_palace_flashback.play_sun_soldier_escort_scene()
+	event.jump_to_map_3(-1, "g05", 560)
+	vm.wait(2)
+}
+script[17480] = script.replay_sun_soldier_escort
+
+return script

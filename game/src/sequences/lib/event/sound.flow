@@ -1,0 +1,153 @@
+// lib/event/sound
+/// Controls music, voice streams and sound effects.
+
+let vm = import("@lib/vm")
+let cutscene = vm.module("@lib/event/cutscene")
+let message = vm.module("@lib/event/message")
+
+let sound = {}
+
+/// Returns the voice number that plays the chest-opening sound for the current dungeon stage.
+fn sound.get_chest_open_voice() {
+	let stage_id = 0
+	let voice = 0
+	stage_id = event.get_dungeon_stage_id() || stage_id
+	voice = 0
+	if stage_id == 0 || stage_id == 1 || stage_id == 6 {
+		voice = 110
+	}
+	if stage_id == 5 {
+		voice = 111
+	}
+	if stage_id == 2 || stage_id == 4 || stage_id == 3 {
+		voice = 112
+	}
+	return voice
+}
+
+/// Loads the shared event sound effect file into sound slot 4.
+fn sound.load_event_sound_effects() {
+	event.load_sound_effect_file_3(4, "snd2/event/ev_200_000.sound.json")
+}
+
+/// Opens a voice stream wave, waits until the stream is ready and starts playing it.
+fn sound.play_voice(wave_id) {
+	event.open_voice_stream_wave(1, wave_id)
+	sound.wait_voice_stream_ready(1)
+	event.play_voice_stream(1)
+}
+
+/// Plays a voice stream for a number of frames and then closes it.
+fn sound.play_voice_for(voice, duration) {
+	event.open_voice_stream_wave(1, voice)
+	sound.wait_voice_stream_ready(1)
+	event.play_voice_stream(1)
+	message.wait_voice_stopping_for(0, duration)
+	event.close_voice_stream(1)
+}
+
+/// Counts a voice wait without waiting; this stands in for sound.play_voice_for when events are skipped.
+fn sound.play_voice_for_skipping(voice, duration) {
+	cutscene.skip_command(1)
+	message.wait_voice_stopping_for_skipping(0, duration)
+}
+
+/// Plays a voice stream wave while the matching text is shown, then closes the stream.
+fn sound.play_voice_line(wave_id, text_id) {
+	event.open_voice_stream_wave(1, wave_id)
+	sound.wait_voice_stream_ready(1)
+	event.play_voice_stream(1)
+	message.wait_voice_for(0, text_id)
+	event.close_voice_stream(1)
+}
+
+/// Stands in for playing a voice line when events are skipped, waiting only through the skipping voice wait.
+fn sound.play_voice_line_skipping(wave_id, text_id) {
+	cutscene.skip_command(1)
+	message.wait_voice_for_skipping(0, text_id)
+}
+
+/// Opens a voice stream, waits until it is ready, plays it for a number of frames and closes it. It stops the voice when the wait ends.
+fn sound.play_voice_line_stopping(voice_id, duration_frames) {
+	event.open_voice_stream_wave(1, voice_id)
+	sound.wait_voice_stream_ready(1)
+	event.play_voice_stream(1)
+	message.wait_voice_stopping_for(0, duration_frames)
+	event.close_voice_stream(1)
+}
+
+/// Does nothing for the given voice wave; this stands in for sound.play_voice when events are skipped.
+fn sound.play_voice_skipping(wave_id) {
+	cutscene.skip_command(1)
+}
+
+/// Waits until a voice stream has finished opening and is ready to play.
+// Opening and priming each reserve one authored frame, even on a cache hit.
+fn sound.wait_voice_stream_ready(stream) {
+	let stream_open_state = 0
+	while true {
+		vm.wait_sequence_frame(1)
+		stream_open_state = event.get_voice_stream_open_state() || stream_open_state
+		if stream_open_state == 0 {
+			break
+		}
+	}
+	event.ready_voice_stream(stream)
+	while true {
+		vm.wait_sequence_frame(2)
+		stream_open_state = event.get_voice_stream_open_state() || stream_open_state
+		if stream_open_state == 0 {
+			break
+		}
+	}
+}
+
+/// Waits until a voice stream is ready to play; returns the frames it waited.
+fn sound.wait_voice_stream_ready_counting(stream) {
+	let stream_open_state = 0
+	let frames = 0
+	let resume_step = 0
+	return vm.guard(fn() {
+		frames = 0
+		while true {
+			resume_step = 1
+			vm.wait_sequence_frame(1)
+			frames += 1
+			stream_open_state = event.get_voice_stream_open_state() || stream_open_state
+			if stream_open_state == 0 {
+				break
+			}
+		}
+		event.ready_voice_stream(stream)
+		while true {
+			resume_step = 2
+			vm.wait_sequence_frame(2)
+			frames += 1
+			stream_open_state = event.get_voice_stream_open_state() || stream_open_state
+			if stream_open_state == 0 {
+				break
+			}
+		}
+		return math.ceil(frames)
+	}, fn(received) {
+		if resume_step <= 2 {
+			if resume_step <= 1 {
+				frames = frames + 1
+			}
+			frames = frames + 1
+			return math.ceil(frames)
+		}
+		return null
+	})
+}
+
+/// Returns a frame count without waiting; this stands in for sound.wait_voice_stream_ready_counting when events are skipped.
+fn sound.wait_voice_stream_ready_counting_skipping(stream) {
+	let frames = 0
+	frames = 0
+	frames = frames + 1
+	frames = frames + 1
+	return frames
+}
+
+return sound

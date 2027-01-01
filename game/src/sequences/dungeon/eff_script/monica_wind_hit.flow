@@ -1,0 +1,90 @@
+// dungeon/eff_script/monica_wind_hit
+/// Monica's wind magic impact with rising gusts at the hit point.
+
+let vm = import("@lib/vm")
+
+let script = {}
+
+/// Does nothing when the effect script is loaded.
+fn script.setup() { }
+
+/// Spawns rising gust sprites around the hit point.
+fn script.on_start() {
+	let hit_x = 0
+	let hit_y = 0
+	let hit_z = 0
+	let power = 0
+	let sprites_allocated = 0
+	let gust_x = 0
+	let gust_y = 0
+	let gust_z = 0
+	let step = vm.step_fraction()
+	let frame = 0
+	let texture_roll = 0
+	let sprite_index = 0
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		hit_x = out1 || hit_x
+		hit_y = out2 || hit_y
+		hit_z = out3 || hit_z
+	}
+	power = effect.get_script_value_float(0) || power
+	sprites_allocated = effect.allocate_sprites_2(24) || sprites_allocated
+	if sprites_allocated == 0 {
+		return
+	}
+	effect.set_sprite_texture("c02wind")
+	effect.reset_sprites(0, 24)
+	effect.set_sprite_blend_mode(0, 2, 24)
+	effect.set_sprite_visible(0, 1, 24)
+	effect.set_sprite_size(0, 20.0, 20.0, 24)
+	effect.set_sprite_color(0, 128.0, 128.0, 128.0, 0.0, 24)
+	effect.set_sprite_scale(0, 1.0 + vm.f32(1.0 * power), 1.0 + vm.f32(1.0 * power), 24)
+	if power < 1.0 {
+		effect.play_battle_sound(73, hit_x, hit_y, hit_z)
+	} else {
+		effect.play_battle_sound(79, hit_x, hit_y, hit_z)
+	}
+	sprite_index = 0
+	frame = 0
+	while frame < 20 {
+		if frame % 1 == 0 {
+			texture_roll = effect.get_random_number_int(100) || texture_roll
+			if vm.imod(texture_roll, 2) == 0 {
+				effect.set_sprite_texture_rect(sprite_index, 64.0, 0.0, 64.0, 64.0)
+			} else {
+				effect.set_sprite_texture_rect(sprite_index, 64.0, 64.0, 64.0, 64.0)
+			}
+			gust_x = effect.get_random_number(10.0 + vm.f32(10.0 * power)) || gust_x
+			gust_x = vm.f32(vm.f32(gust_x - vm.f32(vm.f32(10.0 + vm.f32(10.0 * power)) / 2.0)) + hit_x)
+			gust_y = effect.get_random_number(10.0 + vm.f32(10.0 * power)) || gust_y
+			gust_y = vm.f32(-gust_y + hit_y)
+			gust_z = effect.get_random_number(10.0 + vm.f32(10.0 * power)) || gust_z
+			gust_z = vm.f32(vm.f32(gust_z - vm.f32(vm.f32(10.0 + vm.f32(10.0 * power)) / 2.0)) + hit_z)
+			effect.set_sprite_position(sprite_index, gust_x, gust_y, gust_z)
+			effect.set_sprite_velocity(sprite_index, 0.0, 1.0 + vm.f32(1.0 * power), 0.0)
+			effect.set_sprite_acceleration(sprite_index, 0.0, vm.f32(0.1) + vm.f32(vm.f32(0.1) * power), 0.0)
+			effect.set_sprite_color(sprite_index, 128.0, 128.0, 128.0, -20.0)
+			effect.set_sprite_color_velocity(sprite_index, 0.0, 0.0, 0.0, 25.6)
+			effect.set_sprite_color_acceleration(sprite_index, 0.0, 0.0, 0.0, -6.4)
+			sprite_index = sprite_index + 1
+			if sprite_index >= 24 {
+				sprite_index = 0
+			}
+		}
+		frame += step
+		vm.wait(null, true)
+	}
+	frame = 0
+	while frame < 10 {
+		frame += step
+		vm.wait(null, true)
+	}
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing when the effect ends.
+fn script.on_finish() { }
+
+return script

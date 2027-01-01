@@ -42,7 +42,7 @@ def main():
 
     # Open via the actual Home button. Scroll over the settings panel without
     # clicking it first, then toggle the newly revealed first row and save.
-    pointer = ["mouse:90,40", "mouse1", "mouse:-180,-64", "mouse1",
+    pointer = ["mouse:90,32", "mouse1", "mouse:-180,-56", "mouse1",
                "mouse:222,-2", "wheel:-1", "mouse1", "mouse:0,85", "mouse1"]
     with tempfile.TemporaryDirectory(dir=build) as local:
         # A pristine profile and no external packs keep the bundled rows stable.
@@ -54,9 +54,10 @@ def main():
         check(saved["georamod"]["Enhanced"] == {"easy_fishing": True}, "Mouse edited the wrong row")
         print("PASS mouse-only loader entry, panel scrolling, toggle and save", flush=True)
 
-    mods = ["down"] * 6 + ["cross"]
+    mods = ["down"] * 5 + ["cross"]
     review = ["start"] + [""] * 10
-    reorder = mods + ["right"] + review
+    assets = mods + ["r1", "r1"]
+    reorder = assets + ["right"] + review
     save = ["down", "down", "cross"]
     log, owners = play("order", reorder + ["down", "cross"])
     check("errors=0 conflicts=1" in log and owners == ["Ocean"], "Conflict preview or initial upload failed")
@@ -69,7 +70,7 @@ def main():
     print("PASS conflict, deferred save and real renderer upload after restart")
     # Move from the Home button to the first drag handle, drag a row down,
     # then release before selecting the review action and saving.
-    mouse = ["mouse:45,20","mouse1","mouse:-114,-39","drag:0,8",
+    mouse = ["mouse:45,16","mouse1","r1","r1","mouse:-114,-35","drag:0,8",
              "mouse:55,41","mouse1"]
     log, owners = play("mouse", mouse + [""] * 10 + ["mouse:14,-35", "mouse1"])
     expected["load_order"].reverse()
@@ -85,7 +86,7 @@ def main():
     check("saved 0 packs" in log and owners == ["Forest"], "Could not save disabled order")
     log, owners = play("clean", mods)
     check("enabled=0" in log and not owners, "Disabled packs still active")
-    log, owners = play("enable", mods + ["square"] + review + save)
+    log, owners = play("enable", assets + ["square"] + review + save)
     check("saved 1 packs" in log and json.loads(config.read_text())["load_order"] == ["Forest"],
           "Could not enable the healthy pack independently")
     print("PASS mouse, safe mode, invalid archive, clean restart and re-enable")

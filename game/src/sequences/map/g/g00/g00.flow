@@ -1,0 +1,491 @@
+// map/g/g00/g00
+/// Event script for the g00 town that spawns its Georama character and handles villager talk.
+
+let vm = import("@lib/vm")
+let cutscene = import("@lib/event/cutscene")
+let g00_town_shared_data = import("@lib/event/g00_town_shared_data")
+let menu = import("@lib/event/menu")
+let message = import("@lib/event/message")
+let minigame = import("@lib/event/minigame")
+let wait = import("@lib/event/wait")
+
+/// Shows the remark a villager makes about their new home, or the story-chapter remark in the final chapter.
+let fn show_villager_remark(window_number, villager_id) {
+	let chapter = 0
+	let flag = 0
+	chapter = event.get_chapter() || chapter
+	if chapter != 8 {
+		if villager_id == 1 {
+			flag = event.get_save_flag(57) || flag
+			if flag == 0 {
+				event.set_save_flag(57, 1)
+				event.open_message_window_2(
+					window_number,
+					"わしはここに住む事になったが\nバース壱号の事も心配じゃ。<page>今まで通り、列車は\nわしが動かすからな。<page>ボルネオはちと荒っぽいし、\nトムはまだ若造じゃからの。<page>これからは、この家と列車を\n行き来する事になるのう。<page>大変じゃ・・・"
+				)
+			} else {
+				event.open_message_window_2(window_number, "スティーブの調子はどうじゃな？")
+			}
+		}
+		if villager_id == 2 {
+			event.open_message_window_2(window_number, "部屋でおとなしくしてるなんて、\nがまんできないぞ。")
+		}
+		if villager_id == 3 {
+			event.open_message_window_2(
+				window_number,
+				"草木や花は世話した分だけ\nキッチリ育ちます。手を抜くなんて\nできませんぜ。"
+			)
+		}
+		if villager_id == 4 {
+			event.open_message_window_2(
+				window_number,
+				"秘密基地は大丈夫かな？\n誰かに確かめて来て欲しいけど、\n秘密だから頼めないよなぁ・・・"
+			)
+		}
+		if villager_id == 5 {
+			event.open_message_window_2(
+				window_number,
+				"むらさき色って素晴らしい色だよ。\n暖かいようで冷たくて、\n明るいようで暗くてさ。"
+			)
+		}
+		if villager_id == 6 {
+			event.open_message_window_2(window_number, "病に苦しむ人がいるなら、\nどこへでも行くつもりだよ。")
+		}
+		if villager_id == 7 {
+			event.open_message_window_2(window_number, "どこに行っても美味い物を作るのが\nプロの料理人です。")
+		}
+		if villager_id == 8 {
+			event.open_message_window_2(window_number, "やっぱりお家はがんじょうな方が\n良いじゃない？")
+		}
+		if villager_id == 9 {
+			event.open_message_window_2(
+				window_number,
+				"木の実も美味いけど、やっぱ\nあの赤いのが最高だ。\nまた、持ってきてくれよな。"
+			)
+		}
+		if villager_id == 10 {
+			event.open_message_window_2(
+				window_number,
+				"書物にとって湿気は大敵です。\n水の近くに住むなんてとんでもない。"
+			)
+		}
+		if villager_id == 11 {
+			event.open_message_window_2(
+				window_number,
+				"おしゃれでも可愛くもないけど、\n私にしか作れない服を作っていきます。"
+			)
+		}
+		if villager_id == 12 {
+			event.open_message_window_2(window_number, "新しい場所で心機一転だ。\n初心に戻ってパンを焼くよ。")
+		}
+		if villager_id == 13 {
+			event.open_message_window_2(window_number, "何でも良いから\n派手にぶっ壊したいぜ。")
+		}
+		if villager_id == 14 {
+			event.open_message_window_2(window_number, "未知のモンスターを発見したら、\nただちに報告するように。")
+		}
+		if villager_id == 15 {
+			event.open_message_window_2(
+				window_number,
+				"まだ男だ女だと区別する奴がいるけど、\n剣の道は剣の道だ。強い奴が正しいのさ。"
+			)
+		}
+		if villager_id == 16 {
+			event.open_message_window_2(window_number, "こんな小さな家に、家族だけで住むのも\n悪くないかもな。")
+		}
+		if villager_id == 17 {
+			event.open_message_window_2(window_number, "モートンはちゃんとやっているかな。\n心配だ・・・")
+		}
+		if villager_id == 18 {
+			event.open_message_window_2(window_number, "まだ教会のない町があるのなら、\n私がそこに赴きましょう。")
+		}
+		if villager_id == 19 {
+			event.open_message_window_2(
+				window_number,
+				"最近はあまり月の事を考えなくなったよ。\nトモダチがたくさん出来たからかな？"
+			)
+		}
+		if villager_id == 20 {
+			event.open_message_window_2(window_number, "土地が違えば魚も変わる。\n釣りの仕方も工夫しないとな。")
+		}
+		if villager_id == 21 {
+			event.open_message_window_2(window_number, "ここの水は魚が良く育ちそうだわ。")
+		}
+		if villager_id == 22 {
+			event.open_message_window_2(
+				window_number,
+				"パトリったら、また女の人の絵を\n描き始めたの。私以上の美人に\nするんですって。"
+			)
+		}
+		if villager_id == 23 {
+			event.open_message_window_2(
+				window_number,
+				"虫ってどうしてあんな気味の悪い形を\nしているのかしら・・・"
+			)
+		}
+		if villager_id == 24 {
+			event.open_message_window_2(
+				window_number,
+				"もっとかわいいお家にしてちょうだい。\nかわいさに限界なんてないのよ！"
+			)
+		}
+		if villager_id == 25 {
+			event.open_message_window_2(window_number, "まさかこの歳になって引っ越すとは\n思わなかったよ。")
+		}
+	} else {
+		message.show_villager_remark(window_number, villager_id)
+	}
+}
+
+/// Greets the villager the player talked to and shows their remark.
+let fn talk_to_villager() {
+	let villager_character = 0
+	let villager_id = 0
+	event.get_player_character_slot()
+	villager_character = event.get_triggered_event_data_2(13) || villager_character
+	villager_id = event.get_triggered_event_data_2(14) || villager_id
+	print("talk_chara_id=", villager_character, "talk_chara=", villager_id, "\n")
+	event.stop_camera_control_movement()
+	event.set_villager_ai_enabled(0, villager_character)
+	event.set_message_bubble_tail(0, 1)
+	event.apply_message_window_preset(0, 0)
+	event.open_message_window_2(0, "こんにちは。\nいい天気だね。")
+	show_villager_remark(0, villager_id)
+	cutscene.talk(villager_character, -1, 0, 0)
+	event.set_villager_ai_enabled(1, villager_character)
+}
+
+/// Turns the player and villager to face each other and lets the player ask the villager to join the party, trade or hear hints.
+let fn open_companion_menu() {
+	let villager_character = 0
+	let villager_id = 0
+	let now_party_chara_id = 0
+	let window_offset = 0
+	let villager_x = 0
+	let villager_y = 0
+	let villager_z = 0
+	let villager_rotation_x = 0
+	let villager_rotation_z = 0
+	let player_x = 0
+	let player_z = 0
+	let player_rotation_x = 0
+	let player_rotation_z = 0
+	let angle_to_villager = 0
+	let angle_to_player = 0
+	let now_map_no = 0
+	let camera_x = 0
+	let camera_y = 0
+	let camera_z = 0
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	let pos_x_2 = 0
+	let pos_y_2 = 0
+	let pos_z_2 = 0
+	let choice = 0
+	let message_number = 0
+	let greeting_message = 0
+	let choice_count = 0
+	villager_character = event.get_triggered_event_data_2(13) || villager_character
+	villager_id = event.get_triggered_event_data_2(14) || villager_id
+	now_party_chara_id = event.get_party_npc() || now_party_chara_id
+	event.set_character_motion(0, "立ち")
+	event.set_character_motion(villager_character, "立ち")
+	event.initialize_event()
+	event.apply_message_window_preset(1, 0)
+	window_offset = 0
+	if villager_id == 10 || villager_id == 18 {
+		window_offset = 8
+	}
+	if villager_id == 1 || villager_id == 6 || villager_id == 17 {
+		window_offset = 16
+	}
+	if villager_id == 2 || villager_id == 15 || villager_id == 16 || villager_id == 19 || villager_id == 20 || villager_id == 21 || villager_id == 22 {
+		window_offset = 24
+	}
+	if villager_id == 3 || villager_id == 4 || villager_id == 5 || villager_id == 7 || villager_id == 8 || villager_id == 23 || villager_id == 24 {
+		window_offset = 32
+	}
+	if villager_id == 9 || villager_id == 11 || villager_id == 13 {
+		window_offset = 40
+	}
+	event.set_message_window_option(1, 4, 30, 60, 144, -1)
+	event.set_message_window_option(1, 9, 20 + window_offset, 16)
+	scope {
+		let out1, _, out3 = event.get_character_position(0)
+		player_x = out1 || player_x
+		player_z = out3 || player_z
+	}
+	scope {
+		let out1, _, out3 = event.get_character_rotation(0)
+		player_rotation_x = out1 || player_rotation_x
+		player_rotation_z = out3 || player_rotation_z
+	}
+	scope {
+		let out1, out2, out3 = event.get_character_position(villager_character)
+		villager_x = out1 || villager_x
+		villager_y = out2 || villager_y
+		villager_z = out3 || villager_z
+	}
+	scope {
+		let out1, _, out3 = event.get_character_rotation(villager_character)
+		villager_rotation_x = out1 || villager_rotation_x
+		villager_rotation_z = out3 || villager_rotation_z
+	}
+	angle_to_villager = event.get_look_angle(villager_x - player_x, villager_z - player_z) || angle_to_villager
+	event.set_character_rotation(0, player_rotation_x, angle_to_villager, player_rotation_z)
+	angle_to_player = event.get_look_angle(player_x - villager_x, player_z - villager_z) || angle_to_player
+	event.set_character_rotation(villager_character, villager_rotation_x, angle_to_player, villager_rotation_z)
+	now_map_no = event.get_current_map() || now_map_no
+	if now_map_no != 1 {
+		scope {
+			let out1, out2, out3 = event.get_function_point_position("", "gcamp")
+			camera_x = out1 || camera_x
+			camera_y = out2 || camera_y
+			camera_z = out3 || camera_z
+		}
+		event.set_camera_position(camera_x, camera_y, camera_z)
+		event.set_camera_look_at(villager_x, villager_y + 30.0, villager_z)
+		angle_to_player = event.get_look_angle(camera_x - villager_x, camera_z - villager_z) || angle_to_player
+		event.set_character_rotation(villager_character, villager_rotation_x, angle_to_player, villager_rotation_z)
+	} else {
+		pos_x = vm.f32(vm.sin(angle_to_player) * 30.0)
+		pos_x = vm.f32(pos_x + villager_x)
+		pos_y = vm.f32(villager_y + 33.0)
+		pos_z = vm.f32(vm.cos(angle_to_player) * 30.0)
+		pos_z = vm.f32(pos_z + villager_z)
+		event.set_camera_position(pos_x, pos_y, pos_z)
+		pos_x_2 = villager_x
+		pos_y_2 = vm.f32(villager_y + 30.0)
+		pos_z_2 = villager_z
+		event.set_camera_look_at(pos_x_2, pos_y_2, pos_z_2)
+	}
+	event.set_character_active(0, 0)
+	vm.wait(1)
+	event.start_crossfade(10)
+	choice = 0
+	while true {
+		message.set_window_mode(3, 1)
+		show_villager_remark(3, villager_id)
+		message_number = -1
+		event.set_message_draw_speed(3, 0, 0)
+		message.set_window_mode(1, 8)
+		event.set_message_draw_speed(1, 0, 0)
+		greeting_message = event.get_npc_message_number_3(villager_id, 0) || greeting_message
+		event.set_message_item_system_message(1, 1, greeting_message)
+		message.open(1, 1, 1, 0, 0)
+		message.set_window_mode(2, 2)
+		scope {
+			let out1, out2 = event.get_npc_message_number_4(villager_id, 4)
+			message_number = out1 || message_number
+			choice_count = out2 || choice_count
+		}
+		if choice_count == 3 {
+			message_number = 30
+		}
+		if choice_count == 4 {
+			event.set_message_item_system_message(2, 1, message_number)
+			message_number = 31
+		}
+		if choice_count == 5 {
+			event.set_message_item_system_message(2, 1, message_number)
+			event.set_message_item_system_message(2, 2, vm.i32(message_number + 1))
+			message_number = 32
+		}
+		choice = message.ask_choice(2, message_number, 7, 0, 0, choice_count, vm.i32(choice_count - 1))
+		if choice == 0 {
+			if villager_id == now_party_chara_id {
+				message.end_conversation()
+				event.start_crossfade(10)
+				return
+			}
+			if now_party_chara_id != 26 {
+				event.fade_out_screen(25)
+				wait.for_frame_count(30)
+				event.set_npc_party_status(villager_id, 1)
+				event.open_party_select_menu()
+				vm.wait(4)
+				message.end_conversation()
+				event.fade_in_screen(30)
+				return
+			}
+			message.set_window_mode(3, 8)
+			event.set_message_draw_speed(3, 0, 0)
+			event.open_message_window_2(
+				3,
+				"[(!)]今は連れて行けない。リンを\n   岬灯台に連れて行くのが先だ！"
+			)
+			message.show(3, -1, 9, 0, 0)
+			event.set_message_draw_speed(3, 0, 0.6)
+		}
+		if choice == 1 {
+			message.set_window_mode(3, 8)
+			event.set_message_draw_speed(3, 0, 0)
+			message_number = event.get_npc_message_number_3(villager_id, 3) || message_number
+			message.show(3, message_number, 9, 0, 0)
+			event.set_message_draw_speed(3, 0, 0.6)
+		}
+		if 3 < choice_count {
+			if choice_count == 5 {
+				if choice == 2 {
+					if villager_id == 1 {
+						event.set_save_data_value(2)
+						event.open_message_window_2(3, "よし、これで\n修理完了じゃ！")
+						message.show(3, -1, 3, 256, 208)
+						message.end_conversation()
+						event.start_crossfade(10)
+					}
+					if ! (villager_id == 4) {
+						break
+					}
+					menu.open_shop(6)
+					break
+				}
+				if choice == 3 {
+					if villager_id == 1 {
+						menu.open_shop(23)
+						return
+					}
+					if villager_id == 4 {
+						if minigame.report_scoop_progress() != 0 {
+							menu.open_shop(33)
+							return
+						}
+					}
+				}
+				if choice == 4 {
+					break
+				}
+				if choice == -1 {
+					break
+				}
+			} else {
+				if choice == 2 {
+					if villager_id == 15 {
+						menu.open_shop(0)
+					}
+					if villager_id == 12 {
+						menu.open_shop(1)
+					}
+					if villager_id == 6 {
+						menu.open_shop(2)
+					}
+					if villager_id == 7 {
+						menu.open_shop(3)
+					}
+					if villager_id == 2 {
+						menu.open_shop(7)
+					}
+					if villager_id == 3 {
+						menu.open_shop(8)
+					}
+					if villager_id == 5 {
+						menu.open_shop(9)
+					}
+					if villager_id == 8 {
+						menu.open_shop(10)
+					}
+					if villager_id == 10 {
+						menu.open_shop(11)
+					}
+					if villager_id == 11 {
+						menu.open_shop(12)
+					}
+					if villager_id == 13 {
+						menu.open_shop(13)
+					}
+					if villager_id == 16 {
+						menu.open_shop(14)
+					}
+					if villager_id == 18 {
+						menu.open_shop(15)
+					}
+					if villager_id == 19 {
+						menu.open_shop(16)
+					}
+					if villager_id == 20 {
+						menu.open_shop(17)
+					}
+					if villager_id == 21 {
+						menu.open_shop(18)
+					}
+					if villager_id == 22 {
+						menu.open_shop(19)
+					}
+					if villager_id == 23 {
+						menu.open_shop(20)
+					}
+					if villager_id == 24 {
+						menu.open_shop(21)
+					}
+					if villager_id == 25 {
+						menu.open_shop(22)
+					}
+					if villager_id == 17 {
+						menu.open_shop(32)
+					}
+					if villager_id == 9 {
+						message.show_story_hint()
+						message.show(3, -1, 3, 256, 208)
+						message.end_conversation()
+						event.start_crossfade(10)
+					}
+					if villager_id == 14 {
+						event.fade_out_screen(25)
+						wait.for_frame_count(30)
+						event.open_event_menu(25)
+						vm.wait(35)
+						message.end_conversation()
+						event.fade_in_screen(30)
+					}
+					return
+				}
+				if choice == 3 {
+					break
+				}
+				if choice == -1 {
+					break
+				}
+			}
+		} else {
+			if choice == 2 {
+				break
+			}
+			if choice == -1 {
+				break
+			}
+		}
+	}
+	message.end_conversation()
+	event.start_crossfade(10)
+}
+
+let script = {}
+
+/// Does nothing when the script loads.
+fn script.setup() { }
+
+/// Event 99, which map data, a script or the engine runs by number.
+script[99] = g00_town_shared_data.spawn_georama_character
+
+/// Spawns the Georama character, resets the camera and fades in.
+fn script.default_event() {
+	g00_town_shared_data.spawn_georama_character()
+	event.reset_follow_camera(1, 0.0)
+	event.fade_in_screen(30)
+}
+
+/// Shows the stylish-clothes message when square is pressed.
+fn script.key_open() {
+	event.open_message_window_2(0, "お洒落")
+	message.show(0, -1, 8, 0, 0)
+}
+
+/// Plays the villager conversation and then the companion menu.
+fn script.talk_to_villager() {
+	talk_to_villager()
+	open_companion_menu()
+}
+script[1000] = script.talk_to_villager
+
+return script

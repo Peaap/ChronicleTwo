@@ -5,12 +5,23 @@
 #include <format>
 
 namespace datapacks::manager {
-Thumbnail Preview(const vfs::Ref &file) {
+Thumbnail Preview(const vfs::Ref &file, bool cover) {
     if (!file) return {.caption="No original"};
     std::vector<uint8_t> bytes, pixels;
     uint32_t w=0, h=0;
     std::string error;
-    if (!ReadFileBytes(file, bytes) || !DecodePng(bytes, w, h, pixels, error) || !w || !h)
+    if (cover && vfs::Size(file).value_or(UINT64_MAX) > 8*1024*1024) return {};
+    if (!ReadFileBytes(file, bytes)) return {.caption="Preview unavailable"};
+    // Bound untrusted cover dimensions before allocating a decoded image.
+    if (cover) {
+        auto dimension = [&](size_t pos) {
+            return (uint32_t(bytes[pos])<<24) | (uint32_t(bytes[pos+1])<<16) |
+                   (uint32_t(bytes[pos+2])<<8) | bytes[pos+3];
+        };
+        if (bytes.size()<24 || dimension(16)>4096 || dimension(20)>4096 ||
+            uint64_t(dimension(16))*dimension(20)>8388608) return {};
+    }
+    if (!DecodePng(bytes, w, h, pixels, error) || !w || !h)
         return {.caption="Preview unavailable"};
     const auto divisor = (std::max(w,h)+383)/384;
     Thumbnail result{std::max(1u,w/divisor), std::max(1u,h/divisor), {}, std::format("{} x {}",w,h)};

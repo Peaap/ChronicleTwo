@@ -33,6 +33,7 @@ void InstallBackExit();
 bool IsBackExit(const CMapParts *part);
 bool IsBackExitEvent(int part);
 bool GateLocked();
+bool GeneratedRoutes(int mask);
 bool HasBackGate();
 bool NearEntrance();
 bool CanUseGate();

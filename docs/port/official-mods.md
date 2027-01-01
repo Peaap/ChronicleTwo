@@ -1,6 +1,6 @@
 # Gameplay packages
 
-Open **Home → GeoraMod → Mods** or **Mod Settings**. Select a package, open its configuration, then choose **Save config**. The Gameplay preset selects the default packages. See [R15 controls](georamod-loader.md).
+Open **Home → GeoraMod → Mods**. Select a package, adjust the panel on the right, then choose **Save config**. The Balance button in the Mods footer selects the default packages. See [R15 controls](georamod-loader.md).
 
 ## Using the assists
 

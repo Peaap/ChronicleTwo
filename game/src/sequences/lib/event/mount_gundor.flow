@@ -1,0 +1,882 @@
+// lib/event/mount_gundor
+/// Event scenes shared by the floors of Mount Gundor.
+
+let vm = import("@lib/vm")
+let character = vm.module("@lib/event/character")
+let message = vm.module("@lib/event/message")
+let object = vm.module("@lib/event/object")
+let wait = vm.module("@lib/event/wait")
+
+let mount_gundor = {}
+
+/// Does nothing and serves as an empty event hook.
+fn mount_gundor.noop() { }
+
+/// Plays a door opening either by launching the door away with a shaking camera and sound or by a white wind effect.
+fn mount_gundor.play_door_opening(use_wind) {
+	let map_part = 0
+	let door_x = 0
+	let door_y = 0
+	let door_z = 0
+	let target_x = 0
+	let target_y = 0
+	let target_z = 0
+	let camera_angle = 0
+	let frame = 0
+	let door_sound_bank = 0
+	let wind_sound_bank = 0
+	let name_comparison = 0
+	map_part = event.get_triggered_event_data_2(9) || map_part
+	event.attach_object_handle_to_map_part_2(0, map_part)
+	scope {
+		let out1, out2, out3 = event.get_object_handle_position(0)
+		door_x = out1 || door_x
+		door_y = out2 || door_y
+		door_z = out3 || door_z
+	}
+	event.open_minimap_door(door_x, door_y, door_z)
+	scope {
+		let x, y, z, yaw = event.get_triggered_event_data_5(8)
+		target_x, target_y, target_z = x || door_x, y || door_y, z || door_z
+		camera_angle = yaw || camera_angle
+	}
+	camera_angle = vm.bits_float(event.get_triggered_event_data_2(11)) || camera_angle
+	camera_angle = vm.f32(camera_angle - vm.f32(3.1415927))
+	camera_angle = event.wrap_angle(camera_angle) || camera_angle
+	frame = 0
+	if use_wind == 0 {
+		event.start_background_file_loads_1("snd2/sp/sp_026.sound.json")
+		while frame < 30 {
+			event.set_follow_camera_target(target_x, target_y + 40.0, target_z)
+			event.set_camera_control_range(18.0, 10.0, 200.0, 220.0)
+			event.swing_camera_control_to_angle(camera_angle)
+			event.move_camera_control_with_pad(0)
+			event.step_camera_control()
+			frame = frame + vm.step_fraction()
+			vm.wait(1, true)
+		}
+		wait.background_load()
+		door_sound_bank = event.load_sound_effect_file_3(8, "snd2/sp/sp_026.sound.json") || door_sound_bank
+		event.play_sound_effect(door_sound_bank, 0)
+		event.attach_object_handle_to_map_part_3(0, map_part, "d05d05_3-m0")
+		event.set_object_handle_visible(0, 1)
+		event.set_function_point_enabled(map_part, "eff_d05ef-0", 0)
+		wait.frames(10)
+		event.clear_camera_sequence()
+		event.set_map_piece_character_motion(map_part, "d05d05_2-m0", "飛ぶ")
+		event.shake_camera_sequence(0.0, 0.2, 0.0, 80)
+		wait.frames(20)
+		event.play_sound_effect(door_sound_bank, 1)
+		wait.frames(60)
+		event.set_camera_control_range(18.0, 10.0, 100.0, 160.0)
+		event.set_function_point_enabled(map_part, "door01", 0)
+		event.attach_object_handle_to_map_part_3(0, map_part, "d05d05_2-m0")
+		event.set_object_handle_visible(0, 0)
+		event.attach_object_handle_to_map_part_3(0, map_part, "d05da05b-a")
+		event.set_object_handle_visible(0, 0)
+		event.attach_object_handle_to_map_part_3(0, map_part, "d05dv05-c")
+		event.set_object_handle_visible(0, 0)
+	} else {
+		event.start_background_file_loads_2("event/dng_inout/whitewind.gltf", "snd2/sp/sp_027.sound.json")
+		while frame < 30 {
+			event.set_follow_camera_target(target_x, target_y + 40.0, target_z)
+			event.set_camera_control_range(18.0, 10.0, 200.0, 220.0)
+			event.swing_camera_control_to_angle(camera_angle)
+			event.move_camera_control_with_pad(0)
+			event.step_camera_control()
+			frame = frame + vm.step_fraction()
+			vm.wait(6, true)
+		}
+		wind_sound_bank = event.load_sound_effect_file_3(8, "snd2/sp/sp_027.sound.json") || wind_sound_bank
+		event.play_sound_effect(wind_sound_bank, 0)
+		event.load_character(5, "event/dng_inout/whitewind.gltf", "info", 12)
+		event.set_character_active(1, 12)
+		event.set_character_position(12, target_x, target_y + 10.0, target_z)
+		event.set_character_rotation(12, 0.0, camera_angle, 0.0)
+		event.set_character_scale(12, 2.4, 2.4, 2.4)
+		event.set_character_motion(12, "ホワイトウィンド", 6)
+		event.set_function_point_enabled(map_part, "door01", 0)
+		wait.frames(60)
+		name_comparison = event.compare_map_parts_part_name(map_part, "door04") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 0)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door05") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 0)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door06") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 0)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door07") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 0)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door12") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 1)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door13") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 1)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door14") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 1)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door15") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 1)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door20") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 2)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door21") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 2)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door22") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 2)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door23") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 2)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door32") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 3)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door33") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 3)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door34") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 3)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door35") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 3)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door40") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 4)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door41") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 4)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door42") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 4)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door43") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 4)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door48") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 5)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door49") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 5)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door50") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 5)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door51") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 5)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door68") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 6)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door69") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 6)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door70") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 6)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door71") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 6)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door76") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 7)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door77") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 7)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door78") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 7)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door79") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 7)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door84") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 8)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door85") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 8)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door86") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 8)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door87") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 8)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door96") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 9)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door97") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 9)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door98") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 9)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door99") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 9)
+		}
+		event.set_camera_control_range(18.0, 10.0, 100.0, 160.0)
+		event.delete_character(12)
+		event.start_crossfade(30)
+	}
+	event.reset_follow_camera(0)
+}
+
+/// Plays either the jump over the lava with a thrown rock or the descent on a rope between floors.
+fn mount_gundor.play_floor_link_scene(scene_kind) {
+	let world_x = 0
+	let world_y = 0
+	let world_z = 0
+	let world_rotation = 0
+	let sound_bank = 0
+	let playable_character = 0
+	let map_part = 0
+	let frame = 0
+	let carry_frame_count = 0
+	let rock_x = 0
+	let rock_y = 0
+	let rock_z = 0
+	let item_angle = 0
+	let effect_x = 0
+	let effect_y = 0
+	let effect_z = 0
+	let land_sound_bank = 0
+	let rope_sound_bank = 0
+	let world_x_2 = 0
+	let world_y_2 = 0
+	let world_z_2 = 0
+	let world_rotation_2 = 0
+	let playable_character_2 = 0
+	event.initialize_event()
+	if scene_kind == 0 {
+		world_x, world_y, world_z, world_rotation =
+			object.get_trigger_placement(world_x, world_y, world_z, world_rotation)
+		event.set_event_world_coordinate(world_x, world_y, world_z, world_rotation)
+		sound_bank = event.get_sound_id(2) || sound_bank
+		event.set_character_visible(1, 0)
+		event.set_character_visible(2, 0)
+		event.clear_camera_sequence()
+		event.set_camera_sequence_position(-74.77, 120.66, 51.54)
+		event.set_camera_sequence_look_at(7.05, 109.71, -89.51)
+		event.assign_memory_stack(5)
+		event.clear_memory_stack(5)
+		event.initialize_effect_manager(5, 1)
+		event.load_effect_base_pack("足水パシャ", "dungeon/sphida/mizu_eff.gltf")
+		event.create_effect_work_buffer(5, 2000)
+		playable_character = event.get_playable_character() || playable_character
+		if playable_character == 0 {
+			event.load_character_motion_pack(5, "event/dng_inout/c01d04gkey.gltf", "info", 0)
+		} else {
+			event.load_character_motion_pack(5, "event/dng_inout/c02d04gkey.gltf", "info", 0)
+		}
+		event.attach_object_handle_to_character(0, 0)
+		event.set_object_handle_motion(0, "持ち上げ停止", 4)
+		event.step_object_handle_motion(0)
+		event.clear_object_sequence(0)
+		event.set_object_sequence_object(0, 0)
+		event.set_object_sequence_position(0, 0.0, 80.0, -33.0)
+		event.set_object_sequence_rotation(0, 0.0, 3.14, 0.0)
+		event.reset_object_sequence_motion(0)
+		event.set_object_sequence_motion(0, "持ち上げ停止", 4, -1.0, 1)
+		event.queue_object_sequence_next_motion(0, "投げ", 2)
+		event.queue_object_sequence_next_motion(0, "立ち")
+		map_part = event.get_triggered_event_data_2(9) || map_part
+		event.attach_object_handle_to_map_part_3(1, map_part, "d05w10_1-m0")
+		event.set_object_handle_position(1, 0.0, 70.0, 0.0)
+		event.clear_object_sequence(1)
+		event.set_object_sequence_object(1, 1)
+		event.load_character(5, "event/dng_inout/magumarock.gltf", "info", 12)
+		event.set_character_active(1, 12)
+		event.attach_object_handle_to_character(2, 12)
+		event.clear_object_sequence(2)
+		event.set_object_sequence_object(2, 2)
+		frame = 0
+		if playable_character == 0 {
+			carry_frame_count = 47
+		} else {
+			carry_frame_count = 44
+		}
+		while frame < carry_frame_count {
+			scope {
+				let out1, out2, out3 = event.get_object_handle_frame_position(0, "item")
+				rock_x = out1 || rock_x
+				rock_y = out2 || rock_y
+				rock_z = out3 || rock_z
+			}
+			scope {
+				let _, out2, _ = event.get_object_handle_rotation(0)
+				item_angle = out2 || item_angle
+			}
+			if playable_character == 0 {
+				item_angle = vm.f32(item_angle + vm.f32(1.57))
+			} else {
+				item_angle = vm.f32(item_angle - vm.f32(1.57))
+			}
+			item_angle = event.wrap_angle(item_angle) || item_angle
+			rock_x = vm.f32(vm.f32(vm.sin(item_angle) * 6.0) + rock_x)
+			rock_z = vm.f32(vm.f32(vm.cos(item_angle) * 6.0) + rock_z)
+			event.set_object_handle_position(2, rock_x, rock_y, rock_z)
+			frame += vm.step_fraction()
+			vm.wait(1, true)
+		}
+		event.jump_object_sequence(2, 0.0, 94.0, -80.0, -0.3, 16)
+		wait.frames(12)
+		effect_x = vm.f32(vm.f32(vm.sin(world_rotation) * -70.0) + world_x)
+		effect_y = vm.f32(world_y + 94.0)
+		effect_z = vm.f32(vm.f32(vm.cos(world_rotation) * -70.0) + world_z)
+		event.create_effect("足水パシャ")
+		event.set_effect_first_vector(effect_x, effect_y, effect_z)
+		wait.frames(2)
+		event.play_sound_effect(sound_bank, 58)
+		wait.frames(2)
+		object.wait_until_done(0)
+		event.set_object_sequence_motion(0, "04ジャンプ", 6)
+		event.queue_object_sequence_next_motion(0, "04着地", 6)
+		event.queue_object_sequence_next_motion(0, "04着地L", 4)
+		if playable_character == 0 {
+			event.delay_object_sequence_position_track(0, 12)
+			event.delay_object_sequence_sound_track(0, 26)
+			event.play_object_sequence_sound(0, sound_bank, 4)
+			event.delay_object_sequence_sound_track(0, 2)
+			event.play_object_sequence_sound(0, sound_bank, 5)
+		} else {
+			event.delay_object_sequence_position_track(0, 6)
+			event.delay_object_sequence_sound_track(0, 20)
+			event.play_object_sequence_sound(0, sound_bank, 4)
+			event.delay_object_sequence_sound_track(0, 2)
+			event.play_object_sequence_sound(0, sound_bank, 5)
+		}
+		event.jump_object_sequence(0, 0.0, 101.0, -78.0, -0.3, 16)
+		object.wait_until_done(0)
+		event.start_background_file_loads_1("snd2/sp/sp_035.sound.json")
+		vm.wait(7)
+		wait.background_load()
+		land_sound_bank = event.load_sound_effect_file_3(8, "snd2/sp/sp_035.sound.json") || land_sound_bank
+		event.play_sound_effect(land_sound_bank, 2)
+		wait.frames(30)
+		event.jump_object_sequence(0, 0.0, 201.0, -78.0, -0.4, 30)
+		event.jump_object_sequence(1, 0.0, 160.0, 0.0, -0.4, 30)
+		event.jump_object_sequence(2, 0.0, 194.0, -80.0, -0.4, 30)
+		event.fade_out_screen(30)
+		wait.frames(30)
+		event.delete_character(12)
+		event.delete_character_extension_packs(0)
+		event.clear_effect_manager()
+		event.set_character_visible(1, 1)
+		event.set_character_visible(2, 1)
+	} else {
+		event.fade_out_screen(10)
+		wait.frames(10)
+		rope_sound_bank = event.load_sound_effect_file_3(8, "snd2/sp/sp_036.sound.json") || rope_sound_bank
+		world_x_2, world_y_2, world_z_2, world_rotation_2 =
+			object.get_trigger_placement(world_x_2, world_y_2, world_z_2, world_rotation_2)
+		event.set_event_world_coordinate(world_x_2, world_y_2, world_z_2, world_rotation_2)
+		event.assign_memory_stack(5)
+		event.clear_memory_stack(5)
+		playable_character_2 = event.get_playable_character() || playable_character_2
+		if playable_character_2 == 0 {
+			event.load_character_motion_pack(5, "event/dng_inout/c01d05gkey.gltf", "info", 0)
+		} else {
+			event.load_character_motion_pack(5, "event/dng_inout/c02d05gkey.gltf", "info", 0)
+		}
+		event.attach_object_handle_to_character(0, 0)
+		event.clear_object_sequence(0)
+		event.set_object_sequence_object(0, 0)
+		event.set_object_sequence_position(0, 0.0, 20.0, -40.0)
+		event.set_object_sequence_rotation(0, 0.0, 3.14, 0.0)
+		event.set_object_sequence_motion(0, "ロープぶら下がり", 4, -1.0, 1)
+		event.set_camera_sequence_position(-121.5, 37.81, 67.72)
+		event.set_camera_sequence_look_at(-4.03, 39.46, -45.06)
+		event.play_sound_effect(rope_sound_bank, 1)
+		event.fade_in_screen(20)
+		event.move_object_sequence_eased(0, 0.0, -80.0, -40.0, 40, 1, 1.0)
+		wait.frames(40)
+		event.fade_out_screen(30)
+		wait.frames(30)
+		event.delete_character_extension_packs(0)
+	}
+	event.finish_event()
+}
+
+/// Raises the platform map part with sound, or makes it appear with a crossfade.
+fn mount_gundor.raise_platform(use_crossfade) {
+	let map_part = 0
+	let camera_angle = 0
+	let frame = 0
+	let rise_sound_bank = 0
+	let appear_sound_bank = 0
+	event.initialize_event()
+	map_part = event.get_triggered_event_data_2(9) || map_part
+	if use_crossfade == 0 {
+		event.attach_object_handle_to_map_part_3(0, map_part, "d05w10_1-m0")
+		event.clear_object_sequence(0)
+		event.set_object_sequence_object(0, 0)
+		event.start_background_file_loads_1("snd2/sp/sp_035.sound.json")
+		camera_angle = vm.bits_float(event.get_triggered_event_data_2(11)) || camera_angle
+		frame = 0
+		while frame < 20 {
+			event.swing_camera_control_to_angle(camera_angle)
+			event.move_camera_control_with_pad(0)
+			event.step_camera_control()
+			frame = frame + vm.step_fraction()
+			vm.wait(1, true)
+		}
+		vm.wait(2)
+		wait.background_load()
+		rise_sound_bank = event.load_sound_effect_file_3(8, "snd2/sp/sp_035.sound.json") || rise_sound_bank
+		event.play_sound_effect(rise_sound_bank, 1)
+		event.move_object_sequence_eased(0, 0.0, 70.0, 0.0, 30, 2, 0.4)
+		event.reset_follow_camera(0)
+		object.wait_until_done(0)
+		event.stop_sound_effect(rise_sound_bank, 1)
+	} else {
+		event.start_background_file_loads_1("snd2/sp/sp_036.sound.json")
+		vm.wait(5)
+		wait.background_load()
+		appear_sound_bank = event.load_sound_effect_file_3(8, "snd2/sp/sp_036.sound.json") || appear_sound_bank
+		event.play_sound_effect(appear_sound_bank, 0)
+		event.attach_object_handle_to_map_part_3(0, map_part, "d05w10_1-m0")
+		event.set_object_handle_visible(0, 1)
+		event.start_crossfade(10)
+	}
+	vm.wait(7)
+	event.finish_event()
+}
+
+/// Puts the door of the automap door parts directly into its opened state for the current floor.
+fn mount_gundor.set_door_opened() {
+	let map_part = 0
+	let is_visible = 0
+	let pos_x = 0
+	let pos_y = 0
+	let pos_z = 0
+	let floor = 0
+	let name_comparison = 0
+	event.initialize_event()
+	map_part = event.get_automap_door_parts() || map_part
+	event.attach_object_handle_to_function_point(0, map_part, "door01")
+	is_visible = event.is_object_handle_visible(0) || is_visible
+	if map_part < 0 || is_visible == 0 {
+		return
+	}
+	event.attach_object_handle_to_map_part_2(0, map_part)
+	scope {
+		let out1, out2, out3 = event.get_object_handle_position(0)
+		pos_x = out1 || pos_x
+		pos_y = out2 || pos_y
+		pos_z = out3 || pos_z
+	}
+	event.open_minimap_door(pos_x, pos_y, pos_z)
+	floor = event.get_dungeon_floor() || floor
+	if floor >= 1 && floor < 16 && floor != 8 {
+		event.attach_object_handle_to_map_part_3(0, map_part, "d05d05_3-m0")
+		event.set_object_handle_visible(0, 1)
+		event.set_function_point_enabled(map_part, "eff_d05ef-0", 0)
+		event.set_function_point_enabled(map_part, "door01", 0)
+		event.attach_object_handle_to_map_part_3(0, map_part, "d05d05_2-m0")
+		event.set_object_handle_visible(0, 0)
+		event.attach_object_handle_to_map_part_3(0, map_part, "d05da05b-a")
+		event.set_object_handle_visible(0, 0)
+		event.attach_object_handle_to_map_part_3(0, map_part, "d05dv05-c")
+		event.set_object_handle_visible(0, 0)
+	} else {
+		event.set_function_point_enabled(map_part, "door01", 0)
+		name_comparison = event.compare_map_parts_part_name(map_part, "door04") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 0)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door05") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 0)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door06") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 0)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door07") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 0)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door12") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 1)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door13") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 1)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door14") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 1)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door15") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 1)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door20") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 2)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door21") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 2)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door22") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 2)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door23") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 2)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door32") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 3)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door33") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 3)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door34") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 3)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door35") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 3)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door40") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 4)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door41") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 4)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door42") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 4)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door43") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 4)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door48") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 5)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door49") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 5)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door50") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 5)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door51") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 5)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door68") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 6)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door69") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 6)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door70") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 6)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door71") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 6)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door76") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 7)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door77") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 7)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door78") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 7)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door79") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 7)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door84") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 8)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door85") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 8)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door86") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 8)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door87") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 8)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door96") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 9)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door97") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 9)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door98") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 9)
+		}
+		name_comparison = event.compare_map_parts_part_name(map_part, "door99") || name_comparison
+		if name_comparison == 0 {
+			mount_gundor.show_door_opened_parts(map_part, 9)
+		}
+	}
+}
+
+/// Shows the opened parts of the numbered door variant and hides its closed parts.
+fn mount_gundor.show_door_opened_parts(map_part, door_variant) {
+	if door_variant == 0 {
+		event.attach_object_handle_to_map_part_3(0, map_part, "d05d01_4-m0")
+		event.set_object_handle_visible(0, 0)
+		event.attach_object_handle_to_map_part_3(0, map_part, "d05d01_3-m0")
+		event.set_object_handle_visible(0, 1)
+		event.attach_object_handle_to_map_part_3(0, map_part, "d05da02-a")
+		event.set_object_handle_visible(0, 0)
+		event.attach_object_handle_to_map_part_3(0, map_part, "d05dv02-c")
+		event.set_object_handle_visible(0, 0)
+	}
+	if door_variant == 1 {
+		event.attach_object_handle_to_map_part_3(0, map_part, "d05d09_4-m0")
+		event.set_object_handle_visible(0, 0)
+		event.attach_object_handle_to_map_part_3(0, map_part, "d05d09_3-m0")
+		event.set_object_handle_visible(0, 1)
+		event.attach_object_handle_to_map_part_3(0, map_part, "d05da02-a")
+		event.set_object_handle_visible(0, 0)
+		event.attach_object_handle_to_map_part_3(0, map_part, "d05dv02-c")
+		event.set_object_handle_visible(0, 0)
+	}
+	if door_variant == 2 {
+		event.attach_object_handle_to_map_part_3(0, map_part, "d05d17_4-m0")
+		event.set_object_handle_visible(0, 0)
+		event.attach_object_handle_to_map_part_3(0, map_part, "d05d17_3-m0")
+		event.set_object_handle_visible(0, 1)
+		event.attach_object_handle_to_map_part_3(0, map_part, "d05da02-a")
+		event.set_object_handle_visible(0, 0)
+		event.attach_object_handle_to_map_part_3(0, map_part, "d05dv02-c")
+		event.set_object_handle_visible(0, 0)
+	}
+	if door_variant == 3 {
+		event.attach_object_handle_to_map_part_3(0, map_part, "d05d33_1-m0")
+		event.set_object_handle_visible(0, 0)
+		event.attach_object_handle_to_map_part_3(0, map_part, "d05d29_3-m0")
+		event.set_object_handle_visible(0, 1)
+		event.attach_object_handle_to_map_part_3(0, map_part, "d05da33-a")
+		event.set_object_handle_visible(0, 0)
+		event.attach_object_handle_to_map_part_3(0, map_part, "d05dv33-c")
+		event.set_object_handle_visible(0, 0)
+	}
+	if door_variant == 4 {
+		event.attach_object_handle_to_map_part_3(0, map_part, "d05d41_1-m0")
+		event.set_object_handle_visible(0, 0)
+		event.attach_object_handle_to_map_part_3(0, map_part, "d05d37_3-m0")
+		event.set_object_handle_visible(0, 1)
+		event.attach_object_handle_to_map_part_3(0, map_part, "d05da33-a")
+		event.set_object_handle_visible(0, 0)
+		event.attach_object_handle_to_map_part_3(0, map_part, "d05dv33-c")
+		event.set_object_handle_visible(0, 0)
+	}
+	if door_variant == 5 {
+		event.attach_object_handle_to_map_part_3(0, map_part, "d05d49_1-m0")
+		event.set_object_handle_visible(0, 0)
+		event.attach_object_handle_to_map_part_3(0, map_part, "d05d45_3-m0")
+		event.set_object_handle_visible(0, 1)
+		event.attach_object_handle_to_map_part_3(0, map_part, "d05da33-a")
+		event.set_object_handle_visible(0, 0)
+		event.attach_object_handle_to_map_part_3(0, map_part, "d05dv33-c")
+		event.set_object_handle_visible(0, 0)
+	}
+	if door_variant == 6 {
+		event.attach_object_handle_to_map_part_3(0, map_part, "d05d69_1-m0")
+		event.set_object_handle_visible(0, 0)
+		event.attach_object_handle_to_map_part_3(0, map_part, "d05d65_3-m0")
+		event.set_object_handle_visible(0, 1)
+		event.attach_object_handle_to_map_part_3(0, map_part, "d05da69-a")
+		event.set_object_handle_visible(0, 0)
+		event.attach_object_handle_to_map_part_3(0, map_part, "d05dv69-c")
+		event.set_object_handle_visible(0, 0)
+	}
+	if door_variant == 7 {
+		event.attach_object_handle_to_map_part_3(0, map_part, "d05d77_1-m0")
+		event.set_object_handle_visible(0, 0)
+		event.attach_object_handle_to_map_part_3(0, map_part, "d05d73_3-m0")
+		event.set_object_handle_visible(0, 1)
+		event.attach_object_handle_to_map_part_3(0, map_part, "d05da69-a")
+		event.set_object_handle_visible(0, 0)
+		event.attach_object_handle_to_map_part_3(0, map_part, "d05dv69-c")
+		event.set_object_handle_visible(0, 0)
+	}
+	if door_variant == 8 {
+		event.attach_object_handle_to_map_part_3(0, map_part, "d05d85_1-m0")
+		event.set_object_handle_visible(0, 0)
+		event.attach_object_handle_to_map_part_3(0, map_part, "d05d81_3-m0")
+		event.set_object_handle_visible(0, 1)
+		event.attach_object_handle_to_map_part_3(0, map_part, "d05da69-a")
+		event.set_object_handle_visible(0, 0)
+		event.attach_object_handle_to_map_part_3(0, map_part, "d05dv69-c")
+		event.set_object_handle_visible(0, 0)
+	}
+	if door_variant == 9 {
+		event.attach_object_handle_to_map_part_3(0, map_part, "d05d97_1-m0")
+		event.set_object_handle_visible(0, 0)
+		event.attach_object_handle_to_map_part_3(0, map_part, "d05d93_3-m0")
+		event.set_object_handle_visible(0, 1)
+		event.attach_object_handle_to_map_part_3(0, map_part, "d05da97-a")
+		event.set_object_handle_visible(0, 0)
+		event.attach_object_handle_to_map_part_3(0, map_part, "d05dv97-c")
+		event.set_object_handle_visible(0, 0)
+	}
+}
+
+/// Prompts the player to use the star key on the door's star lock and plays the unlock scene when the key is used.
+fn mount_gundor.use_star_key_door() {
+	let story_flag = 0
+	let is_door_opened = 0
+	let trigger_state = 0
+	let confirm_result = 0
+	let used_item = 0
+	let map_part = 0
+	let world_x = 0
+	let world_y = 0
+	let world_z = 0
+	let world_rotation = 0
+	let sound_bank = 0
+	event.initialize_event()
+	character.reset_action_motion()
+	event.set_dungeon_pause_flags(1, 1)
+	story_flag = event.get_save_flag(616) || story_flag
+	if story_flag == 0 {
+		event.set_message_window_mode(0, 4)
+		event.set_message_bubble_tail(0, 0)
+		message.show_and_wait(0, 9, 8, 0, 0)
+		event.set_dungeon_pause_flags(1, 0)
+		event.finish_event()
+		return
+	}
+	is_door_opened = event.get_local_event_flag(4) || is_door_opened
+	if is_door_opened == 0 {
+		trigger_state = event.get_triggered_event_data_2(6) || trigger_state
+		if trigger_state == 1 {
+			event.set_message_window_mode(0, 1)
+			event.set_message_bubble_tail(0, 0)
+			confirm_result = message.ask_confirmation(0, 8, 5, 256, 208, confirm_result)
+			event.set_message_window_mode(0, 1)
+			event.set_message_bubble_tail(0, 1)
+			if confirm_result == 1 {
+				trigger_state = 2
+			}
+		}
+		if trigger_state == 2 {
+			event.show_dungeon_status_bar(0, 0.16666667)
+			wait.frames(6)
+			event.open_item_select_menu(0, 362)
+			vm.wait(4)
+			used_item = vmhost.used_item() || used_item
+			if used_item == 362 {
+				event.set_local_event_flag(4, 1)
+				map_part = event.get_triggered_event_data_2(9) || map_part
+				event.attach_object_handle_to_map_part_3(0, map_part, "star-m0")
+				event.set_object_handle_visible(0, 0)
+				event.attach_object_handle_to_map_part_3(0, map_part, "d05wa13-a")
+				event.set_object_handle_visible(0, 0)
+				event.set_function_point_enabled(map_part, "star", 0)
+				world_x, world_y, world_z, world_rotation =
+					object.get_trigger_placement(world_x, world_y, world_z, world_rotation)
+				event.set_event_world_coordinate(world_x, world_y, world_z, world_rotation)
+				event.assign_memory_stack(5)
+				event.clear_memory_stack(5)
+				event.attach_object_handle_to_character(0, 0)
+				event.clear_object_sequence(0)
+				event.set_object_sequence_object(0, 0)
+				event.turn_object_sequence_toward(0, 0.0, 0.0, 0.0, 0)
+				event.load_character(5, "event/dng/key_star.gltf", "star", 12)
+				event.set_character_active(12)
+				event.attach_object_handle_to_character(1, 12)
+				event.set_object_sequence_object(1, 1)
+				event.set_object_handle_position(1, 0.0, 0.0, 160.0)
+				event.set_object_handle_rotation(1, 0.0, 0.0, 0.0)
+				event.set_object_handle_scale(1, 20.0, 20.0, 20.0)
+				sound_bank = event.load_sound_effect_file_3(8, "snd2/sp/sp_014.sound.json") || sound_bank
+				event.play_sound_effect(sound_bank, 0)
+				event.set_object_sequence_scale(1, 20.0, 0.0, 20.0, 60)
+				event.set_camera_sequence_position(-31.46, 57.29, 350.67)
+				event.set_camera_sequence_look_at(4.66, 31.72, 192.41)
+				event.set_character_visible(12, 0, 1, 0.02)
+				wait.frames(60)
+				event.delete_character(12)
+			} elif used_item <= 0 {
+				event.finish_event()
+			} else {
+				character.shake_head()
+			}
+		}
+		event.show_dungeon_status_bar(1, 0.16666667)
+		wait.frames(6)
+	}
+	event.set_dungeon_pause_flags(1, 0)
+	event.finish_event()
+}
+
+return mount_gundor

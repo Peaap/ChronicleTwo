@@ -1,0 +1,325 @@
+// dungeon/eff_script/demon_beam
+/// Fires a sprite beam from the owner's body toward the player that damages whatever it touches and fades out afterwards.
+
+let vm = import("@lib/vm")
+
+let script = {}
+
+/// Runs once when the script is loaded and has nothing to prepare.
+fn script.setup() { }
+
+/// Initialisation program that every effect script defines empty; the engine never runs it.
+// Defined empty, so the engine runs this instead of its default.
+/// Empty initialisation program that the engine never runs.
+fn script.init() { }
+
+/// Extends the beam tip toward the player each frame, spawning hit effects along the way, then shrinks and fades the beam.
+fn script.on_start() {
+	let emitter_x = 0
+	let emitter_y = 0
+	let emitter_z = 0
+	let tip_x = 0
+	let tip_y = 0
+	let tip_z = 0
+	let sprite_spacing_x = 0
+	let sprite_spacing_y = 0
+	let sprite_spacing_z = 0
+	let tip_step_x = 0
+	let tip_step_y = 0
+	let tip_step_z = 0
+	let target_x = 0
+	let target_y = 0
+	let target_z = 0
+	let scratch_x = 0
+	let scratch_y = 0
+	let scratch_z = 0
+	let step = vm.step_fraction()
+	let frame = 0
+	let hit_count = 0
+	let damage = 0
+	let owner_id = 0
+	let phase_command = 0
+	hit_count = 0
+	owner_id = 0
+	effect.set_sprite_texture("nana_rinpun")
+	effect.allocate_sprites_1(400)
+	effect.reset_sprites(0, 400)
+	effect.set_sprite_blend_mode(0, 2, 400)
+	effect.set_sprite_visible(0, 1, 400)
+	effect.set_sprite_position(0, 0.0, -1000.0, 0.0, 400)
+	effect.set_sprite_size(0, 4.5, 4.5, 400)
+	effect.set_sprite_texture_rect(0, 129.0, 1.0, 126.0, 126.0, 400)
+	owner_id = effect.get_owner_character() || owner_id
+	effect.get_target_character()
+	scope {
+		let out1, out2, out3 = effect.get_first_work_vector()
+		emitter_x = out1 || emitter_x
+		emitter_y = out2 || emitter_y
+		emitter_z = out3 || emitter_z
+	}
+	scope {
+		let out1, out2, out3 = effect.get_second_work_vector()
+		target_x = out1 || target_x
+		target_y = out2 || target_y
+		target_z = out3 || target_z
+	}
+	damage = effect.get_script_value(1) || damage
+	scope {
+		let out1, out2, out3 = effect.get_scene_character_position(0)
+		target_x = out1 || target_x
+		target_y = out2 || target_y
+		target_z = out3 || target_z
+	}
+	scope {
+		let out1, out2, out3 = effect.get_scene_character_frame_position(owner_id, "dcol2")
+		emitter_x = out1 || emitter_x
+		emitter_y = out2 || emitter_y
+		emitter_z = out3 || emitter_z
+	}
+	scope {
+		let out1, out2, out3 = effect.copy_vector(emitter_x, -20.0, emitter_z)
+		tip_x = out1 || tip_x
+		tip_y = out2 || tip_y
+		tip_z = out3 || tip_z
+	}
+	effect.create_collision_primitive("中ＢＧＣ")
+	effect.set_collision_primitive_damage(damage)
+	frame = 0
+	while true {
+		scope {
+			let out1, out2, out3 = effect.get_scene_character_frame_position(owner_id, "dcol2")
+			emitter_x = out1 || emitter_x
+			emitter_y = out2 || emitter_y
+			emitter_z = out3 || emitter_z
+		}
+		scope {
+			let out1, out2, out3 = effect.copy_vector(target_x, -20.0, target_z)
+			tip_step_x = out1 || tip_step_x
+			tip_step_y = out2 || tip_step_y
+			tip_step_z = out3 || tip_step_z
+		}
+		scope {
+			let out1, out2, out3 = effect.subtract_vectors(tip_step_x, tip_step_y, tip_step_z, emitter_x, 0.0, emitter_z)
+			tip_step_x = out1 || tip_step_x
+			tip_step_y = out2 || tip_step_y
+			tip_step_z = out3 || tip_step_z
+		}
+		scope {
+			let out1, out2, out3 = effect.normalize_vector(tip_step_x, tip_step_y, tip_step_z)
+			tip_step_x = out1 || tip_step_x
+			tip_step_y = out2 || tip_step_y
+			tip_step_z = out3 || tip_step_z
+		}
+		scope {
+			let out1, out2, out3 = effect.scale_vector(tip_step_x, tip_step_y, tip_step_z, 4.5)
+			tip_step_x = out1 || tip_step_x
+			tip_step_y = out2 || tip_step_y
+			tip_step_z = out3 || tip_step_z
+		}
+		scope {
+			let out1, out2, out3 = effect.add_vectors(tip_x, tip_y, tip_z, tip_step_x * step, 0.0, tip_step_z * step)
+			tip_x = out1 || tip_x
+			tip_y = out2 || tip_y
+			tip_z = out3 || tip_z
+		}
+		tip_y = -20.0
+		scope {
+			let out1, out2, out3 = effect.copy_vector(tip_x, tip_y, tip_z)
+			sprite_spacing_x = out1 || sprite_spacing_x
+			sprite_spacing_y = out2 || sprite_spacing_y
+			sprite_spacing_z = out3 || sprite_spacing_z
+		}
+		scope {
+			let out1, out2, out3 = effect.subtract_vectors(sprite_spacing_x, sprite_spacing_y, sprite_spacing_z, emitter_x, emitter_y, emitter_z)
+			sprite_spacing_x = out1 || sprite_spacing_x
+			sprite_spacing_y = out2 || sprite_spacing_y
+			sprite_spacing_z = out3 || sprite_spacing_z
+		}
+		scope {
+			let out1, out2, out3 = effect.divide_vector(sprite_spacing_x, sprite_spacing_y, sprite_spacing_z, 400.0)
+			sprite_spacing_x = out1 || sprite_spacing_x
+			sprite_spacing_y = out2 || sprite_spacing_y
+			sprite_spacing_z = out3 || sprite_spacing_z
+		}
+		effect.spread_sprite_positions(0, emitter_x, emitter_y, emitter_z, sprite_spacing_x, sprite_spacing_y, sprite_spacing_z, 0.0, 0.0, 0.0, 400)
+		effect.set_collision_primitive_shape(tip_x, tip_y, tip_z, 20.0)
+		hit_count = effect.get_collision_primitive_hit_count() || hit_count
+		if hit_count > 0 {
+			break
+		} else {
+			if frame % 6 == 0 {
+				effect.create_effect_1("魔人ビームＨ")
+				effect.set_effect_first_work_vector(tip_x, tip_y, tip_z)
+				effect.set_effect_value(0, damage)
+			}
+			phase_command = effect.get_script_value(0) || phase_command
+			if phase_command == 2 {
+				break
+			} else {
+				vm.wait(null, true)
+				frame += step
+			}
+		}
+	}
+	if hit_count <= 0 {
+		scope {
+			let out1, out2, out3 = effect.get_scene_character_position(0)
+			target_x = out1 || target_x
+			target_y = out2 || target_y
+			target_z = out3 || target_z
+		}
+		effect.copy_vector(scratch_x, scratch_y, scratch_z)
+		scope {
+			let out1, out2, out3 = effect.copy_vector(target_x, target_y, target_z)
+			scratch_x = out1 || scratch_x
+			scratch_y = out2 || scratch_y
+			scratch_z = out3 || scratch_z
+		}
+		frame = 0
+		while true {
+			scope {
+				let out1, out2, out3 = effect.get_scene_character_frame_position(owner_id, "dcol2")
+				emitter_x = out1 || emitter_x
+				emitter_y = out2 || emitter_y
+				emitter_z = out3 || emitter_z
+			}
+			scope {
+				let out1, out2, out3 = effect.get_scene_character_position(0)
+				target_x = out1 || target_x
+				target_y = out2 || target_y
+				target_z = out3 || target_z
+			}
+			scope {
+				let out1, out2, out3 = effect.copy_vector(target_x, target_y, target_z)
+				tip_step_x = out1 || tip_step_x
+				tip_step_y = out2 || tip_step_y
+				tip_step_z = out3 || tip_step_z
+			}
+			scope {
+				let out1, out2, out3 = effect.subtract_vectors(tip_step_x, tip_step_y, tip_step_z, tip_x, tip_y, tip_z)
+				tip_step_x = out1 || tip_step_x
+				tip_step_y = out2 || tip_step_y
+				tip_step_z = out3 || tip_step_z
+			}
+			scope {
+				let out1, out2, out3 = effect.normalize_vector(tip_step_x, tip_step_y, tip_step_z)
+				tip_step_x = out1 || tip_step_x
+				tip_step_y = out2 || tip_step_y
+				tip_step_z = out3 || tip_step_z
+			}
+			scope {
+				let out1, out2, out3 = effect.scale_vector(tip_step_x, tip_step_y, tip_step_z, 4.5)
+				tip_step_x = out1 || tip_step_x
+				tip_step_y = out2 || tip_step_y
+				tip_step_z = out3 || tip_step_z
+			}
+			scope {
+				let out1, out2, out3 = effect.add_vectors(tip_x, tip_y, tip_z, tip_step_x * step, tip_step_y * step, tip_step_z * step)
+				tip_x = out1 || tip_x
+				tip_y = out2 || tip_y
+				tip_z = out3 || tip_z
+			}
+			tip_y = vm.f32(target_y - 10.0)
+			scope {
+				let out1, out2, out3 = effect.copy_vector(tip_x, tip_y, tip_z)
+				sprite_spacing_x = out1 || sprite_spacing_x
+				sprite_spacing_y = out2 || sprite_spacing_y
+				sprite_spacing_z = out3 || sprite_spacing_z
+			}
+			scope {
+				let out1, out2, out3 = effect.subtract_vectors(sprite_spacing_x, sprite_spacing_y, sprite_spacing_z, emitter_x, emitter_y, emitter_z)
+				sprite_spacing_x = out1 || sprite_spacing_x
+				sprite_spacing_y = out2 || sprite_spacing_y
+				sprite_spacing_z = out3 || sprite_spacing_z
+			}
+			scope {
+				let out1, out2, out3 = effect.divide_vector(sprite_spacing_x, sprite_spacing_y, sprite_spacing_z, 400.0)
+				sprite_spacing_x = out1 || sprite_spacing_x
+				sprite_spacing_y = out2 || sprite_spacing_y
+				sprite_spacing_z = out3 || sprite_spacing_z
+			}
+			effect.spread_sprite_positions(0, emitter_x, emitter_y, emitter_z, sprite_spacing_x, sprite_spacing_y, sprite_spacing_z, 0.0, 0.0, 0.0, 400)
+			effect.set_collision_primitive_shape(tip_x, tip_y, tip_z, 20.0)
+			if frame % 6 == 0 {
+				effect.create_effect_1("魔人ビームＨ")
+				effect.set_effect_first_work_vector(tip_x, tip_y, tip_z)
+				effect.set_effect_value(0, damage)
+			}
+			hit_count = effect.get_collision_primitive_hit_count() || hit_count
+			if hit_count > 0 {
+				break
+			}
+			phase_command = effect.get_script_value(0) || phase_command
+			if phase_command == 3 {
+				break
+			}
+			effect.copy_vector(scratch_x, scratch_y, scratch_z)
+			scope {
+				let out1, out2, out3 = effect.copy_vector(target_x, target_y, target_z)
+				scratch_x = out1 || scratch_x
+				scratch_y = out2 || scratch_y
+				scratch_z = out3 || scratch_z
+			}
+			vm.wait(null, true)
+			frame += step
+		}
+	}
+	frame = 0
+	effect.set_sprite_color_velocity(0, 128.0, 128.0, 128.0, vm.fdiv(128.0, 60), 400)
+	effect.set_sprite_scale_velocity(0, -0.1, 0.0, 400)
+	while frame < 60 {
+		scope {
+			let out1, out2 = effect.get_sprite_scale(0)
+			scratch_x = out1 || scratch_x
+			scratch_y = out2 || scratch_y
+		}
+		if scratch_x <= 0.0 {
+			break
+		} else {
+			scope {
+				let out1, out2, out3 = effect.get_scene_character_frame_position(owner_id, "dcol2")
+				emitter_x = out1 || emitter_x
+				emitter_y = out2 || emitter_y
+				emitter_z = out3 || emitter_z
+			}
+			scope {
+				let out1, out2, out3 = effect.add_vectors(tip_x, tip_y, tip_z, tip_step_x * step, tip_step_y * step, tip_step_z * step)
+				tip_x = out1 || tip_x
+				tip_y = out2 || tip_y
+				tip_z = out3 || tip_z
+			}
+			scope {
+				let out1, out2, out3 = effect.copy_vector(tip_x, tip_y, tip_z)
+				sprite_spacing_x = out1 || sprite_spacing_x
+				sprite_spacing_y = out2 || sprite_spacing_y
+				sprite_spacing_z = out3 || sprite_spacing_z
+			}
+			scope {
+				let out1, out2, out3 = effect.subtract_vectors(sprite_spacing_x, sprite_spacing_y, sprite_spacing_z, emitter_x, emitter_y, emitter_z)
+				sprite_spacing_x = out1 || sprite_spacing_x
+				sprite_spacing_y = out2 || sprite_spacing_y
+				sprite_spacing_z = out3 || sprite_spacing_z
+			}
+			scope {
+				let out1, out2, out3 = effect.divide_vector(sprite_spacing_x, sprite_spacing_y, sprite_spacing_z, 400.0)
+				sprite_spacing_x = out1 || sprite_spacing_x
+				sprite_spacing_y = out2 || sprite_spacing_y
+				sprite_spacing_z = out3 || sprite_spacing_z
+			}
+			effect.spread_sprite_positions(0, emitter_x, emitter_y, emitter_z, sprite_spacing_x, sprite_spacing_y, sprite_spacing_z, 0.0, 0.0, 0.0, 400)
+			if frame % 6 == 0 {
+				effect.create_effect_1("魔人ビームＨ")
+				effect.set_effect_first_work_vector(tip_x, 0.0, tip_z)
+			}
+			vm.wait(null, true)
+			frame += step
+		}
+	}
+}
+
+/// Ends an effect.
+// Defined empty, so the engine runs this instead of its default.
+/// Does nothing when the effect ends.
+fn script.on_finish() { }
+
+return script
